@@ -35,7 +35,9 @@ async function serve(bodies: readonly unknown[], jumpAfter = 1): Promise<{ reado
   const server = createServer((request, response) => {
     request.resume()
     request.on('end', () => {
-      const body = bodies[Math.min(served, bodies.length - 1)]
+      const planned = bodies[Math.min(served, bodies.length - 1)]
+      // A wait with the events hub reads in batches.
+      const body = request.url?.startsWith('/sandboxes/batch-wait') === true ? { sandboxes: [planned] } : planned
       served++
       response.writeHead(200, { 'Content-Type': 'application/json' })
       response.end(JSON.stringify(body))

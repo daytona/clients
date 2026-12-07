@@ -108,8 +108,8 @@ async def test_a_stop_reads_stopping_once_then_holds_until_stopped(monkeypatch: 
 
     reads = [_query(request.path) for request in api.requests[1:]]
     assert reads == [
-        {"wait": ["stopped"], "timeout_ms": ["30000"]},
-        {"wait_exact": ["stopped"], "timeout_ms": ["30000"]},
+        {"ids": ["sbx"], "wait": ["stopped"], "timeout_ms": ["30000"]},
+        {"ids": ["sbx"], "wait_exact": ["stopped"], "timeout_ms": ["30000"]},
     ]
 
 
@@ -136,25 +136,34 @@ async def test_a_fork_of_a_source_read_while_it_starts_waits_for_started(
         "/sandboxes/src",
         "/sandboxes/src/fork",
         "/sandboxes/fork",
-        "/sandboxes/fork",
+        "/sandboxes/batch-wait",
     ]
-    assert _query(api.requests[-1].path)["wait"] == ["running"]
+    # The batched read asks for the fork itself, held for `running` for at
+    # most the remaining budget (the 30 s hold).
+    assert _query(api.requests[-1].path) == {"ids": ["fork"], "wait": ["running"], "timeout_ms": ["30000"]}
 
 
 @pytest.mark.anyio
 async def test_a_wait_for_several_states_spaces_out_reads_of_an_unchanged_state(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from daytona.v2 import sandbox as sandbox_module
+    import asyncio
 
+    import daytona.v2._events as events_module
+
+    now = [1000.0]
     pauses: list[float] = []
 
-    async def record_sleep(delay: float) -> None:
+    async def advancing_sleep(delay: float) -> None:
         pauses.append(delay)
+        now[0] += delay
+        await asyncio.sleep(0)
 
-    monkeypatch.setattr(sandbox_module.asyncio, "sleep", record_sleep)
-    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: 1000.0)
-    responses = [PlannedResponse(200, _detail("sbx", "pending")) for _ in range(6)]
+    monkeypatch.setattr(events_module, "_sleep", advancing_sleep)
+    # No jitter: the batch spread lengthens an interval by 0-20%, never less.
+    monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
+    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now[0])
+    responses = [PlannedResponse(200, _detail("sbx", "pending")) for _ in range(4)]
     responses.append(PlannedResponse(200, _detail("sbx", "stopped")))
     with FakeApi(responses) as api:
         monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
@@ -162,7 +171,34 @@ async def test_a_wait_for_several_states_spaces_out_reads_of_an_unchanged_state(
             sandbox = lazy_sandbox(root.v2, "sbx")
             await sandbox.wait(until=["stopped", "paused"], timeout=0)
 
-    # Plain reads (a wait for several states holds no long poll): 0.2 s after
-    # the first, doubling up to 2 s while the sandbox stays `pending`.
-    assert all(_query(request.path) == {} for request in api.requests)
-    assert pauses == pytest.approx([0.2, 0.4, 0.8, 1.6, 2.0, 2.0])
+    # Unheld batched reads (a wait for several states holds no long poll): 1 s
+    # after the first, doubling to 2 s while the sandbox stays `pending`.
+    assert all(_query(request.path) == {"ids": ["sbx"]} for request in api.requests)
+    assert pauses == pytest.approx([1.0, 2.0, 2.0, 2.0])
+
+
+@pytest.mark.anyio
+async def test_a_malformed_batch_answer_is_the_contract_error(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The fake server wraps only a planned sandbox detail into a batch: a
+    # planned `{}` reaches the wait as it is, a batch without `sandboxes`.
+    from daytona.v2 import BadRequestError
+
+    with FakeApi([PlannedResponse(200, {})]) as api:
+        monkeypatch.setenv("DAYTONA_V2_API_URL", api.url)
+        async with _client() as root:
+            sandbox = lazy_sandbox(root.v2, "sbx")
+            with pytest.raises(BadRequestError) as raised:
+                await sandbox.wait(until="started", timeout=10)
+    assert "sandboxes" in str(raised.value)
+    assert [urlsplit(request.path).path for request in api.requests] == ["/sandboxes/batch-wait"]
+
+
+def test_the_fake_server_wraps_only_a_get_of_the_batch_endpoint_into_a_batch() -> None:
+    from network_policy_test_server import _as_batch_answer
+
+    detail = PlannedResponse(200, _detail("sbx", "running"))
+    assert _as_batch_answer("GET", "/sandboxes/batch-wait?ids=sbx", detail).body == {
+        "sandboxes": [detail.body]
+    }
+    assert _as_batch_answer("POST", "/sandboxes/batch-wait?ids=sbx", detail) is detail
+    assert _as_batch_answer("GET", "/sandboxes/sbx", detail) is detail

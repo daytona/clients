@@ -40,10 +40,16 @@ func scriptedClassReads(t *testing.T, class SandboxClass, statuses ...string) ht
 	}
 }
 
+// eventSource reports frames, and answers a re-subscribe with a snapshot of
+// the last of them (it confirms what it reported).
 func eventSource(frames ...stateObservation) *waitTestSource {
-	source := &waitTestSource{events: make(chan stateObservation, len(frames))}
+	source := &waitTestSource{events: make(chan stateObservation, len(frames)+4)}
 	for _, frame := range frames {
 		source.events <- frame
+	}
+	if len(frames) > 0 {
+		last := frames[len(frames)-1]
+		source.answer = func() []stateObservation { return []stateObservation{last} }
 	}
 	return source
 }
@@ -293,11 +299,6 @@ func macOSPreOperationCases() []struct {
 	return result
 }
 
-func runPreOperation(t *testing.T, verb string, statuses []string, frames ...stateObservation) (*Sandbox, *fakeServer, error) {
-	t.Helper()
-	return runClassPreOperation(t, SandboxClassLinux, verb, statuses, frames...)
-}
-
 func runClassPreOperation(t *testing.T, class SandboxClass, verb string, statuses []string, frames ...stateObservation) (*Sandbox, *fakeServer, error) {
 	t.Helper()
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
@@ -338,23 +339,53 @@ func TestLifecycle_whenMacOSTargetEventReadShowsPreOperationState_waitsForTarget
 	}
 }
 
-func TestLifecycle_whenHeldEventShowsPreOperationState_longPollsDecide(t *testing.T) {
+func TestLifecycle_whenTheHubReportsThePreOperationState_aReadDecides(t *testing.T) {
 	for _, test := range preOperationCases {
-		t.Run(test.name, func(t *testing.T) {
-			// Given: the hub still holds the state before the operation, and the
-			// read that confirms it lags too.
-			held := stateObservation{State: map[string]SandboxState{
-				"running": SandboxStateStarted, "stopped": SandboxStateStopped, "paused": SandboxStatePaused,
-			}[test.stale], RawState: test.stale}
-			statuses := append(append([]string{}, test.before...), test.stale, test.frame.RawState)
-			// When
-			sandbox, fake, err := runPreOperation(t, test.verb, statuses, held)
-			// Then
-			require.NoError(t, err)
-			require.Equal(t, test.target, sandbox.State())
-			got := reads(fake)
-			require.Equal(t, test.frame.RawState, got[len(got)-1].Query.Get("wait"))
-		})
+		for _, confirmed := range []bool{false, true} {
+			t.Run(test.name+map[bool]string{false: "/contradicted", true: "/confirmed"}[confirmed], func(t *testing.T) {
+				// Given: the hub held the state before the operation, which for a
+				// pause or a resume is also its failure state; the one read
+				// that confirms it shows that state again, or the operation going
+				// on (then the socket reports the target).
+				stale := stateObservation{State: map[string]SandboxState{
+					"running": SandboxStateStarted, "stopped": SandboxStateStopped, "paused": SandboxStatePaused,
+				}[test.stale], RawState: test.stale, Held: true}
+				source := &waitTestSource{events: make(chan stateObservation, 4)}
+				source.events <- stale
+				confirming := test.stale
+				if !confirmed {
+					confirming = map[string]string{"pause": "pausing", "resume": "booting"}[test.verb]
+					source.events <- test.frame
+				}
+				fake := newFakeServer(t, map[string]http.HandlerFunc{
+					"GET /sandboxes/sbx":               scriptedReads(t, append(append([]string{}, test.before...), confirming)...),
+					"POST /sandboxes/sbx/" + test.verb: jsonHandler(t, map[string]string{}),
+				})
+				sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+				require.NoError(t, err)
+				sandbox.client.stateSource = source
+				options := &LifecycleWaitOptions{Timeout: 30 * time.Second}
+				// When
+				if test.verb == "pause" {
+					err = sandbox.Pause(t.Context(), options)
+				} else {
+					err = sandbox.Resume(t.Context(), options)
+				}
+				// Then: the read decides; no snapshot is asked for.
+				if confirmed {
+					var terminal *SandboxTerminalStateError
+					require.ErrorAs(t, err, &terminal)
+					require.Equal(t, test.stale, terminal.RawState)
+				} else {
+					require.NoError(t, err)
+					require.Equal(t, test.target, sandbox.State())
+				}
+				require.Empty(t, source.resubscribes())
+				got := reads(fake)
+				require.Len(t, got, len(test.before)+1)
+				require.Empty(t, got[len(got)-1].Query)
+			})
+		}
 	}
 }
 
@@ -371,29 +402,6 @@ func TestLifecycle_whenMacOSLongPollShowsPreOperationState_returnsTerminalError(
 			require.Equal(t, test.stale, terminal.RawState)
 			got := reads(fake)
 			require.Equal(t, test.frame.RawState, got[len(got)-1].Query.Get("wait"))
-		})
-	}
-}
-
-func TestLifecycle_whenHeldFailureStateIsConfirmedByEveryRead_longPollReturnsTerminalError(t *testing.T) {
-	for _, test := range preOperationCases {
-		t.Run(test.name, func(t *testing.T) {
-			// Given: the operation failed; the hub reports the state before it
-			// (for a pause, started) and every read agrees.
-			held := stateObservation{State: map[string]SandboxState{
-				"running": SandboxStateStarted, "stopped": SandboxStateStopped, "paused": SandboxStatePaused,
-			}[test.stale], RawState: test.stale}
-			statuses := append(append([]string{}, test.before...), test.stale)
-			// When
-			_, fake, err := runPreOperation(t, test.verb, statuses, held)
-			// Then: the confirming plain read does not decide it; the long poll does.
-			var terminal *SandboxTerminalStateError
-			require.ErrorAs(t, err, &terminal)
-			require.Equal(t, test.stale, terminal.RawState)
-			got := reads(fake)[len(test.before):]
-			require.Len(t, got, 2)
-			require.Empty(t, got[0].Query)
-			require.Equal(t, test.frame.RawState, got[1].Query.Get("wait"))
 		})
 	}
 }
@@ -418,8 +426,6 @@ func TestLifecycle_whenConfirmingReadHandsOverToPolling_firstLongPollKeepsSpacin
 		statuses []string
 		target   SandboxState
 	}{
-		// A pause whose events report still holds started, its failure state.
-		{"terminal-report", "pause", SandboxClassLinux, []string{"running", "paused"}, SandboxStatePaused},
 		// A macOS resume whose read after the target report still shows paused.
 		{"target-report", "resume", SandboxClassMacOS, []string{"paused", "running"}, SandboxStateStarted},
 	} {
@@ -494,33 +500,39 @@ func TestLifecycle_whenConfirmingReadLeavesLessThanSpacing_firstLongPollReadsAtO
 
 func TestClientResume_whenAReadDuringTheWaitShowsMacOS_readsAfterTheTargetEvent(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given: a resume by ID (the handle knows no class) whose early probe
-		// reads a booting macOS sandbox before the started event arrives.
+		// Given: a resume by ID (the handle knows no class) whose socket is
+		// not open yet: a batched read finds a booting macOS sandbox before
+		// the socket opens and reports started.
 		source := &waitTestSource{events: make(chan stateObservation, 1)}
-		probed := make(chan struct{})
+		source.setReading(true)
+		read := make(chan struct{})
 		var holds []string
-		read := scriptedClassReads(t, SandboxClassMacOS, "booting", "running")
+		statuses := scriptedClassReads(t, SandboxClassMacOS, "booting", "running")
 		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost {
 				writeJSON(t, w, map[string]string{})
 				return
 			}
 			holds = append(holds, r.URL.Query().Get("wait"))
-			read(w, r)
+			statuses(w, r)
 			if len(holds) == 1 {
-				close(probed)
+				close(read)
 			}
 		})
 		sandbox.client.stateSource = source
 		// When
 		done := make(chan error, 1)
 		go func() { done <- sandbox.client.Resume(t.Context(), "sbx", nil) }()
-		<-probed
+		<-read
+		synctest.Wait()
+		source.setReading(false)
 		synctest.Wait()
 		source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"}
-		// Then: the class the probe read asks for the macOS read after the event.
+		// Then: the class the batched read learned asks for the macOS read
+		// after the event.
 		require.NoError(t, <-done)
 		require.Len(t, holds, 2)
+		require.Equal(t, "running", holds[0])
 		require.Empty(t, holds[1])
 	})
 }

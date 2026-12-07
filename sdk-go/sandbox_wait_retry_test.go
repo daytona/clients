@@ -47,7 +47,8 @@ func TestWaitRetry_whenReadFailsOnce_reachesTarget(t *testing.T) {
 		}},
 	}
 	for _, operation := range operations {
-		for _, mode := range []string{"live", "closed", "unavailable"} {
+		// A live socket decides with no read; these modes read in batches.
+		for _, mode := range []string{"closed", "unavailable"} {
 			for _, status := range []int{502, 503, 504, 0, 429} {
 				t.Run(operation.name+"/"+mode+"/"+strconv.Itoa(status), func(t *testing.T) {
 					synctest.Test(t, func(t *testing.T) {
@@ -94,7 +95,7 @@ func TestWaitRetry_whenReadFailsOnce_reachesTarget(t *testing.T) {
 						require.NoError(t, err)
 						require.Equal(t, sandboxState(operation.status), result.State())
 						require.Len(t, reads, 2)
-						require.GreaterOrEqual(t, reads[1].Sub(reads[0]), waitMinInterval)
+						require.GreaterOrEqual(t, reads[1].Sub(reads[0]), batchMinInterval)
 						require.EqualValues(t, 1, source.released.Load())
 					})
 				})
@@ -135,7 +136,7 @@ func TestWaitRetry_whenEventsDisabled_retriesTransientReadError(t *testing.T) {
 					require.NoError(t, err)
 					require.Equal(t, SandboxStateStarted, sandbox.State())
 					require.Len(t, reads, 2)
-					require.Equal(t, waitMinInterval, reads[1].Sub(reads[0]))
+					require.Equal(t, batchMinInterval, reads[1].Sub(reads[0]))
 				})
 			})
 		}
@@ -163,7 +164,13 @@ func TestWaitRetry_whenEventsDisabled_returnsPermanentReadError(t *testing.T) {
 				// Then
 				var detail *Error
 				require.ErrorAs(t, err, &detail)
-				require.Equal(t, status, detail.StatusCode)
+				if status == http.StatusNotFound {
+					// A 404 of the batch request is no missing sandbox.
+					require.NotErrorIs(t, err, ErrNotFound)
+					require.ErrorIs(t, err, ErrNotImplemented)
+				} else {
+					require.Equal(t, status, detail.StatusCode)
+				}
 				require.NotErrorIs(t, err, ErrClientTimeout)
 				require.Equal(t, 1, reads)
 				require.Zero(t, time.Since(began))
@@ -195,4 +202,54 @@ func TestWaitRetry_whenEventsDisabledAndReadsKeepFailing_timesOutWithCause(t *te
 		require.Equal(t, 10*time.Second, time.Since(began))
 		require.Equal(t, 6, reads)
 	})
+}
+
+func TestWaitRetry_whenTheSocketIsHealthy_readsNothing(t *testing.T) {
+	operations := []struct {
+		name   string
+		status string
+		call   func(context.Context, *Sandbox) (*Sandbox, error)
+	}{
+		{"Stop", "stopped", func(ctx context.Context, s *Sandbox) (*Sandbox, error) {
+			return s, s.Stop(ctx, &LifecycleWaitOptions{Timeout: 20 * time.Second})
+		}},
+		{"Wait", "running", func(ctx context.Context, s *Sandbox) (*Sandbox, error) {
+			return s, s.Wait(ctx, &WaitOptions{Timeout: 20 * time.Second})
+		}},
+		{"Create", "running", func(ctx context.Context, s *Sandbox) (*Sandbox, error) {
+			return s.client.Create(ctx, "", nil)
+		}},
+	}
+	for _, operation := range operations {
+		t.Run(operation.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: accepted operations, and a live socket that reports the
+				// target.
+				t.Setenv("DAYTONA_SANDBOX_EVENTS", "1")
+				var reads int
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					switch r.Method + " " + r.URL.Path {
+					case "POST /sandboxes":
+						writeJSON(t, w, map[string]string{"id": "sbx", "status": "pending"})
+					case "POST /sandboxes/sbx/stop":
+						writeJSON(t, w, struct{}{})
+					default:
+						reads++
+						writeJSON(t, w, sandboxFixture("sbx"))
+					}
+				})
+				source := &waitTestSource{events: make(chan stateObservation, 1)}
+				source.events <- stateObservation{State: sandboxState(operation.status), RawState: operation.status}
+				sandbox.client.stateSource = source
+
+				// When
+				result, err := operation.call(t.Context(), sandbox)
+
+				// Then: the socket's report decided; no sandbox was read.
+				require.NoError(t, err)
+				require.Equal(t, sandboxState(operation.status), result.State())
+				require.Zero(t, reads)
+			})
+		})
+	}
 }

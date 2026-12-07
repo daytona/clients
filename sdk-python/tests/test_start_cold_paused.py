@@ -28,10 +28,23 @@ def lifecycle_api(
     }
     reads = [
         httpx.Response(200, json=paused),  # get() builds the handle.
-        *([httpx.Response(200, json={**paused, "status": "stopped"})] if operation == "start" else []),
+        # A macOS sandbox seen reaching started is read once more.
         httpx.Response(200, json=running),
     ]
-    with respx.mock(base_url="http://api.invalid") as router:
+    # With the events stream off (conftest), the wait reads in batches: a
+    # cold start first passes through stopped, which is no failure for it.
+    item = {key: value for key, value in running.items() if key != "mac_boot_mode"}
+    batches = [
+        *(
+            [httpx.Response(200, json={"sandboxes": [{**item, "status": "stopped"}]})]
+            if operation == "start"
+            else []
+        ),
+        httpx.Response(200, json={"sandboxes": [item]}),
+    ]
+    # A refused request reads nothing: the wait's routes go unused then.
+    with respx.mock(base_url="http://api.invalid", assert_all_called=False) as router:
+        router.get("/sandboxes/batch-wait").mock(side_effect=batches)
         router.get("/sandboxes/sbx").mock(side_effect=reads)
         accepted = source_status == "paused" or (source_status == "stopped" and operation == "start")
         router.post(f"/sandboxes/sbx/{operation}").respond(
@@ -43,6 +56,23 @@ def lifecycle_api(
             ),
         )
         yield router
+
+
+def _assert_one_request_then_the_wait(
+    router: respx.Router, operation: Literal["start", "resume"], sandbox_class: str
+) -> None:
+    """The operation's one request comes first (nothing is read before it),
+    then the wait's batched reads, held for ``running``, and for macOS the
+    read after ``started``."""
+    calls = [(call.request.method, call.request.url.path) for call in router.calls[1:]]
+    batches = [call.request for call in router.calls[1:] if call.request.url.path == "/sandboxes/batch-wait"]
+    assert calls == [
+        ("POST", f"/sandboxes/sbx/{operation}"),
+        *[("GET", "/sandboxes/batch-wait")] * len(batches),
+        *([("GET", "/sandboxes/sbx")] if sandbox_class == "macos" else []),
+    ]
+    assert batches and batches[0].url.params["wait"] == "running"
+    assert len(batches) == (2 if operation == "start" else 1)
 
 
 @pytest.mark.anyio
@@ -69,12 +99,7 @@ async def test_async_lifecycle_uses_the_requested_boot_when_paused(
             )
 
         # Then completion follows the chosen boot, without substituting the other.
-        assert lifecycle_api.calls[-1].request.url.params["wait"] == "running"
-        assert [(call.request.method, call.request.url.path) for call in lifecycle_api.calls[1:]] == [
-            ("POST", f"/sandboxes/sbx/{operation}"),
-            *([("GET", "/sandboxes/sbx")] if operation == "start" else []),
-            ("GET", "/sandboxes/sbx"),
-        ]
+        _assert_one_request_then_the_wait(lifecycle_api, operation, sandbox_class)
         if entrypoint != "id":
             assert sandbox.state == "started"
             if sandbox_class == "macos":
@@ -104,12 +129,7 @@ def test_sync_lifecycle_uses_the_requested_boot_when_paused(
             )
 
         # Then the synchronous bridge preserves the requested operation and wait.
-        assert lifecycle_api.calls[-1].request.url.params["wait"] == "running"
-        assert [(call.request.method, call.request.url.path) for call in lifecycle_api.calls[1:]] == [
-            ("POST", f"/sandboxes/sbx/{operation}"),
-            *([("GET", "/sandboxes/sbx")] if operation == "start" else []),
-            ("GET", "/sandboxes/sbx"),
-        ]
+        _assert_one_request_then_the_wait(lifecycle_api, operation, sandbox_class)
         if entrypoint != "id":
             assert sandbox.state == "started"
             if sandbox_class == "macos":

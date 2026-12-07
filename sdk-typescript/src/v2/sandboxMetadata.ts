@@ -10,6 +10,7 @@ import { parseSandboxLifecycle, sandboxState } from './http.js'
 import { mibToGib } from './resources.js'
 import { badRequest } from './options.js'
 import { isBlank } from './pyText.js'
+import { usablePathId } from './pathSegment.js'
 import { arrayOf, checkResponse, nested } from './responseFields.js'
 import type { ResponseFields } from './responseFields.js'
 import type { ImageRef, MacBootMode, SandboxClass, SandboxDto, SandboxHandleJSON, SandboxInfo, SandboxLifecycle } from './types.js'
@@ -84,6 +85,10 @@ export function assertSandboxResponse(sandbox: unknown): asserts sandbox is Sand
   const checked = checkResponse<SandboxDto>(sandbox, SANDBOX, 'sandbox')
   // An empty or blank id or class is as unusable as a missing one.
   if (isBlank(checked.id)) throw badRequest('sandbox response is missing its id')
+  // The id is the path id of every request the handle makes: `.`, `..` or a
+  // lone surrogate would resolve to another path (as create and fork
+  // responses, and Go, refuse it).
+  if (!usablePathId(checked.id)) throw badRequest('sandbox response has an unusable id')
   if (checked.class !== undefined && isBlank(checked.class)) throw badRequest('sandbox response is missing its class')
   // The contract's `minimum: 0` (`int32?` above checks the upper bound).
   if ((checked.ssh_gateway_port ?? 0) < 0) throw badRequest('sandbox response has a negative ssh_gateway_port')
