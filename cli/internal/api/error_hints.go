@@ -56,8 +56,14 @@ func hintFor(ae *APIError) string {
 		}
 		return "this credential is not allowed to do that here"
 	case ae.Status == http.StatusNotImplemented && ae.Code == CodeSearchNotConfigured:
+		if path, _, _ := strings.Cut(ae.Path, "?"); path == "/snapshots/search" {
+			return "snapshot search is not enabled; omit --region to use `snapshot list` instead"
+		}
 		return "sandbox search is not enabled; use `sandbox list` (with --region to narrow) instead"
 	case ae.Status == http.StatusServiceUnavailable && ae.Code == CodeSearchUnavailable:
+		if path, _, _ := strings.Cut(ae.Path, "?"); path == "/snapshots/search" {
+			return "snapshot search is temporarily unavailable; retry, or omit --region to use `snapshot list`"
+		}
 		return "sandbox search is temporarily unavailable; retry, or use `sandbox list`"
 	case ae.Status == http.StatusServiceUnavailable && ae.Source == SourceProxy && ae.Code == CodeSandboxWaking:
 		return HintSandboxWaking

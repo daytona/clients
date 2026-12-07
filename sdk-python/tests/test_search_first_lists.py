@@ -19,7 +19,13 @@ import pytest
 from network_policy_test_server import FakeApi, PlannedResponse
 
 from daytona import AsyncDaytona, AsyncDaytonaV2Client, Daytona, DaytonaConfig
-from daytona.v2 import BadRequestError, DaytonaError, NotFoundError, SearchUnavailableError
+from daytona.v2 import (
+    BadRequestError,
+    DaytonaError,
+    NotFoundError,
+    SearchNotConfiguredError,
+    SearchUnavailableError,
+)
 from daytona.v2.services import _search_not_served, _search_or_list, _SearchProbe
 
 pytestmark = pytest.mark.anyio
@@ -586,3 +592,218 @@ async def test_a_410_from_the_list_right_after_a_search_miss_is_raised() -> None
         await _search_or_list(t, "search", "list", _SearchProbe())  # type: ignore[arg-type]
     assert raised.value.status_code == 410
     assert t.calls == ["search", "list"]
+
+
+async def test_snapshots_list_sends_single_region_filter() -> None:
+    body = {"snapshots": [_SNAPSHOT], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    page, paths = await _run([PlannedResponse(200, body)], lambda v2: v2.snapshots.list(region="us"))
+    assert paths == ["/snapshots/search?region_ids=us"]
+    assert [item.id for item in page.items] == ["snap_1"]
+
+
+@pytest.mark.parametrize("regions", [["us", "eu"], ("us", "eu")], ids=["list", "tuple"])
+async def test_snapshots_list_sends_sequence_region_filter_with_other_filters(
+    regions: list[str] | tuple[str, ...],
+) -> None:
+    body = {"snapshots": [_SNAPSHOT], "next_cursor": "n1", "total": 1, "total_relation": "eq"}
+    page, paths = await _run(
+        [PlannedResponse(200, body)],
+        lambda v2: v2.snapshots.list(
+            name="after-setup",
+            sandbox_id="sbx",
+            region=regions,
+            cursor="c1",
+            limit=5,
+        ),
+    )
+    request = urlsplit(paths[0])
+    assert request.path == "/snapshots/search"
+    assert parse_qs(request.query) == {
+        "name": ["after-setup"],
+        "sandbox_id": ["sbx"],
+        "region_ids": ["us,eu"],
+        "cursor": ["c1"],
+        "limit": ["5"],
+    }
+    assert [item.id for item in page.items] == ["snap_1"]
+    assert page.next_cursor == "n1"
+
+
+async def test_snapshots_list_sends_local_region_verbatim() -> None:
+    body = {"snapshots": [_SNAPSHOT], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    page, paths = await _run([PlannedResponse(200, body)], lambda v2: v2.snapshots.list(region="local"))
+    assert paths == ["/snapshots/search?region_ids=local"]
+    assert [item.id for item in page.items] == ["snap_1"]
+
+
+async def test_snapshots_list_with_region_none_omits_param_and_falls_back() -> None:
+    responses = [
+        PlannedResponse(501, _error("SEARCH_NOT_CONFIGURED")),
+        PlannedResponse(200, {"snapshots": [_SNAPSHOT], "next_cursor": None}),
+    ]
+    page, paths = await _run(responses, lambda v2: v2.snapshots.list(region=None))
+    assert paths == ["/snapshots/search", "/snapshots"]
+    assert [item.id for item in page.items] == ["snap_1"]
+
+
+async def test_snapshots_iter_forwards_region_and_snapshots_mutable_list() -> None:
+    responses = [
+        PlannedResponse(
+            200, {"snapshots": [_SNAPSHOT], "next_cursor": "p2", "total": 2, "total_relation": "eq"}
+        ),
+        PlannedResponse(
+            200,
+            {
+                "snapshots": [{**_SNAPSHOT, "id": "snap_2"}],
+                "next_cursor": None,
+                "total": 2,
+                "total_relation": "eq",
+            },
+        ),
+    ]
+
+    async def walk(v2: AsyncDaytonaV2Client) -> list[str]:
+        regions = ["us", "eu"]
+        ids: list[str] = []
+        async for snap in v2.snapshots.iter(region=regions, limit=1):
+            ids.append(snap.id)
+            regions.append("ap")
+        return ids
+
+    ids, paths = await _run(responses, walk)
+    assert ids == ["snap_1", "snap_2"]
+    assert len(paths) == 2
+    assert urlsplit(paths[0]).path == "/snapshots/search"
+    assert parse_qs(urlsplit(paths[0]).query) == {"limit": ["1"], "region_ids": ["us,eu"]}
+    assert urlsplit(paths[1]).path == "/snapshots/search"
+    assert parse_qs(urlsplit(paths[1]).query) == {"cursor": ["p2"], "limit": ["1"], "region_ids": ["us,eu"]}
+
+
+async def test_snapshots_list_with_region_raises_501_without_falling_back_and_sets_probe() -> None:
+    responses = [
+        PlannedResponse(501, _error("SEARCH_NOT_CONFIGURED")),
+        PlannedResponse(200, {"snapshots": [_SNAPSHOT], "next_cursor": None}),
+    ]
+
+    async def flow(v2: AsyncDaytonaV2Client) -> list[str]:
+        with pytest.raises(SearchNotConfiguredError) as raised:
+            await v2.snapshots.list(region="us")
+        assert (raised.value.status_code, raised.value.code) == (501, "SEARCH_NOT_CONFIGURED")
+        page = await v2.snapshots.list()
+        return [item.id for item in page.items]
+
+    ids, paths = await _run(responses, flow)
+    assert ids == ["snap_1"]
+    assert paths == ["/snapshots/search?region_ids=us", "/snapshots"]
+
+
+async def test_snapshots_list_with_region_raises_404_without_falling_back() -> None:
+    responses = [
+        PlannedResponse(404, _error("NOT_FOUND")),
+        PlannedResponse(200, {"snapshots": [_SNAPSHOT], "next_cursor": None}),
+    ]
+
+    async def flow(v2: AsyncDaytonaV2Client) -> list[str]:
+        with pytest.raises(NotFoundError) as raised:
+            await v2.snapshots.list(region="us")
+        assert raised.value.status_code == 404
+        page = await v2.snapshots.list()
+        return [item.id for item in page.items]
+
+    ids, paths = await _run(responses, flow)
+    assert ids == ["snap_1"]
+    assert paths == ["/snapshots/search?region_ids=us", "/snapshots"]
+
+
+async def test_snapshots_list_with_region_raises_503_without_setting_probe() -> None:
+    body = {"snapshots": [_SNAPSHOT], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    responses = [
+        PlannedResponse(503, _error("SEARCH_UNAVAILABLE")),
+        PlannedResponse(200, body),
+    ]
+
+    async def flow(v2: AsyncDaytonaV2Client) -> list[str]:
+        with pytest.raises(SearchUnavailableError) as raised:
+            await v2.snapshots.list(region="us")
+        assert (raised.value.status_code, raised.value.code) == (503, "SEARCH_UNAVAILABLE")
+        page = await v2.snapshots.list()
+        return [item.id for item in page.items]
+
+    ids, paths = await _run(responses, flow)
+    assert ids == ["snap_1"]
+    assert paths == ["/snapshots/search?region_ids=us", "/snapshots/search"]
+
+
+async def test_snapshots_list_with_region_bypasses_remembered_probe_and_recovers_on_200() -> None:
+    search_body = {"snapshots": [_SNAPSHOT], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    responses = [
+        PlannedResponse(501, _error("SEARCH_NOT_CONFIGURED")),
+        PlannedResponse(200, {"snapshots": [_SNAPSHOT], "next_cursor": None}),
+        PlannedResponse(501, _error("SEARCH_NOT_CONFIGURED")),
+        PlannedResponse(200, search_body),
+        PlannedResponse(200, search_body),
+    ]
+
+    async def flow(v2: AsyncDaytonaV2Client) -> list[str]:
+        # First unfiltered call falls back and marks search as not served.
+        await v2.snapshots.list()
+        # Region-filtered call still hits /snapshots/search and raises 501.
+        with pytest.raises(SearchNotConfiguredError):
+            await v2.snapshots.list(region="us")
+        # Once search is enabled, region-filtered call succeeds and clears probe.
+        await v2.snapshots.list(region="us")
+        # Next unfiltered call uses /snapshots/search again.
+        page = await v2.snapshots.list()
+        return [item.id for item in page.items]
+
+    ids, paths = await _run(responses, flow)
+    assert ids == ["snap_1"]
+    assert paths == [
+        "/snapshots/search",
+        "/snapshots",
+        "/snapshots/search?region_ids=us",
+        "/snapshots/search?region_ids=us",
+        "/snapshots/search",
+    ]
+
+
+def test_sync_snapshots_region_list_and_iter_parity() -> None:
+    responses = [
+        PlannedResponse(
+            200, {"snapshots": [_SNAPSHOT], "next_cursor": None, "total": 1, "total_relation": "eq"}
+        ),
+        PlannedResponse(
+            200, {"snapshots": [_SNAPSHOT], "next_cursor": "p2", "total": 2, "total_relation": "eq"}
+        ),
+        PlannedResponse(
+            200,
+            {
+                "snapshots": [{**_SNAPSHOT, "id": "snap_2"}],
+                "next_cursor": None,
+                "total": 2,
+                "total_relation": "eq",
+            },
+        ),
+        PlannedResponse(501, _error("SEARCH_NOT_CONFIGURED")),
+    ]
+    with FakeApi(responses) as api:
+        os.environ["DAYTONA_V2_API_URL"] = api.url
+        with Daytona(DaytonaConfig(api_key="key")) as root:
+            page = root.v2.snapshots.list(region="us")
+            regions = ["us", "eu"]
+            iter_ids: list[str] = []
+            for snap in root.v2.snapshots.iter(region=regions, limit=1):
+                iter_ids.append(snap.id)
+                regions.append("ap")
+            with pytest.raises(SearchNotConfiguredError):
+                root.v2.snapshots.list(region="us")
+        paths = [request.path for request in api.requests]
+    assert [item.id for item in page.items] == ["snap_1"]
+    assert iter_ids == ["snap_1", "snap_2"]
+    assert len(paths) == 4
+    assert paths[0] == "/snapshots/search?region_ids=us"
+    assert urlsplit(paths[1]).path == "/snapshots/search"
+    assert parse_qs(urlsplit(paths[1]).query) == {"limit": ["1"], "region_ids": ["us,eu"]}
+    assert urlsplit(paths[2]).path == "/snapshots/search"
+    assert parse_qs(urlsplit(paths[2]).query) == {"cursor": ["p2"], "limit": ["1"], "region_ids": ["us,eu"]}
+    assert paths[3] == "/snapshots/search?region_ids=us"

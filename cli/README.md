@@ -259,7 +259,9 @@ resource id and its `get` command; the operation keeps running on the server.
 `image list --platform` accepts only `true`, `false` or `any`.
 `image list --name` and `snapshot list --name` send an explicit empty name
 (`--name ''`) as `name=`, as the Python and TypeScript SDKs send it; `snapshot list
---sandbox <id>` lists the snapshots of one sandbox. `image create` without a
+--sandbox <id>` lists the snapshots of one sandbox, and `snapshot list --region`
+filters by snapshot home region (comma-separated for multiple; a broader region
+such as `earth` matches every region inside it; requires search). `image create` without a
 name, and `image capture` without `--name`, make an anonymous image, kept for
 `--idle-expiry` (a duration, or `max`) after its last use; omitted, it is kept
 for the longest the platform allows (7 days by default).
@@ -572,8 +574,8 @@ Flags every command takes: `--api-url`, `--api-key`, `--profile`, `--org`,
 `--file/-f`, `--no-wait`, `--timeout` and `--region` exist only on the
 commands that use them; any other command rejects them as unknown flags
 (exit 2). `--region` is on `sandbox create*`, `sandbox list`, `sandbox
-search`, `image list`, `image create`, `image build`, `reservation create`,
-`cpu-type list` and `mac-model list`. A renamed flag's old spelling is
+search`, `image list`, `image create`, `image build`, `snapshot list`,
+`reservation create`, `cpu-type list` and `mac-model list`. A renamed flag's old spelling is
 refused with a hint that names the new one.
 
 `daytona upgrade [path] [options...]` runs the SDK migration tool for the
@@ -648,13 +650,15 @@ never prompts:
   search, `sandbox list`, `image list`, `snapshot list`, `secret list`, and
   `volume list` read it. Secret and volume lists use their project-wide search
   routes; the other lists use one request spanning every region (for
-  `sandbox list`, `--region` becomes its
-  region filter; `image list` filters the results itself, keeping every image
+  `sandbox list` and `snapshot list`, `--region` becomes their
+  region filter, and `snapshot list --region` filters by snapshot home region,
+  accepting comma-separated regions and requiring search; `image list` filters
+  the results itself, keeping every image
   available in the region, not only those homed there), and the results are
   eventually consistent, so an item just created may
   be missing (`get` reads it at once). Where search is not served (`501
   SEARCH_NOT_CONFIGURED`, or `404` from an older API) all five fall back to
-  their list endpoints; `secret list` and `volume list` also fall back when an
+  their list endpoints (`snapshot list` only when `--region` is omitted); `secret list` and `volume list` also fall back when an
   older API answers their search path with the secret or volume named
   `search` instead of a page: `snapshot list` reads `GET /snapshots`, and
   `sandbox list` and `image list` query each distinct API
@@ -673,8 +677,8 @@ never prompts:
   catalogs (`region`, `cpu-type`, `mac-model`, `role`, `billing plan`) and the
   in-sandbox lists (`sandbox port list`, `sandbox process list`, `sandbox
   session list` / `commands`) are returned
-  whole and take no paging flags. An unknown `--region` on `sandbox list` or
-  `image list` is a usage error (exit 2) before any list request. When some
+  whole and take no paging flags. An unknown `--region` on `sandbox list`,
+  `image list` or `snapshot list` is a usage error (exit 2) before any list request. When some
   regions fail, the list prints the others' items with `"incomplete": true`
   and one `errors` entry per failed region, and exits **7**; when every region
   fails, the command fails with the first region's exit code, `code`,

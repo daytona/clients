@@ -77,6 +77,8 @@ func TestUsageErrorsExitTwo(t *testing.T) {
 		{"sandbox", "list", "--region="}, // an empty --region is refused everywhere
 		{"sandbox", "search", "q", "--region", " "},
 		{"image", "list", "--region="},
+		{"snapshot", "list", "--region="},
+		{"snapshot", "list", "--region", " "},
 		{"sandbox", "create", "--region="},
 	} {
 		_, stderr, code := runReported(t, cfgDir(t), nil, args...)
@@ -363,7 +365,6 @@ func TestRenamedFlagsNameTheirReplacement(t *testing.T) {
 func TestRegionFlagIsScoped(t *testing.T) {
 	for _, args := range [][]string{
 		{"volume", "list", "--region", "r"},
-		{"snapshot", "list", "--region", "r"},
 		{"config", "path", "--region", "r"},
 		{"sandbox", "get", "s", "--region", "r"},
 	} {
@@ -374,7 +375,7 @@ func TestRegionFlagIsScoped(t *testing.T) {
 	for _, path := range [][]string{
 		{"sandbox", "create"}, {"sandbox", "create-from-snapshot"}, {"sandbox", "create-macos"},
 		{"sandbox", "list"}, {"sandbox", "search"}, {"image", "list"}, {"image", "create"},
-		{"image", "build"}, {"reservation", "create"}, {"cpu-type", "list"}, {"mac-model", "list"},
+		{"image", "build"}, {"snapshot", "list"}, {"reservation", "create"}, {"cpu-type", "list"}, {"mac-model", "list"},
 	} {
 		cmd, _, err := NewRoot(io.Discard, io.Discard).Find(path)
 		require.NoError(t, err)

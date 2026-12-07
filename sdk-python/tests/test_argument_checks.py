@@ -1273,3 +1273,38 @@ async def test_a_reserved_port_can_still_be_unexposed(port: int) -> None:
     assert [(request.method, request.path) for request in fake.requests] == [
         ("DELETE", f"/sandboxes/sbx/ports/{port}"),
     ]
+
+
+_INVALID_SNAPSHOT_REGIONS: list[tuple[str, object]] = [
+    ("empty string", ""),
+    ("empty list", []),
+    ("list with empty string", [""]),
+    ("string with comma", "a,b"),
+    ("list item with comma", ["us,eu"]),
+    ("number", 5),
+    ("dict", {"r": "x"}),
+    ("bytes", b"us"),
+    ("list with number", [1]),
+    ("string with lone surrogate", "a\ud800b"),
+    ("list with lone surrogate", ["us", "a\ud800b"]),
+]
+
+
+@pytest.mark.parametrize(
+    ("label", "value"),
+    _INVALID_SNAPSHOT_REGIONS,
+    ids=[case[0] for case in _INVALID_SNAPSHOT_REGIONS],
+)
+@pytest.mark.parametrize("method", ["list", "iter"])
+async def test_snapshots_invalid_region_is_refused_before_any_request(
+    api: FakeApi, method: str, label: str, value: object
+) -> None:
+    del label
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(BadRequestError) as raised:
+            if method == "list":
+                await root.v2.snapshots.list(region=value)  # type: ignore[arg-type]
+            else:
+                await anext(root.v2.snapshots.iter(region=value))  # type: ignore[arg-type]
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
+    assert api.requests == []

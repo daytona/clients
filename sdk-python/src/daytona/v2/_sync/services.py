@@ -369,11 +369,12 @@ class SnapshotsService:
         *,
         name: Optional[str] = None,
         sandbox_id: Optional[str] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
     ) -> Iterator[Snapshot]:
         return self._bridge.iterate(
-            self._impl.iter(name=name, sandbox_id=sandbox_id, cursor=cursor, limit=limit)
+            self._impl.iter(name=name, sandbox_id=sandbox_id, region=region, cursor=cursor, limit=limit)
         )
 
     def list(
@@ -381,6 +382,7 @@ class SnapshotsService:
         *,
         name: Optional[str] = None,
         sandbox_id: Optional[str] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
     ) -> ListResult[Snapshot]:
@@ -390,9 +392,17 @@ class SnapshotsService:
         snapshot you just captured may be missing until the index catches up; :meth:`get`
         reads it at once) and, on a deployment without search,
         ``GET /snapshots``.
+
+        ``region`` filters by snapshot home region (``region_id``). Pass a
+        single region ID or a sequence of region IDs (any-of). Broader region
+        identifiers (such as geo groups or ``earth``) are expanded server-side.
+        Filtering by ``region`` requires the search route and does not fall
+        back to ``GET /snapshots``.
         """
         return self._bridge.call(
-            lambda: self._impl.list(name=name, sandbox_id=sandbox_id, cursor=cursor, limit=limit)
+            lambda: self._impl.list(
+                name=name, sandbox_id=sandbox_id, region=region, cursor=cursor, limit=limit
+            )
         )
 
 

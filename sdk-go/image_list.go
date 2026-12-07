@@ -32,11 +32,15 @@ func (r artifactListReader) read(ctx context.Context, query url.Values) (JSONVal
 		return raw, err
 	}
 	err := read(r.path + "/search")
-	if errorStatus(err) == 404 || (errorStatus(err) == 501 && errors.Is(err, ErrSearchNotConfigured)) {
+	if isSearchNotServed(err) {
 		r.fallback.Store(true)
 		err = read(r.path)
 	}
 	return raw, err
+}
+
+func isSearchNotServed(err error) bool {
+	return errorStatus(err) == 404 || (errorStatus(err) == 501 && errors.Is(err, ErrSearchNotConfigured))
 }
 
 func artifactFilters(query url.Values, name, sandboxID string) error {

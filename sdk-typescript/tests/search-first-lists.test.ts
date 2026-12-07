@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { BadRequestError, DaytonaError, SearchUnavailableError } from '../src/v2/index'
-import { SearchProbe, searchNotServed, searchOrList } from '../src/v2/searchFirst'
+import { BadRequestError, DaytonaError, NotFoundError, SearchNotConfiguredError, SearchUnavailableError } from '../src/v2/index'
+import { SearchProbe, searchNotServed, searchOnly, searchOrList } from '../src/v2/searchFirst'
 import { createDaytonaError } from '../src/v2/errors/DaytonaError'
 import { imageWire, snapshotWire } from './artifactFixtures'
 import { clientAt } from './helpers/client'
@@ -326,5 +326,186 @@ describe('a remembered search-off deployment that switches to search', () => {
     }
     await expect(searchOrList(search, list, new SearchProbe())).rejects.toMatchObject({ statusCode: 410 })
     expect(calls).toEqual(['search', 'list'])
+  })
+})
+
+describe('snapshots.list region filter', () => {
+  const snapPage = (items: readonly unknown[], cursor: string | null = null) => ({
+    snapshots: items,
+    next_cursor: cursor,
+    total: items.length,
+    total_relation: 'eq',
+  })
+
+  it('sends region_ids for a single region on GET /snapshots/search', async () => {
+    const result = await run(
+      [{ status: 200, body: snapPage([snapshotWire({ id: 'snap_us' })], 'n1') }],
+      (client) => client.v2.snapshots.list({ region: 'us' }),
+    )
+    expect(result.paths).toEqual(['/snapshots/search?region_ids=us'])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['snap_us'])
+    expect(result.page?.nextCursor).toBe('n1')
+  })
+
+  it('sends comma-joined region_ids combined with name, sandboxId, limit, and cursor', async () => {
+    const result = await run(
+      [{ status: 200, body: snapPage([snapshotWire({ id: 'snap_1' })]) }],
+      (client) => client.v2.snapshots.list({ region: ['us', 'eu'], name: 'saved', sandboxId: 'sbx', limit: 5, cursor: 'c1' }),
+    )
+    expect(result.paths).toHaveLength(1)
+    const request = new URL(result.paths[0] ?? '', 'https://api.example')
+    expect(request.pathname).toBe('/snapshots/search')
+    expect(Object.fromEntries(request.searchParams)).toEqual({
+      cursor: 'c1',
+      limit: '5',
+      name: 'saved',
+      sandbox_id: 'sbx',
+      region_ids: 'us,eu',
+    })
+  })
+
+  it('sends region "local" verbatim without rewriting or stripping', async () => {
+    const result = await run(
+      [{ status: 200, body: snapPage([snapshotWire({ id: 'snap_local' })]) }],
+      (client) => client.v2.snapshots.list({ region: 'local' }),
+    )
+    expect(result.paths).toEqual(['/snapshots/search?region_ids=local'])
+  })
+
+  it.each([
+    ['null', { region: null as never }],
+    ['undefined', { region: undefined }],
+  ] as const)('omits region_ids and preserves fallback when region is %s', async (_label, options) => {
+    const result = await run(
+      [
+        { status: 501, body: errorBody('SEARCH_NOT_CONFIGURED') },
+        { status: 200, body: { snapshots: [snapshotWire({ id: 'snap_1' })], next_cursor: null } },
+      ],
+      (client) => client.v2.snapshots.list(options),
+    )
+    expect(result.paths).toEqual(['/snapshots/search', '/snapshots'])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['snap_1'])
+  })
+
+  it('snapshots.iter sends region_ids on every page and ignores caller array mutations after page 1', async () => {
+    const regions = ['us', 'eu']
+    const result = await run(
+      [
+        { status: 200, body: snapPage([snapshotWire({ id: 'snap_1' })], 'p2') },
+        { status: 200, body: snapPage([snapshotWire({ id: 'snap_2' })], null) },
+      ],
+      async (client) => {
+        const items: { id: string }[] = []
+        for await (const snap of client.v2.snapshots.iter({ region: regions, limit: 1 })) {
+          items.push(snap)
+          regions.splice(0, regions.length, 'ap')
+        }
+        return { items }
+      },
+    )
+    expect(result.page?.items.map((item) => item.id)).toEqual(['snap_1', 'snap_2'])
+    expect(result.paths).toHaveLength(2)
+    const first = new URL(result.paths[0] ?? '', 'https://api.example')
+    const second = new URL(result.paths[1] ?? '', 'https://api.example')
+    expect(first.pathname).toBe('/snapshots/search')
+    expect(Object.fromEntries(first.searchParams)).toEqual({ limit: '1', region_ids: 'us,eu' })
+    expect(second.pathname).toBe('/snapshots/search')
+    expect(Object.fromEntries(second.searchParams)).toEqual({ cursor: 'p2', limit: '1', region_ids: 'us,eu' })
+  })
+
+  it('rejects 501 SEARCH_NOT_CONFIGURED with SearchNotConfiguredError, no fallback, and marks probe', async () => {
+    const result = await run(
+      [
+        { status: 501, body: errorBody('SEARCH_NOT_CONFIGURED') },
+        { status: 200, body: { snapshots: [snapshotWire({ id: 'snap_1' })], next_cursor: null } },
+      ],
+      async (client) => {
+        await expect(client.v2.snapshots.list({ region: 'us' })).rejects.toBeInstanceOf(SearchNotConfiguredError)
+        // Probe was marked notServed, so a subsequent unfiltered list goes straight to /snapshots.
+        return client.v2.snapshots.list()
+      },
+    )
+    expect(result.paths).toEqual(['/snapshots/search?region_ids=us', '/snapshots'])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['snap_1'])
+  })
+
+  it('rejects 404 with NotFoundError, no fallback, and marks probe', async () => {
+    const result = await run(
+      [
+        { status: 404, body: errorBody('NOT_FOUND') },
+        { status: 200, body: { snapshots: [snapshotWire({ id: 'snap_1' })], next_cursor: null } },
+      ],
+      async (client) => {
+        await expect(client.v2.snapshots.list({ region: 'us' })).rejects.toBeInstanceOf(NotFoundError)
+        return client.v2.snapshots.list()
+      },
+    )
+    expect(result.paths).toEqual(['/snapshots/search?region_ids=us', '/snapshots'])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['snap_1'])
+  })
+
+  it('rejects 503 SEARCH_UNAVAILABLE with SearchUnavailableError and leaves probe unchanged', async () => {
+    const result = await run(
+      [
+        { status: 503, body: errorBody('SEARCH_UNAVAILABLE') },
+        { status: 200, body: snapPage([snapshotWire({ id: 'snap_1' })]) },
+      ],
+      async (client) => {
+        await expect(client.v2.snapshots.list({ region: 'us' })).rejects.toBeInstanceOf(SearchUnavailableError)
+        // Probe was not marked notServed, so the next unfiltered list still reads /snapshots/search.
+        return client.v2.snapshots.list()
+      },
+    )
+    expect(result.paths).toEqual(['/snapshots/search?region_ids=us', '/snapshots/search'])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['snap_1'])
+  })
+
+  it('bypasses remembered probe.notServed, rejects on 501, and clears probe on 200', async () => {
+    const result = await run(
+      [
+        // 1. Unfiltered list probes search (501) -> falls back to /snapshots, sets probe.notServed = true.
+        { status: 501, body: errorBody('SEARCH_NOT_CONFIGURED') },
+        { status: 200, body: { snapshots: [snapshotWire({ id: 'snap_1' })], next_cursor: null } },
+        // 2. Filtered list still calls /snapshots/search -> rejects on 501, no fallback.
+        { status: 501, body: errorBody('SEARCH_NOT_CONFIGURED') },
+        // 3. Search comes back online: filtered list calls /snapshots/search -> 200, clears probe.notServed.
+        { status: 200, body: snapPage([snapshotWire({ id: 'snap_2' })]) },
+        // 4. Subsequent unfiltered list now reads /snapshots/search again.
+        { status: 200, body: snapPage([snapshotWire({ id: 'snap_3' })]) },
+      ],
+      async (client) => {
+        await client.v2.snapshots.list()
+        await expect(client.v2.snapshots.list({ region: 'us' })).rejects.toBeInstanceOf(SearchNotConfiguredError)
+        const filtered = await client.v2.snapshots.list({ region: 'us' })
+        expect(filtered.items.map((item) => item.id)).toEqual(['snap_2'])
+        return client.v2.snapshots.list()
+      },
+    )
+    expect(result.paths).toEqual([
+      '/snapshots/search',
+      '/snapshots',
+      '/snapshots/search?region_ids=us',
+      '/snapshots/search?region_ids=us',
+      '/snapshots/search',
+    ])
+    expect(result.page?.items.map((item) => item.id)).toEqual(['snap_3'])
+  })
+})
+
+describe('searchOnly', () => {
+  it('clears probe on success, marks probe on searchNotServed, and preserves probe on other errors', async () => {
+    const probe = new SearchProbe()
+    probe.notServed = true
+    expect(await searchOnly(() => Promise.resolve('ok'), probe)).toBe('ok')
+    expect(probe.notServed).toBe(false)
+
+    await expect(searchOnly(() => Promise.reject(createDaytonaError('down', 503, 'SEARCH_UNAVAILABLE')), probe)).rejects.toMatchObject({ statusCode: 503 })
+    expect(probe.notServed).toBe(false)
+
+    await expect(searchOnly(() => Promise.reject(createDaytonaError('off', 501, 'SEARCH_NOT_CONFIGURED')), probe)).rejects.toMatchObject({ statusCode: 501 })
+    expect(probe.notServed).toBe(true)
+
+    await expect(searchOnly(() => Promise.reject(createDaytonaError('bad', 400, 'BAD_REQUEST')), probe)).rejects.toMatchObject({ statusCode: 400 })
+    expect(probe.notServed).toBe(true)
   })
 })
