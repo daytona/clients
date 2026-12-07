@@ -1363,6 +1363,8 @@ class Sandbox(SandboxDto):
                 switches without a restart; otherwise, and for a stopped or archived Sandbox, the new URL is
                 used from the next start. Can be combined with the other settings; if such a call fails,
                 those settings may already have been applied, so retry with only ``outbound_proxy_url``.
+                A blank (whitespace-only) value is refused. While the runner applies the new URL, other
+                changes to the Sandbox may be refused with a conflict; retry them.
             request_timeout (float | None): Optional client-side request timeout in seconds. Client-side
                 only. It bounds how long the SDK waits for the HTTP response and does not cancel
                 the operation on the server. Positive values under 1 second are rounded up to 1

@@ -1315,6 +1315,8 @@ export class Sandbox {
    *   without one. On supported runners a running sandbox switches without a restart; otherwise, and for a stopped
    *   or archived sandbox, the new URL is used from the next start. It can be combined with the other settings; if
    *   such a call fails, those settings may already have been applied, so retry with only `outboundProxyUrl`.
+   *   A blank (whitespace-only) value is refused. While the runner applies the new URL, other changes to the sandbox
+   *   may be refused with a conflict (409); retry them.
    *
    * @example
    * // Pause internet (outbound blocked)

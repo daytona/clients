@@ -573,6 +573,8 @@ public class Sandbox {
      * Sandbox switches without a restart; otherwise, and for a stopped or archived Sandbox, the new URL
      * is used from the next start. It can be combined with the other settings; if such a call fails,
      * those settings may already have been applied, so retry with only {@code outboundProxyUrl}.
+     * A blank (whitespace-only) value is refused. While the runner applies the new URL, other changes
+     * to the Sandbox may be refused with a conflict; retry them.
      *
      * <pre>{@code
      * // Rotate the proxy credentials

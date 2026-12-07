@@ -2163,7 +2163,8 @@ func (s *Sandbox) doSetAutoDeleteInterval(ctx context.Context, intervalMinutes *
 // be added to a sandbox created without one. On supported runners a running sandbox switches without
 // a restart; otherwise, and for a stopped or archived sandbox, the new URL is used from the next start.
 // It can be combined with the other fields; if such a call fails, those fields may already have been
-// applied, so retry with only OutboundProxyUrl.
+// applied, so retry with only OutboundProxyUrl. A blank (whitespace-only) value is refused. While the
+// runner applies the new URL, other changes to the sandbox may be refused with a conflict; retry them.
 //
 // Example:
 //

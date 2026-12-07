@@ -705,7 +705,8 @@ directly; removal is permanent for the Sandbox, so to switch proxies pass the ne
 cannot be added to a Sandbox created without one. On supported runners a running Sandbox switches
 without a restart; otherwise, and for a stopped or archived Sandbox, the new URL is used from the next
 start. Can be combined with the other settings; if such a call fails, those settings may already have
-been applied, so retry with only outbound_proxy_url.
+been applied, so retry with only outbound_proxy_url. A blank (whitespace-only) value is refused. While
+the runner applies the new URL, other changes to the Sandbox may be refused with a conflict; retry them.
 
 **Returns**:
 
