@@ -68,7 +68,7 @@
     "@types/tar": "^7.0.87",
     "esbuild": "~0.28.2",
     "eslint": "^10.15.0",
-    "eslint-config-prettier": "10.1.8",
+    "eslint-config-prettier": "10.1.9",
     "eslint-plugin-react": "7.37.5",
     "eslint-plugin-react-hooks": "7.1.1",
     "fix-esm-import-path": "^1.10.3",
