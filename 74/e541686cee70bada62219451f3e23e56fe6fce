@@ -1,0 +1,30 @@
+sdk-go/sandbox_info.go
+  s_452c5947994872::t_112ef5bb5ee420 42-45
+changelog.d/sandbox-desktop.added.md
+  s_452c5947994872::t_e62ed65ca826f6 7-9
+  s_452c5947994872::t_112ef5bb5ee420 6
+sdk-go/desktop_test.go
+  s_452c5947994872::t_0dd5105c342753 86-90
+  s_452c5947994872::t_6c971c710f2070 11
+  s_452c5947994872::t_fbe03856a19155 8-9,85,91-106,201-204,207-210,213-215,217-219,222-226,228
+sdk-go/desktop.go
+  s_452c5947994872::t_fbe03856a19155 49-50,80-82,92-100
+sdk-go/README.md
+  s_452c5947994872::t_112ef5bb5ee420 98-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "74e541686cee70bada62219451f3e23e56fe6fce",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

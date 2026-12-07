@@ -1,0 +1,16 @@
+README.md
+  h_e7759ddd73fa65 119
+changelog.d/827-httpx-floor.breaking.md
+  h_e7759ddd73fa65 2-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e245e23392a6d4120e51fac159a1bcfec2468679",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

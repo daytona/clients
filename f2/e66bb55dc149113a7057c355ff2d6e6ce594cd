@@ -1,0 +1,28 @@
+sdk-python/src/daytona/v2/_gen/api/models/image_source_value.py
+  s_1fdd18cc0c3604::t_caa779752b2af1 81-83
+sdk-python/tests/test_generated_one_of_fields.py
+  s_1fdd18cc0c3604::t_4a5951665b4250 226-239
+sdk-python/src/daytona/v2/_gen/api/models/public_image_source.py
+  s_1fdd18cc0c3604::t_caa779752b2af1 75-77
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_secret_attachment.py
+  s_1fdd18cc0c3604::t_caa779752b2af1 74-76
+sdk-python/gen/templates/model_oneof.mustache
+  s_1fdd18cc0c3604::t_caa779752b2af1 89-95
+  s_1fdd18cc0c3604::t_19469d6577b7e8 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2e66bb55dc149113a7057c355ff2d6e6ce594cd",
+  "prompts": {},
+  "sessions": {
+    "s_1fdd18cc0c3604": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3dd5363ffeYjtsIdKrSfIn1c",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

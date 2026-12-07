@@ -1,0 +1,62 @@
+.github/workflows/ax_evals_config.yaml
+  s_2e7541ac1b8811::t_6ada05ffec7032 40
+.github/dependabot.yml
+  s_380e43db49cd67::t_466191f1f122d1 209-222
+.github/workflows/tooling.yaml
+  s_380e43db49cd67::t_66cb7aa4ab8dc1 15,50
+.github/workflows/cli-ci.yaml
+  s_380e43db49cd67::t_466191f1f122d1 8,15
+scripts/sdk-version_test.sh
+  s_380e43db49cd67::t_4f7538815566ca 115-159
+scripts/sdk-version.sh
+  s_380e43db49cd67::t_466191f1f122d1 5,25-29,46,84,88,104-108,110,113,116,120,123
+.github/CODEOWNERS
+  s_380e43db49cd67::t_66cb7aa4ab8dc1 44-46
+scripts/mcp-publish_test.sh
+  s_380e43db49cd67::t_66cb7aa4ab8dc1 1-13,15-24,26-71,86-160,165-174,178,192,204
+  s_380e43db49cd67::t_18b4f9e1347444 14,25,72-85,161-164,175-177,179-191,193-203
+.licenserc.yaml
+  s_380e43db49cd67::t_466191f1f122d1 42-43
+.github/workflows/sdk_publish.yaml
+  s_380e43db49cd67::t_8586445de04f53 690
+  s_380e43db49cd67::t_66cb7aa4ab8dc1 834
+  s_380e43db49cd67::t_7ac83554d6504d 7-9,38,45-48,142,246-248,337-346,460-462,584,625-627,719-721,835-855,1639-1659
+  s_bb0f2a5c3e6b3b::t_6a31bcef40ae79 1660
+.github/workflows/mcp-ci.yaml
+  s_380e43db49cd67::t_4f7538815566ca 51
+  s_380e43db49cd67::t_466191f1f122d1 1-50,52-59
+.github/workflows/ci-passed-rerun.yaml
+  s_380e43db49cd67::t_466191f1f122d1 22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e18d77428aa86cb7f9932d7a4d5556e4521d0db0",
+  "prompts": {},
+  "sessions": {
+    "s_2e7541ac1b8811": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd5c348fffe5GiFd7xZcgOrfQ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_380e43db49cd67": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd5cb2c1ffebGcN5Hut3agW25",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_bb0f2a5c3e6b3b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd5c553dffehtb5yVPBLEYU7D",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

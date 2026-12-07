@@ -1,0 +1,27 @@
+sdk-python/src/daytona/v2/sandbox.py
+  s_4e3f9dcca99e0b::t_b549c9ea3316a2 3075-3080,3095-3096,3098-3100,3102
+  s_4e3f9dcca99e0b::t_c04ff2632049e6 3074
+  s_4e3f9dcca99e0b::t_02545b74bb7ed5 3093-3094
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_0020d9d102ca46 20,27,7542
+  s_4e3f9dcca99e0b::t_93ab59deb5da1e 7500-7541,7543-7592,7601-7611
+  s_4e3f9dcca99e0b::t_bf2b9682c60c39 7593-7600
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_02545b74bb7ed5 1932-1936
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f33db8016f3f7b881154b5579c17ed8be49b1d06",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

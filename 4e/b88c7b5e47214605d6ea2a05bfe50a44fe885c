@@ -1,0 +1,19 @@
+changelog.d/850-v0-pin.changed.md
+  s_bcf6cd5b61a015::t_79b3b5203d748e 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4eb88c7b5e47214605d6ea2a05bfe50a44fe885c",
+  "prompts": {},
+  "sessions": {
+    "s_bcf6cd5b61a015": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4cd41cfffeYXsvdT7HtoBOUc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

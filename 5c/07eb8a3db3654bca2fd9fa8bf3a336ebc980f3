@@ -1,0 +1,28 @@
+sdk-go/internal/events/flush_pace_test.go
+  s_4e3f9dcca99e0b::t_2168bb43361925 1-71,74-103,106-119
+  s_4e3f9dcca99e0b::t_6d3524c6083e5e 72-73,104-105
+sdk-go/internal/events/socket.go
+  s_4e3f9dcca99e0b::t_27b96db7d93e51 55-57,200
+sdk-go/internal/events/hub.go
+  s_4e3f9dcca99e0b::t_27b96db7d93e51 186-188,358-360,362-363
+sdk-go/internal/events/subscriptions.go
+  s_4e3f9dcca99e0b::t_27b96db7d93e51 158-172,174
+sdk-go/internal/events/timers_test.go
+  s_4e3f9dcca99e0b::t_b6930a8be0030f 238,247
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5c07eb8a3db3654bca2fd9fa8bf3a336ebc980f3",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

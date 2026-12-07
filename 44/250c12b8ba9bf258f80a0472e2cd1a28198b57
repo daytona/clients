@@ -1,0 +1,25 @@
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_2e340dcf6d57b4 1519-1526,1555-1558,1563-1565
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_2e340dcf6d57b4 1588-1595,1624-1627,1632-1634
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_2e340dcf6d57b4 486-493,522-525,530-532
+changelog.d/wait-poll-spacing.changed.md
+  s_4e3f9dcca99e0b::t_db3cd0c760bcab 6-14
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "44250c12b8ba9bf258f80a0472e2cd1a28198b57",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

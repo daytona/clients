@@ -1,0 +1,16 @@
+package.json
+  h_e7759ddd73fa65 43
+yarn.lock
+  h_e7759ddd73fa65 6847,13903
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "028e9c0f9fc5f8932146c29efd05abb2796acedf",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

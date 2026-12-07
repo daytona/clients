@@ -1,0 +1,22 @@
+cli/internal/mcp/server/testdata/project-tools.json
+  h_e7759ddd73fa65 431
+cli/internal/mcp/server/testdata/project-writes.json
+  h_e7759ddd73fa65 600
+cli/internal/mcp/server/testdata/project.json
+  h_e7759ddd73fa65 524
+cli/internal/mcp/tools/list_test.go
+  h_e7759ddd73fa65 10,67-113
+cli/internal/mcp/tools/register.go
+  h_e7759ddd73fa65 7-9,14-22,73-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "40302233941e31202cf4d9afd33302903e2ed550",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

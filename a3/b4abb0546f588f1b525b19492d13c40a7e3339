@@ -1,0 +1,18 @@
+cli/internal/api/wake_test.go
+  h_e7759ddd73fa65 11,28,30,46
+sdk-go/project_lifecycle_parse_test.go
+  h_e7759ddd73fa65 51,79
+sdk-typescript/tests/project-lifecycle.test.ts
+  h_e7759ddd73fa65 128-130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a3b4abb0546f588f1b525b19492d13c40a7e3339",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

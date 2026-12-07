@@ -1,0 +1,19 @@
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_c972b98c23ce9e 1167-1171,1182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "51797fa15108b3b0fc96daa9ca64259f6c1b73b3",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

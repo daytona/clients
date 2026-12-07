@@ -1,0 +1,179 @@
+cli/README.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 417-521,544,549,587-589,908-909,918-920,1043-1044
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_status_response.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 23,26,44-45,48,96-98,109-118,133-134
+sdk-python/src/daytona/v2/_gen/toolbox/__init__.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 25
+contract/api-openapi.json
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 3622,3643,5672-5675,5677,6670-6707,7608,9887-9897,10711,12560,13399,13757,13759-13761,15202,15208-15225,21014,25768-25785,25881-25898,29688,30254,31861,33415,33417-33419
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_start_request.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 22,39-41,87-91,109
+cli/internal/mgmt/client_invites.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 17,29,37,45,52
+sdk-python/src/daytona/v2/types.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 572-573
+cli/cmd/login_only_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 211,281-298,331-332,340,352
+cli/internal/mgmt/client.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 24,56,96-121,137
+sdk-go/computer_use_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 8,148-168
+  s_4e3f9dcca99e0b::t_44b4c1b1048370 169-172
+changelog.d/809-sandbox-usage-history.breaking.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-4
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 551-555,1480-1528
+  s_4e3f9dcca99e0b::t_6d95acfe7ad540 1529
+cli/cmd/service_account.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 44-46,53,129-131,141
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_desktop_environment.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-55
+cli/cmd/member_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 24,37-38,62,143
+sdk-python/tests/test_sandbox_ssh_gateway.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-233
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 475-479,1338-1386
+  s_4e3f9dcca99e0b::t_14a97d72d69311 1387
+cli/cmd/key_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 64
+sdk-python/src/daytona/v2/_gen/api/__init__.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 184-185
+sdk-python/src/daytona/v2/sandbox.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 260-261,590-611,2563-2564,2594-2599
+cli/cmd/sandbox_logs.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 65,68
+cli/cmd/login_only.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 7,22-24,27-28,44-52,101-107,111,114,117,122
+sdk-typescript/src/v2/Sandbox.ts
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 381-398
+cli/cmd/member.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 62,87-89,105
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 857-879
+changelog.d/cli-custom-roles.added.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-8
+sdk-python/tests/test_desktop.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 360-395
+sdk-typescript/src/v2/gen/api.ts
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 55,1278,4971-4973,4990-4992,6050-6054,6057,6516-6550,6980-6982,8106-8112,8486-8487,10111,10327,10330,11180,11190-11200,17571-17581,17641-17651,19801,20115,21054,21928,21931
+sdk-python/src/daytona/v2/_api_core.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 555-563
+cli/cmd/org_region.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-743
+changelog.d/cli-org-regions.added.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-10
+cli/internal/mgmt/client_regions.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-143
+sdk-go/internal/gen/toolbox/models.gen.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 24-41,564-566,855-856,864-866
+cli/cmd/sandbox_create_more_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 45-55
+  s_4e3f9dcca99e0b::t_fe94a5f0c9d64f 42-44
+cli/internal/mgmt/client_keys.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 17,29,34,46
+cli/cmd/sandbox_logs_more_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 64-65,67-68
+sdk-python/src/daytona/v2/_gen/api/models/update_preview_warning_request.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 37
+cli/gen/toolbox/types.gen.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 24-41,564-566,855-856,864-866
+sdk-go/sandbox_info.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 54-63
+sdk-typescript/src/v2/types.ts
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 723-725
+cli/internal/mgmt/client_members.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 31,40,48,55,65,77,84
+cli/cmd/config.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 41-42
+cli/cmd/contract_fixtures_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 6-10,27-56
+sdk-python/src/daytona/v2/_gen/api/models/outbound_proxy.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-112
+sdk-python/src/daytona/v2/_gen/api/models/outbound_proxy_settings.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-104
+sdk-python/src/daytona/v2/_gen/api/models/exchange_token_request.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 73,76
+sdk-typescript/src/v2/gen/toolbox.ts
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 522,622,640,1869-1870,2198,2206-2207,4387,4396,4441,4769,4778,4823
+sdk-go/internal/gen/api/models.gen.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 3629-3631,3641-3643,4633-4637,5171-5201,5717-5719,6974-6979,7396-7397
+sdk-go/sandbox_info_parse.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 8,68-71,89,98-111
+sdk-typescript/src/v2/gen/toolbox-enums.ts
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 4
+sdk-typescript/tests/computer-use-status-parse.test.ts
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 68-76
+sdk-python/src/daytona/v2/_gen/api/models/project_data_policy.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 42
+cli/internal/mgmt/client_paths_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-64
+sdk-python/src/daytona/v2/_gen/api/models/set_sandbox_network_policy_request.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 22,41-42,85-87,98-102,117-118
+cli/internal/mgmt/client_roles.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-86
+sdk-typescript/tests/sandbox-ssh-gateway.test.ts
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-134
+cli/internal/mgmt/client_budgets.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 24,34,42
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 193-198,564-609
+sdk-python/src/daytona/v2/computer_use_core.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 7,407-413,415-420,422,424,427,433,508
+cli/cmd/root.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 135
+changelog.d/docs-sandbox-telemetry.changed.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-6
+cli/internal/input/request_fields_gen.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 51-54,147-150
+cli/cmd/invite.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 131-135,160
+cli/cmd/role_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-285
+sdk-python/src/daytona/v2/_gen/api/models/network_policy_rules.py
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 22,41-42,44,89-91,117
+cli/gen/api/types.gen.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 3629-3631,3641-3643,4633-4637,5171-5201,5717-5719,6974-6979,7396-7397
+sdk-typescript/src/v2/sandboxMetadata.ts
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 20,74,88-89,125-128,164-166
+changelog.d/809-cli-outbound-proxy.added.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-5
+cli/cmd/invite_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 133
+cli/cmd/org_region_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-378
+cli/cmd/blank_args_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 103
+cli/cmd/cli_contract_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 230
+cli/internal/mgmt/client_service_accounts.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 17,38,46,53,63,70
+sdk-go/sandbox_ssh_gateway_test.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-135
+cli/cmd/org.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 136-137
+contract/toolbox-openapi.json
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 540-548,1268-1278,1286,1311-1332,5114,5151,5161,5211,5802,5839,5849,5899,5910
+cli/cmd/role.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 7-12,14-16,18,27-203,205-208,210-299,302-490
+changelog.d/sandbox-ssh-gateway.added.md
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 1-11
+cli/internal/mgmt/client_limits.go
+  s_4e3f9dcca99e0b::t_80ea114fd086e0 26,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3190a0c8814e1f81a9e2690d2a8590a0d05c2cb6",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

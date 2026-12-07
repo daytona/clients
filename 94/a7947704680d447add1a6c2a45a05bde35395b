@@ -1,0 +1,174 @@
+cli/internal/mcp/tools/render_errors.go
+  s_f845b6f25e91ec::t_827f25267cc5cd 44
+scripts/ax-evals/sync.py
+  s_f845b6f25e91ec::t_50688c0f35cda1 146,204-208
+cli/internal/mcp/tools/round2_links_list_test.go
+  s_f845b6f25e91ec::t_3e4937875676d0 1-12,15-58,60
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 13-14
+  s_f845b6f25e91ec::t_a137c3cc416e8d 59
+cli/hack/mcpgen/contract.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 21-22
+  s_f845b6f25e91ec::t_41763d2e13b4d8 12,20,23-24,30-34
+  s_f845b6f25e91ec::t_e5b37ef3d97092 35-36
+cli/internal/mcp/creds/profile_forbidden_test.go
+  s_f845b6f25e91ec::t_3e4937875676d0 1-50
+cli/internal/mcp/creds/oauth_lifetime_test.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 12-13
+  s_f845b6f25e91ec::t_61ff1f6266de69 91-113
+cli/internal/mcp/tools/create_secrets_test.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 13-14
+  s_f845b6f25e91ec::t_a3fd08e7362870 32
+  s_f845b6f25e91ec::t_a157ba43c0cb43 17-31,33-42
+scripts/ax-evals/setup/mcp-only.js
+  s_f845b6f25e91ec::t_41763d2e13b4d8 12-21
+.github/dependabot.yml
+  s_f845b6f25e91ec::t_50688c0f35cda1 168,170-172
+cli/internal/mcp/creds/profile.go
+  s_f845b6f25e91ec::t_827f25267cc5cd 95
+cli/hack/mcpgen/main.go
+  s_f845b6f25e91ec::t_41763d2e13b4d8 48-50
+cli/internal/mcp/creds/oauth_jwt.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 84,86
+  s_f845b6f25e91ec::t_a3fd08e7362870 7,56,74-75
+cli/internal/mcp/httpserve/observability_test.go
+  s_f845b6f25e91ec::t_a3fd08e7362870 37,46
+cli/internal/mcp/httpserve/policy_caller.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 23-27,33,37
+cli/internal/mcp/httpserve/policy.go
+  s_f845b6f25e91ec::t_a3fd08e7362870 28,67-68
+cli/internal/mcp/httpserve/policy_caller_test.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 37,39-40
+cli/internal/mcp/toolbox/guard.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 24
+cli/hack/mcpgen/contract_validation_test.go
+  s_f845b6f25e91ec::t_a137c3cc416e8d 1-38
+cli/internal/mcp/httpserve/trace.go
+  s_f845b6f25e91ec::t_a3fd08e7362870 56
+cli/internal/mcp/httpserve/oauth_relay_test.go
+  s_f845b6f25e91ec::t_1243c8c159e1bc 1-105
+scripts/ax-evals/README.md
+  s_f845b6f25e91ec::t_50688c0f35cda1 43-47
+cli/internal/mcp/relay/target_test.go
+  s_f845b6f25e91ec::t_827f25267cc5cd 44
+cli/internal/mcp/httpserve/policy_wrap.go
+  s_f845b6f25e91ec::t_a3fd08e7362870 16,18
+cli/internal/mcp/tools/sandbox_state.go
+  s_f845b6f25e91ec::t_03cee3cad9eb4b 32-52
+cli/internal/mcp/tools/list_fallback.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 18-19
+  s_f845b6f25e91ec::t_41763d2e13b4d8 172-173
+  s_f845b6f25e91ec::t_f7e30f93a92ef9 174
+cli/internal/mcp/tools/sandbox.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 18-19
+  s_f845b6f25e91ec::t_50688c0f35cda1 115-124
+cli/internal/mcp/tools/sandbox_transition_test.go
+  s_f845b6f25e91ec::t_a137c3cc416e8d 1-58
+cli/internal/mcp/tools/sandbox_delivery_test.go
+  s_f845b6f25e91ec::t_1243c8c159e1bc 1-18,23-67
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 19-22
+cli/internal/mcp/toolbox/outcome.go
+  s_f845b6f25e91ec::t_50688c0f35cda1 67-68
+cli/internal/mcp/apitools/filter.go
+  s_f845b6f25e91ec::t_a3fd08e7362870 53
+cli/internal/mcp/tools/links_protocol_test.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 19-20
+  s_f845b6f25e91ec::t_00223e56fb6bea 125
+cli/internal/mcp/tools/links_metadata_test.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 17-18
+  s_f845b6f25e91ec::t_fab65a1187a157 50
+cli/cmd/mcp.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 52
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 11-13
+scripts/ax-evals/provisioning.test.js
+  s_f845b6f25e91ec::t_5f06f841e0a5f5 1-85,91-94,101
+  s_f845b6f25e91ec::t_61d8829df9aeac 86-90
+  s_f845b6f25e91ec::t_1950b135dc5a31 95-100
+  s_f845b6f25e91ec::t_fa94ebbe823735 102-104
+cli/internal/mcp/relay/target.go
+  s_f845b6f25e91ec::t_36ba308ad66c2b 22
+cli/internal/mcp/apitools/params.go
+  s_f845b6f25e91ec::t_a3fd08e7362870 9,47-49,162-168
+cli/hack/mcpgen/testdata/contract.json
+  s_f845b6f25e91ec::t_41763d2e13b4d8 3
+cli/internal/mcp/creds/oauth_round2_test.go
+  s_f845b6f25e91ec::t_5f06f841e0a5f5 8,21
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 15-16
+  s_f845b6f25e91ec::t_5b095c101094e4 1-7,9-14,17-20,22-77
+cli/internal/mcp/httpserve/query.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 12-13,74-76
+cli/internal/mcp/tools/working_directory_test.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 47
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 18-19
+scripts/ax-evals/plan.js
+  s_f845b6f25e91ec::t_50688c0f35cda1 154-163
+cli/internal/mcp/apitools/round2_schema_test.go
+  s_f845b6f25e91ec::t_a137c3cc416e8d 1-10,13-46
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 11-12
+cli/internal/mcp/creds/oauth_jwks.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 48-56,88-90
+cli/internal/toolbox/signing.go
+  s_f845b6f25e91ec::t_827f25267cc5cd 123-128
+cli/internal/mcp/creds/oauth_project.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 15-16
+  s_f845b6f25e91ec::t_a3fd08e7362870 123
+AGENTS.md
+  s_f845b6f25e91ec::t_50688c0f35cda1 75,116-117,728-729
+cli/internal/mcp/creds/oauth.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 10,13-14,114-122
+cli/internal/mcp/creds/cache_sandbox.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 12-13,182-187
+cli/internal/mcp/httpserve/query_project_test.go
+  s_f845b6f25e91ec::t_5f06f841e0a5f5 1-26,30-34
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 27-29
+cli/internal/mcp/creds/oauth_jwks_test.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 38,47-48,50-53
+cli/internal/mcp/creds/oauth_cancel_test.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 11,17,19-20,22,27-31,42,50
+cli/internal/mcp/toolbox/guard_test.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 22
+cli/internal/mcp/httpserve/policy_authority_test.go
+  s_f845b6f25e91ec::t_a137c3cc416e8d 1-35
+cli/internal/mcp/tools/render.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 14-16
+  s_f845b6f25e91ec::t_50688c0f35cda1 51
+cli/internal/mcp/creds/cache_refresh.go
+  s_f845b6f25e91ec::t_827f25267cc5cd 13-14,18,23-27,30
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 16-17
+cli/internal/mcp/tools/render_test.go
+  s_f845b6f25e91ec::t_827f25267cc5cd 36-37
+  s_f845b6f25e91ec::t_50688c0f35cda1 38
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 16-17
+cli/internal/mcp/tools/file_links.go
+  s_f845b6f25e91ec::t_827f25267cc5cd 21,91-95
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 17-18
+cli/internal/mcp/creds/apikey_checks.go
+  s_f845b6f25e91ec::t_520c6bd8b8e6b6 19-20,136-142
+cli/internal/mcp/creds/oauth_verify_test.go
+  s_f845b6f25e91ec::t_16652a3f3f3c21 23-24
+scripts/ax-evals/mcp-hook.test.js
+  s_c29cb738890f01::t_be9d29f3b7efc9 1-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "94a7947704680d447add1a6c2a45a05bde35395b",
+  "prompts": {},
+  "sessions": {
+    "s_c29cb738890f01": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc7747a3ffeH0AuN8ghMnRWUv",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_f845b6f25e91ec": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc77cc9bffeeABDEpqMkKdj54",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

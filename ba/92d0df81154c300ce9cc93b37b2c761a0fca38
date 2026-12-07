@@ -1,0 +1,21 @@
+changelog.d/sdk-typescript-network-policy-keys.fixed.md
+  s_1ab2e9467e023a::t_4add0f0350dc43 1-5
+sdk-typescript/src/v2/NetworkPolicy.ts
+  s_1ab2e9467e023a::t_bb1d7601d3733b 26,77
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ba92d0df81154c300ce9cc93b37b2c761a0fca38",
+  "prompts": {},
+  "sessions": {
+    "s_1ab2e9467e023a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc440a90cffeA2EdzeI2XkVvSh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

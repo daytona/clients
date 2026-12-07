@@ -1,0 +1,54 @@
+sdk-python/tests/test_core.py
+  s_4e3f9dcca99e0b::t_4963e89bd82575 13935-13937,13942,13944-13945
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_319761e2e4bf51 813-821,1833-1834,1844-1849
+sdk-python/tests/test_events.py
+  s_4e3f9dcca99e0b::t_4963e89bd82575 3215-3216
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_a09bf27998f08d 340-346
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_a7255a3271fdd7 28
+  s_4e3f9dcca99e0b::t_de3319e92d77a8 2128-2137,3794-3795
+  s_4e3f9dcca99e0b::t_98a7a998b53b1e 3796-3797
+changelog.d/822-batch-route-missing.changed.md
+  s_4e3f9dcca99e0b::t_ece8ee46904960 1-6
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_de3319e92d77a8 24,498-508,510
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_ece8ee46904960 314-316
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_ece8ee46904960 536-538
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_ece8ee46904960 1570-1572
+sdk-go/sandbox_wait_socket_only_test.go
+  s_4e3f9dcca99e0b::t_614c76e6943965 763
+  s_4e3f9dcca99e0b::t_6155688112c89c 754-756,759-762,764-766,770-777
+sdk-go/sandbox_wait_retry_test.go
+  s_4e3f9dcca99e0b::t_a09bf27998f08d 167-173
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_78f5dccdaca7b0 46,703-715,718-721
+sdk-go/batch_reads.go
+  s_4e3f9dcca99e0b::t_6155688112c89c 648-653,805-806,809-811,813
+  s_4e3f9dcca99e0b::t_614c76e6943965 807-808,812,815-819
+  s_4e3f9dcca99e0b::t_53753288085d9a 814
+AGENTS.md
+  s_4e3f9dcca99e0b::t_ece8ee46904960 1221-1227
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_ece8ee46904960 1639-1641
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aa9b9975760877360f62006b669b325961089b0f",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

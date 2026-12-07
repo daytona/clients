@@ -1,0 +1,20 @@
+sdk-go/internal/gen/api/models.gen.go
+  s_785f90382eceb8::t_eec5a30b1b54ac 974-1051,3841-3846,3880-3938,3945-3956,4028-4033,8680-8690
+  s_785f90382eceb8::t_d4131ea8ef52bb 8691
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "32297f109df238a7ebaea21a070503aaec40e560",
+  "prompts": {},
+  "sessions": {
+    "s_785f90382eceb8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbebbbaa2ffe4yb3UCjE1RgVND",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

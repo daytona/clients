@@ -1,0 +1,28 @@
+sdk-typescript/README.md
+  s_71baf8e027e25d::t_3f2dbb79cb2d08 1335-1374
+changelog.d/docs-sandbox-telemetry.changed.md
+  s_71baf8e027e25d::t_41a2cf235cb09d 1-6
+cli/README.md
+  s_71baf8e027e25d::t_69f72b84858bed 417-453
+sdk-python/README.md
+  s_71baf8e027e25d::t_8ddabfa114286f 1485-1488
+  s_71baf8e027e25d::t_bec4183f1014a4 1482-1484,1489-1521
+sdk-go/README.md
+  s_71baf8e027e25d::t_a500cb8808e594 458-493
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3eb6c398537369f17b6e1aa9c11b29f0cd5a87cd",
+  "prompts": {},
+  "sessions": {
+    "s_71baf8e027e25d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdadb415ffecLkLseKXqXBukO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

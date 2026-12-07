@@ -1,0 +1,41 @@
+sdk-python/pyproject.toml
+  s_53922531801f39::t_24e33c754a17af 74-80
+changelog.d/python-type-completeness.fixed.md
+  s_53922531801f39::t_26a4f61da3ada1 1-7
+sdk-python/src/daytona/v2/computer_use.py
+  s_53922531801f39::t_cef373b87a0e10 55-61
+sdk-python/tests/test_type_completeness_ratchet.py
+  s_53922531801f39::t_88afb051e08dad 1-13,15-44
+  s_53922531801f39::t_95d86c4a082964 14
+sdk-python/src/daytona/v2/daytona.py
+  s_53922531801f39::t_cef373b87a0e10 268,270,272,274,276,278,280
+sdk-python/src/daytona/v2/_transport.py
+  s_53922531801f39::t_b6bd4249e7f658 232,658
+sdk-python/DEVELOPMENT.md
+  s_53922531801f39::t_7eb37940c6d1ab 403-418
+sdk-python/type-completeness.json
+  s_53922531801f39::t_da9d313901f32e 1-50
+.github/workflows/sdk-ci.yaml
+  s_53922531801f39::t_eb3dc23a9c3d5f 517-544
+scripts/python_type_completeness.py
+  s_53922531801f39::t_b6c7d07e6c73e9 1-66,68-102,106-120
+  s_53922531801f39::t_acfb643a6af952 67,103-105
+sdk-python/uv.lock
+  s_53922531801f39::t_c4c4a8d1414591 278-282,304-306,620-644,885-902
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d0f82e80193a6cef31b8b3e531872f09bf279962",
+  "prompts": {},
+  "sessions": {
+    "s_53922531801f39": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3a072f6ffeEyW0bRhnKUl2Yb",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

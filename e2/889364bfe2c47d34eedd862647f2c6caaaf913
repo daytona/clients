@@ -1,0 +1,16 @@
+cli/internal/mcp/apitools/filter.go
+  h_e7759ddd73fa65 7,133-137,139,141-165,167-170,173-177,179,182-203,205,215-216,222,227,237
+cli/internal/mcp/apitools/filter_test.go
+  h_e7759ddd73fa65 143-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e2889364bfe2c47d34eedd862647f2c6caaaf913",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

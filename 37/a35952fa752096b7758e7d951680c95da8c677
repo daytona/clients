@@ -1,0 +1,25 @@
+AGENTS.md
+  s_4e3f9dcca99e0b::t_ef387c6e5fa262 1474-1497
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_ef387c6e5fa262 139-145
+sdk-typescript/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_ef387c6e5fa262 20-28
+changelog.d/822-learned-endpoint-not-found.fixed.md
+  s_4e3f9dcca99e0b::t_ef387c6e5fa262 11-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "37a35952fa752096b7758e7d951680c95da8c677",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

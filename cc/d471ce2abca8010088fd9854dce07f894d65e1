@@ -1,0 +1,26 @@
+sdk-go/pkg/daytona/dockerfile_sources.go
+  s_bee6014c32d9d5::t_6144bd5cb9c693 107,109-111,113
+sdk-go/pkg/daytona/object_storage_special_unix_test.go
+  s_bee6014c32d9d5::t_6144bd5cb9c693 11,32-34,36-37,39-40,43,55,57,59,67,69-80,87,89,91-92,110-149
+sdk-go/pkg/daytona/object_storage.go
+  s_bee6014c32d9d5::t_6144bd5cb9c693 166-167,170-172
+  s_bee6014c32d9d5::t_b46c76f281f65f 173
+sdk-go/pkg/daytona/image_dockerfile_path_test.go
+  s_bee6014c32d9d5::t_6144bd5cb9c693 134-137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ccd471ce2abca8010088fd9854dce07f894d65e1",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

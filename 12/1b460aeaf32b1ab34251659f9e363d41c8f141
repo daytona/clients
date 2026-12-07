@@ -1,0 +1,25 @@
+cli/cmd/sandbox_settings.go
+  s_1fdd18cc0c3604::t_4ba060c475dfbe 313,319-323
+changelog.d/761-cli-secret-attachments.added.md
+  s_1fdd18cc0c3604::t_cf206cf98075b3 1
+cli/internal/input/request_fields_test.go
+  s_1fdd18cc0c3604::t_e3e04926ce2e96 117-120,128-130,133-134,157,166-234,401-418
+cli/internal/input/request_fields_gen.go
+  s_1fdd18cc0c3604::t_516304c8204823 58-61,144-149
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "121b460aeaf32b1ab34251659f9e363d41c8f141",
+  "prompts": {},
+  "sessions": {
+    "s_1fdd18cc0c3604": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3dd5363ffeYjtsIdKrSfIn1c",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

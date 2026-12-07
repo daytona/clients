@@ -1,0 +1,77 @@
+changelog.d/821-mcp-server.added.md
+  s_065bb36ed20ef8::t_98d24167c6bebb 2-3
+cli/README.md
+  s_065bb36ed20ef8::t_7d067f939a07e1 633-637
+cli/cmd/mcp.go
+  s_065bb36ed20ef8::t_ee1e6417544af0 27-30
+cli/internal/mcp/httpserve/admission.go
+  s_de78cb4b2dd4c9::t_340cd95ebbb359 110-113,118-120
+cli/internal/mcp/httpserve/admission_test.go
+  s_de78cb4b2dd4c9::t_524415e57c85f3 499-518
+cli/internal/mcp/httpserve/observability_test.go
+  s_de78cb4b2dd4c9::t_0f9545e0317290 13,38-39,48-83
+cli/internal/mcp/httpserve/trace.go
+  s_4e3f9dcca99e0b::t_0e966bd1b5d9da 51-53,55,59
+cli/internal/mcp/server/clipped_error_test.go
+  s_4e3f9dcca99e0b::t_d888761d010415 1-66
+cli/internal/mcp/server/configuration_test.go
+  s_065bb36ed20ef8::t_410ed5eae814ed 91-94,96-98,104-126
+cli/internal/mcp/server/middleware.go
+  s_065bb36ed20ef8::t_8258f3426b3f75 56-60,62-79,81
+cli/internal/mcp/toolbox/client.go
+  s_2a7c6e8c284cfb::t_982fbaa7cb9aa6 69-72,87,165-170
+cli/internal/mcp/toolbox/client_test.go
+  s_2a7c6e8c284cfb::t_b0e48eab06db4b 13,15,82-122
+cli/internal/mcp/tools/create.go
+  s_065bb36ed20ef8::t_22a7e58b38e5c4 113-118
+cli/internal/mcp/tools/create_test.go
+  s_065bb36ed20ef8::t_c15446d192b90f 14,186-220
+cli/internal/mcp/tools/render.go
+  s_4e3f9dcca99e0b::t_3003a0653fb1a6 38-59,108-109,114,181,183,186
+cli/internal/mcp/tools/render_errors.go
+  s_4e3f9dcca99e0b::t_dc133a7a627bbe 27,51,59,64,74
+cli/internal/mcp/tools/sandbox.go
+  s_2a7c6e8c284cfb::t_a28ad16a729d69 111-112,114-115
+cli/internal/mcp/tools/sandbox_cancellation_test.go
+  s_2a7c6e8c284cfb::t_944c134c9ea5d2 8,83-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ddcd673773c1e1dbd24072cc46abe204fb3acf05",
+  "prompts": {},
+  "sessions": {
+    "s_065bb36ed20ef8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dca7c4bf6ffe0eSkQd6yA6FoJK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_2a7c6e8c284cfb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce044faaffew5OWVnh9em9T22",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_de78cb4b2dd4c9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce0408c7ffesgbi0MMNI3qNBf",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

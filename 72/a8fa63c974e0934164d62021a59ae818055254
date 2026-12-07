@@ -1,0 +1,19 @@
+sdk-python/tests/test_mcp.py
+  s_b7fc92c7927837::t_a379ddfcc3ff96 200-208,212-213,215-216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "72a8fa63c974e0934164d62021a59ae818055254",
+  "prompts": {},
+  "sessions": {
+    "s_b7fc92c7927837": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc35f6f41ffejTt1fVme61TlO2",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+changelog.d/pty-attach-close-error.changed.md
+  s_b57125d64fafb3::t_c3ab08c237c52c 1-9
+sdk-typescript/src/v2/Process.ts
+  s_b57125d64fafb3::t_a18d208f032867 302-305
+sdk-go/pty.go
+  s_b57125d64fafb3::t_a18d208f032867 66-69
+changelog.d/pty-attach-refused.changed.md
+  s_b57125d64fafb3::t_c3ab08c237c52c 1-8
+sdk-go/README.md
+  s_b57125d64fafb3::t_a18d208f032867 348-351
+changelog.d/pty-attach-replay.fixed.md
+  s_b57125d64fafb3::t_c3ab08c237c52c 4-7
+sdk-typescript/README.md
+  s_b57125d64fafb3::t_a18d208f032867 1000-1002
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e81548c1e2f1e44ff7b6b17094767903b7effd3e",
+  "prompts": {},
+  "sessions": {
+    "s_b57125d64fafb3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3853ffe6oHkTASOzg8aMz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

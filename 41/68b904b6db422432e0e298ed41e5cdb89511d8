@@ -1,0 +1,39 @@
+sdk-java/src/main/java/io/daytona/sdk/Image.java
+  s_bee6014c32d9d5::t_2d93733766d52d 6,10,42,45-48,51,72-83,89-90,95-97,102-103,135-207,386-388
+sdk-java/src/main/java/io/daytona/sdk/ObjectStorage.java
+  s_bee6014c32d9d5::t_96531265da109b 55-56
+  s_bee6014c32d9d5::t_2d93733766d52d 131-133,149-163,167,170,223-224,230-234,277-284,286
+  s_bee6014c32d9d5::t_0c9933d4287553 285,287
+sdk-java/src/main/java/io/daytona/sdk/GoRegexp.java
+  s_bee6014c32d9d5::t_d570ecb56982da 6,83-85,91-93,134,138-143,168,179-182,245-249
+  s_bee6014c32d9d5::t_882c8c25c0829a 75-77,146,149
+  s_bee6014c32d9d5::t_fde92b77c01554 1-5,7-74,78-82,86-90,94-133,135-137,144-145,147-148,150-167,169-178,183-244,250-447
+sdk-java/src/main/java/io/daytona/sdk/GoGlob.java
+  s_bee6014c32d9d5::t_7ede5818132ca2 1-299
+sdk-java/src/test/java/io/daytona/sdk/ImageDockerfileTest.java
+  s_bee6014c32d9d5::t_90c0ee7231930d 1-390
+sdk-java/src/main/java/io/daytona/sdk/DockerfileSources.java
+  s_bee6014c32d9d5::t_980184c934430b 1-70,74-93,102-283
+  s_bee6014c32d9d5::t_1bdfa3f0c67fb8 71-73,94-101
+sdk-java/src/test/java/io/daytona/sdk/DockerIgnoreTest.java
+  s_bee6014c32d9d5::t_70532aa5fdee21 1-516
+sdk-java/src/main/java/io/daytona/sdk/DockerIgnore.java
+  s_bee6014c32d9d5::t_efd16b75432f51 20,22,425-429,432,452
+  s_bee6014c32d9d5::t_860ed4c4caeda3 1-19,21,23-424,430-431,433-451,453-468
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4168b904b6db422432e0e298ed41e5cdb89511d8",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

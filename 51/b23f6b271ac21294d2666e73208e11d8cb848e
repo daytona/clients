@@ -1,0 +1,21 @@
+sdk-python/tests/test_sandbox_secrets_parity.py
+  s_1fdd18cc0c3604::t_9b03bc4d5edc8b 116-120,130,133-134,138,143
+sdk-typescript/tests/sandboxSecretsParity.test.ts
+  s_1fdd18cc0c3604::t_9b03bc4d5edc8b 112-114,116-123,126,129
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "51b23f6b271ac21294d2666e73208e11d8cb848e",
+  "prompts": {},
+  "sessions": {
+    "s_1fdd18cc0c3604": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3dd5363ffeYjtsIdKrSfIn1c",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

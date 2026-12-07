@@ -1,0 +1,28 @@
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_50fd8ac3c2319a 3227-3232
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_50fd8ac3c2319a 3481-3486,3495
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_68b02069778c01 1132
+  s_4e3f9dcca99e0b::t_0ce710d9d82b25 3072-3098
+  s_4e3f9dcca99e0b::t_274df3fa376050 1136,1138
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_3f41616eb6c14b 1826,2413
+  s_4e3f9dcca99e0b::t_0ce710d9d82b25 4065-4095
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1d78368db8d75c80173a94f2a7336156259bff92",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": null
+    }
+  }
+}

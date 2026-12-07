@@ -1,0 +1,28 @@
+artifacts/sdk-docs/ruby-sdk/image.mdx
+  s_bee6014c32d9d5::t_ef7076f2d3dad6 336-337
+artifacts/sdk-docs/go-sdk/options.mdx
+  s_bee6014c32d9d5::t_1ca0741cd6f6cd 98,107,945-961,1083-1090,1092
+  s_bee6014c32d9d5::t_d6faac85d98d68 1091,1093
+artifacts/sdk-docs/ruby-sdk/object-storage.mdx
+  s_bee6014c32d9d5::t_ef7076f2d3dad6 61,72-73,82
+artifacts/sdk-docs/java-sdk/image.mdx
+  s_bee6014c32d9d5::t_383341a660e633 49-102,268-270
+artifacts/sdk-docs/go-sdk/daytona.mdx
+  s_bee6014c32d9d5::t_1ca0741cd6f6cd 123,1244-1267,1588-1591
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bffc84af33938f5f7f3259798240c403cde25f0c",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

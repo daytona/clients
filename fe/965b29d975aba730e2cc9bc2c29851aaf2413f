@@ -1,0 +1,14 @@
+sdk-go/internal/gen/api/models.gen.go
+  h_e7759ddd73fa65 3119-3120,3174-3175,3313-3315,3338-3341,3367-3368,3671,3679-3682,3691-3694,3697,5344-5346,5733-5734,5737-5739,6664-6666
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fe965b29d975aba730e2cc9bc2c29851aaf2413f",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

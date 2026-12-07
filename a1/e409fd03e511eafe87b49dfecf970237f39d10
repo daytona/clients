@@ -1,0 +1,14 @@
+sdk-go/wait_request_budget_test.go
+  h_e7759ddd73fa65 12,168-178,180-185,190-204,206-211,446-451
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a1e409fd03e511eafe87b49dfecf970237f39d10",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

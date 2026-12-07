@@ -1,0 +1,25 @@
+hack/request-media-types.mjs
+  s_db18d7a85500fe::t_e9d2baec79bd46 1-77
+hack/check-request-media-types.mjs
+  s_db18d7a85500fe::t_e9d2baec79bd46 10,15,17-20,24-27,29
+hack/check-request-media-types.test.mjs
+  s_db18d7a85500fe::t_053dc5b4d3f555 7-10,13-15,120-172
+.github/workflows/pr_checks.yaml
+  s_db18d7a85500fe::t_053dc5b4d3f555 108-110
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "adc4fc6f62db7dd28d19c8d64900fb4180318d36",
+  "prompts": {},
+  "sessions": {
+    "s_db18d7a85500fe": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec3979ffepS5OUXYspjhg19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

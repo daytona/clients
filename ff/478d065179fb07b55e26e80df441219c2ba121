@@ -1,0 +1,62 @@
+AGENTS.md
+  h_e7759ddd73fa65 805-810,1033-1039
+changelog.d/process-wait-record-reads.changed.md
+  h_e7759ddd73fa65 8-10
+changelog.d/wait-poll-spacing.changed.md
+  h_e7759ddd73fa65 1-10
+sdk-go/README.md
+  h_e7759ddd73fa65 378-381
+sdk-go/auth_sandbox.go
+  h_e7759ddd73fa65 38-43
+sdk-go/process_wait.go
+  h_e7759ddd73fa65 104-105,108,123-132
+sdk-go/sandbox_lifecycle_fork.go
+  h_e7759ddd73fa65 31-35
+sdk-go/sandbox_wait_events.go
+  h_e7759ddd73fa65 168,176,222,234-236
+sdk-go/sandbox_wait_probe.go
+  h_e7759ddd73fa65 73
+sdk-go/wait_options.go
+  h_e7759ddd73fa65 41-47,67,172-174
+sdk-go/wait_request_budget_test.go
+  h_e7759ddd73fa65 39,46,48-87
+sdk-python/README.md
+  h_e7759ddd73fa65 1475-1478
+sdk-python/src/daytona/v2/_wait.py
+  h_e7759ddd73fa65 15-23,35
+sdk-python/src/daytona/v2/process.py
+  h_e7759ddd73fa65 328-340
+sdk-python/src/daytona/v2/sandbox.py
+  h_e7759ddd73fa65 1111-1113,1127-1130,1143-1145,1151-1156,1184,1187-1188,1228,1285,1316,1318,1342,1369,1375,1387,1398,1404-1412,1418-1419
+sdk-python/tests/test_process_wait_rounds.py
+  h_e7759ddd73fa65 200-204,206,213-214,222,229-253
+sdk-python/tests/test_wait_read_retries.py
+  h_e7759ddd73fa65 582-608
+sdk-python/tests/test_wait_request_budget.py
+  h_e7759ddd73fa65 39,44,46-55
+sdk-typescript/README.md
+  h_e7759ddd73fa65 1413-1416
+sdk-typescript/src/v2/ProcessHandle.ts
+  h_e7759ddd73fa65 199-207
+sdk-typescript/src/v2/sandboxWait.ts
+  h_e7759ddd73fa65 191-193,197-199,233-236,246-247,251-252,266-269,273-274,299,333,353-356,380,400-401
+sdk-typescript/src/v2/waitConstants.ts
+  h_e7759ddd73fa65 14,16-22,34
+sdk-typescript/tests/process-wait-rounds.test.ts
+  h_e7759ddd73fa65 36,52,143-146,151-152,155-168
+sdk-typescript/tests/wait-read-retries.test.ts
+  h_e7759ddd73fa65 332-353
+sdk-typescript/tests/wait-request-budget.test.ts
+  h_e7759ddd73fa65 30,34,36-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ff478d065179fb07b55e26e80df441219c2ba121",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

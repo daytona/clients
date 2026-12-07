@@ -1,0 +1,92 @@
+sdk-go/sandbox_wait_retry_policy_test.go
+  s_d224a4b57159e6::t_2d1e051337a0de 31-32,51-53
+sdk-go/sandbox_lifecycle.go
+  s_d224a4b57159e6::t_2d1e051337a0de 34-39,86-89
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_d224a4b57159e6::t_2d1e051337a0de 384-388,479-483,574-587,694-697
+sdk-typescript/src/v2/sandboxWait.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 31,42,52-61,87-97,131,240,271-272,300-304,308
+sdk-typescript/tests/process-exit.test.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 484-486
+sdk-python/tests/test_events.py
+  s_d224a4b57159e6::t_2d1e051337a0de 34,387-487,3308-3309
+sdk-typescript/src/v2/Daytona.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 210-218
+sdk-go/sandbox_wait_reason_provenance_test.go
+  s_d224a4b57159e6::t_2d1e051337a0de 69-71,75-121
+sdk-go/sandbox_create.go
+  s_d224a4b57159e6::t_2d1e051337a0de 34-43
+sdk-go/sandbox_wait.go
+  s_d224a4b57159e6::t_2d1e051337a0de 24-32
+sdk-go/sandbox_wait_events.go
+  s_d224a4b57159e6::t_2d1e051337a0de 136-141,145,148-151,156-195,198-200,202-205
+sdk-typescript/tests/lifecycle-observed-state.test.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 8-9,21-30,34,37,39,43,47,52,54-58,61-143,164,169,172,174
+sdk-typescript/tests/wait-target-revalidation.test.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 7-11,18,41-43,45,62-63,65,72,90-91,99-114,116-119,129-130,132,140,145,147,151,156-157,159,169-170,230-233,244-254,279-280,282,290-297,299,301,303-304
+sdk-python/src/daytona/v2/daytona.py
+  s_d224a4b57159e6::t_2d1e051337a0de 371-381
+sdk-python/src/daytona/v2/sandbox.py
+  s_d224a4b57159e6::t_2d1e051337a0de 340,363-364,375-392,445-448,1026,1045-1054,1140,1143-1146,1205-1206,1230,1248-1257,1415-1428,1460-1464,1504-1508,1548-1552,1571-1578,1777
+sdk-go/sandbox_wait_revalidation_test.go
+  s_d224a4b57159e6::t_2d1e051337a0de 16-19,24-29,35,72-74,77-135,138,150,152-156,159,169,172-180,182,184,191,195,209,212,216-217,219,315-333,335-339,342,347-349,352-353,355-356,361-362,367,399-400,405,439,441-442,453-457,459-462,466,469,479-481,483-488,491,494,502-504,508,521-522,524,527,529-562,565-579
+sdk-go/wait_options.go
+  s_d224a4b57159e6::t_2d1e051337a0de 120-127
+sdk-python/DEVELOPMENT.md
+  s_d224a4b57159e6::t_2d1e051337a0de 161-196
+changelog.d/sandbox-wait-no-read-after-event.changed.md
+  s_d224a4b57159e6::t_2d1e051337a0de 1-18
+sdk-python/README.md
+  s_d224a4b57159e6::t_2d1e051337a0de 549-561,1421-1435
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_d224a4b57159e6::t_2d1e051337a0de 192-202
+AGENTS.md
+  s_d224a4b57159e6::t_2d1e051337a0de 1029-1061,1096-1099
+sdk-python/tests/test_core.py
+  s_d224a4b57159e6::t_2d1e051337a0de 7934-7938,7971-7973,7980,8066
+sdk-typescript/src/v2/events.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 471-476,512-513,590,839-843,854,909,999-1000,1197,1208,1290-1291,1489,1638-1641,1732,1990,2177,2200,2222
+sdk-typescript/tests/unit.test.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 2917,2920-2923,2927-2929,2934-2936,2938-2944,2948,2950,2953-2955,2957-2971,3671,3694-3695
+sdk-typescript/README.md
+  s_d224a4b57159e6::t_2d1e051337a0de 456-467,1339-1354
+sdk-go/README.md
+  s_d224a4b57159e6::t_2d1e051337a0de 119-126,274-294
+sdk-typescript/src/v2/Sandbox.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 299-302,676-678,694-698,746-748,789-793,814-816,1150-1161
+sdk-python/src/daytona/v2/_events.py
+  s_d224a4b57159e6::t_2d1e051337a0de 270-271,275,359-360,539,649-655,664,799,805-808,920,922,1043-1045,1067,1184,1315-1321,1376-1378,1627,1739,1758,1780,1823-1825
+sdk-go/sandbox_wait_events_test.go
+  s_d224a4b57159e6::t_2d1e051337a0de 65-87,89-90,93-94,99-170,175,180,182-183
+sdk-go/sandbox_lifecycle_start.go
+  s_d224a4b57159e6::t_2d1e051337a0de 17-21,92-94
+sdk-typescript/tests/sandbox-waits.test.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 249-250,255,259-262
+sdk-go/sandbox_wait_reason_test.go
+  s_d224a4b57159e6::t_2d1e051337a0de 50-51,56
+sdk-typescript/tests/events.test.ts
+  s_d224a4b57159e6::t_2d1e051337a0de 337-401
+sdk-go/sandbox_wait_read.go
+  s_d224a4b57159e6::t_2d1e051337a0de 82,116-118,127-142
+  s_d224a4b57159e6::t_8555fb7f79d79e 143-144
+sdk-python/tests/test_client_lifecycle_contract.py
+  s_d224a4b57159e6::t_2d1e051337a0de 35,595-596,601-602,604,606-733,736,740,756,758-762,765,769
+sdk-python/tests/test_wait_target_revalidation.py
+  s_d224a4b57159e6::t_2d1e051337a0de 6-9,52-58,61,74,83,85,139,163-184,186-194,204-206,209,219,222,224,227,230,235-237,239,253,256,266-268,271,275,278-279,337-342,345,372-373,377,387-389,392,419-422,424-435,437-438,440-478
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7de849164b8c1435589a189f46585067766d6bc9",
+  "prompts": {},
+  "sessions": {
+    "s_d224a4b57159e6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_df06612d5ffe6tLc2hWebvOoRG",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

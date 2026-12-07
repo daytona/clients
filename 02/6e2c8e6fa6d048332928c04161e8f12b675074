@@ -1,0 +1,32 @@
+cli/cmd/preview_token.go
+  s_8cf91ded6a712d::t_57c088c03c2241 17-21
+cli/cmd/preview_token_test.go
+  s_8cf91ded6a712d::t_25208070f3fe6a 10,53,56-59,68-72,96-98
+cli/cmd/sandbox_logs.go
+  s_8cf91ded6a712d::t_57c088c03c2241 158,164
+cli/README.md
+  s_8cf91ded6a712d::t_5f5bba30c3e449 554-555,622-625
+cli/cmd/raw_output.go
+  s_8cf91ded6a712d::t_57c088c03c2241 137-146
+cli/cmd/secret.go
+  s_8cf91ded6a712d::t_57c088c03c2241 99-101,213-216,218-219,222-223
+  s_8cf91ded6a712d::t_dafc362945e6ba 9
+cli/cmd/secret_registry_more_test.go
+  s_8cf91ded6a712d::t_57c088c03c2241 48-50,70
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "026e2c8e6fa6d048332928c04161e8f12b675074",
+  "prompts": {},
+  "sessions": {
+    "s_8cf91ded6a712d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd312a766ffeQaOWyasXR6dZUf",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

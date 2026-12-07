@@ -1,0 +1,30 @@
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_44b848220b7b99 2891,2893
+  s_4e3f9dcca99e0b::t_ce47ba08cfc2ba 2252-2257
+  s_4e3f9dcca99e0b::t_74a10ff047aadc 915-918,924,926,928,930,934-935
+  s_4e3f9dcca99e0b::t_f6c53d8150ee4f 294
+  s_4e3f9dcca99e0b::t_a547dbf2b963e0 158-161,170-181,277,287,290,293,1747,1764,1766-1767,1770,2040,2055,2059,2061,2063,2227,2247,2450,2467-2468,2470,2844,2852,2854,2857,2866,2889,2892
+  s_4e3f9dcca99e0b::t_66cac252aa62ae 923
+  s_4e3f9dcca99e0b::t_66a790085bc8a2 2229
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_0fd65c41d429a4 1214-1217,1220,1226,1244-1248,1250-1252,1254-1256
+sdk-python/tests/test_events.py
+  s_4e3f9dcca99e0b::t_de45609a39a887 807,810-812,814,824-831
+  s_4e3f9dcca99e0b::t_883017e222684d 806,832-834,836,859-861,864,866-867,878,880,885,887-888
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3bda74800082857c011c03f107f7e936d13b5aa5",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+cli/README.md
+  s_041e426ed34655::t_6cee2218759b4b 710-720
+cli/internal/mcp/httpserve/admission.go
+  s_041e426ed34655::t_d06b0a8176aaca 232
+cli/internal/mcp/httpserve/memlimit.go
+  s_041e426ed34655::t_af94eae06616ea 8,59-63,77-79,85,87-90,94-98,103-168
+cli/internal/mcp/httpserve/memlimit_test.go
+  s_041e426ed34655::t_e0d86914811438 152-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ae16d18344a10645814951ff55d47924e8df8a3b",
+  "prompts": {},
+  "sessions": {
+    "s_041e426ed34655": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc553a8baffeBLDcnaTOHzPGeC",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

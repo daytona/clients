@@ -1,0 +1,31 @@
+cli/README.md
+  s_6a20c63b113702::t_776fa15ef9df29 738-742
+cli/hack/mcpgen/README.md
+  s_6a20c63b113702::t_867f20a98d91a8 60-61,86-90
+cli/internal/mcp/creds/oauth_authenticator.go
+  s_6a20c63b113702::t_708fe69f05234a 101,103-110
+cli/internal/mcp/creds/oauth_observation_test.go
+  s_6a20c63b113702::t_8f0c7eac2489df 94-95
+cli/internal/mcp/httpserve/calls.go
+  s_6a20c63b113702::t_8236a8a56729e0 130-133
+cli/internal/mcp/server/server.go
+  s_6a20c63b113702::t_06cb6387068bbe 10,97-105,116
+cli/internal/mcp/server/unknown_tool_test.go
+  s_6a20c63b113702::t_1ecc4d153f1e9e 69-79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f1e1fa62faf58c7f33a6d8e1f20b6b43c98f8aaf",
+  "prompts": {},
+  "sessions": {
+    "s_6a20c63b113702": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc99c9c1bffeMIPbOTxpUOZoSP",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

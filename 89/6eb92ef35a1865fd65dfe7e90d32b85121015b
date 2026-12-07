@@ -1,0 +1,19 @@
+mcp/sandboxtools/run.go
+  s_db18d7a85500fe::t_39f132cfe814bd 194,199,201-209,212-213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "896eb92ef35a1865fd65dfe7e90d32b85121015b",
+  "prompts": {},
+  "sessions": {
+    "s_db18d7a85500fe": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec3979ffepS5OUXYspjhg19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

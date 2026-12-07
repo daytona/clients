@@ -1,0 +1,38 @@
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_6548837e2add61 2721-2728,2792,2799-2801
+  s_4e3f9dcca99e0b::t_b78a7fb149e853 2802
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_e82c64901628ff 1592-1593
+AGENTS.md
+  s_4e3f9dcca99e0b::t_e82c64901628ff 1152-1155
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_6548837e2add61 3039-3043,3096-3098
+  s_4e3f9dcca99e0b::t_0b84398ed34e93 3082-3083
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_e82c64901628ff 525-526
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_0b84398ed34e93 4598-4651
+  s_4e3f9dcca99e0b::t_b9d74cbde2c4d5 4597
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_6cb7f2828f234b 3582-3625
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_e82c64901628ff 206-208
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_e82c64901628ff 1662-1663
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "81b1aa58dcf5af5367221486b9981c2712a7f400",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

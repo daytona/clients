@@ -1,0 +1,19 @@
+sdk-go/e2e/create_from_build_test.go
+  s_6a8e13f01b7853::t_9fbfd0dc22d0a5 70-71,77-82,84-85
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7455192d9ca75f3d5f819dd3d8654be9176b2c50",
+  "prompts": {},
+  "sessions": {
+    "s_6a8e13f01b7853": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc2606d1ffeupR2RKj6ZO6M6t",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

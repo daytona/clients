@@ -1,0 +1,25 @@
+sdk-typescript/tests/desktop-create.test.ts
+  s_452c5947994872::t_bfdb355421c105 90,151-168
+  s_452c5947994872::t_58975a5ff0593a 7,236-244
+  s_452c5947994872::t_33a32147c9acf6 169-174,245
+sdk-typescript/src/v2/clientCreate.ts
+  s_452c5947994872::t_9f7ffe3ba239c7 25,142-145
+sdk-typescript/src/v2/desktop.ts
+  s_452c5947994872::t_3bf921691f47fb 10,13-14,41,55,60-65,82,86,100,102-104
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7427257ef864750140420df865b09787c95a5415",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
