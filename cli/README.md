@@ -139,7 +139,11 @@ resume and fork require persistence; an ephemeral sandbox can only be deleted.
 `sandbox start` cold boots a stopped or paused sandbox from disk. Starting a
 paused sandbox discards its saved memory and restarts processes; use
 `sandbox resume` instead to preserve memory and processes. Resume accepts only
-a paused sandbox.
+a paused sandbox. Start always submits a request after resolving the sandbox
+and confirming any Mac reservation purchase. The API decides whether it is
+allowed, including conflicts for running or transitioning sandboxes (exit 6);
+the CLI does not locally no-op, join an existing start, or wait for a transition
+before submitting.
 `sandbox restart` stops a running persistent Linux or Windows sandbox, keeping
 its disk (not its running processes or memory), and starts it again. It waits
 up to `--timeout` (default 10m) until the sandbox is `running` after it was
@@ -774,8 +778,10 @@ never prompts:
   command prints a sandbox access token.
 - `sandbox wait --for` takes a settled status: `running`, `stopped`, `paused`
   or `deleted`, or the SDK state names `started` and `destroyed`; anything else
-  is a usage error (exit 2) before any request. `sandbox start` on a running
-  sandbox changes nothing. On a stopped or paused sandbox it cold boots from disk,
+  is a usage error (exit 2) before any request. `sandbox start` always submits
+  the start request after resolution and any Mac purchase confirmation; API
+  errors, including running or transitional conflicts, are returned unchanged
+  (409 exits with code 6). On a stopped or paused sandbox it cold boots from disk,
   discarding paused memory and restarting processes. `sandbox resume` only accepts a
   paused sandbox and preserves its memory and processes. `--timeout` bounds the CLI's own wait (default
   `10m`; the server keeps working) and exits **8** when it passes. A

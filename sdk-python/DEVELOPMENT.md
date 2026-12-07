@@ -192,23 +192,23 @@ Reads in `_wait_for_state`:
   never after `destroyed`. A failed read is suppressed and the observed
   success stands; a successful one decides as the confirming read does.
 
-An operation's own failure state (`started` for a pause, `stopped` /
-`paused` for a joined start) is also the state before it, so a plain read that confirms an events report never
-raises on it; the long polls that follow decide. The server holds a loose
-`wait=paused` on `started`, and `wait=running` on `paused`, for the whole
-slice, so such a failure is reported up to one 30-second slice later; a loose
-`wait=running` answers `stopped` at once, so a lagging `stopped` row can still
-fail a joined start (an accepted residual risk). Create uses whole-second `wait_seconds`;
-fork permits fractions and uses `0` to skip waiting. Linux forks refresh the
+A pause's own failure state (`started`) is also the state before it, so a plain
+read that confirms an events report never raises on it; the long polls that
+follow decide. The server holds a loose `wait=paused` on `started` for the whole
+slice, so such a failure is reported up to one 30-second slice later.
+Create uses whole-second `wait_seconds`; fork permits fractions and uses `0` to skip waiting. Linux forks refresh the
 source before submission when waiting: running sources wait for `started`,
 paused sources retaining memory wait for `paused`, and other sources wait for
 `stopped`. macOS forks wait for `started` or `stopped`.
 
-`start()` refreshes the handle and sends `POST /sandboxes/{id}/start` for both
-`stopped` and `paused`, including after an in-flight stop or pause settles.
-It cold-boots from disk and discards saved memory; it never substitutes
-`resume`. A submitted start uses the default terminal states because early
-reads can still show its original stopped or paused state. `resume()` remains
+`start()` immediately sends one `POST /sandboxes/{id}/start`, regardless of
+cached state: no initial read, settling, running no-op, or joining another start.
+Submission is outside the terminal-error enrichment catch, so API errors
+propagate unchanged, without fallback or translation. An accepted start waits
+for `started` under the remaining original budget and uses the default terminal
+states because early reads can still show its original stopped or paused state.
+The macOS post-target read remains. A paused sandbox cold-boots from disk and
+discards saved memory; start never substitutes `resume`. `resume()` remains
 the paused-only, memory-preserving operation, sending its own `/resume` request.
 The client methods delegate to these handle methods, including by-id calls.
 

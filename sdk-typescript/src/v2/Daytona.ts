@@ -430,7 +430,11 @@ export class Daytona {
     yield* searchSandboxesIter(this.sandboxContext, options)
   }
 
-  /** Cold start from disk, discarding paused memory; use `resume()` to preserve it. */
+  /**
+   * Submit one cold-start request without a preliminary read, then wait for started.
+   * Discards paused memory; use `resume()` to preserve it. The API decides
+   * whether running or transitioning sandboxes can start; typed refusals propagate.
+   */
   public async start(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).start(options) }
   public async stop(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).stop(options) }
   public async pause(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).pause(options) }

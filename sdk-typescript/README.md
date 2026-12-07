@@ -1628,6 +1628,12 @@ the read backoff.
 it discards saved memory and running processes; `resume()` is the paused-only,
 memory-preserving operation. This applies to Linux and macOS, and to both
 handle methods and `daytona.v2.start(sandboxOrId)` / `daytona.v2.resume(sandboxOrId)`.
+`start()` immediately submits one start request without first reading metadata,
+even when the cached state is running or transitioning. It does not skip running
+sandboxes, join another start, or wait out a stop or pause before submitting.
+The API decides whether start is allowed (currently a conflict for running or
+transitioning sandboxes); typed errors propagate unchanged, without a fallback.
+After acceptance, `start()` still waits for `started`.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for
@@ -1649,10 +1655,8 @@ sandbox read it once more after the target event, while budget remains and
 never after `destroyed`, for the boot mode and the reservation: a failed read
 keeps the observed success, and a read that shows another state decides
 (`destroying`, `destroyed` or `error` throw at once; any other state, such
-as `stopped` or `paused`, keeps the wait polling under the same deadline). `start()` on a sandbox that is already `starting`, because
-another caller started or resumed it, joins that operation and throws
-`SandboxTerminalStateError` when the sandbox returns to `stopped` or `paused`,
-once the wait's long-poll reads confirm it (up to one 30-second slice). A `pause()` that fails is reported the same way,
+as `stopped` or `paused`, keeps the wait polling under the same deadline).
+A `pause()` that returns to `started` throws `SandboxTerminalStateError`,
 after up to one 30-second long-poll read. The server decides which
 lifecycle actions the sandbox supports: `stop()`, `pause()`, `resume()` and
 `fork()` need a persistent sandbox (`sandbox.persistent`), and on one that is

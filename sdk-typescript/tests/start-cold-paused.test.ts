@@ -4,6 +4,7 @@
  */
 
 import { createHttpClient } from '../src/v2/http'
+import { ConflictError } from '../src/v2/errors/DaytonaError'
 import { clientAt } from './helpers/client'
 import { createSandbox } from './helpers/sandbox'
 import { startFakeApi } from './networkPolicyTestServer'
@@ -16,23 +17,22 @@ function detail(status: string, sandboxClass: string) {
 }
 
 describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
-  describe.each(['handle', 'client-id'] as const)('through %s', (entry) => {
-    it.each(['paused', 'stopped'])('boots from disk when the current state is %s', async (status) => {
-      // Given stale running metadata and a server that observes a resting sandbox.
+  describe.each(['handle', 'client-handle', 'client-id'] as const)('through %s', (entry) => {
+    it.each(['paused', 'stopped', 'running', 'booting', 'stopping', 'pausing', 'pending', 'creating'])('submits before observing when the cached state is %s', async (status) => {
+      // Given cached metadata that must not determine whether start is sent.
       const api = await startFakeApi([
-        { status: 200, body: detail(status, sandboxClass) },
         { status: 202, body: {} },
         { status: 200, body: detail('running', sandboxClass) },
       ])
       const root = clientAt(api.url, { events: { enabled: false } })
-      const sandbox = createSandbox(detail('running', sandboxClass), createHttpClient(api.url))
+      const sandbox = createSandbox(detail(status, sandboxClass), createHttpClient(api.url))
       try {
         // When starting through the handle or the client's by-ID wrapper.
         if (entry === 'handle') await sandbox.start()
-        else await root.v2.start('sbx')
+        else await root.v2.start(entry === 'client-id' ? 'sbx' : sandbox)
         // Then both resting states use cold start, never memory-preserving resume.
         expect(api.requests.map(({ method, path }) => [method, path.split('?')[0]])).toEqual([
-          ['GET', '/sandboxes/sbx'], ['POST', '/sandboxes/sbx/start'], ['GET', '/sandboxes/sbx'],
+          ['POST', '/sandboxes/sbx/start'], ['GET', '/sandboxes/sbx'],
         ])
         if (entry === 'handle') expect(sandbox.state).toBe('started')
       } finally {
@@ -44,7 +44,6 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
     it('keeps waiting when a cold start from paused observes stopped', async () => {
       // Given an accepted cold start whose first read still shows stopped.
       const api = await startFakeApi([
-        { status: 200, body: detail('paused', sandboxClass) },
         { status: 202, body: {} },
         { status: 200, body: detail('stopped', sandboxClass) },
         { status: 200, body: detail('running', sandboxClass) },
@@ -54,9 +53,9 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
       try {
         // When awaiting cold-start completion.
         if (entry === 'handle') await sandbox.start()
-        else await root.v2.start('sbx')
+        else await root.v2.start(entry === 'client-id' ? 'sbx' : sandbox)
         // Then stopped is not resume's terminal failure; the running read completes.
-        expect(api.requests.map(({ method }) => method)).toEqual(['GET', 'POST', 'GET', 'GET'])
+        expect(api.requests.map(({ method }) => method)).toEqual(['POST', 'GET', 'GET'])
         if (entry === 'handle') expect(sandbox.state).toBe('started')
       } finally {
         await root.close()
@@ -67,7 +66,6 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
     it('surfaces a failed cold start without attempting resume', async () => {
       // Given a paused sandbox whose accepted start subsequently fails.
       const api = await startFakeApi([
-        { status: 200, body: detail('paused', sandboxClass) },
         { status: 202, body: {} },
         { status: 200, body: { ...detail('failed', sandboxClass), error: 'boot failed' } },
       ])
@@ -75,10 +73,30 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
       const sandbox = createSandbox('sbx', createHttpClient(api.url))
       try {
         // When starting through either public entry point.
-        const pending = entry === 'handle' ? sandbox.start() : root.v2.start('sbx')
+        const pending = entry === 'handle' ? sandbox.start() : root.v2.start(entry === 'client-id' ? 'sbx' : sandbox)
         // Then the boot failure remains observable, with no resume fallback.
         await expect(pending).rejects.toMatchObject({ state: 'error', rawState: 'failed', operation: 'start' })
         expect(api.requests.filter(({ method }) => method === 'POST').map(({ path }) => path)).toEqual(['/sandboxes/sbx/start'])
+      } finally {
+        await root.close()
+        await api.close()
+      }
+    })
+
+    it.each(['paused', 'stopped', 'running', 'booting', 'stopping', 'pausing'])('propagates a start conflict without reading when cached %s', async (status) => {
+      // Given the API refuses start, including for an already running sandbox.
+      const api = await startFakeApi([
+        { status: 409, body: { code: 'CONFLICT', source: 'API', message: 'start refused' } },
+      ])
+      const root = clientAt(api.url, { events: { enabled: false } })
+      const sandbox = createSandbox(detail(status, sandboxClass), createHttpClient(api.url))
+      try {
+        // When start is submitted through either client form or the handle.
+        const pending = entry === 'handle' ? sandbox.start() : root.v2.start(entry === 'client-id' ? 'sbx' : sandbox)
+        // Then its typed refusal is not replaced, swallowed or followed by a read.
+        await expect(pending).rejects.toBeInstanceOf(ConflictError)
+        await expect(pending).rejects.toMatchObject({ statusCode: 409, code: 'CONFLICT', source: 'API', message: 'start refused' })
+        expect(api.requests.map(({ method, path }) => [method, path])).toEqual([['POST', '/sandboxes/sbx/start']])
       } finally {
         await root.close()
         await api.close()

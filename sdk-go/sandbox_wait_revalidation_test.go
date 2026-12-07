@@ -15,8 +15,7 @@ import (
 
 // Scripted state sequences for the sandbox waits: a target event ends the wait
 // with no read, except for a macOS start or resume, whose read after it decides
-// like any other; Start that joins a start or resume another caller sent ends
-// when that operation fails. The Python and TypeScript
+// like any other. The Python and TypeScript
 // twins are test_wait_target_revalidation.py and wait-target-revalidation.test.ts.
 
 // scriptedReads answers each GET with the next status; the last one repeats.
@@ -85,8 +84,7 @@ func TestLifecycle_whenTargetEventObserved_readsNothingAfterIt(t *testing.T) {
 		frame    stateObservation
 	}{
 		{"wait", nil, stateObservation{State: SandboxStateStarted, RawState: "running"}},
-		// Start reads the sandbox before it sends anything.
-		{"start", []string{"stopped"}, stateObservation{State: SandboxStateStarted, RawState: "running"}},
+		{"start", nil, stateObservation{State: SandboxStateStarted, RawState: "running"}},
 		{"resume", nil, stateObservation{State: SandboxStateStarted, RawState: "running"}},
 		{"stop", nil, stateObservation{State: SandboxStateStopped, RawState: "stopped"}},
 		{"pause", nil, stateObservation{State: SandboxStatePaused, RawState: "paused"}},
@@ -118,7 +116,7 @@ func TestLifecycle_whenTargetEventObserved_readsNothingAfterIt(t *testing.T) {
 			case "delete":
 				err = sandbox.Delete(t.Context(), options)
 			}
-			// Then: the event decides; only Start's own first read was made.
+			// Then: the event decides without a read.
 			require.NoError(t, err)
 			require.Equal(t, test.frame.State, sandbox.State())
 			require.Len(t, reads(fake), len(test.statuses))
@@ -199,8 +197,7 @@ func TestLifecycle_whenMacOSTargetEventReadLags_waitsForTarget(t *testing.T) {
 		frame    stateObservation
 		target   SandboxState
 	}{
-		// Start reads the sandbox first; the read after the event lags behind it.
-		{"start", []string{"stopped", "booting", "running"}, stateObservation{State: SandboxStateStarted, RawState: "running"}, SandboxStateStarted},
+		{"start", []string{"booting", "running"}, stateObservation{State: SandboxStateStarted, RawState: "running"}, SandboxStateStarted},
 		{"resume", []string{"booting", "running"}, stateObservation{State: SandboxStateStarted, RawState: "running"}, SandboxStateStarted},
 	} {
 		t.Run(test.verb, func(t *testing.T) {
@@ -227,56 +224,22 @@ func TestLifecycle_whenMacOSTargetEventReadLags_waitsForTarget(t *testing.T) {
 	}
 }
 
-func TestStart_whenJoinedStartFails_returnsTerminalError(t *testing.T) {
-	for _, events := range []bool{true, false} {
-		for _, failed := range []struct {
-			raw   string
-			state SandboxState
-		}{{"stopped", SandboxStateStopped}, {"paused", SandboxStatePaused}} {
-			name := failed.raw + "/polling"
-			if events {
-				name = failed.raw + "/events"
-			}
-			t.Run(name, func(t *testing.T) {
-				// Given: the first read finds the sandbox starting (another
-				// caller sent the start or resume); it fails and goes back.
-				fake := newFakeServer(t, map[string]http.HandlerFunc{
-					"GET /sandboxes/sbx": scriptedReads(t, "booting", "booting", failed.raw),
-				})
-				sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
-				require.NoError(t, err)
-				if events {
-					sandbox.client.stateSource = eventSource(
-						stateObservation{State: SandboxStateStarting, RawState: "booting"},
-						stateObservation{State: failed.state, RawState: failed.raw},
-					)
-				}
-				// When
-				err = sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
-				// Then: nothing is sent; the start is joined, never repeated.
-				var terminal *SandboxTerminalStateError
-				require.ErrorAs(t, err, &terminal)
-				require.Equal(t, failed.state, terminal.State)
-				require.Equal(t, failed.raw, terminal.RawState)
-				require.Empty(t, posts(fake))
-			})
-		}
-	}
-}
-
-func TestStart_whenJoinedStartSucceeds_returns(t *testing.T) {
+func TestStart_whenCachedStarting_postsAndWaitsForCompletion(t *testing.T) {
 	// Given
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"GET /sandboxes/sbx": scriptedReads(t, "booting", "booting", "running"),
+		"GET /sandboxes/sbx":        scriptedReads(t, "booting", "running"),
+		"POST /sandboxes/sbx/start": jsonHandler(t, map[string]string{}),
 	})
 	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 	require.NoError(t, err)
+	sandbox.info.State = SandboxStateStarting
 	// When
 	err = sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
 	// Then
 	require.NoError(t, err)
 	require.Equal(t, SandboxStateStarted, sandbox.State())
-	require.Empty(t, posts(fake))
+	require.Equal(t, []string{"/sandboxes/sbx/start"}, posts(fake))
+	require.Equal(t, http.MethodPost, fake.requests()[0].Method)
 }
 
 func TestStart_whenStoppedSandboxStillReadsStopped_keepsWaiting(t *testing.T) {
@@ -297,7 +260,7 @@ func TestStart_whenStoppedSandboxStillReadsStopped_keepsWaiting(t *testing.T) {
 }
 
 // A read can lag back to the state the sandbox was in before the operation, and
-// for a pause or a joined start that state is also the operation's own failure
+// for a pause or resume that state is also the operation's own failure
 // state. Only long-poll reads decide it.
 var preOperationCases = []struct {
 	name   string
@@ -308,12 +271,11 @@ var preOperationCases = []struct {
 	target SandboxState
 }{
 	{"pause/running", "pause", nil, stateObservation{State: SandboxStatePaused, RawState: "paused"}, "running", SandboxStatePaused},
-	{"joined-start/stopped", "start", []string{"booting"}, stateObservation{State: SandboxStateStarted, RawState: "running"}, "stopped", SandboxStateStarted},
-	{"joined-start/paused", "start", []string{"booting"}, stateObservation{State: SandboxStateStarted, RawState: "running"}, "paused", SandboxStateStarted},
+	{"resume/stopped", "resume", nil, stateObservation{State: SandboxStateStarted, RawState: "running"}, "stopped", SandboxStateStarted},
 }
 
 // macOSPreOperationCases are the cases whose target event is followed by a read:
-// only a macOS start reads after one.
+// only a macOS resume reads after one in this table.
 func macOSPreOperationCases() []struct {
 	name   string
 	verb   string
@@ -324,7 +286,7 @@ func macOSPreOperationCases() []struct {
 } {
 	result := preOperationCases[:0:0]
 	for _, test := range preOperationCases {
-		if test.verb == "start" {
+		if test.verb == "resume" {
 			result = append(result, test)
 		}
 	}

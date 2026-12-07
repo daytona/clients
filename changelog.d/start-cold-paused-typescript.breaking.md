@@ -2,3 +2,8 @@
 `daytona.v2.start(sandboxOrId)` now cold-boot paused sandboxes from disk, discarding
 saved memory and restarting processes, just as they do for stopped sandboxes.
 Use `resume()` to restore a paused sandbox's memory instead; its behavior is unchanged.
+Start always submits one request immediately, without an initial read, waiting
+out a stop or pause, skipping a running sandbox or joining an existing start.
+The API decides whether running or transitioning sandboxes can start (currently
+a conflict); its typed errors propagate unchanged. Accepted starts still wait
+for `started` under the same timeout budget.

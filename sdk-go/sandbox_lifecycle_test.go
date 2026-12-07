@@ -6,7 +6,6 @@ package daytona
 import (
 	"context"
 	"net/http"
-	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -17,6 +16,7 @@ func TestLifecycle_whenAccepted_waitsForTarget(t *testing.T) {
 		action, status, query string
 		call                  func(context.Context, *Sandbox) error
 	}{
+		{"start", "running", "wait", func(ctx context.Context, s *Sandbox) error { return s.Start(ctx, nil) }},
 		{"stop", "stopped", "wait", func(ctx context.Context, s *Sandbox) error { return s.Stop(ctx, nil) }},
 		{"pause", "paused", "wait", func(ctx context.Context, s *Sandbox) error { return s.Pause(ctx, nil) }},
 		{"resume", "running", "wait", func(ctx context.Context, s *Sandbox) error { return s.Resume(ctx, nil) }},
@@ -50,7 +50,7 @@ func TestLifecycle_whenAccepted_waitsForTarget(t *testing.T) {
 }
 
 func TestLifecycleByID_whenNoWait_sendsOnlyAction(t *testing.T) {
-	for _, verb := range []string{"stop", "pause", "resume", "delete"} {
+	for _, verb := range []string{"start", "stop", "pause", "resume", "delete"} {
 		t.Run(verb, func(t *testing.T) {
 			// Given
 			path, method := "/sandboxes/a%2Fb/"+verb, http.MethodPost
@@ -62,7 +62,7 @@ func TestLifecycleByID_whenNoWait_sendsOnlyAction(t *testing.T) {
 			})
 			client := newTestClient(t, fake.Server)
 			calls := map[string]func(context.Context, string, *LifecycleWaitOptions) error{
-				"stop": client.Stop, "pause": client.Pause, "resume": client.Resume, "delete": client.Delete,
+				"start": client.Start, "stop": client.Stop, "pause": client.Pause, "resume": client.Resume, "delete": client.Delete,
 			}
 			// When
 			err := calls[verb](t.Context(), "a/b", &LifecycleWaitOptions{Timeout: NoWait})
@@ -111,48 +111,30 @@ func TestDelete_whenWaitReturnsNotFound_completes(t *testing.T) {
 	require.Equal(t, "deleted", sandbox.Info().RawState)
 }
 
-func TestStart_whenStoppingOrPausing_settlesBeforeRouting(t *testing.T) {
-	for _, test := range []struct{ before, settled, action string }{
-		{"stopping", "stopped", "start"},
-		{"pausing", "paused", "start"},
-		{"stopping", "running", ""},
-		{"paused", "paused", "start"},
-		{"stopped", "stopped", "start"},
+func TestStart_whenCachedStateDiffers_postsBeforeObservingCompletion(t *testing.T) {
+	for _, state := range []SandboxState{
+		SandboxStatePaused, SandboxStateStopped, SandboxStateStarted, SandboxStateStarting,
+		SandboxStateStopping, SandboxStatePausing, SandboxStateQueued, SandboxStateCreating,
 	} {
-		t.Run(test.before+"-"+test.settled, func(t *testing.T) {
+		t.Run(string(state), func(t *testing.T) {
 			// Given
-			var reads atomic.Int32
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
-				"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
-					detail := sandboxFixture("sbx")
-					switch reads.Add(1) {
-					case 1:
-						detail["status"] = test.before
-					case 2:
-						if test.before == "stopping" || test.before == "pausing" {
-							detail["status"] = test.settled
-						}
-					}
-					writeJSON(t, w, detail)
-				},
-				"POST /sandboxes/sbx/" + test.action: jsonHandler(t, map[string]string{}),
+				"GET /sandboxes/sbx":        jsonHandler(t, sandboxFixture("sbx")),
+				"POST /sandboxes/sbx/start": jsonHandler(t, map[string]string{}),
 			})
-			client := newTestClient(t, fake.Server)
+			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+			require.NoError(t, err)
+			sandbox.info.State = state
 			// When
-			err := client.Start(t.Context(), "sbx", nil)
+			err = sandbox.Start(t.Context(), nil)
 			// Then
 			require.NoError(t, err)
-			var actions []string
-			for _, request := range fake.requests() {
-				if request.Method == http.MethodPost {
-					actions = append(actions, request.Path)
-				}
-			}
-			if test.action == "" {
-				require.Empty(t, actions)
-			} else {
-				require.Equal(t, []string{"/sandboxes/sbx/" + test.action}, actions)
-			}
+			requests := fake.requests()
+			require.Len(t, requests, 2)
+			require.Equal(t, http.MethodPost, requests[0].Method)
+			require.Equal(t, "/sandboxes/sbx/start", requests[0].Path)
+			require.Equal(t, http.MethodGet, requests[1].Method)
+			require.Equal(t, "running", requests[1].Query.Get("wait"))
 		})
 	}
 }
@@ -198,7 +180,7 @@ func TestLifecycle_whenTransitionFails_namesTheOperation(t *testing.T) {
 			switch verb {
 			case "delete":
 				routes["DELETE /sandboxes/sbx"] = jsonHandler(t, map[string]string{})
-			case "start", "wait":
+			case "wait":
 				// No request: the state read decides.
 			default:
 				routes["POST /sandboxes/sbx/"+verb] = jsonHandler(t, map[string]string{})

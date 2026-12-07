@@ -188,8 +188,9 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	return w.run(ctx)
 }
 
-// Start cold-boots the stopped or paused sandbox identified by id from disk,
-// discarding saved memory and processes. See Sandbox.Start.
+// Start requests a cold boot of the sandbox identified by id, discarding saved
+// memory and processes. It submits start without a preflight read and returns
+// API refusals unchanged. NoWait returns once accepted. See Sandbox.Start.
 func (c *Client) Start(ctx context.Context, id string, opts *LifecycleWaitOptions) error {
 	s, err := c.lifecycleSandbox(id)
 	if err != nil {

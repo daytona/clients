@@ -80,6 +80,11 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
 - `Stop` / `Start` preserve disk, not memory or running processes.
   `Start` cold-boots both stopped and paused sandboxes from disk, discarding
   saved memory and processes. Use `Resume` to preserve a paused sandbox's memory.
+  `Start` always submits one start request without first reading the sandbox:
+  it does not settle transitions, skip a running sandbox or join another start.
+  The API decides whether it can start; refusals return unchanged, including
+  `ErrConflict` for running or transitioning sandboxes. `NoWait` returns upon
+  acceptance without any reads; otherwise it waits for started.
   `Stop` requires persistence, including on macOS, and is unavailable on GPU.
 - `Pause` / `Resume` preserve disk, memory and processes.
   `Resume` requires a paused sandbox; the API refuses other states.
@@ -446,8 +451,9 @@ Every duration is a `time.Duration`:
 - Sandbox create, fork, lifecycle operations and `Sandbox.Wait` wait up to
   60 seconds by default. `daytona.NoWait` skips waiting where supported;
   `daytona.WaitForever` removes the SDK's wait deadline. When `Sandbox.Wait`
-  or a lifecycle operation returns nil, `State()` reports the target it
-  observed. Waits and reads: a wait decided by a target event from the
+  or a lifecycle operation finishes waiting, `State()` reports the target it
+  observed. `NoWait` reports only acceptance, leaving the handle's cached state
+  unchanged. Waits and reads: a wait decided by a target event from the
   sandbox events stream makes no further request, except `Start` / `Resume`
   of a macOS sandbox (below). A terminal event (error,
   destroying) gets one confirming read before the wait fails, except after a
@@ -463,16 +469,14 @@ Every duration is a `time.Duration`:
   included, are as of the last read (`Refresh` reloads them). `Start` /
   `Resume` of a macOS sandbox read it once more after the target event,
   while budget remains and never after destroyed, for the boot mode and the
-  reservation (`Client.Resume` by ID knows the class only when a read during
+  reservation (`Client.Start` / `Client.Resume` by ID know the class only when a read during
   the wait reported it): a failed read keeps the observed success, and a read
   that shows another state decides (destroying, destroyed or error return
   `*daytona.SandboxTerminalStateError` at once; any other state, such as
-  stopped or paused, keeps the wait polling until the deadline). `Start` on a sandbox that
-  is already starting (another caller started or resumed it) joins that
-  operation and returns `*daytona.SandboxTerminalStateError` when the sandbox
-  returns to stopped or paused, once the wait's long-poll reads confirm it
-  (up to one 30-second slice). A failed `Pause` is reported the same
-  way, after up to one 30-second long-poll read. `Resume` of a paused macOS
+  stopped or paused, keeps the wait polling until the deadline). An accepted
+  `Start` that stays stopped or paused runs out its original wait budget,
+  rather than reporting either as a terminal failure. A failed `Pause` is
+  reported after up to one 30-second long-poll read. `Resume` of a paused macOS
   sandbox whose Mac reservation is ending returns
   `daytona.ErrNoActiveReservation`.
 - `Images.BuildAndWait` has no readiness deadline by default. Its `Timeout`

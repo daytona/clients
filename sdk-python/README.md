@@ -1734,7 +1734,12 @@ read backoff.
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
 `start()` cold-boots a stopped or paused sandbox from disk, discarding saved
-memory and processes. To preserve paused memory and processes, call `resume()`
+memory and processes. Every call submits start immediately, without first
+reading the sandbox or deciding from cached state. It does not skip a running
+sandbox, join an existing start, or wait for a stop or pause to settle: the API
+decides whether to accept the request, and its typed error propagates unchanged.
+After acceptance, completion is observed within the same timeout budget.
+To preserve paused memory and processes, call `resume()`
 instead; it requires a paused sandbox. This also applies to the client methods
 that accept a handle or id.
 Client methods accept a sandbox or its id and the same options, for example
@@ -1753,10 +1758,7 @@ read it once more after the target event, while budget remains and never
 after `destroyed`, for the boot mode and the reservation: a failed read keeps
 the observed success, and a read that shows another state decides
 (`destroying`, `destroyed` or `error` raise at once; any other state, such
-as `stopped` or `paused`, keeps the wait polling under the same deadline). `start()` on a sandbox that is already `starting`, because
-another caller started or resumed it, joins that operation and raises
-`SandboxTerminalStateError` when the sandbox returns to `stopped` or `paused`,
-once the wait's long-poll reads confirm it (up to one 30-second slice). A `pause()` that fails is reported the same way,
+as `stopped` or `paused`, keeps the wait polling under the same deadline). A `pause()` that fails is reported
 after up to one 30-second long-poll read. The server decides which
 lifecycle actions the sandbox supports: `stop()`, `pause()`, `resume()` and
 `fork()` need a persistent sandbox (`sandbox.persistent`), and on one that is

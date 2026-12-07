@@ -1433,7 +1433,7 @@ class AsyncDaytona:
             yield item
 
     async def start(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
-        """Cold-start by handle or id, discarding saved memory; see :meth:`AsyncSandbox.start`."""
+        """Submit a cold start without a preflight read, by handle or id; see :meth:`AsyncSandbox.start`."""
         await self._resolve_with_hub(sandbox).start(timeout=timeout)
 
     async def stop(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:

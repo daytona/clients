@@ -7,8 +7,7 @@
 // hub reports ends the wait with no read, except for a macOS start or resume:
 // one read follows it to fill in the handle, and that read decides like any
 // other: a target returns, a terminal state throws, and any other state keeps
-// the wait going under the same deadline. `start()` that joins a start or
-// resume another caller sent ends when that operation fails.
+// the wait going under the same deadline. Start always submits its own request.
 // The Python twin is tests/test_wait_target_revalidation.py.
 
 import { WaitHub } from '../src/v2/events'
@@ -98,7 +97,7 @@ function readParams(get: jest.SpyInstance): unknown[] {
 
 it.each([
   { method: 'wait', statuses: [], frame: 'running', target: 'started' },
-  { method: 'start', statuses: ['stopped'], frame: 'running', target: 'started' },
+  { method: 'start', statuses: [], frame: 'running', target: 'started' },
   { method: 'resume', statuses: [], frame: 'running', target: 'started' },
   { method: 'stop', statuses: [], frame: 'stopped', target: 'stopped' },
   { method: 'pause', statuses: [], frame: 'paused', target: 'paused' },
@@ -109,7 +108,7 @@ it.each([
   await (method === 'wait' ? sandbox.wait({ until: target, timeoutSeconds: 30 }) : sandbox[method]({ timeoutSeconds: 30 }))
 
   expect([sandbox.state, sandbox.rawState]).toEqual([target, frame])
-  // Only start() reads the sandbox, before it sends anything.
+  // No lifecycle submission needs a preliminary read.
   expect(get).toHaveBeenCalledTimes(statuses.length)
 })
 
@@ -163,8 +162,8 @@ it('a macOS resume keeps the reported target when the read after it fails', asyn
 })
 
 it.each([
-  // start() reads the sandbox first; the read after the event lags behind it.
-  { method: 'start', state: 'stopped', statuses: ['stopped', 'booting', 'running'], frame: 'running', target: 'started' },
+  // The read after the event can lag behind it.
+  { method: 'start', state: 'stopped', statuses: ['booting', 'running'], frame: 'running', target: 'started' },
   { method: 'resume', state: 'paused', statuses: ['booting', 'running'], frame: 'running', target: 'started' },
 ] as const)('a macOS $method revalidates the target the events hub reports', async ({ method, statuses, frame, target }) => {
   const { sandbox, get } = fixture(statuses, [frame], undefined, 'macos')
@@ -179,31 +178,31 @@ it.each([
 describe.each([
   { path: 'events', events: true },
   { path: 'polling', events: false },
-])('start() that joins a start ($path)', ({ events }) => {
+])('start() after acceptance ($path)', ({ events }) => {
   it.each([
     { failed: 'stopped', state: 'stopped' },
     { failed: 'paused', state: 'paused' },
-  ] as const)('throws when the joined operation ends $state', async ({ failed, state }) => {
-    // The first read finds the sandbox starting: another caller sent the start
-    // or resume. It fails, and the sandbox goes back to where it was.
-    const { sandbox, post, terminalStates } = fixture(['booting', 'booting', failed], events ? ['booting', failed] : undefined)
+  ] as const)('keeps waiting through $state until started', async ({ failed }) => {
+    // Given an accepted start whose observations may lag in either resting state.
+    const { sandbox, post, terminalStates } = fixture(['booting', failed, 'running'], events ? ['booting', failed, 'running'] : undefined)
 
-    const error = await sandbox.start({ timeoutSeconds: 30 }).catch((failure: unknown) => failure)
+    // When waiting for the submitted cold start.
+    await sandbox.start({ timeoutSeconds: 30 })
 
-    expect(error).toBeInstanceOf(SandboxTerminalStateError)
-    expect([(error as SandboxTerminalStateError).state, (error as SandboxTerminalStateError).rawState]).toEqual([state, failed])
-    // Nothing is sent: the start is joined, never repeated.
-    expect(post).not.toHaveBeenCalled()
-    if (events) expect([...terminalStates()]).toEqual(expect.arrayContaining(['stopped', 'paused']))
+    // Then neither resting state turns the accepted cold start into a failure.
+    expect(sandbox.state).toBe('started')
+    expect(post).toHaveBeenCalledTimes(1)
+    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/start')
+    if (events) expect([...terminalStates()]).not.toEqual(expect.arrayContaining(['stopped', 'paused']))
   })
 
-  it('returns when the joined operation succeeds', async () => {
+  it('returns when the submitted operation succeeds', async () => {
     const { sandbox, post } = fixture(['booting', 'booting', 'running'], events ? ['booting', 'running'] : undefined)
 
     await sandbox.start({ timeoutSeconds: 30 })
 
     expect(sandbox.state).toBe('started')
-    expect(post).not.toHaveBeenCalled()
+    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/start')
   })
 })
 
@@ -219,12 +218,12 @@ it('start() of a stopped sandbox waits through a read that still shows it stoppe
 })
 
 // A read can lag back to the state the sandbox was in before the operation,
-// and for a pause or a joined start that state is also the operation's own
-// failure state. Only long-poll reads decide it.
+// and for a pause that state is also the operation's own failure state.
+// Only long-poll reads decide it.
 const PRE_OPERATION = [
   { method: 'pause', before: [], frame: 'paused', stale: 'running', target: 'paused' },
-  { method: 'start', before: ['booting'], frame: 'running', stale: 'stopped', target: 'started' },
-  { method: 'start', before: ['booting'], frame: 'running', stale: 'paused', target: 'started' },
+  { method: 'start', before: [], frame: 'running', stale: 'stopped', target: 'started' },
+  { method: 'start', before: [], frame: 'running', stale: 'paused', target: 'started' },
 ] as const
 
 // Only a macOS start reads after a target event.
@@ -242,12 +241,12 @@ describe.each(PRE_OPERATION.filter((row) => row.method === 'start'))('macOS $met
   })
 
   it('throws when the long poll shows the operation failed', async () => {
-    const { sandbox } = fixture([...before, stale], [frame], undefined, 'macos')
+    const { sandbox } = fixture([...before, stale, 'failed'], [frame], undefined, 'macos')
 
     const error = await sandbox[method]({ timeoutSeconds: 30 }).catch((failure: unknown) => failure)
 
     expect(error).toBeInstanceOf(SandboxTerminalStateError)
-    expect((error as SandboxTerminalStateError).rawState).toBe(stale)
+    expect((error as SandboxTerminalStateError).rawState).toBe('failed')
   })
 })
 
@@ -265,14 +264,14 @@ describe.each(PRE_OPERATION)('$method with a read showing $stale, the state befo
     // The operation failed: the hub reports the state before it (for a pause,
     // `started`), and every read agrees. The confirming plain read does not
     // decide it; the long poll for the target does.
-    const { sandbox, get } = fixture([...before, stale], [stale])
+    const { sandbox, get } = fixture(method === 'pause' ? [...before, stale] : [stale, 'failed'], [stale])
 
     const error = await sandbox[method]({ timeoutSeconds: 30 }).catch((failure: unknown) => failure)
 
     expect(error).toBeInstanceOf(SandboxTerminalStateError)
-    expect((error as SandboxTerminalStateError).rawState).toBe(stale)
+    expect((error as SandboxTerminalStateError).rawState).toBe(method === 'pause' ? stale : 'failed')
     const params = readParams(get).slice(before.length)
-    expect(params).toEqual([undefined, expect.objectContaining({ wait: frame })])
+    expect(params).toEqual([method === 'pause' ? undefined : expect.objectContaining({ wait: frame }), expect.objectContaining({ wait: frame })])
   })
 })
 

@@ -821,7 +821,7 @@ class Daytona:
         )
 
     def start(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
-        """Cold-start by handle or id, discarding saved memory; see :meth:`Sandbox.start`."""
+        """Submit a cold start without a preflight read, by handle or id; see :meth:`Sandbox.start`."""
         return self._bridge.call(lambda: self._impl.start(_rt.unwrap(sandbox), timeout=timeout))
 
     def stop(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:

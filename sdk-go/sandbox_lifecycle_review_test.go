@@ -12,31 +12,34 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestStart_whenReadConsumesBudget_sendsNoAction(t *testing.T) {
+func TestStart_whenAcceptanceConsumesBudget_doesNotRestartWaitBudget(t *testing.T) {
 	for _, state := range []string{"stopped", "paused"} {
 		t.Run(state, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				// Given: the response is readable, but parsing crosses the SDK deadline.
+				// Given: accepting the mutation consumes most of the wait budget.
 				posts := 0
+				reads := 0
 				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodPost {
 						posts++
+						time.Sleep(750 * time.Millisecond)
 						w.WriteHeader(http.StatusNoContent)
 						return
 					}
+					reads++
 					detail := sandboxFixture("sbx")
 					detail["status"] = state
 					writeJSON(t, w, detail)
 				})
-				wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
-				require.NoError(t, err)
-				wait.deadline = time.Now().Add(-time.Second)
 				sandbox.info.State = sandboxState(state)
-				// When: exercise the post-read action with an already-spent shared budget.
-				err = sandbox.startObserved(t.Context(), wait, false)
+				began := time.Now()
+				// When
+				err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
 				// Then
 				require.ErrorIs(t, err, ErrRequestTimeout)
-				require.Zero(t, posts)
+				require.Equal(t, time.Second, time.Since(began))
+				require.Equal(t, 1, posts)
+				require.Positive(t, reads)
 			})
 		})
 	}

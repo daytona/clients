@@ -12,20 +12,21 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestStart_whenPausedOrStoppedNoWait_requestsColdStart(t *testing.T) {
-	for _, state := range []string{"paused", "stopped"} {
+func TestStart_whenNoWait_requestsStartRegardlessOfCachedState(t *testing.T) {
+	for _, state := range []string{
+		"paused", "stopped", "running", "queued", "assigned", "booting", "stopping", "pausing",
+		"deleting", "deleted", "failed", "lost", "future",
+	} {
 		for _, byID := range []bool{false, true} {
 			t.Run(state+map[bool]string{false: "/handle", true: "/client"}[byID], func(t *testing.T) {
 				// Given
-				detail := sandboxFixture("sbx")
-				detail["status"] = state
 				fake := newFakeServer(t, map[string]http.HandlerFunc{
-					"GET /sandboxes/sbx":        jsonHandler(t, detail),
 					"POST /sandboxes/sbx/start": jsonHandler(t, map[string]string{}),
 				})
 				client := newTestClient(t, fake.Server)
 				sandbox, err := client.lifecycleSandbox("sbx")
 				require.NoError(t, err)
+				sandbox.info.State, sandbox.info.RawState = sandboxState(state), state
 				opts := &LifecycleWaitOptions{Timeout: NoWait}
 				// When
 				if byID {
@@ -36,16 +37,59 @@ func TestStart_whenPausedOrStoppedNoWait_requestsColdStart(t *testing.T) {
 				// Then
 				require.NoError(t, err)
 				requests := fake.requests()
-				require.Len(t, requests, 2)
-				require.Equal(t, http.MethodPost, requests[1].Method)
-				require.Equal(t, "/sandboxes/sbx/start", requests[1].Path)
+				require.Len(t, requests, 1)
+				require.Equal(t, http.MethodPost, requests[0].Method)
+				require.Equal(t, "/sandboxes/sbx/start", requests[0].Path)
+			})
+		}
+	}
+}
+
+func TestStart_whenServerRefuses_returnsConflictWithoutFallback(t *testing.T) {
+	for _, timeout := range []time.Duration{NoWait, time.Second} {
+		for _, byID := range []bool{false, true} {
+			t.Run(timeout.String()+map[bool]string{false: "/handle", true: "/client"}[byID], func(t *testing.T) {
+				// Given
+				fake := newFakeServer(t, map[string]http.HandlerFunc{
+					"POST /sandboxes/sbx/start": func(w http.ResponseWriter, _ *http.Request) {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusConflict)
+						writeJSON(t, w, map[string]string{
+							"code": "CONFLICT", "source": "API", "message": "start refused",
+						})
+					},
+				})
+				client := newTestClient(t, fake.Server)
+				sandbox, err := client.lifecycleSandbox("sbx")
+				require.NoError(t, err)
+				sandbox.info.State = SandboxStateStarting
+				opts := &LifecycleWaitOptions{Timeout: timeout}
+				// When
+				if byID {
+					err = client.Start(t.Context(), "sbx", opts)
+				} else {
+					err = sandbox.Start(t.Context(), opts)
+				}
+				// Then
+				require.ErrorIs(t, err, ErrConflict)
+				var detail *Error
+				require.ErrorAs(t, err, &detail)
+				require.Same(t, detail, err)
+				require.Equal(t, 409, detail.StatusCode)
+				require.Equal(t, CodeConflict, detail.Code)
+				require.Equal(t, "API", detail.Source)
+				require.Equal(t, "start refused", detail.Message)
+				requests := fake.requests()
+				require.Len(t, requests, 1)
+				require.Equal(t, http.MethodPost, requests[0].Method)
+				require.Equal(t, "/sandboxes/sbx/start", requests[0].Path)
 			})
 		}
 	}
 }
 
 func TestStart_whenColdStartHasLaggingStoppedRead_keepsWaiting(t *testing.T) {
-	for _, initial := range []string{"paused", "stopped"} {
+	for _, initial := range []string{"paused", "stopped", "booting"} {
 		t.Run(initial, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given: the first read after acceptance still shows stopped.
@@ -65,6 +109,7 @@ func TestStart_whenColdStartHasLaggingStoppedRead_keepsWaiting(t *testing.T) {
 					}
 					writeJSON(t, w, detail)
 				})
+				sandbox.info.State = sandboxState(initial)
 				// When
 				err := sandbox.Start(t.Context(), nil)
 				// Then
@@ -77,7 +122,7 @@ func TestStart_whenColdStartHasLaggingStoppedRead_keepsWaiting(t *testing.T) {
 }
 
 func TestStart_whenColdStartFails_usesSameTerminalStates(t *testing.T) {
-	for _, initial := range []string{"paused", "stopped"} {
+	for _, initial := range []string{"paused", "stopped", "booting"} {
 		for _, failed := range []string{"stopped", "paused", "failed"} {
 			t.Run(initial+"/"+failed, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
@@ -96,6 +141,7 @@ func TestStart_whenColdStartFails_usesSameTerminalStates(t *testing.T) {
 						}
 						writeJSON(t, w, detail)
 					})
+					sandbox.info.State = sandboxState(initial)
 					// When
 					err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
 					// Then

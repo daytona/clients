@@ -24,10 +24,15 @@ given an ID. Timeout throws `RequestTimeoutError`; a terminal state throws
 `SandboxTerminalStateError`. Server errors decide class and persistence
 support, without client-side lifecycle prechecks.
 
-`start()` refreshes metadata, waits out `stopping` or `pausing`, and sends
-`POST /sandboxes/{id}/start` for either `stopped` or `paused`: both cold boot
-from disk, discarding saved memory. Both use the default start terminal states,
-not resume's additional `stopped` terminal state. Only explicit `resume()`
+`start()` immediately sends exactly one `POST /sandboxes/{id}/start` regardless
+of cached state, with no initial GET, settling wait, running no-op or joining
+an existing start. Running and transitioning sandboxes receive the API's answer
+(currently a conflict); typed errors propagate unchanged, without translation
+or fallback. After acceptance it waits for `started` under the same timeout
+budget, using the default cold-start terminal states: reads may still show
+`stopped` or `paused`. macOS keeps its read after a target event.
+Stopped and paused sandboxes cold boot from disk, discarding saved memory.
+Only explicit `resume()`
 sends `/resume`, preserving memory and leaving paused-only validation to the API.
 The client wrappers delegate to these same handle methods for handles and IDs.
 
