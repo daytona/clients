@@ -3721,6 +3721,34 @@ func TestWait_atTheDeadlineTakesEveryUpdateTheHubHandedToTheWatch(t *testing.T) 
 	})
 }
 
+func TestWait_atTheDeadlineRecordsADeliveredStateThatIsNeitherTargetNorTerminal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a wait for started whose deadline passed as the hub handed
+		// its watch a booting update, after a stopped report it was holding.
+		sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {
+			t.Error("no read is made")
+		})
+		wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		wait.terminal = append(wait.terminal, SandboxStateStopped)
+		wait.deadline = time.Now().Add(-time.Millisecond)
+		updates := make(chan stateObservation, 2)
+		updates <- stateObservation{State: SandboxStateStopped, RawState: "stopped", Version: 1}
+		updates <- stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2}
+		observer := &waitObserver{w: wait, watch: sandboxWatch{events: updates, activity: events.WatchLiveness{
+			Delivered: func() uint64 { return 2 },
+		}}}
+		// When: the deadline hits.
+		decided, err := observer.atDeadline(t.Context())
+		// Then: the wait times out, and the handle holds the latest state the
+		// stream reported, as when the wait handles a frame before its deadline.
+		require.True(t, decided)
+		require.ErrorIs(t, err, ErrRequestTimeout)
+		require.Equal(t, SandboxStateStarting, sandbox.State())
+		require.Equal(t, "booting", sandbox.rawState())
+	})
+}
+
 // trickleSource hands its frames to the wait as the hub's per-watch backlog
 // does: one slot in the channel, the rest forwarded one at a time, each
 // after a pause on the bubble's clock, so a frame counted as delivered may

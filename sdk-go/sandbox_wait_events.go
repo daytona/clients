@@ -724,8 +724,8 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 		}
 		return o.decide(ctx, event, target, terminal)
 	case event.Held && target && w.confirmHeld:
-		// A held target of an operation that ends where it began (restart)
-		// may predate it: a fresh snapshot decides.
+		// A held target may predate the operation (a start, or a restart,
+		// which ends where it began): a fresh snapshot decides.
 		o.confirm()
 		return false, nil
 	case w.confirmHeld && !o.confirmSince.IsZero() && !event.Answered.IsZero():
@@ -747,8 +747,9 @@ func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (boo
 // before the deadline but the wait has not handled yet (its timer and the
 // frames were ready together) are taken first, in order, as Python and
 // TypeScript dispatch a frame when it arrives: a target ends the wait in
-// success, a sandbox gone ends it as a not-found does, and the latest
-// terminal report still standing (not one the wait's read already refuted,
+// success, a sandbox gone ends it as a not-found does, any other state is
+// recorded on the handle (as Python and TypeScript record every frame on
+// arrival), and the latest terminal report still standing (not one the wait's read already refuted,
 // and not superseded by a later state) ends it: by a read of it another wait
 // stored before this wait's deadline, judged as takeShared does, else with
 // that reported state. Otherwise the wait times out.
@@ -772,10 +773,12 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 		case target && !o.unconfirmedForStep(event):
 			return o.decide(ctx, event, true, terminal)
 		case target:
-			// A held target restart has not confirmed, or a snapshot from
-			// before the step: it decides nothing.
+			// A held target a start or restart step has not confirmed, or a
+			// snapshot from before the step: it decides nothing.
 		case !terminal:
-			// Another state: an earlier report no longer stands.
+			// Another state: an earlier report no longer stands, and the
+			// handle records it, as decide does for a frame handled in time.
+			w.sandbox.observeWait(event)
 			report = nil
 		case o.newerThan(event):
 		default:
@@ -919,8 +922,8 @@ func (o *waitObserver) noteFinalAnswer(event stateObservation) {
 
 // answers reports whether event is a snapshot answering a subscribe sent
 // since the wait's confirmation began.
-// unconfirmedForStep reports whether event cannot decide a confirmHeld step
-// (restart): a held state, or a snapshot answering a subscribe sent before the
+// unconfirmedForStep reports whether event cannot decide a confirmHeld wait
+// (Start's wait, Restart's steps): a held state, or a snapshot answering a subscribe sent before the
 // step's confirmation began. Every path that takes a frame (onEvent, a frame
 // queued during a confirming read, the frames drained at the deadline) applies
 // it.
