@@ -22,8 +22,26 @@ function detail(status: string, sandboxClass: string) {
 // handle built with no events hub polls the sandbox itself.
 type Entry = 'handle' | 'client-handle' | 'client-id'
 
-function macosReadAfterStarted(sandboxClass: string, entry: Entry) {
-  return sandboxClass === 'macos' && entry !== 'handle' ? [{ status: 200, body: detail('running', sandboxClass) }] : []
+// The full read of a macOS sandbox that came up carries the boot mode and
+// the reservation; a batched read's item does not.
+function macosRunning(sandboxClass: string, bootMode: string) {
+  return sandboxClass === 'macos' ? { ...detail('running', sandboxClass), mac_boot_mode: bootMode, reservation_id: 'rsv-1' } : detail('running', sandboxClass)
+}
+
+/** The wait's answer: an item of a batched read, or the handle's own full poll read. */
+function runningAnswer(sandboxClass: string, entry: Entry, bootMode: string) {
+  return { status: 200, body: entry === 'handle' ? macosRunning(sandboxClass, bootMode) : detail('running', sandboxClass) }
+}
+
+function macosReadAfterStarted(sandboxClass: string, entry: Entry, bootMode = 'cold') {
+  return sandboxClass === 'macos' && entry !== 'handle' ? [{ status: 200, body: macosRunning(sandboxClass, bootMode) }] : []
+}
+
+/** A macOS handle took the boot mode and reservation of the sandbox that came up. */
+function expectMacMetadata(sandbox: ReturnType<typeof createSandbox>, sandboxClass: string, entry: Entry, bootMode: string): void {
+  if (sandboxClass !== 'macos' || entry === 'client-id') return
+  expect(sandbox.macBootMode).toBe(bootMode)
+  expect(sandbox.reservationId).toBe('rsv-1')
 }
 
 function waitRead(entry: Entry): string {
@@ -40,7 +58,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
       // Given cached metadata that must not determine whether start is sent.
       const api = await startFakeApi([
         { status: 202, body: {} },
-        { status: 200, body: detail('running', sandboxClass) },
+        runningAnswer(sandboxClass, entry, 'cold'),
         ...macosReadAfterStarted(sandboxClass, entry),
       ])
       const root = clientAt(api.url, { events: { enabled: false } })
@@ -54,6 +72,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
           ['POST', '/sandboxes/sbx/start'], ['GET', waitRead(entry)], ...readAfterStarted(sandboxClass, entry),
         ])
         if (entry === 'handle') expect(sandbox.state).toBe('started')
+        expectMacMetadata(sandbox, sandboxClass, entry, 'cold')
       } finally {
         await root.close()
         await api.close()
@@ -127,8 +146,8 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
       // Given a paused sandbox that can restore its saved memory.
       const api = await startFakeApi([
         { status: 202, body: {} },
-        { status: 200, body: detail('running', sandboxClass) },
-        ...macosReadAfterStarted(sandboxClass, entry),
+        runningAnswer(sandboxClass, entry, 'restored'),
+        ...macosReadAfterStarted(sandboxClass, entry, 'restored'),
       ])
       const root = clientAt(api.url, { events: { enabled: false } })
       const sandbox = createSandbox(detail('paused', sandboxClass), createHttpClient(api.url))
@@ -143,6 +162,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
         ])
         expect(resume).toHaveBeenCalledTimes(entry === 'client-id' ? 0 : 1)
         if (entry === 'handle') expect(sandbox.state).toBe('started')
+        expectMacMetadata(sandbox, sandboxClass, entry, 'restored')
       } finally {
         resume.mockRestore()
         await root.close()

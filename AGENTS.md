@@ -1078,8 +1078,9 @@ TypeScript tool).
   it too, unless it repeats a report a read refuted (then it decides nothing,
   and the new wait judges that stored read: Python `_judge_refuted_repeat`,
   TypeScript `judgeRefutedRepeat`, Go `repeatsRefuted`), and except under
-  restart's `confirm_held` / `confirmHeld`, where it is
-  confirmed by re-subscribing the id (as is a step that registers while a
+  `confirm_held` / `confirmHeld` (`start()`'s wait and `restart()`'s
+  steps), where it is confirmed by re-subscribing the id (as is a wait or
+  step that registers while a
   snapshot of the id is on its way, which hides the held state: Python /
   TypeScript `snapshot_pending` / `snapshotPending`, Go
   `WatchLiveness.Pending`): the held target, or a snapshot answering a

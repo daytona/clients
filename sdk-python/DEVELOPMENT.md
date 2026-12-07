@@ -311,7 +311,11 @@ Reads in `_wait_for_state`:
   refuses the credential three times in a row (`_MAX_CREDENTIAL_REFUSALS`:
   three closes with `4401` in a row, `credential_refusals`; the socket's
   first frame, or a close or failed connect of another kind, resets the
-  count; a refused mint, `_MintRefused`, leaves it as it is)
+  count; a refused mint, `_MintRefused`, leaves it as it is; the first two
+  refusals are retried after the reconnect back-off, which stays under the
+  batch minimum interval, so no batched reads run meanwhile; since a refusal
+  does not reset the count, a wait that starts later tries the stream again
+  until one more `4401` ends it)
   is the exception: its waits end with `AuthenticationError` (401
   `UNAUTHORIZED`, source `SDK`, `_fail_socket_waiters`, which also drops the
   socket's confirmations and per-id answer state, as TypeScript does) and

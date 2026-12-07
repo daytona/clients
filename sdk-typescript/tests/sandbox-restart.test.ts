@@ -158,13 +158,14 @@ async function confirmAHeldState(
 ): Promise<string | undefined> {
   // A held target is confirmed by a fresh snapshot (`then` answers the
   // re-subscribe); a held terminal state by one plain read answering `read`
-  // (a wire status, or `gone` for a 404).
+  // (a wire status, `gone` for a 404, or `forbidden` for a 403).
   const id = 'abc-regiona'
   const api = createHttpClient('http://api.invalid')
   jest.spyOn(api, 'post').mockResolvedValue({ data: { ticket: 't0k3n', expires_in_ms: 30_000, subprotocol: 'daytona.events.v1' }, headers: {} })
   const get = jest.spyOn(api, 'get')
   if (read === undefined) get.mockRejectedValue(new ServiceUnavailableError('no read', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' }))
   else if (read === 'gone') get.mockRejectedValue(new NotFoundError('gone', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' }))
+  else if (read === 'forbidden') get.mockRejectedValue(new ForbiddenError('refused', { statusCode: 403, code: 'FORBIDDEN', source: 'DAYTONA_API' }))
   else get.mockResolvedValue({ data: { ...detail(read), id }, headers: {} })
   const socket = new FakeSocket()
   const hub = new WaitHub('http://api.invalid', 'key', { enabled: true, reconcileIntervalMs: 0 }, (() => socket) as never, api, { clientPingAfterMs: 60_000, subscribeFlushMs: 1, staleSweepTickMs: 0 })
@@ -231,6 +232,12 @@ it('throws a held stopped a read confirms', async () => {
 it('throws NotFoundError for a held stopped the server no longer finds', async () => {
   const error = await confirmAHeldState('stopped', ['started'], RESTART_START_TERMINAL_STATES, [], 'gone').catch((failure: unknown) => failure)
   expect(error).toBeInstanceOf(NotFoundError)
+})
+
+it('throws ForbiddenError, not the held stopped, when its confirming read is refused', async () => {
+  const error = await confirmAHeldState('stopped', ['started'], RESTART_START_TERMINAL_STATES, [], 'forbidden').catch((failure: unknown) => failure)
+  expect(error).toBeInstanceOf(ForbiddenError)
+  expect(error).not.toBeInstanceOf(SandboxTerminalStateError)
 })
 
 it('throws the live terminal report itself when its confirming read fails', async () => {

@@ -79,9 +79,13 @@ function harness(sandbox: ServerSandbox, answers?: number): Harness {
   const api = createHttpClient('http://api.invalid', 'key')
   const gets: Array<Record<string, unknown> | undefined> = []
   jest.spyOn(api, 'get').mockImplementation(async (url, config) => {
-    gets.push(config?.params as Record<string, unknown> | undefined)
+    const params = config?.params as Record<string, unknown> | undefined
+    gets.push(params)
     const read = detail(sandbox.status())
-    return { data: url === '/sandboxes/batch-wait' ? { sandboxes: [read] } : read, headers: {} }
+    if (url !== '/sandboxes/batch-wait') return { data: read, headers: {} }
+    // A batched read answers only the sandbox it asks for, as the API does.
+    const ids = String(params?.['ids'] ?? '').split(',')
+    return { data: { sandboxes: ids.includes(ID) ? [read] : [] }, headers: {} }
   })
   jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
     if (/\/events\/[^/]+\/ticket$/.test(url)) {

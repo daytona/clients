@@ -357,6 +357,23 @@ async def test_a_macos_read_showing_the_state_before_the_operation_after_a_targe
     assert reads[1].params.get("wait") == frame
 
 
+async def test_a_macos_resume_that_failed_is_reported_by_the_long_poll() -> None:
+    # The read after the target report, and every long poll after it, show
+    # `stopped`, the state before the resume and its own failure state: the
+    # long poll decides it, and the resume raises (the Go and TypeScript twins
+    # run the same case).
+    api = _Api(["stopped"], sandbox_class="macos")
+    sandbox = _sandbox(api, _ScriptedHub("running"), state="paused")
+
+    with pytest.raises(SandboxTerminalStateError) as raised:
+        await sandbox.resume(timeout=30)
+
+    assert raised.value.raw_state == "stopped"
+    assert raised.value.operation == "resume"
+    assert api.reads()[0].params == {}
+    assert api.reads()[-1].params.get("wait") == "running"
+
+
 async def test_the_first_long_poll_after_a_macos_read_after_a_target_keeps_the_minimum_spacing() -> None:
     # A macOS resume whose read after the target report still shows `paused`:
     # polling takes over, and its first long poll waits out the minimum

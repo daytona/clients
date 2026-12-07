@@ -424,6 +424,61 @@ async def test_restart_raises_a_held_stopped_the_server_no_longer_finds(
 
 
 @pytest.mark.anyio
+async def test_restart_raises_a_stopped_its_last_step_finds_once_a_read_confirms_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Through restart() itself: the hub holds the `running` from before it,
+    # the stop and the start begin, and `stopped` follows the start's
+    # `booting` at once, so the last step meets it held when it registers
+    # (or live just after). Either way one read of the sandbox confirms it
+    # and the restart raises it.
+    import daytona.v2._events as events_module
+
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "1")
+    connector = FakeConnector()
+    monkeypatch.setattr(events_module, "_default_connector", connector)
+    sandbox_id = "abc-region-a"
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    background: asyncio.Task[object] | None = None
+    try:
+        with respx.mock:
+            ticket_mock("region-a")
+            restart_route = respx.post(f"{_API_URL}/sandboxes/{sandbox_id}/restart").mock(
+                return_value=httpx.Response(202, json={"id": sandbox_id, "status": "stopping"})
+            )
+            get_route = respx.get(url__regex=rf"{_API_URL}/sandboxes/{sandbox_id}(\?.*)?$").mock(
+                return_value=httpx.Response(200, json=_sandbox_detail_payload(sandbox_id, "stopped"))
+            )
+            ws = connector.prepare()
+            background = asyncio.create_task(_hold_subscription(client, sandbox_id))
+            await drain()
+            ws.inject(
+                {"type": "snapshot", "id": sandbox_id, "status": "running", "version": 1, "error": None}
+            )
+            await drain()
+
+            sandbox = lazy_sandbox(client, sandbox_id)
+            restart = asyncio.create_task(sandbox.restart(timeout=10))
+            await asyncio.wait_for(_until(lambda: restart_route.call_count == 1), timeout=5)
+            await drain()
+            ws.inject({"type": "event", "id": sandbox_id, "status": "stopping", "version": 2, "error": None})
+            await drain()
+            ws.inject({"type": "event", "id": sandbox_id, "status": "booting", "version": 3, "error": None})
+            ws.inject({"type": "event", "id": sandbox_id, "status": "stopped", "version": 4, "error": None})
+            with pytest.raises(SandboxTerminalStateError) as raised:
+                await asyncio.wait_for(restart, timeout=5)
+            assert (raised.value.state, raised.value.operation) == ("stopped", "restart")
+            assert get_route.call_count == 1
+    finally:
+        if background is not None:
+            background.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await background
+        await client.close()
+
+
+@pytest.mark.anyio
 async def test_restart_confirms_held_targets_in_every_step(monkeypatch: pytest.MonkeyPatch) -> None:
     # The wiring the tests above rely on: every step of restart() waits with
     # confirm_held, so a held target is confirmed by a fresh snapshot.

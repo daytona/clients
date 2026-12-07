@@ -1716,8 +1716,8 @@ export class WaitHub {
           return outcome
         }
         if (verdict === 'resolve') {
-          // A held target of an operation that ends where it began (restart)
-          // may predate it: the snapshot of a fresh subscribe decides.
+          // A held target may predate the operation (a start, or a restart,
+          // which ends where it began): the snapshot of a fresh subscribe decides.
           waiter.confirmSince = this.stamp()
           this.enqueueSubscribeIds(sock, [sandboxId])
         } else if (verdict === 'reject') {

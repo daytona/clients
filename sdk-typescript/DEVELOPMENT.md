@@ -66,8 +66,11 @@ budget. Credential refusals end waits instead of reading them in
 batches: a socket closed with `4401` three times in a row
 (`MAX_CREDENTIAL_REFUSALS`; a socket's first frame, or a close or failed
 connect of another kind, resets the count; a refused mint,
-`MintRefusedError`, leaves it as it is)
-ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
+`MintRefusedError`, leaves it as it is; the first two refusals are retried
+after the reconnect back-off, which stays under the batch minimum interval,
+so no batched reads run meanwhile; since a refusal does not reset the count,
+a wait that starts later tries the stream again until one more `4401` ends
+it) ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
 `failSocketWaiters`), and a ticket mint refused with 401 or 403 ends them
 with that error (`AuthErrorInternal`); Python does the same, while Go marks
 the socket unavailable and reads its waits in batches, where the API's own

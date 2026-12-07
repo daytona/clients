@@ -563,8 +563,8 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   and the handle knows the sandbox is macOS when that target arrives, it
   then reads it once,
   while budget remains, for its boot mode and reservation (a fork that
-  ends paused or stopped is not read, nor is any target of `Sandbox.Wait`; `Resume` on a handle built from an id alone knows
-  the class only when a read during the wait reported it). That read can
+  ends paused or stopped is not read, nor is any target of `Sandbox.Wait`; `Start` or `Resume` on a handle built
+  from an id alone knows the class only when a read during the wait reported it). That read can
   change the outcome: when it shows another state, a terminal state no lag
   can show (`destroyed`, `error`, or `destroying`) returns
   `*daytona.SandboxTerminalStateError`, and any other state (a read behind the event, or a later
@@ -703,7 +703,10 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   API's own 401 or 403 ends them, and the stream is tried again 60–72 s
   later only for waits that start after that (a wait that starts sooner
   reads in batches too; until the stream sends a frame, one more `4401`
-  moves its waits to the batched reads at once); or a stream ticket
+  moves its waits to the batched reads at once; the first two `4401`
+  closes are retried after the reconnect back-off, with no batched reads
+  unless a server retry hint puts the next connect more than 1 s away); or
+  a stream ticket
   refused with 401 or 403,
   after which the stream is not tried again and the reads surface the
   API's own answer), that stream's waits (every wait, with events off) are read

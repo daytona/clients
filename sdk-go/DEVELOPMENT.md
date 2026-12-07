@@ -247,7 +247,7 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `client_rules`, as the README's "How waits work" states them: a target
   report decides with no read (a macOS sandbox coming up that reaches
   started, in Start, Resume, Create* or Fork, then reads
-  once while budget remains); while the socket decides, the sandbox is read only to
+  once while budget remains, when the handle knows the class by then); while the socket decides, the sandbox is read only to
   confirm a terminal report that is not a target (any of the wait's
   terminal states, an operation's own failure states such as `started` for
   a pause, `stopped` for a resume or `stopped` / `paused` for a restart's
@@ -381,7 +381,8 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   (`confirmTerminal`, which ignores a report older than the one it
   holds, so an older frame never stops a newer report's re-reads). At the
   final check a snapshot repeating a refuted report counts as no frame
-  (`repeatedAt`). Under `confirmHeld` a held target re-subscribes, as does a
+  (`repeatedAt`). Under `confirmHeld` (`Start`'s wait, `Restart`'s steps) a
+  held target re-subscribes, as does a
   step whose watch registered while a snapshot of the id was on its way
   (`WatchLiveness.Pending`, which hides the held state): a held target, or
   a snapshot whose `Update.Answered` (the send time of the subscribe it
@@ -442,8 +443,11 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   `s.mints` in `socket.go`), when the
   endpoint becomes permanently unavailable (a ticket mint refused with 404,
   401, 403 or 501 `WORKLOAD_PLANE_ELSEWHERE`: `eventsFailure`) or refuses
-  the credentials three times (`4401` closes in a row, `s.refusals`: the
-  batched reads then surface the API's own 401 or 403, while Python and
+  the credentials three times (`4401` closes in a row, `s.refusals`; the
+  first two reconnect after `backoff(s.attempt)`, or the server's retry hint
+  when longer, reading in batches only when that is more than
+  `readWhileConnectAway` away; after the third, the
+  batched reads surface the API's own 401 or 403, while Python and
   TypeScript end those waits with `AuthenticationError`, or the mint's own
   error, without reading) (`releaseAll` closes the existing watches' channels; a permanently
   unavailable session also reads for good, so a watch routing later moves

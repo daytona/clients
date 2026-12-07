@@ -1504,9 +1504,9 @@ class WaitHub:
                     self._remove_waiter(waiter)
                     return outcome
                 if verdict == "resolve":
-                    # A held target of an operation that ends where it began
-                    # (restart) may predate it: the snapshot of a fresh
-                    # subscribe decides.
+                    # A held target may predate the operation (a start, or a
+                    # restart, which ends where it began): the snapshot of a
+                    # fresh subscribe decides.
                     waiter.confirm_since = start
                     self._enqueue_subscribe_ids(sock, [sandbox_id])
                 elif verdict == "reject":

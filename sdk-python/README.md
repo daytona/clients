@@ -1711,8 +1711,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   `started`, and the handle knows the sandbox is macOS when that target
   arrives, it then reads it
   once, while budget remains, for its boot mode and reservation (a fork
-  that ends `paused` or `stopped` is not read, nor is any target of `wait()`; `resume()` on a handle built from an id alone knows
-  the class only when a read during the wait reported it). That read can
+  that ends `paused` or `stopped` is not read, nor is any target of `wait()`; `start()` or `resume()` on a handle built
+  from an id alone knows the class only when a read during the wait reported it). That read can
   change the outcome: when it shows another state, a terminal state no lag
   can show (`destroyed`, `error`, or `destroying`) raises
   `SandboxTerminalStateError`, and any other state (a read behind the event, or a later
