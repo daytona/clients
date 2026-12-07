@@ -33,7 +33,9 @@ or fallback. After acceptance it waits for `started` with the full
 still show `stopped` or `paused`. Submission latency does not consume that budget.
 The existing wait engine's `confirmHeld` confirms a target the hub held before
 the wait with a read after the POST; a fresh target event needs no read.
-macOS keeps its metadata read after a target event.
+When the handle knows it is macOS, its metadata read after a target event
+runs only while wait budget remains; a failed refresh keeps the observed
+`started` result.
 Stopped and paused sandboxes cold boot from disk, discarding saved memory.
 Only explicit `resume()`
 sends `/resume`, preserving memory and leaving paused-only validation to the API.

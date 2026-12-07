@@ -1655,10 +1655,12 @@ undecided reads the sandbox while it polls. The handle takes an event's
 state and error message (an event without one clears the handle's), and its
 other fields, `startedAt`, `stoppedAt`, `updatedAt`, `spotEvictedAt`, the
 `lifecyclePolicy` deadlines and the activity clock included, are as of the
-last read (`refreshData()` reloads them). `start()` / `resume()` of a macOS
-sandbox read it once more after the target event, while budget remains and
-never after `destroyed`, for the boot mode and the reservation: a failed read
-keeps the observed success, and a read that shows another state decides
+last read (`refreshData()` reloads them). When the handle knows it is macOS,
+`start()` / `resume()` read it once more after the target event to refresh
+the handle's boot mode and reservation, while budget remains and never after
+`destroyed`. A by-id call such as `daytona.v2.start(id)` returns no handle and
+does not read solely to discover its class for this metadata refresh. A failed
+read keeps the observed success, and a read that shows another state decides
 (`destroying`, `destroyed` or `error` throw at once; any other state, such
 as `stopped` or `paused`, keeps the wait polling under the same deadline).
 A `pause()` that returns to `started` throws `SandboxTerminalStateError`,

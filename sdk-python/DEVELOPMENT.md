@@ -211,9 +211,10 @@ can still show its original stopped or paused state.
 It enables `confirm_held`: a target the hub already held is checked by a plain
 read, and a lagging stopped or paused row leaves the wait polling. A fresh target
 event still needs no read except for the macOS post-target metadata read.
-A paused sandbox cold-boots from disk and
-discards saved memory; start never substitutes `resume`. `resume()` remains
-the paused-only, memory-preserving operation, sending its own `/resume` request.
+A paused sandbox cold-boots from disk and discards saved memory and running
+processes; start never substitutes `resume`. `resume()` remains the paused-only
+operation that preserves both memory and running processes, sending its own
+`/resume` request.
 The client methods delegate to these handle methods, including by-id calls.
 
 `create_from_build()` submits the build as an ordinary request (bounded by

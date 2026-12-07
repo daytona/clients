@@ -2452,14 +2452,17 @@ describe('V2 model', () => {
   })
 
   it('posts start for cached startup transitions', async () => {
+    // Given
     const client = new Daytona({ apiKey: 'key' })
     const sandbox = createSandbox({ id: 'sbx', status: 'booting' }, clientInstance(client), 'http://toolbox/{sandboxId}', 'key')
     const get = jest.spyOn(clientInstance(client), 'get')
       .mockResolvedValueOnce({ data: { id: 'sbx', class: 'linux', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: {} })
+    // When
     await sandbox.start({ timeoutSeconds: 0.001 })
+    // Then
     expect(get).toHaveBeenCalledTimes(1)
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/start')
+    expect(post.mock.calls).toEqual([['/sandboxes/sbx/start']])
   })
 
   it('lists paginated preview ports and upserts exposure by port', async () => {
@@ -10692,6 +10695,7 @@ describe('macOS sandboxes and reservations', () => {
   })
 
   it.each(['paused', 'pausing', 'stopping'])('cold starts a macOS sandbox from start() after observing %s', async (sourceStatus) => {
+    // Given
     const client = macClient()
     const api = clientInstance(client)
     const sandbox = lazySandbox(client, 'mac')
@@ -10700,10 +10704,13 @@ describe('macOS sandboxes and reservations', () => {
     if (sourceStatus !== 'paused') get.mockResolvedValueOnce({ data: { ...macResponse, status: 'paused' } })
     get.mockResolvedValueOnce({ data: { ...macResponse, status: 'running', mac_boot_mode: 'future-mode' } })
     const post = jest.spyOn(api, 'post').mockResolvedValue({ data: { status: 'assigned', id: 'mac' } })
+    // When
     const started = sandbox.start({ timeoutSeconds: 10 })
     await jest.advanceTimersByTimeAsync(1000)
     await started
+    // Then
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
+    expect(post.mock.invocationCallOrder[0]).toBeLessThan(get.mock.invocationCallOrder[0] ?? 0)
     expect(sandbox.macBootMode).toBe('future-mode')
   })
 

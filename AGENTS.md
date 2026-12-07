@@ -1122,9 +1122,9 @@ TypeScript tool).
   `sandboxWait.readAfterMacOSTarget`), whose boot mode and reservation change
   and are in no response: one plain read follows the target event while
   budget remains (none after `destroyed`). The class is checked when the
-  event arrives, so a handle built from an id alone (a by-id `resume()`)
-  reads only when a read during the wait reported it macOS. A target the hub
-  resolves from a state it already held is trusted like a fresh frame: a
+  event arrives, so a handle built from an id alone (a by-id `start()` /
+  `resume()`) reads only when a read during the wait reported it macOS.
+  A target the hub resolves from a state it already held is trusted like a fresh frame: a
   stale held target (another caller moved the sandbox and its frame has not
   arrived) can end a wait early, an accepted residual risk, except in
   `start()` and `restart()`. `start()` sends one
@@ -1140,8 +1140,8 @@ TypeScript tool).
   `timeoutSeconds`, default 60 s counted from acceptance, `0` = no deadline,
   no no-wait form; Go `LifecycleWaitOptions`, `Timeout` 0 = the 60 s
   default, `NoWait` returns once accepted, `WaitForever` removes the SDK
-  deadline; CLI `--timeout` / `--no-wait`). Both start's wait and restart's
-  steps (left `started`, start begun, `started`) run with Python
+  deadline; CLI `--timeout` / `--no-wait`) behaves the same: both start's
+  wait and restart's steps (left `started`, start begun, `started`) run with Python
   `confirm_held`, TypeScript `confirmHeld`, Go `sandboxWait.confirmHeld`:
   a target event received during the wait ends it with no read (except
   for macOS metadata above) and a terminal one gets the usual
