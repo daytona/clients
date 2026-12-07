@@ -1,0 +1,24 @@
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_6f20ef58a57239 3724-3747,3749-3751
+  s_4e3f9dcca99e0b::t_dc23f431a697dd 3748
+sdk-go/sandbox_wait_events.go
+  s_4e3f9dcca99e0b::t_9c3da8e641d604 727-728,776-777,925-926
+  s_4e3f9dcca99e0b::t_fff894e4c5f9de 779-781
+  s_4e3f9dcca99e0b::t_acaeddc0e06576 750-752
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f7458163378d13ea3a7cdc90500ebe92a6e4f796",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
