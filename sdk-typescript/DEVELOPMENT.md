@@ -72,9 +72,11 @@ so no batched reads run meanwhile; since a refusal does not reset the count,
 a wait that starts later tries the stream again until one more `4401` ends
 it) ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
 `failSocketWaiters`), and a ticket mint refused with 401 or 403 ends them
-with that error (`AuthErrorInternal`); Python does the same, while Go marks
-the socket unavailable and reads its waits in batches, where the API's own
-401 or 403 ends them. A refuted report is read again while the stream keeps
+with that error (`AuthErrorInternal`); Python does the same, while Go reads
+those waits in batches, where the API's own 401 or 403 ends them: after the
+third `4401` it tries the stream again 60-72 s later for waits that start
+after that (one more `4401` before a frame moves them to the batched
+reads), and after a refused mint it marks the socket unavailable for good. A refuted report is read again while the stream keeps
 repeating it (a frame applied under the contract's `version_rule`, at least
 as new as the report, with another wire status, or the same status at a
 higher version, is a new report

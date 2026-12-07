@@ -773,8 +773,9 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 		case target && !o.unconfirmedForStep(event):
 			return o.decide(ctx, event, true, terminal)
 		case target:
-			// A held target a start or restart step has not confirmed, or a
-			// snapshot from before the step: it decides nothing.
+			// The held target of a start's wait or a restart step, not yet
+			// confirmed, or a snapshot from before the wait or step: it
+			// decides nothing.
 		case !terminal:
 			// Another state: an earlier report no longer stands, and the
 			// handle records it, as decide does for a frame handled in time.

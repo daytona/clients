@@ -446,10 +446,19 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   the credentials three times (`4401` closes in a row, `s.refusals`; the
   first two reconnect after `backoff(s.attempt)`, or the server's retry hint
   when longer, reading in batches only when that is more than
-  `readWhileConnectAway` away; after the third, the
-  batched reads surface the API's own 401 or 403, while Python and
-  TypeScript end those waits with `AuthenticationError`, or the mint's own
-  error, without reading) (`releaseAll` closes the existing watches' channels; a permanently
+  `readWhileConnectAway` away; the third, in `failed`, sets the session
+  reading, closes every existing watch's channel (`releaseAll`), so those
+  waits read in batches for the rest of their wait, where the API's own 401
+  or 403 ends them, and sets `retryAt` to `fallbackRetryDelay()` (60 s plus
+  0-20%, 60-72 s); the worker then exits, and the session stays in
+  `h.regions` with its count, which only a socket's first frame resets. A
+  wait that starts before `retryAt` joins that reading session and reads in
+  batches, and the worker it restarts pauses until `retryAt`, then connects;
+  one that starts after it connects at once; either way the wait reads in
+  batches until a frame, and the next `4401` takes the count to 4, past the limit, so it releases the
+  watches again and sets a new 60-72 s window. Python and TypeScript instead
+  end those waits with `AuthenticationError`, or the mint's own error,
+  without reading) (`releaseAll` closes the existing watches' channels; a permanently
   unavailable session also reads for good, so a watch routing later moves
   into it reads in batches, and its worker exits without minting again),
   and for events off or an endpoint already known to be permanently
