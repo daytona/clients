@@ -94,7 +94,9 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
         if (entry === 'handle') await sandbox.start()
         else await root.v2.start(entry === 'client-id' ? 'sbx' : sandbox)
         // Then stopped is not resume's terminal failure; the running read completes.
-        expect(api.requests.map(({ method }) => method)).toEqual(['POST', 'GET', 'GET', ...readAfterStarted(sandboxClass, entry).map(([method]) => method)])
+        expect(api.requests.map(({ method, path }) => [method, path.split('?')[0]])).toEqual([
+          ['POST', '/sandboxes/sbx/start'], ['GET', waitRead(entry)], ['GET', waitRead(entry)], ...readAfterStarted(sandboxClass, entry),
+        ])
         if (entry === 'handle') expect(sandbox.state).toBe('started')
       } finally {
         await root.close()

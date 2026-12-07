@@ -1634,17 +1634,22 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   version (`failed@8` after `failed@7` ends them too, and is confirmed
   afresh), a read decides, or the last wait the report would end
   or fail ends (the stream decides the others); a wait the report would end
-  or fail that starts while it still repeats starts them again. With no budget left the read is skipped, and when it fails with an SDK
-  error a wait the report is a terminal state of ends with the reported
-  state; a wait whose target is the reported state (it joined a repeat of a
-  refuted report) is never ended by the report: a failed read decides
-  nothing for it, and it goes on to its own deadline (an unexpected error
-  that is not an SDK error is thrown as it is; refused credentials end it with
-  their own error, a closed client with `ClientClosedError`, a missing
-  sandbox with `NotFoundError`, except after a reported `destroyed`, and a
-  response that breaks the API contract with that `BadRequestError`; waits
-  take no cancellation signal, so only a closed client ends one early;
-  `create*()` and `fork()` return their handle instead, as below). A wait
+  or fail that starts while it still repeats starts them again.
+  When there is no budget left for the confirming read, or the read fails
+  with any other SDK error, a wait the report would fail ends with
+  `SandboxTerminalStateError` for the reported state. A wait whose target
+  is the reported state (it joined a repeat of a refuted report) is never
+  ended by the report: a failed read decides nothing for it, and it goes
+  on to its own deadline. Some failures of the read end waits with their
+  own error instead: refused credentials (`AuthenticationError`,
+  `ForbiddenError`) and a closed client (`ClientClosedError`) end the waits
+  reading through that client (the others read again through theirs); a
+  missing sandbox (`NotFoundError`, except after a reported `destroyed`,
+  which it confirms), a response that breaks the API contract
+  (`BadRequestError`) and an unexpected error that is not an SDK error,
+  thrown as it is, end every wait on the report. Waits take no cancellation signal, so only a
+  closed client ends one early. `create*()` and `fork()` return their
+  handle instead, as below. A wait
   whose target is `destroyed` (`delete()`) ends on a reported `destroyed`
   with no read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on

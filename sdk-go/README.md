@@ -595,18 +595,21 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   version (`failed@8` after `failed@7` ends them too, and is confirmed
   afresh), a read decides, or the last wait the report would end
   or fail ends (the stream decides the others); a wait the report would end
-  or fail that starts while it still repeats starts them again. With no budget
-  left the read is skipped, and when it fails a wait the report is a
-  terminal state of ends with the reported state either way; a wait whose
+  or fail that starts while it still repeats starts them again.
+  When there is no budget left for the confirming read, or the read fails
+  with any other error, a wait the report would fail ends with
+  `*daytona.SandboxTerminalStateError` for the reported state. A wait whose
   target is the reported state (it joined a repeat of a refuted report) is
   never ended by the report: a failed read decides nothing for it, and it
-  goes on to its own deadline (refused credentials end it with their own error, a closed
-  client with `daytona.ErrClientClosed`, a missing sandbox with
-  `daytona.ErrNotFound`, except after a reported `destroyed`, a response
-  that breaks the API contract with that `daytona.ErrBadRequest`, and the
-  caller's cancellation or context deadline during the read with the
-  context's error; `Create*` and `Fork` return their handle instead, as
-  below). A wait whose
+  goes on to its own deadline. Some failures of the read end waits with
+  their own error instead: refused credentials (`daytona.ErrAuthentication`,
+  `daytona.ErrForbidden`) and a closed client (`daytona.ErrClientClosed`)
+  end the waits reading through that client (the others read again through
+  theirs); a missing sandbox (`daytona.ErrNotFound`, except after a reported
+  `destroyed`, which it confirms) and a response that breaks the API
+  contract (`daytona.ErrBadRequest`) end every wait on the report; the caller's cancellation or context deadline
+  during the read ends the wait with the context's error. `Create*` and
+  `Fork` return their handle instead, as below. A wait whose
   target is `destroyed` (`Delete`) ends on a reported `destroyed` with no
   read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on

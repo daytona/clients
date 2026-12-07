@@ -489,11 +489,17 @@ async def test_restart_confirms_held_targets_in_every_step(monkeypatch: pytest.M
 
     async def record(states, terminal=None, *, timeout=None, confirm_held=False, **_kwargs):  # type: ignore[no-untyped-def]
         steps.append((tuple(states), confirm_held))
-        sandbox._update(state="stopping" if len(steps) == 1 else "started")
+        # Left started, then start begun, then started: all three steps run.
+        sandbox._update(state={1: "stopping", 2: "starting"}.get(len(steps), "started"))
 
     monkeypatch.setattr(sandbox, "_wait_for_state", record)
     await sandbox.restart(timeout=20)
-    assert steps and all(confirm for _, confirm in steps)
+    assert [states for states, _ in steps] == [
+        _RESTART_LEFT_STARTED_STATES,
+        _RESTART_START_STATES,
+        ("started",),
+    ]
+    assert all(confirm for _, confirm in steps)
 
 
 class _SlowAcceptance(RecordingTransport):

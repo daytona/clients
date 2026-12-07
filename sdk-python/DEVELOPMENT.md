@@ -294,8 +294,9 @@ Reads in `_wait_for_state`:
 - When no socket can decide (events off, a mint refused with 404 or with 501
   `WORKLOAD_PLANE_ELSEWHERE` (any other 501 is a failed connect), three failed connects in a
   row (`consecutive_failures`, reset by the replacement socket's first frame,
-  not when it opens; the refused-mint back-off, `mint_refusals`, resets when a
-  socket opens), any pause
+  not when it opens, and once the fallback window has passed; the
+  refused-mint back-off, `mint_refusals`, resets only when a socket opens,
+  `_connect_and_run`, whether or not it then sends a frame), any pause
   before the next connect longer than the batch minimum interval
   (`_pause_before_connect`: a retry hint, the reconnect back-off), and from
   a reconnect until the new socket's first frame), the hub reads its waiters

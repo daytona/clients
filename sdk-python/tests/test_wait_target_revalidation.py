@@ -72,7 +72,10 @@ class _Api:
             raise status
         assert isinstance(status, str)
         if spec.path == "/sandboxes/batch-wait":
-            return {"sandboxes": [_detail(status, self.sandbox_class)]}
+            # A batch-wait item carries no toolbox URL (the API leaves it out).
+            item = _detail(status, self.sandbox_class)
+            del item["toolbox_proxy_url"]
+            return {"sandboxes": [item]}
         return _detail(status, self.sandbox_class)
 
     def reads(self) -> list[RequestSpec]:

@@ -760,6 +760,7 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 		return true, stopped
 	}
 	var report *stateObservation
+	var applied appliedAtDeadline
 	for _, event := range pending {
 		target := w.target(event.State)
 		terminal := slices.Contains(w.terminal, event.State)
@@ -778,10 +779,14 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 			// decides nothing.
 		case !terminal:
 			// Another state: an earlier report no longer stands, and the
-			// handle records it, as decide does for a frame handled in time.
+			// handle records it, with decide's bookkeeping for a frame handled
+			// in time.
+			o.dropShared(event)
+			o.dropReport(event)
 			w.sandbox.observeWait(event)
+			applied.note(event)
 			report = nil
-		case o.newerThan(event):
+		case o.staleAtDeadline(event, applied):
 		default:
 			report = o.standingReport(event, report)
 		}
@@ -791,6 +796,28 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 		return o.reportAtDeadline(ctx)
 	}
 	return true, w.expiredAt(ctx, w.deadline)
+}
+
+// appliedAtDeadline is the newest state the deadline drain applied that is
+// neither a target nor a terminal state: an older terminal frame behind it in
+// the backlog no longer stands, as the book's newerThan rules for frames
+// handled in time.
+type appliedAtDeadline struct {
+	version float64
+	has     bool
+}
+
+func (a *appliedAtDeadline) note(event stateObservation) {
+	if !event.Held && (!a.has || event.Version > a.version) {
+		a.version, a.has = event.Version, true
+	}
+}
+
+// staleAtDeadline reports whether a terminal frame the deadline drain takes
+// is older than a state already applied: the book's newer report or state,
+// or a newer one the drain applied before it.
+func (o *waitObserver) staleAtDeadline(event stateObservation, applied appliedAtDeadline) bool {
+	return o.newerThan(event) || (applied.has && event.Version < applied.version)
 }
 
 // standingReport is the report a terminal frame leaves standing at the

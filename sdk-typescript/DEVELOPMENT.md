@@ -76,7 +76,15 @@ with that error (`AuthErrorInternal`); Python does the same, while Go reads
 those waits in batches, where the API's own 401 or 403 ends them: after the
 third `4401` it tries the stream again 60-72 s later for waits that start
 after that (one more `4401` before a frame moves them to the batched
-reads), and after a refused mint it marks the socket unavailable for good. A refuted report is read again while the stream keeps
+reads), and after a refused mint it marks the socket unavailable for good.
+The other reconnect counters reset by two separate rules. The failed-connect
+count (`consecutiveFailures`, three in a row move the waits to the batched
+reads until the fallback window ends) and the reconnect back-off attempt
+(`reconnectAttempt`) reset on the replacement socket's first frame
+(`noteSocketFrame`), not when it opens; the failed-connect count also starts
+over once the fallback window has passed. The refused-mint back-off
+(`mintRefusals`) resets only when a socket opens (`connectAndRun`), whether or not it
+then sends a frame. A refuted report is read again while the stream keeps
 repeating it (a frame applied under the contract's `version_rule`, at least
 as new as the report, with another wire status, or the same status at a
 higher version, is a new report
