@@ -1433,7 +1433,7 @@ class AsyncDaytona:
             yield item
 
     async def start(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
-        """Start a sandbox by handle or id; see :meth:`AsyncSandbox.start`."""
+        """Cold-start by handle or id, discarding saved memory; see :meth:`AsyncSandbox.start`."""
         await self._resolve_with_hub(sandbox).start(timeout=timeout)
 
     async def stop(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
@@ -1445,7 +1445,7 @@ class AsyncDaytona:
         await self._resolve_with_hub(sandbox).pause(timeout=timeout)
 
     async def resume(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:
-        """Resume a sandbox by handle or id; see :meth:`AsyncSandbox.resume`."""
+        """Restore paused memory by handle or id; see :meth:`AsyncSandbox.resume`."""
         await self._resolve_with_hub(sandbox).resume(timeout=timeout)
 
     async def restart(self, sandbox: Union[AsyncSandbox, str], /, *, timeout: float = 60) -> None:

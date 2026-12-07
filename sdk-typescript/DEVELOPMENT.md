@@ -24,6 +24,13 @@ given an ID. Timeout throws `RequestTimeoutError`; a terminal state throws
 `SandboxTerminalStateError`. Server errors decide class and persistence
 support, without client-side lifecycle prechecks.
 
+`start()` refreshes metadata, waits out `stopping` or `pausing`, and sends
+`POST /sandboxes/{id}/start` for either `stopped` or `paused`: both cold boot
+from disk, discarding saved memory. Both use the default start terminal states,
+not resume's additional `stopped` terminal state. Only explicit `resume()`
+sends `/resume`, preserving memory and leaving paused-only validation to the API.
+The client wrappers delegate to these same handle methods for handles and IDs.
+
 An observed `destroyed` state does not guarantee that deleting the sandbox's
 image or snapshot will succeed without a conflict. Callers must still handle
 `ConflictError` from those operations.

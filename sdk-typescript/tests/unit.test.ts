@@ -2375,7 +2375,7 @@ describe('V2 model', () => {
     expect(get).toHaveBeenCalledWith('/system/metrics')
   })
 
-  it('resumes paused sandboxes when starting them', async () => {
+  it('cold starts paused sandboxes when starting them', async () => {
     const client = new Daytona({ apiKey: 'key' })
     const sandbox = createSandbox({ id: 'sbx', status: 'paused', class: 'macos', persistent: true, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, clientInstance(client), 'http://toolbox/{sandboxId}', 'key')
     const get = jest.spyOn(clientInstance(client), 'get')
@@ -2384,11 +2384,11 @@ describe('V2 model', () => {
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValueOnce({ data: {} })
     await sandbox.start({ timeoutSeconds: 0.001 })
     expect(get).toHaveBeenCalledTimes(2)
-    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/resume'])
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/start'])
   })
 
-  it('preserves an unrelated resume conflict without attempting start', async () => {
-    // Given a paused sandbox whose resume request conflicts with another operation.
+  it('preserves a cold start conflict without attempting resume', async () => {
+    // Given a paused sandbox whose start request conflicts with another operation.
     const client = new Daytona({ apiKey: 'key' })
     const api = clientInstance(client)
     const sandbox = createSandbox({ id: 'sbx', status: 'paused', class: 'macos', persistent: true, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
@@ -2396,9 +2396,9 @@ describe('V2 model', () => {
     const error = new DaytonaError('another operation is in progress', { statusCode: 409, code: 'CONFLICT' })
     const post = jest.spyOn(api, 'post').mockRejectedValue(error)
 
-    // When starting requires a resume, Then the original error remains observable.
+    // When cold starting, Then the original error remains observable.
     await expect(sandbox.start({ timeoutSeconds: 0.001 })).rejects.toBe(error)
-    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/resume'])
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/sbx/start'])
   })
 
   it('captures Linux snapshots with an encoded id and preserves a macOS server refusal', async () => {
@@ -10694,7 +10694,7 @@ describe('macOS sandboxes and reservations', () => {
     expect(waits).toEqual(['paused', 'paused', 'running', 'running'])
   })
 
-  it.each(['paused', 'pausing', 'stopping'])('resumes a macOS sandbox from start() after observing %s', async (sourceStatus) => {
+  it.each(['paused', 'pausing', 'stopping'])('cold starts a macOS sandbox from start() after observing %s', async (sourceStatus) => {
     const client = macClient()
     const api = clientInstance(client)
     const sandbox = lazySandbox(client, 'mac')
@@ -10704,7 +10704,7 @@ describe('macOS sandboxes and reservations', () => {
     get.mockResolvedValueOnce({ data: { ...macResponse, status: 'running', mac_boot_mode: 'future-mode' } })
     const post = jest.spyOn(api, 'post').mockResolvedValue({ data: { status: 'assigned', id: 'mac' } })
     await sandbox.start({ timeoutSeconds: 10 })
-    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/resume'])
+    expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
     expect(sandbox.macBootMode).toBe('future-mode')
   })
 
@@ -10861,11 +10861,11 @@ describe('macOS sandboxes and reservations', () => {
       '/sandboxes/odd/signing-key/rotate',
       '/sandboxes/odd/start',
     ])
-    // A paused sandbox uses resume without a local class gate too.
+    // A paused sandbox uses cold start without a local class gate too.
     get.mockResolvedValueOnce({ data: { ...odd, status: 'paused' } })
     post.mockResolvedValueOnce({ data: {} })
     await expect(sandbox.start()).resolves.toBeUndefined()
-    expect(post).toHaveBeenLastCalledWith('/sandboxes/odd/resume')
+    expect(post).toHaveBeenLastCalledWith('/sandboxes/odd/start')
   })
 
   it('drives the reservations namespace over /reservations', async () => {

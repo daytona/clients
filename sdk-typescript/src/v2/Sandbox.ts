@@ -765,15 +765,17 @@ export class Sandbox {
   }
 
   /**
-   * Start a stopped sandbox, or resume a paused one, and wait until it is started.
+   * Cold start a stopped or paused sandbox from disk and wait until it is started.
+   * Starting a paused sandbox discards its saved memory and running processes;
+   * use `resume()` instead to preserve them.
    * If stop or pause is still in progress, wait for it to settle before
-   * sending start or resume, using the same timeout budget. A sandbox that is
+   * sending start, using the same timeout budget. A sandbox that is
    * already `starting` (a start or resume another caller sent) is waited for
    * without a new request; when that operation fails and the sandbox returns
    * to `stopped` or `paused`, this throws `SandboxTerminalStateError` once the
    * wait's long-poll reads confirm either state (up to one 30-second slice).
    *
-   * A stopped macOS sandbox starts with its disk and size on any Mac of the
+   * A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
    * organization (the handle reads the sandbox once more after the events
    * stream reports `started`, while budget remains, for its boot mode and
    * reservation; a failed read keeps the observed success). Other fields,
@@ -797,7 +799,7 @@ export class Sandbox {
     const deadline = waitDeadline(timeoutSeconds)
     await this.refreshData()
     if (this.state === 'stopping' || this.state === 'pausing') {
-      // The in-flight operation must finish before start or resume.
+      // The in-flight operation must finish before cold start.
       if (deadline !== undefined) {
         timeoutSeconds = (deadline - Date.now()) / 1000
         if (timeoutSeconds <= 0) {
@@ -814,11 +816,7 @@ export class Sandbox {
     }
     if (this.state === 'started') return
     let terminalStates: readonly SandboxState[] = DEFAULT_SANDBOX_TERMINAL_STATES
-    if (this.state === 'paused') {
-      const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/resume`)
-      this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-      terminalStates = RESUME_TERMINAL_STATES
-    } else if (this.state === 'stopped') {
+    if (this.state === 'stopped' || this.state === 'paused') {
       const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/start`)
       this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     } else if (this.state === 'starting') {
@@ -867,7 +865,8 @@ export class Sandbox {
   }
 
   /**
-   * Resume a paused sandbox and wait until it is started.
+   * Resume a paused sandbox with its saved memory and running processes, and
+   * wait until it is started. Unlike `start()`, this does not cold boot from disk.
    * A return to stopped means the resume failed; this then throws
    * `SandboxTerminalStateError`. A macOS sandbox is read once more after the
    * events stream reports `started`, while budget remains, for its boot mode

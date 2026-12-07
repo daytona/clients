@@ -907,7 +907,7 @@ of reservations; or `NO_MAC_AVAILABLE` when buying a reservation, with `reservat
 or through auto-reserve, finds no fitting Mac in the region). Buying a
 reservation when the organization holds its Mac reservation limit throws
 `LimitExceededError` with `limit === 'max_mac_reservations'` instead.
-`MAC_DISK_FULL` never buys a reservation. Starting a stopped macOS sandbox
+`MAC_DISK_FULL` never buys a reservation. Starting a stopped or paused macOS sandbox
 (`start()`) uses its disk and size on any Mac of the organization; it throws
 `NO_FREE_SLOT` when no Mac has space for its size and `MAC_DISK_FULL` when the
 Mac with space is low on free disk space. With no Mac
@@ -1508,6 +1508,8 @@ configures); it has no effect on code running in the sandbox.
 Pass `persistent: true` to `daytona.v2.create()` or `createFromBuild()` to
 preserve a Linux sandbox. `stop()` / `start()` keep its disk but boot fresh
 processes; `pause()` / `resume()` also preserve memory and running processes.
+`start()` on a paused sandbox cold boots from disk, discarding its saved memory
+and running processes; call `resume()` to preserve them.
 These verbs and Linux `fork()` require persistence.
 Sandboxes with attached volumes cannot pause or fork.
 When neither a per-create policy nor a project lifecycle default overrides it,
@@ -1621,6 +1623,11 @@ probes of a sandbox wait keep waiting through any failure other than 401,
 as its cause. A failed probe is retried on the probes' own schedule (after
 about 10 s of socket silence, or the server's retry hint when longer), not on
 the read backoff.
+
+`start()` cold boots a stopped or paused sandbox from disk. On a paused sandbox,
+it discards saved memory and running processes; `resume()` is the paused-only,
+memory-preserving operation. This applies to Linux and macOS, and to both
+handle methods and `daytona.v2.start(sandboxOrId)` / `daytona.v2.resume(sandboxOrId)`.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for

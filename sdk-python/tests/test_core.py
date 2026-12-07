@@ -7968,7 +7968,7 @@ async def test_daytona_list_returns_one_page_and_iter_follows_cursors_explicitly
 
 
 @pytest.mark.anyio
-async def test_sandbox_start_preserves_resume_conflicts_without_starting():
+async def test_sandbox_start_preserves_start_conflicts_without_resuming():
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     api = RecordingTransport(
         [
@@ -7986,7 +7986,7 @@ async def test_sandbox_start_preserves_resume_conflicts_without_starting():
 
     assert [spec.path for spec in api.specs] == [
         "/sandboxes/sbx",
-        "/sandboxes/sbx/resume",
+        "/sandboxes/sbx/start",
     ]
 
 
@@ -12794,14 +12794,14 @@ async def test_macos_pause_and_resume_use_the_sandbox_routes_and_wait_through_tr
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("source_status", ["paused", "pausing", "stopping"])
-async def test_start_resumes_a_paused_macos_sandbox(source_status):
+async def test_start_cold_boots_a_paused_macos_sandbox(source_status):
     mac_payload = _sandbox_detail_payload("mac", "paused", sandbox_class="macos", persistent=True)
     api = RecordingTransport(
         [
             {**mac_payload, "status": source_status},
             *([mac_payload] if source_status != "paused" else []),
             {"status": "assigned", "id": "mac"},
-            {**mac_payload, "status": "running", "mac_boot_mode": "restored"},
+            {**mac_payload, "status": "running", "mac_boot_mode": "cold"},
         ]
     )
     mac = AsyncSandbox(sandbox_info_from_id("mac"), api, None)
@@ -12809,10 +12809,10 @@ async def test_start_resumes_a_paused_macos_sandbox(source_status):
     assert [(spec.method, spec.path) for spec in api.specs] == [
         ("GET", "/sandboxes/mac"),
         *([("GET", "/sandboxes/mac")] if source_status != "paused" else []),
-        ("POST", "/sandboxes/mac/resume"),
+        ("POST", "/sandboxes/mac/start"),
         ("GET", "/sandboxes/mac"),
     ]
-    assert mac.mac_boot_mode == "restored"
+    assert mac.mac_boot_mode == "cold"
 
 
 @pytest.mark.anyio

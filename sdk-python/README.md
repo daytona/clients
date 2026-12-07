@@ -1733,6 +1733,10 @@ read backoff.
 (seconds) with the same default and unbounded form. They wait for
 completion: `stop()` returns at `stopped`, and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
+`start()` cold-boots a stopped or paused sandbox from disk, discarding saved
+memory and processes. To preserve paused memory and processes, call `resume()`
+instead; it requires a paused sandbox. This also applies to the client methods
+that accept a handle or id.
 Client methods accept a sandbox or its id and the same options, for example
 `d.v2.stop(sandbox.id, timeout=120)`. **Waits and reads:** a wait decided by
 a target event from the sandbox events stream makes no further request. A

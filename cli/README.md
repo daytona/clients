@@ -136,6 +136,10 @@ daytona sandbox delete <id>
 `sandbox create --persistent` keeps disk across stop/start and memory plus
 running processes across pause/resume. Linux stop, start, pause,
 resume and fork require persistence; an ephemeral sandbox can only be deleted.
+`sandbox start` cold boots a stopped or paused sandbox from disk. Starting a
+paused sandbox discards its saved memory and restarts processes; use
+`sandbox resume` instead to preserve memory and processes. Resume accepts only
+a paused sandbox.
 `sandbox restart` stops a running persistent Linux or Windows sandbox, keeping
 its disk (not its running processes or memory), and starts it again. It waits
 up to `--timeout` (default 10m) until the sandbox is `running` after it was
@@ -396,8 +400,8 @@ asking to buy anything.
 
 `sandbox create-macos` with no `--reservation`, or with `--reservation new`,
 may buy a 24-hour Mac reservation billed to your organization, and so may
-`sandbox start` of a stopped macOS sandbox when the organization holds no live
-reservation in its region (auto-reserve buys one). These commands,
+`sandbox start` of a stopped or paused macOS sandbox when the organization holds
+no live reservation in its region (auto-reserve buys one). These commands,
 `reservation create`, `reservation renew`, and `reservation update
 --auto-renew=true` ask for confirmation at a
 terminal; off a terminal, pass `--yes` or set `DAYTONA_YES=1`. Using an
@@ -771,7 +775,9 @@ never prompts:
 - `sandbox wait --for` takes a settled status: `running`, `stopped`, `paused`
   or `deleted`, or the SDK state names `started` and `destroyed`; anything else
   is a usage error (exit 2) before any request. `sandbox start` on a running
-  sandbox changes nothing, and on a paused one resumes it. `--timeout` bounds the CLI's own wait (default
+  sandbox changes nothing. On a stopped or paused sandbox it cold boots from disk,
+  discarding paused memory and restarting processes. `sandbox resume` only accepts a
+  paused sandbox and preserves its memory and processes. `--timeout` bounds the CLI's own wait (default
   `10m`; the server keeps working) and exits **8** when it passes. A
   `--timeout` with nothing to wait for is refused (exit 2): with `--no-wait`,
   on `image logs` / `sandbox process logs` without `--follow`, and on

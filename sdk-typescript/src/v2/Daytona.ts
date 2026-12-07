@@ -430,9 +430,11 @@ export class Daytona {
     yield* searchSandboxesIter(this.sandboxContext, options)
   }
 
+  /** Cold start from disk, discarding paused memory; use `resume()` to preserve it. */
   public async start(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).start(options) }
   public async stop(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).stop(options) }
   public async pause(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).pause(options) }
+  /** Resume a paused sandbox with its saved memory and running processes. */
   public async resume(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).resume(options) }
   public async restart(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).restart(options) }
   /**

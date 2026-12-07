@@ -78,8 +78,11 @@ persistence. When neither a per-create policy nor a project lifecycle default
 overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
 
 - `Stop` / `Start` preserve disk, not memory or running processes.
+  `Start` cold-boots both stopped and paused sandboxes from disk, discarding
+  saved memory and processes. Use `Resume` to preserve a paused sandbox's memory.
   `Stop` requires persistence, including on macOS, and is unavailable on GPU.
 - `Pause` / `Resume` preserve disk, memory and processes.
+  `Resume` requires a paused sandbox; the API refuses other states.
 - `Restart` stops a running persistent Linux or Windows sandbox, keeping its
   disk (not its running processes or memory), starts it again and waits until
   it is started. `LifecycleWaitOptions.Timeout` is the wait budget, counted

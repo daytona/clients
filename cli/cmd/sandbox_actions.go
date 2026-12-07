@@ -22,11 +22,8 @@ import (
 
 func newSandboxStartCommand() *cobra.Command {
 	return newSandboxActionCommand("start", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
-		// State-aware, as the SDKs' start(): a running sandbox needs nothing
-		// and a paused one is resumed.
+		// Running sandboxes need nothing; paused and stopped sandboxes cold boot.
 		switch resolved.Detail.Status {
-		case "paused":
-			return sandboxJobAction[gen.AsyncOperation](cmd, resolved, "resume")
 		case "running", "queued", "pending", "assigned", "booting":
 			// Running, or on its way there: nothing to send, only the wait.
 			return nil, resolved.Detail.Id, "running", nil
@@ -123,7 +120,11 @@ func sandboxActionPersistenceNote(verb string) string {
 	case "stop", "start", "pause", "resume", "fork":
 		note := "\nOnly a persistent sandbox can stop, start again, pause, resume or fork (its class decides which of these it supports); on one that is not, the API answers 409 (exit code 6).\n"
 		if verb == "start" {
-			note += "A start on a sandbox that is already running sends no request and succeeds, whether or not it is persistent.\n"
+			note += "Start cold boots a stopped or paused sandbox from its disk. Paused memory is discarded and processes restart; use `sandbox resume` to preserve memory and processes.\n" +
+				"A start on a sandbox that is already running sends no request and succeeds, whether or not it is persistent.\n"
+		}
+		if verb == "resume" {
+			note += "Resume restores a paused sandbox's memory and processes. It only accepts a paused sandbox; use `sandbox start` for a cold boot from disk.\n"
 		}
 		return note + "Create a persistent sandbox with `sandbox create --persistent` or `sandbox create-macos --persistent`."
 	default:

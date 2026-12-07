@@ -4032,11 +4032,11 @@
       "notes": {
         "py": [
           "timeout is keyword-only and must be a number: v0's None (wait without limit) is 0 in v2",
-          "Accepts a v2 sandbox or ID and resumes it if paused; Linux requires persistent=True at creation"
+          "Accepts a v2 sandbox or ID and cold-boots it from disk if paused or stopped, including macOS; paused memory is discarded and processes restart; use resume() on a paused sandbox to keep memory; Linux requires persistent=True at creation"
         ],
         "ts": [
           "v0 took seconds; v2 takes timeoutSeconds, also seconds (omit it to keep the 60-second default; 0 waits without a deadline)",
-          "Accepts a v2 sandbox or ID and resumes it if paused; Linux requires persistent: true at creation"
+          "Accepts a v2 sandbox or ID and cold-boots it from disk if paused or stopped, including macOS; paused memory is discarded and processes restart; use resume() on a paused sandbox to keep memory; Linux requires persistent: true at creation"
         ]
       },
       "anchor": "client",
@@ -5356,11 +5356,11 @@
       "notes": {
         "py": [
           "timeout is keyword-only and must be a number: v0's None (wait without limit) is 0 in v2",
-          "Starts a stopped sandbox or resumes a paused one, and waits for started; Linux requires persistent=True at creation"
+          "Cold-boots a paused or stopped sandbox from disk, including macOS, and waits for started; paused memory is discarded and processes restart; use resume() on a paused sandbox to keep memory; Linux requires persistent=True at creation"
         ],
         "ts": [
           "v0 took seconds; v2 takes timeoutSeconds, also seconds (omit it to keep the 60-second default; 0 waits without a deadline)",
-          "Starts a stopped sandbox or resumes a paused one, and waits for started; Linux requires persistent: true at creation"
+          "Cold-boots a paused or stopped sandbox from disk, including macOS, and waits for started; paused memory is discarded and processes restart; use resume() on a paused sandbox to keep memory; Linux requires persistent: true at creation"
         ]
       },
       "anchor": "sandbox",

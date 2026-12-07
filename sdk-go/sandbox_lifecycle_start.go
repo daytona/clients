@@ -8,8 +8,10 @@ import (
 	"net/http"
 )
 
-// Start reads the current state, starts a stopped sandbox or resumes a paused
-// sandbox, then waits for started. An in-progress stop/pause first settles under
+// Start reads the current state, cold-boots a stopped or paused sandbox from
+// disk, then waits for started. Saved memory and processes are discarded;
+// use Resume on a paused sandbox to preserve them.
+// An in-progress stop/pause first settles under
 // the same budget (default 60 seconds). Already-started sandboxes need no action.
 // A sandbox already starting (a start or resume another caller sent) is joined
 // without a request; its return to stopped or paused is a
@@ -21,7 +23,8 @@ import (
 // of the last read.
 // NoWait skips settling and completion; for an in-progress stop/pause it sends
 // start immediately and lets the API decide whether it can accept the request.
-// Timeout returns ErrRequestTimeout; terminal failures return *SandboxTerminalStateError.
+// A cold start that stays stopped or paused runs out the wait budget, returning
+// ErrRequestTimeout; terminal failures return *SandboxTerminalStateError.
 func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err
@@ -64,10 +67,7 @@ func (s *Sandbox) startObserved(ctx context.Context, w *sandboxWait, acceptedOnl
 	switch s.State() {
 	case SandboxStateStarted:
 		return nil
-	case SandboxStatePaused:
-		action = "resume"
-		w.terminal = append(w.terminal, SandboxStateStopped)
-	case SandboxStateStopped:
+	case SandboxStatePaused, SandboxStateStopped:
 		action = "start"
 	case SandboxStateStarting:
 		// Joining a start or resume another caller sent: when it fails, the

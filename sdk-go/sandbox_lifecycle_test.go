@@ -114,9 +114,9 @@ func TestDelete_whenWaitReturnsNotFound_completes(t *testing.T) {
 func TestStart_whenStoppingOrPausing_settlesBeforeRouting(t *testing.T) {
 	for _, test := range []struct{ before, settled, action string }{
 		{"stopping", "stopped", "start"},
-		{"pausing", "paused", "resume"},
+		{"pausing", "paused", "start"},
 		{"stopping", "running", ""},
-		{"paused", "paused", "resume"},
+		{"paused", "paused", "start"},
 		{"stopped", "stopped", "start"},
 	} {
 		t.Run(test.before+"-"+test.settled, func(t *testing.T) {

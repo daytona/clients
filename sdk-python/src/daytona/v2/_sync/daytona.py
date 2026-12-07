@@ -615,7 +615,7 @@ class Daytona:
         return self._bridge.call(lambda: self._impl.restart(_rt.unwrap(sandbox), timeout=timeout))
 
     def resume(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
-        """Resume a sandbox by handle or id; see :meth:`Sandbox.resume`."""
+        """Restore paused memory by handle or id; see :meth:`Sandbox.resume`."""
         return self._bridge.call(lambda: self._impl.resume(_rt.unwrap(sandbox), timeout=timeout))
 
     def search(
@@ -821,7 +821,7 @@ class Daytona:
         )
 
     def start(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
-        """Start a sandbox by handle or id; see :meth:`Sandbox.start`."""
+        """Cold-start by handle or id, discarding saved memory; see :meth:`Sandbox.start`."""
         return self._bridge.call(lambda: self._impl.start(_rt.unwrap(sandbox), timeout=timeout))
 
     def stop(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:

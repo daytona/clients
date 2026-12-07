@@ -328,7 +328,7 @@ func TestSandboxStart_isStateAware(t *testing.T) {
 
 	_, _, err = runCLI(t, []string{"sandbox", "start", ga2SandboxID, "--no-wait"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "paused")},
-		{method: http.MethodPost, path: "/sandboxes/" + ga2SandboxID + "/resume", status: 202, response: `{"id":"` + ga2SandboxID + `","status":"resuming"}`},
+		{method: http.MethodPost, path: "/sandboxes/" + ga2SandboxID + "/start", status: 202, response: `{"id":"` + ga2SandboxID + `","status":"pending"}`},
 		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "booting")},
 	})
 	require.NoError(t, err)

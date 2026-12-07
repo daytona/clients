@@ -204,6 +204,14 @@ source before submission when waiting: running sources wait for `started`,
 paused sources retaining memory wait for `paused`, and other sources wait for
 `stopped`. macOS forks wait for `started` or `stopped`.
 
+`start()` refreshes the handle and sends `POST /sandboxes/{id}/start` for both
+`stopped` and `paused`, including after an in-flight stop or pause settles.
+It cold-boots from disk and discards saved memory; it never substitutes
+`resume`. A submitted start uses the default terminal states because early
+reads can still show its original stopped or paused state. `resume()` remains
+the paused-only, memory-preserving operation, sending its own `/resume` request.
+The client methods delegate to these handle methods, including by-id calls.
+
 `create_from_build()` submits the build as an ordinary request (bounded by
 `request_timeout`), then always waits for the image with its independent
 `build_timeout` budget (`None` or `0` is unbounded), starting after the

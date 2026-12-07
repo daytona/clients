@@ -86,7 +86,7 @@ describe('sandbox lifecycle completion', () => {
   })
 
   it.each([
-    { status: 'paused', route: 'resume' },
+    { status: 'paused', route: 'start' },
     { status: 'stopped', route: 'start' },
   ])('starts a $status sandbox using $route after refreshing', async ({ status, route }) => {
     // Given stale started metadata and a fresh paused/stopped observation.
