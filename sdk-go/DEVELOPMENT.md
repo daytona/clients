@@ -451,11 +451,13 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   waits read in batches for the rest of their wait, where the API's own 401
   or 403 ends them, and sets `retryAt` to `fallbackRetryDelay()` (60 s plus
   0-20%, 60-72 s); the worker then exits, and the session stays in
-  `h.regions` with its count, which only a socket's first frame resets. A
+  `h.regions` with its count: a refusal does not reset it, while a
+  socket's first frame, or a close or failed connect of another kind, does
+  (as does a failure when the session has no watches left). A
   wait that starts before `retryAt` joins that reading session and reads in
   batches, and the worker it restarts pauses until `retryAt`, then connects;
   one that starts after it connects at once; either way the wait reads in
-  batches until a frame, and the next `4401` takes the count to 4, past the limit, so it releases the
+  batches until a frame, and a `4401` on that connect takes the count to 4, past the limit, so it releases the
   watches again and sets a new 60-72 s window. Python and TypeScript instead
   end those waits with `AuthenticationError`, or the mint's own error,
   without reading) (`releaseAll` closes the existing watches' channels; a permanently

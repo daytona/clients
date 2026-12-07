@@ -1379,15 +1379,18 @@ TypeScript tool).
   kind, resets the count, while a refused mint (429) leaves it as it is;
   the first two are retried after the reconnect back-off with no batched
   reads, and since a refusal does not reset the count, a wait that starts
-  later tries the stream again until one more `4401` ends it) is
+  later tries the stream again, and a `4401` on that connect, with no
+  frame and no close or failed connect of another kind in between, ends
+  it) is
   the exception in Python
   and TypeScript, which end its waits with `AuthenticationError` (401
   `UNAUTHORIZED`, source `SDK`) and read nothing (`_MAX_CREDENTIAL_REFUSALS` /
   `MAX_CREDENTIAL_REFUSALS`), while Go moves them to the batched reads for
   the rest of their wait, where the API's own refusal ends them, and tries
   the stream again after the fallback window (60–72 s), for waits that
-  start later, the count kept until a frame, so one more `4401` moves those
-  to the batched reads at once (`reconnect.go`: `releaseAll`, `retryAt`); a mint refused with 401 or 403 ends the socket's waits
+  start later; the refusal does not reset the count (a frame, or a close
+  or failed connect of another kind, does), so a `4401` on that connect
+  moves those to the batched reads at once (`reconnect.go`: `releaseAll`, `retryAt`); a mint refused with 401 or 403 ends the socket's waits
   with that error in Python and TypeScript (`_AuthError` / `AuthErrorInternal`),
   while Go marks the socket permanently unavailable and reads them in
   batches, where the API's own refusal decides (`eventsFailure`)), the waits

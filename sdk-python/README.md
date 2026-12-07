@@ -1906,8 +1906,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   not read in batches. A stream ticket refused with 401 or 403 ends them
   the same way, with the API's own error. The first two `4401` closes are
   retried after the reconnect back-off (under 1 s), with no batched reads.
-  A wait that starts later tries the stream again; until the stream sends a
-  frame, one more `4401` ends it at once.
+  A refusal does not reset the count, so a wait that starts later tries the
+  stream again, and a `4401` on that connect, with no frame and no close or
+  failed connect of another kind in between, ends it at once.
 - **A sandbox id too long for any request** (more than 10,997 encoded
   bytes), and **an id of another kind** (a volume, image, snapshot or
   function id: `vol_`, `img_`, `snap_` or `fn_` with a well-formed body,

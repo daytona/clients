@@ -705,8 +705,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   waits move to the batched reads for the rest of their wait, where the
   API's own 401 or 403 ends them, and the stream is tried again 60–72 s
   later only for waits that start after that (a wait that starts sooner
-  reads in batches too; until the stream sends a frame, one more `4401`
-  moves its waits to the batched reads at once; the first two `4401`
+  reads in batches too; a refusal does not reset the count, so a `4401` on
+  that connect, with no frame and no close or failed connect of another
+  kind in between, moves its waits to the batched reads at once; the first two `4401`
   closes are retried after the reconnect back-off, with no batched reads
   unless a server retry hint puts the next connect more than 1 s away); or
   a stream ticket

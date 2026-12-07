@@ -69,13 +69,15 @@ connect of another kind, resets the count; a refused mint,
 `MintRefusedError`, leaves it as it is; the first two refusals are retried
 after the reconnect back-off, which stays under the batch minimum interval,
 so no batched reads run meanwhile; since a refusal does not reset the count,
-a wait that starts later tries the stream again until one more `4401` ends
-it) ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
+a wait that starts later tries the stream again, and a `4401` on that
+connect, with no frame and no close or failed connect of another kind in
+between, ends it) ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
 `failSocketWaiters`), and a ticket mint refused with 401 or 403 ends them
 with that error (`AuthErrorInternal`); Python does the same, while Go reads
 those waits in batches, where the API's own 401 or 403 ends them: after the
 third `4401` it tries the stream again 60-72 s later for waits that start
-after that (one more `4401` before a frame moves them to the batched
+after that (a `4401` on that connect, with no frame and no close or
+failed connect of another kind in between, moves them to the batched
 reads), and after a refused mint it marks the socket unavailable for good.
 The other reconnect counters reset by two separate rules. The failed-connect
 count (`consecutiveFailures`, three in a row move the waits to the batched

@@ -315,8 +315,9 @@ Reads in `_wait_for_state`:
   count; a refused mint, `_MintRefused`, leaves it as it is; the first two
   refusals are retried after the reconnect back-off, which stays under the
   batch minimum interval, so no batched reads run meanwhile; since a refusal
-  does not reset the count, a wait that starts later tries the stream again
-  until one more `4401` ends it)
+  does not reset the count, a wait that starts later tries the stream again,
+  and a `4401` on that connect, with no frame and no close or failed
+  connect of another kind in between, ends it)
   is the exception: its waits end with `AuthenticationError` (401
   `UNAUTHORIZED`, source `SDK`, `_fail_socket_waiters`, which also drops the
   socket's confirmations and per-id answer state, as TypeScript does) and
@@ -324,7 +325,8 @@ Reads in `_wait_for_state`:
   with that error the same way (`_AuthError`). Go reads such waits in
   batches instead, where the API's own 401 or 403 ends them: after the
   third `4401` it tries the stream again 60-72 s later for waits that start
-  after that (one more `4401` before a frame moves them to the batched
+  after that (a `4401` on that connect, with no frame and no close or
+  failed connect of another kind in between, moves them to the batched
   reads), and after a refused mint it never does. A batched read evaluates the
   state at once, with no confirming read (a target returns, a terminal state
   raises, any other state is read again next round), and the handle takes
