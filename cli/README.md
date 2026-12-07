@@ -137,7 +137,7 @@ daytona sandbox delete <id>
 running processes across pause/resume. Linux stop, start, pause,
 resume and fork require persistence; an ephemeral sandbox can only be deleted.
 `sandbox start` cold boots a stopped or paused sandbox from disk. Starting a
-paused sandbox discards its saved memory and restarts processes; use
+paused sandbox discards its saved memory and running processes; use
 `sandbox resume` instead to preserve memory and processes. Resume accepts only
 a paused sandbox. Start always submits a request after resolving the sandbox
 and confirming any Mac reservation purchase. The API decides whether it is
@@ -782,7 +782,7 @@ never prompts:
   the start request after resolution and any Mac purchase confirmation; API
   errors, including running or transitional conflicts, are returned unchanged
   (409 exits with code 6). On a stopped or paused sandbox it cold boots from disk,
-  discarding paused memory and restarting processes. `sandbox resume` only accepts a
+  discarding saved memory and running processes. `sandbox resume` only accepts a
   paused sandbox and preserves its memory and processes. `--timeout` bounds the CLI's own wait (default
   `10m`; the server keeps working) and exits **8** when it passes. A
   `--timeout` with nothing to wait for is refused (exit 2): with `--no-wait`,

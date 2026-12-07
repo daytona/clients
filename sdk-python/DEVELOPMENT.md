@@ -205,9 +205,13 @@ paused sources retaining memory wait for `paused`, and other sources wait for
 cached state: no initial read, settling, running no-op, or joining another start.
 Submission is outside the terminal-error enrichment catch, so API errors
 propagate unchanged, without fallback or translation. An accepted start waits
-for `started` under the remaining original budget and uses the default terminal
-states because early reads can still show its original stopped or paused state.
-The macOS post-target read remains. A paused sandbox cold-boots from disk and
+for `started` with the full timeout budget counted from acceptance, independently
+of the request timeout. It uses the default terminal states because early reads
+can still show its original stopped or paused state.
+It enables `confirm_held`: a target the hub already held is checked by a plain
+read, and a lagging stopped or paused row leaves the wait polling. A fresh target
+event still needs no read except for the macOS post-target metadata read.
+A paused sandbox cold-boots from disk and
 discards saved memory; start never substitutes `resume`. `resume()` remains
 the paused-only, memory-preserving operation, sending its own `/resume` request.
 The client methods delegate to these handle methods, including by-id calls.

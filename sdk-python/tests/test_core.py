@@ -12851,9 +12851,9 @@ async def test_start_keeps_one_budget_across_completion_reads(monkeypatch, settl
 @pytest.mark.anyio
 @pytest.mark.parametrize("transition", ["stopping", "pausing"])
 @pytest.mark.parametrize("submission_seconds", [2.0, 6.0])
-async def test_start_charges_submission_to_its_completion_wait(
-    monkeypatch, transition, submission_seconds
-):
+async def test_start_counts_its_completion_wait_from_acceptance(
+    monkeypatch: pytest.MonkeyPatch, transition: str, submission_seconds: float
+) -> None:
     now = 0.0
     monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now)
     monkeypatch.setattr("daytona.v2.sandbox.asyncio.sleep", _no_sleep)
@@ -12869,11 +12869,10 @@ async def test_start_charges_submission_to_its_completion_wait(
     sandbox = AsyncSandbox(sandbox_info_from_id("mac"), api, None)
     with pytest.raises(RequestTimeoutError):
         await sandbox.start(timeout=5)
-    assert now == max(5.0, submission_seconds)
+    assert now == submission_seconds + 5.0
     assert api.specs[0].method == "POST"
     assert all(spec.method == "GET" for spec in api.specs[1:])
-    if submission_seconds > 5:
-        assert len(api.specs) == 1
+    assert len(api.specs) == 6
 
 
 @pytest.mark.anyio

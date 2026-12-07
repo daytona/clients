@@ -1624,16 +1624,21 @@ as its cause. A failed probe is retried on the probes' own schedule (after
 about 10 s of socket silence, or the server's retry hint when longer), not on
 the read backoff.
 
-`start()` cold boots a stopped or paused sandbox from disk. On a paused sandbox,
+`start()` cold boots a stopped sandbox (Linux, Windows or macOS), or a paused
+Linux or macOS sandbox, from disk. On a paused sandbox,
 it discards saved memory and running processes; `resume()` is the paused-only,
-memory-preserving operation. This applies to Linux and macOS, and to both
+memory- and process-preserving operation. This applies to both
 handle methods and `daytona.v2.start(sandboxOrId)` / `daytona.v2.resume(sandboxOrId)`.
-`start()` immediately submits one start request without first reading metadata,
+For every sandbox class, `start()` immediately submits one start request without first reading metadata,
 even when the cached state is running or transitioning. It does not skip running
 sandboxes, join another start, or wait out a stop or pause before submitting.
 The API decides whether start is allowed (currently a conflict for running or
 transitioning sandboxes); typed errors propagate unchanged, without a fallback.
-After acceptance, `start()` still waits for `started`.
+After acceptance, `start()` waits for `started` with the full `timeoutSeconds`
+budget; submitting the request does not consume the readiness budget. A target
+state the events stream already held when the wait begins needs a confirming
+read, since it may predate this start; a fresh target event needs no read except
+for the macOS metadata read described below.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for

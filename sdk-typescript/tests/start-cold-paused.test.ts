@@ -111,16 +111,19 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
       ])
       const root = clientAt(api.url, { events: { enabled: false } })
       const sandbox = createSandbox(detail('paused', sandboxClass), createHttpClient(api.url))
+      const resume = jest.spyOn(sandbox, 'resume')
       try {
         // When the caller explicitly resumes.
         if (entry === 'handle') await sandbox.resume()
-        else await root.v2.resume('sbx')
+        else await root.v2.resume(entry === 'client-id' ? 'sbx' : sandbox)
         // Then the memory-preserving route and its readiness wait remain unchanged.
         expect(api.requests.map(({ method, path }) => [method, path.split('?')[0]])).toEqual([
           ['POST', '/sandboxes/sbx/resume'], ['GET', '/sandboxes/sbx'],
         ])
+        expect(resume).toHaveBeenCalledTimes(entry === 'client-id' ? 0 : 1)
         if (entry === 'handle') expect(sandbox.state).toBe('started')
       } finally {
+        resume.mockRestore()
         await root.close()
         await api.close()
       }
@@ -135,7 +138,7 @@ describe.each(['linux', 'macos'])('cold start on %s', (sandboxClass) => {
       const sandbox = createSandbox(detail('stopped', sandboxClass), createHttpClient(api.url))
       try {
         // When the caller requests resume, not start.
-        const pending = entry === 'handle' ? sandbox.resume() : root.v2.resume('sbx')
+        const pending = entry === 'handle' ? sandbox.resume() : root.v2.resume(entry === 'client-id' ? 'sbx' : sandbox)
         // Then the server's refusal propagates without a destructive fallback.
         await expect(pending).rejects.toMatchObject({ statusCode: 409, code: 'CONFLICT', source: 'API' })
         expect(api.requests.map(({ method, path }) => [method, path])).toEqual([['POST', '/sandboxes/sbx/resume']])

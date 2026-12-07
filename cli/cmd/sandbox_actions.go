@@ -9,15 +9,17 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/daytona/clients/cli/internal/api"
+
+	"github.com/spf13/cobra"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/input"
 	"github.com/daytona/clients/cli/internal/output"
 	"github.com/daytona/clients/cli/internal/workload"
-	"github.com/spf13/cobra"
 )
 
 func newSandboxStartCommand() *cobra.Command {
@@ -114,7 +116,7 @@ func sandboxActionPersistenceNote(verb string) string {
 	case "stop", "start", "pause", "resume", "fork":
 		note := "\nOnly a persistent sandbox can stop, start again, pause, resume or fork (its class decides which of these it supports); on one that is not, the API answers 409 (exit code 6).\n"
 		if verb == "start" {
-			note += "Start cold boots a stopped or paused sandbox from its disk. Paused memory is discarded and processes restart; use `sandbox resume` to preserve memory and processes.\n" +
+			note += "Start cold boots a stopped or paused sandbox from its disk, discarding saved memory and running processes; use `sandbox resume` to preserve memory and processes.\n" +
 				"Start always submits a request after resolving the sandbox and confirming any Mac purchase. The API decides whether it is allowed, including conflicts for running or transitioning sandboxes (exit code 6); there is no local no-op or joining an existing start.\n"
 		}
 		if verb == "resume" {
@@ -183,6 +185,7 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 				}
 				return a.Printer().Object(detail, sandboxDetailKV(detail.V))
 			}
+			deadline := time.Now().Add(timeout)
 			final, err := workload.WaitForSandbox(cmd.Context(), resolved.Client, waitOptions)
 			if err != nil {
 				if waitID != resolved.Detail.Id {
@@ -191,6 +194,16 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 					return createdButUnreadable(waitID, err)
 				}
 				return err
+			}
+			// A Mac start or resume changes boot mode and reservation metadata.
+			// Refresh within the remaining wait budget without undoing success.
+			if resolved.Detail.Class == workload.ClassMacOS && (verb == "start" || verb == "resume") && time.Until(deadline) > 0 {
+				readCtx, cancel := context.WithDeadline(cmd.Context(), deadline)
+				defer cancel()
+				var detail api.Raw[gen.Sandbox]
+				if err := resolved.Client.Do(readCtx, http.MethodGet, fmt.Sprintf("/sandboxes/%s", url.PathEscape(waitID)), nil, nil, &detail); err == nil {
+					final = detail
+				}
 			}
 			return a.Printer().Object(final, sandboxDetailKV(final.V))
 		},

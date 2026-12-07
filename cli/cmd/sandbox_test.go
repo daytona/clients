@@ -14,10 +14,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/output"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSandboxCommands_routeAndRenderJSON(t *testing.T) {
@@ -86,6 +88,9 @@ func TestSandboxCommands_routeAndRenderJSON(t *testing.T) {
 				macReservationsRead("region-b", "active"),
 				{method: http.MethodPost, path: "/sandboxes/11111111-1111-1111-1111-111111111111/start", status: 202, response: `{"status":"pending","id":"11111111-1111-1111-1111-111111111111"}`},
 				{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "running")},
+				{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "running"), check: func(t *testing.T, r *http.Request, _ []byte) {
+					assert.Empty(t, r.URL.RawQuery)
+				}},
 			},
 			wantExit: 0,
 		},

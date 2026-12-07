@@ -157,7 +157,7 @@ type sandboxWait struct {
 	missingIsDestroyed bool
 	// confirmHeld takes a state the events source replays from what it held
 	// when the wait registered (stateObservation.Held), a target or a terminal
-	// state, only once a read shows it (restart's phases): that state may be
+	// state, only once a read shows it (start and restart's phases): that state may be
 	// from before the operation. A frame received after the wait registered is
 	// taken as for any wait. For a held state, a transiently failing read
 	// leaves the decision to the poll reads, any other failed read is returned

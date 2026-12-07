@@ -1157,7 +1157,7 @@ class AsyncSandbox:
         it has decided nothing by then, the reserve is a long-poll read of the
         server, so a state the stream never reported still ends the wait.
         ``missing_is_destroyed`` (delete) reads a 404 as ``destroyed``.
-        ``confirm_held`` (restart) takes a state the events hub resolves or
+        ``confirm_held`` (start/restart) takes a state the events hub resolves or
         rejects the wait with from the state it already held when the wait
         registered, a target or a terminal state, only once a read shows it:
         that state may be from before the operation. A frame received after
@@ -1644,7 +1644,9 @@ class AsyncSandbox:
         typed error unchanged. Every call sends one start request without an
         initial read, regardless of cached state: it neither skips a running
         sandbox, joins an existing start, nor waits for a stop or pause to settle.
-        After acceptance, completion is observed under the same timeout budget.
+        The full wait budget starts after acceptance, independently of the request
+        timeout. A target the events hub already held must be confirmed by a read;
+        a fresh target event needs no read, except for macOS metadata below.
 
         A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
         organization (the handle reads the sandbox once more after the events
@@ -1664,19 +1666,14 @@ class AsyncSandbox:
         ``NO_MAC_AVAILABLE``, ``INSUFFICIENT_BALANCE`` or ``CHARGE_FAILED``.
         """
         timeout = _validate_timeout(timeout)
-        deadline = _wait_deadline(timeout)
         await self._lifecycle_mutation(
             RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/start")
         )
         try:
-            if deadline is not None:
-                timeout = deadline - _clock.monotonic()
-                if timeout <= 0:
-                    raise _wait_timed_out()
             # A macOS start can change the boot mode and the reservation: one read
             # after the events report fills them in.
             await self._wait_for_state(
-                ["started"], timeout=timeout, read_after_target=self._is_macos
+                ["started"], timeout=timeout, read_after_target=self._is_macos, confirm_held=True
             )
         except SandboxTerminalStateError as error:
             raise _with_operation(self.id, error, "start") from error.__cause__

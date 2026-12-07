@@ -28,9 +28,12 @@ support, without client-side lifecycle prechecks.
 of cached state, with no initial GET, settling wait, running no-op or joining
 an existing start. Running and transitioning sandboxes receive the API's answer
 (currently a conflict); typed errors propagate unchanged, without translation
-or fallback. After acceptance it waits for `started` under the same timeout
-budget, using the default cold-start terminal states: reads may still show
-`stopped` or `paused`. macOS keeps its read after a target event.
+or fallback. After acceptance it waits for `started` with the full
+`timeoutSeconds` budget, using the default cold-start terminal states: reads may
+still show `stopped` or `paused`. Submission latency does not consume that budget.
+The existing wait engine's `confirmHeld` confirms a target the hub held before
+the wait with a read after the POST; a fresh target event needs no read.
+macOS keeps its metadata read after a target event.
 Stopped and paused sandboxes cold boot from disk, discarding saved memory.
 Only explicit `resume()`
 sends `/resume`, preserving memory and leaving paused-only validation to the API.

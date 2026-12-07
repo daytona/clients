@@ -771,7 +771,10 @@ export class Sandbox {
    * Sends one start request immediately, without first reading the sandbox,
    * regardless of cached state. The API decides whether a running or
    * transitioning sandbox can start; its typed refusal propagates unchanged.
-   * An accepted request waits for `started` under the same timeout budget.
+   * After acceptance, the full `timeoutSeconds` budget waits for `started`;
+   * submitting the request does not consume that readiness budget.
+   * A target the events stream already held needs a confirming read, since it
+   * may predate this start. A fresh target event needs no read except on macOS.
    *
    * A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
    * organization (the handle reads the sandbox once more after the events
@@ -792,20 +795,13 @@ export class Sandbox {
    */
   public async start(options: LifecycleWaitOptions = {}): Promise<void> {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
-    let timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
+    const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
-    const deadline = waitDeadline(timeoutSeconds)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/start`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-    if (deadline !== undefined) {
-      timeoutSeconds = (deadline - Date.now()) / 1000
-      if (timeoutSeconds <= 0) {
-        throw new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
-      }
-    }
     // A macOS start can change the boot mode and the reservation: one read
     // after the events report fills them in.
-    await this.waitForState(['started'], { timeoutSeconds, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
+    await this.waitForState(['started'], { timeoutSeconds, confirmHeld: true, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
   }
 
   /**

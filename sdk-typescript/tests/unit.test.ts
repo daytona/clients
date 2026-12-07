@@ -10741,7 +10741,8 @@ describe('macOS sandboxes and reservations', () => {
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
   })
 
-  it('shares one start timeout across submission and completion', async () => {
+  it('starts the full readiness timeout after start submission is accepted', async () => {
+    // Given a three-second submission and a five-second readiness budget.
     const client = macClient()
     const api = clientInstance(client)
     const sandbox = lazySandbox(client, 'mac')
@@ -10756,9 +10757,15 @@ describe('macOS sandboxes and reservations', () => {
       (error: unknown) => { outcome = error },
     )
 
+    // When the accepted start remains booting.
     await jest.advanceTimersByTimeAsync(0)
     await jest.advanceTimersByTimeAsync(2000)
 
+    // Then submission consumed none of the readiness budget.
+    expect(outcome).toBeUndefined()
+    await jest.advanceTimersByTimeAsync(2999)
+    expect(outcome).toBeUndefined()
+    await jest.advanceTimersByTimeAsync(1)
     expect(outcome).toBeInstanceOf(RequestTimeoutError)
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
   })

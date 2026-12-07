@@ -193,7 +193,7 @@ describe.each([
     expect(sandbox.state).toBe('started')
     expect(post).toHaveBeenCalledTimes(1)
     expect(post).toHaveBeenCalledWith('/sandboxes/sbx/start')
-    if (events) expect([...terminalStates()]).not.toEqual(expect.arrayContaining(['stopped', 'paused']))
+    if (events) expect(terminalStates()).toEqual(new Set(['destroying', 'destroyed', 'error']))
   })
 
   it('returns when the submitted operation succeeds', async () => {

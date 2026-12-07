@@ -5,10 +5,13 @@ package cmd
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
-	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/daytona/clients/cli/internal/cerr"
 )
 
 func TestSandboxStart_coldBoots_whenPaused(t *testing.T) {
@@ -26,13 +29,27 @@ func TestSandboxStart_coldBoots_whenPaused(t *testing.T) {
 				expectedRequest{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
 				expectedRequest{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, class, "running")},
 			)
+			if class == "macos" {
+				requests = append(requests, expectedRequest{
+					method: http.MethodGet, path: "/sandboxes/" + id, status: 200,
+					response: strings.Replace(sandboxDetailFixture(id, class, "running"), `"status":"running"`, `"status":"running","mac_boot_mode":"cold","reservation_id":"region-b:reservation-new"`, 1),
+					check: func(t *testing.T, r *http.Request, _ []byte) {
+						assert.Empty(t, r.URL.RawQuery)
+					},
+				})
+			}
 
 			// When
 			stdout, _, err := runCLI(t, []string{"sandbox", "start", id}, requests)
 
 			// Then: the ordered HTTP expectations refuse /resume.
 			require.NoError(t, err)
-			require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+			detail := requireJSONStdout(t, stdout)
+			require.Equal(t, "running", detail["status"])
+			if class == "macos" {
+				require.Equal(t, "cold", detail["mac_boot_mode"])
+				require.Equal(t, "region-b:reservation-new", detail["reservation_id"])
+			}
 		})
 	}
 }
@@ -54,6 +71,30 @@ func TestSandboxStart_refusesMacPurchase_whenPausedWithoutConsent(t *testing.T) 
 	require.True(t, readDone, "the reservations must be read before refusing the purchase")
 	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
 	require.Empty(t, stdout)
+}
+
+func TestSandboxAction_keepsRunningResult_whenMacMetadataReadFails(t *testing.T) {
+	for _, verb := range []string{"start", "resume"} {
+		t.Run(verb, func(t *testing.T) {
+			// Given
+			id := testMacSandboxID
+			requests := []expectedRequest{
+				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "paused")},
+				{method: http.MethodPost, path: "/sandboxes/" + id + "/" + verb, status: 202, response: `{"status":"pending","id":"` + id + `"}`},
+				{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, "macos", "running")},
+				{method: http.MethodGet, path: "/sandboxes/" + id, status: 503, response: `{"code":"SERVICE_UNAVAILABLE","message":"metadata unavailable","source":"DAYTONA_API"}`, check: func(t *testing.T, r *http.Request, _ []byte) {
+					assert.Empty(t, r.URL.RawQuery)
+				}},
+			}
+
+			// When
+			stdout, _, err := runCLI(t, []string{"sandbox", verb, id, "--yes"}, requests)
+
+			// Then
+			require.NoError(t, err)
+			require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+		})
+	}
 }
 
 func TestSandboxStart_acceptsMacPurchase_whenPausedWithYes(t *testing.T) {

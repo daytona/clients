@@ -543,7 +543,9 @@ class Sandbox:
         typed error unchanged. Every call sends one start request without an
         initial read, regardless of cached state: it neither skips a running
         sandbox, joins an existing start, nor waits for a stop or pause to settle.
-        After acceptance, completion is observed under the same timeout budget.
+        The full wait budget starts after acceptance, independently of the request
+        timeout. A target the events hub already held must be confirmed by a read;
+        a fresh target event needs no read, except for macOS metadata below.
 
         A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
         organization (the handle reads the sandbox once more after the events

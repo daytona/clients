@@ -451,11 +451,14 @@ Every duration is a `time.Duration`:
 - Sandbox create, fork, lifecycle operations and `Sandbox.Wait` wait up to
   60 seconds by default. `daytona.NoWait` skips waiting where supported;
   `daytona.WaitForever` removes the SDK's wait deadline. When `Sandbox.Wait`
-  or a lifecycle operation finishes waiting, `State()` reports the target it
-  observed. `NoWait` reports only acceptance, leaving the handle's cached state
-  unchanged. Waits and reads: a wait decided by a target event from the
+  or a lifecycle operation successfully finishes waiting, `State()` reports
+  the target it observed; a failed wait keeps the last observed state, which
+  need not be a target. `NoWait` reports only acceptance, leaving the handle's
+  cached state unchanged. Waits and reads: a wait decided by a target event from the
   sandbox events stream makes no further request, except `Start` / `Resume`
-  of a macOS sandbox (below). A terminal event (error,
+  of a macOS sandbox (below). `Start` also confirms an already-held target
+  with a read, so a state from before submission cannot complete the wait.
+  A terminal event (error,
   destroying) gets one confirming read before the wait fails, except after a
   destroyed report or once the budget is spent; when that read is skipped or
   fails, the handle carries the reported state and the wait returns it as
@@ -474,8 +477,9 @@ Every duration is a `time.Duration`:
   that shows another state decides (destroying, destroyed or error return
   `*daytona.SandboxTerminalStateError` at once; any other state, such as
   stopped or paused, keeps the wait polling until the deadline). An accepted
-  `Start` that stays stopped or paused runs out its original wait budget,
-  rather than reporting either as a terminal failure. A failed `Pause` is
+  `Start` with a finite wait budget that stays stopped or paused runs out
+  that budget, counted from acceptance rather than submission, instead of
+  reporting either as a terminal failure. A failed `Pause` is
   reported after up to one 30-second long-poll read. `Resume` of a paused macOS
   sandbox whose Mac reservation is ending returns
   `daytona.ErrNoActiveReservation`.

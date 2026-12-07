@@ -217,6 +217,29 @@ it('does not end on a held started a read contradicts', async () => {
   expect(seen).toEqual(['stopped', 'stopped', 'booting', 'running'])
 })
 
+it('start confirms a started state the real hub held before submission', async () => {
+  // Given the existing hub still holds running from before this start.
+  // When start is accepted, its confirming read and then a long poll decide.
+  const { state, seen } = await restartWithAHeldRunning(
+    ['booting', 'running'], 'running', async (sandbox) => { await sandbox.start({ timeoutSeconds: 20 }) },
+  )
+
+  // Then a stale held target cannot finish the newly accepted start.
+  expect(state).toBe('started')
+  expect(seen).toEqual(['booting', 'running'])
+})
+
+it('start surfaces the failure read after a held started state', async () => {
+  // Given a stale running report while the accepted start actually failed.
+  // When the real hub returns its held target, the read must decide.
+  const pending = restartWithAHeldRunning(
+    ['failed'], 'running', async (sandbox) => { await sandbox.start({ timeoutSeconds: 20 }) },
+  )
+
+  // Then start does not report the pre-submission success.
+  await expect(pending).rejects.toMatchObject({ state: 'error', rawState: 'failed', operation: 'start' })
+})
+
 // The hub holds `stopped` (as it can hold the stop of the restart itself when
 // a read decided the phase before), so the last phase's wait rejects at once
 // on it, and the read that confirms it decides.

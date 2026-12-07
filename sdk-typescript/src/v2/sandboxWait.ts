@@ -65,8 +65,8 @@ export interface SandboxStateWaitOptions {
   /**
    * Take a state the events hub resolves or rejects the wait with from the
    * state it already held when the wait registered, a target or a terminal
-   * state, only once a read shows it (restart's phases): that state may be
-   * from before the operation. A frame received after the wait registered is
+   * state, only once a read shows it: that state may predate the operation.
+   * A frame received after the wait registered is
    * taken as for any wait. For such a held state, a transiently failing read
    * leaves the decision to the long-poll reads, any other failed read is
    * thrown as itself, and a spent budget is the wait's timeout, with the last
