@@ -27,6 +27,8 @@ import { PortsService } from './Ports.js'
 import { SandboxVolumesService } from './SandboxVolumes.js'
 import { parseSandboxSecretsResponse, serializeSandboxSecretsInput } from './SandboxSecrets.js'
 import { ProcessService, PtyService, WAIT_READ_SLACK_MS } from './Process.js'
+import { parseProcessExitAction, processExitActionBody } from './ProcessExitAction.js'
+import type { CreateProcessExitActionOptions, ProcessExitAction } from './ProcessExitAction.js'
 import { systemMetricsFromWire } from './toolboxModels.js'
 import { isRfc3339 } from './rfc3339.js'
 import type * as api from './gen/api-types.js'
@@ -1253,6 +1255,31 @@ export class Sandbox {
       headers: { 'If-Match': options.ifMatch, 'Content-Type': 'application/json' },
     })
     return parseNetworkPolicyResponse(response)
+  }
+
+  /** Arm a lifecycle action for when a running process in this sandbox exits. */
+  public async createProcessExitAction(options: CreateProcessExitActionOptions): Promise<ProcessExitAction> {
+    if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    const response = await this.api.post<unknown>(
+      `/sandboxes/${pathSegment(this.id, 'sandbox id')}/process-exit-action`, processExitActionBody(options),
+    )
+    return parseProcessExitAction(response)
+  }
+
+  /** Read the process exit action; `status` is `unset` when there is none. */
+  public async getProcessExitAction(): Promise<ProcessExitAction> {
+    if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    const response = await this.api.get<unknown>(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/process-exit-action`)
+    return parseProcessExitAction(response)
+  }
+
+  /** Cancel an action that has not fired. Pass the action's `id` as `ifMatch`. */
+  public async cancelProcessExitAction(options: IfMatchOptions): Promise<void> {
+    assertIfMatchOptions(options)
+    if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    await this.api.delete(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/process-exit-action`, {
+      headers: { 'If-Match': options.ifMatch },
+    })
   }
 
   /**
