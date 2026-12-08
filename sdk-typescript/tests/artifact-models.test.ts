@@ -60,7 +60,9 @@ it.each([
   const page = await new ImagesService(INTERNAL, artifactApi({ images: [imageWire({ base_image: baseImage })], next_cursor: null }).http).list()
   for (const image of [detail, page.items[0]]) {
     expect(image).toMatchObject({ id: 'img-one', status: 'ready' })
+    // Neither the wire spelling nor a camelCase field reaches the public model yet.
     expect(image).not.toHaveProperty('base_image')
+    expect(image).not.toHaveProperty('baseImage')
   }
 })
 
