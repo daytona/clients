@@ -64,6 +64,43 @@ def test_a_list_page_maps_each_unknown_source_and_checks_the_known_ones() -> Non
     assert page.items[0].source is not None and page.items[0].source.type == "registry"
 
 
+def _build(**changes: object) -> dict[str, object]:
+    return {
+        "id": "6f1c2d9e-8b3a-4f57-9c1e-2a7d5b4e0c13",
+        "image_id": "img",
+        "status": "failed",
+        "cause": "platform",
+        "charge_status": "not_billable",
+        "billable": False,
+        "cpu": 1.0,
+        "memory_mib": 4096,
+        "region_id": "region-a",
+        "started_at": "2026-01-01T00:00:00Z",
+        "ended_at": "2026-01-01T00:03:12Z",
+        "duration_seconds": 192,
+        "error": "builder lost",
+        "created_at": "2026-01-01T00:00:00Z",
+        "updated_at": "2026-01-01T00:03:12Z",
+        **changes,
+    }
+
+
+@pytest.mark.parametrize(
+    "last_build",
+    [
+        None,
+        _build(),
+        # A status, cause or charge status a later API adds is no malformed response.
+        _build(status="queued", cause="quota", charge_status="refunded", billable=None, ended_at=None),
+    ],
+)
+def test_an_image_with_its_last_build_still_maps(last_build: object) -> None:
+    detail = expect_image(_image("img", last_build=last_build))
+    page = expect_images_page({"images": [_image("img", last_build=last_build)], "next_cursor": None})
+    assert detail.id == page.items[0].id == "img"
+    assert detail.status == page.items[0].status == "ready"
+
+
 @pytest.mark.parametrize(
     ("source", "field"),
     [

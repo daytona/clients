@@ -89,7 +89,8 @@ describe('client options boundaries', () => {
     const api = await startFakeApi([
       { status: 200, body: { id: 'sbx', class: 'linux', status: 'running', toolbox_proxy_url: 'http://toolbox.invalid', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } },
       { status: 202, body: {} },
-      { status: 404, body: { code: 'NOT_FOUND', source: 'DAYTONA_API', message: 'not found' } },
+      // The delete's batched read omits the sandbox: it is gone.
+      { status: 200, body: { sandboxes: [] } },
     ])
     const client = clientAt(api.url)
     try {
@@ -104,7 +105,7 @@ describe('client options boundaries', () => {
       await sandbox[Symbol.asyncDispose]()
       // Then
       expect(api.requests.slice(1).map(({ method, path }) => [method, path.split('?')[0]])).toEqual([
-        ['DELETE', '/sandboxes/sbx'], ['GET', '/sandboxes/sbx'],
+        ['DELETE', '/sandboxes/sbx'], ['GET', '/sandboxes/batch-wait'],
       ])
       expect(sandbox.state).toBe('destroyed')
     } finally {

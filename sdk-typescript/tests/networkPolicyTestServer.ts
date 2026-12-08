@@ -19,6 +19,21 @@ export type RecordedRequest = {
   readonly body: string
 }
 
+/**
+ * A planned sandbox detail, as `GET /sandboxes/batch-wait` gives it: the
+ * sandbox in `sandboxes`. Every other answer (an error, a 404 included, which
+ * is a failed batch request; a planned batch, `{ sandboxes: [] }` for an
+ * omitted id) stays as it is.
+ */
+function asBatchAnswer(path: string, response: PlannedResponse): PlannedResponse {
+  if (path.split('?')[0] !== '/sandboxes/batch-wait') return response
+  const body = response.body
+  if (response.status === 200 && body !== null && typeof body === 'object' && !Array.isArray(body) && !('sandboxes' in body)) {
+    return { status: 200, body: { sandboxes: [body] }, headers: response.headers }
+  }
+  return response
+}
+
 export class FakeApi {
   public readonly requests: RecordedRequest[] = []
   public url = ''
@@ -36,7 +51,8 @@ export class FakeApi {
         headers: request.headers,
         body: Buffer.concat(chunks).toString('utf8'),
       })
-      const next = this.responses.shift()
+      const planned = this.responses.shift()
+      const next = planned === undefined ? undefined : asBatchAnswer(request.url ?? '/', planned)
       if (!next) {
         response.statusCode = 500
         response.end('unexpected request')

@@ -27,7 +27,11 @@ func (c *Client) connectSandboxEvents(ctx context.Context, region string) (event
 		Method: http.MethodPost, Path: "/events/" + segment + "/ticket", Result: &ticket, Timeout: 30 * time.Second,
 	})
 	if err != nil {
-		return eventsFailure(err), err
+		policy := eventsFailure(err)
+		var detail *Error
+		// A mint refused for its rate or the socket cap is no failed connect.
+		policy.MintRefused = errors.As(err, &detail) && detail.StatusCode == http.StatusTooManyRequests
+		return policy, err
 	}
 	if ticket.Ticket == "" {
 		return events.Connection{}, badRequest("events ticket response is missing ticket")
@@ -59,10 +63,14 @@ func (c *Client) connectSandboxEvents(ctx context.Context, region string) (event
 		if response != nil && response.StatusCode == http.StatusUnauthorized {
 			policy.Permanent = false
 		}
+		// The upgrade's 429 (the socket cap, claimed at the upgrade) is
+		// handled as a refused mint.
+		policy.MintRefused = response != nil && response.StatusCode == http.StatusTooManyRequests
 		return policy, failure
 	}
 	if conn.Subprotocol() != events.Subprotocol {
-		return events.Connection{}, errors.Join(badRequest("unexpected events subprotocol"), conn.CloseNow())
+		failure := errors.Join(badRequest("unexpected events subprotocol"), conn.CloseNow())
+		return events.Connection{}, failure
 	}
 	return events.Connection{Socket: conn}, nil
 }

@@ -70,7 +70,7 @@ func hintFor(ae *APIError) string {
 	case ae.Status == http.StatusBadGateway && ae.Code == CodeBillingUnreachable:
 		return "the billing service is temporarily unreachable; retry later"
 	case ae.Status == http.StatusPaymentRequired && ae.Code == CodeProjectBudgetExceeded:
-		return "this project reached its monthly budget — `daytona project budget get` (needs a `daytona login` session) shows the budget and this month's spend; raise or remove it to start sandboxes again"
+		return "this project reached its monthly budget — `daytona project budget get` (needs a `daytona login` session) shows the budget and this month's spend; raise or remove it to start sandboxes and image builds again"
 	case ae.Status == http.StatusNotFound && strings.HasPrefix(ae.Path, "/invitations/"):
 		// The token routes: no id, no org context —
 		// a uniform 404 covers unknown, used, declined, expired and revoked.

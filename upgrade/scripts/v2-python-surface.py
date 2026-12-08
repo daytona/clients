@@ -108,6 +108,8 @@ class Surface:
         self.classes: dict[str, ast.ClassDef] = {}
         self.imports: dict[str, dict[str, str]] = {}
         self.aliases: dict[str, ast.expr] = {}
+        # The names daytona.v2 exports (its __all__).
+        self.exports: set[str] = set()
         source = root / "sdk-python/src"
         paths = sorted(p for p in (source / "daytona/v2").rglob("*.py") if not EXCLUDED.intersection(p.relative_to(source).parts))
         for path in [source / "daytona/_client.py", *paths]:
@@ -130,6 +132,8 @@ class Surface:
                         continue
             for node in tree.body:
                 match node:
+                    case ast.Assign(targets=[ast.Name(id="__all__")], value=ast.List(elts=names)) if module == "daytona.v2":
+                        self.exports.update(n.value for n in names if isinstance(n, ast.Constant) and isinstance(n.value, str))
                     case ast.ClassDef(name=name):
                         self.classes[f"{module}.{name}"] = node
                     case ast.Assign(targets=[ast.Name(id=name)], value=value) | ast.AnnAssign(target=ast.Name(id=name), value=ast.expr() as value):
@@ -311,5 +315,132 @@ def check(mapping: Mapping, surface: Surface) -> Result:
     return {"count": len(mapping.entries), "problems": problems}
 
 
+def exported_class(surface: Surface, name: str) -> str:
+    """The async authoring class a name ``daytona.v2`` exports stands for."""
+    if name not in surface.exports:
+        raise Unresolved(f"daytona.v2 does not export {name}")
+    symbol = surface.imports.get("daytona.v2", {}).get(name, f"daytona.v2.{name}")
+    alias = surface.aliases.get(f"daytona.v2.{name}")
+    if isinstance(alias, ast.Name):
+        symbol = surface.imports.get("daytona.v2", {}).get(alias.id, f"daytona.v2.{alias.id}")
+    if symbol.startswith("daytona.v2._sync."):
+        twin = "Async" + symbol.rpartition(".")[2]
+        matches = [s for s in surface.classes if s.startswith("daytona.v2.") and s.rpartition(".")[2] == twin]
+        if len(matches) != 1:
+            raise Unresolved(f"no async class for {name}")
+        return matches[0]
+    if symbol in surface.classes:
+        return symbol
+    raise Unresolved(f"{name} is not a daytona.v2 class")
+
+
+def rewrite_call(source: str) -> tuple[str, str, list[str]] | None:
+    """(receiver, method, argument names) of source when it is exactly one
+    call `name.method(a, b, ...)` with plain-name positional arguments."""
+    try:
+        tree = ast.parse(source, mode="eval")
+    except SyntaxError:
+        return None
+    match tree.body:
+        case ast.Call(func=ast.Attribute(value=ast.Name(id=receiver), attr=method), args=args, keywords=[]) if all(
+            isinstance(argument, ast.Name) for argument in args
+        ):
+            return receiver, method, [argument.id for argument in args if isinstance(argument, ast.Name)]
+        case _:
+            return None
+
+
+def check_rewrites(value: Json, surface: Surface) -> list[str]:
+    """Hold v2Receivers and every direct row's Python rewrite to the SDK source.
+
+    Each listed type is a class daytona.v2 exports; each rewrite calls a method
+    of its receiver's classes with the template's arguments, and those classes
+    have no member of the row's 0.x name (a v2 member of that name would make
+    the 0.x call already valid v2 code, not a direct row).
+    """
+    problems: list[str] = []
+    if not isinstance(value, dict):
+        return ["mapping: expected an object"]
+    receivers = value.get("v2Receivers", {})
+    suggestions = value.get("suggestions", [])
+    if not isinstance(receivers, dict) or not isinstance(suggestions, list):
+        return ["v2Receivers: expected an object"]
+    classes: dict[str, set[str]] = {}
+    for key, receiver in receivers.items():
+        names = receiver["py"]["types"] if isinstance(receiver, dict) else []
+        classes[key] = set()
+        for name in names if isinstance(names, list) else []:
+            try:
+                classes[key].add(exported_class(surface, str(name)))
+            except Unresolved as error:
+                problems.append(f"v2Receivers.{key} py {error.message}")
+    for key in receivers:
+        if not classes.get(key):
+            problems.append(f"v2Receivers.{key} py: no class")
+    for row in suggestions:
+        if not isinstance(row, dict) or "rewrite" not in row:
+            continue
+        rewrite = row["rewrite"]
+        identifier = f"{row.get('id')} (rewrite)"
+        if row.get("category") != "direct" or not isinstance(rewrite, dict):
+            problems.append(f"{identifier} py: only a direct row has a rewrite")
+            continue
+        template = str(rewrite.get("py", ""))
+        slots = re.findall(r"\{(receiver|\d+)\}", template)
+        if (
+            slots != ["receiver", *(str(index) for index in range(len(slots) - 1))]
+            or not template.startswith("{receiver}.")
+            or re.search(r"\{(?:receiver|\d)", re.sub(r"\{(receiver|\d+)\}", "", template))
+        ):
+            problems.append(f"{identifier} py: expected {{receiver}} then {{0}}, {{1}}, ... each once, in order | {template}")
+            continue
+        # A rewrite is exactly `{receiver}.method({0}, {1}, ...)`: every
+        # argument carried through as written, nothing added or transformed,
+        # and the method the row's v2 form calls with as many arguments.
+        arity = len(slots) - 1
+        shape = rewrite_call(re.sub(r"\{(\d+)\}", r"arg\1", template.replace("{receiver}", "receiver")))
+        if shape is None or shape[0] != "receiver" or shape[2] != [f"arg{index}" for index in range(arity)]:
+            problems.append(f"{identifier} py: expected {{receiver}}.method({{0}}, {{1}}, ...) with each argument passed through | {template}")
+            continue
+        form = row.get("v2", {}).get("py") if isinstance(row.get("v2"), dict) else None
+        expected = rewrite_call(form) if isinstance(form, str) else None
+        if expected is None or expected[1] != shape[1] or len(expected[2]) != arity:
+            problems.append(f"{identifier} py: is not the v2 form's call {form} with the same arguments | {template}")
+            continue
+        targets = classes.get(str(rewrite.get("receiver")), set())
+        if not targets:
+            problems.append(f"{identifier} py: unknown v2 receiver {rewrite.get('receiver')} | {template}")
+            continue
+        try:
+            tree = ast.parse(re.sub(r"\{(\d+)\}", r"arg\1", template.replace("{receiver}", "receiver")), mode="eval")
+        except SyntaxError:
+            problems.append(f"{identifier} py: cannot parse | {template}")
+            continue
+        call = tree.body.value if isinstance(tree.body, ast.Await) else tree.body
+        v0 = row.get("v0", {}).get("py") if isinstance(row.get("v0"), dict) else None
+        for target in sorted(targets):
+            try:
+                if not isinstance(call, ast.Call):
+                    raise Unresolved("not a call")
+                bound = surface.expression(call.func, {"receiver": Bound(target)})
+                if bound.method is None:
+                    raise Unresolved(f"not callable: {ast.unparse(call.func)}")
+                arguments(call, bound.method)
+                if isinstance(v0, str):
+                    try:
+                        surface.member(Bound(target), v0)
+                    except Unresolved:
+                        pass
+                    else:
+                        raise Unresolved(f"{target} has a member {v0}")
+            except Unresolved as error:
+                problems.append(f"{identifier} py {target}: {error.message} | {template}")
+    return problems
+
+
 if __name__ == "__main__":
-    print(json.dumps(check(parse_mapping(json.load(sys.stdin)), Surface(Path(sys.argv[1])))))
+    raw = json.load(sys.stdin)
+    surface = Surface(Path(sys.argv[1]))
+    result = check(parse_mapping(raw), surface)
+    result["problems"].extend(check_rewrites(raw, surface))
+    print(json.dumps(result))

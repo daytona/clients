@@ -54,7 +54,8 @@ func (s *Sandbox) Fork(ctx context.Context, opts *ForkOptions) (*Sandbox, error)
 		return nil, err
 	}
 	budget := options.Wait
-	segment, err := pathSegment(s.id)
+	// The preflight of every lifecycle call, before the source is read.
+	segment, err := readableID(s.id)
 	if err != nil {
 		return nil, err
 	}
@@ -222,7 +223,7 @@ func (s *Sandbox) observeFork(ctx context.Context, wait forkWait) (*Sandbox, err
 		remaining -= time.Since(started)
 	}
 	if !slices.Contains(targets, s.State()) && (remaining > 0 || budget == WaitForever) {
-		err := s.Wait(ctx, &WaitOptions{Until: targets, Timeout: remaining})
+		err := s.wait(ctx, &WaitOptions{Until: targets, Timeout: remaining}, true)
 		return s, acceptedWaitError(ctx, err)
 	}
 	return s, acceptedWaitError(ctx, nil)

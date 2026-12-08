@@ -136,3 +136,54 @@ func TestEventsWatchCancelInterruptsMintWhenLastWatchLeaves(t *testing.T) {
 		t.Fatal("last watch left the ticket request running")
 	}
 }
+
+func TestEventsMintAnswering501WithAnotherCodeIsAFailedConnect(t *testing.T) {
+	// Given: a 501 that is not WORKLOAD_PLANE_ELSEWHERE.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /events/a/ticket": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotImplemented)
+			writeJSON(t, w, map[string]string{"code": "NOT_IMPLEMENTED", "source": SourceAPI})
+		},
+	})
+	client := newEventsTestClient(t, fake.Server)
+
+	// When
+	result, err := client.connectSandboxEvents(t.Context(), "a")
+
+	// Then: retried like any failed connect, never a permanent fallback.
+	require.Error(t, err)
+	require.False(t, result.Permanent)
+}
+
+func TestEventsAnUpgradeRefusedWith429IsARefusedMint(t *testing.T) {
+	// The socket cap is claimed at the upgrade: its 429 is handled as a
+	// refused mint, with its retry hint.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /events/a/ticket": jsonHandler(t, map[string]string{"ticket": "test-ticket"}),
+		"GET /events/a": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(http.StatusTooManyRequests)
+		},
+	})
+	client := newEventsTestClient(t, fake.Server)
+	result, err := client.connectSandboxEvents(t.Context(), "a")
+	require.Error(t, err)
+	require.True(t, result.MintRefused)
+	require.Equal(t, 7*time.Second, result.RetryAfter)
+	require.False(t, result.Permanent)
+}
+
+func TestEventsAnUpgradeRefusedOtherwiseIsAFailedConnect(t *testing.T) {
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /events/a/ticket": jsonHandler(t, map[string]string{"ticket": "test-ticket"}),
+		"GET /events/a": func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+		},
+	})
+	client := newEventsTestClient(t, fake.Server)
+	result, err := client.connectSandboxEvents(t.Context(), "a")
+	require.Error(t, err)
+	require.False(t, result.MintRefused)
+	require.False(t, result.Permanent)
+}

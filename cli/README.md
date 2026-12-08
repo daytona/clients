@@ -141,6 +141,14 @@ daytona sandbox delete <id>
 `sandbox create --persistent` keeps disk across stop/start and memory plus
 running processes across pause/resume. Linux stop, start, pause,
 resume and fork require persistence; an ephemeral sandbox can only be deleted.
+`sandbox start` cold boots a stopped or paused sandbox from disk. Starting a
+paused sandbox discards its saved memory and running processes; use
+`sandbox resume` instead to preserve memory and processes. Resume accepts only
+a paused sandbox. Start always submits a request after resolving the sandbox
+and confirming any Mac reservation purchase. The API decides whether it is
+allowed, including conflicts for running or transitioning sandboxes (exit 6);
+the CLI does not locally no-op, join an existing start, or wait for a transition
+before submitting.
 `sandbox restart` stops a running persistent Linux or Windows sandbox, keeping
 its disk (not its running processes or memory), and starts it again. It waits
 up to `--timeout` (default 10m) until the sandbox is `running` after it was
@@ -401,8 +409,8 @@ asking to buy anything.
 
 `sandbox create-macos` with no `--reservation`, or with `--reservation new`,
 may buy a 24-hour Mac reservation billed to your organization, and so may
-`sandbox start` of a stopped macOS sandbox when the organization holds no live
-reservation in its region (auto-reserve buys one). These commands,
+`sandbox start` of a stopped or paused macOS sandbox when the organization holds
+no live reservation in its region (auto-reserve buys one). These commands,
 `reservation create`, `reservation renew`, and `reservation update
 --auto-renew=true` ask for confirmation at a
 terminal; off a terminal, pass `--yes` or set `DAYTONA_YES=1`. Using an
@@ -418,7 +426,9 @@ resume. `sandbox start` can run it on any Mac of the organization; after a
 start on a different Mac, iCloud asks the user to sign in again. With no Mac
 reservation in the region and auto-reserve on, `sandbox start` buys one, and
 can be refused at the organization's Mac reservation limit
-(`max_mac_reservations`). Delete erases the disk. A reservation end or a Mac
+(`max_mac_reservations`). `NO_FREE_SLOT` means no Mac has room for the
+sandbox's size; `MAC_DISK_FULL` means the Mac with room is low on free disk.
+Delete erases the disk. A reservation end or a Mac
 failure stops a persistent sandbox that has started and never deletes it; a Mac
 failure can lose its most recent writes. An ephemeral sandbox ends with its reservation, or with
 its Mac when that Mac fails. A paused sandbox keeps an auto-renewing
@@ -1035,8 +1045,12 @@ never prompts:
   command prints a sandbox access token.
 - `sandbox wait --for` takes a settled status: `running`, `stopped`, `paused`
   or `deleted`, or the SDK state names `started` and `destroyed`; anything else
-  is a usage error (exit 2) before any request. `sandbox start` on a running
-  sandbox changes nothing, and on a paused one resumes it. `--timeout` bounds the CLI's own wait (default
+  is a usage error (exit 2) before any request. `sandbox start` always submits
+  the start request after resolution and any Mac purchase confirmation; API
+  errors, including running or transitional conflicts, are returned unchanged
+  (409 exits with code 6). On a stopped or paused sandbox it cold boots from disk,
+  discarding saved memory and running processes. `sandbox resume` only accepts a
+  paused sandbox and preserves its memory and processes. `--timeout` bounds the CLI's own wait (default
   `10m`; the server keeps working) and exits **8** when it passes. A
   `--timeout` with nothing to wait for is refused (exit 2): with `--no-wait`,
   on `image logs` / `sandbox process logs` without `--follow`, and on

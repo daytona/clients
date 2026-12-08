@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestWait_whenTerminalEventRefreshFails_preservesMatchingReadReason(t *testing.T) {
+func TestWait_whenASlimTerminalReportIsNotConfirmed_borrowsAMatchingReadReason(t *testing.T) {
 	for _, test := range []struct {
 		name, status, eventStatus, eventReason, want string
 	}{
@@ -20,7 +20,8 @@ func TestWait_whenTerminalEventRefreshFails_preservesMatchingReadReason(t *testi
 		{"event reason wins", "failed", "failed", "host lost", "host lost"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			// Given: a full read followed by a slim terminal event and an unavailable API.
+			// Given: a full read followed by a slim terminal report, whose
+			// confirming read the unavailable API fails: the report raises.
 			reads := 0
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
@@ -38,10 +39,9 @@ func TestWait_whenTerminalEventRefreshFails_preservesMatchingReadReason(t *testi
 			sandbox, err := client.Get(t.Context(), "sbx", nil)
 			require.NoError(t, err)
 			require.Equal(t, "disk full", sandbox.Info().Error)
-			source := &waitTestSource{events: make(chan stateObservation, 1)}
-			source.events <- stateObservation{
-				State: SandboxStateError, RawState: test.eventStatus, Reason: test.eventReason,
-			}
+			source := &waitTestSource{events: make(chan stateObservation, 4)}
+			send := confirmedBySnapshot(source)
+			send(stateObservation{State: SandboxStateError, RawState: test.eventStatus, Reason: test.eventReason})
 			client.stateSource = source
 
 			// When
@@ -54,6 +54,8 @@ func TestWait_whenTerminalEventRefreshFails_preservesMatchingReadReason(t *testi
 			require.Equal(t, test.eventStatus, terminal.RawState)
 			require.Equal(t, test.want, terminal.Reason)
 			require.Equal(t, test.eventReason, sandbox.Info().Error)
+			// The full read, then the failed confirming read.
+			require.Equal(t, 2, reads)
 		})
 	}
 }

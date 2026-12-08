@@ -45,5 +45,25 @@ func (t *transport) learnSandboxEvents(spec apiRequest, response *http.Response,
 	default:
 		return
 	}
-	source.hub.Learn(regionOf(id), destination)
+	source.hub.Learn(learnRegion(id, body), destination)
+}
+
+// learnRegion keys a learned destination the way sandboxEndpoint keys a wait:
+// the id's region tag, else the region the response names. An id with
+// neither (or the local region) learns nothing, so no unknown-region sandbox
+// is grouped with another endpoint's.
+func learnRegion(id string, body []byte) string {
+	region := regionOf(id)
+	if region == "" {
+		var named struct {
+			Region string `json:"region_id"`
+		}
+		if json.Unmarshal(body, &named) == nil {
+			region = strings.TrimSpace(named.Region)
+		}
+	}
+	if strings.EqualFold(strings.TrimSpace(region), "local") {
+		return ""
+	}
+	return region
 }

@@ -319,21 +319,6 @@ func TestSandboxUpdate_keepsTheNameLabel(t *testing.T) {
 	require.ErrorContains(t, err, "must match the sandbox name")
 }
 
-func TestSandboxStart_isStateAware(t *testing.T) {
-	_, _, err := runCLI(t, []string{"sandbox", "start", ga2SandboxID, "--timeout", "1s"}, []expectedRequest{
-		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running")},
-		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running")},
-	})
-	require.NoError(t, err)
-
-	_, _, err = runCLI(t, []string{"sandbox", "start", ga2SandboxID, "--no-wait"}, []expectedRequest{
-		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "paused")},
-		{method: http.MethodPost, path: "/sandboxes/" + ga2SandboxID + "/resume", status: 202, response: `{"id":"` + ga2SandboxID + `","status":"resuming"}`},
-		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "booting")},
-	})
-	require.NoError(t, err)
-}
-
 func TestSandboxDelete_noWaitPrintsDetailOrTheOperationWhenGone(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "delete", ga2SandboxID, "--yes", "--no-wait"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running")},
@@ -560,14 +545,6 @@ func TestSavedCredential_urlComparisonIgnoresSchemeAndHostCase(t *testing.T) {
 	require.NotEqual(t, named, upper)
 	_, errb, code = run(t, d, nil, "whoami", "-o", "json", "--api-url", upper)
 	require.Equal(t, 0, code, errb)
-}
-
-func TestSandboxStart_transientStatusOnlyWaits(t *testing.T) {
-	_, _, err := runCLI(t, []string{"sandbox", "start", ga2SandboxID, "--timeout", "1s"}, []expectedRequest{
-		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "booting")},
-		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running")},
-	})
-	require.NoError(t, err)
 }
 
 func TestSandboxSearch_repeatedLabelWithDifferentValuesIsRefused(t *testing.T) {

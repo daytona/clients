@@ -31,6 +31,8 @@ from daytona.v2._events import (
     WaitHub,
     WaitOutcome,
     _evaluate,
+    _learned_key,
+    _region_key,
     _SocketState,
     _TargetPredicate,
     _ws_url,
@@ -40,11 +42,11 @@ from daytona.v2._events import (
 )
 from daytona.v2.errors import (
     AuthenticationError,
+    ClientClosedError,
     DaytonaError,
     NotFoundError,
     RequestTimeoutError,
     SandboxTerminalStateError,
-    create_error,
 )
 from daytona.v2.types import SandboxEventsConfig
 
@@ -147,6 +149,13 @@ class FakeConnector:
         return len(self._connections)
 
 
+def detail_mock(status: str, error: Optional[str] = None, sandbox_id: str = "abc-region-a") -> respx.Route:
+    """The plain read that confirms a terminal report."""
+    return respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(
+        return_value=httpx.Response(200, json={**_sandbox_detail_payload(sandbox_id, status), "error": error})
+    )
+
+
 def ticket_mock(region: str = "region-a", status: int = 200) -> respx.Route:
     url = f"{_API_URL}/events/{region}/ticket"
     if status == 200:
@@ -159,20 +168,44 @@ def ticket_mock(region: str = "region-a", status: int = 200) -> respx.Route:
     return respx.post(url).mock(return_value=httpx.Response(status))
 
 
+def batch_mock(status: Callable[[str], Optional[str]]) -> respx.Route:
+    """``GET /sandboxes/batch-wait`` answering every id with ``status(id)``
+    (an id whose status is ``None`` is omitted: not found)."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        ids = request.url.params["ids"].split(",")
+        found = [
+            {"id": sandbox_id, "status": state}
+            for sandbox_id in ids
+            if (state := status(sandbox_id)) is not None
+        ]
+        return httpx.Response(
+            200, json={"sandboxes": [_sandbox_detail_payload(f["id"], f["status"]) for f in found]}
+        )
+
+    return respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=answer)
+
+
 def make_hub(
     connector: FakeConnector,
     *,
     enabled: bool = True,
     reconcile_interval: float = 0.0,
     idle_close: Optional[float] = None,
+    final_check: bool = False,
 ) -> WaitHub:
     cfg = SandboxEventsConfig(enabled=enabled, reconcile_interval=reconcile_interval, idle_close=idle_close)
-    return WaitHub(
+    hub = WaitHub(
         _API_URL,
         _API_KEY,
         config=cfg,
         connector=connector,
     )
+    if not final_check:
+        # The final check would read a silent socket's short waits; the tests
+        # that cover it say so.
+        hub._final_check_reserve_s = 0.0
+    return hub
 
 
 async def drain() -> None:
@@ -185,36 +218,8 @@ async def _wait_for(predicate: Callable[[], bool]) -> None:
         await asyncio.sleep(0.01)
 
 
-class _FakeClock:
-    """Stands in for the hub's ``_clock.monotonic`` and ``_sleep``: time moves
-    only on ``advance()``, which wakes the sleeps that are due."""
-
-    def __init__(self) -> None:
-        self.now = 1000.0
-        self._sleeps: List[Tuple[float, asyncio.Future[None]]] = []
-
-    def monotonic(self) -> float:
-        return self.now
-
-    async def sleep(self, delay: float) -> None:
-        if delay <= 0:
-            await asyncio.sleep(0)
-            return
-        wake: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        self._sleeps.append((self.now + delay, wake))
-        await wake
-
-    def pending_sleeps(self) -> int:
-        return sum(1 for _, wake in self._sleeps if not wake.done())
-
-    async def advance(self, seconds: float) -> None:
-        self.now += seconds
-        due = [wake for at, wake in self._sleeps if at <= self.now]
-        self._sleeps = [(at, wake) for at, wake in self._sleeps if at > self.now and not wake.done()]
-        for wake in due:
-            if not wake.done():
-                wake.set_result(None)
-        await drain()
+def _subscribes(ws: FakeWS) -> int:
+    return sum(1 for f in ws.sent_frames() if f.get("type") == "subscribe")
 
 
 async def _answer_every_subscribe(ws: FakeWS, sid: str) -> None:
@@ -414,7 +419,7 @@ class TestHubSnapshotThenLive:
             assert await first == WaitOutcome("stopped", "stopped", "the guest stopped")
             # Resolved from the state the hub held when the wait registered.
             assert await hub.wait("abc-region-a", stopped, timeout=5) == WaitOutcome(
-                "stopped", "stopped", "the guest stopped", held=True
+                "stopped", "stopped", "the guest stopped"
             )
             # A frame without an error message clears it.
             ws.inject(
@@ -422,7 +427,7 @@ class TestHubSnapshotThenLive:
             )
             await drain()
             assert await hub.wait("abc-region-a", _started_predicate(), timeout=5) == WaitOutcome(
-                "started", "running", held=True
+                "started", "running"
             )
             background.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -434,6 +439,7 @@ class TestHubSnapshotThenLive:
 
         with respx.mock:
             ticket_mock("region-a")
+            read = detail_mock("failed", "the guest crashed")
             ws = fc.prepare()
             background = asyncio.create_task(
                 hub.wait(
@@ -443,21 +449,23 @@ class TestHubSnapshotThenLive:
                 )
             )
             live = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=5))
-            await drain()
-            ws.inject(
-                {
-                    "type": "snapshot",
-                    "id": "abc-region-a",
-                    "status": "failed",
-                    "version": 1,
-                    "error": "the guest crashed",
-                }
-            )
-            # The live frame, then the state the hub holds, each name it.
+            await asyncio.wait_for(_wait_for(lambda: _subscribes(ws) == 1), timeout=2)
+            failed = {
+                "type": "snapshot",
+                "id": "abc-region-a",
+                "status": "failed",
+                "version": 1,
+                "error": "the guest crashed",
+            }
+            ws.inject(failed)
+            # The live frame, confirmed by one read, then the state the hub
+            # holds, which that read already decided: each names it.
             with pytest.raises(SandboxTerminalStateError) as from_frame:
                 await live
+            held = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=5))
             with pytest.raises(SandboxTerminalStateError) as from_held:
-                await hub.wait("abc-region-a", _started_predicate(), timeout=5)
+                await asyncio.wait_for(held, timeout=2)
+            assert read.call_count == 1
             background.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await background
@@ -468,16 +476,16 @@ class TestHubSnapshotThenLive:
     async def test_a_moved_state_without_a_reason_clears_the_destinations(self) -> None:
         hub = make_hub(FakeConnector())
         hub._ensure_socket_task = lambda _sock: None  # type: ignore[method-assign]
-        source = _SocketState(key="region-a", region="region-a")
-        destination = _SocketState(key="endpoint-a", region="region-a")
-        hub._sockets.update({"region-a": source, "endpoint-a": destination})
+        source = _SocketState(key=_region_key("region-a"), region="region-a")
+        destination = _SocketState(key=_learned_key("endpoint-a"), region="region-a")
+        hub._sockets.update({_region_key("region-a"): source, _learned_key("endpoint-a"): destination})
         for sock, (state, raw) in ((source, ("started", "running")), (destination, ("error", "failed"))):
             sock.subscriptions.add("abc-region-a")
             sock.states["abc-region-a"] = state  # type: ignore[assignment]
             sock.raw_states["abc-region-a"] = raw
         destination.reasons["abc-region-a"] = "the guest crashed"
 
-        hub._move_socket_subscriptions("region-a", source, destination, preserve_state=True)
+        hub._move_socket_subscriptions(_region_key("region-a"), source, destination, preserve_state=True)
 
         # The moved state carried no error message: none labels it.
         assert (destination.states["abc-region-a"], destination.raw_states["abc-region-a"]) == (
@@ -568,6 +576,7 @@ class TestHubSnapshotThenLive:
 
         with respx.mock:
             ticket_mock("region-a")
+            read = detail_mock("failed")
             ws = fc.prepare()
             task = asyncio.create_task(
                 hub.wait(
@@ -579,13 +588,16 @@ class TestHubSnapshotThenLive:
                     timeout=5,
                 )
             )
-            await drain()
+            await asyncio.wait_for(_wait_for(lambda: _subscribes(ws) == 1), timeout=2)
             ws.inject(
                 {"type": "snapshot", "id": "abc-region-a", "status": "failed", "version": 1, "error": None}
             )
+            # A terminal state a report shows is confirmed by one plain read.
             with pytest.raises(SandboxTerminalStateError) as exc_info:
                 await task
         assert exc_info.value.state == "error"
+        assert read.call_count == 1
+        assert read.calls[0].request.url.query == b""
 
 
 @pytest.mark.anyio
@@ -612,18 +624,13 @@ class TestHubNotFound:
             with pytest.raises(NotFoundError):
                 await task
 
-    async def test_not_found_was_known_false_hands_the_wait_to_polling_fallback(self) -> None:
+    async def test_not_found_was_known_false_hands_the_wait_to_the_batched_reads(self) -> None:
         fc = FakeConnector()
         hub = make_hub(fc)
-        polls = 0
-
-        async def poll() -> WaitOutcome:
-            nonlocal polls
-            polls += 1
-            return WaitOutcome("started", "running")
 
         with respx.mock:
             ticket_mock("region-a")
+            batch = batch_mock(lambda _sid: "running")
             ws = fc.prepare()
             task = asyncio.create_task(
                 hub.wait(
@@ -633,7 +640,6 @@ class TestHubNotFound:
                         terminal_states=frozenset({"error"}),
                     ),
                     timeout=2,
-                    sandbox_poll_fn=poll,
                 )
             )
             await drain()
@@ -641,7 +647,7 @@ class TestHubNotFound:
             result = await asyncio.wait_for(task, timeout=1)
 
         assert result.state == "started"
-        assert polls == 1
+        assert batch.call_count == 1
         await asyncio.sleep(0.06)
         assert {"type": "unsubscribe", "ids": ["abc-region-a"]} in ws.sent_frames()
 
@@ -677,258 +683,13 @@ class TestHubTimeout:
             with pytest.raises(RequestTimeoutError):
                 await task
 
-    async def test_a_wait_on_a_closed_hub_polls_instead_of_hanging(self) -> None:
-        # A handle made before close() must still work: nothing runs a socket
-        # loop on a closed hub, so a registered waiter would never be decided.
-        fc = FakeConnector()
-        hub = make_hub(fc)
+    async def test_a_closed_hub_refuses_a_wait(self) -> None:
+        # Nothing runs a socket loop or a batched read on a closed hub; a
+        # handle whose hub closed reads the sandbox itself (test_core).
+        hub = make_hub(FakeConnector())
         await hub._close_hub()
-        polls = 0
-
-        async def poll() -> WaitOutcome:
-            nonlocal polls
-            polls += 1
-            return WaitOutcome("started", "running")
-
-        outcome = await asyncio.wait_for(
-            hub.wait("abc-region-a", _started_predicate(), timeout=0, sandbox_poll_fn=poll),
-            timeout=2,
-        )
-        assert outcome.state == "started"
-        assert polls == 1
-
-    async def test_first_probe_uses_half_the_remaining_budget_when_that_is_smaller(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import daytona.v2._events as events_module
-
-        async def black_hole(_uri: str, _protos: List[str]) -> FakeWS:
-            await asyncio.sleep(3600)
-            return FakeWS()
-
-        hub = WaitHub(
-            _API_URL,
-            _API_KEY,
-            config=SandboxEventsConfig(enabled=True),
-            connector=black_hole,
-        )
-        monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.1: value)
-        hub._early_probe_s = 0.08
-        polls = 0
-
-        async def poll() -> WaitOutcome:
-            nonlocal polls
-            polls += 1
-            return WaitOutcome("started", "running")
-
-        with respx.mock:
-            ticket_mock("region-a")
-            result = await asyncio.wait_for(
-                hub.wait("abc-region-a", _started_predicate(), timeout=0.06, sandbox_poll_fn=poll),
-                timeout=1,
-            )
-
-        assert result.state == "started"
-        assert polls == 1
-
-    async def test_recurring_probe_resolves_when_upgrade_is_black_holed(self) -> None:
-        async def black_hole(_uri: str, _protos: List[str]) -> FakeWS:
-            await asyncio.sleep(3600)
-            return FakeWS()
-
-        hub = WaitHub(
-            _API_URL,
-            _API_KEY,
-            config=SandboxEventsConfig(enabled=True),
-            connector=black_hole,
-        )
-        hub._early_probe_s = 0.02
-        polls = 0
-
-        async def poll() -> WaitOutcome:
-            nonlocal polls
-            polls += 1
-            return WaitOutcome("started", "running") if polls >= 5 else WaitOutcome("creating", "creating")
-
-        with respx.mock:
-            ticket_mock("region-a")
-            result = await asyncio.wait_for(
-                hub.wait("abc-region-a", _started_predicate(), timeout=5.0, sandbox_poll_fn=poll),
-                timeout=2,
-            )
-
-        assert result.state == "started"
-        assert polls >= 5
-
-    async def test_snapshot_before_probe_fires_skips_the_early_probe(self) -> None:
-        fc = FakeConnector()
-        hub = make_hub(fc)
-        # Real time, with margins a loaded runner keeps: the snapshot arrives
-        # 0.3 s before the 0.5 s probe would fire.
-        hub._early_probe_s = 0.5
-        polls = 0
-
-        async def poll() -> WaitOutcome:
-            nonlocal polls
-            polls += 1
-            return WaitOutcome("started", "running")
-
-        with respx.mock:
-            ticket_mock("region-a")
-            ws = fc.prepare()
-            task = asyncio.create_task(
-                hub.wait("abc-region-a", _started_predicate(), timeout=2.0, sandbox_poll_fn=poll)
-            )
-            await drain()
-            await asyncio.sleep(0.2)
-            ws.inject(
-                {"type": "snapshot", "id": "abc-region-a", "status": "pending", "version": 1, "error": None}
-            )
-            await asyncio.sleep(0.25)
-            await drain()
-            assert not task.done()
-            result = await asyncio.wait_for(task, timeout=5)
-
-        assert result.state == "started"
-        assert polls == 1
-
-    async def test_healthy_socket_frames_keep_two_hundred_waiters_from_polling(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import daytona.v2._events as events_module
-
-        fc = FakeConnector()
-        hub = make_hub(fc)
-        ws = fc.prepare()
-        clock = _FakeClock()
-        monkeypatch.setattr(events_module._clock, "monotonic", clock.monotonic)
-        monkeypatch.setattr(events_module, "_sleep", clock.sleep)
-        monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.1: value)
-        # The probe window and the frames run on the fake clock: setup time and
-        # a stalled runner cannot move a probe ahead of a frame.
-        hub._early_probe_s = 0.5
-        hub._client_ping_after_s = 1.0
-        poll_calls = 0
-
-        async def poll() -> WaitOutcome:
-            nonlocal poll_calls
-            poll_calls += 1
-            return WaitOutcome("started", "running")
-
-        with respx.mock:
-            ticket_mock("region-a")
-            tasks = [
-                asyncio.create_task(
-                    hub.wait(
-                        f"sandbox{index}-region-a",
-                        _started_predicate(),
-                        timeout=600.0,
-                        sandbox_poll_fn=poll,
-                    )
-                )
-                for index in range(200)
-            ]
-            await drain()
-            await asyncio.wait_for(_wait_for(lambda: fc.connection_count() == 1), timeout=30.0)
-            assert clock.pending_sleeps() >= 200
-
-            # A frame every 0.02 s for 0.8 s, longer than one whole probe window.
-            for _ in range(40):
-                await clock.advance(0.02)
-                ws.inject({"type": "ping"})
-                await drain()
-
-            assert poll_calls == 0
-            assert clock.pending_sleeps() >= 200
-
-            # The control: once the frames stop, every waiter probes when its
-            # window ends, so the frames above are what held the probes back.
-            await clock.advance(0.5)
-            results = await asyncio.wait_for(asyncio.gather(*tasks), timeout=30.0)
-        await hub._close_hub()
-
-        assert fc.connection_count() == 1
-        assert [result.state for result in results] == ["started"] * 200
-        assert poll_calls == 200
-
-    async def test_registering_a_waiter_on_a_held_snapshot_does_not_refresh_the_socket_quiet_clock(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import daytona.v2._events as events_module
-
-        fc = FakeConnector()
-        hub = make_hub(fc)
-        ws = fc.prepare()
-        monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.1: value)
-        # Real time, with margins a loaded runner keeps (the earlier 20 ms
-        # probe, 15 ms and 10 ms sleeps, scaled by ten).
-        hub._early_probe_s = 0.2
-        poll_calls = 0
-
-        async def poll() -> WaitOutcome:
-            nonlocal poll_calls
-            poll_calls += 1
-            return WaitOutcome("started", "running")
-
-        with respx.mock:
-            ticket_mock("region-a")
-            first = asyncio.create_task(
-                hub.wait("abc-region-a", _started_predicate(), timeout=2.0, sandbox_poll_fn=poll)
-            )
-            await drain()
-            ws.inject(
-                {"type": "snapshot", "id": "abc-region-a", "status": "pending", "version": 1, "error": None}
-            )
-            await drain()
-            await asyncio.sleep(0.15)
-            second = asyncio.create_task(
-                hub.wait("abc-region-a", _started_predicate(), timeout=2.0, sandbox_poll_fn=poll)
-            )
-            await drain()
-            await asyncio.sleep(0.1)
-            await drain()
-            assert poll_calls == 1
-            ws.inject(
-                {"type": "event", "id": "abc-region-a", "status": "running", "version": 2, "error": None}
-            )
-            assert (await asyncio.wait_for(first, timeout=1)).state == "started"
-            assert (await asyncio.wait_for(second, timeout=1)).state == "started"
-
-    async def test_frame_while_probe_poll_is_in_flight_makes_the_socket_decide(self) -> None:
-        fc = FakeConnector()
-        hub = make_hub(fc)
-        hub._early_probe_s = 0.02
-        polls = 0
-        poll_started = asyncio.Event()
-        poll_release: asyncio.Future[WaitOutcome] = asyncio.get_running_loop().create_future()
-
-        async def poll() -> WaitOutcome:
-            nonlocal polls
-            polls += 1
-            poll_started.set()
-            return await poll_release
-
-        with respx.mock:
-            ticket_mock("region-a")
-            ws = fc.prepare()
-            task = asyncio.create_task(
-                hub.wait("abc-region-a", _started_predicate(), timeout=0.2, sandbox_poll_fn=poll)
-            )
-            await asyncio.wait_for(poll_started.wait(), timeout=1)
-            ws.inject(
-                {"type": "snapshot", "id": "abc-region-a", "status": "pending", "version": 1, "error": None}
-            )
-            await drain()
-            poll_release.set_result(WaitOutcome("started", "running"))
-            await drain()
-            assert not task.done()
-            ws.inject(
-                {"type": "event", "id": "abc-region-a", "status": "running", "version": 2, "error": None}
-            )
-            result = await asyncio.wait_for(task, timeout=1)
-
-        assert result.state == "started"
-        assert polls == 1
+        with pytest.raises(ClientClosedError):
+            await hub.wait("abc-region-a", _started_predicate(), timeout=1)
 
 
 @pytest.mark.anyio
@@ -1041,77 +802,92 @@ class TestHubReconnect:
 
         assert result.state == "started"
 
-    @pytest.mark.parametrize(
-        ("hint_ms", "cap_s", "pause_s"),
-        [(600, 30.0, 0.6), (60_000, 0.6, 0.6)],
-        ids=["hint", "hint-capped-by-backoff-cap"],
-    )
-    async def test_a_rate_limited_ticket_mint_polls_waits_and_mints_after_the_hint(
-        self,
-        monkeypatch: pytest.MonkeyPatch,
-        hint_ms: int,
-        cap_s: float,
-        pause_s: float,
+    async def test_a_rate_limited_ticket_mint_reads_waits_in_batches_and_mints_after_the_hint(
+        self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        from test_events_socket_only import _VirtualTime
+
         import daytona.v2._events as events_module
 
+        # On virtual time, with the hint's lengthening pinned to none, so the
+        # times are exact.
+        clock = _VirtualTime(monkeypatch)
         monkeypatch.setattr(events_module, "_backoff", lambda attempt: 0.0)
-        monkeypatch.setattr(events_module, "_BACKOFF_CAP_S", cap_s)
+        monkeypatch.setattr(events_module.random, "uniform", lambda low, _high: low)
         fc = FakeConnector()
         hub = make_hub(fc)
+        # Scaled down so the 600 ms hint is further away than the minimum
+        # interval: the waits read only then.
+        hub._batch_min_interval_s = 0.3
         ws = fc.prepare()
-        loop = asyncio.get_running_loop()
         mint_times: List[float] = []
         read_params: List[Dict[str, str]] = []
 
+        async def advance_until(predicate: Callable[[], bool]) -> None:
+            for _ in range(5_000):
+                if predicate():
+                    return
+                await clock.advance(0.001)
+            assert predicate()
+
+        async def waited(task: asyncio.Task[WaitOutcome]) -> WaitOutcome:
+            await advance_until(task.done)
+            return task.result()
+
         def mint_response(request: httpx.Request) -> httpx.Response:
-            mint_times.append(loop.time())
+            mint_times.append(clock.now)
             if len(mint_times) == 1:
                 return httpx.Response(
                     429,
-                    json={"message": "request rate limit exceeded", "retryAfterMs": hint_ms},
+                    json={"message": "request rate limit exceeded", "retryAfterMs": 600},
                 )
             return httpx.Response(
                 200,
                 json={"ticket": "t0k3n", "expires_in_ms": 30000, "subprotocol": "daytona.events.v1"},
             )
 
-        def sandbox_detail(request: httpx.Request) -> httpx.Response:
+        def batch(request: httpx.Request) -> httpx.Response:
             read_params.append(dict(request.url.params))
+            status = "running" if len(read_params) <= 2 else "booting"
             return httpx.Response(
-                200, json=_sandbox_detail_payload("abc-region-a", "running", region="region-a")
+                200,
+                json={"sandboxes": [_sandbox_detail_payload("abc-region-a", status, region="region-a")]},
             )
 
         with respx.mock:
             respx.post(f"{_API_URL}/events/region-a/ticket").mock(side_effect=mint_response)
-            respx.get(url__regex=rf"{_API_URL}/sandboxes/abc-region-a.*").mock(side_effect=sandbox_detail)
-            # A wait registered when the mint is refused polls at once...
-            started = loop.time()
-            first = await asyncio.wait_for(
-                hub.wait("abc-region-a", _started_predicate(), timeout=30), timeout=5
+            respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            # A wait registered when the mint is refused is read at once...
+            started = clock.now
+            first = await waited(
+                asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=30))
             )
             assert first.state == "started"
-            assert loop.time() - started < pause_s / 2
-            # ...as does one that arrives during the pause, which mints nothing.
-            second = await asyncio.wait_for(
-                hub.wait("abc-region-a", _started_predicate(), timeout=30), timeout=5
+            assert clock.now - started < 0.3
+            # ...as is one that arrives during the pause, which mints nothing.
+            second = await waited(
+                asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=30))
             )
             assert second.state == "started"
             assert len(mint_times) == 1
-            # Both are long polls, not plain reads.
+            # Both are held batched reads, not plain reads.
             assert [p["wait"] for p in read_params] == ["running", "running"]
             assert all(0 < int(p["timeout_ms"]) <= 30_000 for p in read_params)
-            # The next mint waits for the hint, and no longer.
+            # A refused mint is no failed connect.
             (sock,) = hub._sockets.values()
-            assert sock.fallback_until is not None
-            await asyncio.wait_for(_wait_for(lambda: sock.fallback_until is None), timeout=5)
+            assert sock.consecutive_failures == 0
             third = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=30))
-            await asyncio.wait_for(_wait_for(lambda: len(mint_times) == 2), timeout=5)
-            await drain()
+            await advance_until(lambda: len(mint_times) == 2 and bool(ws.sent_frames()))
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1})
-            assert (await asyncio.wait_for(third, timeout=5)).state == "started"
-        assert pause_s <= mint_times[1] - mint_times[0] < pause_s + 0.5
-        assert len(read_params) == 2
+            assert (await waited(third)).state == "started"
+            # The third wait was read during the pause; once the socket
+            # opened, nothing was read any more.
+            reads = len(read_params)
+            assert reads >= 3
+            await clock.advance(0.5)
+            assert len(read_params) == reads
+        # The next mint waits for the hint, and no longer.
+        assert mint_times[1] - mint_times[0] == pytest.approx(0.6)
         await hub._close_hub()
 
     async def test_a_session_frame_resets_the_reconnect_backoff_to_the_first_attempt(
@@ -1195,20 +971,14 @@ class TestHubReconcile:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         # The server answers the subscribe with a pre-target snapshot, then
-        # sends only keepalives. Those hold the early probe off, and the
-        # reconcile timer is off; the stale sweep still asks again.
+        # sends only keepalives, and the reconcile timer is off; the stale
+        # sweep still asks again.
         import daytona.v2._events as events_module
 
         monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.1: value)
         fc = FakeConnector()
         hub = make_hub(fc)
         hub._stale_after_s, hub._stale_sweep_tick_s = 0.1, 0.05
-        polls = 0
-
-        async def poll() -> WaitOutcome:
-            nonlocal polls
-            polls += 1
-            return WaitOutcome("started", "running")
 
         def subscribes() -> int:
             return sum(1 for f in ws.sent_frames() if f.get("type") == "subscribe")
@@ -1216,9 +986,7 @@ class TestHubReconcile:
         with respx.mock:
             ticket_mock("region-a")
             ws = fc.prepare()
-            task = asyncio.create_task(
-                hub.wait("abc-region-a", _started_predicate(), timeout=5, sandbox_poll_fn=poll)
-            )
+            task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=5))
             await asyncio.wait_for(_wait_for(lambda: subscribes() == 1), timeout=1)
             ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "booting", "version": 1})
 
@@ -1236,7 +1004,6 @@ class TestHubReconcile:
                 pinger.cancel()
 
         assert result.state == "started"
-        assert polls == 0
 
     def test_the_sweep_stays_within_the_subscribe_rate(self) -> None:
         # The server takes 2,000 subscribe ids per second per socket.
@@ -1412,11 +1179,11 @@ class TestHubReconcile:
             fc.prepare()
             task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=5))
             await drain()
-            started = hub._sockets["endpoint-a"].waited_since["abc-region-a"]
+            started = hub._sockets[_learned_key("endpoint-a")].waited_since["abc-region-a"]
             hub.learn("abc-region-a", "endpoint-b")
             await drain()
-            assert "endpoint-a" not in hub._sockets
-            assert hub._sockets["endpoint-b"].waited_since["abc-region-a"] == started
+            assert _learned_key("endpoint-a") not in hub._sockets
+            assert hub._sockets[_learned_key("endpoint-b")].waited_since["abc-region-a"] == started
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
 
@@ -1448,7 +1215,7 @@ class TestHubReconcile:
             await asyncio.wait_for(_wait_for(lambda: subscribes_for(ws_b, "other-region-b") == 1), timeout=1)
             ws_b.inject({"type": "snapshot", "id": "other-region-b", "status": "running", "version": 1})
             await asyncio.wait_for(other, timeout=1)
-            sock_b = hub._sockets["endpoint-b"]
+            sock_b = hub._sockets[_learned_key("endpoint-b")]
             await asyncio.wait_for(
                 _wait_for(lambda: sock_b.stale_task is not None and sock_b.stale_task.done()), timeout=1
             )
@@ -1528,22 +1295,30 @@ class TestHubReconcile:
             await asyncio.gather(task, return_exceptions=True)
 
     async def test_an_old_wait_is_asked_again_less_often(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        # The id is answered (booting) at every subscribe and never reaches
+        # its target: the stale sweep asks again at half the wait's age, at
+        # least 0.05 s and at most the 0.1 s ceiling while the wait is young,
+        # and up to 1.0 s once it is older than 0.5 s. On virtual time, the
+        # subscribes go out at exact instants.
+        from test_events_socket_only import _answer_on_send, _ClockedWS, _VirtualTime
+
+        clock = _VirtualTime(monkeypatch)
         fc, hub = self._sweep_hub(monkeypatch)
         with respx.mock:
             ticket_mock("region-a")
-            ws = fc.prepare()
+            ws = fc.prepare(_ClockedWS())
+            _answer_on_send(ws, lambda _sid: "booting")
+            began = clock.now
             task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=10))
-            await asyncio.wait_for(
-                _wait_for(lambda: self._subscribes_for(ws, "abc-region-a") == 1), timeout=1
-            )
-            answering = asyncio.create_task(_answer_every_subscribe(ws, "abc-region-a"))
-            await asyncio.sleep(2.0)
-            answering.cancel()
+            await clock.advance(2.0)
             task.cancel()
-            await asyncio.gather(task, answering, return_exceptions=True)
-        at = [t for t, f in ws.sent_frame_records() if f.get("type") == "subscribe"]
-        young = [b - a for a, b in itertools.pairwise(at) if a - at[0] < 0.4]
-        old = [b - a for a, b in itertools.pairwise(at) if a - at[0] > 0.6]
+            await asyncio.gather(task, return_exceptions=True)
+        at = [round(t - began, 6) for t, kind in ws.at if kind == "subscribe"]
+        # Young: every 0.05-0.11 s (the ceiling plus one sweep tick). Older
+        # than 0.5 s: half the wait's age (0.42 s, then 0.84 s).
+        assert at == [0.0, 0.05, 0.1, 0.2, 0.31, 0.42, 0.84, 1.68]
+        young = [b - a for a, b in itertools.pairwise(at) if a < 0.4]
+        old = [b - a for a, b in itertools.pairwise(at) if a > 0.6]
         assert young and max(young) < 0.2, young
         assert old and min(old) > 0.8, old
 
@@ -1597,7 +1372,7 @@ class TestHubReconcile:
             with pytest.raises(RequestTimeoutError):
                 await task
             await asyncio.sleep(hub._subscribe_flush_s + 0.05)
-            sock = hub._sockets["endpoint-b"]
+            sock = hub._sockets[_learned_key("endpoint-b")]
             assert "abc-region-a" not in sock.subscriptions
             assert "abc-region-a" not in sock.heard_at
             assert "abc-region-a" not in sock.waited_since
@@ -1632,62 +1407,68 @@ class TestHubReconcile:
         assert result.state == "started"
         assert sum(1 for f in ws.sent_frames() if f.get("type") == "subscribe") == 1
 
-    async def test_fallback_wait_uses_module_sleep_not_patched_asyncio_sleep(
+    async def test_batched_reads_pace_with_the_module_sleep_not_patched_asyncio_sleep(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         import daytona.v2._events as events_module
 
+        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
         fc = FakeConnector()
         hub = make_hub(fc)
         calls = 0
         pauses: List[float] = []
 
-        async def fake_send(_request: object) -> dict[str, str]:
+        async def fake_send(_request: object) -> dict[str, object]:
             nonlocal calls
             calls += 1
-            return {"id": "abc-region-a", "status": "pending" if calls == 1 else "running"}
+            status = "pending" if calls == 1 else "running"
+            return {"sandboxes": [_sandbox_detail_payload("abc-region-a", status)]}
 
         async def fake_sleep(delay: float) -> None:
             pauses.append(delay)
 
-        async def patched_asyncio_sleep(_delay: float) -> None:
-            raise AssertionError("fallback pacing used asyncio.sleep")
+        real_sleep = asyncio.sleep
+
+        async def patched_asyncio_sleep(delay: float) -> None:
+            if delay > 0:
+                raise AssertionError("batched read pacing used asyncio.sleep")
+            await real_sleep(0)
 
         monkeypatch.setattr(hub._api, "send", fake_send)
         monkeypatch.setattr(events_module, "_sleep", fake_sleep)
         monkeypatch.setattr(asyncio, "sleep", patched_asyncio_sleep)
 
-        result = await hub._fallback_wait("abc-region-a", _started_predicate(), timeout=1)
+        result = await hub.wait("abc-region-a", _started_predicate(), timeout=10)
         assert result.state == "started"
         assert calls == 2
         assert pauses
 
-    async def test_fallback_wait_for_destroyed_holds_an_exact_long_poll_and_names_the_reason(
+    async def test_batched_reads_for_destroyed_hold_an_exact_long_poll_and_name_the_reason(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         import daytona.v2._events as events_module
 
+        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
         fc = FakeConnector()
         hub = make_hub(fc)
         requests: List[RequestSpec] = []
-        answers = [
-            {"id": "abc-region-a", "status": "deleting"},
-            {"id": "abc-region-a", "status": "failed", "error": "sandbox deletion did not finish"},
-        ]
+        failed = _sandbox_detail_payload("abc-region-a", "failed")
+        failed["error"] = "sandbox deletion did not finish"
+        answers = [_sandbox_detail_payload("abc-region-a", "deleting"), failed]
 
         async def fake_send(request: RequestSpec) -> dict[str, object]:
             requests.append(request)
-            return answers.pop(0)
+            return {"sandboxes": [answers.pop(0)]}
 
         async def fake_sleep(_delay: float) -> None:
-            return None
+            await asyncio.sleep(0)
 
         monkeypatch.setattr(hub._api, "send", fake_send)
         monkeypatch.setattr(events_module, "_sleep", fake_sleep)
         predicate = _TargetPredicate(states=frozenset({"destroyed"}), terminal_states=frozenset({"error"}))
 
         with pytest.raises(SandboxTerminalStateError) as exc_info:
-            await hub._fallback_wait("abc-region-a", predicate, timeout=5)
+            await hub.wait("abc-region-a", predicate, timeout=5)
 
         # The loose `wait=deleted` is already met by `deleting`; the exact form
         # holds the long poll until the deletion ends.
@@ -1700,16 +1481,17 @@ class TestHubReconcile:
             "sandbox abc-region-a reached terminal state error: sandbox deletion did not finish"
         )
 
-    async def test_fallback_wait_for_destroyed_keeps_the_loose_poll_for_another_terminal_state(
+    async def test_batched_reads_for_destroyed_keep_the_loose_poll_for_another_terminal_state(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
+        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
         fc = FakeConnector()
         hub = make_hub(fc)
         requests: List[RequestSpec] = []
 
         async def fake_send(request: RequestSpec) -> dict[str, object]:
             requests.append(request)
-            return {"id": "abc-region-a", "status": "stopped"}
+            return {"sandboxes": [_sandbox_detail_payload("abc-region-a", "stopped")]}
 
         monkeypatch.setattr(hub._api, "send", fake_send)
         predicate = _TargetPredicate(
@@ -1717,7 +1499,7 @@ class TestHubReconcile:
         )
 
         with pytest.raises(SandboxTerminalStateError) as exc_info:
-            await hub._fallback_wait("abc-region-a", predicate, timeout=5)
+            await hub.wait("abc-region-a", predicate, timeout=5)
 
         assert exc_info.value.state == "stopped"
         assert requests[0].params.get("wait") == "deleted"
@@ -1900,11 +1682,11 @@ class TestEndpointRekeying:
             task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=5))
             await drain()
 
-            assert "region-a" in hub._sockets
+            assert _region_key("region-a") in hub._sockets
 
             hub.learn("abc-region-a", "endpoint-1")
-            assert "endpoint-1" in hub._sockets
-            assert "region-a" not in hub._sockets
+            assert _learned_key("endpoint-1") in hub._sockets
+            assert _region_key("region-a") not in hub._sockets
 
             ws.inject(
                 {"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 1, "error": None}
@@ -2030,7 +1812,7 @@ class TestMapEvictionAndRetry:
             ws_primary.inject({"type": "error", "id": "abc-region-a", "code": "NOT_FOUND", "was_known": True})
             await drain()
 
-            assert "region-a" not in hub._sockets
+            assert _region_key("region-a") not in hub._sockets
 
     async def test_stale_endpoint_frame_cannot_resolve_a_waiter_after_map_eviction(self) -> None:
         fc = FakeConnector()
@@ -2064,19 +1846,22 @@ class TestMapEvictionAndRetry:
 
 @pytest.mark.anyio
 class TestFallback:
-    async def test_404_ticket_uses_long_poll(self) -> None:
+    async def test_404_ticket_uses_the_batched_reads(self) -> None:
         fc = FakeConnector()
         hub = make_hub(fc)
 
         with respx.mock:
             ticket_mock("region-a", status=404)
-            respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
-                return_value=httpx.Response(200, json={"status": "running", "id": "abc-region-a"})
-            )
+            batch = batch_mock(lambda _sid: "running")
 
             result = await hub.wait("abc-region-a", _started_predicate(), timeout=5)
 
         assert result.state == "started"
+        assert batch.call_count == 1
+        params = dict(batch.calls[0].request.url.params)
+        # Held for the target, no longer than the wait's remaining budget.
+        assert (params["ids"], params["wait"]) == ("abc-region-a", "running")
+        assert 4000 < int(params["timeout_ms"]) <= 5000
 
     async def test_multi_target_fallback_skips_wait_query_params(self) -> None:
         fc = FakeConnector()
@@ -2086,11 +1871,11 @@ class TestFallback:
         def sandbox_detail(request: httpx.Request) -> httpx.Response:
             seen_queries.append(dict(request.url.params.multi_items()))
             status = "booting" if len(seen_queries) == 1 else "stopped"
-            return httpx.Response(200, json={"status": status, "id": "abc-region-a"})
+            return httpx.Response(200, json={"sandboxes": [_sandbox_detail_payload("abc-region-a", status)]})
 
         with respx.mock:
             ticket_mock("region-a", status=404)
-            respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(side_effect=sandbox_detail)
+            respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=sandbox_detail)
 
             result = await hub.wait(
                 "abc-region-a",
@@ -2102,7 +1887,8 @@ class TestFallback:
             )
 
         assert result.state == "stopped"
-        assert seen_queries == [{}, {}]
+        # Several targets: the server answers at once, with no wait target.
+        assert seen_queries == [{"ids": "abc-region-a"}, {"ids": "abc-region-a"}]
 
     async def test_three_failures_triggers_transient_fallback(self) -> None:
         fc = FakeConnector()
@@ -2133,14 +1919,13 @@ class TestFallback:
 
         with respx.mock:
             ticket_mock("region-a")
-            respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
-                return_value=httpx.Response(200, json={"status": "running", "id": "abc-region-a"})
-            )
+            batch = batch_mock(lambda _sid: "running")
 
             result = await hub.wait("abc-region-a", _started_predicate(), timeout=30)
 
         assert result.state == "started"
         assert call_count == 3
+        assert batch.call_count == 1
 
     async def test_sockets_that_open_and_never_send_still_reach_the_fallback(self) -> None:
         # A server that answers 101 and then says nothing: each socket opens
@@ -2167,9 +1952,7 @@ class TestFallback:
 
         with respx.mock:
             ticket_mock("region-a")
-            respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
-                return_value=httpx.Response(200, json={"status": "running", "id": "abc-region-a"})
-            )
+            batch_mock(lambda _sid: "running")
             result = await asyncio.wait_for(
                 hub.wait("abc-region-a", _started_predicate(), timeout=60), timeout=15
             )
@@ -2185,7 +1968,11 @@ class TestFallback:
         fc = FakeConnector()
         hub = make_hub(fc)
         ws = fc.prepare()
-        monkeypatch.setattr(events_module, "_NO_FRAME_TIMEOUT_S", 0.2)
+        del events_module
+        # A ping after 0.05 s of silence, dead 0.1 s after it: frames every
+        # 0.04 s keep the socket.
+        hub._client_ping_after_s = 0.05
+        hub._pong_deadline_s = 0.1
 
         async def inject_liveness_frame(frame: dict[str, object]) -> None:
             ws.inject(frame)
@@ -2227,7 +2014,8 @@ class TestFallback:
         fc = FakeConnector()
         hub = make_hub(fc)
         ws = fc.prepare()
-        monkeypatch.setattr(events_module, "_NO_FRAME_TIMEOUT_S", 10.0)
+        del events_module
+        hub._pong_deadline_s = 10.0
         # Real time, with margins a loaded runner keeps (scaled by ten).
         hub._client_ping_after_s = 0.2
 
@@ -2273,7 +2061,8 @@ class TestFallback:
         hub = make_hub(fc)
         fc.prepare()
         second = fc.prepare()
-        monkeypatch.setattr(events_module, "_NO_FRAME_TIMEOUT_S", 0.05)
+        hub._client_ping_after_s = 0.02
+        hub._pong_deadline_s = 0.03
         monkeypatch.setattr(events_module, "_backoff", lambda attempt: 0.0)
 
         with respx.mock:
@@ -2289,55 +2078,6 @@ class TestFallback:
 
         assert result.state == "started"
         assert fc.connection_count() == 2
-
-    async def test_any_socket_frame_postpones_the_early_probe_by_the_remaining_quiet_time(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import daytona.v2._events as events_module
-
-        fc = FakeConnector()
-        hub = make_hub(fc)
-        ws = fc.prepare()
-        monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.1: value)
-        # Real time, with margins a loaded runner keeps: the probe would fire at
-        # 0.4 s; a frame at 0.3 s postpones it by the remaining quiet time to
-        # about 0.7 s, so at 0.52 s it has not run (120 ms after the original
-        # probe, 180 ms before the postponed one).
-        monkeypatch.setattr(events_module, "_EARLY_PROBE_S", 0.4)
-        hub._early_probe_s = 0.4
-        poll_calls = 0
-
-        async def poll() -> WaitOutcome:
-            nonlocal poll_calls
-            poll_calls += 1
-            return WaitOutcome("started", "running")
-
-        with respx.mock:
-            ticket_mock("region-a")
-            task = asyncio.create_task(
-                hub.wait(
-                    "abc-region-a",
-                    _started_predicate(),
-                    timeout=4.0,
-                    sandbox_poll_fn=poll,
-                )
-            )
-            await drain()
-
-            await asyncio.sleep(0.3)
-            ws.inject(
-                {"type": "snapshot", "id": "other-region-a", "status": "pending", "version": 1, "error": None}
-            )
-            await drain()
-            await asyncio.sleep(0.22)
-            await drain()
-            assert poll_calls == 0
-            assert not task.done()
-
-            result = await asyncio.wait_for(task, timeout=2.0)
-
-        assert result.state == "started"
-        assert poll_calls == 1
 
     async def test_auth_error_on_ticket_raises(self) -> None:
         fc = FakeConnector()
@@ -2374,6 +2114,7 @@ class TestProtocolParity:
                 frame["id"] = "abc-region-a"
             with respx.mock:
                 ticket_mock("region-a")
+                detail_mock(str(frame.get("status") or "failed"))
                 ws = fc.prepare()
                 task = asyncio.create_task(hub.wait("abc-region-a", _started_predicate(), timeout=5))
                 await drain()
@@ -2391,9 +2132,10 @@ class TestProtocolParity:
                             assert result.state == "started"
                             assert result.raw_state == wire
                         elif expected_sdk == "error":
-                            assert task.done(), frame_def["name"]
+                            # A terminal state a report shows is confirmed by
+                            # one read, which shows it too.
                             with pytest.raises(SandboxTerminalStateError):
-                                await task
+                                await asyncio.wait_for(task, timeout=2)
                         else:
                             assert not task.done(), frame_def["name"]
                             ws.inject(
@@ -2504,7 +2246,7 @@ class TestUnsubscribeOnNoWaiters:
         unsubs = [f for f in ws.sent_frames() if f.get("type") == "unsubscribe"]
         assert len(unsubs) >= 1
         assert "abc-region-a" in unsubs[0]["ids"]
-        assert hub._sockets["region-a"].versions == {}
+        assert hub._sockets[_region_key("region-a")].versions == {}
 
     async def test_four_hundred_resolutions_in_one_tick_send_one_unsubscribe_frame(self) -> None:
         fc = FakeConnector()
@@ -2577,18 +2319,18 @@ class TestUnsubscribeOnNoWaiters:
     async def test_steady_resolved_stream_stays_within_fifty_frames_per_second(self) -> None:
         hub = make_hub(FakeConnector())
         ws = FakeWS()
-        sock = hub._ensure_socket("region-a", "region-a")
+        sock = hub._ensure_socket(_region_key("region-a"), "region-a")
         sock.ws = ws
         baseline = len(ws.sent_frame_records())
         ids = [f"steady-{index}-region-a" for index in range(300)]
 
         async def simulate_wait(sandbox_id: str, start_delay_s: float) -> None:
             await asyncio.sleep(start_delay_s)
-            sock.subscriptions.add(sandbox_id)
             hub._waiters[sandbox_id] = [object()]  # type: ignore[list-item]
+            hub._subscribe_id(sock, sandbox_id)
             hub._enqueue_subscribe_ids(sock, [sandbox_id])
             await asyncio.sleep(0.08)
-            hub._waiters.pop(sandbox_id, None)
+            hub._pop_waiters(sandbox_id)
             hub._release_subscription(sock, sandbox_id)
 
         await asyncio.gather(
@@ -3290,8 +3032,13 @@ class TestEndpointLearnedThroughTheTransport:
     tests above call `hub.learn()` directly, which is why they never noticed
     the async transport ignoring the callback."""
 
-    async def test_a_lifecycle_mutation_teaches_the_hub_the_endpoint(self) -> None:
+    async def test_a_lifecycle_mutation_teaches_the_hub_the_endpoint(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         from daytona.v2.daytona import AsyncDaytona
+
+        # The wait reads through the batched reads: no socket to open here.
+        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
         from daytona.v2.types import DaytonaConfig
 
         client = AsyncDaytona(DaytonaConfig(api_key="key"))
@@ -3302,13 +3049,17 @@ class TestEndpointLearnedThroughTheTransport:
             respx.post(f"{_API_URL}/sandboxes/abc-region-a/pause").mock(
                 return_value=httpx.Response(200, json={}, headers={"x-daytona-cell": "endpoint-a"})
             )
-            respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+            respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(
                 return_value=httpx.Response(
                     200,
                     json={
-                        **_sandbox_detail_payload("abc-region-a", "paused"),
-                        "class": "macos",
-                        "persistent": True,
+                        "sandboxes": [
+                            {
+                                **_sandbox_detail_payload("abc-region-a", "paused"),
+                                "class": "macos",
+                                "persistent": True,
+                            }
+                        ]
                     },
                 )
             )
@@ -3328,9 +3079,11 @@ class TestEndpointLearnedThroughTheTransport:
         ids=["current", "other-header-ignored", "both"],
     )
     async def test_only_the_endpoint_header_teaches_the_hub(
-        self, headers: Dict[str, str], expected: Optional[str]
+        self, headers: Dict[str, str], expected: Optional[str], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         from daytona.v2.daytona import AsyncDaytona
+
+        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
         from daytona.v2.types import DaytonaConfig
 
         client = AsyncDaytona(DaytonaConfig(api_key="key"))
@@ -3341,13 +3094,17 @@ class TestEndpointLearnedThroughTheTransport:
             respx.post(f"{_API_URL}/sandboxes/abc-region-a/pause").mock(
                 return_value=httpx.Response(200, json={}, headers=headers)
             )
-            respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+            respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(
                 return_value=httpx.Response(
                     200,
                     json={
-                        **_sandbox_detail_payload("abc-region-a", "paused"),
-                        "class": "macos",
-                        "persistent": True,
+                        "sandboxes": [
+                            {
+                                **_sandbox_detail_payload("abc-region-a", "paused"),
+                                "class": "macos",
+                                "persistent": True,
+                            }
+                        ]
                     },
                 )
             )
@@ -3447,7 +3204,8 @@ class TestEndpointLearnedThroughTheTransport:
             fc = FakeConnector()
             monkeypatch.setattr(events_module, "_default_connector", fc)
             client = AsyncDaytona(DaytonaConfig(api_key=_API_KEY))
-            api = RecordingTransport([create_error("gone", 404, "NOT_FOUND", "DAYTONA_API")])
+            # The batched read omits the sandbox: it is not found.
+            api = RecordingTransport([{"sandboxes": []}])
             bind_api(client, api)
             sandbox = lazy_sandbox(client, "abc-region-a")
             with respx.mock(assert_all_called=False):
@@ -3520,162 +3278,6 @@ class TestSyncSurfaceSharesTheHub:
             assert hubs == {id(client._bridge.call(lambda: _resolve_client(client._impl)))}
         finally:
             client.close()
-
-
-@pytest.mark.anyio
-class TestPublicWaitForStateProbeBehavior:
-    async def test_wait_for_state_failed_probe_retries_at_about_one_probe_per_early_probe(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import daytona.v2._events as events_module
-        from daytona.v2.daytona import AsyncDaytona
-        from daytona.v2.types import DaytonaConfig
-
-        class FailingTransport:
-            def __init__(self) -> None:
-                self.specs: list[object] = []
-
-            async def send(self, spec: object) -> object:
-                self.specs.append(spec)
-                raise create_error("busy", 503, "SERVICE_UNAVAILABLE", "DAYTONA_API")
-
-            async def close(self) -> None:
-                return None
-
-        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "1")
-        fc = FakeConnector()
-        monkeypatch.setattr(events_module, "_default_connector", fc)
-        monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.1: value)
-        client = AsyncDaytona(DaytonaConfig(api_key=_API_KEY))
-        api = FailingTransport()
-        bind_api(client, api)  # type: ignore[arg-type]
-        client._acquire_hub()._early_probe_s = 0.04  # type: ignore[union-attr]
-        sandbox = lazy_sandbox(client, "abc-region-a")
-
-        try:
-            with respx.mock:
-                ticket_mock("region-a")
-                fc.prepare()
-                with pytest.raises(RequestTimeoutError):
-                    await asyncio.wait_for(
-                        sandbox.wait(timeout=0.15),
-                        timeout=1.0,
-                    )
-            assert len(api.specs) <= 3
-        finally:
-            await client.close()
-
-    async def test_wait_for_state_short_budget_probe_still_requires_socket_silence(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import daytona.v2._events as events_module
-        from daytona.v2.daytona import AsyncDaytona
-        from daytona.v2.types import DaytonaConfig
-
-        class RecordingTransport:
-            def __init__(self) -> None:
-                self.specs: list[object] = []
-
-            async def send(self, spec: object) -> object:
-                self.specs.append(spec)
-                return _sandbox_detail_payload("abc-region-a", "running")
-
-            async def close(self) -> None:
-                return None
-
-        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "1")
-        fc = FakeConnector()
-        monkeypatch.setattr(events_module, "_default_connector", fc)
-        monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.1: value)
-        client = AsyncDaytona(DaytonaConfig(api_key=_API_KEY))
-        api = RecordingTransport()
-        bind_api(client, api)  # type: ignore[arg-type]
-        client._acquire_hub()._early_probe_s = 0.08  # type: ignore[union-attr]
-        sandbox = lazy_sandbox(client, "abc-region-a")
-
-        try:
-            with respx.mock:
-                ticket_mock("region-a")
-                ws = fc.prepare()
-                task = asyncio.create_task(sandbox.wait(timeout=0.1))
-                await drain()
-                await asyncio.sleep(0.02)
-                ws.inject(
-                    {
-                        "type": "snapshot",
-                        "id": "abc-region-a",
-                        "status": "pending",
-                        "version": 1,
-                        "error": None,
-                    }
-                )
-                await asyncio.sleep(0.03)
-                await drain()
-                assert not task.done()
-                assert api.specs == []
-                task.cancel()
-                with contextlib.suppress(asyncio.CancelledError):
-                    await task
-        finally:
-            await client.close()
-
-    async def test_wait_for_state_resolves_within_budget_when_probe_sees_not_ready_then_ready(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        import daytona.v2._events as events_module
-        import daytona.v2.sandbox as sandbox_module
-        from daytona.v2.daytona import AsyncDaytona
-        from daytona.v2.types import DaytonaConfig
-
-        class RecordingTransport:
-            def __init__(self) -> None:
-                self.specs: list[object] = []
-                self.started = events_module._clock.monotonic()
-                self.probe_at: list[float] = []
-
-            async def send(self, spec: object) -> object:
-                self.specs.append(spec)
-                self.probe_at.append(events_module._clock.monotonic())
-                status = "running" if self.probe_at[-1] - self.started >= 2.3 else "booting"
-                return _sandbox_detail_payload("abc-region-a", status)
-
-            async def close(self) -> None:
-                return None
-
-        monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "1")
-        fc = FakeConnector()
-        monkeypatch.setattr(events_module, "_default_connector", fc)
-        monkeypatch.setattr(events_module, "_jittered", lambda value, fraction=0.1: value)
-        original_sleep = events_module._sleep
-        recorded_sleeps: list[float] = []
-
-        async def recording_sleep(delay: float) -> None:
-            recorded_sleeps.append(delay)
-            await original_sleep(delay)
-
-        monkeypatch.setattr(events_module, "_sleep", recording_sleep)
-        client = AsyncDaytona(DaytonaConfig(api_key=_API_KEY))
-        api = RecordingTransport()
-        bind_api(client, api)  # type: ignore[arg-type]
-        client._acquire_hub()._early_probe_s = 1.0  # type: ignore[union-attr]
-        sandbox = lazy_sandbox(client, "abc-region-a")
-
-        try:
-            with respx.mock:
-                ticket_mock("region-a")
-                fc.prepare()
-                await asyncio.wait_for(
-                    sandbox.wait(until=["started", "stopped"], timeout=2.6),
-                    timeout=3.5,
-                )
-            assert len(api.specs) >= 2
-            assert all(
-                later - earlier >= sandbox_module.WAIT_FOR_STATE_MIN_INTERVAL_S
-                for earlier, later in zip(api.probe_at, api.probe_at[1:])
-            )
-            assert 0.0 not in recorded_sleeps
-        finally:
-            await client.close()
 
 
 async def _resolve(sandbox: object) -> object:

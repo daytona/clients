@@ -281,6 +281,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/images/{id}/builds": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List an image's builds
+         * @description Each build is one run of the image's Dockerfile on a dedicated builder. Builds are returned newest first. An image that was not built from a Dockerfile has no builds.
+         */
+        get: operations["list_image_builds"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/images/{id}/convert": {
         parameters: {
             query?: never;
@@ -2228,7 +2248,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Wait for sandboxes */
+        /**
+         * Wait for sandboxes
+         * @description Timestamps may briefly trail `status` after a status change.
+         */
         get: operations["wait_sandboxes"];
         put?: never;
         post?: never;
@@ -2305,7 +2328,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get a sandbox */
+        /**
+         * Get a sandbox
+         * @description Timestamps may briefly trail `status` after a status change.
+         */
         get: operations["get_sandbox"];
         put?: never;
         post?: never;
@@ -5134,6 +5160,13 @@ export interface components {
             /** @description The source platform and resource ID when this image was imported. */
             imported_from?: components["schemas"]["ImportedFrom"];
             /**
+             * @description The image's newest build, or null for an image that was not built
+             *     from a Dockerfile, including every platform image. In
+             *     `GET /images/search` results it is read from the search index, so it
+             *     can briefly lag a build that just started or ended.
+             */
+            last_build?: null | components["schemas"]["ImageBuild"];
+            /**
              * Format: int32
              * @description The number of filesystem layers, or null until the build completes.
              */
@@ -5167,10 +5200,98 @@ export interface components {
              */
             updated_at: string;
         };
+        /** @description One build of an image: one run of its Dockerfile on a dedicated builder. */
+        ImageBuild: {
+            /**
+             * @description Whether the build is charged; null while the build is running. A
+             *     build that failed because of the platform is not charged.
+             */
+            billable?: boolean | null;
+            /**
+             * @description Who caused the failure; null unless `status` is `failed`.
+             *     `build_command`, `build_deadline` and `image_too_large` are caused by
+             *     the image's Dockerfile or size; `platform` is a failure of the platform.
+             */
+            cause?: null | components["schemas"]["ImageBuildCause"];
+            /** @description Where the build's charge stands. */
+            charge_status: components["schemas"]["ImageBuildChargeStatus"];
+            /**
+             * Format: double
+             * @description The builder's reserved CPU, in cores.
+             * @example 1
+             */
+            cpu: number;
+            /**
+             * Format: date-time
+             * @description When the build was recorded.
+             */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description How long the build ran, in seconds; while the build is running, the
+             *     time elapsed so far.
+             * @example 192
+             */
+            duration_seconds: number;
+            /**
+             * Format: date-time
+             * @description When the build's outcome was decided; null while the build is running.
+             */
+            ended_at?: string | null;
+            /** @description Why the build failed; null unless `status` is `failed`. */
+            error?: string | null;
+            /**
+             * Format: uuid
+             * @description The build ID.
+             * @example 6f1c2d9e-8b3a-4f57-9c1e-2a7d5b4e0c13
+             */
+            id: string;
+            /**
+             * @description The ID of the image the build belongs to.
+             * @example img_7fJk2mQpXv9dLc3RtY
+             */
+            image_id: string;
+            /**
+             * Format: int32
+             * @description The builder's reserved memory in MiB.
+             * @example 4096
+             */
+            memory_mib: number;
+            /** @description The region the build ran in. */
+            region_id: string;
+            /**
+             * Format: date-time
+             * @description When the builder started.
+             */
+            started_at: string;
+            /** @description The build status. */
+            status: components["schemas"]["ImageBuildStatus"];
+            /**
+             * Format: date-time
+             * @description When the build was last updated.
+             */
+            updated_at: string;
+        };
+        /**
+         * @description Who caused a failed image build: the Dockerfile's build command, the
+         *     build's time limit, the image size limit, or the platform.
+         */
+        ImageBuildCause: ("build_command" | "build_deadline" | "image_too_large" | "platform") | (string & {});
+        /** @description Where an image build's charge stands. */
+        ImageBuildChargeStatus: ("pending" | "sent" | "dry_run" | "off" | "not_billable" | "failed" | "reversed") | (string & {});
         ImageBuildLimits: {
             /** @description The concurrent image-build limit and current usage. */
             concurrent: components["schemas"]["UsageLimit"];
         };
+        /** @description Page of image builds (`GET /images/{id}/builds`). */
+        ImageBuildPage: {
+            /** @description The image builds in this page, newest first. */
+            image_builds: components["schemas"]["ImageBuild"][];
+            /** @description Opaque keyset token for the next page; null on the last page. */
+            next_cursor?: string | null;
+        };
+        /** @description The status of an image build. */
+        ImageBuildStatus: ("running" | "succeeded" | "failed") | (string & {});
         /** @description An image format conversion result. */
         ImageConversion: {
             /**
@@ -5262,6 +5383,13 @@ export interface components {
             id: string;
             /** @description The source platform and resource ID when this image was imported. */
             imported_from?: components["schemas"]["ImportedFrom"];
+            /**
+             * @description The image's newest build, or null for an image that was not built
+             *     from a Dockerfile, including every platform image. In
+             *     `GET /images/search` results it is read from the search index, so it
+             *     can briefly lag a build that just started or ended.
+             */
+            last_build?: null | components["schemas"]["ImageBuild"];
             /**
              * Format: int32
              * @description The number of filesystem layers, or null until the build completes.
@@ -10123,6 +10251,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description The request would start a new Dockerfile build, and the organization is suspended (`ORG_SUSPENDED`) or the project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`) */
+            402: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             403: components["responses"]["Forbidden"];
             /** @description Source image not found */
             404: {
@@ -10500,6 +10638,60 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+        };
+    };
+    list_image_builds: {
+        parameters: {
+            query?: {
+                /** @description Resolve the path value strictly as an ID, without a name fallback. */
+                id_only?: components["parameters"]["IdOnly"];
+                /** @description Maximum number of items to return, 1–200 (default 100). A value below 1 is treated as 1, and a value above 200 as 200. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque continuation token returned as `next_cursor` by a previous request */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                /** @description The image ID or name */
+                id: components["parameters"]["ImageIdOrName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of image builds */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageBuildPage"];
+                };
+            };
+            /** @description The value matches both an image ID and a different image's name (`BAD_REQUEST`). The limit or cursor is invalid (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Image not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     change_image_format: {

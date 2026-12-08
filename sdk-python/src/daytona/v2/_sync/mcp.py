@@ -46,7 +46,7 @@ class SandboxMcpService:
 
         With no lifetime, the deployment's default applies (normally one hour).
         The sandbox's region must serve the Sandbox MCP at its toolbox URL
-        plus ``/mcp``; a region that does not answers 403 or 404. Explicit ``toolbox:exec`` and ``toolbox:fs`` operations
+        plus ``/mcp``; a region without it answers 403 or 404. Explicit ``toolbox:exec`` and ``toolbox:fs`` operations
         select all eight tools, without granting private preview ports or the
         bare ``toolbox`` wildcard. A token's operations decide which tools the
         agent sees; mint a token with either operation for a narrower agent.

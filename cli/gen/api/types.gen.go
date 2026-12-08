@@ -971,6 +971,84 @@ func (e ExternalBucketOrigin) Valid() bool {
 	}
 }
 
+// Defines values for ImageBuildCause.
+const (
+	ImageBuildCauseBuildCommand  ImageBuildCause = "build_command"
+	ImageBuildCauseBuildDeadline ImageBuildCause = "build_deadline"
+	ImageBuildCauseImageTooLarge ImageBuildCause = "image_too_large"
+	ImageBuildCausePlatform      ImageBuildCause = "platform"
+)
+
+// Valid indicates whether the value is a known member of the ImageBuildCause enum.
+func (e ImageBuildCause) Valid() bool {
+	switch e {
+	case ImageBuildCauseBuildCommand:
+		return true
+	case ImageBuildCauseBuildDeadline:
+		return true
+	case ImageBuildCauseImageTooLarge:
+		return true
+	case ImageBuildCausePlatform:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImageBuildChargeStatus.
+const (
+	ImageBuildChargeStatusDryRun      ImageBuildChargeStatus = "dry_run"
+	ImageBuildChargeStatusFailed      ImageBuildChargeStatus = "failed"
+	ImageBuildChargeStatusNotBillable ImageBuildChargeStatus = "not_billable"
+	ImageBuildChargeStatusOff         ImageBuildChargeStatus = "off"
+	ImageBuildChargeStatusPending     ImageBuildChargeStatus = "pending"
+	ImageBuildChargeStatusReversed    ImageBuildChargeStatus = "reversed"
+	ImageBuildChargeStatusSent        ImageBuildChargeStatus = "sent"
+)
+
+// Valid indicates whether the value is a known member of the ImageBuildChargeStatus enum.
+func (e ImageBuildChargeStatus) Valid() bool {
+	switch e {
+	case ImageBuildChargeStatusDryRun:
+		return true
+	case ImageBuildChargeStatusFailed:
+		return true
+	case ImageBuildChargeStatusNotBillable:
+		return true
+	case ImageBuildChargeStatusOff:
+		return true
+	case ImageBuildChargeStatusPending:
+		return true
+	case ImageBuildChargeStatusReversed:
+		return true
+	case ImageBuildChargeStatusSent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImageBuildStatus.
+const (
+	ImageBuildStatusFailed    ImageBuildStatus = "failed"
+	ImageBuildStatusRunning   ImageBuildStatus = "running"
+	ImageBuildStatusSucceeded ImageBuildStatus = "succeeded"
+)
+
+// Valid indicates whether the value is a known member of the ImageBuildStatus enum.
+func (e ImageBuildStatus) Valid() bool {
+	switch e {
+	case ImageBuildStatusFailed:
+		return true
+	case ImageBuildStatusRunning:
+		return true
+	case ImageBuildStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ImageOrigin.
 const (
 	ImageOriginCapture    ImageOrigin = "capture"
@@ -3760,6 +3838,12 @@ type Image struct {
 	// ImportedFrom The source platform and resource ID when this image was imported.
 	ImportedFrom *ImportedFrom `json:"imported_from,omitempty"`
 
+	// LastBuild The image's newest build, or null for an image that was not built
+	// from a Dockerfile, including every platform image. In
+	// `GET /images/search` results it is read from the search index, so it
+	// can briefly lag a build that just started or ended.
+	LastBuild *ImageBuild `json:"last_build,omitempty"`
+
 	// LayerCount The number of filesystem layers, or null until the build completes.
 	LayerCount *int32 `json:"layer_count,omitempty"`
 
@@ -3793,11 +3877,82 @@ type Image struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
+// ImageBuild One build of an image: one run of its Dockerfile on a dedicated builder.
+type ImageBuild struct {
+	// Billable Whether the build is charged; null while the build is running. A
+	// build that failed because of the platform is not charged.
+	Billable *bool `json:"billable,omitempty"`
+
+	// Cause Who caused the failure; null unless `status` is `failed`.
+	// `build_command`, `build_deadline` and `image_too_large` are caused by
+	// the image's Dockerfile or size; `platform` is a failure of the platform.
+	Cause *ImageBuildCause `json:"cause,omitempty"`
+
+	// ChargeStatus Where the build's charge stands.
+	ChargeStatus ImageBuildChargeStatus `json:"charge_status"`
+
+	// Cpu The builder's reserved CPU, in cores.
+	Cpu float64 `json:"cpu"`
+
+	// CreatedAt When the build was recorded.
+	CreatedAt time.Time `json:"created_at"`
+
+	// DurationSeconds How long the build ran, in seconds; while the build is running, the
+	// time elapsed so far.
+	DurationSeconds int64 `json:"duration_seconds"`
+
+	// EndedAt When the build's outcome was decided; null while the build is running.
+	EndedAt *time.Time `json:"ended_at,omitempty"`
+
+	// Error Why the build failed; null unless `status` is `failed`.
+	Error *string `json:"error,omitempty"`
+
+	// Id The build ID.
+	Id openapi_types.UUID `json:"id"`
+
+	// ImageId The ID of the image the build belongs to.
+	ImageId string `json:"image_id"`
+
+	// MemoryMib The builder's reserved memory in MiB.
+	MemoryMib int32 `json:"memory_mib"`
+
+	// RegionId The region the build ran in.
+	RegionId string `json:"region_id"`
+
+	// StartedAt When the builder started.
+	StartedAt time.Time `json:"started_at"`
+
+	// Status The build status.
+	Status ImageBuildStatus `json:"status"`
+
+	// UpdatedAt When the build was last updated.
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// ImageBuildCause Who caused a failed image build: the Dockerfile's build command, the
+// build's time limit, the image size limit, or the platform.
+type ImageBuildCause string
+
+// ImageBuildChargeStatus Where an image build's charge stands.
+type ImageBuildChargeStatus string
+
 // ImageBuildLimits defines model for ImageBuildLimits.
 type ImageBuildLimits struct {
 	// Concurrent The concurrent image-build limit and current usage.
 	Concurrent UsageLimit `json:"concurrent"`
 }
+
+// ImageBuildPage Page of image builds (`GET /images/{id}/builds`).
+type ImageBuildPage struct {
+	// ImageBuilds The image builds in this page, newest first.
+	ImageBuilds []ImageBuild `json:"image_builds"`
+
+	// NextCursor Opaque keyset token for the next page; null on the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+}
+
+// ImageBuildStatus The status of an image build.
+type ImageBuildStatus string
 
 // ImageConversion An image format conversion result.
 type ImageConversion struct {
@@ -3869,6 +4024,12 @@ type ImageListItem struct {
 
 	// ImportedFrom The source platform and resource ID when this image was imported.
 	ImportedFrom *ImportedFrom `json:"imported_from,omitempty"`
+
+	// LastBuild The image's newest build, or null for an image that was not built
+	// from a Dockerfile, including every platform image. In
+	// `GET /images/search` results it is read from the search index, so it
+	// can briefly lag a build that just started or ended.
+	LastBuild *ImageBuild `json:"last_build,omitempty"`
 
 	// LayerCount The number of filesystem layers, or null until the build completes.
 	LayerCount *int32 `json:"layer_count,omitempty"`
@@ -8514,6 +8675,18 @@ type UpdateImageParams struct {
 type GetImageBuildLogsUrlParams struct {
 	// IdOnly Resolve the path value strictly as an ID, without a name fallback.
 	IdOnly *IdOnly `form:"id_only,omitempty" json:"id_only,omitempty"`
+}
+
+// ListImageBuildsParams defines parameters for ListImageBuilds.
+type ListImageBuildsParams struct {
+	// IdOnly Resolve the path value strictly as an ID, without a name fallback.
+	IdOnly *IdOnly `form:"id_only,omitempty" json:"id_only,omitempty"`
+
+	// Limit Maximum number of items to return, 1–200 (default 100). A value below 1 is treated as 1, and a value above 200 as 200.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque continuation token returned as `next_cursor` by a previous request
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
 // ChangeImageFormatParams defines parameters for ChangeImageFormat.

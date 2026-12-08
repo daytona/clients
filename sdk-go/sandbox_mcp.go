@@ -48,7 +48,7 @@ func (e MCPEndpoint) GoString() string { return e.String() }
 // (0, 3600]. Invalid TTLs return ErrBadRequest before I/O.
 //
 // The sandbox's region must serve the Sandbox MCP at its toolbox URL plus
-// /mcp; a region that does not answers 403 or 404. This method
+// /mcp; a region without it answers 403 or 404. This method
 // mints a token, not a connection, and does not probe availability. Tokens
 // cannot renew themselves or resume a paused sandbox. Call MCPEndpoint again
 // before ExpiresAt for longer runs, and resume with your own credential first.

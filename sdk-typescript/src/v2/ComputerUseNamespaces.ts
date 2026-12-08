@@ -23,6 +23,7 @@ import {
   mapComputerUseScrollResponse,
   mapComputerUseStatusResponse,
 } from './ComputerUseMappers.js'
+import { UnsupportedOperationError } from './errors/DaytonaError.js'
 import { assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
 import { assertKnownOptions, badRequest, optionKeys } from './options.js'
@@ -101,16 +102,67 @@ const A11Y_FOCUS_KEYS = optionKeys<ComputerUseA11yFocusRequest>()({ id: true })
 const A11Y_INVOKE_KEYS = optionKeys<ComputerUseA11yInvokeRequest>()({ id: true, action: true })
 const A11Y_SET_VALUE_KEYS = optionKeys<ComputerUseA11ySetValueRequest>()({ id: true, value: true })
 const RECORDING_START_KEYS = optionKeys<ComputerUseRecordingStartRequest>()({ label: true })
-const DESKTOP_START_KEYS = optionKeys<ComputerUseStartOptions>()({ resolution: true })
+const DESKTOP_START_KEYS = optionKeys<ComputerUseStartOptions>()({ resolution: true, environment: true })
 const RESOLUTION_KEYS = optionKeys<ComputerUseResolution>()({ width: true, height: true })
+
+function formatResolution(resolution: ComputerUseResolution): string {
+  return `${resolution.width}x${resolution.height}`
+}
+
+/**
+ * Confirm the requested settings with a status read: a guest that predates
+ * resolution selection accepts the request and ignores it. A status without a
+ * resolution is checked against the first display (one more read, of the
+ * display info); one without an environment
+ * comes from a guest that runs only xfce. A failed read throws too.
+ */
+async function readBackSettings(transport: ComputerUseTransport, settings: toolbox.ComputerUseStartRequest): Promise<void> {
+  const status = mapComputerUseStatusResponse(await transport.get<toolbox.ComputerUseStatusResponse>('/computeruse/status'))
+  const runsEnvironment = status.rawEnvironment ?? 'xfce'
+  if (settings.environment !== undefined && settings.environment !== null && runsEnvironment !== settings.environment) {
+    throw new UnsupportedOperationError(
+      `desktop runs ${runsEnvironment || 'an unknown environment'}, not the requested ${settings.environment}; ` +
+        'a guest that predates desktop settings ignores it, or another start or restart changed it',
+      { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' },
+    )
+  }
+  const requested = settings.resolution
+  if (requested === undefined) return
+  let actual = status.resolution
+  if (actual === undefined) {
+    const display = mapComputerUseDisplayInfo(
+      await transport.get<toolbox.ComputerUseDisplayInfoResponse>('/computeruse/display/info'),
+    ).displays[0]
+    actual = display === undefined ? undefined : { width: display.width, height: display.height }
+  }
+  if (actual?.width === requested.width && actual.height === requested.height) return
+  throw new UnsupportedOperationError(
+    `desktop runs at ${actual === undefined ? 'an unknown resolution' : formatResolution(actual)}, ` +
+      `not the requested ${formatResolution(requested)}; a guest that predates resolution selection ignores it, or another start or restart changed it`,
+    { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' },
+  )
+}
 
 function desktopStartBody(options: ComputerUseStartOptions): toolbox.ComputerUseStartRequest | undefined {
   assertKnownOptions('ComputerUseStartOptions', options, DESKTOP_START_KEYS)
   const resolution = options.resolution
-  if (resolution === undefined) return undefined
-  assertKnownOptions('ComputerUseResolution', resolution, RESOLUTION_KEYS)
-  const { width, height } = resolution
-  return { resolution: { width, height } }
+  const environment = options.environment
+  if (resolution === undefined && environment === undefined) return undefined
+  const body: toolbox.ComputerUseStartRequest = {}
+  if (environment !== undefined) {
+    // Typed callers cannot pass anything else; refuse it before a request,
+    // as a `null` or non-object resolution is refused.
+    if (typeof environment !== 'string') {
+      throw badRequest(`ComputerUseStartOptions.environment must be a string, got ${environment === null ? 'null' : typeof environment}`)
+    }
+    body.environment = environment
+  }
+  if (resolution !== undefined) {
+    assertKnownOptions('ComputerUseResolution', resolution, RESOLUTION_KEYS)
+    const { width, height } = resolution
+    body.resolution = { width, height }
+  }
+  return body
 }
 const RECORDING_STOP_KEYS = optionKeys<ComputerUseRecordingStopRequest>()({ id: true })
 
@@ -462,22 +514,21 @@ export class ComputerUseLifecycleService {
     this.transport = transport
   }
 
+  /** Read the desktop state and its settings (see `ComputerUseService.status()`). */
   public async status(): Promise<ComputerUseStatusResponse> {
     return mapComputerUseStatusResponse(
       await this.transport.get<toolbox.ComputerUseStatusResponse>('/computeruse/status'),
     )
   }
 
-  /**
-   * Start the desktop. `resolution` selects its size and is kept for later
-   * starts and restarts; starting a running desktop at a different resolution
-   * throws `ConflictError` (restart with it instead). Linux sandboxes only:
-   * other platforms throw for a `resolution`.
-   */
+  /** Start the desktop (see `ComputerUseService.start()`). */
   public async start(options: ComputerUseStartOptions = {}): Promise<ComputerUseLifecycleResponse> {
-    return mapComputerUseLifecycleResponse(
-      await this.transport.post<toolbox.ComputerUseLifecycleResponse>('/computeruse/start', desktopStartBody(options)),
+    const body = desktopStartBody(options)
+    const started = mapComputerUseLifecycleResponse(
+      await this.transport.post<toolbox.ComputerUseLifecycleResponse>('/computeruse/start', body),
     )
+    if (body !== undefined) await readBackSettings(this.transport, body)
+    return started
   }
 
   public async stop(): Promise<ComputerUseLifecycleResponse> {
@@ -486,14 +537,14 @@ export class ComputerUseLifecycleService {
     )
   }
 
-  /**
-   * Restart the desktop, at `resolution` when given (kept for later starts);
-   * omitted, at its current resolution. Linux sandboxes only for `resolution`.
-   */
+  /** Restart the desktop (see `ComputerUseService.restart()`). */
   public async restart(options: ComputerUseStartOptions = {}): Promise<ComputerUseRestartResponse> {
-    return mapComputerUseRestartResponse(
-      await this.transport.post<toolbox.ComputerUseRestartResponse>('/computeruse/restart', desktopStartBody(options)),
+    const body = desktopStartBody(options)
+    const restarted = mapComputerUseRestartResponse(
+      await this.transport.post<toolbox.ComputerUseRestartResponse>('/computeruse/restart', body),
     )
+    if (body !== undefined) await readBackSettings(this.transport, body)
+    return restarted
   }
 }
 

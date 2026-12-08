@@ -11,10 +11,11 @@ import (
 	"testing"
 	"time"
 
-	gen "github.com/daytona/clients/cli/gen/api"
-	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	gen "github.com/daytona/clients/cli/gen/api"
+	"github.com/daytona/clients/cli/internal/cerr"
 )
 
 func TestSandboxStop_routeAndWait(t *testing.T) {

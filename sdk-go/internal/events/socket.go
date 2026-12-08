@@ -18,9 +18,10 @@ type received struct {
 }
 
 type socketLoop[T any] struct {
-	session   *session[T]
-	conn      *websocket.Conn
-	pingSent  bool
+	session *session[T]
+	conn    *websocket.Conn
+	// pingAt is when the liveness ping went out, while it is unanswered.
+	pingAt    time.Time
 	sweepAt   time.Time
 	reconcile time.Time
 }
@@ -49,15 +50,23 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 		reconcile: now.Add(h.jitter(h.config.ReconcileInterval)),
 	}
 	h.mu.Lock()
-	s.frame = FrameStamp{LastFrameAt: now, connection: conn}
-	s.flushAt = now // Reconnect resubscribes every live ID immediately.
+	s.setOpen(true)
+	s.lastFrameAt = now
+	// Reconnect resubscribes every live ID immediately: the server's frame
+	// bucket is per connection, so the last connection's pace does not apply.
+	s.flushAt, s.lastFlushAt = now, time.Time{}
+	s.mints = 0
+	// The subscribe budget is per socket: a new one starts with the full burst.
+	s.tokens, s.tokensAt = subscribeBurst, now
+	// Watches read in batches keep reading until the socket proves itself
+	// with its first frame.
 	h.mu.Unlock()
 	for {
 		done, err := loop.tick(ctx)
 		if done || err != nil {
 			return err
 		}
-		t := h.clock.NewTimer(loop.nextDelay())
+		t := h.clock.NewTimerAt(loop.nextDeadline())
 		select {
 		case <-ctx.Done():
 			t.Stop()
@@ -70,8 +79,10 @@ func (s *session[T]) connected(conn *websocket.Conn) (failure error) {
 				return message.err
 			}
 			h.mu.Lock()
-			s.frame.LastFrameAt, loop.pingSent = h.clock.Now(), false
+			s.lastFrameAt, loop.pingAt = h.clock.Now(), time.Time{}
 			s.failures, s.refusals, s.attempt = 0, 0, 0
+			// The socket's first frame: it decides for its watches again.
+			s.setReading(false)
 			if message.valid {
 				s.dispatch(message.frame)
 			}
@@ -110,8 +121,10 @@ func (l *socketLoop[T]) tick(ctx context.Context) (bool, error) {
 	h.mu.Lock()
 	idle := s.retired || (!s.active() && h.config.IdleClose > 0 &&
 		!s.idleAt.IsZero() && !now.Before(s.idleAt.Add(h.config.IdleClose)))
-	expired := !now.Before(s.frame.LastFrameAt.Add(liveness))
-	ping := s.active() && !l.pingSent && !now.Before(s.frame.LastFrameAt.Add(pingAfter))
+	// No frame of any kind within the pong deadline of the liveness ping: the
+	// socket is dead. Its watches stay, and the next socket resubscribes them.
+	expired := !l.pingAt.IsZero() && !now.Before(l.pingAt.Add(pongDeadline))
+	ping := s.active() && l.pingAt.IsZero() && !now.Before(s.lastFrameAt.Add(pingAfter))
 	l.schedule(now)
 	batches := s.pending(now)
 	h.mu.Unlock()
@@ -122,24 +135,47 @@ func (l *socketLoop[T]) tick(ctx context.Context) (bool, error) {
 		// A silent peer counts as failure even after a successful upgrade.
 		return false, context.DeadlineExceeded
 	}
-	for _, batch := range batches {
-		data, err := subscriptionFrames(batch.kind, batch.ids)
-		if err != nil {
-			return false, err
-		}
-		for _, payload := range data {
-			if writeErr := writeFrame(ctx, l.conn, payload); writeErr != nil {
-				return false, writeErr
-			}
-		}
+	stamps, sendErr := l.send(ctx, batches)
+	if sendErr != nil {
+		return false, sendErr
 	}
+	h.mu.Lock()
+	s.markSentEach(batches, stamps)
+	h.mu.Unlock()
 	if ping {
-		l.pingSent = true
+		h.mu.Lock()
+		l.pingAt = h.clock.Now()
+		h.mu.Unlock()
 		if err := writeFrame(ctx, l.conn, []byte(`{"type":"ping"}`)); err != nil {
 			return false, err
 		}
 	}
 	return false, nil
+}
+
+// send writes the subscription frames of batches, and returns for each id
+// when its frame's write began: a lower bound of its send, so a frame written
+// before a restart step registered never stamps as sent after it, however
+// long the batch's later writes take.
+func (l *socketLoop[T]) send(ctx context.Context, batches []batch) ([][]time.Time, error) {
+	stamps := make([][]time.Time, len(batches))
+	for index, frames := range batches {
+		data, sizes, err := subscriptionFrameSizes(frames.kind, frames.ids)
+		if err != nil {
+			return nil, err
+		}
+		stamps[index] = make([]time.Time, 0, len(frames.ids))
+		for frame, payload := range data {
+			began := l.session.hub.clock.Now()
+			if err = writeFrame(ctx, l.conn, payload); err != nil {
+				return nil, err
+			}
+			for range sizes[frame] {
+				stamps[index] = append(stamps[index], began)
+			}
+		}
+	}
+	return stamps, nil
 }
 
 func writeFrame(ctx context.Context, conn *websocket.Conn, payload []byte) error {
@@ -148,28 +184,32 @@ func writeFrame(ctx context.Context, conn *websocket.Conn, payload []byte) error
 	return conn.Write(bounded, websocket.MessageText, payload)
 }
 
-func (l *socketLoop[T]) nextDelay() time.Duration {
+// nextDeadline is when the loop must next wake: an absolute instant, so a
+// clock that moves between computing it and arming the timer does not push
+// the wake-up later.
+func (l *socketLoop[T]) nextDeadline() time.Time {
 	s, h := l.session, l.session.hub
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	next := s.frame.LastFrameAt.Add(liveness)
+	next := h.clock.Now().Add(maxTimer)
 	consider := func(at time.Time) {
 		if !at.IsZero() && at.Before(next) {
 			next = at
 		}
 	}
-	consider(s.flushAt)
+	consider(s.flushDue())
+	if !l.pingAt.IsZero() {
+		consider(l.pingAt.Add(pongDeadline))
+	}
 	if s.active() {
 		consider(l.sweepAt)
 		consider(l.reconcile)
-		if !l.pingSent {
-			consider(s.frame.LastFrameAt.Add(pingAfter))
+		if l.pingAt.IsZero() {
+			consider(s.lastFrameAt.Add(pingAfter))
 		}
-		for _, e := range s.entries {
-			consider(e.refusedAt)
-		}
+		consider(s.refusedDue)
 	} else if h.config.IdleClose > 0 && !s.idleAt.IsZero() {
 		consider(s.idleAt.Add(h.config.IdleClose))
 	}
-	return max(0, next.Sub(h.clock.Now()))
+	return next
 }
