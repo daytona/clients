@@ -19,7 +19,7 @@ from ._gen.api import ProcessExitActionKind as WireKind
 from ._gen.api import ProcessExitActionStatus as WireStatus
 from ._gen.api import SandboxProcessExitAction
 from .errors import create_error
-from .types import JsonObject
+from .types import JsonObject, JsonValue
 
 _KINDS: Final[dict[WireKind, Literal["delete", "stop", "pause"]]] = {
     WireKind.DELETE: "delete",
@@ -67,8 +67,9 @@ def process_exit_action_body(
 
 
 def parse_process_exit_action(content: bytes) -> ProcessExitAction:
+    payload: JsonValue = parse_json_response(content, what="process exit action response")
     wire = _expect_model_from_dict(
-        parse_json_response(content, what="process exit action response"),
+        payload,
         SandboxProcessExitAction,
         "process exit action response",
         SandboxProcessExitAction.from_dict,
