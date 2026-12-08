@@ -1,0 +1,21 @@
+upgrade/python/pyproject.toml
+  s_93531f78965e2d::t_991c601ff53f8d 22
+upgrade/python/uv.lock
+  s_93531f78965e2d::t_4b29c747f0fdc7 79-80,96-97,344-346,349-350,352,354,361-384,391-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e860f9db2813d85de9e7b874db1f17c6596b48b1",
+  "prompts": {},
+  "sessions": {
+    "s_93531f78965e2d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daaf38592ffe5kX2RB5g6bKkFY",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
