@@ -701,7 +701,7 @@ seconds up to the deployment's cap and refuses a longer one; omit it, rather
 than pass 0, for the deployment default. Ask for a new endpoint before
 `expires_at` for a longer run: a token cannot refresh itself. The sandbox's
 region must serve the Sandbox MCP at its toolbox URL plus `/mcp`; a region
-that does not answers 403 or 404, and updating this SDK alone cannot enable
+without it answers 403 or 404, and updating this SDK alone cannot enable
 it. Resume a paused sandbox with your own
 credential before handing it to the agent, unless it is configured to wake
 on request.

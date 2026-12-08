@@ -278,7 +278,7 @@ if err != nil {
 ```
 
 The sandbox's region must serve the Sandbox MCP at its toolbox URL plus
-`/mcp`; a region that does not answers 403 or 404. Minting an endpoint does
+`/mcp`; a region without it answers 403 or 404. Minting an endpoint does
 not check availability.
 
 The helper grants exactly `toolbox:exec` and `toolbox:fs`, with no preview
