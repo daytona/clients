@@ -87,6 +87,9 @@ func New(config Config) (*Verifier, error) {
 	// Normalized as the platform does: trailing slashes trimmed on both
 	// sides, the rest matched exactly.
 	config.Issuer = strings.TrimRight(config.Issuer, "/")
+	if config.Issuer == "" {
+		return nil, errors.New("sandbox token issuer must be set, without spaces")
+	}
 	u, err := url.Parse(config.JWKSURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return nil, errors.New("sandbox token JWKS URL must be an http(s) URL without user information")

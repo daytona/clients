@@ -178,7 +178,9 @@ func TestMCPServeRefusesMisplacedSandboxMCPSettings(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			// Given.
 			t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
-			t.Setenv("DAYTONA_PROFILE", "")
+			for _, variable := range []string{"DAYTONA_PROFILE", "DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_RELAY_SECRET"} {
+				t.Setenv(variable, "")
+			}
 			root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
 			root.SetArgs(append([]string{"mcp", "serve", "--listen", "127.0.0.1:0"}, tc.args...))
 			// When.

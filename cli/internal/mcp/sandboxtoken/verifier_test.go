@@ -153,7 +153,7 @@ func TestVerifyRefusesTokensItMustNotAccept(t *testing.T) {
 		"no token identifier": func(c map[string]any) { delete(c, "jti") },
 		"no region":           func(c map[string]any) { delete(c, "region") },
 		"no scope":            func(c map[string]any) { delete(c, "scope") },
-		"expired past leeway": func(c map[string]any) { c["exp"] = r.clock().Unix() - 61 },
+		"expired past leeway": func(c map[string]any) { c["iat"], c["exp"] = r.clock().Unix()-600, r.clock().Unix()-61 },
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -431,4 +431,9 @@ func base58Encode(t *testing.T, id string) string {
 		out = append([]byte{base58Alphabet[mod.Int64()]}, out...)
 	}
 	return string(out)
+}
+
+func TestNewRefusesAnIssuerOfOnlySlashes(t *testing.T) {
+	_, err := New(Config{Issuer: "/", JWKSURL: "https://api.example.test/jwks"})
+	require.ErrorContains(t, err, "issuer must be set")
 }
