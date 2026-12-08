@@ -44,6 +44,7 @@ from daytona_api_client_async import WarmPoolsApi
 from daytona_api_client_async.exceptions import NotFoundException
 from daytona_toolbox_api_client_async import ApiClient as ToolboxApiClient
 
+from .._utils.credential_warning import warn_raw_credentials
 from .._utils.enum import to_enum
 from .._utils.env import DaytonaEnvReader, warn_if_dotenv_api_url_ignored
 from .._utils.errors import intercept_errors
@@ -722,7 +723,9 @@ class AsyncDaytona:
                         else [params.resources.gpu_type]
                     )
 
-        response = await self._sandbox_api.create_sandbox(sandbox_data, _request_timeout=http_timeout(timeout))
+        request_timeout = http_timeout(timeout)
+        warn_raw_credentials(params.env_vars)
+        response = await self._sandbox_api.create_sandbox(sandbox_data, _request_timeout=request_timeout)
         if created is not None:
             # The sandbox exists from here on, so a timeout must tell the caller which one it was.
             created.append(response.id)

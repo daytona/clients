@@ -87,6 +87,37 @@ console.log(response.result)
 
 Set `DAYTONA_API_KEY` and optionally `DAYTONA_API_URL` before running examples or E2E tests.
 
+## Raw credential environment warnings
+
+The SDKs, CLI, and MCP sandbox-create tool warn when structured sandbox or
+process environment inputs look like raw API keys, tokens, passwords, private
+keys, or other credentials. Detection is provider-independent. Warnings contain
+neither variable names nor values and do not remove values or block requests.
+CLI and MCP warnings never write to stdout.
+
+Use a [Daytona Secret](https://www.daytona.io/docs/en/secrets/) restricted to the
+destination host for supported HTTPS-header authentication. For example, store
+a GitHub token outside the sandbox as `github-token`, allow `api.github.com`,
+and create with `secrets: { GITHUB_TOKEN: 'github-token' }` in TypeScript or
+`secrets={"GITHUB_TOKEN": "github-token"}` in Python create parameters. Do not
+also pass its raw value in `envVars` or `env_vars`. For incompatible
+authentication flows, keep credentials outside the sandbox or use short-lived,
+scoped credentials.
+
+Detection combines credential-like names, recognizable key/token formats,
+complete PEM private-key frames, and URLs containing authentication data.
+Empty values, Secret placeholders, obvious dummy values, ordinary URLs, and
+file paths are ignored. Metadata and public-key names do not trigger name-only
+warnings; mislabeling a recognizable private credential does not make it safe.
+
+### Detection limits
+
+An arbitrary or transformed secret under an innocuous name can be missed,
+including capabilities in URL paths or fragments. This advisory does not scan
+shell source, uploaded files, image layers, or direct API requests, and it
+does not protect secrets already exposed. Python's normal warning filters
+apply, including warnings-as-errors.
+
 ## Development
 
 ```bash

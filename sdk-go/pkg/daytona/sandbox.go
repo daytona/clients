@@ -2246,6 +2246,8 @@ func (s *Sandbox) UpdateEnv(ctx context.Context, env map[string]string, unset []
 			req.SetUnset(unset)
 		}
 
+		warnRawCredentialEnv(ctx, env)
+
 		// The daemon responds with a status message, not the resulting environment.
 		_, httpResp, err := s.ToolboxClient.ServerAPI.UpdateEnv(ctx).Request(*req).Execute()
 		if err != nil {

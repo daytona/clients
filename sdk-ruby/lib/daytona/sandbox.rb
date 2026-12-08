@@ -6,6 +6,7 @@
 require 'time'
 require 'timeout'
 require_relative 'utils/file_url_signing'
+require_relative 'utils/raw_credential_warning'
 
 module Daytona
   # A single point-in-time sample of historical Sandbox resource usage.
@@ -513,7 +514,9 @@ module Daytona
     # @example
     #   sandbox.update_env(env: { 'FOO' => 'bar' }, unset: ['OLD_VAR'])
     def update_env(env: nil, unset: nil)
-      @server_api.update_env(DaytonaToolboxApiClient::UpdateEnvRequest.new(set: env, unset:))
+      request = DaytonaToolboxApiClient::UpdateEnvRequest.new(set: env, unset:)
+      RawCredentialWarning.warn(request.set)
+      @server_api.update_env(request)
       nil
     rescue StandardError => e
       raise Sdk::Error, "Failed to update environment: #{e.message}"

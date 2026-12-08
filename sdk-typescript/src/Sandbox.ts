@@ -63,6 +63,7 @@ import { WithInstrumentation } from './utils/otel.decorator'
 import { EventSubscriptionManager } from './utils/EventSubscriptionManager'
 import { SUBSCRIPTION_REJECTED_EVENT } from './utils/EventDispatcher'
 import { buildSignedFileUrl } from './utils/fileUrlSigning'
+import { warnIfRawCredentials } from './utils/rawCredentialWarning'
 import { WaitPollCadence, isRateLimitError, retryAfterMs } from './utils/WaitPolling'
 import { checkNodeRdma, SandboxNode } from './SandboxNode'
 import type { ExecuteResponse } from './types/ExecuteResponse'
@@ -1393,10 +1394,13 @@ export class Sandbox {
    */
   @WithInstrumentation()
   public async updateEnv(env: Record<string, string>, options?: { unset?: string[] }): Promise<void> {
-    await this.serverApi.updateEnv({
+    const request = {
       set: env,
       unset: options?.unset,
-    })
+    }
+    if (request.set != null) request.set = { ...request.set }
+    warnIfRawCredentials(request.set)
+    await this.serverApi.updateEnv(request)
   }
 
   /**

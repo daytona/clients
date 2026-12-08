@@ -15,6 +15,7 @@ import (
 	"github.com/daytona/clients/cli/cmd/common"
 	"github.com/daytona/clients/cli/config"
 	"github.com/daytona/clients/cli/internal"
+	"github.com/daytona/clients/cli/internal/credentialwarning"
 	"github.com/daytona/clients/cli/util"
 	views_common "github.com/daytona/clients/cli/views/common"
 	"github.com/spf13/cobra"
@@ -151,6 +152,7 @@ var CreateCmd = &cobra.Command{
 
 		var sandbox *apiclient.Sandbox
 
+		credentialwarning.Warn(cmd.ErrOrStderr(), createSandbox.GetEnv())
 		sandbox, res, err := apiClient.SandboxAPI.CreateSandbox(ctx).CreateSandbox(*createSandbox).Execute()
 		if err != nil {
 			return apiclient_cli.HandleErrorResponse(res, err)

@@ -791,6 +791,7 @@ public class Sandbox {
         io.daytona.toolbox.client.model.UpdateEnvRequest request = new io.daytona.toolbox.client.model.UpdateEnvRequest();
         if (env != null) request.set(env);
         if (unset != null) request.unset(unset);
+        RawCredentialWarning.warnIfPresent(env);
         // The daemon responds with a status message, not the resulting environment.
         ExceptionMapper.callToolbox(() -> serverApi.updateEnv(request));
     }

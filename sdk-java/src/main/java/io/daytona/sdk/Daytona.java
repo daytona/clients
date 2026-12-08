@@ -168,6 +168,7 @@ public class Daytona implements AutoCloseable {
         if (params != null && params.getSnapshot() != null && !params.getSnapshot().isEmpty()) {
             body.setSnapshot(params.getSnapshot());
         }
+        RawCredentialWarning.warnIfPresent(body.getEnv());
         io.daytona.api.client.model.Sandbox response = ExceptionMapper.callMain(() -> sandboxApi.createSandbox(body, null));
         Sandbox sandbox = new Sandbox(sandboxApi, config, response, this::getAnalyticsApiUrl, subscriptionManager);
         sandbox.waitUntilStarted(timeoutSeconds);
@@ -220,6 +221,7 @@ public class Daytona implements AutoCloseable {
         }
 
         long startTime = System.currentTimeMillis();
+        RawCredentialWarning.warnIfPresent(body.getEnv());
         io.daytona.api.client.model.Sandbox response = ExceptionMapper.callMain(() -> sandboxApi.createSandbox(body, null));
 
         String initialState = response.getState() != null ? response.getState().getValue() : "";
