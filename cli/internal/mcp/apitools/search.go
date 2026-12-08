@@ -79,6 +79,11 @@ func (e executor) search(_ context.Context, _ *mcp.CallToolRequest, in SearchInp
 		if matches[i].score != matches[j].score {
 			return matches[i].score > matches[j].score
 		}
+		// On a tie the operation whose name the query covers more of wins:
+		// "list images" is list_images before list_image_builds.
+		if len(matches[i].op.ID) != len(matches[j].op.ID) {
+			return len(matches[i].op.ID) < len(matches[j].op.ID)
+		}
 		return matches[i].op.ID < matches[j].op.ID
 	})
 	out := SearchOutput{Operations: []SearchOperation{}}
