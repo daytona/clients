@@ -176,6 +176,8 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	take("image", func() { out.Image = clonePointer(fresh.Image) })
 	take("snapshot", func() { out.Snapshot = clonePointer(fresh.Snapshot) })
 	take("persistent", func() { out.Persistent = clonePointer(fresh.Persistent) })
+	// Batch-wait items omit it (the contract): an omitted one keeps the handle's.
+	take("desktop", func() { out.Desktop = clonePointer(fresh.Desktop) })
 	take("spot", func() { out.Spot = clonePointer(fresh.Spot) })
 	take("lifecycle_policy", func() { out.LifecyclePolicy = clonePointer(fresh.LifecyclePolicy) })
 	// A present labels object replaces the handle's, an empty one included.

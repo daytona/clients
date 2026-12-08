@@ -43,7 +43,10 @@ type DesktopResolution struct {
 // fork creates take no desktop.
 type DesktopConfig struct {
 	// Environment is DesktopEnvironmentXFCE or DesktopEnvironmentGNOME; empty
-	// uses the server's default (XFCE).
+	// (the zero value) uses the server's default (XFCE), and a whitespace-only
+	// value returns ErrBadRequest before any request. The Python and
+	// TypeScript SDKs refuse an empty environment, since their omitted member
+	// is the default.
 	Environment DesktopEnvironment
 	// Resolution is the desktop size; nil uses the server's default (1280x720).
 	// Each axis must be within 0..math.MaxInt32, or the create returns
@@ -86,6 +89,11 @@ func desktopBody(config *DesktopConfig) (*desktopWire, error) {
 	}
 	if !utf8.ValidString(string(config.Environment)) {
 		return nil, badRequest("Desktop.Environment must be valid UTF-8")
+	}
+	// Empty is the zero value, the server's default; a whitespace-only value
+	// is refused, as the other SDKs refuse every blank environment.
+	if config.Environment != "" && createTrim(string(config.Environment)) == "" {
+		return nil, badRequest("Desktop.Environment must not be blank")
 	}
 	body := &desktopWire{Environment: string(config.Environment)}
 	if config.Resolution != nil {

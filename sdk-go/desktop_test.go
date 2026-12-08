@@ -10,12 +10,13 @@ import (
 	"net/http"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
 
-func desktopDetail(id string, desktop any) map[string]any {
-	detail := sandboxFixture(id)
+func desktopDetail(desktop any) map[string]any {
+	detail := sandboxFixture("sbx")
 	if desktop != nil {
 		detail["desktop"] = desktop
 	}
@@ -200,10 +201,10 @@ func TestSandboxDesktop_whenReadFromADetail(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given a detail; search items that omit the desktop, as they may;
 			// and plain list items that carry it.
-			item := desktopDetail("sbx", tc.desktop)
+			item := desktopDetail(tc.desktop)
 			item["cursor"] = "c1"
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
-				"GET /sandboxes/sbx": jsonHandler(t, desktopDetail("sbx", tc.desktop)),
+				"GET /sandboxes/sbx": jsonHandler(t, desktopDetail(tc.desktop)),
 				"GET /sandboxes/search": jsonHandler(t, map[string]any{
 					"sandboxes": []any{sandboxFixture("sbx")}, "total": 1, "total_relation": "eq",
 				}),
@@ -260,7 +261,7 @@ func TestSandboxDesktop_whenTheDetailIsMalformed_refusesIt(t *testing.T) {
 		t.Run(string(encoded), func(t *testing.T) {
 			// Given a detail whose desktop breaks the contract.
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
-				"GET /sandboxes/sbx": jsonHandler(t, desktopDetail("sbx", desktop)),
+				"GET /sandboxes/sbx": jsonHandler(t, desktopDetail(desktop)),
 			})
 			client := newTestClient(t, fake.Server)
 			// When it is read.
@@ -296,4 +297,72 @@ func TestDesktopEnvironment_whenTheContractChanges_detectsDrift(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, DesktopEnvironment(environment), settings.Environment)
 	}
+}
+
+func TestCreate_whenDesktopEnvironmentIsBlank_refusesBeforeRequest(t *testing.T) {
+	// Given a server that must not be reached.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{})
+	client := newTestClient(t, fake.Server)
+	// When the environment is whitespace only.
+	_, err := client.Create(t.Context(), "", &CreateOptions{
+		Desktop: &DesktopConfig{Environment: " \t"}, Wait: NoWait,
+	})
+	// Then it is an SDK BadRequest and nothing is sent.
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.ErrorContains(t, err, "Desktop.Environment must not be blank")
+	require.Empty(t, fake.requests())
+}
+
+func TestSandboxDesktop_whenABatchedWaitReadOmitsIt_keepsTheHandles(t *testing.T) {
+	known := map[string]any{"environment": "gnome", "resolution": map[string]int{"width": 1920, "height": 1080}}
+	other := map[string]any{"environment": "xfce", "resolution": map[string]int{"width": 1280, "height": 720}}
+	for _, carried := range []bool{false, true} {
+		t.Run(strconv.FormatBool(carried), func(t *testing.T) {
+			// Given a handle that knows its desktop, and a batched wait read
+			// whose item omits it, as batch-wait snapshots do (or carries one).
+			starting := desktopDetail(known)
+			starting["status"] = "starting"
+			item := desktopDetail(nil)
+			if carried {
+				item = desktopDetail(other)
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx":        jsonHandler(t, starting),
+				"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+			})
+			client := newTestClient(t, fake.Server)
+			sandbox, err := client.Get(t.Context(), "sbx", nil)
+			require.NoError(t, err)
+			// When the wait is decided by the batched read.
+			require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second}))
+			// Then an omitted desktop keeps the handle's; a carried one replaces it.
+			want := DesktopEnvironmentGNOME
+			if carried {
+				want = DesktopEnvironmentXFCE
+			}
+			require.NotNil(t, sandbox.Info().Desktop)
+			require.Equal(t, want, sandbox.Info().Desktop.Environment)
+		})
+	}
+}
+
+func TestList_whenAToolboxLookupHasAnOutOfRangeDesktop_keepsTheItem(t *testing.T) {
+	// Given a list item without a toolbox URL, whose detail breaks the contract.
+	item := sandboxFixture("sbx")
+	delete(item, "toolbox_proxy_url")
+	item["cursor"] = "c1"
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/search": jsonHandler(t, map[string]any{
+			"sandboxes": []any{item}, "total": 1, "total_relation": "eq",
+		}),
+		"GET /sandboxes/sbx": jsonHandler(t, desktopDetail(json.RawMessage(
+			`{"environment":"xfce","resolution":{"width":2147483648,"height":720}}`))),
+	})
+	client := newTestClient(t, fake.Server)
+	// When listing.
+	page, err := client.List(t.Context(), nil)
+	// Then the page stands with the list item, as for any unreadable detail.
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	require.Nil(t, page.Items[0].Info().Desktop)
 }
