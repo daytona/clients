@@ -34,6 +34,8 @@ type Config struct {
 	// Transport optionally supplies an operator-owned HTTP pool and TLS roots.
 	// Authentication and metadata clients never follow redirects.
 	Transport http.RoundTripper
+	// Sandbox, when set, serves the Sandbox MCP instead (sandbox.go).
+	Sandbox *SandboxConfig
 }
 
 var ErrConfiguration = errors.New("invalid MCP server configuration")

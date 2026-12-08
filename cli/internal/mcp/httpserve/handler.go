@@ -50,6 +50,9 @@ func New(ctx context.Context, config Config) (*Handler, error) {
 	if config.Policy.Listen == "" {
 		config.Policy.Listen = "127.0.0.1:8080"
 	}
+	if config.Sandbox != nil {
+		return newSandbox(ctx, config)
+	}
 	resource, err := resourceURL(config.Policy)
 	if err != nil {
 		return nil, fmt.Errorf("%w: --public-url must be an HTTP(S) /mcp URL without query or credentials", err)
@@ -177,6 +180,10 @@ func (h *Handler) Close() {
 }
 
 func (h *Handler) warmup(ctx context.Context) {
+	if h.config.Sandbox != nil {
+		h.sandboxWarmup(ctx)
+		return
+	}
 	if h.config.OAuth.Issuer == "" {
 		return
 	}

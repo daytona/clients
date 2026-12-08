@@ -685,6 +685,10 @@ parameters as the hosted server.
 | `mcp serve` | `--allowed-origin ORIGIN` (repeatable) | browser origins allowed by the local listener's policy |
 | `mcp serve` | `--metrics-listen ADDR` | separate metrics listener; disabled when unset |
 | `mcp serve` | `--trusted-proxy CIDR` (repeatable) | load balancers trusted to supply the caller's address through `X-Forwarded-For` |
+| `mcp serve` | `--sandbox-token-issuer ISSUER` | serve the Sandbox MCP instead (below) |
+| `mcp serve` | `--sandbox-token-jwks-url URL` | the sandbox token issuer's key set |
+| `mcp serve` | `--toolbox-upstream [HOST=]URL` (repeatable) | the toolbox proxy that serves a host; without a host, the default |
+| `mcp serve` | `--process-activity` | the runners hold a sandbox active while a process runs |
 
 Both commands follow the CLI's API URL order: `--api-url`,
 `DAYTONA_V2_API_URL`, the profile's saved URL, then the default. Do not
@@ -805,6 +809,40 @@ token in the URL. Tokens minted without a helper must explicitly name
   For server-side OAuth authorization revocation, contact Daytona support;
   access can remain valid until the current access token expires.
 
+### Serving the Sandbox MCP
+
+`daytona mcp serve --sandbox-token-issuer …` serves the Sandbox MCP beside a
+toolbox proxy instead of the Daytona MCP: `POST /toolbox/<sandbox id>/mcp`,
+the sandbox's toolbox URL plus `/mcp`, with a sandbox access token as the
+bearer. Route that one path from the toolbox host's front to the server; the
+proxy keeps every other path.
+
+```bash
+daytona mcp serve --listen 0.0.0.0:8099 \
+  --sandbox-token-issuer https://api.example.com \
+  --sandbox-token-jwks-url https://api.example.com/.well-known/jwks.json \
+  --toolbox-upstream http://toolbox-proxy:9000 \
+  --allow-private-dial 10.0.0.0/8
+```
+
+- Each request's token is verified against the issuer's key set before its
+  body is read. Only a token with the toolbox audience is accepted: API keys,
+  OAuth tokens and anything else get 401. The token's operations decide
+  which tools are listed (`toolbox:exec` for commands and processes,
+  `toolbox:fs` for files).
+- The token is forwarded to the proxy's ordinary toolbox routes, which check
+  it again for every request; the server holds no credential of its own and
+  needs no API URL.
+- `--toolbox-upstream HOST=URL` sends a toolbox host's requests to its own
+  proxy, so one server can serve several proxies; a value without a host is
+  the default. A host with neither gets 404. The upstream URL has no path.
+  An upstream on a private address needs `--allow-private-dial` for its range.
+- Browsers (any `Origin` header), query parameters and methods other than
+  POST are refused. The server serves nothing of the Daytona MCP in this
+  mode: no `/mcp`, no OAuth and no API tools.
+- Tool calls count as activity on the sandbox. The instructions do not name
+  the sandbox's operating system.
+
 ### Organization regions (BYOC)
 
 The Daytona MCP uses ordinary toolbox routes with sandbox tokens; the
@@ -829,12 +867,13 @@ Daytona's hosted service. To keep sandbox data inside your network, run
 `daytona mcp` or `daytona mcp serve` there, or use your own proxy's
 Sandbox MCP.
 
-The Sandbox MCP requires a proxy release containing it and the
-`byoc-runner` chart value `proxy.mcp.enabled: true` (default `false`).
-`proxy.mcp.processActivity` must match whether the runners hold activity
-for running processes. Ask your region administrator to confirm that the
-installed proxy supports MCP and signed links: an older proxy can reject
-the SDK endpoint helper's token with 403. Preview links need a preview
+The Sandbox MCP in an organization region is `daytona mcp serve
+--sandbox-token-issuer` deployed beside the region's proxy (above), with the
+proxy's front routing `/toolbox/<id>/mcp` to it; `--process-activity` must
+match whether the runners hold activity for running processes. Without it,
+the region's toolbox URL plus `/mcp` answers 404. Ask your region
+administrator to confirm that it is deployed and that the installed proxy
+supports signed links. Preview links need a preview
 domain served by that proxy; file links use the region's toolbox URL.
 Neither a signed link nor its URL makes a private proxy publicly reachable.
 
