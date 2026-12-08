@@ -91,11 +91,12 @@ func TestImageGet_whenLastBuildIsReported(t *testing.T) {
 	for _, tt := range []struct {
 		name      string
 		lastBuild any
+		status    ImageBuildStatus
 	}{
-		{"no build", nil},
-		{"a known build", merged(build, known)},
+		{"no build", nil, ""},
+		{"a known build", merged(build, known), ImageBuildStatusFailed},
 		// A status, cause or charge status a later API adds is no malformed response.
-		{"later vocabularies", merged(build, later)},
+		{"later vocabularies", merged(build, later), ImageBuildStatusUnknown},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			// Given an image whose newest build is reported with it.
@@ -111,6 +112,16 @@ func TestImageGet_whenLastBuildIsReported(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "img", image.ID)
 			require.Equal(t, ImageStatusReady, image.Status)
+			if tt.lastBuild == nil {
+				require.Nil(t, image.LastBuild)
+				return
+			}
+			require.NotNil(t, image.LastBuild)
+			require.Equal(t, tt.status, image.LastBuild.Status)
+			wire, ok := tt.lastBuild.(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, wire["status"], image.LastBuild.RawStatus)
+			require.Equal(t, wire["charge_status"], image.LastBuild.RawChargeStatus)
 		})
 	}
 }

@@ -382,6 +382,30 @@ queued builds continue to be observed until completion or a deadline.
 Cancellation stops awaiting a pending callback but cannot undo its side effects;
 make asynchronous callback work cancellation-aware when needed.
 
+### Image build history
+
+Each build is one run of an image's Dockerfile on a dedicated builder. An
+image reports its newest build as `image.lastBuild` (absent for an image that
+was not built from a Dockerfile, such as a registry import or a platform
+image), and `images.listBuilds(image)` returns one page of its builds, newest
+first, by the image's id or name; `images.iterBuilds(image)` walks every page:
+
+```ts
+for await (const build of daytona.v2.images.iterBuilds('my-worker')) {
+  console.log(build.id, build.status, build.cause, build.durationSeconds, build.error)
+}
+```
+
+`status` is `running`, `succeeded` or `failed`. A failed build's `cause` says
+who caused it: `build_command`, `build_deadline` or `image_too_large` (the
+Dockerfile or the image size), or `platform`; a build that failed because of
+the platform is not charged (`billable` is `false`). `chargeStatus` says where
+the build's charge stands. A value a later API adds reads `'unknown'`, with the
+API's value on `rawStatus`, `rawCause` or `rawChargeStatus`. In
+`images.list()` results `lastBuild` comes from the search index and can
+briefly lag a build that just started or ended; `images.get()` reads it at
+once.
+
 ### Surface overview
 
 - **`daytona.v2` client** — sandbox lifecycle (`create`, `get`, `list`, `iter`,

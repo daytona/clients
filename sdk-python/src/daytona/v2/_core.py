@@ -36,6 +36,10 @@ from urllib.parse import quote, unquote
 
 from pydantic import BaseModel, ValidationError
 
+from ._gen.api import ImageBuild as ImageBuildWire
+from ._gen.api import ImageBuildCause as ImageBuildCauseWire
+from ._gen.api import ImageBuildChargeStatus as ImageBuildChargeStatusWire
+from ._gen.api import ImageBuildStatus as ImageBuildStatusWire
 from ._gen.api import LifecyclePolicy
 from ._gen.toolbox import (
     BranchList,
@@ -96,6 +100,10 @@ from .types import (
     GitFileStatus,
     GitStatus,
     Image,
+    ImageBuild,
+    ImageBuildCause,
+    ImageBuildChargeStatus,
+    ImageBuildStatus,
     ImageRef,
     ImageSource,
     JsonObject,
@@ -2800,6 +2808,64 @@ def parse_image(value: object) -> Image:
         default=data.get("default") is True,
         deprecated=data.get("deprecated") is True,
         disk_mib=_optional_int(data.get("disk_mib")),
+        last_build=_last_build(value, data),
+    )
+
+
+def _last_build(value: object, data: Mapping[str, object]) -> Optional[ImageBuild]:
+    # A validated wire model keeps its nested build as a model; a raw body has a dict.
+    wire = getattr(value, "last_build", None) if isinstance(value, BaseModel) else data.get("last_build")
+    return None if wire is None else parse_image_build(wire)
+
+
+def _wire_values(enum_type: type[Enum]) -> frozenset[str]:
+    return frozenset(str(member.value) for member in enum_type if member.name != "UNKNOWN_DEFAULT_OPEN_API")
+
+
+_IMAGE_BUILD_STATUSES: Final[frozenset[str]] = _wire_values(ImageBuildStatusWire)
+_IMAGE_BUILD_CAUSES: Final[frozenset[str]] = _wire_values(ImageBuildCauseWire)
+_IMAGE_BUILD_CHARGE_STATUSES: Final[frozenset[str]] = _wire_values(ImageBuildChargeStatusWire)
+
+
+def _is_image_build_status(value: str) -> TypeGuard[ImageBuildStatus]:
+    return value in _IMAGE_BUILD_STATUSES
+
+
+def _is_image_build_cause(value: str) -> TypeGuard[ImageBuildCause]:
+    return value in _IMAGE_BUILD_CAUSES
+
+
+def _is_image_build_charge_status(value: str) -> TypeGuard[ImageBuildChargeStatus]:
+    return value in _IMAGE_BUILD_CHARGE_STATUSES
+
+
+def parse_image_build(value: object) -> ImageBuild:
+    """One image build, checked against the contract (a raw body or a
+    validated wire model), with its open vocabularies normalized to the known
+    values or ``"unknown"`` and the wire values kept on the ``raw_*`` fields."""
+    wire = _expect_model_from_dict(value, ImageBuildWire, "image build response", ImageBuildWire.from_dict)
+    raw_status = enum_str(wire.status)
+    raw_charge_status = enum_str(wire.charge_status)
+    raw_cause = None if wire.cause is None else enum_str(wire.cause)
+    return ImageBuild(
+        id=wire.id,
+        image_id=wire.image_id,
+        status=raw_status if _is_image_build_status(raw_status) else "unknown",
+        raw_status=raw_status,
+        cpu=float(wire.cpu),
+        memory_mib=wire.memory_mib,
+        region=wire.region_id,
+        started_at=_required_timestamp(wire.started_at, "started_at"),
+        duration_seconds=wire.duration_seconds,
+        charge_status=raw_charge_status if _is_image_build_charge_status(raw_charge_status) else "unknown",
+        raw_charge_status=raw_charge_status,
+        created_at=_required_timestamp(wire.created_at, "created_at"),
+        updated_at=_required_timestamp(wire.updated_at, "updated_at"),
+        cause=None if raw_cause is None else raw_cause if _is_image_build_cause(raw_cause) else "unknown",
+        raw_cause=raw_cause,
+        error=wire.error,
+        ended_at=parse_timestamp(wire.ended_at),
+        billable=wire.billable,
     )
 
 

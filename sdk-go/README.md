@@ -327,6 +327,30 @@ if err != nil {
 
 Delete the image only after its sandboxes have been deleted.
 
+**Image build history.** Each build is one run of an image's Dockerfile on a
+dedicated builder. `Image.LastBuild` is the image's newest build (nil for an
+image that was not built from a Dockerfile, such as a registry import or a
+platform image); `Images().ListBuilds` returns one page of an image's builds,
+newest first, by its ID or name, and `ListBuildsAll` walks every page:
+
+```go
+for build, err := range client.Images().ListBuildsAll(ctx, "py-pandas", nil) {
+	if err != nil {
+		return err
+	}
+	fmt.Println(build.ID, build.Status, build.Cause, build.Duration, build.Error)
+}
+```
+
+A failed build's `Cause` says who caused it: `ImageBuildCauseBuildCommand`,
+`ImageBuildCauseBuildDeadline` or `ImageBuildCauseImageTooLarge` (the
+Dockerfile or the image size), or `ImageBuildCausePlatform`; a build that
+failed because of the platform is not charged (`*Billable` is false). A value a
+later API adds maps to the `...Unknown` constant, with the API's value on
+`RawStatus`, `RawCause` or `RawChargeStatus`. In `List` results `LastBuild`
+comes from the search index and can briefly lag a build that just started or
+ended; `Get` reads it at once.
+
 **Private registries.** `client.Registries()` stores the credentials image
 pulls and builds use to reach a private registry. `List`, `ListAll` and `Get`
 return metadata only: passwords are write-only and never returned.

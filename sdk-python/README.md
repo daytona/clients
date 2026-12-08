@@ -450,6 +450,29 @@ Cancelling the task that awaits `follow_build_logs` propagates as ordinary
 keyboard interrupt is surfaced as `BuildLogInterruptedError` with
 `code="BUILD_LOG_CANCELED"` so the last checkpoint remains available.
 
+### Image build history
+
+Each build is one run of an image's Dockerfile on a dedicated builder. An
+image reports its newest build as `image.last_build` (`None` for an image that
+was not built from a Dockerfile, such as a registry import or a platform
+image), and `images.list_builds(image)` returns one page of its builds, newest
+first, by the image's id or name; `images.iter_builds(image)` walks every page:
+
+```python
+for build in d.v2.images.iter_builds("my-worker"):
+    print(build.id, build.status, build.cause, build.duration_seconds, build.error)
+```
+
+`status` is `running`, `succeeded` or `failed`. A failed build's `cause` says
+who caused it: `build_command`, `build_deadline` or `image_too_large` (the
+Dockerfile or the image size), or `platform`; a build that failed because of
+the platform is not charged (`billable` is `False`). `charge_status` says
+where the build's charge stands. A value a later API adds reads `"unknown"`,
+with the API's value on `raw_status`, `raw_cause` or `raw_charge_status`.
+In `images.list()` results `last_build` comes from the search index and can
+briefly lag a build that just started or ended; `images.get()` reads it at
+once.
+
 ### Surface overview
 
 - **`Daytona` client** (sync) and **`AsyncDaytona`** (async) — sandbox

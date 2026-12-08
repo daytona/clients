@@ -94,7 +94,12 @@ func imageOptionalFields(object jsonObject, result *Image) error {
 		result.DiskGiB = &gib
 	}
 	if present(object["source"]) {
-		result.Source, err = parseImageSource(object["source"])
+		if result.Source, err = parseImageSource(object["source"]); err != nil {
+			return err
+		}
+	}
+	if present(object["last_build"]) {
+		result.LastBuild, err = parseImageBuild(object["last_build"])
 	}
 	return err
 }

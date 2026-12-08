@@ -50,6 +50,8 @@ it.each([
   const image = await new ImagesService(INTERNAL, http).get('img-one')
   expect(image).toMatchObject({ id: 'img-one', status: 'ready' })
   expect(image).not.toHaveProperty('last_build')
+  if (lastBuild === null) expect(image.lastBuild).toBeUndefined()
+  else expect(image.lastBuild).toMatchObject({ rawStatus: lastBuild.status, rawChargeStatus: lastBuild.charge_status })
 })
 
 it('normalizes absent image metadata to undefined, name and disk size included', () => {

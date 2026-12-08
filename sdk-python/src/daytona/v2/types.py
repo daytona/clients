@@ -69,6 +69,19 @@ CpuArch = Literal["amd64", "arm64"]
 #: An image's build status; the API may add values, so any string can appear.
 ImageStatus = Union[Literal["pending", "building", "ready", "failed"], str]
 
+#: The status of one image build; a value this release does not know is
+#: ``"unknown"`` (the wire value is on ``raw_status``).
+ImageBuildStatus = Literal["running", "succeeded", "failed", "unknown"]
+#: Who caused a failed image build: the Dockerfile's build command, the build's
+#: time limit, the image size limit, or the platform; ``"unknown"`` for a value
+#: this release does not know (the wire value is on ``raw_cause``).
+ImageBuildCause = Literal["build_command", "build_deadline", "image_too_large", "platform", "unknown"]
+#: Where an image build's charge stands; ``"unknown"`` for a value this release
+#: does not know (the wire value is on ``raw_charge_status``).
+ImageBuildChargeStatus = Literal[
+    "pending", "sent", "dry_run", "off", "not_billable", "failed", "reversed", "unknown"
+]
+
 SandboxState = Literal[
     "queued",
     "creating",
@@ -1080,6 +1093,41 @@ ImageSource = Union[
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class ImageBuild:
+    """One build of an image: one run of its Dockerfile on a dedicated builder.
+
+    ``status``, ``cause`` and ``charge_status`` hold the values this release
+    knows, or ``"unknown"``; the wire value is kept on the ``raw_*`` sibling.
+    ``cause`` and ``error`` are set only for a failed build; ``ended_at`` and
+    ``billable`` are ``None`` while the build runs. ``duration_seconds`` is how
+    long the build ran, or, while it runs, the time elapsed so far. A build
+    that failed because of the platform is not charged.
+    """
+
+    id: str
+    image_id: str
+    status: ImageBuildStatus
+    raw_status: str
+    #: The builder's reserved CPU, in cores.
+    cpu: float
+    #: The builder's reserved memory, in MiB.
+    memory_mib: int
+    #: The region the build ran in.
+    region: str
+    started_at: datetime
+    duration_seconds: int
+    charge_status: ImageBuildChargeStatus
+    raw_charge_status: str
+    created_at: datetime
+    updated_at: datetime
+    cause: Optional[ImageBuildCause] = None
+    raw_cause: Optional[str] = None
+    error: Optional[str] = None
+    ended_at: Optional[datetime] = None
+    billable: Optional[bool] = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class Image:
     id: str
     name: Optional[str]
@@ -1120,6 +1168,11 @@ class Image:
     # the create omits `disk_mib`. Set for macOS snapshots; None for every
     # other image or when unavailable.
     disk_mib: Optional[int] = None
+    # The image's newest build; None for an image that was not built from a
+    # Dockerfile (every platform image included). In `list()` results it is
+    # read from the search index, so it can briefly lag a build that just
+    # started or ended; `get()` reads it at once.
+    last_build: Optional[ImageBuild] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

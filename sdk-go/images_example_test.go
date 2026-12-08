@@ -74,3 +74,30 @@ func ExampleImages_BuildFromContext() {
 	}
 	fmt.Println(image.Status)
 }
+
+func ExampleImages_ListBuildsAll() {
+	ctx := context.Background()
+	client, err := daytona.New()
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer func() {
+		if closeErr := client.Close(); closeErr != nil {
+			fmt.Println(closeErr)
+		}
+	}()
+
+	// Every build of an image, newest first, by its ID or name.
+	for build, err := range client.Images().ListBuildsAll(ctx, "python312-pandas", nil) {
+		if err != nil {
+			fmt.Println(err)
+			return
+		}
+		if build.Status == daytona.ImageBuildStatusFailed {
+			fmt.Println(build.ID, build.Cause, build.Error)
+			continue
+		}
+		fmt.Println(build.ID, build.Status, build.Duration)
+	}
+}
