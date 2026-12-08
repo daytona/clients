@@ -101,6 +101,14 @@ def test_an_image_with_its_last_build_still_maps(last_build: object) -> None:
     assert detail.status == page.items[0].status == "ready"
 
 
+@pytest.mark.parametrize("base_image", [None, "python:3.12-slim"])
+def test_an_image_with_its_base_image_still_maps(base_image: object) -> None:
+    detail = expect_image(_image("img", base_image=base_image))
+    page = expect_images_page({"images": [_image("img", base_image=base_image)], "next_cursor": None})
+    assert detail.id == page.items[0].id == "img"
+    assert detail.status == page.items[0].status == "ready"
+
+
 @pytest.mark.parametrize(
     ("source", "field"),
     [

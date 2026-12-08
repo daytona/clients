@@ -52,6 +52,18 @@ it.each([
   expect(image).not.toHaveProperty('last_build')
 })
 
+it.each([
+  ['no base image', null],
+  ['a base image', 'python:3.12-slim'],
+])('maps an image whose base_image reports %s', async (_label, baseImage) => {
+  const detail = await new ImagesService(INTERNAL, artifactApi(imageWire({ base_image: baseImage })).http).get('img-one')
+  const page = await new ImagesService(INTERNAL, artifactApi({ images: [imageWire({ base_image: baseImage })], next_cursor: null }).http).list()
+  for (const image of [detail, page.items[0]]) {
+    expect(image).toMatchObject({ id: 'img-one', status: 'ready' })
+    expect(image).not.toHaveProperty('base_image')
+  }
+})
+
 it('normalizes absent image metadata to undefined, name and disk size included', () => {
   // Given optional fields explicitly null on the wire.
   const wire = imageWire({ name: null, source: null, bytes: null, layer_count: null, error: null, expires_at: null, disk_mib: null })
