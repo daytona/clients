@@ -128,6 +128,7 @@ const (
 	SNAPSHOTTOOLARGE                    ApiErrorCode = "SNAPSHOT_TOO_LARGE"
 	SOURCEAMBIGUOUS                     ApiErrorCode = "SOURCE_AMBIGUOUS"
 	STALENETWORKPOLICYREVISION          ApiErrorCode = "STALE_NETWORK_POLICY_REVISION"
+	STALEPROCESSEXITACTION              ApiErrorCode = "STALE_PROCESS_EXIT_ACTION"
 	STALESECRETSREVISION                ApiErrorCode = "STALE_SECRETS_REVISION"
 	TOOMANYREQUESTS                     ApiErrorCode = "TOO_MANY_REQUESTS"
 	UNAUTHORIZED                        ApiErrorCode = "UNAUTHORIZED"
@@ -381,6 +382,8 @@ func (e ApiErrorCode) Valid() bool {
 	case SOURCEAMBIGUOUS:
 		return true
 	case STALENETWORKPOLICYREVISION:
+		return true
+	case STALEPROCESSEXITACTION:
 		return true
 	case STALESECRETSREVISION:
 		return true
@@ -1333,19 +1336,19 @@ func (e InvoiceType) Valid() bool {
 
 // Defines values for LifecycleAction.
 const (
-	Delete LifecycleAction = "delete"
-	Pause  LifecycleAction = "pause"
-	Stop   LifecycleAction = "stop"
+	LifecycleActionDelete LifecycleAction = "delete"
+	LifecycleActionPause  LifecycleAction = "pause"
+	LifecycleActionStop   LifecycleAction = "stop"
 )
 
 // Valid indicates whether the value is a known member of the LifecycleAction enum.
 func (e LifecycleAction) Valid() bool {
 	switch e {
-	case Delete:
+	case LifecycleActionDelete:
 		return true
-	case Pause:
+	case LifecycleActionPause:
 		return true
-	case Stop:
+	case LifecycleActionStop:
 		return true
 	default:
 		return false
@@ -1664,6 +1667,48 @@ func (e PortalIntent) Valid() bool {
 	case Dsync:
 		return true
 	case Sso:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProcessExitActionKind.
+const (
+	ProcessExitActionKindDelete ProcessExitActionKind = "delete"
+	ProcessExitActionKindPause  ProcessExitActionKind = "pause"
+	ProcessExitActionKindStop   ProcessExitActionKind = "stop"
+)
+
+// Valid indicates whether the value is a known member of the ProcessExitActionKind enum.
+func (e ProcessExitActionKind) Valid() bool {
+	switch e {
+	case ProcessExitActionKindDelete:
+		return true
+	case ProcessExitActionKindPause:
+		return true
+	case ProcessExitActionKindStop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProcessExitActionStatus.
+const (
+	Armed ProcessExitActionStatus = "armed"
+	Fired ProcessExitActionStatus = "fired"
+	Unset ProcessExitActionStatus = "unset"
+)
+
+// Valid indicates whether the value is a known member of the ProcessExitActionStatus enum.
+func (e ProcessExitActionStatus) Valid() bool {
+	switch e {
+	case Armed:
+		return true
+	case Fired:
+		return true
+	case Unset:
 		return true
 	default:
 		return false
@@ -2978,6 +3023,12 @@ type CpuCatalog struct {
 
 // CpuCatalogRegion CPU defaults for one included region.
 type CpuCatalogRegion struct {
+	// AutomaticPlacement Whether a create can be placed in this region without naming it: one
+	// that names no region (when no default region is pinned) or names a
+	// region that contains this one. `false`: only a create that names this
+	// region lands here. Not a health or capacity signal.
+	AutomaticPlacement bool `json:"automatic_placement"`
+
 	// DefaultArch Default CPU architecture for an unhinted create.
 	DefaultArch CpuArchitecture `json:"default_arch"`
 
@@ -3383,6 +3434,18 @@ type CreateSandboxImageRequest struct {
 
 	// Name The project-unique image name, or `null` for an anonymous image.
 	Name *string `json:"name,omitempty"`
+}
+
+// CreateSandboxProcessExitActionRequest The body of `POST /sandboxes/{id}/process-exit-action`.
+type CreateSandboxProcessExitActionRequest struct {
+	// Action What to do with the sandbox once the process exits.
+	Action ProcessExitActionKind `json:"action"`
+
+	// DelaySeconds Seconds to wait after the process exits before the action runs.
+	DelaySeconds *int64 `json:"delay_seconds,omitempty"`
+
+	// Pid The process to watch, by its id inside the sandbox. It must be running.
+	Pid int32 `json:"pid"`
 }
 
 // CreateSandboxRequest Settings for creating a Linux sandbox from an image.
@@ -3796,6 +3859,12 @@ type Image struct {
 	// Anonymous Whether the image has no permanent name.
 	Anonymous bool `json:"anonymous"`
 
+	// BaseImage The base image reference of the final stage of the Dockerfile, as
+	// written in its `FROM`. Null for an image that was not built from a
+	// Dockerfile, for a Dockerfile image built before this field existed,
+	// and for a base reference that the API does not store.
+	BaseImage *string `json:"base_image,omitempty"`
+
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
 
@@ -3979,6 +4048,12 @@ type ImageConversion struct {
 type ImageListItem struct {
 	// Anonymous Whether the image has no permanent name.
 	Anonymous bool `json:"anonymous"`
+
+	// BaseImage The base image reference of the final stage of the Dockerfile, as
+	// written in its `FROM`. Null for an image that was not built from a
+	// Dockerfile, for a Dockerfile image built before this field existed,
+	// and for a base reference that the API does not store.
+	BaseImage *string `json:"base_image,omitempty"`
 
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
@@ -5618,6 +5693,13 @@ type PrivacyPolicyStatus struct {
 	Version *string `json:"version,omitempty"`
 }
 
+// ProcessExitActionKind The lifecycle action a process exit runs.
+type ProcessExitActionKind string
+
+// ProcessExitActionStatus `unset`: nothing is armed. `armed`: the process runs. `fired`: the process
+// exited and the delay elapsed; the action is being requested.
+type ProcessExitActionStatus string
+
 // Project defines model for Project.
 type Project struct {
 	// CreatedAt When the project was created.
@@ -6136,6 +6218,11 @@ type RegionList struct {
 	// names no region to this region's `api_base_url`. `null` when that
 	// region is not listed.
 	DefaultRegionId *string `json:"default_region_id"`
+
+	// DefaultRegionPinned Whether a create that names no region is placed in the default region.
+	// `true` when the project or organization sets one. `false`: the create
+	// is placed in a region that accepts automatic placement.
+	DefaultRegionPinned bool `json:"default_region_pinned"`
 
 	// Regions Every listed region in tree order: Earth first, then each region followed by the regions inside it.
 	Regions []Region `json:"regions"`
@@ -6814,6 +6901,30 @@ type SandboxPortPage struct {
 
 	// Ports Exposed sandbox ports in this page.
 	Ports []SandboxPort `json:"ports"`
+}
+
+// SandboxProcessExitAction A sandbox's process-exit action. Every field but `status` is `null` when
+// `status` is `unset`.
+type SandboxProcessExitAction struct {
+	// Action What happens to the sandbox once the process exits.
+	Action *ProcessExitActionKind `json:"action,omitempty"`
+
+	// CreatedAt When the action was armed. `null` for an action armed in another
+	// sandbox whose memory this sandbox was restored from.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+
+	// DelaySeconds Seconds between the process's exit and the action.
+	DelaySeconds *int64 `json:"delay_seconds,omitempty"`
+
+	// Id The action's id. Send it in `If-Match` to cancel the action.
+	Id *string `json:"id,omitempty"`
+
+	// Pid The watched process's id inside the sandbox.
+	Pid *int32 `json:"pid,omitempty"`
+
+	// Status `unset` when no process exit action is armed, `armed` while the process
+	// runs, `fired` once it has exited and the delay has elapsed.
+	Status ProcessExitActionStatus `json:"status"`
 }
 
 // SandboxResourceLimits The largest resources one Linux sandbox may be created with: the
@@ -9124,6 +9235,12 @@ type ListSandboxPortsParams struct {
 // CreateSandboxSignedPreviewUrlJSONBody defines parameters for CreateSandboxSignedPreviewUrl.
 type CreateSandboxSignedPreviewUrlJSONBody = CreateSandboxSignedPreviewUrlRequest
 
+// DeleteSandboxProcessExitActionParams defines parameters for DeleteSandboxProcessExitAction.
+type DeleteSandboxProcessExitActionParams struct {
+	// IfMatch The `id` of the process exit action to cancel
+	IfMatch string `json:"If-Match"`
+}
+
 // SetSandboxSecretsParams defines parameters for SetSandboxSecrets.
 type SetSandboxSecretsParams struct {
 	// IfMatch The `ETag` from the last read or update of these secrets
@@ -9543,6 +9660,9 @@ type SetSandboxPortJSONRequestBody = SetSandboxPortRequest
 
 // CreateSandboxSignedPreviewUrlJSONRequestBody defines body for CreateSandboxSignedPreviewUrl for application/json ContentType.
 type CreateSandboxSignedPreviewUrlJSONRequestBody = CreateSandboxSignedPreviewUrlJSONBody
+
+// CreateSandboxProcessExitActionJSONRequestBody defines body for CreateSandboxProcessExitAction for application/json ContentType.
+type CreateSandboxProcessExitActionJSONRequestBody = CreateSandboxProcessExitActionRequest
 
 // SetSandboxSecretsJSONRequestBody defines body for SetSandboxSecrets for application/json ContentType.
 type SetSandboxSecretsJSONRequestBody = SetSandboxSecretsRequest
