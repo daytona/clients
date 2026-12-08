@@ -2621,6 +2621,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandboxes/{sandbox_id}/process-exit-action": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get the sandbox process exit action */
+        get: operations["get_sandbox_process_exit_action"];
+        put?: never;
+        /**
+         * Create a sandbox process exit action
+         * @description Deletes, stops or pauses the sandbox when a process inside it exits. The sandbox must be running, and it holds one process exit action at a time. A `delete` action also needs the permission to delete the sandbox.
+         */
+        post: operations["create_sandbox_process_exit_action"];
+        /**
+         * Delete the sandbox process exit action
+         * @description Cancels the process exit action named by `If-Match`, unless it has already fired. Cancelling a `delete` action also needs the permission to delete the sandbox.
+         */
+        delete: operations["delete_sandbox_process_exit_action"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sandboxes/{sandbox_id}/reset-idle-timer": {
         parameters: {
             query?: never;
@@ -3567,7 +3592,7 @@ export interface components {
          * @description Stable machine-readable error codes, returned as `ErrorBody.code`
          *     when `source` is `DAYTONA_API`.
          */
-        ApiErrorCode: ("ORG_SUSPENDED" | "SANDBOX_ABUSE_HOLD" | "PROJECT_BUDGET_EXCEEDED" | "FEATURE_NOT_ENABLED" | "ENTITLEMENT_REQUIRED" | "EMAIL_ACCESS_DENIED" | "GPU_ACCESS_UNDER_REVIEW" | "SIGNUP_NOT_INVITED" | "USER_SUSPENDED" | "OVERLOADED" | "DELETE_LOCK_TIMEOUT" | "RATE_LIMITED" | "LIMIT_EXCEEDED" | "IMAGE_TOO_LARGE" | "SNAPSHOT_TOO_LARGE" | "IF_MATCH_REQUIRED" | "STALE_SECRETS_REVISION" | "SECRETS_TRANSITION_IN_PROGRESS" | "STALE_NETWORK_POLICY_REVISION" | "SECRET_ALREADY_EXISTS" | "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL" | "NETWORK_POLICY_TRANSITION_IN_PROGRESS" | "SANDBOX_TRANSITION_IN_PROGRESS" | "BILLING_DISABLED" | "BILLING_UNREACHABLE" | "BILLING_UNAVAILABLE" | "BILLING_NOT_PROVISIONED" | "CHARGE_NOT_FOUND" | "INVOICE_NOT_FOUND" | "COUPON_NOT_FOUND" | "COUPON_EXPIRED" | "COUPON_LIMIT_REACHED" | "COUPON_ALREADY_REDEEMED" | "INVOICE_NOT_FINALIZED" | "INVOICE_NOT_PAYABLE" | "CHARGE_NOT_SUCCEEDED" | "PLAN_UNCHANGED" | "PLAN_CHANGE_PENDING" | "PLAN_MANAGED_BY_OPERATOR" | "PAYMENT_METHOD_REQUIRED" | "BILLING_ACCOUNT_CONFLICT" | "UNKNOWN_PLAN" | "PLAN_REQUIRES_SALES" | "AUTOMATIC_TOP_UP_NOT_AVAILABLE" | "SEARCH_NOT_CONFIGURED" | "SEARCH_UNAVAILABLE" | "WEBHOOKS_NOT_CONFIGURED" | "WEBHOOKS_NOT_INITIALIZED" | "WEBHOOKS_PROVIDER_UNAVAILABLE" | "UNSUPPORTED_VOLUME_TYPE" | "BUCKET_CREATE_FAILED" | "BUCKET_DELETE_FAILED" | "BUCKET_NOT_EMPTY" | "ORIGIN_IMPORT_ONLY" | "READ_ONLY_UNSUPPORTED" | "VOLUME_NOT_FOUND" | "WORKLOAD_PLANE_ELSEWHERE" | "MANAGEMENT_PLANE_ELSEWHERE" | "NOT_SUPPORTED_FOR_CLASS" | "INVALID_FOR_SOURCE" | "ROLE_IN_USE" | "MEMBERSHIP_EDITS_FROZEN" | "USAGE_UNAVAILABLE" | "BAD_RANGE" | "BAD_RESOLUTION" | "BILLING_FORBIDDEN" | "BILLING_ERROR" | "PLACEMENT_UNAVAILABLE" | "REGION_UNAVAILABLE" | "SOURCE_AMBIGUOUS" | "CREATE_BODY_TOO_LARGE" | "NO_ACTIVE_RESERVATION" | "NO_FREE_SLOT" | "RESERVATION_NOT_FOUND" | "NO_MAC_AVAILABLE" | "MAC_DISK_FULL" | "DISK_NOT_READY" | "AUTO_RESERVE_LIMIT_REACHED" | "IDEMPOTENCY_KEY_REUSED" | "INSUFFICIENT_BALANCE" | "CHARGE_FAILED" | "ECR_CREDENTIALS_INVALID" | "ECR_ACCOUNT_MISMATCH" | "ECR_OWNERSHIP_UNVERIFIABLE" | "BUCKET_ROLE_INVALID" | "BUCKET_ROLE_UNVERIFIABLE" | "IMAGE_NOT_FOUND" | "IMAGE_NOT_READY" | "IMAGE_BUILD_FAILED" | "DEFAULT_IMAGE_NOT_CONFIGURED" | "IMAGE_FORMAT_OUTDATED" | "IMAGE_CLASS_MISMATCH" | "IMAGE_NAME_TAKEN" | "IMAGE_NAME_RESERVED" | "IDLE_OUT_OF_RANGE" | "CREATE_TTL_OUT_OF_RANGE" | "SNAPSHOT_NOT_FOUND" | "SNAPSHOT_NOT_READY" | "SNAPSHOT_CLASS_MISMATCH" | "SNAPSHOT_IN_PROGRESS" | "IMPORTED_KEY_ALWAYS_SYNCED" | "KEY_SYNC_NOT_APPLICABLE" | "V0_BRIDGE_UNAVAILABLE" | "V0_SANDBOX_NOT_FOUND" | "V0_SANDBOX_NOT_IMPORTABLE" | "V0_BACKUP_REGISTRY_UNCONFIGURED" | "V0_MIGRATION_DEFAULT_PROJECT_ONLY" | "INVALID_PARENT_REGION" | "INVALID_SANDBOX_CIDR" | "INVALID_PREVIEW_DOMAIN" | "INVALID_TOOLBOX_PROXY_URL" | "REGION_NOT_FOUND" | "REGION_LIMIT_REACHED" | "REGION_NOT_EMPTY" | "REGION_SUBNETS_EXHAUSTED" | "RUNNER_HAS_SANDBOXES" | "NOT_FOUND" | "UNAUTHORIZED" | "FORBIDDEN" | "BAD_REQUEST" | "PAYMENT_REQUIRED" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "UNPROCESSABLE_ENTITY" | "TOO_MANY_REQUESTS" | "SERVICE_UNAVAILABLE" | "NOT_IMPLEMENTED" | "BAD_GATEWAY" | "GATEWAY_TIMEOUT" | "INTERNAL_SERVER_ERROR") | (string & {});
+        ApiErrorCode: ("ORG_SUSPENDED" | "SANDBOX_ABUSE_HOLD" | "PROJECT_BUDGET_EXCEEDED" | "FEATURE_NOT_ENABLED" | "ENTITLEMENT_REQUIRED" | "EMAIL_ACCESS_DENIED" | "GPU_ACCESS_UNDER_REVIEW" | "SIGNUP_NOT_INVITED" | "USER_SUSPENDED" | "OVERLOADED" | "DELETE_LOCK_TIMEOUT" | "RATE_LIMITED" | "LIMIT_EXCEEDED" | "IMAGE_TOO_LARGE" | "SNAPSHOT_TOO_LARGE" | "IF_MATCH_REQUIRED" | "STALE_SECRETS_REVISION" | "SECRETS_TRANSITION_IN_PROGRESS" | "STALE_NETWORK_POLICY_REVISION" | "STALE_PROCESS_EXIT_ACTION" | "SECRET_ALREADY_EXISTS" | "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL" | "NETWORK_POLICY_TRANSITION_IN_PROGRESS" | "SANDBOX_TRANSITION_IN_PROGRESS" | "BILLING_DISABLED" | "BILLING_UNREACHABLE" | "BILLING_UNAVAILABLE" | "BILLING_NOT_PROVISIONED" | "CHARGE_NOT_FOUND" | "INVOICE_NOT_FOUND" | "COUPON_NOT_FOUND" | "COUPON_EXPIRED" | "COUPON_LIMIT_REACHED" | "COUPON_ALREADY_REDEEMED" | "INVOICE_NOT_FINALIZED" | "INVOICE_NOT_PAYABLE" | "CHARGE_NOT_SUCCEEDED" | "PLAN_UNCHANGED" | "PLAN_CHANGE_PENDING" | "PLAN_MANAGED_BY_OPERATOR" | "PAYMENT_METHOD_REQUIRED" | "BILLING_ACCOUNT_CONFLICT" | "UNKNOWN_PLAN" | "PLAN_REQUIRES_SALES" | "AUTOMATIC_TOP_UP_NOT_AVAILABLE" | "SEARCH_NOT_CONFIGURED" | "SEARCH_UNAVAILABLE" | "WEBHOOKS_NOT_CONFIGURED" | "WEBHOOKS_NOT_INITIALIZED" | "WEBHOOKS_PROVIDER_UNAVAILABLE" | "UNSUPPORTED_VOLUME_TYPE" | "BUCKET_CREATE_FAILED" | "BUCKET_DELETE_FAILED" | "BUCKET_NOT_EMPTY" | "ORIGIN_IMPORT_ONLY" | "READ_ONLY_UNSUPPORTED" | "VOLUME_NOT_FOUND" | "WORKLOAD_PLANE_ELSEWHERE" | "MANAGEMENT_PLANE_ELSEWHERE" | "NOT_SUPPORTED_FOR_CLASS" | "INVALID_FOR_SOURCE" | "ROLE_IN_USE" | "MEMBERSHIP_EDITS_FROZEN" | "USAGE_UNAVAILABLE" | "BAD_RANGE" | "BAD_RESOLUTION" | "BILLING_FORBIDDEN" | "BILLING_ERROR" | "PLACEMENT_UNAVAILABLE" | "REGION_UNAVAILABLE" | "SOURCE_AMBIGUOUS" | "CREATE_BODY_TOO_LARGE" | "NO_ACTIVE_RESERVATION" | "NO_FREE_SLOT" | "RESERVATION_NOT_FOUND" | "NO_MAC_AVAILABLE" | "MAC_DISK_FULL" | "DISK_NOT_READY" | "AUTO_RESERVE_LIMIT_REACHED" | "IDEMPOTENCY_KEY_REUSED" | "INSUFFICIENT_BALANCE" | "CHARGE_FAILED" | "ECR_CREDENTIALS_INVALID" | "ECR_ACCOUNT_MISMATCH" | "ECR_OWNERSHIP_UNVERIFIABLE" | "BUCKET_ROLE_INVALID" | "BUCKET_ROLE_UNVERIFIABLE" | "IMAGE_NOT_FOUND" | "IMAGE_NOT_READY" | "IMAGE_BUILD_FAILED" | "DEFAULT_IMAGE_NOT_CONFIGURED" | "IMAGE_FORMAT_OUTDATED" | "IMAGE_CLASS_MISMATCH" | "IMAGE_NAME_TAKEN" | "IMAGE_NAME_RESERVED" | "IDLE_OUT_OF_RANGE" | "CREATE_TTL_OUT_OF_RANGE" | "SNAPSHOT_NOT_FOUND" | "SNAPSHOT_NOT_READY" | "SNAPSHOT_CLASS_MISMATCH" | "SNAPSHOT_IN_PROGRESS" | "IMPORTED_KEY_ALWAYS_SYNCED" | "KEY_SYNC_NOT_APPLICABLE" | "V0_BRIDGE_UNAVAILABLE" | "V0_SANDBOX_NOT_FOUND" | "V0_SANDBOX_NOT_IMPORTABLE" | "V0_BACKUP_REGISTRY_UNCONFIGURED" | "V0_MIGRATION_DEFAULT_PROJECT_ONLY" | "INVALID_PARENT_REGION" | "INVALID_SANDBOX_CIDR" | "INVALID_PREVIEW_DOMAIN" | "INVALID_TOOLBOX_PROXY_URL" | "REGION_NOT_FOUND" | "REGION_LIMIT_REACHED" | "REGION_NOT_EMPTY" | "REGION_SUBNETS_EXHAUSTED" | "RUNNER_HAS_SANDBOXES" | "NOT_FOUND" | "UNAUTHORIZED" | "FORBIDDEN" | "BAD_REQUEST" | "PAYMENT_REQUIRED" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "UNPROCESSABLE_ENTITY" | "TOO_MANY_REQUESTS" | "SERVICE_UNAVAILABLE" | "NOT_IMPLEMENTED" | "BAD_GATEWAY" | "GATEWAY_TIMEOUT" | "INTERNAL_SERVER_ERROR") | (string & {});
         /** @description An accepted asynchronous operation. */
         AsyncOperation: {
             /** @description The ID of the resource the operation acts on. */
@@ -4196,6 +4221,13 @@ export interface components {
         };
         /** @description CPU defaults for one included region. */
         CpuCatalogRegion: {
+            /**
+             * @description Whether a create can be placed in this region without naming it: one
+             *     that names no region (when no default region is pinned) or names a
+             *     region that contains this one. `false`: only a create that names this
+             *     region lands here. Not a health or capacity signal.
+             */
+            automatic_placement: boolean;
             /** @description Default CPU architecture for an unhinted create. */
             default_arch: components["schemas"]["CpuArchitecture"];
             /** @description Default CPU type for an unhinted create, when configured. */
@@ -4664,6 +4696,22 @@ export interface components {
              */
             name?: string | null;
         };
+        /** @description The body of `POST /sandboxes/{id}/process-exit-action`. */
+        CreateSandboxProcessExitActionRequest: {
+            /** @description What to do with the sandbox once the process exits. */
+            action: components["schemas"]["ProcessExitActionKind"];
+            /**
+             * Format: int64
+             * @description Seconds to wait after the process exits before the action runs.
+             * @default 0
+             */
+            delay_seconds: number;
+            /**
+             * Format: int32
+             * @description The process to watch, by its id inside the sandbox. It must be running.
+             */
+            pid: number;
+        };
         /** @description Settings for creating a Linux sandbox from an image. */
         CreateSandboxRequest: {
             /**
@@ -5107,6 +5155,14 @@ export interface components {
             /** @description Whether the image has no permanent name. */
             anonymous: boolean;
             /**
+             * @description The base image reference of the final stage of the Dockerfile, as
+             *     written in its `FROM`. Null for an image that was not built from a
+             *     Dockerfile, for a Dockerfile image built before this field existed,
+             *     and for a base reference that the API does not store.
+             * @example python:3.12-slim
+             */
+            base_image?: string | null;
+            /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
@@ -5328,6 +5384,14 @@ export interface components {
         ImageListItem: {
             /** @description Whether the image has no permanent name. */
             anonymous: boolean;
+            /**
+             * @description The base image reference of the final stage of the Dockerfile, as
+             *     written in its `FROM`. Null for an image that was not built from a
+             *     Dockerfile, for a Dockerfile image built before this field existed,
+             *     and for a base reference that the API does not store.
+             * @example python:3.12-slim
+             */
+            base_image?: string | null;
             /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
@@ -6932,6 +6996,13 @@ export interface components {
              */
             version?: string | null;
         };
+        /** @description The lifecycle action a process exit runs. */
+        ProcessExitActionKind: ("delete" | "stop" | "pause") | (string & {});
+        /**
+         * @description `unset`: nothing is armed. `armed`: the process runs. `fired`: the process
+         *     exited and the delay elapsed; the action is being requested.
+         */
+        ProcessExitActionStatus: ("unset" | "armed" | "fired") | (string & {});
         Project: {
             /**
              * Format: date-time
@@ -7360,6 +7431,12 @@ export interface components {
              * @example region-a
              */
             default_region_id: string | null;
+            /**
+             * @description Whether a create that names no region is placed in the default region.
+             *     `true` when the project or organization sets one. `false`: the create
+             *     is placed in a region that accepts automatic placement.
+             */
+            default_region_pinned: boolean;
             /** @description Every listed region in tree order: Earth first, then each region followed by the regions inside it. */
             regions: components["schemas"]["Region"][];
         };
@@ -7900,6 +7977,37 @@ export interface components {
             next_cursor?: string | null;
             /** @description Exposed sandbox ports in this page. */
             ports: components["schemas"]["SandboxPort"][];
+        };
+        /**
+         * @description A sandbox's process-exit action. Every field but `status` is `null` when
+         *     `status` is `unset`.
+         */
+        SandboxProcessExitAction: {
+            /** @description What happens to the sandbox once the process exits. */
+            action?: null | components["schemas"]["ProcessExitActionKind"];
+            /**
+             * Format: date-time
+             * @description When the action was armed. `null` for an action armed in another
+             *     sandbox whose memory this sandbox was restored from.
+             */
+            created_at?: string | null;
+            /**
+             * Format: int64
+             * @description Seconds between the process's exit and the action.
+             */
+            delay_seconds?: number | null;
+            /** @description The action's id. Send it in `If-Match` to cancel the action. */
+            id?: string | null;
+            /**
+             * Format: int32
+             * @description The watched process's id inside the sandbox.
+             */
+            pid?: number | null;
+            /**
+             * @description `unset` when no process exit action is armed, `armed` while the process
+             *     runs, `fired` once it has exited and the delay has elapsed.
+             */
+            status: components["schemas"]["ProcessExitActionStatus"];
         };
         /**
          * @description The largest resources one Linux sandbox may be created with: the
@@ -21013,6 +21121,229 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    get_sandbox_process_exit_action: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The sandbox ID */
+                sandbox_id: components["parameters"]["SandboxId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The process exit action */
+            200: {
+                headers: {
+                    /** @description The process exit action's id, for `If-Match` on cancel; absent when none is armed */
+                    ETag?: string;
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxProcessExitAction"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Sandbox not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, or does not support process exit actions yet (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description The sandbox did not answer; retry shortly (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    create_sandbox_process_exit_action: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The sandbox ID */
+                sandbox_id: components["parameters"]["SandboxId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateSandboxProcessExitActionRequest"];
+            };
+        };
+        responses: {
+            /** @description The created process exit action */
+            201: {
+                headers: {
+                    /** @description The process exit action's id, for `If-Match` on cancel */
+                    ETag?: string;
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SandboxProcessExitAction"];
+                };
+            };
+            /** @description The body is invalid, or the process is not running in the sandbox (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Sandbox not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The sandbox class does not support process exit actions, or the action (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, cannot take the action, already has a process exit action, or does not support process exit actions yet (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description The sandbox did not answer; retry shortly (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    delete_sandbox_process_exit_action: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description The `id` of the process exit action to cancel */
+                "If-Match": string;
+            };
+            path: {
+                /** @description The sandbox ID */
+                sandbox_id: components["parameters"]["SandboxId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Process exit action deleted */
+            204: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The If-Match header is not a process exit action ID (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Sandbox or process exit action not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The action has already fired, the sandbox is not running, or it does not support process exit actions yet (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Another process exit action is armed, and stays armed (`STALE_PROCESS_EXIT_ACTION`) */
+            412: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The If-Match header is missing (`IF_MATCH_REQUIRED`) */
+            428: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description The sandbox did not answer; retry shortly (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     reset_sandbox_idle_timer: {
