@@ -278,6 +278,7 @@ ROOT_EXPORTS = [
     "PreviewEndpoint",
     "PreviewLink",
     "ProcessExecutionTimeoutError",
+    "ProcessExitAction",
     "ProcessKillIncompleteError",
     "AsyncProcessHandle",
     "ProcessInfo",
