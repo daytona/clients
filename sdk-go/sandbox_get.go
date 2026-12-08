@@ -5,7 +5,6 @@ package daytona
 
 import (
 	"context"
-	"encoding/hex"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -104,11 +103,10 @@ func headerText(value, name string) error {
 }
 
 func regionOf(id string) string {
-	// Bare UUIDs contain delimiters but no region tag.
-	if len(id) == 36 && id[8] == '-' && id[13] == '-' && id[18] == '-' && id[23] == '-' {
-		if _, err := hex.DecodeString(strings.ReplaceAll(id, "-", "")); err == nil {
-			return ""
-		}
+	// A UUID, in any spelling the API accepts, contains delimiters but no
+	// region tag.
+	if _, ok := uuidHex(id); ok {
+		return ""
 	}
 	first, region, found := strings.Cut(id, "-")
 	if !found || first == "" || region == "" {

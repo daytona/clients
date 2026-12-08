@@ -68,7 +68,7 @@ scripts/bundle-v0.sh --clean
 ```
 
 - `TAG` defaults to the pinned 0.x tag in `scripts/v0-sdk-version` (line 1,
-  today `v0.234.3`; line 2 is the commit the tag peels to, which the scripts
+  today `v0.240.0`; line 2 is the commit the tag peels to, which the scripts
   verify), the single source of truth for releases. Bumping the v0
   namespace is a two-line PR to that file plus a 2.x release. Passing `TAG` or
   setting `DAYTONA_V0_TAG=<tag>` (shape `vX.Y.Z`) overrides it for testing only.
@@ -131,9 +131,29 @@ print('ok')
 ### Delete completion
 
 `AsyncSandbox.delete(timeout=60)` (and its generated sync twin) requests
-deletion, then waits for `destroyed`. A typed 404 on any read during that wait
-also means completion; the handle is updated to `destroyed` (raw state
-`deleted`). Ordinary `refresh_data()` and other waits still propagate 404. The
+deletion, then waits for `destroyed`. A 404 for the sandbox during that wait
+(a plain read's) also means completion, as do an id a complete batched read
+omits and the
+events stream's not-found when the stream reports it knew the sandbox
+(`was_known`) or the client has seen a snapshot or event under that spelling
+of the id (`_known`, kept per spelling, as the subscribe frame's `known` flag
+is; a not-found for a spelling it has not seen moves the wait to the batched
+reads, which match answers by sandbox identity and so decide the same way);
+a not-found from a learned endpoint's stream is no answer (socket keys,
+`_SocketKey(value, learned)`, keep learned endpoints and region tags apart,
+as in Go, so a region tag's stream serves only that region; decided by the
+socket's key, never the region map: every sandbox of that region waited on
+there moves to the region's own stream in one batch, `_retry_region`, whose
+not-found then counts, so this happens once, and the old stream's later
+frames for them decide nothing); the handle is updated to `destroyed` (raw state
+`deleted`). A failed batched-read request is never one: its 404 is a 501
+`NotSupportedError` (`_batch_route_missing`); a transient failure of it (no
+response, a client timeout, a 429, a 5xx other than 501) is retried next
+round (not the final check's one read, which is never retried); and any
+other failure of it is marked (`mark_batch_request_failure`) and ends the
+waits it read with its error, so `delete()` raises it
+(`is_batch_request_failure`). Ordinary `refresh_data()` and other waits
+still propagate 404. The
 private waiter (`_wait_for_state`) treats `destroying` as progress when
 targeting `destroyed`. `stop()` similarly waits for `stopped`.
 
@@ -168,41 +188,218 @@ rules below. A fork's handle keeps its detail read, made before its wait.
 Reads in `_wait_for_state`:
 
 - A wait decided by a target event makes no further request, except
-  `start()` / `resume()` of a macOS sandbox (the last bullet)
-  (`_observe_outcome` takes the frame's state and error message verbatim, so
+  a macOS sandbox coming up that reaches `started` (the last bullet)
+  (`_on_observed` takes the frame's state and error message verbatim, so
   a frame without one clears the handle's; only `_observe_destroyed`, for a
   404 during a delete, keeps a message held with `destroyed` through
   `_kept_error`; `spot_evicted_at`, the lifecycle-policy deadlines and the
   activity clock stay as of the last read).
-- A terminal event (`error`, and `destroying` unless the wait targets
-  `destroyed`, as a delete does) gets one confirming read before the wait
-  raises. It is skipped after a `destroyed` report, once the budget
-  is spent, and when the reported state already came from a full read (the
-  hub's probe). When it is skipped or fails, the handle carries the reported
-  state and the wait raises it; when it succeeds, it decides (a target
-  returns, `destroyed` / `error` raise, `destroying` raises unless the wait
-  targets `destroyed`, any other state polls on under the same deadline).
-- A wait the stream leaves undecided reads while it polls: the hub's probes,
-  the long-poll fallback, and the final reserve, which spends the last part
-  of a bounded budget (`WAIT_FINAL_READ_RESERVE_S`, at most a quarter of it)
-  on reads of the server, long polls when the wait has one target state.
-- The macOS post-target read: only `start()` / `resume()` pass
+- The rules themselves are in the README's "How waits work"; this is where
+  they live. While the socket works, the sandbox is read over HTTP only to
+  confirm a terminal report, for the final check's one batched read, and for
+  the read after a macOS sandbox coming up reaches `started` (`WaitHub`,
+  contract `client_rules`). A terminal report
+  that is not a target (any of the wait's terminal states: `error`,
+  `destroyed`, and `destroying` unless the wait targets `destroyed`, as a
+  delete does, plus an operation's own failure states, such as `started`
+  for a pause, `stopped` for a resume, or `stopped` / `paused` for a
+  restart's last step), whether a frame brings it or
+  the hub held it when the waiter registered, goes to `_report_terminal`:
+  one read per report and socket (`_confirm_reads` / `_confirm_read`,
+  shared by every waiter on the id, judged per waiter by `_judge`) decides;
+  reads that fall due within `_CONFIRM_WINDOW_S` (20 ms) for ids of one
+  socket and transport go out as one unheld batch-wait (`_confirm_fetch`,
+  `_flush_confirm_window`, `_confirm_batch`, through `_batch_request`), one
+  id per sandbox whatever the spellings of its waits, split into requests of
+  at most `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
+  URL-encoded id bytes, each id charged 3 more for the `%2C` separator, which
+  keeps the query under the API's 12,288-byte limit; a lone sandbox stays a
+  plain `GET /sandboxes/{id}`. A request is bounded when
+  the window flushes by the latest budget among the waits on its ids then
+  (`_confirm_bound`); one cut short by that bound while a wait that joined
+  after it went out still waits is no read for that wait (`_CutShort`), and
+  the report is read again.
+  A read that shows the waiter's target resolves it, and one that shows a
+  terminal state no lag can show (or the reported state again) raises with
+  the read's state and reason; any other read (a state the wait goes on
+  through, or a terminal state a lagging read can still show) refutes the
+  report: its
+  `(wire status, version)` goes into `refuted`, frames and held states
+  repeating it decide nothing (`repeated_at` makes the final check still
+  read), and while it repeats it is read again on the back-off of
+  `_CONFIRM_REREAD_S` (2 s, 4 s, 8 s, 16 s) then every `_CONFIRM_REREAD_MAX_S`
+  (30 s), counted from when
+  the last read's answer arrived (`_Confirm.answered_at`, one instant for
+  every sandbox the request read, so they fall due together however long
+  their waits take to resume; re-reads a late wait restarts after they
+  stopped count from the later of that answer and the restart) (each lengthened
+  by 0-20%, never shortened, drawn once per collection window), until the
+  stream applies a frame (under the contract's `version_rule`) at least as
+  new as the report with another wire status, or the same status at a
+  higher version (`_dispatch_state` → `_drop_confirm`:
+  either is a new report, and a terminal one starts its own confirmation),
+  a read decides or the last
+  wait the report is a target or terminal state of leaves
+  (`_concerns_a_wait`, checked before each re-read); a later wait that joins
+  on a repeat of the report and that it would end or fail restarts them
+  (`_judge_refuted_repeat`), and a later wait for which a stored read
+  refutes the report marks it refuted and starts them (`_report_terminal`). A refusal of the read's own client (401, 403, closed)
+  fails only the waits reading through that client (`_reader_of`); the
+  others read again through theirs. A waiter whose budget runs out while its report is being read raises
+  the report (`pending_report`); an ordinary failed read raises it too, for
+  the waits it is a terminal state of (`_apply_failure`: a wait whose target
+  is the reported state, which joined a repeat of a refuted report, is not
+  decided by it and goes on to its own deadline).
+  These raise their own error instead: refused credentials
+  (`AuthenticationError`, `ForbiddenError`) and a closed client
+  (`ClientClosedError`), for the waits reading through that client; a
+  response that breaks the contract (`BadRequestError` of source `SDK`,
+  `_breaks_contract`); a not-found (`NotFoundError`; after a reported
+  `destroyed` it confirms the report instead); and an unexpected error that
+  is not a `DaytonaError`, as it is. The caller's cancellation
+  propagates as `asyncio.CancelledError` (`wait`), and the shared read goes
+  on for the other waits. With
+  `confirm_held` (start, restart), a held target is confirmed by re-subscribing the
+  id: a held target, or a snapshot answering a subscribe sent before
+  `confirm_since`, confirms nothing; a snapshot answering a subscribe sent
+  since then decides, and so does a live event, which is a new transition
+  (`sent_at` keeps each id's unanswered subscribe times, paired oldest
+  first: `_answered_subscribe`; a per-id `LIMIT` drops the newest,
+  `_refused_subscribe`). Otherwise a target decides at once. The final check, for a
+  bounded wait the event stream decides (`_final_check` returns while the
+  socket reads in batches: a wait read in batches has none), re-subscribes at min(15 s, budget / 4) left (±10%) and joins one batched
+  read only when the id's own answer to it (a snapshot or a per-id
+  NOT_FOUND: `answered_at`) does not arrive within min(the pong deadline,
+  half the budget left) of the re-subscribe going out, or when the
+  re-subscribe has not gone out within that window of being queued while
+  the socket has no open connection (`_subscribe_sent`'s `send_by` and
+  `sock.ws is None`: a dropped socket whose reconnect hangs; checked at
+  `send_by` and again when `_signal_subscribes` reports a closed connection
+  or a move; on an open connection it waits for the send, the client's own
+  pacing; a window shorter than the flush delay brings the flush forward
+  to now, never sooner than one flush delay after the last flush,
+  `_enqueue_subscribe_ids(within=…)` with `last_flush_at`, set when the
+  flush wakes and takes its pending ids, so each socket starts at most one
+  flush per 50 ms; that bounds flush starts, not frames: a flush sends its
+  unsubscribe frames, then its subscribe frames, under `flush_send_lock`
+  (the unsubscribes free the server's per-socket capacity first),
+  and one that waited there for the subscribe budget sends right after the
+  one before it; the sweep and the refused-id retries send
+  their own frames, once a second and one batch per 2 s),
+  or at once when the id is refused with `LIMIT` meanwhile (`final_check_schedule`,
+  `_subscribe_sent`, `limited_at`, `_final_check_refused`), on the socket
+  that holds the id then; other ids' frames and pongs do not count, and
+  neither does a snapshot that repeats a refuted report (`repeated_at` at or
+  after the re-subscribe): the one read still runs.
+- When no socket can decide (events off, a mint refused with 404 or with 501
+  `WORKLOAD_PLANE_ELSEWHERE` (any other 501 is a failed connect), three failed connects in a
+  row (`consecutive_failures`, reset by the replacement socket's first frame,
+  not when it opens, and once the fallback window has passed; the
+  refused-mint back-off, `mint_refusals`, resets only when a socket opens,
+  `_connect_and_run`, whether or not it then sends a frame), any pause
+  before the next connect longer than the batch minimum interval
+  (`_pause_before_connect`: a retry hint, the reconnect back-off), and from
+  a reconnect until the new socket's first frame), the hub reads its waiters
+  in batches (`_run_batch`, `GET /sandboxes/batch-wait`, slots keyed by reader
+  transport, socket endpoint and read query, each slot holding at most
+  `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
+  URL-encoded id bytes, each id charged 3 more for the `%2C` separator, under
+  the API's 12,288-byte query limit, a sandbox charged once whatever the
+  number of its waits: `_slot_cost`). Events off
+  and a mint refused with 404 or 501 `WORKLOAD_PLANE_ELSEWHERE`
+  (`permanent_fallback`) read for as long as the waits last, since no socket
+  comes; the other cases read until a socket decides again. A socket that
+  refuses the credential three times in a row (`_MAX_CREDENTIAL_REFUSALS`:
+  three closes with `4401` in a row, `credential_refusals`; the socket's
+  first frame, or a close or failed connect of another kind, resets the
+  count; a refused mint, `_MintRefused`, leaves it as it is; the first two
+  refusals are retried after the reconnect back-off, which stays under the
+  batch minimum interval, so no batched reads run meanwhile; since a refusal
+  does not reset the count, a wait that starts later tries the stream again,
+  and a `4401` on that connect, with no frame and no close or failed
+  connect of another kind in between, ends it)
+  is the exception: its waits end with `AuthenticationError` (401
+  `UNAUTHORIZED`, source `SDK`, `_fail_socket_waiters`, which also drops the
+  socket's confirmations and per-id answer state, as TypeScript does) and
+  are not read in batches; a ticket mint refused with 401 or 403 ends them
+  with that error the same way (`_AuthError`). Go reads such waits in
+  batches instead, where the API's own 401 or 403 ends them: after the
+  third `4401` it tries the stream again 60-72 s later for waits that start
+  after that (a `4401` on that connect, with no frame and no close or
+  failed connect of another kind in between, moves them to the batched
+  reads), and after a refused mint it never does. A batched read evaluates the
+  state at once, with no confirming read (a target returns, a terminal state
+  raises, any other state is read again next round), and the handle takes
+  the item's state; every other field the item carries with a non-null value
+  replaces the handle's, while an omitted or null one keeps it
+  (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`); the error message follows
+  presence instead: an omitted `error` keeps the handle's, and an explicit
+  null clears it (the API always sends it, null when no failure is
+  recorded). Rounds are spaced by
+  the interval lengthened by 0-20% (`_batch_spread`), never shortened; an
+  answer that arrives once the next round was due (a held read, its first
+  renewal included) also delays that round by the lengthening, counted from
+  the answer (`quiet_until`). An id
+  too long for any request, or a well-formed id of another kind, is refused
+  by every wait and lifecycle call before any request
+  (`refuse_unreadable_id`). An id omitted under `X-Daytona-Cells-Failed`, or
+  next to an item that names no id (skipped), is read again in the next
+  ordinary round, its unread read kept as the timeout's cause (the
+  event-stream final check's one read is not retried: it stops there and the wait runs out); a
+  transient
+  batch failure is retried next round (again not for the final check), and
+  any other fails the round's waiters, marked
+  (`mark_batch_request_failure`) so a 404 there is never a missing sandbox.
+- The macOS post-target read: `start()`, `resume()` and the create and fork waits
+  (`_wait_without_raising_for_its_end`) pass
   `read_after_target=self._is_macos`, checked when the report arrives, for
   the boot mode and the reservation. It happens while budget remains and
-  never after `destroyed`. A failed read is suppressed and the observed
-  success stands; a successful one decides as the confirming read does.
+  only for `started` (not for a fork that ends `paused` or `stopped`, nor
+  `destroyed`). A failed read is suppressed and the observed
+  success stands, unless the client was closed or the call cancelled; a successful one decides (a target returns, `destroyed` /
+  `error` raise, `destroying` raises unless the wait targets `destroyed`, any
+  other state polls on under the same deadline).
 
-An operation's own failure state (`started` for a pause, `stopped` /
-`paused` for a joined start) is also the state before it, so a plain read that confirms an events report never
-raises on it; the long polls that follow decide. The server holds a loose
-`wait=paused` on `started`, and `wait=running` on `paused`, for the whole
-slice, so such a failure is reported up to one 30-second slice later; a loose
-`wait=running` answers `stopped` at once, so a lagging `stopped` row can still
-fail a joined start (an accepted residual risk). Create uses whole-second `wait_seconds`;
-fork permits fractions and uses `0` to skip waiting. Linux forks refresh the
-source before submission when waiting: running sources wait for `started`,
-paused sources retaining memory wait for `paused`, and other sources wait for
-`stopped`. macOS forks wait for `started` or `stopped`.
+An operation's own failure state (`started` for a pause, `stopped` for a
+resume, `stopped` / `paused` for the last step of a restart) is also the
+state before it, which a lagging report shows; the confirming read decides
+it. With batched reads, the server holds a loose `wait=paused` on `started`,
+and `wait=running` on `paused`, for the whole slice, so such a failure is
+reported up to one 30-second slice later; a loose `wait=running` answers
+`stopped` at once, so a lagging `stopped` row can still fail a resume or a
+restart's last step (an accepted residual risk). `start()` has no such
+state: it sends its one request and waits for `started` with the default
+terminal states, so a sandbox that stays `stopped` or `paused` runs the
+budget out. Create uses whole-second `wait_seconds`;
+fork permits fractions and uses `0` to skip waiting. Forks refresh the source
+before submission when waiting (`_fork_wait_targets`, as TypeScript's
+`forkWaitStates` and Go's `forkWaitTargets`), and the source's read state
+picks the target:
+
+- `started`, `queued`, `creating` or `starting`: `started`;
+- `paused` or `pausing`: `paused` for a Linux source keeping memory (the
+  default), else `stopped` (a macOS source, or `memory=False`);
+- `stopped` or `stopping`: `stopped`;
+- `unknown`, `error`, `destroying` or `destroyed`: the first of `started`,
+  `paused` and `stopped`.
+
+`start()` immediately sends one `POST /sandboxes/{id}/start`, regardless of
+cached state: no initial read, settling, running no-op, or joining another start.
+Submission is outside the terminal-error enrichment catch, so API errors
+propagate unchanged, without fallback or translation. An accepted start waits
+for `started` with the full timeout budget counted from acceptance, independently
+of the request timeout. It uses the default terminal states because early reads
+can still show its original stopped or paused state.
+It enables `confirm_held`, as restart's steps do: a target the hub already held
+(it may predate the request) is confirmed by re-subscribing the id, and only
+the snapshot answering that subscribe, or a live event, decides; a stopped or
+paused answer leaves the wait going. A fresh target event still needs no read
+except for the macOS post-target metadata read.
+A paused sandbox cold-boots from disk and discards saved memory and running
+processes; start never substitutes `resume`. `resume()` remains the paused-only
+operation that preserves both memory and running processes, sending its own
+`/resume` request.
+The client methods delegate to these handle methods, including by-id calls.
 
 `create_from_build()` submits the build as an ordinary request (bounded by
 `request_timeout`), then always waits for the image with its independent

@@ -5,8 +5,11 @@ package daytona
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -132,6 +135,10 @@ func TestRestart_whenInvalid_rejectsBeforeRequests(t *testing.T) {
 type heldStateSource struct {
 	mu      sync.Mutex
 	watches [][]stateObservation
+	// answers are the frames each re-subscribe gets, in order: the first of
+	// each answers the subscribe (a snapshot), the rest follow it.
+	answers      [][]stateObservation
+	resubscribes int
 }
 
 func (s *heldStateSource) watch(context.Context, string, string) (<-chan stateObservation, func(), events.WatchLiveness) {
@@ -141,13 +148,28 @@ func (s *heldStateSource) watch(context.Context, string, string) (<-chan stateOb
 	if len(s.watches) > 0 {
 		frames, s.watches = s.watches[0], s.watches[1:]
 	}
-	channel := make(chan stateObservation, len(frames))
+	channel := make(chan stateObservation, 16)
 	for _, frame := range frames {
 		channel <- frame
 	}
 	return channel, func() {}, events.WatchLiveness{
-		RegisteredAt: time.Now(), Jitter: func(d time.Duration) time.Duration { return d },
-		Frame: func() events.FrameStamp { return events.FrameStamp{} },
+		Jitter: func(d time.Duration) time.Duration { return d },
+		Resubscribe: func(time.Duration) {
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			s.resubscribes++
+			if len(s.answers) == 0 {
+				return
+			}
+			var answer []stateObservation
+			answer, s.answers = s.answers[0], s.answers[1:]
+			for index, frame := range answer {
+				if index == 0 {
+					frame.Answered = time.Now()
+				}
+				channel <- frame
+			}
+		},
 	}
 }
 
@@ -183,104 +205,104 @@ func restartReads(t *testing.T, seen *[]string, statuses ...string) http.Handler
 	}
 }
 
-func TestRestart_whenTheSourceHoldsStartedAndItsReadFails_waitsForARead(t *testing.T) {
+func TestRestart_whenTheSourceHoldsStartedAndASnapshotContradictsIt_waits(t *testing.T) {
 	// Given: phase 1 sees stopped; the next phases get the started the source
-	// held from before the restart, and the read that would confirm it fails.
+	// held from before the restart, which a fresh subscribe contradicts.
 	var seen []string
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
-		"GET /sandboxes/sbx":          restartReads(t, &seen, "503", "stopped", "booting", "running"),
+		"GET /sandboxes/sbx":          restartReads(t, &seen, "500"),
 	})
 	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 	require.NoError(t, err)
 	held := stateObservation{State: SandboxStateStarted, RawState: "running", Held: true}
-	sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{
-		{{State: SandboxStateStopped, RawState: "stopped"}}, {held}, {held},
-	}}
+	source := &heldStateSource{
+		watches: [][]stateObservation{{{State: SandboxStateStopped, RawState: "stopped"}}, {held}, {held}},
+		answers: [][]stateObservation{
+			{{State: SandboxStateStopped, RawState: "stopped"}, {State: SandboxStateStarting, RawState: "booting"}},
+			{{State: SandboxStateStarted, RawState: "running"}},
+		},
+	}
+	sandbox.client.stateSource = source
 	// When
 	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
-	// Then: it returned only once a read showed the sandbox running again.
+	// Then: it returned only once a snapshot showed the sandbox running
+	// again, and nothing read the sandbox.
 	require.NoError(t, err)
 	require.Equal(t, SandboxStateStarted, sandbox.State())
-	// Phase 1's stopped event needs no read; the held started's confirming
-	// read fails, and the long polls decide.
-	require.Equal(t, []string{"503", "stopped", "booting", "running"}, seen)
-}
-
-func TestRestart_whenTheSourceHoldsStartedAndAReadContradictsIt_waits(t *testing.T) {
-	var seen []string
-	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
-		"GET /sandboxes/sbx":          restartReads(t, &seen, "stopped", "booting", "running"),
-	})
-	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
-	require.NoError(t, err)
-	held := stateObservation{State: SandboxStateStarted, RawState: "running", Held: true}
-	sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{
-		{{State: SandboxStateStopped, RawState: "stopped"}}, {held}, {held},
-	}}
-	require.NoError(t, sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second}))
-	require.Equal(t, SandboxStateStarted, sandbox.State())
-	// The held started's confirming read shows stopped; the long polls decide.
-	require.Equal(t, []string{"stopped", "booting", "running"}, seen)
+	require.Equal(t, 2, source.resubscribes)
+	require.Empty(t, seen)
 }
 
 // heldStoppedAtTheLastPhase is a source that reports stopped to phase 1,
-// starting to phase 2 and, to phase 3, the stopped it held from the stop.
-func heldStoppedAtTheLastPhase() *heldStateSource {
+// starting to phase 2 and, to phase 3, the stopped it held from the stop,
+// which a re-subscribe answers with answer.
+func heldStoppedAtTheLastPhase(after ...stateObservation) *heldStateSource {
 	stopped := stateObservation{State: SandboxStateStopped, RawState: "stopped"}
 	held := stateObservation{State: SandboxStateStopped, RawState: "stopped", Held: true}
-	return &heldStateSource{watches: [][]stateObservation{
-		{stopped}, {{State: SandboxStateStarting, RawState: "booting"}}, {held},
-	}}
+	return &heldStateSource{
+		watches: [][]stateObservation{{stopped}, {{State: SandboxStateStarting, RawState: "booting"}}, append([]stateObservation{held}, after...)},
+	}
 }
 
-func TestRestart_whenAHeldStoppedsReadIsRefused_returnsTheRefusal(t *testing.T) {
-	for _, test := range []struct {
-		refused  string
-		sentinel error
-	}{{"403", ErrForbidden}, {"404", ErrNotFound}} {
-		t.Run(test.refused, func(t *testing.T) {
+func TestRestart_whenAHeldStopped(t *testing.T) {
+	for name, test := range map[string]struct {
+		read  string
+		after []stateObservation
+		check func(t *testing.T, sandbox *Sandbox, err error)
+	}{
+		"is confirmed, raises it": {
+			read: "stopped",
+			check: func(t *testing.T, _ *Sandbox, err error) {
+				var terminal *SandboxTerminalStateError
+				require.ErrorAs(t, err, &terminal)
+				require.Equal(t, SandboxStateStopped, terminal.State)
+			},
+		},
+		"is contradicted, waits on": {
+			read:  "booting",
+			after: []stateObservation{{State: SandboxStateStarted, RawState: "running"}},
+			check: func(t *testing.T, sandbox *Sandbox, err error) {
+				require.NoError(t, err)
+				require.Equal(t, SandboxStateStarted, sandbox.State())
+			},
+		},
+		"is no longer found, raises not found": {
+			read: "404",
+			check: func(t *testing.T, _ *Sandbox, err error) {
+				require.ErrorIs(t, err, ErrNotFound)
+				var terminal *SandboxTerminalStateError
+				require.NotErrorAs(t, err, &terminal)
+			},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
 			var seen []string
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
-				"GET /sandboxes/sbx":          restartReads(t, &seen, test.refused, "running"),
+				"GET /sandboxes/sbx":          restartReads(t, &seen, test.read),
 			})
 			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 			require.NoError(t, err)
-			sandbox.client.stateSource = heldStoppedAtTheLastPhase()
+			source := heldStoppedAtTheLastPhase(test.after...)
+			sandbox.client.stateSource = source
 			// When
 			err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
-			// Then: the refusal is the outcome, never the held stopped.
-			require.ErrorIs(t, err, test.sentinel)
-			var terminal *SandboxTerminalStateError
-			require.NotErrorAs(t, err, &terminal)
-			require.Equal(t, []string{test.refused}, seen)
+			// Then: one plain read of the sandbox decides, with no re-subscribe.
+			test.check(t, sandbox, err)
+			require.Equal(t, []string{test.read}, seen)
+			require.Zero(t, source.resubscribes)
 		})
 	}
 }
 
-func TestRestart_whenAHeldStoppedsReadFailsTransiently_readsOn(t *testing.T) {
+func TestRestart_whenAHeldTargetIsNeverConfirmed_timesOut(t *testing.T) {
+	// Given: the held started's re-subscribe is never answered, and the final
+	// check's one read (the socket stays silent) shows the sandbox stopped.
 	var seen []string
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
-		"GET /sandboxes/sbx":          restartReads(t, &seen, "503", "running"),
-	})
-	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
-	require.NoError(t, err)
-	sandbox.client.stateSource = heldStoppedAtTheLastPhase()
-	require.NoError(t, sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second}))
-	require.Equal(t, SandboxStateStarted, sandbox.State())
-	require.Equal(t, []string{"503", "running"}, seen)
-}
-
-func TestRestart_whenAnUnconfirmedTargetsReadFailed_timesOutWithThatCause(t *testing.T) {
-	// Given: the held started's confirming read fails; later reads show the
-	// sandbox stopped until the budget runs out.
-	var seen []string
-	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
-		"GET /sandboxes/sbx":          restartReads(t, &seen, "503", "stopped"),
+		"GET /sandboxes/sbx":          restartReads(t, &seen, "stopped"),
 	})
 	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 	require.NoError(t, err)
@@ -290,9 +312,10 @@ func TestRestart_whenAnUnconfirmedTargetsReadFailed_timesOutWithThatCause(t *tes
 	}}
 	// When
 	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
-	// Then
+	// Then: the held state never decides; the budget runs out.
 	require.ErrorIs(t, err, ErrRequestTimeout)
-	require.ErrorIs(t, err, ErrServiceUnavailable)
+	require.Equal(t, SandboxStateStopped, sandbox.State())
+	require.Equal(t, []string{"stopped"}, seen)
 }
 
 func TestRestart_whenTheRequestIsSlow_countsTheBudgetFromAcceptance(t *testing.T) {
@@ -312,39 +335,6 @@ func TestRestart_whenTheRequestIsSlow_countsTheBudgetFromAcceptance(t *testing.T
 	// Then: as for the other lifecycle verbs, the whole budget is the wait's.
 	require.NoError(t, err)
 	require.Equal(t, []string{"stopping", "booting", "running"}, seen)
-}
-
-func TestConfirmEvent_whenTheCallersDeadlineHasPassed_reportsItUnderConfirmTarget(t *testing.T) {
-	for _, test := range []struct {
-		name            string
-		contextDeadline bool
-		want, notWant   error
-	}{
-		{"caller deadline", true, context.DeadlineExceeded, nil},
-		{"own budget", false, ErrRequestTimeout, context.DeadlineExceeded},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			// Given a restart phase whose deadline passed as an event arrived
-			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
-			w, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
-			require.NoError(t, err)
-			w.confirmHeld = true
-			w.deadline, w.contextDeadline = time.Now().Add(-time.Millisecond), test.contextDeadline
-			// When the event is confirmed
-			decided, err := w.confirmEvent(t.Context(),
-				stateObservation{State: SandboxStateStarted, RawState: "running", Held: true}, &waitReadRetry{})
-			// Then the deadline that binds is the one reported
-			require.True(t, decided)
-			require.ErrorIs(t, err, test.want)
-			if test.notWant != nil {
-				require.NotErrorIs(t, err, test.notWant)
-			} else {
-				// The caller's deadline (a client timeout), not the SDK's wait timeout.
-				require.ErrorIs(t, err, ErrClientTimeout)
-				require.False(t, waitSDKTimeout(err))
-			}
-		})
-	}
 }
 
 func TestRestart_whenEventsReportEachStep_readsNothing(t *testing.T) {
@@ -371,13 +361,12 @@ func TestRestart_whenEventsReportEachStep_readsNothing(t *testing.T) {
 
 func TestRestart_onTheRealHub_confirmsTheStartedItHeldFromBeforeTheRestart(t *testing.T) {
 	// Given: the real events hub holds the running from before the restart,
-	// another watch keeps the subscription, and the stream answers every
-	// resubscribe with that running (a lagging stream). A read decides the
-	// first step (stopped).
+	// another watch keeps the subscription, and the stream sends no event: it
+	// answers each subscribe with a snapshot of the current status. The first
+	// snapshot after the restart shows stopped, and the start follows it.
 	finished := make(chan struct{})
 	var mu sync.Mutex
-	var seen []string
-	snapshot := []byte(`{"type":"snapshot","id":"sbx-region-a","status":"running","version":1,"error":null}`)
+	current, reads := "running", 0
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /events/region-a/ticket": jsonHandler(t, map[string]string{"ticket": "test-ticket"}),
 		"GET /events/region-a": func(w http.ResponseWriter, r *http.Request) {
@@ -388,25 +377,57 @@ func TestRestart_onTheRealHub_confirmsTheStartedItHeldFromBeforeTheRestart(t *te
 				return
 			}
 			defer closeEventsTestSocket(t, conn)
+			version := 0
+			ctx := r.Context()
+			send := func(ctx context.Context, kind, status string) error {
+				version++
+				frame := fmt.Sprintf(`{"type":%q,"id":"sbx-region-a","status":%q,"version":%d,"error":null}`, kind, status, version)
+				return conn.Write(ctx, websocket.MessageText, []byte(frame))
+			}
 			for {
-				if _, _, readErr := conn.Read(r.Context()); readErr != nil {
+				_, data, readErr := conn.Read(r.Context())
+				if readErr != nil {
 					return
 				}
-				if err = conn.Write(r.Context(), websocket.MessageText, snapshot); err != nil {
-					return
+				var frame struct {
+					Type string            `json:"type"`
+					IDs  []json.RawMessage `json:"ids"`
+				}
+				if json.Unmarshal(data, &frame) != nil || frame.Type != "subscribe" {
+					continue
+				}
+				for range frame.IDs {
+					mu.Lock()
+					status := current
+					if status == "stopped" {
+						current = "running"
+					}
+					mu.Unlock()
+					if err = send(ctx, "snapshot", status); err != nil {
+						return
+					}
+					if status == "stopped" {
+						if err = send(ctx, "event", "booting"); err != nil {
+							return
+						}
+						if err = send(ctx, "event", "running"); err != nil {
+							return
+						}
+					}
 				}
 			}
 		},
-		"POST /sandboxes/sbx-region-a/restart": jsonHandler(t, map[string]string{"id": "sbx-region-a", "status": "stopping"}),
-		"GET /sandboxes/sbx-region-a": func(w http.ResponseWriter, _ *http.Request) {
-			statuses := []string{"stopped", "stopped", "booting", "running"}
+		"POST /sandboxes/sbx-region-a/restart": func(w http.ResponseWriter, _ *http.Request) {
 			mu.Lock()
-			status := statuses[min(len(seen), len(statuses)-1)]
-			seen = append(seen, status)
+			current = "stopped"
 			mu.Unlock()
-			detail := sandboxFixture("sbx-region-a")
-			detail["status"] = status
-			writeJSON(t, w, detail)
+			writeJSON(t, w, map[string]string{"id": "sbx-region-a", "status": "stopping"})
+		},
+		"GET /sandboxes/sbx-region-a": func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			reads++
+			mu.Unlock()
+			w.WriteHeader(http.StatusInternalServerError)
 		},
 	})
 	client := newEventsTestClient(t, fake.Server)
@@ -419,38 +440,202 @@ func TestRestart_onTheRealHub_confirmsTheStartedItHeldFromBeforeTheRestart(t *te
 	defer release()
 	sandbox, err := client.lifecycleSandbox("sbx-region-a")
 	require.NoError(t, err)
-	// When: a short budget, so the hub's early probe (a read) soon decides
-	// the first step.
-	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 6 * time.Second})
-	// Then: the held running is confirmed by a read (stopped), and the long
-	// polls decide; the restart does not return on it.
+	// When
+	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 4 * time.Second})
+	// Then: the held running does not end the restart; the final check's
+	// snapshot (stopped) ends the first step, the held running of the next
+	// steps is confirmed by re-subscribing, and nothing reads the sandbox.
 	require.NoError(t, err)
+	require.Equal(t, SandboxStateStarted, sandbox.State())
 	mu.Lock()
 	defer mu.Unlock()
-	require.Equal(t, []string{"stopped", "stopped", "booting", "running"}, seen)
+	require.Zero(t, reads)
 }
 
-func TestRestart_whenALiveTerminalEventsReadFails_returnsTheEventsState(t *testing.T) {
+// gatedStateSource holds back one sandbox's watch frames until gate closes,
+// as a wait busy elsewhere would: the hub keeps what it has not taken.
+type gatedStateSource struct {
+	inner sandboxStateSource
+	id    string
+	gate  <-chan struct{}
+}
+
+func (s gatedStateSource) watch(
+	ctx context.Context, id, region string,
+) (<-chan stateObservation, func(), events.WatchLiveness) {
+	updates, release, activity := s.inner.watch(ctx, id, region)
+	if id != s.id || updates == nil {
+		return updates, release, activity
+	}
+	out := make(chan stateObservation)
+	stop := make(chan struct{})
+	var once sync.Once
+	// The wait reads this channel, not the hub's: its Delivered counts what
+	// this source handed over (the hub's own count includes updates it still
+	// holds back).
+	var delivered atomic.Uint64
+	activity.Delivered = delivered.Load
+	go func() {
+		defer close(out)
+		select {
+		case <-s.gate:
+		case <-stop:
+			return
+		}
+		for update := range updates {
+			select {
+			case out <- update:
+				delivered.Add(1)
+			case <-stop:
+				return
+			}
+		}
+	}()
+	return out, func() {
+		once.Do(func() { close(stop) })
+		release()
+	}, activity
+}
+
+func TestRestart_onTheRealHub_completesWhenItsStepTakesTheStopAfterTheStartArrived(t *testing.T) {
+	// Given: the real events hub holds the running from before the restart;
+	// after the restart, the final check's snapshot (stopped) and the start's
+	// events (booting, running) arrive back to back while the first step
+	// takes nothing (it is busy). A marker sandbox's frame, sent after them on
+	// the same stream, shows they have all reached the step's watch.
+	finished := make(chan struct{})
+	var mu sync.Mutex
+	current, reads := "running", 0
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /events/region-a/ticket": jsonHandler(t, map[string]string{"ticket": "test-ticket"}),
+		"GET /events/region-a": func(w http.ResponseWriter, r *http.Request) {
+			defer close(finished)
+			conn, err := websocket.Accept(w, r, &websocket.AcceptOptions{Subprotocols: []string{"daytona.events.v1"}})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer closeEventsTestSocket(t, conn)
+			version := 0
+			ctx := r.Context()
+			send := func(kind, id, status string) error {
+				version++
+				frame := fmt.Sprintf(`{"type":%q,"id":%q,"status":%q,"version":%d,"error":null}`, kind, id, status, version)
+				return conn.Write(ctx, websocket.MessageText, []byte(frame))
+			}
+			for {
+				_, data, readErr := conn.Read(ctx)
+				if readErr != nil {
+					return
+				}
+				var frame struct {
+					Type string `json:"type"`
+					IDs  []struct {
+						ID string `json:"id"`
+					} `json:"ids"`
+				}
+				if json.Unmarshal(data, &frame) != nil || frame.Type != "subscribe" {
+					continue
+				}
+				for _, entry := range frame.IDs {
+					if entry.ID != "sbx-region-a" {
+						if err = send("snapshot", entry.ID, "running"); err != nil {
+							return
+						}
+						continue
+					}
+					mu.Lock()
+					status := current
+					if status == "stopped" {
+						current = "running"
+					}
+					mu.Unlock()
+					if err = send("snapshot", entry.ID, status); err != nil {
+						return
+					}
+					if status == "stopped" {
+						for _, next := range [][2]string{
+							{"sbx-region-a", "booting"}, {"sbx-region-a", "running"}, {"mk-region-a", "stopped"},
+						} {
+							if err = send("event", next[0], next[1]); err != nil {
+								return
+							}
+						}
+					}
+				}
+			}
+		},
+		"POST /sandboxes/sbx-region-a/restart": func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			current = "stopped"
+			mu.Unlock()
+			writeJSON(t, w, map[string]string{"id": "sbx-region-a", "status": "stopping"})
+		},
+		"GET /sandboxes/sbx-region-a": func(w http.ResponseWriter, _ *http.Request) {
+			mu.Lock()
+			reads++
+			mu.Unlock()
+			w.WriteHeader(http.StatusInternalServerError)
+		},
+	})
+	client := newEventsTestClient(t, fake.Server)
+	t.Cleanup(func() {
+		require.NoError(t, client.Close())
+		<-finished
+	})
+	warm, release, _ := client.stateSource.watch(t.Context(), "sbx-region-a", "")
+	require.Equal(t, SandboxStateStarted, eventsReceive(t, warm).State)
+	defer release()
+	marker, releaseMarker, _ := client.stateSource.watch(t.Context(), "mk-region-a", "")
+	defer releaseMarker()
+	gate := make(chan struct{})
+	go func() {
+		for update := range marker {
+			if update.State == SandboxStateStopped {
+				close(gate)
+				return
+			}
+		}
+	}()
+	client.stateSource = gatedStateSource{inner: client.stateSource, id: "sbx-region-a", gate: gate}
+	sandbox, err := client.lifecycleSandbox("sbx-region-a")
+	require.NoError(t, err)
+	// When
+	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 4 * time.Second})
+	// Then: the step still takes the stopped (the answer to its final check),
+	// then the start's events: the restart completes with no read.
+	require.NoError(t, err)
+	require.Equal(t, SandboxStateStarted, sandbox.State())
+	mu.Lock()
+	defer mu.Unlock()
+	require.Zero(t, reads)
+}
+
+func TestRestart_whenALiveTerminalEventIsConfirmed_returnsItsState(t *testing.T) {
 	// Given: events received during each step (none held): stopping, booting,
-	// then stopped once the start began; the read confirming stopped fails.
+	// then stopped once the start began, which one read confirms.
 	var seen []string
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
-		"GET /sandboxes/sbx":          restartReads(t, &seen, "503", "running"),
+		"GET /sandboxes/sbx":          restartReads(t, &seen, "stopped"),
 	})
 	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 	require.NoError(t, err)
-	sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{
-		{{State: SandboxStateStopping, RawState: "stopping"}},
-		{{State: SandboxStateStarting, RawState: "booting"}},
-		{{State: SandboxStateStopped, RawState: "stopped"}},
-	}}
+	source := &heldStateSource{
+		watches: [][]stateObservation{
+			{{State: SandboxStateStopping, RawState: "stopping"}},
+			{{State: SandboxStateStarting, RawState: "booting"}},
+			{{State: SandboxStateStopped, RawState: "stopped"}},
+		},
+		answers: [][]stateObservation{{{State: SandboxStateStopped, RawState: "stopped"}}},
+	}
+	sandbox.client.stateSource = source
 	// When
 	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
-	// Then: as for any wait, a live terminal event whose confirming read
-	// fails is the outcome; the wait does not poll on.
+	// Then
 	var terminal *SandboxTerminalStateError
 	require.ErrorAs(t, err, &terminal)
 	require.Equal(t, SandboxStateStopped, terminal.State)
-	require.Equal(t, []string{"503"}, seen)
+	require.Zero(t, source.resubscribes)
+	require.Equal(t, []string{"stopped"}, seen)
 }

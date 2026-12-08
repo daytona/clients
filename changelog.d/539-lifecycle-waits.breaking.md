@@ -14,16 +14,20 @@ but `wait()`, which took seconds; `images.get()` / `snapshots.get()` made one
 long poll of at most 60 s whatever the budget, and `create_from_build()` had
 no build timeout of its own); running out raises `RequestTimeoutError` (source
 `SDK`), even when a held read is still unanswered at the deadline, and a
-terminal state raises `SandboxTerminalStateError`. A terminal state the events
-hub reports is confirmed with one read while the wait has budget left, unless
-that state already came from a full read or is `destroyed` (without that read,
-or when it fails, the reported state raises); the read decides, in both SDKs:
-a target state returns (for `delete()` a 404 too), a terminal state raises
-with the read state, its wire status (`raw_state` / `rawState`) and the
-server's `reason`, and any other state keeps waiting under the same deadline,
-so a `delete()` right after a sandbox ended in `error` returns once the
+terminal state raises `SandboxTerminalStateError` with its wire status
+(`raw_state` / `rawState`) and, when one is available (from the report or
+the read that confirmed it), the server's `reason`. Accepted `create*()` and
+`fork()` calls are the exception: they return their handle when their wait
+ends on a terminal state, a spent budget or a failed read; wait on the handle
+to get the error. Each SDK README's "How waits work" describes how a
+terminal state the events stream reports is confirmed, and what happens when
+it cannot be (a spent budget, a failed confirming read: the reported state is
+raised, except that refused credentials, a closed client, a missing sandbox,
+a response that breaks the API contract and an unexpected error that is not an
+SDK error raise their own error). A `delete()` right after a sandbox ended in `error` returns once the
 sandbox is gone. Once the target state has been observed, a failed metadata
-refresh afterwards no longer turns that success into an error. The lifecycle
+refresh afterwards no longer turns that success into an error, unless the
+client was closed or the call cancelled. The lifecycle
 methods no longer refuse calls by sandbox class or persistence before sending
 them: the API decides. `wait_for_state()` / `waitForState()` is no longer
 public: use `wait(until=...)`, whose states are checked before any request (an

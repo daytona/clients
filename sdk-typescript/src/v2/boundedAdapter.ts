@@ -30,6 +30,8 @@ interface TransferMeta {
   readonly transfer?: boolean
   /** A transfer's idle bound, in ms (`0` = none); set when the request is armed. */
   readonly idleTimeoutMs?: number
+  /** Called as the request goes on the wire (after its credential is resolved): the batched reads time their rounds from it. */
+  readonly onSend?: () => void
 }
 
 function unrefTimer(timer: ReturnType<typeof setTimeout>): void {
@@ -269,7 +271,11 @@ export async function boundedAdapter(config: InternalAxiosRequestConfig): Promis
     // The idle bound is enforced on a body this adapter reads; a streamed
     // response is read by the caller, so it cannot be a transfer here.
     if ((config as InternalAxiosRequestConfig & { daytona?: TransferMeta }).daytona?.transfer === true) throw streamTransferError()
-    if (http) return base({ ...config, maxRedirects: 0 })
+    if (http) {
+      (config as InternalAxiosRequestConfig & { daytona?: TransferMeta }).daytona?.onSend?.()
+      return base({ ...config, maxRedirects: 0 })
+    }
+    ;(config as InternalAxiosRequestConfig & { daytona?: TransferMeta }).daytona?.onSend?.()
     const streamed = await fetchAdapter(config)
     const accepts = config.validateStatus
     if (accepts === null || accepts === undefined || accepts(streamed.status)) return streamed
@@ -325,6 +331,7 @@ export async function boundedAdapter(config: InternalAxiosRequestConfig): Promis
   try {
     let response: AxiosResponse
     try {
+      meta?.onSend?.()
       response = await base(request)
     } catch (error) {
       throw failed(error)

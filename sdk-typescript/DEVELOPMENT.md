@@ -13,16 +13,116 @@ internal details — see `../AGENTS.md`.
 ### Delete completion and image or snapshot conflicts
 
 `Sandbox.delete({ timeoutSeconds })` requests deletion, then waits for
-`destroyed`. A typed 404 on any read during that wait also means completion;
-the handle is updated to `destroyed`. Ordinary `refreshData()` and other
+`destroyed`. A missing sandbox during that wait also means completion (a 404
+of a plain read, an id a complete batched read omits, or the events stream's
+not-found when the stream reports it knew the sandbox (`was_known`) or the
+client has seen a snapshot or event under that spelling of the id (`known`,
+kept per spelling, as the subscribe frame's `known` flag is;
+`dispatchNotFound`)); the handle is updated to `destroyed`. A not-found for
+a spelling the client has not seen moves the wait to the batched reads,
+which match answers by sandbox identity and so decide the same way. A
+not-found from a stream chosen from an earlier API response (a learned
+endpoint; socket keys, `SocketKey`, keep learned endpoints and region tags
+apart, as in Go, so a region tag's stream serves only that region; decided
+by the socket's key, never the region map) is no answer, whatever
+`was_known` says: the client forgets that endpoint for the region and moves
+every sandbox of that region waited on there to the region's own stream in
+one batch (`retryRegion`), whose not-found then counts, so this happens
+once; other sandboxes on the stream stay, and the old stream's later frames
+for the moved ones decide nothing. A 404
+of the batched-read request itself is a 501 `NotSupportedError`, never
+completion. A transient failure of that request (no response, a client
+timeout, a 429, a 5xx other than 501) is retried next round (not the final
+check's one read, which is never retried); any other failure of it is
+marked (`batchRequestFailures`) and ends the waits it read with its error. Batched reads (`events.ts`) carry at most `BATCH_MAX_IDS` (200)
+sandboxes and `BATCH_MAX_ID_BYTES` (11,000) URL-encoded id bytes per
+request, each id charged 3 more for the `%2C` separator (`idCost`), under
+the API's 12,288-byte query limit: the fallback reads place waits in slots
+within those limits, a sandbox charged once (`slotCost`), and the
+confirming reads of one window go out one id per sandbox, chunked the same
+way (`flushConfirmWindow`), except that a window holding one sandbox reads
+it with a plain `GET /sandboxes/{id}`. Ordinary `refreshData()` and other
 waits still propagate 404. The private waiter treats `destroying` as progress
-when targeting `destroyed`. `stop()` similarly waits for `stopped`.
+when targeting `destroyed`.
+
+The event-stream final check (a wait the fallback batched reads decide has
+none): its re-subscribe that has not gone out within its window reads once
+only while its socket has no open connection (`whenSubscribeSent`
+with `isOpen`, woken by `notifySubscribes` on every send, connection close
+and move, its guard armed again when a timer fires before a fractional
+deadline); on an open connection it waits for the send, whose window then
+runs. A window shorter than the flush delay brings the flush forward to
+now, never sooner than one flush delay after the last flush
+(`enqueueSubscribeIds(…, withinMs)` with `lastFlushAt`, set when the flush
+timer fires and the flush takes its pending ids), so each socket starts at
+most one flush per 50 ms. That bounds flush starts, not frames: a flush
+sends its unsubscribe frames, then its subscribe frames (the unsubscribes
+free the server's per-socket capacity first), through `sendChain`, and one that waited there for the subscribe budget sends right
+after the one before it (a fixed pace: `timings` is a test hook,
+and production builds the hub without it); the sweep and the refused-id
+retries send their own frames, once a second and one batch per 2 s. A new connection installs its frame
+handlers (`runWs`) before its resubscribe, which may wait for the subscribe
+budget. Credential refusals end waits instead of reading them in
+batches: a socket closed with `4401` three times in a row
+(`MAX_CREDENTIAL_REFUSALS`; a socket's first frame, or a close or failed
+connect of another kind, resets the count; a refused mint,
+`MintRefusedError`, leaves it as it is; the first two refusals are retried
+after the reconnect back-off, which stays under the batch minimum interval,
+so no batched reads run meanwhile; since a refusal does not reset the count,
+a wait that starts later tries the stream again, and a `4401` on that
+connect, with no frame and no close or failed connect of another kind in
+between, ends it) ends its waits with `AuthenticationError` (401 `UNAUTHORIZED`, source `SDK`,
+`failSocketWaiters`), and a ticket mint refused with 401 or 403 ends them
+with that error (`AuthErrorInternal`); Python does the same, while Go reads
+those waits in batches, where the API's own 401 or 403 ends them: after the
+third `4401` it tries the stream again 60-72 s later for waits that start
+after that (a `4401` on that connect, with no frame and no close or
+failed connect of another kind in between, moves them to the batched
+reads), and after a refused mint it marks the socket unavailable for good.
+The other reconnect counters reset by two separate rules. The failed-connect
+count (`consecutiveFailures`, three in a row move the waits to the batched
+reads until the fallback window ends) and the reconnect back-off attempt
+(`reconnectAttempt`) reset on the replacement socket's first frame
+(`noteSocketFrame`), not when it opens; the failed-connect count also starts
+over once the fallback window has passed. The refused-mint back-off
+(`mintRefusals`) resets only when a socket opens (`connectAndRun`), whether or not it
+then sends a frame. A refuted report is read again while the stream keeps
+repeating it (a frame applied under the contract's `version_rule`, at least
+as new as the report, with another wire status, or the same status at a
+higher version, is a new report
+and ends them, `dropConfirm`; a terminal one starts its own confirmation), on a back-off of `CONFIRM_REREAD_MS` (2 s, 4 s, 8 s, 16 s),
+then every `CONFIRM_REREAD_MAX_MS` (30 s), each step lengthened by a random
+0–20% and never shortened (the factor drawn once per collection window,
+`ConfirmWindow.factor`, and taken by every report its requests read). The
+re-reads count from the last read's answer
+(`Confirm.answeredAtMs`), and re-reads a late wait restarts after they
+stopped from the later of that answer and the restart (Go counts from the
+last answer plus the step; both keep every step at least as long as stated). `stop()` similarly waits for `stopped`.
 
 All lifecycle methods use `LifecycleWaitOptions` (default 60 seconds, `0`
 unbounded). The v2 client's methods delegate to the handle, including when
 given an ID. Timeout throws `RequestTimeoutError`; a terminal state throws
 `SandboxTerminalStateError`. Server errors decide class and persistence
 support, without client-side lifecycle prechecks.
+
+`start()` immediately sends exactly one `POST /sandboxes/{id}/start` regardless
+of cached state, with no initial GET, settling wait, running no-op or joining
+an existing start. Running and transitioning sandboxes receive the API's answer
+(currently a conflict); typed errors propagate unchanged, without translation
+or fallback. After acceptance it waits for `started` with the full
+`timeoutSeconds` budget, using the default cold-start terminal states: reads may
+still show `stopped` or `paused`. Submission latency does not consume that budget.
+The wait engine's `confirmHeld`, as restart's steps use it, does not take a
+target the hub held before the wait (it may predate the POST): it re-subscribes
+the id, and only the snapshot answering that subscribe, or a live event,
+decides; a fresh target event needs no read.
+When the handle knows it is macOS, its metadata read after a target event
+runs only while wait budget remains; a failed refresh keeps the observed
+`started` result.
+Stopped and paused sandboxes cold boot from disk, discarding saved memory and
+running processes. Only explicit `resume()` sends `/resume`, preserving memory
+and processes and leaving paused-only validation to the API.
+The client wrappers delegate to these same handle methods for handles and IDs.
 
 An observed `destroyed` state does not guarantee that deleting the sandbox's
 image or snapshot will succeed without a conflict. Callers must still handle
@@ -32,16 +132,31 @@ image or snapshot will succeed without a conflict. Callers must still handle
 
 After a create or fork POST succeeds, the call returns its handle however the
 readiness wait ends, including any `DaytonaError` from a wait read. Non-SDK
-errors and caller cancellation propagate; a cancelled create may already have
-created a sandbox. A raised create or fork means the request itself failed, except for
+errors propagate; the options take no cancellation signal. A raised create or fork means the request itself failed, except for
 `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
-carry the idempotency key because a sandbox may exist), caller cancellation,
-and an unexpected non-SDK error during the wait.
+carry the idempotency key because a sandbox may exist) and an unexpected
+non-SDK error during the wait.
 Create uses whole-second
-`waitSeconds`; fork permits fractions and uses `0` to skip waiting. Linux
-forks refresh the source before submission when waiting: running sources wait
-for `started`, paused sources retaining memory wait for `paused`, and other
-sources wait for `stopped`. macOS forks wait for `started` or `stopped`.
+`waitSeconds`; fork permits fractions and uses `0` to skip waiting. Forks
+refresh the source before submission when waiting (`forkWaitStates`, as
+Python's `_fork_wait_targets` and Go's `forkWaitTargets`), and the source's
+read state picks the target:
+
+- `started`, `queued`, `creating` or `starting`: `started`;
+- `paused` or `pausing`: `paused` for a Linux source keeping memory (the
+  default), else `stopped` (a macOS source, or `memory: false`);
+- `stopped` or `stopping`: `stopped`;
+- `unknown`, `error`, `destroying` or `destroyed`: the first of `started`,
+  `paused` and `stopped`.
+
+Two things skip part of that, the same in Python and Go: a create whose
+response already reports `started` returns at once, with no wait and no
+read; and a waiting fork first reads the fork's detail (its metadata), and
+waits only if that read does not already show a target. The wait itself then
+follows the rules of every wait, so a target the events stream reports ends
+it with no further read, except that a macOS sandbox reaching `started` is
+read once more for its boot mode and reservation, as after a start
+(`waitUntilCreated`, and the fork's `readAfterTarget`).
 
 `createFromBuild()` always waits for the image build with its independent
 `buildTimeoutSeconds` budget (omitted or `0` is unbounded), then creates with
@@ -160,7 +275,7 @@ wire carries `null`; only the public result reads it as `undefined`).
   repopulates `src/v0/`, writes `src/v0/_bundle.ts`, appends the `...V0`
   aliases for names also exported by v2, and merges the v0 runtime dependency
   set into `package.json`. Re-running it replaces the bundle in place.
-- Names also exported by v0 at the pinned tag (`v0.234.3`) on the v2 surface are committed as
+- Names also exported by v0 at the pinned tag (`v0.240.0`) on the v2 surface are committed as
   `...V2` aliases: `DaytonaError`, `Image`, and `Sandbox`.
   `scripts/bundle-v0.mjs` fails when this set and the pinned release's shared
   value exports disagree.

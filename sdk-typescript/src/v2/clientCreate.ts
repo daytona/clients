@@ -117,7 +117,8 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
   const remainingWait = unbounded ? 0 : Math.max(0, wait - waitCap)
   if (remainingWait <= 0 && !unbounded) return sandbox
   try {
-    return await sandbox.wait({ until: 'started', timeoutSeconds: remainingWait })
+    await sandbox.waitUntilCreated(remainingWait)
+    return sandbox
   } catch (error) {
     if (error instanceof DaytonaError && !(error instanceof TransferCancelledError)) return sandbox
     throw error

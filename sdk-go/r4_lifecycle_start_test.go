@@ -25,26 +25,24 @@ func TestStart_whenClosedAndOptionsInvalid_returnsClientClosed(t *testing.T) {
 	require.Empty(t, fake.requests())
 }
 
-func TestStart_whenNoWaitObservesTerminalState_returnsTerminalError(t *testing.T) {
+func TestStart_whenNoWaitHasCachedTerminalState_returnsAcceptance(t *testing.T) {
 	for _, status := range []string{"deleting", "deleted", "failed", "lost"} {
 		t.Run(status, func(t *testing.T) {
 			// Given
-			detail := sandboxFixture("sbx")
-			detail["status"], detail["error"] = status, "observed failure"
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
-				"GET /sandboxes/sbx": jsonHandler(t, detail),
+				"POST /sandboxes/sbx/start": jsonHandler(t, map[string]string{}),
 			})
 			client := newTestClient(t, fake.Server)
 			sandbox, err := client.lifecycleSandbox("sbx")
 			require.NoError(t, err)
+			sandbox.info.State, sandbox.info.RawState = sandboxState(status), status
+			sandbox.info.Error = "stale failure"
 			// When
 			err = sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: NoWait})
 			// Then
-			var terminal *SandboxTerminalStateError
-			require.ErrorAs(t, err, &terminal)
-			require.Equal(t, status, terminal.RawState)
-			require.Equal(t, "observed failure", terminal.Reason)
+			require.NoError(t, err)
 			require.Len(t, fake.requests(), 1)
+			require.Equal(t, http.MethodPost, fake.requests()[0].Method)
 		})
 	}
 }

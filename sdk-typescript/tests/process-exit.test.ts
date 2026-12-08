@@ -153,6 +153,8 @@ const srv = http.createServer((req, res) => {
   res.writeHead(404); res.end()
 })
 srv.on('upgrade', (req, sock) => {
+  // A connection the client resets must not crash the stand-in.
+  sock.on('error', () => {})
   upgrades++
   // The stand-in's own socket must not hold the loop: only the SDK's may.
   sock.unref()
@@ -212,6 +214,8 @@ const srv = http.createServer((req, res) => {
   res.writeHead(404); res.end()
 })
 srv.on('upgrade', (req, sock) => {
+  // A connection the client resets must not crash the stand-in.
+  sock.on('error', () => {})
   sock.unref()
   upgradePaths.push(req.url)
   const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
@@ -265,6 +269,8 @@ const srv = http.createServer((req, res) => {
   res.writeHead(404); res.end()
 })
 srv.on('upgrade', (req, sock) => {
+  // A connection the client resets must not crash the stand-in.
+  sock.on('error', () => {})
   upgrades++
   sock.unref()
   const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
@@ -307,6 +313,8 @@ const srv = http.createServer((req, res) => {
   res.writeHead(404); res.end()
 })
 srv.on('upgrade', (req, sock) => {
+  // A connection the client resets must not crash the stand-in.
+  sock.on('error', () => {})
   sock.unref()
   upgrades++
   upgradePaths.push(req.url)
@@ -353,20 +361,20 @@ const srv = http.createServer((req, res) => {
     res.end(JSON.stringify({ ticket: 't', expires_in_ms: 30000, subprotocol: 'daytona.events.v1' }))
     return
   }
-  if (req.method === 'GET' && req.url.startsWith('/sandboxes/' + ID)) {
+  // The batched reads that take over once three connects failed.
+  if (req.method === 'GET' && req.url.startsWith('/sandboxes/batch-wait')) {
     res.writeHead(200, { 'content-type': 'application/json', connection: 'close' })
-    res.end(JSON.stringify({ id: ID, name: 'sb', status: 'running', region_id: 'regiona' }))
+    res.end(JSON.stringify({ sandboxes: [{ id: ID, name: 'sb', status: 'running', class: 'linux', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, port_map: [], region_id: 'regiona' }] }))
     return
   }
   res.writeHead(404); res.end()
 })
-srv.on('upgrade', (req, sock) => { upgrades++; sock.unref() })
+srv.on('upgrade', (req, sock) => { sock.on('error', () => {}); upgrades++; sock.unref() })
 srv.listen(0, '127.0.0.1', async () => {
   srv.unref()
   const url = 'http://127.0.0.1:' + srv.address().port
   const hub = new WaitHub(url, 'k', { enabled: true, reconcileIntervalMs: 0 }, defaultWsFactory, createHttpClient(url, 'k'), { openTimeoutMs: 300 })
-  const poll = async () => ({ state: 'started', rawState: 'running' })
-  const out = await hub.wait(ID, targetPredicate(new Set(['started']), new Set(['error', 'destroyed', 'destroying'])), { timeout: 20000, sandboxPollFn: poll })
+  const out = await hub.wait(ID, targetPredicate(new Set(['started']), new Set(['error', 'destroyed', 'destroying'])), { timeout: 20000 })
   console.log('UPGRADES=' + upgrades + ' STATE=' + out.state)
   console.log('DONE')
   await hub.detach()
@@ -418,6 +426,8 @@ function decodeServerTextFrames(state, chunk) {
 }
 const srv = http.createServer((req, res) => { res.writeHead(404); res.end() })
 srv.on('upgrade', (req, sock) => {
+  // A connection the client resets must not crash the stand-in.
+  sock.on('error', () => {})
   sock.unref()
   const accept = createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
   sock.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')

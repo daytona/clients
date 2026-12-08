@@ -6,8 +6,8 @@
 A target state the events hub reports ends the wait with no read, except for
 a macOS start or resume: one read follows it to fill in the handle, and that
 read decides like any other: a target returns, a terminal state raises, and
-any other state keeps the wait going under the same deadline. ``start()`` that joins a start or resume another caller sent ends
-when that operation fails. The TypeScript twin is
+any other state keeps the wait going under the same deadline. Accepted starts
+use the default cold-start terminal states. The TypeScript twin is
 ``tests/wait-target-revalidation.test.ts``; Go holds the same rules in
 ``sandbox_wait_revalidation_test.go``.
 """
@@ -23,12 +23,12 @@ from _handles import lazy_sandbox
 from daytona.v2 import RequestTimeoutError, SandboxTerminalStateError
 from daytona.v2._body_limit import DEFAULT_MAX_RESPONSE_BYTES
 from daytona.v2._core import RequestSpec
-from daytona.v2._events import WaitOutcome, _evaluate, _TargetPredicate
+from daytona.v2._events import WaitHub, WaitOutcome, _evaluate, _TargetPredicate
 from daytona.v2._sync import Daytona
 from daytona.v2.daytona import AsyncDaytona
 from daytona.v2.errors import create_error
 from daytona.v2.sandbox import AsyncSandbox
-from daytona.v2.types import DaytonaConfig
+from daytona.v2.types import DaytonaConfig, SandboxEventsConfig
 
 pytestmark = pytest.mark.anyio
 
@@ -71,6 +71,11 @@ class _Api:
         if isinstance(status, Exception):
             raise status
         assert isinstance(status, str)
+        if spec.path == "/sandboxes/batch-wait":
+            # A batch-wait item carries no toolbox URL (the API leaves it out).
+            item = _detail(status, self.sandbox_class)
+            del item["toolbox_proxy_url"]
+            return {"sandboxes": [item]}
         return _detail(status, self.sandbox_class)
 
     def reads(self) -> list[RequestSpec]:
@@ -164,8 +169,7 @@ def _clock_steps(monkeypatch: pytest.MonkeyPatch, step: float) -> Callable[[], N
     ("verb", "state", "statuses", "frame", "target"),
     [
         ("wait", "creating", [], "running", "started"),
-        # start() reads the sandbox before it sends anything.
-        ("start", "stopped", ["stopped"], "running", "started"),
+        ("start", "stopped", [], "running", "started"),
         ("resume", "paused", [], "running", "started"),
         ("stop", "started", [], "stopped", "stopped"),
         ("pause", "started", [], "paused", "paused"),
@@ -245,8 +249,7 @@ async def test_a_macos_resume_whose_read_after_a_target_event_fails_keeps_the_ta
 @pytest.mark.parametrize(
     ("verb", "state", "statuses", "frame", "target"),
     [
-        # start() reads the sandbox first; the read after the event lags behind it.
-        ("start", "stopped", ["stopped", "booting", "running"], "running", "started"),
+        ("start", "stopped", ["booting", "running"], "running", "started"),
         ("resume", "paused", ["booting", "running"], "running", "started"),
     ],
 )
@@ -280,32 +283,31 @@ def test_the_sync_surface_reads_after_a_target_event_only_for_macos(sandbox_clas
 
 
 @pytest.mark.parametrize("hub", [True, False], ids=["events", "polling"])
-@pytest.mark.parametrize(("failed", "public"), [("stopped", "stopped"), ("paused", "paused")])
-async def test_start_that_joins_a_start_raises_when_it_fails(hub: bool, failed: str, public: str) -> None:
-    # The first read finds the sandbox starting: another caller sent the start
-    # or resume. It fails, and the sandbox goes back to where it was.
-    api = _Api(["booting", "booting", failed])
-    scripted = _ScriptedHub("booting", failed) if hub else None
+@pytest.mark.parametrize("stale", ["stopped", "paused"])
+async def test_accepted_start_waits_through_stale_resting_states(hub: bool, stale: str) -> None:
+    # Given a starting handle and stale observations after the API accepts start.
+    api = _Api(["booting", stale, "running"])
+    scripted = _ScriptedHub("booting", stale, "running") if hub else None
     sandbox = _sandbox(api, scripted, state="starting")
 
-    with pytest.raises(SandboxTerminalStateError) as raised:
-        await sandbox.start(timeout=30)
+    # When start is submitted, it does not join the old operation.
+    await sandbox.start(timeout=30)
 
-    assert (raised.value.state, raised.value.raw_state) == (public, failed)
-    # Nothing is sent: the start is joined, never repeated.
-    assert [spec.method for spec in api.specs] == ["GET"] * len(api.specs)
+    # Then a stale stopped/paused report is not a cold-start terminal state.
+    assert sandbox.state == "started"
+    assert [spec.method for spec in api.specs] == ["POST", *(["GET"] * (len(api.specs) - 1))]
     if scripted is not None:
-        assert {"stopped", "paused"} <= scripted.terminal_states
+        assert scripted.terminal_states == {"destroying", "destroyed", "error"}
 
 
-async def test_start_that_joins_a_start_returns_when_it_succeeds() -> None:
+async def test_accepted_start_from_a_starting_handle_returns_when_it_succeeds() -> None:
     api = _Api(["booting", "booting", "running"])
     sandbox = _sandbox(api, None, state="starting")
 
     await sandbox.start(timeout=30)
 
     assert sandbox.state == "started"
-    assert [spec.method for spec in api.specs] == ["GET", "GET", "GET"]
+    assert [spec.method for spec in api.specs] == ["POST", "GET", "GET", "GET"]
 
 
 async def test_start_of_a_stopped_sandbox_waits_through_a_read_that_still_shows_it_stopped() -> None:
@@ -317,20 +319,24 @@ async def test_start_of_a_stopped_sandbox_waits_through_a_read_that_still_shows_
     await sandbox.start(timeout=30)
 
     assert sandbox.state == "started"
+    # The one request first, then the wait's reads (batched here: no
+    # events stream).
     assert [(spec.method, spec.path) for spec in api.specs][:2] == [
-        ("GET", "/sandboxes/sbx"),
         ("POST", "/sandboxes/sbx/start"),
+        ("GET", "/sandboxes/batch-wait"),
     ]
 
 
 # A read can lag back to the state the sandbox was in before the operation,
-# and for a pause or a joined start that state is also the operation's own
-# failure state. Only long-poll reads decide it.
+# and for a pause that state is also the operation's own failure state.
+# Only long-poll reads decide it.
 _PRE_OPERATION = [
     # (verb, handle state, reads before the event's read, frame, the stale state, target)
     ("pause", "started", [], "paused", "running", "paused"),
-    ("start", "starting", ["booting"], "running", "stopped", "started"),
-    ("start", "starting", ["booting"], "running", "paused", "started"),
+    # A start's read can still show the resting state it was sent from; that
+    # is no failure of the start (it is not one of its terminal states).
+    ("start", "starting", [], "running", "stopped", "started"),
+    ("start", "starting", [], "running", "paused", "started"),
 ]
 
 
@@ -354,34 +360,36 @@ async def test_a_macos_read_showing_the_state_before_the_operation_after_a_targe
     assert reads[1].params.get("wait") == frame
 
 
-@pytest.mark.parametrize(("verb", "state", "before", "frame", "stale", "target"), _PRE_OPERATION)
-async def test_a_held_state_before_the_operation_is_decided_by_long_polls(
-    verb: str, state: str, before: list[object], frame: str, stale: str, target: str
-) -> None:
-    # The hub still holds the state from before the operation, and the read
-    # that confirms it lags too.
-    api = _Api([*before, stale, frame])
-    sandbox = _sandbox(api, _ScriptedHub(stale), state=state)
-
-    await getattr(sandbox, verb)(timeout=30)
-
-    assert sandbox.state == target
-    assert api.reads()[-1].params.get("wait") == frame
-
-
-@pytest.mark.parametrize(("verb", "state", "before", "frame", "stale", "target"), _MACOS_PRE_OPERATION)
-async def test_a_macos_operation_that_failed_is_reported_by_the_long_poll(
-    verb: str, state: str, before: list[object], frame: str, stale: str, target: str
-) -> None:
-    del target
-    api = _Api([*before, stale], sandbox_class="macos")
-    sandbox = _sandbox(api, _ScriptedHub(frame), state=state)
+async def test_a_macos_resume_that_failed_is_reported_by_the_long_poll() -> None:
+    # The read after the target report, and every long poll after it, show
+    # `stopped`, the state before the resume and its own failure state: the
+    # long poll decides it, and the resume raises (the Go and TypeScript twins
+    # run the same case).
+    api = _Api(["stopped"], sandbox_class="macos")
+    sandbox = _sandbox(api, _ScriptedHub("running"), state="paused")
 
     with pytest.raises(SandboxTerminalStateError) as raised:
-        await getattr(sandbox, verb)(timeout=30)
+        await sandbox.resume(timeout=30)
 
-    assert raised.value.raw_state == stale
-    assert api.reads()[-1].params.get("wait") == frame
+    assert raised.value.raw_state == "stopped"
+    assert raised.value.operation == "resume"
+    assert api.reads()[0].params == {}
+    assert api.reads()[-1].params.get("wait") == "running"
+
+
+async def test_the_first_long_poll_after_a_macos_read_after_a_target_keeps_the_minimum_spacing() -> None:
+    # A macOS resume whose read after the target report still shows `paused`:
+    # polling takes over, and its first long poll waits out the minimum
+    # spacing (a lower bound, so a slow runner only lengthens the gap).
+    stamps: list[float] = []
+    api = _Api(["paused", "running"], on_read=lambda: stamps.append(time.monotonic()), sandbox_class="macos")
+    sandbox = _sandbox(api, _ScriptedHub("running"), state="paused")
+
+    await sandbox.resume(timeout=30)
+
+    assert sandbox.state == "started"
+    assert [read.params.get("wait") for read in api.reads()] == [None, "running"]
+    assert stamps[1] - stamps[0] >= 0.19
 
 
 async def test_a_macos_read_showing_an_irreversible_state_after_a_target_event_raises_at_once() -> None:
@@ -395,84 +403,29 @@ async def test_a_macos_read_showing_an_irreversible_state_after_a_target_event_r
     assert len(api.reads()) == 1
 
 
-@pytest.mark.parametrize(("verb", "state", "before", "frame", "stale", "target"), _PRE_OPERATION)
-async def test_a_held_failure_state_that_every_read_confirms_is_reported_by_the_long_poll(
-    verb: str, state: str, before: list[object], frame: str, stale: str, target: str
-) -> None:
-    # The operation failed: the hub reports the state before it (for a pause,
-    # `started`), and every read agrees. The confirming plain read does not
-    # decide it; the long poll for the target does.
-    del target
-    api = _Api([*before, stale])
-    sandbox = _sandbox(api, _ScriptedHub(stale), state=state)
-
-    with pytest.raises(SandboxTerminalStateError) as raised:
-        await getattr(sandbox, verb)(timeout=30)
-
-    assert raised.value.raw_state == stale
-    reads = api.reads()[len(before) :]
-    assert [read.params.get("wait") for read in reads] == [None, frame]
-
-
-@pytest.mark.parametrize("held", [True, False], ids=["terminal-report", "target-report"])
-async def test_the_first_long_poll_after_a_confirming_read_keeps_the_minimum_spacing(held: bool) -> None:
-    # The read that confirms an events report shows the state before the
-    # operation, and polling takes over; its first long poll waits out the
-    # minimum spacing. A terminal report: a pause whose report still holds
-    # `started`. A target report: a macOS resume whose read still shows `paused`.
-    stamps: list[float] = []
-    if held:
-        api = _Api(["running", "paused"], on_read=lambda: stamps.append(time.monotonic()))
-        sandbox = _sandbox(api, _ScriptedHub("running"), state="started")
-        await sandbox.pause(timeout=30)
-        expected = ("paused", "paused")
-    else:
-        api = _Api(
-            ["paused", "running"], on_read=lambda: stamps.append(time.monotonic()), sandbox_class="macos"
-        )
-        sandbox = _sandbox(api, _ScriptedHub("running"), state="paused")
-        await sandbox.resume(timeout=30)
-        expected = ("started", "running")
-
-    assert sandbox.state == expected[0]
-    assert [read.params.get("wait") for read in api.reads()] == [None, expected[1]]
-    assert stamps[1] - stamps[0] >= 0.19
-
-
-class _ProbingHub:
-    """Runs the wait's own probe read once, then reports the target state."""
-
-    enabled = True
-
-    async def wait(
-        self,
-        sandbox_id: str,
-        predicate: _TargetPredicate,
-        *,
-        sandbox_poll_fn: Callable[[], object],
-        on_observed: Callable[[WaitOutcome], None],
-        **_options: object,
-    ) -> WaitOutcome:
-        await sandbox_poll_fn()  # type: ignore[misc]
-        frame = WaitOutcome("started", "running")
-        on_observed(frame)
-        return frame
-
-
 @pytest.mark.parametrize("sandbox_class", ["linux", "macos"])
 async def test_a_resume_whose_class_a_read_during_the_wait_learned_reads_after_the_target(
     sandbox_class: str,
 ) -> None:
-    # A handle built from an id alone knows no class; the probe read reports it.
+    # A handle built from an id alone knows no class. With no stream, the
+    # wait is read with GET /sandboxes/batch-wait: the first answer
+    # (booting) reports the class, the second the target (running).
     api = _Api(["booting", "running"], sandbox_class=sandbox_class)
     sandbox = lazy_sandbox(AsyncDaytona(DaytonaConfig(api_key="key")), "sbx")
     sandbox._update(state="paused", raw_state="paused")
     sandbox._api = api  # type: ignore[attr-defined]
-    sandbox._hub = _ProbingHub()  # type: ignore[assignment]
+    hub = WaitHub("https://api.test", "key", config=SandboxEventsConfig(enabled=False))
+    hub._batch_min_interval_s = 0.01
+    sandbox._hub = hub  # type: ignore[assignment]
     assert sandbox.sandbox_class is None
-
-    await sandbox.resume(timeout=30)
+    try:
+        await sandbox.resume(timeout=30)
+    finally:
+        await hub._close_hub()
 
     assert sandbox.state == "started"
-    # The probe, then (macOS only) the read after the target report.
-    assert len(api.reads()) == (2 if sandbox_class == "macos" else 1)
+    assert sandbox.sandbox_class == sandbox_class
+    reads = [spec.path for spec in api.reads()]
+    # Two batched reads; only a macOS resume reads (plainly) after the target.
+    assert reads[:2] == ["/sandboxes/batch-wait"] * 2
+    assert reads[2:] == (["/sandboxes/sbx"] if sandbox_class == "macos" else [])

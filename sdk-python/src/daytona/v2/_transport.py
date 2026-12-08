@@ -286,9 +286,14 @@ class SyncTransport:
         try:
             kwargs = _request_kwargs(spec, self._request_timeout_seconds)
             kwargs["headers"] = _request_headers(self._source, self.token, spec.headers)
+            request = self._client.build_request(
+                spec.method, _request_url(self.base_url, spec.path), **kwargs
+            )
+            if spec.on_send is not None:
+                spec.on_send()
             response = send_buffered_sync(
                 self._client,
-                self._client.build_request(spec.method, _request_url(self.base_url, spec.path), **kwargs),
+                request,
                 resolve_limit(spec.max_response_bytes, self._max_response_bytes),
             )
         except httpx.TimeoutException as exc:
@@ -593,11 +598,30 @@ class _StreamOwners:
         if self._closed:
             raise ClientClosedError()
 
+    @property
+    def closing(self) -> bool:
+        """Whether the owning client has started closing (set synchronously
+        when its close begins, before any task woken by it runs)."""
+        return self._closing
+
     def begin_close(self) -> None:
         """Wake every retry pause; loop-confined like the rest of this class."""
         self._closing = True
         for pause in tuple(self._retry_pauses):
             pause.set()
+
+    async def until_closed(self) -> None:
+        """Wait until the owning client starts closing, then raise
+        :class:`ClientClosedError` (a wait the events hub decides ends there)."""
+        if self._closing:
+            raise ClientClosedError()
+        woken = anyio.Event()
+        self._retry_pauses.add(woken)
+        try:
+            await woken.wait()
+        finally:
+            self._retry_pauses.discard(woken)
+        raise ClientClosedError()
 
     async def retry_sleep(self, seconds: float) -> None:
         """Sleep before a wait retries a failed read; the client closing ends
@@ -779,9 +803,12 @@ class AsyncTransport:
                 else None
             )
             try:
+                request = self._client.build_request(spec.method, url, **kwargs)
+                if spec.on_send is not None:
+                    spec.on_send()
                 response = await send_buffered(
                     self._client,
-                    self._client.build_request(spec.method, url, **kwargs),
+                    request,
                     resolve_limit(spec.max_response_bytes, self._max_response_bytes),
                 )
             except BaseException as error:
@@ -1118,6 +1145,16 @@ class AsyncTransport:
     async def retry_sleep(self, seconds: float) -> None:
         """A wait's pause before it retries a failed read (:mod:`._read_retry`)."""
         await self._stream_owners.retry_sleep(seconds)
+
+    async def until_closed(self) -> None:
+        """Wait until the client starts closing; then :class:`ClientClosedError`."""
+        await self._stream_owners.until_closed()
+
+    @property
+    def closing(self) -> bool:
+        """Whether the client has started closing (synchronous: a wait that
+        ends in the same turn as the close began still sees it)."""
+        return self._owns_streams and self._stream_owners.closing
 
     async def close(self) -> None:
         try:

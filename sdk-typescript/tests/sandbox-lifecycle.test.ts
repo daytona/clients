@@ -86,22 +86,21 @@ describe('sandbox lifecycle completion', () => {
   })
 
   it.each([
-    { status: 'paused', route: 'resume' },
+    { status: 'paused', route: 'start' },
     { status: 'stopped', route: 'start' },
-  ])('starts a $status sandbox using $route after refreshing', async ({ status, route }) => {
-    // Given stale started metadata and a fresh paused/stopped observation.
+  ])('starts a cached $status sandbox using $route without refreshing first', async ({ status, route }) => {
+    // Given paused/stopped metadata and an API that accepts start.
     const api = await startFakeApi([
-      { status: 200, body: { id: 'sbx', class: 'linux', status, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } },
       { status: 202, body: {} },
       { status: 200, body: { id: 'sbx', class: 'linux', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } },
     ])
-    const sandbox = createSandbox({ id: 'sbx', status: 'running' }, createHttpClient(api.url))
+    const sandbox = createSandbox({ id: 'sbx', status }, createHttpClient(api.url))
     try {
-      // When start routes from the current server state.
+      // When start is submitted without inspecting the server state first.
       await sandbox.start()
       // Then it uses the correct transition and waits for running.
       expect(api.requests.map((request) => [request.method, request.path.split('?')[0]])).toEqual([
-        ['GET', '/sandboxes/sbx'], ['POST', `/sandboxes/sbx/${route}`], ['GET', '/sandboxes/sbx'],
+        ['POST', `/sandboxes/sbx/${route}`], ['GET', '/sandboxes/sbx'],
       ])
       expect(sandbox.state).toBe('started')
     } finally {

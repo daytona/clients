@@ -3,7 +3,7 @@ module github.com/daytona/clients/cli
 go 1.26.10
 
 require (
-	github.com/charmbracelet/lipgloss v1.1.0
+	github.com/charmbracelet/lipgloss v1.1.1
 	github.com/charmbracelet/x/ansi v0.9.4
 	github.com/getkin/kin-openapi v0.153.0
 	github.com/gofrs/flock v0.13.2
