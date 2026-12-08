@@ -1,0 +1,21 @@
+sdk-typescript/src/v2/clientSandboxes.ts
+  s_452c5947994872::t_a0da7c97eada27 48-50
+sdk-typescript/tests/desktop-metadata.test.ts
+  s_452c5947994872::t_a0da7c97eada27 171-174,182-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9f42300b0d85b596fd8a567b38e4668b07570917",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
