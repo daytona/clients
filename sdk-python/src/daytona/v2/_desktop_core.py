@@ -28,9 +28,6 @@ def _known_environment(value: str) -> TypeGuard[Literal["xfce", "gnome"]]:
 
 
 def _object_fields(value: object, name: str, known: frozenset[str]) -> dict[str, object]:
-    # A read-back resolution is create input too: its fields are the same.
-    if isinstance(value, DesktopResolution):
-        return {"width": value.width, "height": value.height}
     if not isinstance(value, Mapping):
         raise create_error(f"{name} must be an object", 400, "BAD_REQUEST", "SDK")
     unknown = [str(key) for key in value if key not in known]
@@ -67,7 +64,13 @@ def desktop_config_body(value: object) -> JsonObject | None:
         body["environment"] = environment
     resolution = fields.get("resolution")
     if resolution is not None:
-        axes = _object_fields(resolution, "desktop.resolution", _RESOLUTION_FIELDS)
+        # A read-back resolution is create input too (its fields are the same),
+        # here only: as the whole option it is refused like any non-mapping.
+        axes = (
+            {"width": resolution.width, "height": resolution.height}
+            if isinstance(resolution, DesktopResolution)
+            else _object_fields(resolution, "desktop.resolution", _RESOLUTION_FIELDS)
+        )
         wire: JsonObject = {}
         # The contract requires both axes.
         for axis in ("width", "height"):

@@ -396,7 +396,9 @@ async def test_fork_keeps_its_handle_when_the_detail_desktop_is_out_of_range() -
     fork = respx.post(f"{_API}/sandboxes/src/fork").respond(
         202, json={"id": "forked", "status": "running", "forked_from": "src"}
     )
-    respx.get(f"{_API}/sandboxes/forked").respond(200, json={**_detail(_OUT_OF_RANGE), "id": "forked"})
+    detail = respx.get(f"{_API}/sandboxes/forked").respond(
+        200, json={**_detail(_OUT_OF_RANGE), "id": "forked"}
+    )
     # When
     async with AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False))) as root:
         source = await root.v2.get("src")
@@ -404,6 +406,7 @@ async def test_fork_keeps_its_handle_when_the_detail_desktop_is_out_of_range() -
     # Then the fork exists, so the caller gets its handle: a failed read never
     # costs it (a retry would create a second fork).
     assert fork.call_count == 1
+    assert detail.called
     assert forked.id == "forked"
     assert forked.desktop is None
 
@@ -417,11 +420,13 @@ async def test_list_keeps_an_item_whose_toolbox_lookup_has_an_out_of_range_deskt
     respx.get(f"{_API}/sandboxes/search").respond(
         200, json={"sandboxes": [item], "next_cursor": None, "total": 1, "total_relation": "eq"}
     )
-    respx.get(f"{_API}/sandboxes/sbx").respond(200, json=_detail(_OUT_OF_RANGE))
+    detail = respx.get(f"{_API}/sandboxes/sbx").respond(200, json=_detail(_OUT_OF_RANGE))
     # When
     async with AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False))) as root:
         page = await root.v2.list()
-    # Then the page stands with the list item, as for any unreadable detail.
+    # Then the detail was read, and the page stands with the list item, as for
+    # any unreadable detail.
+    assert detail.call_count == 1
     assert [sandbox.id for sandbox in page.items] == ["sbx"]
     assert page.items[0].desktop is None
 
@@ -464,3 +469,52 @@ async def test_create_accepts_a_read_back_resolution_and_any_mapping() -> None:
     assert json.loads(route.calls[1].request.content)["desktop"] == {
         "resolution": {"width": 1920, "height": 1080}
     }
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_create_refuses_a_read_back_resolution_as_the_whole_desktop() -> None:
+    # Given a server that must not be reached.
+    route = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
+    # When / Then: only the resolution member takes a DesktopResolution.
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(BadRequestError, match="desktop must be an object"):
+            await root.v2.create(desktop=DesktopResolution(width=1920, height=1080), wait_seconds=0)  # type: ignore[arg-type]
+    assert not route.called
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("operation", ["list", "search"])
+@respx.mock
+async def test_a_page_whose_item_carries_a_malformed_desktop_is_refused(operation: str) -> None:
+    # Given a page item (with a toolbox URL, so no detail is read) whose desktop
+    # breaks the contract.
+    item = {**_detail({"environment": "xfce"}), "cursor": "c1"}
+    respx.get(f"{_API}/sandboxes/search").respond(
+        200, json={"sandboxes": [item], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    )
+    # When / Then the page is refused, as for any malformed item.
+    async with AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False))) as root:
+        with pytest.raises(BadRequestError) as caught:
+            await (root.v2.list() if operation == "list" else root.v2.search())
+    assert caught.value.source == "SDK"
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_a_list_item_keeps_its_desktop_when_the_toolbox_lookup_omits_it() -> None:
+    # Given a list item that reports its desktop but no toolbox URL, and a
+    # detail that omits the desktop.
+    item = {**_detail(_desktop()), "cursor": "c1"}
+    del item["toolbox_proxy_url"]
+    respx.get(f"{_API}/sandboxes/search").respond(
+        200, json={"sandboxes": [item], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    )
+    detail = respx.get(f"{_API}/sandboxes/sbx").respond(200, json=_detail(None))
+    # When
+    async with AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False))) as root:
+        page = await root.v2.list()
+    # Then the handle takes the detail's toolbox and keeps the item's desktop.
+    assert detail.call_count == 1
+    assert page.items[0].desktop is not None
+    assert page.items[0].desktop.environment == "gnome"

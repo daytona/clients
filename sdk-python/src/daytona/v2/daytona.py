@@ -1670,11 +1670,15 @@ class AsyncDaytona:
             # One unreadable item must not fail the page: this handle keeps no
             # toolbox and says so with the explicit error on first toolbox use.
             return sandbox
-        return self._sandbox_from_sandbox(
+        resolved = self._sandbox_from_sandbox(
             detail,
             access_token=access_token,
             access_token_expires_at=access_token_expires_at,
         )
+        if resolved.desktop is None and sandbox.desktop is not None:
+            # A detail that omits the desktop the item reported keeps the item's.
+            resolved._info = dataclasses.replace(resolved._info, desktop=sandbox.desktop)
+        return resolved
 
     def _toolbox_transport(
         self,
