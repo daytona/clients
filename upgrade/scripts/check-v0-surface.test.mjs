@@ -49,6 +49,34 @@ test('reports a v0Version that is not the pinned release', (context) => {
   assert.equal(result.stderr.trim(), `v0Version: 0.1.0 is not the pinned ${pinned} (scripts/v0-sdk-version)`);
 });
 
+for (const [name, mutate, expected] of [
+  ['a direct row without a rewrite', (mapping) => { delete mapping.suggestions.find((row) => row.category === 'direct').rewrite; },
+    /\$\.suggestions\[\d+\]: missing rewrite/],
+  ['a differs row with a rewrite', (mapping) => {
+    const direct = mapping.suggestions.find((row) => row.category === 'direct');
+    mapping.suggestions.find((row) => row.category === 'differs').rewrite = direct.rewrite;
+  }, /\$\.suggestions\[\d+\]: matches a disallowed shape/],
+  ['a rewrite template not on its receiver', (mapping) => {
+    mapping.suggestions.find((row) => row.category === 'direct').rewrite.py = 'write_stdin({0})';
+  }, /\$\.suggestions\[\d+\]\.rewrite\.py: invalid format/],
+  ['a mapping without v2Receivers', (mapping) => { delete mapping.v2Receivers; }, /^\$: missing v2Receivers$/m],
+  ['an empty TypeScript type list on an unused v2 receiver', (mapping) => { mapping.v2Receivers.unused = { py: { types: ['ProcessHandle'] }, ts: { types: [] } }; },
+    /\$\.v2Receivers\.unused\.ts\.types: expected at least 1 items/],
+  ['an empty Python type list on an unused v2 receiver', (mapping) => { mapping.v2Receivers.unused = { py: { types: [] }, ts: { types: ['ProcessHandle'] } }; },
+    /\$\.v2Receivers\.unused\.py\.types: expected at least 1 items/],
+  ['a v2 receiver without Python types', (mapping) => { delete mapping.v2Receivers.processHandle.py.types; },
+    /\$\.v2Receivers\.processHandle\.py: missing types/],
+]) {
+  test(`refuses ${name} in the mapping schema`, (context) => {
+    // Given: the shipped mapping with one invalid direct-rewrite shape.
+    // When: the CLI validates it.
+    const result = checkFixture(context, 'py', '', mutate);
+    // Then: the schema rejects it before any surface check.
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, expected);
+  });
+}
+
 function checkFixture(context, language, declaration, mutate = () => {}) {
   const root = mkdtempSync(join(tmpdir(), 'v0-surface-'));
   context.after(() => rmSync(root, { recursive: true, force: true }));

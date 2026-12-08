@@ -20,6 +20,7 @@ import json
 from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
+from daytona.v2._gen.api.models.image_build import ImageBuild
 from daytona.v2._gen.api.models.image_retention import ImageRetention
 from daytona.v2._gen.api.models.image_source_value import ImageSourceValue
 from daytona.v2._gen.api.models.imported_from import ImportedFrom
@@ -51,6 +52,7 @@ class Image(BaseModel):
     format_version: StrictInt = Field(description="Image format version: `1` for images imported from Daytona v0, `2` for the current format. See `status` for image readiness.")
     id: StrictStr = Field(description="The image ID.")
     imported_from: Optional[ImportedFrom] = None
+    last_build: Optional[ImageBuild] = Field(default=None, description="The image's newest build, or null for an image that was not built from a Dockerfile, including every platform image. In `GET /images/search` results it is read from the search index, so it can briefly lag a build that just started or ended.")
     layer_count: Optional[StrictInt] = Field(default=None, description="The number of filesystem layers, or null until the build completes.")
     name: Optional[StrictStr] = Field(default=None, description="The image name, or null for an anonymous image.")
     origin: StrictStr = Field(description="How the image was created.")
@@ -62,7 +64,7 @@ class Image(BaseModel):
     status: StrictStr = Field(description="The build status.")
     updated_at: datetime = Field(description="When the image was last updated.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["anonymous", "bytes", "class", "created_at", "default", "deprecated", "disk_mib", "error", "expires_at", "format_outdated", "format_version", "id", "imported_from", "layer_count", "name", "origin", "platform", "region_id", "region_ids", "retention", "source", "status", "updated_at"]
+    __properties: ClassVar[List[str]] = ["anonymous", "bytes", "class", "created_at", "default", "deprecated", "disk_mib", "error", "expires_at", "format_outdated", "format_version", "id", "imported_from", "last_build", "layer_count", "name", "origin", "platform", "region_id", "region_ids", "retention", "source", "status", "updated_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -110,6 +112,9 @@ class Image(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of imported_from
         if self.imported_from:
             _dict['imported_from'] = self.imported_from.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of last_build
+        if self.last_build:
+            _dict['last_build'] = self.last_build.to_dict()
         # override the default output from pydantic by calling `to_dict()` of source
         if self.source:
             _dict['source'] = self.source.to_dict()
@@ -137,6 +142,11 @@ class Image(BaseModel):
         # and model_fields_set contains the field
         if self.expires_at is None and "expires_at" in self.model_fields_set:
             _dict['expires_at'] = None
+
+        # set to None if last_build (nullable) is None
+        # and model_fields_set contains the field
+        if self.last_build is None and "last_build" in self.model_fields_set:
+            _dict['last_build'] = None
 
         # set to None if layer_count (nullable) is None
         # and model_fields_set contains the field
@@ -178,6 +188,7 @@ class Image(BaseModel):
             "format_version": obj.get("format_version"),
             "id": obj.get("id"),
             **({"imported_from": ImportedFrom.from_dict(obj["imported_from"]) if obj["imported_from"] is not None else None} if "imported_from" in obj else {}),
+            **({"last_build": ImageBuild.from_dict(obj["last_build"]) if obj["last_build"] is not None else None} if "last_build" in obj else {}),
             **({"layer_count": obj["layer_count"]} if "layer_count" in obj else {}),
             **({"name": obj["name"]} if "name" in obj else {}),
             "origin": obj.get("origin"),

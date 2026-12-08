@@ -8,11 +8,10 @@ deadline in Python and TypeScript, which have no no-wait form; Go
 `LifecycleWaitOptions{Timeout: NoWait}` returns once accepted and `WaitForever`
 waits with no deadline), and the CLI's `--timeout` (default 10 minutes) or
 `--no-wait`. The wait counts `started` only after it has seen the sandbox leave
-it, so the `started` before the restart never ends it. A target state the
-events stream reports during the wait ends a step with no read; a terminal
-state it reports gets one confirming read, except `destroyed`; and a state the
-stream already held when a step began counts only once a read shows it, except
-a held `destroyed`. `error`, `destroying` or `destroyed`, and a return to
+it, so the `started` before the restart never ends it. Each step waits as
+every sandbox wait does (each SDK README's "How waits work"); a target the
+stream already held when a step began counts only once a fresh snapshot shows
+it; a terminal state, live or held, is confirmed by one read. `error`, `destroying` or `destroyed`, and a return to
 `stopped` or `paused` once the wait has seen the start begin, raise
 `SandboxTerminalStateError` (Go `*SandboxTerminalStateError`; the CLI exits
 with code 6). The wait runs out when the start after the stop is refused, or

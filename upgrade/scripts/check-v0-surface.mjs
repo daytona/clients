@@ -35,6 +35,7 @@ function validate(value, rule, path = '$') {
     if (rule.pattern && !new RegExp(rule.pattern).test(value)) errors.push(`${path}: invalid format`);
   }
   if (type === 'array') {
+    if (rule.minItems && value.length < rule.minItems) errors.push(`${path}: expected at least ${rule.minItems} items`);
     if (rule.uniqueItems && new Set(value.map((item) => JSON.stringify(item))).size !== value.length) errors.push(`${path}: duplicate items`);
     if (rule.items) value.forEach((item, i) => errors.push(...validate(item, rule.items, `${path}[${i}]`)));
   }
@@ -51,6 +52,7 @@ function validate(value, rule, path = '$') {
   }
   for (const child of rule.allOf ?? []) errors.push(...validate(value, child, path));
   if (rule.if && validate(value, rule.if, path).length === 0 && rule.then) errors.push(...validate(value, rule.then, path));
+  if (rule.not && validate(value, rule.not, path).length === 0) errors.push(`${path}: matches a disallowed shape`);
   return errors;
 }
 const problems = validate(mapping, schema);

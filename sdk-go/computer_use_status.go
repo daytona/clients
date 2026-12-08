@@ -3,6 +3,8 @@
 
 package daytona
 
+import wire "go.daytona.com/sdk/v2/internal/gen/toolbox"
+
 // ComputerUseActivityStatus is the desktop activity state.
 type ComputerUseActivityStatus string
 
@@ -29,6 +31,20 @@ const (
 	ComputerUseDesktopReady ComputerUseDesktopState = "ready"
 	// ComputerUseDesktopFailed means the session failed; inspect Cause.
 	ComputerUseDesktopFailed ComputerUseDesktopState = "failed"
+)
+
+// ComputerUseDesktopEnvironment is a Linux desktop environment.
+type ComputerUseDesktopEnvironment string
+
+const (
+	// ComputerUseEnvironmentUnknown preserves an unrecognized environment in
+	// ComputerUseStatus.RawEnvironment.
+	ComputerUseEnvironmentUnknown ComputerUseDesktopEnvironment = "unknown"
+	// ComputerUseEnvironmentXFCE is the XFCE desktop, the default.
+	ComputerUseEnvironmentXFCE ComputerUseDesktopEnvironment = "xfce"
+	// ComputerUseEnvironmentGNOME is the GNOME desktop. It needs a system layer
+	// with GNOME, at least 4 vCPUs and 8192 MiB.
+	ComputerUseEnvironmentGNOME ComputerUseDesktopEnvironment = "gnome"
 )
 
 // ComputerUseDesktopFailureCode identifies the reason a desktop session failed.
@@ -82,6 +98,18 @@ type ComputerUseStatus struct {
 	RawDesktop string
 	// Cause is non-nil for failed sessions and may accompany unknown pairs.
 	Cause *ComputerUseDesktopFailure
+	// Resolution is the size the desktop runs at or, when it is not running,
+	// the one the next plain start or restart uses. Nil on macOS, on Windows
+	// until the console is known to support resolution changes (the first
+	// start or restart finds out), and from guests that predate it.
+	Resolution *ComputerUseResolution
+	// Environment is the running desktop's environment, otherwise the one the
+	// next start uses: the last selected, or xfce. Linux only; empty on
+	// Windows, macOS and from guests that predate it (which run xfce). An
+	// environment this release does not know is ComputerUseEnvironmentUnknown.
+	Environment ComputerUseDesktopEnvironment
+	// RawEnvironment is the environment verbatim; empty when absent.
+	RawEnvironment string
 	// ExtraFields preserves additional server fields.
 	ExtraFields map[string]JSONValue
 }
@@ -103,12 +131,23 @@ func parseDesktopStatus(raw JSONValue) (*ComputerUseStatus, error) {
 	result := &ComputerUseStatus{
 		RawStatus: d.text("status"), RawDesktop: d.text("desktop"),
 		Status: ComputerUseActivityUnknown, Desktop: ComputerUseDesktopUnknown,
-		ExtraFields: d.extras("status", "desktop", "cause"),
+		ExtraFields: d.extras("status", "desktop", "cause", "resolution", "environment"),
 	}
 	if present(d.object["cause"]) {
 		cause, err := parseDesktopFailure(d.object["cause"])
 		d.check(err)
 		result.Cause = cause
+	}
+	if present(d.object["environment"]) {
+		result.RawEnvironment = desktopField[string](d, "environment", false)
+		result.Environment = desktopEnvironment(result.RawEnvironment)
+	}
+	if present(d.object["resolution"]) {
+		resolution := decodeDesktop(d.object["resolution"])
+		result.Resolution = &ComputerUseResolution{
+			Width: resolution.nonnegative32("width"), Height: resolution.nonnegative32("height"),
+		}
+		d.check(resolution.err)
 	}
 	switch result.RawStatus + "/" + result.RawDesktop {
 	case "inactive/not_started", "inactive/starting", "active/ready":
@@ -127,6 +166,13 @@ func parseDesktopStatus(raw JSONValue) (*ComputerUseStatus, error) {
 		return nil, d.err
 	}
 	return result, nil
+}
+
+func desktopEnvironment(raw string) ComputerUseDesktopEnvironment {
+	if wire.ComputerUseDesktopEnvironment(raw).Valid() {
+		return ComputerUseDesktopEnvironment(raw)
+	}
+	return ComputerUseEnvironmentUnknown
 }
 
 func parseDesktopFailure(raw JSONValue) (*ComputerUseDesktopFailure, error) {

@@ -20,6 +20,7 @@ from typing import Callable, Optional
 
 import pytest
 from _handles import lazy_sandbox
+from test_core import batch_answer
 
 from daytona import v2
 from daytona.v2 import (
@@ -35,6 +36,7 @@ from daytona.v2 import (
     SandboxTerminalStateError,
     Secret,
 )
+from daytona.v2 import _events as events_module
 from daytona.v2._body_limit import DEFAULT_MAX_RESPONSE_BYTES
 from daytona.v2._core import RequestSpec
 from daytona.v2._events import WaitOutcome
@@ -60,6 +62,8 @@ class _Api:
     async def send(self, spec: RequestSpec) -> object:
         self.specs.append(spec)
         response = self.responses.pop(0)
+        if spec.path == "/sandboxes/batch-wait":
+            return batch_answer(response)
         if isinstance(response, Exception):
             raise response
         return response
@@ -471,9 +475,9 @@ class _RepeatingApi(_Api):
     [
         create_error("upstream timed out", 408, "REQUEST_TIMEOUT", "DAYTONA_API"),
         create_error("not implemented", 501, "NOT_IMPLEMENTED", "DAYTONA_API"),
-        create_error("limit", 429, "LIMIT_EXCEEDED", "DAYTONA_API"),
     ],
-    ids=["server-408", "server-501", "limit-exceeded"],
+    # (A 429 from batch-wait, whatever its code, is transient: retried.)
+    ids=["server-408", "server-501"],
 )
 async def test_a_failed_read_after_a_successful_create_or_fork_returns_the_handle(failure: Exception) -> None:
     # The create (or fork) request succeeded, so the sandbox exists: a failed
@@ -518,15 +522,20 @@ async def test_a_transient_read_failure_in_a_create_or_fork_wait_is_retried(fail
 
 
 @pytest.mark.anyio
-async def test_a_read_that_keeps_failing_returns_the_create_handle_when_the_budget_ends() -> None:
+async def test_a_read_that_keeps_failing_returns_the_create_handle_when_the_budget_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Batch rounds 50 ms apart: the 1 s budget admits several retries.
+    monkeypatch.setattr(events_module, "_BATCH_MIN_INTERVAL_S", 0.05)
+    monkeypatch.setattr(events_module, "_BATCH_MAX_INTERVAL_S", 0.05)
     failure = create_error("busy", 503, "SERVICE_UNAVAILABLE", "DAYTONA_API")
     client = _client()
     api = _RepeatingApi([{"id": "sbx", "status": "pending", "wait_cap_seconds": 0}, failure])
     client._api = api  # type: ignore[assignment]
     sandbox = await client.create("python:3.12", wait_seconds=1)
     assert (sandbox.id, sandbox.state) == ("sbx", "creating")
-    # Retried with back-off (0.2 s, 0.4 s, ...) until the budget ran out.
-    assert 3 <= sum(spec.method == "GET" for spec in api.specs) <= 5
+    # The failed read was retried (more than one read) until the budget ran out.
+    assert sum(spec.method == "GET" for spec in api.specs) >= 2
 
 
 @pytest.mark.anyio
@@ -605,8 +614,8 @@ async def test_an_observed_target_ends_the_wait_with_no_read(verb: str) -> None:
     before = {"start": "stopped", "resume": "paused"}.get(verb, "started")
     sandbox = lazy_sandbox(_client(), "sbx")
     sandbox._update(sandbox_class="linux", state=before, raw_state="x", error="an earlier failure")
-    # start() reads the current state first; every verb but wait() then sends its request.
-    responses: list[object] = {"wait": [], "start": [_detail("sbx", "stopped"), {}]}.get(verb, [{}])
+    # Every verb but wait() submits its mutation without a preflight read.
+    responses: list[object] = [] if verb == "wait" else [{}]
     api = _Api(responses)
     sandbox._api = api  # type: ignore[attr-defined]
     sandbox._hub = _ResolvingHub(*target)  # type: ignore[assignment]
@@ -616,7 +625,7 @@ async def test_an_observed_target_ends_the_wait_with_no_read(verb: str) -> None:
     # The frame carried no error message: the handle's is cleared.
     assert (sandbox.state, sandbox.raw_state, sandbox.error) == (*target, None)
     assert api.responses == []
-    assert [spec.method for spec in api.specs].count("GET") == (1 if verb == "start" else 0)
+    assert all(spec.method != "GET" for spec in api.specs)
 
 
 @pytest.mark.anyio
@@ -697,8 +706,9 @@ async def test_a_terminal_report_takes_the_frames_error_message_verbatim(
     sandbox = lazy_sandbox(_client(), "sbx")
     state, raw_state, error = before
     sandbox._update(sandbox_class="linux", state=state, raw_state=raw_state, error=error)  # type: ignore[arg-type]
-    # The read that would confirm the report fails, so the report stands.
-    api = _Api([create_error("boom", 500, "INTERNAL_SERVER_ERROR", "DAYTONA_API")])
+    # The hub confirmed the report (its shared confirming read); no further
+    # read follows it.
+    api = _Api([])
     sandbox._api = api  # type: ignore[attr-defined]
     sandbox._hub = _TerminalHub("error", "failed", frame_reason, observed=observed)  # type: ignore[assignment]
 
@@ -708,16 +718,23 @@ async def test_a_terminal_report_takes_the_frames_error_message_verbatim(
     # The frame's message, or its absence, replaces the handle's, whatever the
     # handle held before.
     assert (sandbox.state, sandbox.raw_state, sandbox.error) == ("error", "failed", kept)
-    assert [spec.method for spec in api.specs] == ["GET"]
+    assert api.specs == []
+
+
+class _GoneHub:
+    """An events hub that reports the sandbox no longer found."""
+
+    async def wait(self, sandbox_id: str, *_args: object, **_options: object) -> WaitOutcome:
+        raise create_error(f"sandbox {sandbox_id} is gone", 404, "NOT_FOUND", "SDK")
 
 
 @pytest.mark.anyio
 async def test_a_404_in_a_delete_drops_an_error_message_read_with_another_state() -> None:
     sandbox = lazy_sandbox(_client(), "sbx")
     sandbox._update(sandbox_class="linux", state="started", raw_state="running", error="an earlier failure")
-    # The DELETE, then the read that confirms the reported `error`: a 404.
-    sandbox._api = _Api([{}, create_error("gone", 404, "NOT_FOUND", "DAYTONA_API")])  # type: ignore[attr-defined]
-    sandbox._hub = _TerminalHub("error", "failed")  # type: ignore[assignment]
+    # The DELETE; the hub then reports the sandbox gone (NOT_FOUND).
+    sandbox._api = _Api([{}])  # type: ignore[attr-defined]
+    sandbox._hub = _GoneHub()  # type: ignore[assignment]
 
     await sandbox.delete(timeout=5)
 
@@ -729,8 +746,8 @@ async def test_a_404_in_a_delete_drops_an_error_message_read_with_another_state(
 async def test_an_observed_target_survives_a_failed_macos_metadata_refresh(verb: str) -> None:
     sandbox = lazy_sandbox(_client(), "sbx")
     sandbox._update(sandbox_class="macos", state="stopped" if verb == "start" else "paused", raw_state="x")
-    # start() reads the current state first; both then send their request.
-    responses: list[object] = [_detail("sbx", "stopped", **{"class": "macos"}), {}] if verb == "start" else [{}]
+    # Both operations submit without a preflight read.
+    responses: list[object] = [{}]
     # The read that fills in the boot mode and the reservation fails.
     responses.append(create_error("boom", 500, "INTERNAL_SERVER_ERROR", "DAYTONA_API"))
     sandbox._api = _Api(responses)  # type: ignore[attr-defined]

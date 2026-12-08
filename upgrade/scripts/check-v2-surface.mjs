@@ -43,8 +43,9 @@ async function main() {
     throw new TypeError('Expected suggestions with id and nullable py/ts v2 forms');
   }
   let checkTsForms;
+  let checkTsRewrites;
   try {
-    ({ checkTsForms } = await import('./v2-typescript-surface.mjs'));
+    ({ checkTsForms, checkTsRewrites } = await import('./v2-typescript-surface.mjs'));
   } catch (error) {
     if (!(error instanceof Error) || !('code' in error) || error.code !== 'MODULE_NOT_FOUND'
       || !error.message.startsWith("Cannot find module 'typescript'\n")) throw error;
@@ -95,13 +96,16 @@ async function main() {
   }
   const py = JSON.parse(python.stdout);
   const ts = checkTsForms(expanded, sdkRoot);
-  const problems = [...py.problems, ...ts.problems];
+  // Direct rows' v2 forms (rewrite) and the v2 receivers they are made on.
+  const rewrites = checkTsRewrites(mapping, sdkRoot);
+  const problems = [...py.problems, ...ts.problems, ...rewrites.problems];
   if (problems.length) {
     console.error(problems.join('\n'));
     process.exitCode = 1;
   } else {
     const count = (language) => mapping.suggestions.filter((entry) => entry.v2[language] !== null).length;
-    console.log(`v2 surface bound: ${count('py')} py forms, ${count('ts')} ts forms`);
+    const direct = mapping.suggestions.filter((entry) => entry.rewrite !== undefined).length;
+    console.log(`v2 surface bound: ${count('py')} py forms, ${count('ts')} ts forms${direct ? `, ${direct} direct rewrites` : ''}`);
   }
 }
 

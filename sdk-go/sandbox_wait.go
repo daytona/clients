@@ -12,34 +12,56 @@ import (
 )
 
 // Wait observes the server until any requested state is reached (default started).
-// A spent budget returns ErrRequestTimeout with source SDK; an incompatible
+// A spent budget returns ErrRequestTimeout with source SDK (a terminal
+// report still being confirmed then raises instead, see below); an incompatible
 // terminal state returns *SandboxTerminalStateError, including its raw status
 // and any reason read from the server. Unknown server states keep waiting.
 // A terminal event without a reason borrows only a matching full read's
 // reason, never an earlier event's explanation.
-// An event reporting a known sandbox's disappearance returns ErrNotFound with source SDK.
-// A healthy events socket suppresses early API probes; a quiet socket permits
-// a probe after about ten seconds (sooner for a short wait with no frames).
-// A bounded wait reserves up to five seconds for authoritative API reads
-// regardless of socket activity. A wait decided by a target event makes no
-// further request: the handle takes the event's state and error message, and
-// keeps its other fields, StartedAt, StoppedAt, UpdatedAt, SpotEvictedAt, the
-// lifecycle-policy deadlines and the activity clock included, as of the last
-// read (Refresh reloads them). A
-// terminal event (error, destroying) gets one confirming read, except after a
-// destroyed report or once the budget is spent; when that read is skipped or
-// fails, the handle carries the reported state and the wait returns it. A wait
-// the stream leaves undecided reads while it polls. Caller cancellation is
-// never hidden.
-// Polling retries a transient read failure (no response, a client read
-// timeout, HTTP 429 other than LIMIT_EXCEEDED, or a 5xx other than 501) after a backoff of 200 ms
-// doubling to 5 s, or RetryAfter when longer, within the budget; the last
-// read failure is retained as the timeout's cause. Other polling failures,
-// including any other 4xx, 501, and LIMIT_EXCEEDED, return at once.
-// Live-event probes retry every failure except 401, 403, or 404, rearming
-// after a fresh jittered ten seconds. Final-reserve failures remain timeout
-// causes.
+// An events socket's not-found returns ErrNotFound with source SDK only when
+// the socket knew the sandbox (was_known) or this client has already seen a
+// snapshot or event of it; a not-found for an id the socket has not seen yet
+// leaves the wait to the batched reads, and one from a socket chosen from an
+// earlier API response (a learned endpoint) is no answer: the sandbox is
+// subscribed again on its region's socket first. A plain read answering 404,
+// or a complete batched read that omits the sandbox, returns ErrNotFound too.
+// An id no request can carry, or an id of another kind, returns
+// ErrBadRequest before any request.
+// How the wait observes the sandbox (the events socket, the one read that
+// confirms a terminal report, the final check, the batched reads with no
+// socket, the macOS read after started) is described in the README's "How
+// waits work". A target state the socket reports ends the wait with no read;
+// a terminal report that is not the wait's target is confirmed only while
+// budget remains: with
+// the budget spent, or when the confirming read fails (other than refused
+// credentials, returned as ErrAuthentication or ErrForbidden, a closed
+// client, returned as ErrClientClosed, a response that breaks the API
+// contract, returned as ErrBadRequest, or a missing sandbox, returned as
+// ErrNotFound except after a reported destroyed, which it confirms), the wait returns
+// *SandboxTerminalStateError for the reported state. The handle takes a
+// stream report's state and error message, keeping its other fields as of the
+// last read (Refresh reloads them); a batched read also replaces every field
+// it carries. Caller cancellation is never hidden. The events socket's own
+// credential refusals (three closes in a row refusing the credential, or a
+// stream ticket refused with 401 or 403) move its waits to the batched reads,
+// where the API's own refusal (ErrAuthentication, ErrForbidden) ends them.
+// A transient failure of a polling or batched read (no response, a client
+// read timeout, HTTP 429 other than LIMIT_EXCEEDED, or a 5xx other than 501)
+// is retried after a backoff of 200 ms doubling to 5 s, or RetryAfter when
+// longer, within the budget; the last read failure is retained as the
+// timeout's cause. Other failures, including any other 4xx, 501, and
+// LIMIT_EXCEEDED, return at once, except that a batched read
+// (GET /sandboxes/batch-wait) retries every 429, LIMIT_EXCEEDED included. Two reads are never retried: the final
+// check's one read, and the read that confirms a terminal report (whose
+// failure returns the reported state, as above).
 func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
+	return s.wait(ctx, opts, false)
+}
+
+// wait is Wait; with readAfterMacOSTarget (the create and fork waits) a macOS
+// sandbox that comes up started is read once more for its boot mode and
+// reservation, as after a start.
+func (s *Sandbox) wait(ctx context.Context, opts *WaitOptions, readAfterMacOSTarget bool) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err
 	}
@@ -59,6 +81,7 @@ func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
 	if err != nil {
 		return err
 	}
+	w.readAfterMacOSTarget = readAfterMacOSTarget
 	if ctx.Err() != nil {
 		return transportError(ctx, ctx.Err())
 	}
@@ -67,6 +90,25 @@ func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
 	}
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
 	return w.run(ctx)
+}
+
+// readableID is the preflight of every lifecycle call and wait: the id as one
+// path segment, refused before any request (NoWait included) when no request
+// can carry it, or when the API refuses a read of it as an id of another kind
+// with 400 (and a batched read that carries it with 400 for every id in the
+// batch).
+func readableID(id string) (string, error) {
+	segment, err := pathSegment(id)
+	if err != nil {
+		return "", err
+	}
+	if err = idTooLong(id); err != nil {
+		return "", err
+	}
+	if err = notASandboxID(id); err != nil {
+		return "", err
+	}
+	return segment, nil
 }
 
 func (s *Sandbox) newWait(operation string, states []SandboxState) (*sandboxWait, error) {
@@ -78,7 +120,7 @@ func (s *Sandbox) newWait(operation string, states []SandboxState) (*sandboxWait
 			return nil, err
 		}
 	}
-	segment, err := pathSegment(s.id)
+	segment, err := readableID(s.id)
 	if err != nil {
 		return nil, err
 	}
@@ -100,21 +142,17 @@ func (w *sandboxWait) run(ctx context.Context) error {
 	if strings.EqualFold(strings.TrimSpace(region), "local") {
 		region = ""
 	}
+	w.region = region
 	events, release, activity := w.sandbox.client.stateSource.watch(ctx, w.sandbox.id, region)
 	defer release()
 	var retry waitReadRetry
-	if events == nil {
-		return w.poll(ctx, &retry)
+	err := retry.finish(w.observe(ctx, sandboxWatch{events: events, activity: activity}, &retry))
+	// A close or a cancellation that began as the wait ended wins over
+	// whatever it ended with (its select may have taken either).
+	if stopped := w.ended(ctx); stopped != nil {
+		return stopped
 	}
-	decided, err := w.withEvents(ctx, sandboxWatch{events: events, activity: activity}, &retry)
-	if decided {
-		return retry.finish(err)
-	}
-	pollErr := w.poll(ctx, &retry)
-	if waitSDKTimeout(err) && pollErr != nil && !waitReadDecisive(pollErr) {
-		return waitTimeout(pollErr)
-	}
-	return pollErr
+	return err
 }
 
 func waitReadDecisive(err error) bool {
@@ -128,7 +166,6 @@ func waitReadDecisive(err error) bool {
 }
 
 func (w *sandboxWait) poll(ctx context.Context, retry *waitReadRetry) error {
-	retry.fallback = true
 	spacing := time.Duration(0)
 	if !w.lastRead.IsZero() {
 		spacing = w.spacing.current() - time.Since(w.lastRead)

@@ -211,6 +211,11 @@ class AsyncImagesService:
         bounds the upload.
         With local files, ``name`` and ``idle_expiry_seconds`` cannot be
         combined: idle expiry applies only to anonymous images.
+        A submission that would start a new Dockerfile build raises
+        :class:`OrgSuspendedError` for a suspended organization and
+        :class:`ProjectBudgetExceededError` for a project at its monthly budget.
+        A bare registry builder (``ImageBuilder.from_registry(...)`` with no
+        further steps) is an import, which starts no build and is not refused.
         """
         if not isinstance(builder, ImageBuilder):
             raise create_error(
@@ -273,7 +278,8 @@ class AsyncImagesService:
         seconds, replacing the client's request timeout for it; ``0``, or a
         value above about 24.8 days, is no limit. The upload keeps its own
         bounds. Returns as soon as the build is submitted; wait with
-        :meth:`get` (``wait="ready"``).
+        :meth:`get` (``wait="ready"``). A suspended organization or a project
+        at its monthly budget refuses a new Dockerfile build, as in :meth:`build`.
         """
         # Options first, then the pair, then the timeout (TypeScript checks in
         # the same order), all before the upload.

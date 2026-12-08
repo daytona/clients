@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/output"
-	"github.com/stretchr/testify/require"
 )
 
 func TestSandboxCommands_routeAndRenderJSON(t *testing.T) {

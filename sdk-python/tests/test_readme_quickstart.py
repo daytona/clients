@@ -90,10 +90,11 @@ def test_readme_quickstart_waits_for_import_and_deletion(
             },
         )
         delete = wire.delete("http://api.invalid/sandboxes/sbx-quickstart").respond(204)
-        destroyed = wire.get("http://api.invalid/sandboxes/sbx-quickstart").respond(
-            404,
-            json={"code": "NOT_FOUND", "message": "deleted"},
-        )
+        # The delete's wait reads in a batch, which omits a sandbox it no
+        # longer finds.
+        destroyed = wire.get(
+            "http://api.invalid/sandboxes/batch-wait", params={"ids": "sbx-quickstart"}
+        ).respond(200, json={"sandboxes": []})
 
         # When running the exact README block, including its root context manager.
         runpy.run_path(str(script), run_name="__main__")
