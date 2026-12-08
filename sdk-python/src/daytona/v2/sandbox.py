@@ -539,11 +539,12 @@ class AsyncSandbox:
         """The desktop settings the sandbox was created with (:class:`DesktopSettings`).
 
         Not live state: ``computer_use.display.info()`` reports the live
-        display size. Read from every sandbox response that reports it;
-        ``get()`` and ``refresh_data()`` always do. ``None`` when the sandbox
-        has no desktop, and when the response did not report it: the create
-        and fork responses carry none, and ``list()`` and ``search()`` items
-        may omit it (``refresh_data()`` reads it).
+        display size. Read from every response that carries it: ``get()``,
+        ``refresh_data()`` and ``list()`` / ``search()`` items. ``None`` for a
+        sandbox without a desktop, and on a ``create*()`` or ``fork()`` handle
+        until a read, since those responses have no such field
+        (``refresh_data()`` reads it). A wait's batched read, whose items omit
+        it, keeps the value the handle has.
         """
         return self._info.desktop
 
@@ -2684,6 +2685,9 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "raw_sandbox_class": ("class", "var_class"),
     "mac_boot_mode": ("mac_boot_mode",),
     "persistent": ("persistent",),
+    # Batch-wait items omit it (the contract): a carried one replaces the
+    # handle's, an omitted one keeps it.
+    "desktop": ("desktop",),
     "spot": ("spot",),
     "spot_evicted_at": ("spot_evicted_at",),
     "lifecycle_policy": ("lifecycle_policy",),

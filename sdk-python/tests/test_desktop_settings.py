@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from types import MappingProxyType
 from typing import Literal
 
 import httpx
@@ -109,6 +110,8 @@ async def test_create_sends_desktop_as_given(
         ({"resolution": {"width": 1280}}, "desktop.resolution.height must be an integer"),
         ({"resolution": {"width": None, "height": 720}}, "desktop.resolution.width must be an integer"),
         ({"environment": "\ud800"}, "desktop.environment must not contain a lone surrogate"),
+        ({"environment": ""}, "desktop.environment must not be blank"),
+        ({"environment": " \t"}, "desktop.environment must not be blank"),
         (
             {"resolution": {"width": -1, "height": 720}},
             "desktop.resolution.width must be a non-negative 32-bit integer",
@@ -157,19 +160,18 @@ async def test_create_surfaces_a_disabled_desktop_as_feature_not_enabled() -> No
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("operation", ["get", "refresh", "wait", "list", "search", "create"])
+@pytest.mark.parametrize("operation", ["get", "refresh", "list", "search", "create"])
 @pytest.mark.parametrize("environment", [None, "xfce", "gnome", "future-desktop"])
 @respx.mock
 async def test_desktop_is_read_from_every_response_that_reports_it(
-    operation: Literal["get", "refresh", "wait", "list", "search", "create"],
+    operation: Literal["get", "refresh", "list", "search", "create"],
     environment: str | None,
 ) -> None:
-    # Given: details carry the desktop; these list and search items carry it
-    # too (they may omit it, as the refresh case's item does), and the create
-    # response has no such field.
+    # Given: details and list and search items carry the desktop when the
+    # sandbox has one; the create response has no such field.
     desktop = _desktop(environment) if environment is not None else None
     respx.get(f"{_API}/sandboxes/sbx").respond(200, json=_detail(desktop))
-    item = {**_detail(None if operation == "refresh" else desktop), "cursor": "c1"}
+    item = {**_detail(desktop), "cursor": "c1"}
     respx.get(f"{_API}/sandboxes/search").respond(
         200, json={"sandboxes": [item], "next_cursor": None, "total": 1, "total_relation": "eq"}
     )
@@ -181,13 +183,9 @@ async def test_desktop_is_read_from_every_response_that_reports_it(
             case "get":
                 sandbox = await root.v2.get("sbx")
             case "refresh":
-                sandbox = (await root.v2.search()).items[0]
-                assert sandbox.desktop is None
-                await sandbox.refresh_data()
-            case "wait":
                 sandbox = await root.v2.create(desktop={}, wait_seconds=0)
                 assert sandbox.desktop is None
-                await sandbox.wait(until="started", timeout=1)
+                await sandbox.refresh_data()
             case "list":
                 sandbox = (await root.v2.list()).items[0]
             case "search":
@@ -385,3 +383,84 @@ async def test_create_accepts_none_members_as_typed() -> None:
         await root.v2.create(desktop=desktop, wait_seconds=0)
     # Then
     assert json.loads(route.calls[0].request.content)["desktop"] == {}
+
+
+_OUT_OF_RANGE = {"environment": "xfce", "resolution": {"width": 2147483648, "height": 720}}
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_fork_keeps_its_handle_when_the_detail_desktop_is_out_of_range() -> None:
+    # Given an accepted fork whose detail breaks the contract in its desktop.
+    respx.get(f"{_API}/sandboxes/src").respond(200, json={**_detail(None), "id": "src"})
+    fork = respx.post(f"{_API}/sandboxes/src/fork").respond(
+        202, json={"id": "forked", "status": "running", "forked_from": "src"}
+    )
+    respx.get(f"{_API}/sandboxes/forked").respond(200, json={**_detail(_OUT_OF_RANGE), "id": "forked"})
+    # When
+    async with AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False))) as root:
+        source = await root.v2.get("src")
+        forked = await source.fork(wait_seconds=5)
+    # Then the fork exists, so the caller gets its handle: a failed read never
+    # costs it (a retry would create a second fork).
+    assert fork.call_count == 1
+    assert forked.id == "forked"
+    assert forked.desktop is None
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_list_keeps_an_item_whose_toolbox_lookup_has_an_out_of_range_desktop() -> None:
+    # Given a list item without a toolbox URL, whose detail breaks the contract.
+    item = {**_detail(None), "cursor": "c1"}
+    del item["toolbox_proxy_url"]
+    respx.get(f"{_API}/sandboxes/search").respond(
+        200, json={"sandboxes": [item], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    )
+    respx.get(f"{_API}/sandboxes/sbx").respond(200, json=_detail(_OUT_OF_RANGE))
+    # When
+    async with AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False))) as root:
+        page = await root.v2.list()
+    # Then the page stands with the list item, as for any unreadable detail.
+    assert [sandbox.id for sandbox in page.items] == ["sbx"]
+    assert page.items[0].desktop is None
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("carried", [False, True])
+@respx.mock
+async def test_a_batched_wait_read_keeps_a_known_desktop(carried: bool) -> None:
+    # Given a handle that knows its desktop, and a wait read in batches whose
+    # item omits it, as batch-wait snapshots do (or carries it).
+    respx.get(f"{_API}/sandboxes/sbx").respond(200, json={**_detail(_desktop()), "status": "starting"})
+    item = {**_detail(_desktop("xfce") if carried else None), "status": "running"}
+    batch = respx.get(f"{_API}/sandboxes/batch-wait").respond(200, json={"sandboxes": [item]})
+    # When
+    async with AsyncDaytona(DaytonaConfig(api_key="key", events=SandboxEventsConfig(enabled=False))) as root:
+        sandbox = await root.v2.get("sbx")
+        await sandbox.wait(until="started", timeout=5)
+    # Then an omitted desktop keeps the handle's; a carried one replaces it.
+    assert batch.called
+    assert sandbox.desktop is not None
+    assert sandbox.desktop.environment == ("xfce" if carried else "gnome")
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_create_accepts_a_read_back_resolution_and_any_mapping() -> None:
+    # Given the resolution a sandbox reports, inside a read-only mapping.
+    route = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
+    resolution = DesktopResolution(width=1920, height=1080)
+    desktop = MappingProxyType({"environment": "gnome", "resolution": resolution})
+    # When
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.create(desktop=desktop, wait_seconds=0)  # type: ignore[arg-type]
+        await root.v2.create(desktop={"resolution": resolution}, wait_seconds=0)
+    # Then both are sent as plain JSON objects.
+    assert json.loads(route.calls[0].request.content)["desktop"] == {
+        "environment": "gnome",
+        "resolution": {"width": 1920, "height": 1080},
+    }
+    assert json.loads(route.calls[1].request.content)["desktop"] == {
+        "resolution": {"width": 1920, "height": 1080}
+    }

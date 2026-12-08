@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Literal, Optional, TypedDict
+from typing import Literal, Optional, TypedDict, Union
 
 DesktopEnvironment = Literal["xfce", "gnome", "unknown"]
 
@@ -25,9 +25,11 @@ class DesktopConfig(TypedDict, total=False):
     ``environment`` is ``"xfce"`` or ``"gnome"`` and ``resolution`` one of
     1024x768, 1280x720 or 1920x1080; an omitted member uses the server's
     default (XFCE, 1280x720), so ``{}`` asks for XFCE at 1280x720. A ``None``
-    member is omitted. Unknown fields, wrong types and a resolution without
-    both ``width`` and ``height`` raise :class:`BadRequestError` before any
-    request.
+    member is omitted. ``resolution`` may also be the
+    :class:`DesktopResolution` a sandbox reports (``sandbox.desktop.resolution``),
+    and any mapping with these keys is accepted. Unknown fields, wrong types,
+    a blank environment and a resolution without both ``width`` and
+    ``height`` raise :class:`BadRequestError` before any request.
 
     Desktop creates are available only where the deployment enables them;
     elsewhere the create raises :class:`FeatureNotEnabledError` (403
@@ -40,7 +42,7 @@ class DesktopConfig(TypedDict, total=False):
     """
 
     environment: Optional[Literal["xfce", "gnome"]]
-    resolution: Optional[DesktopResolutionConfig]
+    resolution: Optional[Union[DesktopResolutionConfig, DesktopResolution]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

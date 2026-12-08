@@ -611,6 +611,22 @@ def expect_sandbox_detail(value: TransportPayload) -> Sandbox:
                 "BAD_REQUEST",
                 "SDK",
             )
+        # The desktop resolution's int32 axes, which the generated model
+        # does not bound either: checked here, so a guarded read (a fork's
+        # detail, a list item's toolbox lookup) keeps its fallback.
+        desktop = value.get("desktop")
+        resolution = desktop.get("resolution") if isinstance(desktop, dict) else None
+        if isinstance(resolution, dict):
+            for axis in ("width", "height"):
+                size = resolution.get(axis)
+                if isinstance(size, int) and not isinstance(size, bool) and size > INT32_MAX:
+                    raise create_error(
+                        f"sandbox detail response has a desktop.resolution.{axis} that is not a "
+                        "non-negative 32-bit integer",
+                        400,
+                        "BAD_REQUEST",
+                        "SDK",
+                    )
     if isinstance(value, dict) and isinstance(value.get("lifecycle_policy"), dict):
         violation = _lifecycle_timestamp_violation(value["lifecycle_policy"])
         if violation is not None:

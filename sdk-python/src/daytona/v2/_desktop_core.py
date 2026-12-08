@@ -3,6 +3,7 @@
 
 """Desktop create option and metadata boundary mapping."""
 
+from collections.abc import Mapping
 from typing import Final, Literal, TypeGuard, get_args
 
 from . import _gen
@@ -27,7 +28,10 @@ def _known_environment(value: str) -> TypeGuard[Literal["xfce", "gnome"]]:
 
 
 def _object_fields(value: object, name: str, known: frozenset[str]) -> dict[str, object]:
-    if not isinstance(value, dict):
+    # A read-back resolution is create input too: its fields are the same.
+    if isinstance(value, DesktopResolution):
+        return {"width": value.width, "height": value.height}
+    if not isinstance(value, Mapping):
         raise create_error(f"{name} must be an object", 400, "BAD_REQUEST", "SDK")
     unknown = [str(key) for key in value if key not in known]
     if unknown:
@@ -38,8 +42,10 @@ def _object_fields(value: object, name: str, known: frozenset[str]) -> dict[str,
 def desktop_config_body(value: object) -> JsonObject | None:
     """The create request's ``desktop`` object, or ``None`` to omit it.
 
-    Unknown fields, wrong types and a resolution without both axes are refused
-    before any request; ``None`` members are omitted, as every create option is. Supported environments and
+    Any mapping is accepted, and a :class:`DesktopResolution` as the
+    resolution. Unknown fields, wrong types, a blank environment and a
+    resolution without both axes are refused before any request; ``None``
+    members are omitted, as every create option is. Supported environments and
     resolutions are the server's to decide, so values are sent as given.
     """
     if value is None:
@@ -50,6 +56,10 @@ def desktop_config_body(value: object) -> JsonObject | None:
     if environment is not None:
         if not isinstance(environment, str):
             raise create_error("desktop.environment must be a string", 400, "BAD_REQUEST", "SDK")
+        # As every blank create field is refused (the server's enum has no
+        # blank value); Go's zero-value Environment is "omitted" instead.
+        if not environment.strip():
+            raise create_error("desktop.environment must not be blank", 400, "BAD_REQUEST", "SDK")
         if has_surrogate(environment):
             raise create_error(
                 "desktop.environment must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK"
