@@ -3,10 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ComputerUseDesktopFailureCode } from './types.js'
+import type { ComputerUseDesktopEnvironment, ComputerUseDesktopFailureCode } from './types.js'
 
 export type {
   ComputerUseActivityStatus,
+  ComputerUseDesktopEnvironment,
   ComputerUseDesktopFailureCode,
   ComputerUseDesktopState,
 } from './types.js'
@@ -29,6 +30,22 @@ export interface ComputerUseNotStartedStatus {
   readonly status: 'inactive'
   readonly desktop: 'not_started'
   readonly cause?: never
+  /**
+   * The resolution the desktop runs at or, when it is not running, the one the
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
+   */
+  readonly resolution?: ComputerUseResolution
+  /**
+   * The running desktop's environment, otherwise the one the next start uses:
+   * the last selected, or xfce. Linux only; absent on Windows, macOS and from
+   * guests that predate it (which run xfce). An environment this SDK does not
+   * know is `'unknown'`, with the reported value in `rawEnvironment`.
+   */
+  readonly environment?: ComputerUseDesktopEnvironment
+  /** The reported environment, including values this SDK does not recognize. */
+  readonly rawEnvironment?: string
   readonly extraFields?: Readonly<Record<string, unknown>>
 }
 
@@ -36,6 +53,22 @@ export interface ComputerUseStartingStatus {
   readonly status: 'inactive'
   readonly desktop: 'starting'
   readonly cause?: never
+  /**
+   * The resolution the desktop runs at or, when it is not running, the one the
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
+   */
+  readonly resolution?: ComputerUseResolution
+  /**
+   * The running desktop's environment, otherwise the one the next start uses:
+   * the last selected, or xfce. Linux only; absent on Windows, macOS and from
+   * guests that predate it (which run xfce). An environment this SDK does not
+   * know is `'unknown'`, with the reported value in `rawEnvironment`.
+   */
+  readonly environment?: ComputerUseDesktopEnvironment
+  /** The reported environment, including values this SDK does not recognize. */
+  readonly rawEnvironment?: string
   readonly extraFields?: Readonly<Record<string, unknown>>
 }
 
@@ -43,6 +76,22 @@ export interface ComputerUseReadyStatus {
   readonly status: 'active'
   readonly desktop: 'ready'
   readonly cause?: never
+  /**
+   * The resolution the desktop runs at or, when it is not running, the one the
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
+   */
+  readonly resolution?: ComputerUseResolution
+  /**
+   * The running desktop's environment, otherwise the one the next start uses:
+   * the last selected, or xfce. Linux only; absent on Windows, macOS and from
+   * guests that predate it (which run xfce). An environment this SDK does not
+   * know is `'unknown'`, with the reported value in `rawEnvironment`.
+   */
+  readonly environment?: ComputerUseDesktopEnvironment
+  /** The reported environment, including values this SDK does not recognize. */
+  readonly rawEnvironment?: string
   readonly extraFields?: Readonly<Record<string, unknown>>
 }
 
@@ -50,6 +99,22 @@ export interface ComputerUseFailedStatus {
   readonly status: 'inactive'
   readonly desktop: 'failed'
   readonly cause: ComputerUseDesktopFailure
+  /**
+   * The resolution the desktop runs at or, when it is not running, the one the
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
+   */
+  readonly resolution?: ComputerUseResolution
+  /**
+   * The running desktop's environment, otherwise the one the next start uses:
+   * the last selected, or xfce. Linux only; absent on Windows, macOS and from
+   * guests that predate it (which run xfce). An environment this SDK does not
+   * know is `'unknown'`, with the reported value in `rawEnvironment`.
+   */
+  readonly environment?: ComputerUseDesktopEnvironment
+  /** The reported environment, including values this SDK does not recognize. */
+  readonly rawEnvironment?: string
   readonly extraFields?: Readonly<Record<string, unknown>>
 }
 
@@ -65,6 +130,22 @@ export interface ComputerUseUnknownStatus {
   readonly rawDesktop: string
   /** The failure attached to the unrecognized state, when present. */
   readonly cause?: ComputerUseDesktopFailure
+  /**
+   * The resolution the desktop runs at or, when it is not running, the one the
+   * next plain start or restart uses. Absent on macOS, on Windows until the
+   * console is known to support resolution changes (the first start or restart
+   * finds out), and from guests that predate it.
+   */
+  readonly resolution?: ComputerUseResolution
+  /**
+   * The running desktop's environment, otherwise the one the next start uses:
+   * the last selected, or xfce. Linux only; absent on Windows, macOS and from
+   * guests that predate it (which run xfce). An environment this SDK does not
+   * know is `'unknown'`, with the reported value in `rawEnvironment`.
+   */
+  readonly environment?: ComputerUseDesktopEnvironment
+  /** The reported environment, including values this SDK does not recognize. */
+  readonly rawEnvironment?: string
   readonly extraFields?: Readonly<Record<string, unknown>>
 }
 
@@ -286,9 +367,20 @@ export interface ComputerUseResolution {
 /** Options for `computerUse.start()` and `computerUse.restart()`. */
 export interface ComputerUseStartOptions {
   /**
+   * The Linux desktop environment, kept for later starts and restarts.
+   * Omitted: the last selected, or xfce. GNOME needs a system layer with
+   * GNOME, a successful preflight, at least 4 vCPUs and 8192 MiB. Windows and
+   * macOS refuse it. The SDK reads back the environment the desktop runs and
+   * throws `UnsupportedOperationError` when it differs.
+   */
+  readonly environment?: Exclude<ComputerUseDesktopEnvironment, 'unknown'>
+  /**
    * The desktop size (1024x768, 1280x720 or 1920x1080), kept for later starts
    * and restarts. Omitted: the resolution the desktop last started at, or
-   * 1280x720. Linux sandboxes only.
+   * 1280x720 (1024x768 on Windows). macOS refuses it, as does a Windows console
+   * that cannot change it. The SDK reads back the size the desktop runs at and
+   * throws `UnsupportedOperationError` when it differs: a guest that predates
+   * resolution selection ignores it.
    */
   readonly resolution?: ComputerUseResolution
 }
