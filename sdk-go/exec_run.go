@@ -26,6 +26,7 @@ func (s *Processes) run(
 	if options.Stdout != nil || options.Stderr != nil {
 		return s.runStreaming(ctx, body, options)
 	}
+	warnRawCredentialEnv(ctx, s.sandbox.client.config.logger, body.Env)
 	// The create request holds one wait round at most (the budget when it is
 	// shorter); the rest of the wait goes on in rounds. It is never retried:
 	// a failed create may still have started the process.

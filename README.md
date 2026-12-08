@@ -119,6 +119,37 @@ options structs, `time.Duration`, `errors.Is`); see
   are per-create inputs. `MacModel` exposes `max_sandboxes` and `default_size`.
 - Signals use bare names on the surface (`TERM`, `INT`, …), `SIG*` on the wire.
 
+## Raw credential environment warnings
+
+The v2 SDKs and CLI warn when structured sandbox or process environment inputs
+look like raw API keys, tokens, passwords, private keys, or other credentials.
+Detection is provider-independent. Warnings contain neither variable names nor
+values and do not remove values or block requests. CLI warnings go to stderr,
+keeping JSON stdout unchanged.
+
+Use a [Daytona Secret](https://www.daytona.io/docs/en/secrets/) restricted to the
+destination host for supported HTTPS-header authentication. For example, store
+a GitHub token outside the sandbox under `GITHUB_TOKEN`, allow `api.github.com`,
+and create with `secrets=["GITHUB_TOKEN"]` in Python or
+`{ secrets: ['GITHUB_TOKEN'] }` in TypeScript. Do not also pass its raw value in
+`env`. For incompatible authentication flows, keep credentials outside the
+sandbox or use short-lived, scoped credentials.
+
+Detection combines credential-like names, recognizable key/token formats,
+complete PEM private-key frames, and URLs containing authentication data.
+Empty values, Secret placeholders, obvious dummy values, ordinary URLs, and
+file paths are ignored. Metadata and public-key names do not trigger name-only
+warnings; mislabeling a recognizable private credential does not make it safe.
+
+### Detection limits
+
+An arbitrary or transformed secret under an innocuous name can be missed,
+including capabilities in URL paths or fragments. This advisory does not scan
+shell source, uploaded files, image layers, or direct API requests, and it
+does not protect secrets already exposed. Python's normal warning filters
+apply, including warnings-as-errors. The bundled `daytona.v0` behavior comes
+from its separately pinned 0.x release.
+
 ## Verification
 
 ```bash

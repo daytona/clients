@@ -24,6 +24,7 @@ import type { CreateSessionOptions, SessionJSON } from './Session.js'
 import { assertInternal, INTERNAL } from './internal.js'
 import type { Internal } from './internal.js'
 import { assertKnownOptions, badRequest, isPlainStringRecord, optionKeys } from './options.js'
+import { warnIfRawCredentials } from './rawCredentialWarning.js'
 import { deepFrozen } from './frozen.js'
 import { pathSegment, refuseDotSegment } from './pathSegment.js'
 
@@ -173,7 +174,9 @@ export class ProcessService {
    */
   public async createSession(options: CreateSessionOptions = {}): Promise<Session> {
     assertKnownOptions('CreateSessionOptions', options, CREATE_SESSION_OPTION_KEYS)
-    const data = await this.transport.post<toolbox.ProcessDto>('/processes', bodyFor({ ...options, kind: 'session' }))
+    const body = bodyFor({ ...options, kind: 'session' })
+    warnIfRawCredentials(body.env)
+    const data = await this.transport.post<toolbox.ProcessDto>('/processes', body)
     return this.connectSession(processFromWire(data).id)
   }
 

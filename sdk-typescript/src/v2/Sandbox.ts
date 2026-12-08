@@ -49,6 +49,7 @@ import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOption
 import type { IfMatchOptions } from './options.js'
 import { SANDBOX_ID_PLACEHOLDERS, assertPlaceholderInPath, hasSandboxIdPlaceholder } from './toolboxUrl.js'
 import { deepFrozen } from './frozen.js'
+import { warnIfRawCredentials } from './rawCredentialWarning.js'
 import { assertSandboxResponse, isSandboxInfo, metadataFromInfo, metadataFromSandbox, parseLabels, sandboxHandleJSON } from './sandboxMetadata.js'
 import type { SandboxMetadata } from './sandboxMetadata.js'
 import { SandboxAuth, rfc3339EpochMs } from './sandboxAuth.js'
@@ -253,9 +254,11 @@ function updateEnvBody(env: Record<string, string>, options: UpdateEnvOptions): 
   if (!Array.isArray(unset) || unset.some((key) => typeof key !== 'string')) {
     throw new BadRequestError('updateEnv requires unset to be an array of strings', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
+  const unsetKeys = unset.map((key) => envKey(key))
+  warnIfRawCredentials(outputEnv)
   return {
     env: outputEnv,
-    unset: unset.map((key) => envKey(key)),
+    unset: unsetKeys,
   }
 }
 

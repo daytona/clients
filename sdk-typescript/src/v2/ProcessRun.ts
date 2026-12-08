@@ -17,6 +17,7 @@ import { INTERNAL } from './internal.js'
 import { logPageFromWire } from './toolboxModels.js'
 import { deepFrozen } from './frozen.js'
 import { abortAware, callSignal, throwIfAborted } from './abort.js'
+import { warnIfRawCredentials } from './rawCredentialWarning.js'
 
 /** Bound toolbox identity shared by ordinary commands and shell-session commands. */
 export interface ProcessBinding {
@@ -47,6 +48,7 @@ export async function startProcess(
   config?: { readonly timeout?: number; readonly signal?: AbortSignal },
 ): Promise<ProcessHandle> {
   const body = bodyFor(spec)
+  warnIfRawCredentials(body.env)
   const data = await transport.post<toolbox.ProcessDto>('/processes', body, config)
   const info = processFromWire(data)
   const handle = new ProcessHandle(INTERNAL, transport, sandboxId, info.id, startedProcessKind(data, body))
@@ -86,6 +88,7 @@ async function runStarted(
   const query = encodeQuery({ waitMs: holdMs, logs: 'text' })
   const startedAt = Date.now()
   // The HTTP timeout must exceed the requested wait to allow its response.
+  warnIfRawCredentials(body.env)
   const started = await binding.transport.post<toolbox.ProcessDto>(`/processes${query}`, body, {
     timeout: holdMs + WAIT_READ_SLACK_MS,
     signal,

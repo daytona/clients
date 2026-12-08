@@ -73,6 +73,7 @@ from ._core import (
     sandbox_state,
     wait_budget_seconds,
 )
+from ._credential_warning import _warn_raw_credentials
 from ._events import (
     WaitHub,
     WaitOutcome,
@@ -997,13 +998,10 @@ class AsyncSandbox:
         previously set through ``update_env()``; image-level environment entries
         remain untouched.
         """
-        await self._require_toolbox().send(
-            RequestSpec(
-                "POST",
-                "/env",
-                json_body={"env": _validated_env_map(env), "unset": _validated_env_unset(unset)},
-            )
-        )
+        toolbox = self._require_toolbox()
+        body: JsonObject = {"env": _validated_env_map(env), "unset": _validated_env_unset(unset)}
+        _warn_raw_credentials(body["env"])
+        await toolbox.send(RequestSpec("POST", "/env", json_body=body))
 
     async def refresh_data(self) -> None:
         """Read the sandbox's metadata from the API again."""

@@ -161,6 +161,7 @@ func newSandboxExecSubcommand() *cobra.Command {
 				if !term.IsTerminal(int(os.Stdin.Fd())) || !term.IsTerminal(int(os.Stdout.Fd())) {
 					return cerr.Usage("--tty requires a real terminal on stdin and stdout")
 				}
+				warnRawCredentialEnv(a.Stderr, env)
 				result, err = toolClient.StreamTerminal(execCtx, request)
 			} else {
 				stdin := processStdinReader()
@@ -168,6 +169,7 @@ func newSandboxExecSubcommand() *cobra.Command {
 				if stdin != nil {
 					request.Stdin = stdinModePtr(tbgen.Open)
 				}
+				warnRawCredentialEnv(a.Stderr, env)
 				result, err = toolClient.StreamProcess(execCtx, toolboxclient.StreamProcessOptions{
 					Request: request, Timeout: timeout, Stdout: a.Stdout, Stderr: a.Stderr,
 					Stdin: stdin, LogEncoding: "base64",

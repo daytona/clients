@@ -22,6 +22,7 @@ import type { PreparedSandboxCreate } from './clientCreateRequests.js'
 import type { SandboxClientContext } from './clientSandboxes.js'
 import type { CreateFromBuildOptions, CreateSandboxOptions, CreateSandboxResponse } from './types.js'
 import { WAIT_READ_SLACK_MS } from './ProcessWire.js'
+import { warnIfRawCredentials } from './rawCredentialWarning.js'
 
 /** @internal */
 export async function createSandbox(context: SandboxClientContext, request: PreparedSandboxCreate): Promise<Sandbox> {
@@ -46,6 +47,7 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
   const unbounded = wait > MAX_WIRE_WAIT_SECONDS
   const holdTimeout = wait <= 0 || typeof rootMs !== 'number' || rootMs <= 0 ? undefined
     : unbounded ? 0 : Math.max(rootMs, wait * 1000 + WAIT_READ_SLACK_MS)
+  warnIfRawCredentials(wireBody.env)
   const created = await context.api.post<CreateSandboxResponse>(path, wireBody, {
     ...(holdTimeout === undefined ? {} : { timeout: holdTimeout }),
     headers: { 'Idempotency-Key': idempotencyKey, ...(region ? { 'x-daytona-region': region } : {}) },
