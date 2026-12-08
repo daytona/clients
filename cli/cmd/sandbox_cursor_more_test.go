@@ -19,7 +19,7 @@ import (
 
 func TestSandboxListAll_zeroActiveRegionsAdvancesBareHomeCursor(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "list", "--all", "--limit", "1"}, []expectedRequest{searchNotConfiguredRequest("/sandboxes/search"),
-		{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null}`},
+		{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null,"default_region_pinned":false}`},
 		{method: http.MethodGet, path: "/sandboxes", query: "limit=1", status: 200, response: fixtureJSON(map[string]any{"sandboxes": []any{sandboxPageItemFixture("11111111-1111-1111-1111-111111111111", "home-c1", "one", "region-c", "2026-09-13T00:00:03Z")}, "next_cursor": "home-c1"})},
 		{method: http.MethodGet, path: "/sandboxes", query: "cursor=home-c1&limit=1", status: 200, response: fixtureJSON(map[string]any{"sandboxes": []any{sandboxPageItemFixture("22222222-2222-2222-2222-222222222222", "home-c2", "two", "region-c", "2026-09-13T00:00:02Z")}, "next_cursor": "home-c2"})},
 		{method: http.MethodGet, path: "/sandboxes", query: "cursor=home-c2&limit=1", status: 200, response: fixtureJSON(map[string]any{"sandboxes": []any{sandboxPageItemFixture("33333333-3333-3333-3333-333333333333", "home-c3", "three", "region-c", "2026-09-13T00:00:01Z")}})},

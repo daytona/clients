@@ -44,7 +44,7 @@ func TestResolveSandbox_fallsBackAcrossRegionsConcurrently(t *testing.T) {
 			_, _ = w.Write([]byte(`{"regions":[
 				{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + regionA.URL + `"},
 				{"id":"region-b","name":"Region B","available":true,"api_base_url":"` + regionB.URL + `"}
-			],"default_region_id":null}`))
+			],"default_region_id":null,"default_region_pinned":false}`))
 		default:
 			// Handler goroutine: report, answer, never FailNow.
 			t.Errorf("unexpected path %s", r.URL.Path)
@@ -81,7 +81,7 @@ func TestResolveSandbox_ambiguousAcrossRegions(t *testing.T) {
 			_, _ = w.Write([]byte(`{"regions":[
 				{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + regionA.URL + `"},
 				{"id":"region-b","name":"Region B","available":true,"api_base_url":"` + regionB.URL + `"}
-			],"default_region_id":null}`))
+			],"default_region_id":null,"default_region_pinned":false}`))
 		default:
 			// Handler goroutine: report, answer, never FailNow.
 			t.Errorf("unexpected path %s", r.URL.Path)
@@ -110,7 +110,7 @@ func TestResolveSandbox_probesRegionsWhenHomeReturnsNotFound(t *testing.T) {
 		case "/regions":
 			_, _ = w.Write([]byte(`{"regions":[
 				{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + region.URL + `"}
-			],"default_region_id":null}`))
+			],"default_region_id":null,"default_region_pinned":false}`))
 		default:
 			// Handler goroutine: report, answer, never FailNow.
 			t.Errorf("unexpected path %s", r.URL.Path)
@@ -132,7 +132,7 @@ func TestResolveSandbox_returnsNotFoundWhenCatalogEmpty(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"code":"NOT_FOUND","message":"sandbox not found","source":"DAYTONA_API"}`))
 		case "/regions":
-			_, _ = w.Write([]byte(`{"regions":[],"default_region_id":null}`))
+			_, _ = w.Write([]byte(`{"regions":[],"default_region_id":null,"default_region_pinned":false}`))
 		default:
 			// Handler goroutine: report, answer, never FailNow.
 			t.Errorf("unexpected path %s", r.URL.Path)
@@ -215,7 +215,7 @@ func TestResolveSandbox_callerCancellationDuringProbeIsInterrupted(t *testing.T)
 			_, _ = w.Write([]byte(`{"regions":[
 				{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + found.URL + `"},
 				{"id":"region-b","name":"Region B","available":true,"api_base_url":"` + stuck.URL + `"}
-			],"default_region_id":null}`))
+			],"default_region_id":null,"default_region_pinned":false}`))
 		default:
 			t.Errorf("unexpected path %s", r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)

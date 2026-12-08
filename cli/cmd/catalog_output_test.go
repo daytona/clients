@@ -18,7 +18,7 @@ import (
 func TestRegionListKeepsTheDefaultRegion(t *testing.T) {
 	body := `{"regions":[` +
 		`{"id":"earth","name":"Earth","available":true,"parent_region_ids":[]},` +
-		`{"id":"region-b","name":"Region-B","available":true,"parent_region_ids":["earth"]}],"default_region_id":"region-b"}`
+		`{"id":"region-b","name":"Region-B","available":true,"parent_region_ids":["earth"]}],"default_region_id":"region-b","default_region_pinned":true}`
 	list := expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: body}
 
 	stdout, _, err := runCLI(t, []string{"region", "list"}, []expectedRequest{list})
@@ -73,7 +73,7 @@ func TestCPUTypeListKeepsTheCatalogDefaults(t *testing.T) {
 // A region default is server text: a line break in it cannot add a line of
 // its own under the table.
 func TestCPUTypeListRegionDefaultsStayOnOneLinePerRegion(t *testing.T) {
-	body := `{"regions":[{"id":"region-b\nfake: line","default_arch":"amd64","default_type":"zen5\nx"}],"arches":[],"cpu_types":[]}`
+	body := `{"regions":[{"id":"region-b\nfake: line","default_arch":"amd64","automatic_placement":true,"default_type":"zen5\nx"}],"arches":[],"cpu_types":[]}`
 	stdout, _, err := runCLIWithOutput(t, "table", []string{"cpu-type", "list"}, []expectedRequest{{method: http.MethodGet, path: "/cpu-catalog", status: 200, response: body}})
 	require.NoError(t, err)
 	require.Equal(t, "No results.\n\nDefaults for a create that names no CPU type:\n  region-b fake: line: amd64, zen5 x\n", stdout)

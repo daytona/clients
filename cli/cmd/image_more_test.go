@@ -657,7 +657,7 @@ func startImageListRegionServers(t *testing.T, expectedCounts map[string]int) (s
 			_, _ = io.WriteString(w, `{"regions":[
 			{"id":"region-a","name":"Region A","available":true,"parent_region_ids":["earth"],"api_base_url":"`+regionA.URL+`"},
 			{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"],"api_base_url":"`+regionB.URL+`"}
-		],"default_region_id":null}`)
+		],"default_region_id":null,"default_region_pinned":false}`)
 		case "/images":
 			regionRequestsMu.Lock()
 			regionRequests["home"]++

@@ -26,7 +26,7 @@ func TestSearchNotServed_only501SearchNotConfiguredOr404(t *testing.T) {
 
 func TestSandboxList_regionFlagIsTheSearchRegionFilter(t *testing.T) {
 	// Given a deployment with search and a known region.
-	regions := fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil})
+	regions := fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil, "default_region_pinned": false})
 	// When
 	stdout, _, err := runCLI(t, []string{"sandbox", "list", "--region", "region-c", "--limit", "1"}, []expectedRequest{
 		{method: http.MethodGet, path: "/regions", status: 200, response: regions},
@@ -39,7 +39,7 @@ func TestSandboxList_regionFlagIsTheSearchRegionFilter(t *testing.T) {
 
 func TestSandboxList_unknownRegionIsRefusedBeforeSearching(t *testing.T) {
 	// Given
-	regions := fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil})
+	regions := fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil, "default_region_pinned": false})
 	// When
 	_, _, err := runCLI(t, []string{"sandbox", "list", "--region", "nowhere"}, []expectedRequest{
 		{method: http.MethodGet, path: "/regions", status: 200, response: regions},
@@ -66,7 +66,7 @@ func TestImageList_regionFlagKeepsSearchItemsAvailableInTheRegion(t *testing.T) 
 	// Given a deployment with search and two images homed outside region-c,
 	// one of them also available in it. The search route's region_ids
 	// matches the home region only, so --region is not sent to it.
-	regions := fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil})
+	regions := fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil, "default_region_pinned": false})
 	available := imageRegionItemFixture(`{"id":"11111111-1111-1111-1111-111111111111","name":"available","region_id":"region-root","created_at":"2026-09-14T00:00:02Z","updated_at":"2026-09-14T00:00:02Z","cursor":"c1"}`)
 	available = strings.Replace(available, `"region_ids":["region-b"]`, `"region_ids":["region-root","region-c"]`, 1)
 	elsewhere := imageRegionItemFixture(`{"id":"22222222-2222-2222-2222-222222222222","name":"elsewhere","region_id":"region-root","created_at":"2026-09-14T00:00:01Z","updated_at":"2026-09-14T00:00:01Z","cursor":"c2"}`)
@@ -87,7 +87,7 @@ func TestImageList_regionFlagKeepsSearchItemsAvailableInTheRegion(t *testing.T) 
 
 func TestImageList_unknownRegionIsRefusedBeforeSearching(t *testing.T) {
 	// Given
-	regions := fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil})
+	regions := fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil, "default_region_pinned": false})
 	// When
 	_, _, err := runCLI(t, []string{"image", "list", "--region", "nowhere"}, []expectedRequest{
 		{method: http.MethodGet, path: "/regions", status: 200, response: regions},

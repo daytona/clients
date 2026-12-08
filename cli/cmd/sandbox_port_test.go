@@ -47,7 +47,7 @@ func TestToolboxPortList_routesTaggedHyphenatedRegionIDs(t *testing.T) {
 		switch r.URL.Path {
 		case "/regions":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"],"api_base_url":"` + regional.URL + `"}],"default_region_id":null}`))
+			_, _ = w.Write([]byte(`{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"],"api_base_url":"` + regional.URL + `"}],"default_region_id":null,"default_region_pinned":false}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
@@ -89,7 +89,7 @@ func TestToolboxPortList_fallsBackAcrossRegionsForBareUUID(t *testing.T) {
 			_, _ = w.Write([]byte(`{"code":"NOT_FOUND","message":"not found","source":"DAYTONA_API"}`))
 		case "/regions":
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"],"api_base_url":"` + regional.URL + `"}],"default_region_id":null}`))
+			_, _ = w.Write([]byte(`{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"],"api_base_url":"` + regional.URL + `"}],"default_region_id":null,"default_region_pinned":false}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

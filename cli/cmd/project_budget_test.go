@@ -242,7 +242,7 @@ func TestProjectBudgetExceededHint(t *testing.T) {
 		w.WriteHeader(402)
 		_, _ = w.Write([]byte(`{"code":"PROJECT_BUDGET_EXCEEDED","message":"project reached its monthly budget","source":"DAYTONA_API"}`))
 	})
-	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	_, errb, code := run(t, cfgDir(t), nil, "sandbox", "create", "--image", "python:3.12", "--no-wait", "-o", "json", "--api-url", f.srv.URL, "--api-key", "dtn_k", "--project", testProjP1)
 	if code != cerr.ExitFailure {
 		t.Fatalf("PROJECT_BUDGET_EXCEEDED must exit %d, got %d: %s", cerr.ExitFailure, code, errb)

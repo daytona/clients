@@ -301,7 +301,7 @@ func TestLimitExceededIsClassifiedByBodyCode(t *testing.T) {
 		w.WriteHeader(429)
 		_, _ = w.Write([]byte(`{"code":"LIMIT_EXCEEDED","message":"organization limit reached: 10 of 10 (max_concurrent_sandboxes)","source":"DAYTONA_API","limit":"max_concurrent_sandboxes","current":10,"max":10}`))
 	})
-	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	_, errb, code := run(t, cfgDir(t), nil, "sandbox", "create", "--image", "python:3.12", "--no-wait", "-o", "json", "--api-url", f.srv.URL, "--api-key", "dtn_k", "--project", testProjP1)
 	if code != cerr.ExitConflict {
 		t.Fatalf("LIMIT_EXCEEDED must exit %d, got %d: %s", cerr.ExitConflict, code, errb)
@@ -317,7 +317,7 @@ func TestLimitExceededIsClassifiedByBodyCode(t *testing.T) {
 		w.WriteHeader(429)
 		_, _ = w.Write([]byte(`{"code":"OVERLOADED","message":"overloaded","source":"DAYTONA_API"}`))
 	})
-	f2.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f2.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	_, errb, code = run(t, cfgDir(t), nil, "sandbox", "create", "--image", "python:3.12", "--no-wait", "-o", "json", "--api-url", f2.srv.URL, "--api-key", "dtn_k", "--project", testProjP1)
 	if code != cerr.ExitFailure || !has(errb, "retry shortly") {
 		t.Fatalf("overloaded 429 stays a retryable failure: %d %s", code, errb)
