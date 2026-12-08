@@ -1,0 +1,22 @@
+sdk-python/src/daytona/v2/__init__.py
+  h_5fc330b445be98 309,666
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  h_5fc330b445be98 22,87-90,158-165,373-376
+sdk-python/src/daytona/v2/process_exit_action.py
+  h_5fc330b445be98 1-88
+sdk-python/src/daytona/v2/sandbox.py
+  h_5fc330b445be98 122,2134-2158
+sdk-python/tests/test_process_exit_action.py
+  h_5fc330b445be98 1-137
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c25d09ddac70962e99edb0f4d55dbde47350a0e8",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
