@@ -265,7 +265,8 @@ failures include the recorded build error and its code when available.
 (`--all` for every page, `-o json` for the full records); a failed build's
 `CAUSE` is `build_command`, `build_deadline`, `image_too_large` or `platform`
 (not charged), `CHARGE` is where the build's charge stands, and `image get`
-shows the newest build as `last_build`. A timeout
+shows the newest build as `last_build`. A value that is one image's id and
+another image's name is refused as ambiguous (400 `BAD_REQUEST`); pass the id. A timeout
 on `image create`, `build`, `capture` or `snapshot create` includes the pending
 resource id and its `get` command; the operation keeps running on the server.
 `image capture` and `snapshot create` need `write:sandboxes` in addition to

@@ -471,7 +471,9 @@ where the build's charge stands. A value a later API adds reads `"unknown"`,
 with the API's value on `raw_status`, `raw_cause` or `raw_charge_status`.
 Where the API serves image search, `images.list()` reads `last_build` from
 the search index, so it can briefly lag a build that just started or ended;
-elsewhere `images.list()` and `images.get()` read it at once.
+elsewhere `images.list()` and `images.get()` read it at once. A value that is
+one image's id and another image's name is ambiguous: `list_builds` and
+`iter_builds` raise `BadRequestError` (400, `BAD_REQUEST`), so pass the id.
 
 ### Surface overview
 

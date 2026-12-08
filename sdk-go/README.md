@@ -350,7 +350,9 @@ later API adds maps to the `...Unknown` constant, with the API's value on
 `RawStatus`, `RawCause` or `RawChargeStatus`. Where the API serves image
 search, `List` reads `LastBuild` from the search index, so it can briefly lag
 a build that just started or ended; elsewhere `List` and `Get` read it at
-once.
+once. A value that is one image's ID and another image's name is ambiguous:
+`ListBuilds` and `ListBuildsAll` return an error matching `ErrBadRequest`
+(400, `BAD_REQUEST`), so pass the ID.
 
 **Private registries.** `client.Registries()` stores the credentials image
 pulls and builds use to reach a private registry. `List`, `ListAll` and `Get`
