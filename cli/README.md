@@ -829,12 +829,10 @@ Daytona's hosted service. To keep sandbox data inside your network, run
 `daytona mcp` or `daytona mcp serve` there, or use your own proxy's
 Sandbox MCP.
 
-The Sandbox MCP requires a proxy release containing it and the
-`byoc-runner` chart value `proxy.mcp.enabled: true` (default `false`).
-`proxy.mcp.processActivity` must match whether the runners hold activity
-for running processes. Ask your region administrator to confirm that the
-installed proxy supports MCP and signed links: an older proxy can reject
-the SDK endpoint helper's token with 403. Preview links need a preview
+The Sandbox MCP in an organization region must be deployed for that region;
+without it, the region's toolbox URL plus `/mcp` answers 403 or 404. Ask
+your region administrator to confirm that it is deployed and that the
+installed proxy supports signed links. Preview links need a preview
 domain served by that proxy; file links use the region's toolbox URL.
 Neither a signed link nor its URL makes a private proxy publicly reachable.
 

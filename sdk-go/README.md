@@ -277,9 +277,9 @@ if err != nil {
 // Set its call timeout to endpoint.RecommendedTimeout (660 seconds).
 ```
 
-The regional toolbox proxy must run a platform release that serves `/mcp`
-and have Sandbox MCP enabled; an older or disabled deployment returns 403
-or 404. Minting an endpoint does not check availability.
+The sandbox's region must serve the Sandbox MCP at its toolbox URL plus
+`/mcp`; a region that does not answers 403 or 404. Minting an endpoint does
+not check availability.
 
 The helper grants exactly `toolbox:exec` and `toolbox:fs`, with no preview
 ports. Its eight tools are `sandbox_exec`, `sandbox_process_list`,

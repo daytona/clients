@@ -36,7 +36,7 @@ the Apache-2.0 module `github.com/daytona/clients/mcp/v2`, under `mcp/`:
 Definitions, validation, limits, result handling and sandbox instructions
 live in that module, not in the guest. The Daytona MCP executes those tools
 against ordinary toolbox routes; it does not relay them through the Sandbox
-MCP. Its tools therefore do not require a proxy release that serves MCP.
+MCP. Its tools therefore do not require the region to serve the Sandbox MCP.
 Each server builds its own pinned module version; a tool fix reaches it
 when that server upgrades.
 
