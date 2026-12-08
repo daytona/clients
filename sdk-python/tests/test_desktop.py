@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import json
-from typing import Any, get_args
+from typing import Any, Literal, get_args
 
 import httpx
 import pytest
@@ -16,9 +16,11 @@ from daytona.v2._transport import AsyncTransport, SyncTransport
 from daytona.v2.computer_use import AsyncComputerUseService
 from daytona.v2.computer_use_types import (
     ComputerUseActivityStatus,
+    ComputerUseDesktopEnvironment,
     ComputerUseDesktopFailureCode,
     ComputerUseDesktopState,
 )
+from daytona.v2.types import JsonValue
 
 _STATUS_CASES = (
     ({"status": "inactive", "desktop": "not_started"}, "inactive", "not_started", None),
@@ -207,19 +209,238 @@ async def test_start_and_restart_send_a_resolution_only_when_given() -> None:
     restarted = {"message": "computer use restarted", "status": "active", "desktop": "ready"}
     full_hd = ComputerUseResolution(width=1920, height=1080)
 
-    start = _Stub(lifecycle)
-    await AsyncComputerUseService(start).start()  # type: ignore[arg-type]
+    read_back = {"status": "active", "desktop": "ready", "resolution": {"width": 1920, "height": 1080}}
+
+    start = _Script(lifecycle, read_back)
+    await AsyncComputerUseService(_Script(lifecycle)).start()  # type: ignore[arg-type]
     await AsyncComputerUseService(start).start(resolution=full_hd)  # type: ignore[arg-type]
-    assert [(spec.path, spec.json_body) for spec in start.specs] == [
-        ("/computeruse/start", None),
+    assert [(spec.path, spec.json_body) for spec in start.specs][:1] == [
         ("/computeruse/start", {"resolution": {"width": 1920, "height": 1080}}),
     ]
 
-    restart = _Stub(restarted)
+    restart = _Script(restarted, read_back)
     await AsyncComputerUseService(restart).restart(resolution=full_hd)  # type: ignore[arg-type]
-    assert [(spec.path, spec.json_body) for spec in restart.specs] == [
+    assert [(spec.path, spec.json_body) for spec in restart.specs][:1] == [
         ("/computeruse/restart", {"resolution": {"width": 1920, "height": 1080}}),
     ]
+
+
+class _Script:
+    """Answers each request with the next scripted response."""
+
+    def __init__(self, *responses: dict[str, Any]) -> None:
+        self.responses = list(responses)
+        self.specs: list[RequestSpec] = []
+
+    async def send(self, spec: RequestSpec) -> dict[str, Any]:
+        self.specs.append(spec)
+        return self.responses.pop(0)
+
+
+_STARTED = {"message": "computer use started", "status": {}}
+_RESTARTED = {"message": "computer use restarted", "status": "active", "desktop": "ready"}
+
+
+@pytest.mark.parametrize("verb", ["start", "restart"])
+@pytest.mark.parametrize("environment", [None, "xfce", "gnome"])
+@pytest.mark.parametrize("with_resolution", [False, True])
+@pytest.mark.anyio
+async def test_environment_is_sent_only_when_given_with_one_shared_read_back(
+    verb: str, environment: Literal["xfce", "gnome"] | None, with_resolution: bool
+) -> None:
+    from daytona.v2 import ComputerUseResolution
+
+    # Given a lifecycle response and a status confirming the requested settings.
+    body: dict[str, JsonValue] = {}
+    reads: list[dict[str, JsonValue]] = []
+    if environment is not None:
+        body["environment"] = environment
+    if with_resolution:
+        body["resolution"] = {"width": 1920, "height": 1080}
+    if body:
+        reads = [{"status": "active", "desktop": "ready", **body}]
+    transport = _Script(_STARTED if verb == "start" else _RESTARTED, *reads)
+    service = AsyncComputerUseService(transport)  # type: ignore[arg-type]
+
+    # When starting or restarting with the selected options.
+    await getattr(service, verb)(
+        environment=environment,
+        resolution=ComputerUseResolution(width=1920, height=1080) if with_resolution else None,
+    )
+
+    # Then either setting adds exactly one shared status read.
+    assert [(spec.path, spec.json_body) for spec in transport.specs] == [
+        (f"/computeruse/{verb}", body or None),
+        *([("/computeruse/status", None)] if body else []),
+    ]
+
+
+@pytest.mark.parametrize(
+    "payload", [case[0] for case in _STATUS_CASES] + [{"status": "paused", "desktop": "parked"}]
+)
+@pytest.mark.parametrize(
+    ("wire", "expected"), [("xfce", "xfce"), ("gnome", "gnome"), ("future-desktop", "unknown"), (None, None)]
+)
+def test_status_environment_is_normalized_when_reported(
+    payload: dict[str, JsonValue], wire: str | None, expected: str | None
+) -> None:
+    from daytona.v2.computer_use_core import parse_computer_use_status
+
+    # Given a desktop status with an explicit environment and an unrelated field.
+    response = {**payload, "environment": wire, "future": 1}
+
+    # When parsing the status.
+    status = parse_computer_use_status(response)
+
+    # Then environment is typed separately from future response fields.
+    assert (status.environment, status.raw_environment, status.extra_fields) == (
+        expected,
+        wire,
+        {"future": 1},
+    )
+
+
+@pytest.mark.parametrize(
+    "payload", [case[0] for case in _STATUS_CASES] + [{"status": "paused", "desktop": "parked"}]
+)
+def test_status_environment_is_not_reported_when_absent(payload: dict[str, JsonValue]) -> None:
+    from daytona.v2.computer_use_core import parse_computer_use_status
+
+    # Given a guest status without environment.
+    # When parsing the status.
+    status = parse_computer_use_status(payload)
+
+    # Then neither a normalized nor a raw environment is invented.
+    assert (status.environment, status.raw_environment) == (None, None)
+
+
+@pytest.mark.parametrize("environment", [42, True, [], {}])
+def test_status_names_environment_when_malformed(environment: JsonValue) -> None:
+    from daytona.v2.computer_use_core import parse_computer_use_status
+    from daytona.v2.errors import BadRequestError
+
+    # Given an environment that is not a string or null.
+    payload = {"status": "active", "desktop": "ready", "environment": environment}
+
+    # When parsing the status, then the protocol error names the field.
+    with pytest.raises(BadRequestError, match="environment must be null or a string"):
+        parse_computer_use_status(payload)
+
+
+@pytest.mark.anyio
+async def test_start_reads_back_the_resolution_it_sent() -> None:
+    from daytona.v2 import ComputerUseResolution
+
+    full_hd = ComputerUseResolution(width=1920, height=1080)
+
+    # A plain start reads nothing back.
+    plain = _Script(_STARTED)
+    await AsyncComputerUseService(plain).start()  # type: ignore[arg-type]
+    assert [spec.path for spec in plain.specs] == ["/computeruse/start"]
+
+    # The status reports the requested resolution.
+    reported = _Script(
+        _STARTED, {"status": "active", "desktop": "ready", "resolution": {"width": 1920, "height": 1080}}
+    )
+    result = await AsyncComputerUseService(reported).start(resolution=full_hd)  # type: ignore[arg-type]
+    assert result.message == "computer use started"
+    assert [(spec.method, spec.path) for spec in reported.specs] == [
+        ("POST", "/computeruse/start"),
+        ("GET", "/computeruse/status"),
+    ]
+
+    # A guest that predates the status field: the first display decides.
+    older = _Script(
+        _STARTED,
+        {"status": "active", "desktop": "ready"},
+        {"displays": [{"id": 0, "x": 0, "y": 0, "width": 1920, "height": 1080, "isActive": True}]},
+    )
+    await AsyncComputerUseService(older).start(resolution=full_hd)  # type: ignore[arg-type]
+    assert [(spec.method, spec.path) for spec in older.specs] == [
+        ("POST", "/computeruse/start"),
+        ("GET", "/computeruse/status"),
+        ("GET", "/computeruse/display/info"),
+    ]
+
+
+_UNAPPLIED = "not the requested 1920x1080; a guest that predates resolution selection ignores it, or another start or restart changed it"
+
+
+@pytest.mark.parametrize(
+    ("reads", "message"),
+    [
+        pytest.param(
+            [{"status": "active", "desktop": "ready", "resolution": {"width": 1280, "height": 720}}],
+            f"desktop runs at 1280x720, {_UNAPPLIED}",
+            id="the status reports another resolution",
+        ),
+        pytest.param(
+            [
+                {"status": "active", "desktop": "ready"},
+                {"displays": [{"id": 0, "x": 0, "y": 0, "width": 1280, "height": 720, "isActive": True}]},
+            ],
+            f"desktop runs at 1280x720, {_UNAPPLIED}",
+            id="an older guest runs its default",
+        ),
+        pytest.param(
+            [{"status": "active", "desktop": "ready", "resolution": None}, {"displays": []}],
+            f"desktop runs at an unknown resolution, {_UNAPPLIED}",
+            id="an older guest reports no display",
+        ),
+    ],
+)
+@pytest.mark.parametrize("verb", ["start", "restart"])
+@pytest.mark.anyio
+async def test_an_unapplied_resolution_raises_unsupported_operation(
+    reads: list[dict[str, Any]], message: str, verb: str
+) -> None:
+    from daytona.v2 import ComputerUseResolution
+    from daytona.v2.errors import UnsupportedOperationError
+
+    transport = _Script(_STARTED if verb == "start" else _RESTARTED, *reads)
+    service = AsyncComputerUseService(transport)  # type: ignore[arg-type]
+    with pytest.raises(UnsupportedOperationError) as exc_info:
+        await getattr(service, verb)(resolution=ComputerUseResolution(width=1920, height=1080))
+    assert exc_info.value.message == message
+    assert (exc_info.value.status_code, exc_info.value.code, exc_info.value.source) == (
+        400,
+        "UNSUPPORTED_OPERATION",
+        "SDK",
+    )
+
+
+def test_the_status_resolution_is_typed_and_kept_out_of_extra_fields() -> None:
+    from daytona.v2 import ComputerUseResolution
+    from daytona.v2.computer_use_core import parse_computer_use_status
+
+    hd = {"width": 1280, "height": 720}
+    typed = ComputerUseResolution(width=1280, height=720)
+    not_started = parse_computer_use_status(
+        {"status": "inactive", "desktop": "not_started", "resolution": hd, "future": 1}
+    )
+    assert not_started.resolution == typed
+    assert not_started.extra_fields == {"future": 1}
+    assert (
+        parse_computer_use_status({"status": "active", "desktop": "ready", "resolution": hd}).resolution
+        == typed
+    )
+    failed = parse_computer_use_status(
+        {
+            "status": "inactive",
+            "desktop": "failed",
+            "cause": {"code": "desktop_exited", "message": "m"},
+            "resolution": hd,
+        }
+    )
+    assert failed.resolution == typed
+    unknown = parse_computer_use_status({"status": "paused", "desktop": "parked", "resolution": hd})
+    assert (unknown.desktop, unknown.resolution) == ("unknown", typed)
+    # None is "not reported", as an absent field is.
+    assert (
+        parse_computer_use_status({"status": "active", "desktop": "ready", "resolution": None}).resolution
+        is None
+    )
+    assert parse_computer_use_status({"status": "active", "desktop": "ready"}).resolution is None
 
 
 def _desktop_not_ready_response(request: httpx.Request) -> httpx.Response:
@@ -358,18 +579,20 @@ def test_status_parser_keeps_a_failure_attached_to_an_unrecognized_pair() -> Non
 
 
 @pytest.mark.parametrize(
-    ("environment", "resolution"),
+    ("environment", "resolution", "expected_environment", "expected_resolution"),
     [
-        ("gnome", {"width": 1920, "height": 1080}),
-        # Fields the status does not read are returned as sent, whatever their shape.
-        (7, "1920x1080"),
-        (None, None),
+        ("gnome", {"width": 1920, "height": 1080}, "gnome", (1920, 1080)),
+        ("kde", {"width": 1024, "height": 768}, "unknown", (1024, 768)),
+        (None, None, None, None),
     ],
 )
-def test_status_parser_returns_environment_and_resolution_in_extra_fields(
-    environment: object, resolution: object
+def test_status_parser_reads_environment_and_resolution_out_of_extra_fields(
+    environment: object,
+    resolution: object,
+    expected_environment: object,
+    expected_resolution: tuple[int, int] | None,
 ) -> None:
-    from daytona.v2 import ComputerUseReadyStatus
+    from daytona.v2 import ComputerUseReadyStatus, ComputerUseResolution
     from daytona.v2._gen.toolbox import ComputerUseStatusResponse
     from daytona.v2.computer_use_core import parse_computer_use_status
 
@@ -383,7 +606,14 @@ def test_status_parser_returns_environment_and_resolution_in_extra_fields(
     status = parse_computer_use_status(payload)
 
     assert isinstance(status, ComputerUseReadyStatus)
-    assert status.extra_fields == {"environment": environment, "resolution": resolution, "future": 1}
+    assert status.environment == expected_environment
+    assert status.raw_environment == environment
+    assert status.resolution == (
+        None
+        if expected_resolution is None
+        else ComputerUseResolution(width=expected_resolution[0], height=expected_resolution[1])
+    )
+    assert status.extra_fields == {"future": 1}
 
     if environment == "gnome":
         model = ComputerUseStatusResponse.from_dict(payload)
@@ -522,11 +752,13 @@ def test_desktop_vocabulary_matches_contract() -> None:
     schemas = json.loads(contract.read_text())["components"]["schemas"]
     activity_statuses = schemas["ComputerUseActivityStatus"]["enum"]
     states = schemas["ComputerUseDesktopState"]["enum"]
+    environments = schemas["ComputerUseDesktopEnvironment"]["enum"]
     failure_codes = schemas["ComputerUseDesktopFailureCode"]["enum"]
 
     assert set(get_args(ComputerUseActivityStatus)) == set(activity_statuses) | {"unknown"}
     assert set(activity_statuses) == {"active", "inactive"}
     assert set(get_args(ComputerUseDesktopState)) == set(states) | {"unknown"}
+    assert set(get_args(ComputerUseDesktopEnvironment)) == set(environments) | {"unknown"}
     assert set(states) == {"not_started", "starting", "ready", "failed"}
     assert set(failure_codes) == {
         value for value in get_args(ComputerUseDesktopFailureCode) if value != "unknown"
@@ -634,6 +866,40 @@ _STATUS_FIELD_CASES = [
     (
         {"status": "inactive", "desktop": "starting", "cause": {"code": "desktop_exited", "message": "m"}},
         "cause must be absent when status is 'inactive' and desktop is 'starting'",
+    ),
+]
+_STATUS_FIELD_CASES += [
+    (
+        {"status": "active", "desktop": "ready", "resolution": "1280x720"},
+        "resolution must be null or an object",
+    ),
+    (
+        {"status": "active", "desktop": "ready", "resolution": [1280, 720]},
+        "resolution must be null or an object",
+    ),
+    (
+        {"status": "active", "desktop": "ready", "resolution": {"height": 720}},
+        "resolution.width must be a non-negative int32",
+    ),
+    (
+        {"status": "active", "desktop": "ready", "resolution": {"width": 1280.5, "height": 720}},
+        "resolution.width must be a non-negative int32",
+    ),
+    (
+        {"status": "active", "desktop": "ready", "resolution": {"width": True, "height": 720}},
+        "resolution.width must be a non-negative int32",
+    ),
+    (
+        {"status": "active", "desktop": "ready", "resolution": {"width": 1280, "height": -1}},
+        "resolution.height must be a non-negative int32",
+    ),
+    (
+        {"status": "active", "desktop": "ready", "resolution": {"width": 2**31, "height": 720}},
+        "resolution.width must be a non-negative int32",
+    ),
+    (
+        {"status": "active", "desktop": "ready", "resolution": {"width": 1280, "height": "720"}},
+        "resolution.height must be a non-negative int32",
     ),
 ]
 _RESTART_FIELD_CASES = [

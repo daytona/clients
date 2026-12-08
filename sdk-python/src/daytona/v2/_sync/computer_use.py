@@ -11,7 +11,7 @@ sync twins. Regenerate with ``python gen/gen_sync.py``;
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from .. import computer_use as _async
 from .._bridge import SyncBridge
@@ -74,27 +74,65 @@ class ComputerUseService:
     def recording(self) -> RecordingService:
         return RecordingService(self._impl.recording, self._bridge)
 
-    def restart(self, *, resolution: ComputerUseResolution | None = None) -> ComputerUseRestartResponse:
-        """Restart the desktop, at ``resolution`` when given (kept for later
-        starts). Omitted, it restarts at its current resolution. Linux sandboxes
-        only: other platforms raise ``UnsupportedOperationError`` for a
-        ``resolution``.
-        """
-        return self._bridge.call(lambda: self._impl.restart(resolution=resolution))
+    def restart(
+        self,
+        *,
+        resolution: ComputerUseResolution | None = None,
+        environment: Literal["xfce", "gnome"] | None = None,
+    ) -> ComputerUseRestartResponse:
+        """Restart the desktop and return once it is ready.
 
-    def start(self, *, resolution: ComputerUseResolution | None = None) -> ComputerUseLifecycleResponse:
+        ``resolution`` and ``environment`` work as in ``start`` and are kept for
+        later starts; an omitted setting keeps the current selection. Use this to
+        change a running desktop's settings. A concurrent restart with different
+        settings raises ``ConflictError``. With either setting, the SDK confirms
+        it with one status read, as ``start`` does.
+        """
+        return self._bridge.call(lambda: self._impl.restart(resolution=resolution, environment=environment))
+
+    def start(
+        self,
+        *,
+        resolution: ComputerUseResolution | None = None,
+        environment: Literal["xfce", "gnome"] | None = None,
+    ) -> ComputerUseLifecycleResponse:
         """Start the desktop.
 
-        ``resolution`` selects its size (1024x768, 1280x720 or 1920x1080) and is
-        kept for later starts and restarts. Omitted, the desktop uses the
-        resolution it last started at, or 1280x720. Starting a running desktop at
-        a different resolution raises ``ConflictError``; call ``restart`` with
-        the new resolution instead. Linux sandboxes only: other platforms raise
-        ``UnsupportedOperationError`` for a ``resolution``.
+        ``resolution`` selects its size (1024x768, 1280x720 or 1920x1080) and
+        ``environment`` its Linux desktop environment (``xfce`` or ``gnome``);
+        both are kept for later starts and restarts. An omitted setting reuses
+        the last selection, or 1280x720 (1024x768 on Windows) and xfce if none
+        was made. GNOME needs a system layer with GNOME (otherwise
+        ``UnsupportedOperationError``), at least 4 vCPUs and 8192 MiB
+        (otherwise ``BadRequestError``) and a successful preflight. Starting a
+        running desktop with different settings raises ``ConflictError``; call
+        ``restart`` instead. macOS refuses both settings and Windows refuses
+        ``environment``, with ``UnsupportedOperationError``, as does a Windows
+        console that cannot change its resolution.
+
+        With either setting, the SDK then reads the status once and raises
+        ``UnsupportedOperationError`` when the desktop does not run the
+        requested settings, since a guest that predates resolution selection
+        accepts the request and ignores it. A status without a resolution is
+        checked against the first display, and one without an environment
+        means xfce, the only environment of guests that predate the selection.
+        A guest with resolution selection but not environment selection refuses
+        ``environment`` with ``UnprocessableEntityError``. If the read fails,
+        its error is raised although the start took effect; starting again with
+        the same settings changes nothing.
         """
-        return self._bridge.call(lambda: self._impl.start(resolution=resolution))
+        return self._bridge.call(lambda: self._impl.start(resolution=resolution, environment=environment))
 
     def status(self) -> ComputerUseStatusResponse:
+        """Read the desktop state and its settings.
+
+        ``resolution`` and, on Linux, ``environment`` are the running desktop's
+        settings, otherwise the ones the next start uses. ``resolution`` is
+        absent on macOS, and on Windows until the console is known to support
+        resolution changes; ``environment`` on Windows and macOS; and both from
+        guests that predate them. An environment this SDK does not know reads
+        as ``"unknown"``, with the reported value in ``raw_environment``.
+        """
         return self._bridge.call(lambda: self._impl.status())
 
     def stop(self) -> ComputerUseLifecycleResponse:
