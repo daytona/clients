@@ -306,6 +306,7 @@ from .git import AsyncGitService
 from .interpreter import AsyncInterpreterService
 from .ports import PREVIEW_WARNING_SKIP_HEADER, PREVIEW_WARNING_SKIP_HEADER_VALUE, AsyncPortsService
 from .process import AsyncProcessHandle, AsyncProcessService, AsyncPtyConnection, AsyncPtyService
+from .process_exit_action import ProcessExitAction
 from .session import AsyncSession
 from .sandbox import AsyncSandbox
 from .sandbox_volumes import PullVolumeResult, PullVolumeStatus, AsyncSandboxVolumesService
@@ -662,6 +663,7 @@ __all__ = [
     "PreviewEndpoint",
     "PreviewLink",
     "ProcessExecutionTimeoutError",
+    "ProcessExitAction",
     "ProcessKillIncompleteError",
     "AsyncProcessHandle",
     "ProcessInfo",
