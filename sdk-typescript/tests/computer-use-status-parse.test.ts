@@ -66,12 +66,41 @@ describe('parseComputerUseStatus', () => {
   })
 
   it.each([
-    ['gnome', { width: 1920, height: 1080 }],
-    [7, '1920x1080'],
-    [null, null],
-  ])('returns environment %p and resolution %p in extraFields, unchecked', (environment, resolution) => {
+    ['gnome', { width: 1920, height: 1080 }, { environment: 'gnome', rawEnvironment: 'gnome', resolution: { width: 1920, height: 1080 } }],
+    ['kde', { width: 1024, height: 768 }, { environment: 'unknown', rawEnvironment: 'kde', resolution: { width: 1024, height: 768 } }],
+    [null, null, {}],
+  ])('reads environment %p and resolution %p out of extraFields', (environment, resolution, settings) => {
     const status = parseComputerUseStatus({ status: 'active', desktop: 'ready', environment, resolution, future: 1 })
-    expect(status).toEqual({ status: 'active', desktop: 'ready', extraFields: { environment, resolution, future: 1 } })
+    expect(status).toEqual({ status: 'active', desktop: 'ready', ...settings, extraFields: { future: 1 } })
+  })
+
+  it.each([
+    ['environment', 7, 'environment must be null or a string'],
+    ['resolution', '1920x1080', 'resolution must be null or an object'],
+  ])('refuses a malformed %s with the SDK BadRequestError', (field, value, message) => {
+    let caught: unknown
+    try {
+      parseComputerUseStatus({ status: 'active', desktop: 'ready', [field]: value })
+    } catch (error) {
+      caught = error
+    }
+    expect(caught).toBeInstanceOf(BadRequestError)
+    expect(caught).toMatchObject({
+      name: 'BadRequestError',
+      statusCode: 400,
+      code: 'BAD_REQUEST',
+      source: 'SDK',
+      message: `Invalid computer-use status response: ${message}`,
+    })
+  })
+
+  it.each([
+    ['cause before environment', { cause: 7, environment: 7 }, 'cause must be null or an object'],
+    ['environment before resolution', { environment: 7, resolution: '1920x1080' }, 'environment must be null or a string'],
+  ])('checks the fields in the Python SDK order: %s', (_name, fields, message) => {
+    expect(() => parseComputerUseStatus({ status: 'active', desktop: 'ready', ...fields })).toThrow(
+      `Invalid computer-use status response: ${message}`,
+    )
   })
 
   it('refuses a body that breaks the contract with the SDK BadRequestError', () => {

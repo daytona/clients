@@ -30,7 +30,7 @@ func (c *Client) installSandboxEvents() {
 		Observe: func(update events.Update) stateObservation {
 			return stateObservation{
 				State: sandboxState(update.Status), RawState: update.Status, Reason: update.Reason, At: update.At,
-				NotFound: update.NotFound, Held: update.Held,
+				NotFound: update.NotFound, Held: update.Held, Answered: update.Answered, Version: update.Version,
 			}
 		},
 	})}
@@ -49,6 +49,24 @@ func (*eventsStateSource) enabled() bool {
 	default:
 		return true
 	}
+}
+
+// sandboxEndpoint is the socket endpoint a sandbox's events would ride: the
+// destination learned for its region, else its region tag (the hint when its
+// id carries none). Batched reads never mix endpoints.
+func (c *Client) sandboxEndpoint(id, region string) string {
+	if tag := regionOf(id); tag != "" {
+		region = tag
+	}
+	if strings.TrimSpace(region) == "" || strings.EqualFold(strings.TrimSpace(region), "local") {
+		region = "_"
+	}
+	if source, ok := c.stateSource.(*eventsStateSource); ok && source.hub != nil {
+		if destination := source.hub.Destination(region); destination != "" {
+			return "endpoint:" + destination
+		}
+	}
+	return "region:" + region
 }
 
 func (s *eventsStateSource) watch(

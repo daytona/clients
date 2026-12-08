@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/url"
 	"slices"
 	"strconv"
@@ -116,6 +117,107 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 		s.toolboxURL = endpoint
 	}
 	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error}, nil
+}
+
+// acceptBatchItem takes a batched read's item: its state, wire status and
+// error message, and every other field it carries (mergeBatchItem). Batch-wait
+// items carry no toolbox proxy URL; one that does is validated and adopted as
+// a full read's is, and a malformed one fails the wait as it would there.
+func (w *sandboxWait) acceptBatchItem(item sandboxObservation) (stateObservation, error) {
+	var endpoint string
+	if item.carried["toolbox_proxy_url"] {
+		var err error
+		if endpoint, err = scopedToolboxURL(item.toolboxURL, w.sandbox.id, ""); err != nil {
+			return stateObservation{}, err
+		}
+	}
+	s := w.sandbox
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.info = mergeBatchItem(s.info, item)
+	s.reasonFromRead = true
+	if !s.explicitToolboxURL && endpoint != "" {
+		s.toolboxURL = endpoint
+	}
+	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error}, nil
+}
+
+// mergeBatchItem is current with the item's state and wire status, its error
+// message when it sent the field, and every other field the item carried
+// (present and not null), which replaces current's. A field it omits, or
+// sends as null, keeps current's: the API builds batch-wait items without the
+// detail extras (labels, the lifecycle policy, spot, the run timestamps, the
+// macOS boot mode and reservation, ...). The API sends "error" on every item,
+// null when no failure is recorded, describing the current state: sent (a
+// string or null) it replaces the handle's, so a null clears a stale one, as a
+// frame without one does; omitted it keeps the handle's.
+func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
+	fresh, carried := item.info, item.carried
+	out := current
+	out.State, out.RawState = fresh.State, fresh.RawState
+	if item.errorSent {
+		out.Error, out.jsonKnown.error = fresh.Error, fresh.jsonKnown.error
+	}
+	take := func(key string, apply func()) {
+		if carried[key] {
+			apply()
+		}
+	}
+	take("name", func() { out.Name, out.jsonKnown.name = fresh.Name, fresh.jsonKnown.name })
+	take("class", func() { out.Class, out.RawClass = fresh.Class, fresh.RawClass })
+	take("user", func() { out.User, out.jsonKnown.user = fresh.User, fresh.jsonKnown.user })
+	take("region_id", func() { out.Region = fresh.Region })
+	take("forked_from", func() { out.ForkedFrom, out.jsonKnown.forkedFrom = fresh.ForkedFrom, true })
+	take("reservation_id", func() { out.ReservationID, out.jsonKnown.reservationID = fresh.ReservationID, true })
+	take("image_build_id", func() { out.ImageBuildID, out.jsonKnown.imageBuildID = fresh.ImageBuildID, true })
+	take("mac_boot_mode", func() { out.MacBootMode = fresh.MacBootMode })
+	take("ssh_gateway_host", func() { out.SSHGatewayHost = fresh.SSHGatewayHost })
+	take("ssh_gateway_port", func() { out.SSHGatewayPort = fresh.SSHGatewayPort })
+	take("image", func() { out.Image = clonePointer(fresh.Image) })
+	take("snapshot", func() { out.Snapshot = clonePointer(fresh.Snapshot) })
+	take("persistent", func() { out.Persistent = clonePointer(fresh.Persistent) })
+	take("spot", func() { out.Spot = clonePointer(fresh.Spot) })
+	take("lifecycle_policy", func() { out.LifecyclePolicy = clonePointer(fresh.LifecyclePolicy) })
+	// A present labels object replaces the handle's, an empty one included.
+	// Batch items carry no labels today, so this only matters if they do.
+	take("labels", func() { out.Labels = maps.Clone(fresh.Labels) })
+	take("port_map", func() { out.PortMap = slices.Clone(fresh.PortMap) })
+	mergeBatchResources(&out, fresh, carried)
+	take("created_at", func() { out.CreatedAt, out.createdAtWire = fresh.CreatedAt, fresh.createdAtWire })
+	take("updated_at", func() { out.UpdatedAt, out.updatedAtWire = fresh.UpdatedAt, fresh.updatedAtWire })
+	take("started_at", func() { out.StartedAt, out.startedAtWire = fresh.StartedAt, fresh.startedAtWire })
+	take("stopped_at", func() { out.StoppedAt, out.stoppedAtWire = fresh.StoppedAt, fresh.stoppedAtWire })
+	take("last_activity_at", func() { out.LastActivityAt = fresh.LastActivityAt })
+	take("create_timeout_at", func() { out.CreateTimeoutAt = fresh.CreateTimeoutAt })
+	take("spot_evicted_at", func() {
+		out.SpotEvictedAt, out.spotEvictedAtWire = fresh.SpotEvictedAt, fresh.spotEvictedAtWire
+	})
+	return out
+}
+
+func mergeBatchResources(out *SandboxInfo, fresh SandboxInfo, carried map[string]bool) {
+	resources := &out.Resources
+	if carried["cpu"] {
+		resources.CPU = fresh.Resources.CPU
+	}
+	if carried["cores_max"] {
+		resources.CPUMax = clonePointer(fresh.Resources.CPUMax)
+	}
+	if carried["memory_mib"] {
+		resources.MemoryGiB = fresh.Resources.MemoryGiB
+	}
+	if carried["disk_mib"] {
+		resources.DiskGiB = fresh.Resources.DiskGiB
+	}
+	if carried["memory_max_mib"] {
+		resources.MemoryMaxGiB = clonePointer(fresh.Resources.MemoryMaxGiB)
+	}
+	if carried["disk_max_mib"] {
+		resources.DiskMaxGiB = clonePointer(fresh.Resources.DiskMaxGiB)
+	}
+	if carried["cpu"] || carried["memory_mib"] || carried["disk_mib"] {
+		out.jsonKnown.resources = true
+	}
 }
 
 func (w *sandboxWait) read(ctx context.Context, options waitReadOptions) (stateObservation, error) {

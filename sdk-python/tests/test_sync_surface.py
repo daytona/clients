@@ -711,6 +711,8 @@ def test_argument_shape_unwraps_sync_handles_passed_back_in(server: _Server, syn
         200, json=_sandbox("sb-1", next(states))
     )
     server.routes[("DELETE", "/sandboxes/sb-1")] = {}
+    # The delete's wait reads the sandbox in a batch: gone.
+    server.routes[("GET", "/sandboxes/batch-wait")] = {"sandboxes": []}
     sandbox = sync_client.get("sb-1")
     assert type(sandbox).__name__ == "Sandbox"
 

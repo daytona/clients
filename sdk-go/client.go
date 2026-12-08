@@ -34,6 +34,12 @@ type Client struct {
 	volumeSearchFallback   atomic.Bool
 	accountLimits          accountLimitsCache
 	version                string
+	batchOnce              sync.Once
+	batchReader            *batchReader
+	confirmOnce            sync.Once
+	confirmBook            *confirmBook
+	confirmBatchOnce       sync.Once
+	confirmBatcher         *confirmBatcher
 }
 
 // New resolves options and environment without making a network request.

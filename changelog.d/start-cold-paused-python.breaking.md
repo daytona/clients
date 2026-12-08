@@ -5,7 +5,9 @@ handling, or joining an existing start; API errors propagate unchanged.
 Starting a running sandbox now raises `ConflictError` instead of silently
 returning; catch it or check `sandbox.state` before calling `start()`.
 Accepted requests wait for completion with the full timeout budget counted from
-acceptance. A target state already held by the events hub is confirmed by a read.
+acceptance. A `started` state already held by the events stream, which may
+predate the request, counts only once the snapshot of a fresh subscribe or a live event
+shows it.
 Use `resume()` to preserve paused memory and processes. This applies to synchronous and
 asynchronous handles and client calls by handle or id.
 This supersedes the earlier “`start()` of a starting sandbox” and

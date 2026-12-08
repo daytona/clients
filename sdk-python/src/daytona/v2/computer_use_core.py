@@ -8,6 +8,7 @@ from enum import Enum
 from typing import Dict, Final, List, Mapping, Optional, Tuple
 
 from ._core import (
+    INT32_MAX,
     MAX_SAFE_INTEGER,
     JsonValue,
     TransportPayload,
@@ -40,6 +41,7 @@ from ._gen.toolbox import (
     ComputerUseWindow,
 )
 from ._gen.toolbox import ComputerUseDesktopFailure as ComputerUseDesktopFailureDto
+from ._gen.toolbox import ComputerUseResolution as ComputerUseResolutionDto
 from ._timestamps import parse_optional_timestamp, parse_timestamp
 from .computer_use_types import (
     ComputerUseA11yFindResult,
@@ -55,10 +57,12 @@ from .computer_use_types import (
     ComputerUseReadyStatus,
     ComputerUseRecordingList,
     ComputerUseRegion,
+    ComputerUseResolution,
     ComputerUseScreenshot,
     ComputerUseScrollResult,
     ComputerUseStartingStatus,
     ComputerUseUnknownStatus,
+    _computer_use_desktop_environment_or_unknown,
     _computer_use_desktop_failure_code_or_unknown,
 )
 from .computer_use_types import ComputerUseAccessibilityNode as ComputerUseAccessibilityNodeInfo
@@ -401,13 +405,25 @@ def _check_status_fields(payload: object) -> Mapping[str, object]:
         for field in ("code", "message"):
             if not isinstance(cause.get(field), str):
                 raise _invalid(_INVALID_STATUS, f"cause.{field} must be a string")
+    environment = payload.get("environment")
+    if environment is not None and not isinstance(environment, str):
+        raise _invalid(_INVALID_STATUS, "environment must be null or a string")
+    resolution = payload.get("resolution")
+    if resolution is not None:
+        if not isinstance(resolution, Mapping):
+            raise _invalid(_INVALID_STATUS, "resolution must be null or an object")
+        for field in ("width", "height"):
+            value = resolution.get(field)
+            # The contract's int32, as the TypeScript SDK checks it.
+            if not isinstance(value, int) or isinstance(value, bool) or not 0 <= value <= INT32_MAX:
+                raise _invalid(_INVALID_STATUS, f"resolution.{field} must be a non-negative int32")
     return payload
 
 
 # The status fields the SDK reads. Every other field, typed in the contract or
 # not, is returned verbatim in `extra_fields` and never checked, as the
 # TypeScript and Go SDKs do.
-_STATUS_FIELDS: Final = frozenset({"status", "desktop", "cause"})
+_STATUS_FIELDS: Final = frozenset({"status", "desktop", "cause", "resolution", "environment"})
 
 
 def _status_model(payload: object) -> Tuple[ComputerUseStatusResponse, Optional[Dict[str, JsonValue]]]:
@@ -433,22 +449,45 @@ def parse_computer_use_status(
     model, extra_fields = _status_model(payload)
     status = enum_str(model.status)
     desktop = enum_str(model.desktop)
+    resolution = _parse_computer_use_resolution(model.resolution)
+    raw_environment = enum_str(model.environment) if model.environment is not None else None
+    environment = (
+        _computer_use_desktop_environment_or_unknown(raw_environment) if raw_environment is not None else None
+    )
     # Outside the failed state the contract allows `cause` to be omitted or null.
     no_cause = model.cause is None
 
     if status == "inactive" and desktop == "not_started":
         if no_cause:
-            return ComputerUseNotStartedStatus(extra_fields=extra_fields)
+            return ComputerUseNotStartedStatus(
+                resolution=resolution,
+                environment=environment,
+                raw_environment=raw_environment,
+                extra_fields=extra_fields,
+            )
     elif status == "inactive" and desktop == "starting":
         if no_cause:
-            return ComputerUseStartingStatus(extra_fields=extra_fields)
+            return ComputerUseStartingStatus(
+                resolution=resolution,
+                environment=environment,
+                raw_environment=raw_environment,
+                extra_fields=extra_fields,
+            )
     elif status == "active" and desktop == "ready":
         if no_cause:
-            return ComputerUseReadyStatus(extra_fields=extra_fields)
+            return ComputerUseReadyStatus(
+                resolution=resolution,
+                environment=environment,
+                raw_environment=raw_environment,
+                extra_fields=extra_fields,
+            )
     elif status == "inactive" and desktop == "failed":
         if model.cause is not None:
             return ComputerUseFailedStatus(
                 cause=_parse_computer_use_desktop_failure(model.cause),
+                resolution=resolution,
+                environment=environment,
+                raw_environment=raw_environment,
                 extra_fields=extra_fields,
             )
         raise _invalid(_INVALID_STATUS, "cause is required when status is 'inactive' and desktop is 'failed'")
@@ -459,6 +498,9 @@ def parse_computer_use_status(
             raw_status=status,
             raw_desktop=desktop,
             cause=_parse_computer_use_desktop_failure(model.cause) if model.cause is not None else None,
+            resolution=resolution,
+            environment=environment,
+            raw_environment=raw_environment,
             extra_fields=extra_fields,
         )
     raise _invalid(
@@ -492,6 +534,13 @@ def parse_computer_use_restart(
         message=model.message,
         extra_fields=_additional_json_fields(model.additional_properties),
     )
+
+
+def _parse_computer_use_resolution(payload: ComputerUseResolutionDto | None) -> ComputerUseResolution | None:
+    # Only width and height are read: the type is also the request's.
+    if payload is None:
+        return None
+    return ComputerUseResolution(width=payload.width, height=payload.height)
 
 
 def _parse_computer_use_desktop_failure(payload: ComputerUseDesktopFailureDto) -> ComputerUseDesktopFailure:

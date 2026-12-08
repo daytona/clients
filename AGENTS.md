@@ -312,11 +312,12 @@ major version; Go uses its module path's `/v2` suffix instead:
   (`tsconfig.v0.json`, lax CJS) to `dist/cjs/v0`; the root imports it through
   the package self-reference `@daytona/sdk/v0`, which `tsconfig.json` `paths`
   map to the built declarations or, unbundled, to `src/v0-unbundled.ts`.
-  v0's runtime imports that its manifests leave undeclared
-  (`@opentelemetry/resources`, `@opentelemetry/otlp-exporter-base`) are pinned
-  to the single version v0's `yarn.lock` resolves — what the published v0
-  package declares (3.1.1 / 0.301.2 at `v0.234.3`) — so strict layouts
-  (pnpm) resolve them; an ambiguous lockfile fails the bundle. The dependency
+  v0's root manifest declares `@opentelemetry/resources` and
+  `@opentelemetry/otlp-exporter-base` (`^3.1.1` / `^0.301.2` at `v0.240.0`, as
+  its published package does), so the bundle takes those ranges; a runtime
+  import no v0 manifest declares is pinned to the single version v0's
+  `yarn.lock` resolves, so strict layouts (pnpm) resolve it; an ambiguous
+  lockfile fails the bundle. The dependency
   scan also reads v0's `requireUntraced('…')` calls, through which v0 loads
   the OpenTelemetry SDK at run time. The bundle also
   rewrites v0's `getPackageInfo()` to the bundled release, so its
@@ -525,6 +526,18 @@ TypeScript tool).
   a pin bump that adds 0.x surface needs mapping rows.
   `node upgrade/scripts/check-v2-surface.mjs` checks every v2 suggestion's call
   and argument names against the SDK sources in this repository.
+- **Direct rows.** Mark a row `direct` only when the v2 call has the same
+  effect, arguments and result as the 0.x call (nothing for a note to say) and
+  is mechanically writable from it; any difference is `differs`. A direct row
+  carries `rewrite`: the `v2Receivers` entry the call is made on and a
+  per-language template over `{receiver}` and the call's positional arguments
+  `{0}`, `{1}`, ... (each once, in order); a call passing an argument by
+  keyword is not covered by it. The schema requires `rewrite`
+  exactly on direct rows; `check-v2-surface.mjs` binds each template to the
+  `v2Receivers` classes (which must not have a member of the 0.x name) and
+  to the method the row's `v2` form calls, and each of those classes to the
+  SDK's v2 exports. Today only
+  `ptyHandle.sendInput` is direct.
 - **The `--json` report is public.** `upgrade/mapping/report.schema.json`
   stays open so reports from later 2.x releases still validate: no
   `additionalProperties: false`, and each vocabulary lists its values under
@@ -1064,126 +1077,613 @@ TypeScript tool).
   24.8 days, as no deadline too: Python `wait_budget_seconds` in
   `_core.py`, TypeScript `waitDeadline` in `src/v2/options.ts`),
   raising `RequestTimeoutError` (source `SDK`) or
-  `SandboxTerminalStateError`. A terminal state the events hub reports (it
-  can hold one from before the request, e.g. `error` while a DELETE already
-  moves the sandbox on) is confirmed with one read while the wait has budget
-  left, unless that state already came from a full read or is `destroyed`;
-  the read decides: a target state returns (for delete a 404 too), a terminal
-  state raises with the read state, and any other state keeps polling under
-  the same deadline. Without that read, or when it fails, the reported state
-  raises; when the reported state came from a full read that shows the same
-  state and wire status, the error names that read's reason. Every
-  `SandboxTerminalStateError` carries the wire status it knows as `raw_state`
-  / `rawState`, and one raised from a read the server's `reason` too
-  (`failed` and `lost` share the public `error`, so a reason read for one
-  never labels the other). A wait for `destroyed` whose terminal states are
-  only `destroyed` / `error` (`delete()`, `wait(until="destroyed")`) holds
-  its long polls with `wait_exact=deleted` (Python `wait_query_key`,
-  TypeScript `waitQueryKey`, Go `sandboxWait.waitQueryKey`); the confirming
-  read is a plain read. A wait for `stopped` alone (`stop()`) holds them with
-  `wait_exact=stopped` once a read or an event showed `stopping`, which the
-  loose form answers at once; before that the loose form stays, so a deletion
-  already under way is seen at once, while one that starts during the stop is
-  seen when the held read ends. Successive reads of a wait (the events
-  fallback, the early probes and the final reserve) start no sooner than the
-  wait's poll spacing (Python and TypeScript `PollSpacing`, Go `pollSpacing`)
-  after the previous one began: 200 ms, doubling up to 2 s while the wire
-  status stays the same and back to 200 ms when it changes, so a polling read
-  the server held longer is followed at once. A read that fails transiently
-  is retried once the longest of the spacing, the read back-off (200 ms
-  doubling to 5 s) and the server's retry hint has passed; a failed early
-  probe instead re-arms on the probes' own schedule (after about 10 s of
-  socket silence, or the retry hint when longer). A
-  bounded wait never times out on the events hub alone: the hub gets the
-  budget less a final reserve (at most 5 s, at most a quarter of it; Python
-  `WAIT_FINAL_READ_RESERVE_S`, TypeScript `WAIT_FINAL_READ_RESERVE_MS`; its
-  probes hold no long poll past its share), and when it has decided nothing
-  by then (a stream that sends no transitions decides only at its
-  reconcile), the reserve is spent on reads of the server under the same
-  deadline (long polls when the wait has one target state), which return at
-  once if the state was reached. A failed read there keeps the timeout, with
-  the read's error as its cause (a server's 408 included), except a 401 /
-  403 and a 404, which are raised (a 404 in a delete is `destroyed`). A
-  wait decided by a target event makes no further request; a terminal event
-  gets the one confirming read above (skipped after `destroyed`, once the
-  budget is spent, or when the state came from a full read; when skipped or
-  failed, the handle carries the reported state); the polling fallback and
-  the final reserve read. The handle takes the event's state and error
-  message verbatim, in all three SDKs (an event without one clears the
-  handle's; only a 404 during a delete, which carries no error information,
-  keeps a message held with `destroyed`; Go borrows a matching full read's
-  reason for a raised terminal error's `Reason` only, never for the handle);
-  its other fields are as of the last read, among them
-  those that do move on a transition: `spot_evicted_at` (set on an
+  `SandboxTerminalStateError`. **While the events socket works, a wait reads
+  the sandbox over HTTP only to confirm a terminal state, for the final
+  check's one batched read, and for the read after a macOS sandbox coming up
+  reaches `started`** (`client_rules` in
+  `contract/sandbox-events-protocol.json`; Python `_events.py` `WaitHub`,
+  TypeScript `events.ts` `WaitHub`, Go `internal/events` plus
+  `sandbox_wait_events.go` / `sandbox_wait_confirm.go` / `batch_reads.go`;
+  the user-facing statement of these rules is each SDK README's "How waits
+  work", which the other docs point to): a target state the socket reports
+  ends the wait, except for a macOS sandbox coming up that reaches
+  `started`, whose read after the target (below) decides when it succeeds. A target the hub already held when the wait registered ends
+  it too, unless it repeats a report a read refuted (then it decides nothing,
+  and the new wait judges that stored read: Python `_judge_refuted_repeat`,
+  TypeScript `judgeRefutedRepeat`, Go `repeatsRefuted`), and except under
+  `confirm_held` / `confirmHeld` (`start()`'s wait and `restart()`'s
+  steps), where it is confirmed by re-subscribing the id (as is a wait or
+  step that registers while a
+  snapshot of the id is on its way, which hides the held state: Python /
+  TypeScript `snapshot_pending` / `snapshotPending`, Go
+  `WatchLiveness.Pending`): the held target, or a snapshot answering a
+  subscribe sent before then, confirms nothing; an answer to a subscribe
+  sent since then decides (a snapshot, or the id's per-id `NOT_FOUND`,
+  which is ordered with the snapshots and decides by the not-found rules below (the
+  learned-endpoint retry, `was_known`)), and so does a live event, a new
+  transition (each id keeps the send times of its
+  unanswered subscribes, per socket and cleared when it closes, Python
+  `sent_at`, TypeScript `sentAt`, Go `entry.sentAt`, paired oldest first: per
+  the contract's subscribe semantics, one socket answers an id's subscribes
+  in order and may drop a queued snapshot a newer subscribe superseded, so
+  the pairing never takes a snapshot as fresher than it is; a per-id
+  `NOT_FOUND`, ordered with the snapshots, pops that id's oldest entry; a
+  per-id `LIMIT`, which travels apart from them with no order, means one
+  subscribe of the id gets no answer and drops the newest entry instead
+  (Python `_refused_subscribe`, TypeScript `refusedSubscribe`, Go
+  `entry.refused`), so every entry left is at or before the send its answer
+  answers and refused retries do not pile up; a `MALFORMED` drops nothing;
+  the leftover entry a folded snapshot leaves can cost a later final check
+  of the id one read, its own answer pairing with the older send). Every terminal
+  state that is not the wait's target, `destroyed` included, whether a frame
+  reports it or the hub held it when the wait registered, is provisional
+  until the platform commits it: it is confirmed by ONE read while budget
+  remains, shared by every wait on the id in the client: Python and
+  TypeScript keep it per socket (a move to another socket drops it, and
+  the new socket's report is confirmed again; a merge that keeps held states
+  does not carry a held report a read refuted, so no wait registering on the
+  new socket before its own snapshot is decided by it), Go per client, keyed by
+  `sandboxIdentity` (its report key, status and version, is the sandbox's,
+  whatever socket carried it).
+  Confirming reads (first reads and back-off re-reads alike) that fall due
+  within a 20 ms collection window for ids of one socket, through one client,
+  go out as one unheld `GET /sandboxes/batch-wait?ids=…` (at most 200
+  sandboxes and 11,000 URL-encoded id bytes per request, each id counted
+  with its 3-byte `%2C` separator, under the API's 12,288-byte query limit;
+  a sandbox counts once whatever the
+  spellings its waits use, and the answer reaches every spelling by
+  identity: confirmations, refuted reports and their repeats are keyed by
+  identity in all three SDKs, so a report under another spelling joins the
+  read under way or takes the stored one, and an older version under another
+  spelling neither stops nor replaces it), which the API answers at once from
+  the same view as the single read; a window holding one id uses the plain
+  `GET /sandboxes/{id}`, which also refreshes every detail field.
+  The answer decides each id as its plain read would: its item, or, when the
+  answer omits it, not found (a read that could not be had when the answer is
+  partial, by the same rule as the batched reads below:
+  `X-Daytona-Cells-Failed`, an item naming no id, an unrequested item whose
+  id decodes to no identity, or any unrequested item beside a requested id
+  the SDK cannot decode); a failed
+  request is a failed read of each id, never a not-found. A request is
+  bounded by the latest budget among its waits when it goes out (taken when
+  the window flushes, so a wait that joined during the window counts; Python
+  `_confirm_bound`, TypeScript `confirmBound`) and cancelled once every wait
+  riding it has left; a request cut short by that bound while a wait that
+  joined after it went out still waits is no read for that wait, which
+  reads again (Python `_CutShort`, TypeScript `CUT_SHORT`); its answer
+  decides only the waits still waiting (Python
+  `_confirm_fetch` / `_ConfirmWindow`, TypeScript `confirmFetch` /
+  `ConfirmWindow`, Go `confirmRead` / `confirmBatcher`; the macOS read after
+  a target stays a plain read: it needs fields batch items lack) (Python `WaitHub._report_terminal`, TypeScript `WaitHub.reportTerminal`,
+  per socket; Go `waitObserver.confirmTerminal` through the client's
+  `confirmBook`, keyed by `sandboxIdentity`; the read goes through one wait's
+  client, and a refusal of that client itself (401, 403, closed) fails only
+  that client's waits, the others reading again through theirs; in Go every
+  wait on the report while its read is pending is a member of that read,
+  `confirmFetch.members` (a wait arriving after it finished takes its stored
+  result instead, `stepShared` / `takeShared`), and the read
+  runs under the client's context, bounded by the latest deadline among
+  its members when it is sent and cancelled when the last one leaves; a
+  read cut short by that bound with a member that joined later still
+  waiting counts as no read for it, so it reads again), and that
+  read decides. Its result belongs to the report and each wait judges it
+  against its own targets (Python / TypeScript `_apply_read` / `applyRead`,
+  each wait once per read; Go `judged` / `judgedReads`): a target returns, a
+  state terminal for the wait that no lag can show (or the reported state
+  itself, shown again) raises with the read's state and reason, and any
+  other state refutes the report for that wait; the re-reads go on while
+  some wait finds it refuted. A wait whose target is the reported state (it
+  joined on a repeat of the refuted report) finds it refuted too while a
+  read does not show it, a failed read included, so it keeps the re-reads
+  going after the waits that refuted it leave (Python / TypeScript
+  `_awaits_report` / `awaitsReport`). A late wait that joins on a repeat of
+  the refuted report and that the report would end or fail is judged by the
+  stored read and restarts the re-reads if they had stopped (Python /
+  TypeScript `_judge_refuted_repeat` / `judgeRefutedRepeat`, on
+  `_concerns_a_wait` / `concernsAWait`). Likewise, a late wait for which a
+  stored read (one that decided every earlier wait) refutes the report
+  marks it refuted from then on and starts its re-reads
+  (Python / TypeScript `_report_terminal` / `reportTerminal`). Go keeps every
+  undecided wait's re-read scheduled, `refutedBy`. The re-reads stop once no remaining wait has the report as
+  a target or a terminal state (Python / TypeScript `_concerns_a_wait` /
+  `concernsAWait`, checked before each re-read; Go never reads for such a
+  wait): the stream decides the others. A read that fails decides only the waits the
+  report is a terminal state of. The refuted `(wire status, version)` is kept per id
+  (Python / TypeScript `refuted` per socket, Go `confirmReport`, one per
+  report, so a read still on the wire for an older report never writes into
+  a newer one), cleared when the id is released: frames and held states
+  repeating it trigger no read and decide nothing; a frame at least as new
+  as the report with a different status, or with the same status and a
+  higher version, is a new report, and ends the refuted one's re-reads
+  (Python `_dispatch_state`, TypeScript `dispatchState`, Go `dropShared`:
+  another key and a version no lower than the report's). While
+  a refuted report keeps repeating it is read again on a back-off of 2 s,
+  4 s, 8 s, 16 s, then every 30 s (each step lengthened by a random 0–20%
+  and never shortened, so no step is shorter than stated; the lengthening is
+  drawn once per collection window and taken by every report its requests
+  read, so reports read together at the same step fall due together and are
+  gathered again: Python
+  `_ConfirmWindow.factor`, TypeScript `ConfirmWindow.factor`, Go
+  `confirmFetch.factor`; counted from when the last read's answer arrived,
+  the same instant for every sandbox one request read, not from when each
+  wait resumed: Python `_Confirm.answered_at`, TypeScript
+  `Confirm.answeredAtMs`, Go `confirmFetch.answeredAt`; re-reads a late wait
+  restarts after they stopped count, in Python and TypeScript, from the later
+  of that answer and the restart, and in Go from the last answer plus the
+  step (`confirmReport.lastAt`), which is never sooner than one step after
+  the answer, the same floor; Python `_CONFIRM_REREAD_S` /
+  `_CONFIRM_REREAD_MAX_S`, TypeScript `CONFIRM_REREAD_MS` /
+  `CONFIRM_REREAD_MAX_MS`, Go `confirmRereadAfter` / `confirmRereadMax`),
+  shared by every wait on the id, because a read may have been answered
+  before the platform committed the report and that commit sends no new
+  frame: without the re-reads a wait with no deadline (no final check) would
+  never end. After the 2, 4, 8 and 16 s steps (four reads in the first
+  30 s or so), that costs at most one read per 30 s per id stuck on a
+  refuted report (about 13 in five minutes), batched with the others due
+  with it, whatever the number of waits. A frame `version_rule` drops (a
+  lower version) is no report: it triggers no read and leaves the back-off
+  as it is.
+  At the final check a snapshot repeating a refuted report counts as no
+  frame. With no budget left, or when the read fails with any other
+  error, the report itself raises, for the waits it is a terminal state
+  of; a wait whose target is the reported state (it joined a repeat of a
+  refuted report) is never ended by the report: a failed read decides
+  nothing for it, and it goes on to its own deadline (Python / TypeScript
+  `_apply_failure` / `applyFailure`, Go `reportDecides`). These raise their
+  own error instead:
+  refused credentials and a closed client (Python `AuthenticationError` /
+  `ForbiddenError` / `ClientClosedError`, TypeScript the same names, Go
+  `ErrAuthentication` / `ErrForbidden` / `ErrClientClosed`), for the waits
+  reading through that client, the others reading again through theirs; a
+  404 (Python / TypeScript `NotFoundError`, Go `ErrNotFound`), except after
+  a reported `destroyed`, which it confirms; the SDK's own 400 for a
+  response that breaks the contract (Python `_breaks_contract`, TypeScript
+  `BadRequestError` of source `SDK`, Go `breaksContract`); and, in Python
+  and TypeScript, an unexpected error that is not an SDK error, as it is, to
+  every wait on the report (`_apply_failure` / `applyFailure`, which also
+  hands a failed read to a wait that registers later). The caller's
+  cancellation propagates (Python `asyncio.CancelledError`; Go the
+  context's error, the caller's own context deadline included, which also
+  wins over a spent budget: `judge`, `reportDecides`; TypeScript waits take
+  no cancellation signal). A wait
+  whose target is `destroyed` ends on it with no read. A
+  bounded
+  wait whose socket is deciding it (a wait read in batches then, events off
+  included, has no final check: Python `_final_check` returns on
+  `sock.reading`, TypeScript `finalCheck` likewise, Go `onTimer` while the
+  wait is a batch member) re-subscribes once more when min(15 s, budget / 4) of it is left, ±10%
+  (the final check, batched into the next subscribe frame), and only if the
+  id's own answer to it (a snapshot or a per-id NOT_FOUND answering that
+  re-subscribe) does not arrive within min(the pong deadline 10 s, half the
+  budget left), counted from when the re-subscribe went out (Python
+  `_subscribe_sent`, TypeScript `whenSubscribeSent`, Go
+  `WatchLiveness.SentAt`), or the re-subscribe does not go out within that
+  same window counted from when it was queued while the socket has no open
+  connection (the unsent read, below), or that answer is a snapshot repeating a refuted
+  report (it counts as no frame), or the id is refused with `LIMIT` meanwhile (it
+  then reads at once: Python / TypeScript `limited_at` / `limitedAt`, Go
+  `WatchLiveness.Limited`; a reconnect keeps the refusal for the waits that
+  have not handled it, while it clears the socket's per-id cooldown), is the sandbox read once, through the batched
+  reads, inside the budget, unheld (no target and no `timeout_ms`: the
+  sandbox as it is now; Python / TypeScript `read_once` / `readOnce` places
+  it in the unheld batch, Go `waitObserver.unheld`; a new batch's first
+  read gathers the final checks that fall due within 5 ms of each other, at
+  most 50 ms and never past half the budget its earliest wait had left:
+  Python / TypeScript `_gather_until` / `gatherUntil` for a batch a final
+  check opened, Go `batchSlot.gatherUntil` for every new batch), judged by the socket that holds the id then
+  (Python `final_check_schedule`, TypeScript
+  `finalCheckSchedule`, Go `finalCheckSchedule`). The unsent read is for a socket
+  with no open connection only (one that dropped and whose reconnect hangs,
+  its next connect not far enough away to read in batches): it is checked
+  when the window ends and again whenever a connection closes later with
+  the re-subscribe still unsent (Python `_subscribe_sent`'s `send_by` and
+  `sock.ws is None`, woken by `_signal_subscribes`; TypeScript
+  `whenSubscribeSent`'s `sendBy` and `isOpen`, woken by `notifySubscribes`,
+  its guard armed again when a timer fires before a fractional deadline; Go
+  `waitObserver.sendBy` and `checkUnsent` with `WatchLiveness.Open`, woken by
+  the Reading channel, which a connection's opening or closing closes too).
+  While a connection is open, the delay is the client's own pacing (the
+  subscribe flush, the token bucket, a busy loop): the check waits for the
+  send, and its window runs from it, so an open, answering socket makes no
+  read (one stuck in write back-pressure is replaced by the liveness ping,
+  and then has no open connection). A final-check re-subscribe whose window
+  is shorter than the 50 ms subscribe flush delay brings the next flush
+  forward to now, but never sooner than 50 ms after the socket's last flush
+  (Python `_enqueue_subscribe_ids(within=…)` with `last_flush_at`,
+  TypeScript `enqueueSubscribeIds(…, withinMs)` with `lastFlushAt`, Go
+  `Resubscribe(within)` → `flushNow`): an isolated short window goes out at
+  once, and a burst keeps the old cadence. Each connection runs at most one
+  subscribe flush per 50 ms, whatever asked for it (Go gates every flush
+  path in one place, `session.flushDue`: new watches, the subscribe
+  budget's deferral, the stale sweep, the refused-id retries, reconcile, a
+  final check; a new connection starts unpaced, the server's frame bucket
+  being per connection; Python and TypeScript pace the flush's start, when
+  it takes its pending ids, and send the sweep, once a second, and the
+  refused-id retries, one batch per 2 s, as their own frames; there a flush
+  that then waits for the subscribe budget sends right after the one before
+  it, so the pace bounds flush starts, not frames). A flush's subscribes
+  and unsubscribes go out in frames of at most 1,000 ids (and at most
+  65,536 bytes), its unsubscribe frames first, freeing the server's
+  per-socket subscription capacity, and its subscribe frames right after;
+  the subscribe budget (a 32,000-id burst,
+  then 8,000 ids a second) bounds the subscribe frames past the first
+  burst, and only ids subscribed earlier are unsubscribed (a new connection
+  sends none: the server forgot the old one's). Measured against a fake
+  server that enforces its bucket: at most about 85 frames in any second
+  for the worst mix driven (20,000 leaving waits, 20,000 arriving 300 ms
+  waits and 1,500 due refused-id retries, Go), 39 to 52 for 40,000 waits
+  arriving with 1,000 short waits after them (about 40, 32 of them in one
+  100 ms, the first burst, when the short waits arrive together, Python and
+  TypeScript; up to 52 when they arrive 1 to 5 ms apart, Python), and 20
+  subscribe frames, about 40 with their unsubscribes, for 10,000 short
+  waits a millisecond apart (all three); a churn of 20,000 leaving and
+  20,000 arriving waits just after the 60 s reconcile, with pings
+  answered, peaks at 60 (TypeScript) and 61 (Python, Go) with 33-character
+  sandbox ids. Measured in these runs: about 85 (Go), 61 (Python),
+  60 (TypeScript); under the server's 100 a second with its 100-frame
+  burst, and nothing refused. These are examples, not maxima: later
+  reviews built worse mixes in Go (LIMIT retries with four waves of
+  200 ms waits), measuring 89 frames in a sliding second at 33-character
+  ids and about 130 at 87-character ids (131 and 132 in two runs, 133 at
+  90), still with nothing refused (the burst plus its refill, as below). The figures above
+  are with 33-character sandbox ids. The frames stay under the server's limit, with nothing
+  refused, for sandbox ids up to 87 characters: a frame carries at most
+  65,536 bytes, so longer ids split every flush into more frames, and the
+  same churn reaches 96 to 99 frames a second at 87 characters in every SDK, 100 at 88 (Go)
+  (counting Go's own control frames, pongs and pings, and 1,500 LIMIT
+  retries as well: 109 and 111 frames in a sliding second at 87 and 88
+  characters, with nothing refused: the server's bucket holds a 100-frame
+  burst and refills at 100 frames a second, so one sliding second can
+  carry up to about 200 frames when the burst was full at its start), and 146 to 160
+  at 155 characters, where the server refuses 10 to 12 frames (the SDKs
+  pace subscribe ids, not frames); a churn of 200 ms waits at 155
+  characters refuses more (measured: 34 frames in Python, 10 to 33 in
+  TypeScript, 12 to 50 in Go). No extra rows; a burst can take one
+  more frame than it would have without the forward flush. The window
+  runs from the first queueing, and a move before the send keeps it while
+  the new socket sends nothing; once the re-subscribe goes out on the new
+  socket, Python and TypeScript start a new check there, with a new window,
+  while Go keeps the first `sendBy`. Every SDK reads at most once, inside
+  the budget. Another id's frame, a pong
+  and a socket opening do not count (Python / TypeScript `answered_at` /
+  `answeredAt`, the send time of the latest subscribe an answer paired with;
+  Go the watch's `Update.Answered`). When routing moves the id to another
+  socket during the check, the check starts over there: a send or an answer
+  of the target socket (its own watches') answers none of this wait's
+  requests (Python `_final_check_on`, TypeScript `finalCheck`, Go
+  `checkMoved` / `WatchLiveness.Moves`). A close ready together with a
+  result wins over it in every SDK, and so does a cancellation in Python and
+  Go (TypeScript waits take no cancellation signal).
+  Once sent, that read stays one until it is answered, whatever the
+  socket does meanwhile (no socket deciding, then the socket back): its
+  answer ends it, and the waits go on with held batched reads only if no
+  socket can decide then (Python / TypeScript `_end_read_once` /
+  `endReadOnce`, Go `endOnce`); it is never read twice (Go's batch drops a
+  `once` member with its round's answer or failure, `batchMember.once`).
+  That read is not retried: an answer that omits the id with
+  `X-Daytona-Cells-Failed` ends that read without concluding the sandbox is
+  missing, leaving the wait to run out with that unread read (503
+  `SERVICE_UNAVAILABLE`, source `SDK`) as the timeout's cause, a transient failure of it leaves the
+  wait to run out with it as the timeout's cause, and any other failure ends
+  the wait with that error, as for every batched read. Liveness: one ping after 5 s of socket silence, and
+  no frame within 10 s of it closes the socket and reconnects; its waits stay
+  registered and are resubscribed. A waiting id the socket has not heard
+  about for half its wait's age, at least 1 s and at most 3 s, is
+  re-subscribed (the stale sweep); the ceiling is 15 s once it has been
+  watched for a minute (Go `staleThreshold`);
+  each re-subscribe costs the server one snapshot row. Subscribes respect the
+  server's limits (at most 1000 ids and 65,536 encoded bytes per frame,
+  compact JSON; 8000 ids/s with a burst of 32000, a token bucket per socket,
+  refilled to the full burst when a socket opens, that, once spent, defers
+  the next flush until min(1000, deferred) tokens have accrued); a socket's
+  subscribe and unsubscribe frames go out one batch at a time, in order
+  (Python `send_lock`, TypeScript `sendChain`), so an unsubscribe never
+  overtakes a subscribe still waiting for budget. **When no socket can
+  decide** (the mint answers 404, or 501 `WORKLOAD_PLANE_ELSEWHERE`, both
+  permanent for that socket (any other 501 is a failed connect and is
+  retried), three connects in a row failed, or `DAYTONA_SANDBOX_EVENTS=0` / events off;
+  whenever the socket is not open and
+  its next connect is more than 1 s, the batch minimum interval, away, for a
+  retry hint, a refused mint or the reconnect back-off (Python / TypeScript
+  `_pause_before_connect` / `pauseBeforeConnect`, Go `readWhileConnectAway`);
+  and from a reconnect until the new socket's first frame; a socket that
+  refuses the credential three times in a row (three closes with code
+  `4401` in a row; its first frame, or a close or failed connect of another
+  kind, resets the count, while a refused mint (429) leaves it as it is;
+  the first two are retried after the reconnect back-off with no batched
+  reads, and since a refusal does not reset the count, a wait that starts
+  later tries the stream again, and a `4401` on that connect, with no
+  frame and no close or failed connect of another kind in between, ends
+  it) is
+  the exception in Python
+  and TypeScript, which end its waits with `AuthenticationError` (401
+  `UNAUTHORIZED`, source `SDK`) and read nothing (`_MAX_CREDENTIAL_REFUSALS` /
+  `MAX_CREDENTIAL_REFUSALS`), while Go moves them to the batched reads for
+  the rest of their wait, where the API's own refusal ends them, and tries
+  the stream again after the fallback window (60–72 s), for waits that
+  start later; the refusal does not reset the count (a frame, or a close
+  or failed connect of another kind, does), so a `4401` on that connect
+  moves those to the batched reads at once (`reconnect.go`: `releaseAll`, `retryAt`); a mint refused with 401 or 403 ends the socket's waits
+  with that error in Python and TypeScript (`_AuthError` / `AuthErrorInternal`),
+  while Go marks the socket permanently unavailable and reads them in
+  batches, where the API's own refusal decides (`eventsFailure`)), the waits
+  are read together with `GET /sandboxes/batch-wait?ids=…` (at most 200
+  sandboxes and 11,000 URL-encoded id bytes per request, each id counted
+  with its 3-byte `%2C` separator, under the API's 12,288-byte query limit,
+  which refuses a longer query string; each SDK counts an id's bytes as it encodes it, Python
+  `quote(id, safe="")`, TypeScript `encodeURIComponent`, Go
+  `url.QueryEscape`, which agree on every character a canonical sandbox id
+  can hold and differ only for punctuation such as `!'()*` or a space, each
+  at least as long as what its own HTTP client sends), grouped by the socket endpoint each id would ride (the
+  learned `X-Daytona-Cell` value, else its region tag), so one held request
+  never mixes endpoints: waits for one status share a request held for it (`wait` or
+  `wait_exact`, as below; `timeout_ms` 30000 or the shortest remaining budget
+  in the batch), waits for several statuses share an unheld one. An id
+  whose last read showed a state the server answers a held read at once on
+  (a loose `wait` on `stopping` / `stopped` / `deleting` / `deleted` /
+  `failed` / `lost`, `wait_exact` on `failed` / `lost`) but that its waiter
+  does not take moves to the unheld group, so one such id does not turn a
+  held request into polling (Python `_answered_at_once`, TypeScript
+  `answeredAtOnce`, Go `answeredAtOnce`). A batch is re-issued no sooner than
+  1 s after its previous request went out (timed from the send, after its
+  credential resolved, not from when the round was scheduled: Python
+  `RequestSpec.on_send`, TypeScript the adapter's `daytona.onSend`, Go
+  `apiRequest.OnSend`), growing to 2 s while none of its
+  sandboxes changed (each round's interval lengthened by 0–20%, never
+  shortened, so 1 s stays a floor: Python `_batch_spread`, TypeScript
+  `batchSpread`, Go `batchRounds.spread`); a wait that joins an idle batch
+  wakes it, and its next round is due 1 s, lengthened by 0–20%, after the
+  previous one went out rather than after the grown interval (Python `_BatchSlot.wake`, TypeScript
+  `BatchSlot.wake`, Go `batchSlot.wake`); a transient failure backs off
+  (200 ms doubling to 5 s, lengthened the same way, counted from when the
+  failed request went out, and never sooner than the retry hint counted
+  from when the failure arrived: Python `retry_not_before`, TypeScript
+  `retryNotBefore`, Go `batchRounds.notBefore`); after an answer that
+  arrives once the next round was already due (a read held past its
+  interval, changed or not, so a held read's first renewal too), the next
+  round also waits the round's lengthening, (spread − 1) × the interval,
+  from when that answer arrived (at most 0.4 s; it would otherwise be
+  re-sent at once, and clients refused together would renew in step; a
+  newcomer's round is not delayed: Python / TypeScript `quiet_until` / `quietUntil`, Go
+  `batchRounds.quietUntil`), and a 429 / 503
+  with a retry hint holds every batch of the client back until it has
+  passed, each other batch resuming up to 10% of the hint later and the
+  batch that got it up to 20% later (its own back-off lengthening); one without a
+  hint holds its batch until the next round (the round's interval from when
+  the failed request went out). A wait that
+  registers while its query's batch is on the wire joins that batch: once
+  1 s, lengthened by 0–20% (the round's spread), has passed since the
+  request began (at once if it has), the request is cancelled and re-issued with the newcomers, so staggered waits still share
+  one held request per batch (at most 200 sandboxes and 11,000 URL-encoded
+  id bytes, each id counted with its 3-byte `%2C` separator, under the API's
+  12,288-byte query limit)
+  and query (Python `_BatchSlot.joined` /
+  `_read_round`, TypeScript `raceJoin`, Go `batchSlot.joined` /
+  `readJoinable`); a newcomer on a sandbox the request on the wire already
+  carries, once it has gone out, whose budget outlasts that request's hold,
+  rides it instead: no re-issue, and the answer reaches it too (Python
+  `_rides_request` / `_answered`, TypeScript `ridesRequest` /
+  `answeredWaiters`, Go `batchSlot.rides` / `answeredMembers`; the riders are
+  recorded as they join, `riders` in all three, and only they and the waits
+  the request read take its answer, so a newcomer that signalled a re-issue
+  never takes an answer that arrives before the re-issue cancels the
+  request), except a
+  wait that answer could mislead because it may predate the wait's own
+  operation: one confirming held states (`start()`'s wait, `restart()`'s steps) or one with a
+  terminal state a lagging read can show (an operation's own failure state,
+  such as `started` for a pause or `stopped` for a resume), and the
+  event-stream final check's one read, which reads the sandbox as it is after its
+  re-subscribe went unanswered; those re-issue as before (Go
+  `sandboxWait.mayRide`, or a final read's `noRide`; Python / TypeScript
+  `read_once` / `readOnce`); a Go answer also takes the
+  members it decides out of their batch at once (`batchReader.settle`), as
+  Python and TypeScript settle theirs, so no extra round follows it; idle
+  batches of one query also merge before their next
+  round. A batch counts sandboxes, not waits: its limits and id bytes are
+  charged once per sandbox identity, a wait on a sandbox a batch already
+  reads joins it at no cost, and the cost is released when the sandbox's
+  last wait there leaves (Python `_BatchSlot.ids`, TypeScript
+  `BatchSlot.ids`, Go `batchSlot.ids`), so 1,000 waits on one sandbox are
+  one request carrying one id. Answers are matched to waits by identity, not spelling: the API
+  accepts a sandbox id as a UUID (32 hex digits, the hyphenated form, that
+  form in braces, or that form after a lower-case `urn:uuid:`; hex digits in
+  either case) or base58 of its 16 bytes, with or
+  without `sbx_` and the region tag, and answers with its canonical spelling
+  (Python `sandbox_identity`, TypeScript `sandboxIdentity`, Go
+  `sandboxIdentity`). An id too long for any request (more than 10,997
+  encoded bytes: the 11,000-byte id budget less the 3-byte `%2C` separator,
+  which is below the subscribe frame's limit), and a well-formed id of
+  another kind (`vol_`, `img_`, `snap_` or `fn_` plus base58 of a UUID, with
+  or without a region tag, a separator needing a non-empty tag after it:
+  Python `other_kind`, TypeScript `otherKind`, Go `otherKind`), are refused
+  with a `BadRequestError` (400 `BAD_REQUEST`, source `SDK`), whether or not
+  a region tag follows, by every wait and lifecycle call before any request
+  (the API refuses a read of the untagged form with 400 and treats a tagged
+  one as a sandbox it does not find) (Python / TypeScript
+  `refuse_unreadable_id` / `refuseUnreadableId` at each lifecycle method and
+  in the hub's `wait`; Go `newWait`, `NoWait` included). The API refuses a whole
+  batch-wait with 400 when one token is an id of another kind, and such an
+  id, with no region tag, would share a batch with every untagged sandbox
+  id. An id the response omits is not found (`destroyed` for a delete),
+  unless the response carries `X-Daytona-Cells-Failed` (the API could not
+  read some endpoints), an item that names no id (skipped: no wait can tell
+  it answers it), or an unrequested item whose id decodes to no identity
+  or that sits beside a requested id the SDK cannot decode (the API may
+  decode that spelling and answer it canonically):
+  then the id is unknown and is read again in the next round. An item that
+  names its id and breaks the contract fails only its own wait. A batch
+  request follows the single-read retry policy: a transient failure (no
+  response, a client timeout, a 429, a 5xx other than 501; batch-wait never
+  answers `LIMIT_EXCEEDED`) is retried in the next round after the shared
+  retry hint; any other answer that is not 2xx (401, 403, any other 4xx,
+  501) ends that batch's waits at once with that error, the
+  event-stream final check's read included, and is never a not-found: a 404 of the request
+  itself (an API or a proxy that serves no batched reads) is raised as a
+  501 `NOT_IMPLEMENTED` of source `SDK` (Python `NotSupportedError`,
+  TypeScript `NotSupportedError`, Go `ErrNotImplemented`, none of them a
+  not-found; Python `_batch_route_missing`, TypeScript `batchRouteMissing`,
+  Go `batchRouteMissing`), so a delete never reports `destroyed` and a wait
+  never raises not-found because of it.
+  Sockets keep learned endpoints (`X-Daytona-Cell` values) and region tags
+  apart, in all three SDKs: a socket's key is its kind and its value
+  (Python `_SocketKey(value, learned)`, TypeScript a `SocketKey` string of
+  the kind's letter, a colon and the value, Go `endpointKey{value,
+  learned}`), so a learned value equal to a region tag is still its own
+  socket, and a region tag's socket serves only that region. A region that
+  learns a new endpoint moves only its own sandboxes off the previous
+  endpoint's socket, which stays while another region still uses it
+  (Python `_rekey_socket`, TypeScript `rekeySocket`, Go `Hub.Learn`).
+  A NOT_FOUND frame from a learned endpoint's socket is no answer, whatever
+  `was_known` says. Whether the socket is one is its key's, never the
+  region map, so every NOT_FOUND from it is handled alike, also after the
+  first one changed the map: the client forgets the region's endpoint if it
+  still names that socket, and moves every subscription of the NOT_FOUND
+  id's region on that socket to the region's own socket (its region-tag
+  key), which subscribes them in its next flush (one batch, no per-id
+  frames); subscriptions of other regions sharing the socket stay (Python
+  `_dispatch_not_found` / `_retry_region`, TypeScript `dispatchNotFound` /
+  `retryRegion`, Go `session.retryRegion`). The region's socket decides its
+  own NOT_FOUND by the rules that follow, so a sandbox is re-placed once.
+  Nothing the old socket held about a moved id goes with it, and a later
+  frame of the old socket for one (a NOT_FOUND, a snapshot) decides
+  nothing: the id is no longer its subscription. Only a NOT_FOUND from a
+  region's own socket takes the rules that follow.
+  A NOT_FOUND frame with `was_known=false` on a healthy socket moves that wait
+  to the batched reads, unless the SDK itself has already seen a real
+  snapshot or event for the id under that spelling (its own knowledge
+  outranks a stale echo, as the contract's `error_not_found` says): that
+  NOT_FOUND is terminal (Python `_known`, TypeScript `known`, Go the hub's
+  `remember`, each kept per spelling, as the subscribe frame's `known` flag
+  is; for a spelling not seen, the batched reads match by sandbox identity
+  and decide the same way). A batched read decides at once (target returns,
+  terminal raises with the read's state and reason); batch-wait items are
+  sparse (no labels, lifecycle policy, spot fields, macOS boot mode or
+  reservation; the run timestamps come as null), so the handle
+  takes its state, its error message when the item sends the field (the
+  API always sends it, null when no failure is recorded, so a null clears
+  the handle's, as a frame without one does; omitted it keeps the handle's),
+  and every other field it carries (present and not null) replaces the
+  handle's, while an omitted or null one keeps it (Python `AsyncSandbox._adopt_batch_item` / `_BATCH_ITEM_FIELDS`,
+  TypeScript `adoptBatchItem`, Go `mergeBatchItem`); a toolbox proxy URL,
+  absent from batch items, is validated and adopted only when present. The socket is tried
+  again 60 s after three failed connects in a row (the count starts over on
+  a socket's first frame, not when it opens: one that opens and then sends
+  nothing still counts; Python `consecutive_failures`, TypeScript
+  `consecutiveFailures`, Go `session.failures`), lengthened by a random 0–20%
+  (Python `_fallback_retry_pause`, TypeScript `fallbackRetryPauseMs`, Go
+  `fallbackRetryDelay`); a 429 from the mint or from the upgrade (the socket
+  cap) is no failed connect: each wait is the larger of the `Retry-After`
+  lengthened by a random 0–20% and a full-jitter draw of the reconnect
+  back-off (250 ms doubling to 30 s; Python `_mint_refused_pause`, TypeScript
+  `mintRefusedPauseMs`, Go `mintRefusedDelay`), so a fleet refused together
+  does not retry together; the count resets only when a socket opens, and
+  the waits are read in batches meanwhile only while the next mint is more
+  than 1 s away. A reconnect after a failure waits out the whole of the
+  server's retry hint; only the backoff is capped. A batched result that
+  arrives once the budget is spent does not end the wait (Go checks the
+  deadline first, as the Python and TypeScript timers settle it). Every `SandboxTerminalStateError` carries the wire status it
+  knows as Python `raw_state`, TypeScript `rawState` and Go `RawState`, and one raised from a read or a
+  reason-bearing frame the reason too (`failed` and `lost` share the public
+  `error`, so a reason read for one never labels the other); a slim terminal
+  frame borrows the reason of a matching full read for the raised error only.
+  Whichever path raises it (a confirming read, shared, stored or joined late;
+  a batched read; the final check's read; a spent budget with the report
+  unconfirmed; a restart step; a refuted report's re-read), it names the
+  lifecycle call as `operation` and reads `<operation> did not complete:
+  sandbox <id> is <state>[: <reason>]`: the hub raises it without one, and
+  the handle's call rebuilds it with its name (Python `_with_operation`,
+  TypeScript `waitForState`'s `operation`; Go `sandboxWait.operation`, set by
+  `newWait`). Create and fork keep the handle on any SDK wait error, so they
+  raise none.
+  A wait for `destroyed` whose terminal states are only `destroyed` / `error`
+  (`delete()`, `wait(until="destroyed")`) holds its batched reads with
+  `wait_exact=deleted` (Python `wait_query_key`, TypeScript `waitQueryKey`, Go
+  `sandboxWait.waitQueryKey`). A wait for `stopped` alone (`stop()`) holds
+  them with `wait_exact=stopped` once a read or an event showed `stopping`,
+  which the loose form answers at once; before that the loose form stays, so
+  a deletion already under way is seen at once. The handle takes the frame's
+  state and error message verbatim, in all three SDKs (a frame without one
+  clears the handle's; a terminal frame's state is taken at once, and the
+  confirming read then replaces it;
+  only a 404 during a delete, which carries no error information, keeps a
+  message held with `destroyed`); its other fields are as of the last read,
+  among them those that do move on a transition: `spot_evicted_at` (set on an
   eviction, cleared by start and resume), the lifecycle-policy deadlines and
   the activity clock. The SDKs neither read for them nor clear them
-  themselves. The one exception is a macOS `start()` / `resume()` (Python
-  `read_after_target`, TypeScript `readAfterTarget`, Go
-  `sandboxWait.readAfterMacOSTarget`), whose boot mode and reservation change
-  and are in no response: one plain read follows the target event while
-  budget remains (none after `destroyed`). The class is checked when the
-  event arrives, so a handle built from an id alone (a by-id `start()` /
-  `resume()`) reads only when a read during the wait reported it macOS.
-  A target the hub resolves from a state it already held is trusted like a fresh frame: a
-  stale held target (another caller moved the sandbox and its frame has not
-  arrived) can end a wait early, an accepted residual risk, except in
-  `start()` and `restart()`. `start()` sends one
-  `POST /sandboxes/{id}/start` immediately, without an initial read, a
-  local no-op or joining another caller's start. The API decides whether
-  running or transitioning sandboxes can start, and its typed errors
-  propagate unchanged. Go `NoWait` and CLI `--no-wait` return once the
-  request is accepted. Otherwise, after acceptance, the full readiness
-  budget waits for `started`, with the default terminal states (`error`, `destroying`,
-  `destroyed`), not `stopped` or `paused`, which an early read may still
-  show. A paused sandbox cold-boots from disk, discarding saved memory and
-  running processes; `resume()` preserves them.
-  `restart()` (`POST /sandboxes/{id}/restart`; Python `timeout`, TypeScript
-  `timeoutSeconds`, default 60 s counted from acceptance, `0` = no deadline,
-  no no-wait form; Go `LifecycleWaitOptions`, `Timeout` 0 = the 60 s
-  default, `NoWait` returns once accepted, `WaitForever` removes the SDK
-  deadline; CLI `--timeout` / `--no-wait`) behaves the same: both start's
-  wait and restart's steps (left `started`, start begun, `started`) run with Python
-  `confirm_held`, TypeScript `confirmHeld`, Go `sandboxWait.confirmHeld`:
-  a target event received during the wait ends it with no read (except
-  for macOS metadata above) and a terminal one gets the usual
-  confirming read (none for `destroyed`; a failed read raises the reported
-  state), as for any wait, while a state the hub held when the wait registered
-  (Python `WaitOutcome.held` / `held_rejection`, TypeScript `held` /
-  `isHeldRejection`, Go `stateObservation.Held`), target or terminal, gets
-  one read (none for a held `destroyed`), since it may predate the request;
-  a transient failure of that read is left to the long polls,
-  any other is raised as itself, and a spent budget is the timeout.
-  In restart, `error` / `destroying` / `destroyed`, and `stopped` / `paused`
-  once the wait has seen the start begin, raise `SandboxTerminalStateError` (CLI exit
-  6); a start refused or failed before the wait sees it begin, which leaves
-  the sandbox `stopped`, runs the wait out, as does a stop and start between
-  two observations. Refusals: 409 is `NotSupportedForClassError` /
-  `ConflictError` (Go `ErrNotSupportedForClass` / `ErrConflict`), 402 is
-  `OrgSuspendedError` / `ProjectBudgetExceededError` (Go `ErrOrgSuspended` /
-  `ErrProjectBudgetExceeded`). Once a fresh target
-  was observed, a failed metadata read there does not turn that success into an
-  error; a read that succeeds decides: a target
-  returns, a state terminal for that wait that no lag can show
-  (`destroyed`, `error`, and `destroying` unless the wait targets
-  `destroyed`) raises with the read's reason, and any other state polls on
-  under the same deadline. An operation's own failure state (`started` for
-  a pause, `stopped` / `paused` for restart's final start phase) is also the state before
-  it, which a lagging plain read shows; on this read and on the read that
-  confirms a terminal state the events hub reports, it is left to the
-  long-poll reads that follow. The server holds a loose `wait=paused` on
-  `started` and `wait=running` on `paused` for the whole slice, so such a
-  failure is reported up to one 30-second slice later; a loose
-  `wait=running` answers `stopped` at once, so a lagging `stopped` row can
-  still fail restart's final start phase (an accepted residual risk).
-  This does not apply to `start()`, which always submits its own request
-  and never treats `stopped` or `paused` as terminal failures.
+  themselves. The one exception is a macOS sandbox coming up: `start()`,
+  `resume()`, and the create and fork waits (Python `read_after_target`, TypeScript `readAfterTarget`,
+  Go `sandboxWait.readAfterMacOSTarget`), whose boot mode and reservation
+  change and are in neither a frame nor a batch-wait item: one plain HTTP
+  read (`GET /sandboxes/{id}`, never batched) follows a report of
+  `started`, whether a frame or a batched read reported it, while budget
+  remains (a fork that ends `paused` or `stopped`, and `destroyed`, are not read;
+  neither is any target of `wait()`, and `restart()` is refused for macOS). The class is checked when the
+  report arrives, so a handle built from an id alone (a by-id `start()` or
+  `resume()`)
+  reads only when a read during the wait reported it macOS. Once the target
+  was observed, a failed read there does not turn that success into an error;
+  a read that succeeds decides: a target returns, a state terminal for that
+  wait that no lag can show (`destroyed`, `error`, and `destroying` unless the
+  wait targets `destroyed`) raises with the read's reason, and any other state
+  polls on (through the same single-sandbox reads, spaced by `PollSpacing` /
+  `pollSpacing`: 200 ms doubling to 2 s while the wire status stays) under
+  the same deadline. A target the hub resolves from a state it already held is
+  trusted like a fresh frame: a stale held target (another caller moved the
+  sandbox and its frame has not arrived) can end a wait early, an accepted
+  residual risk, except in `start()` and `restart()`. `start()` sends one
+  `POST /sandboxes/{id}/start` at once, with no read before it, no local
+  no-op for a running sandbox, no joining of another caller's start and no
+  wait for a stop or pause to settle: the API decides, and its typed refusal
+  (a conflict for a running or transitioning sandbox) propagates unchanged.
+  A paused sandbox cold-boots from disk, its saved memory and processes
+  discarded; `resume()` keeps them. Go `NoWait` and CLI `--no-wait` return
+  once the request is accepted. Otherwise the wait for `started` gets the
+  full budget counted from the acceptance, with the default terminal states
+  (`stopped` and `paused`, which an early read may still show, are no
+  failures of it: a sandbox that stays in one runs the budget out), and
+  runs with `confirm_held` as restart's steps do (below). `restart()`
+  (`POST /sandboxes/{id}/restart`;
+  Python `timeout`, TypeScript `timeoutSeconds`, default 60 s counted from
+  acceptance, `0` = no deadline, no no-wait form; Go `LifecycleWaitOptions`,
+  `Timeout` 0 = the 60 s default, `NoWait` returns once accepted,
+  `WaitForever` removes the SDK deadline; CLI `--timeout` / `--no-wait`). Its
+  steps (left `started`, start begun, `started`), and `start()`'s wait, run
+  with Python `confirm_held`, TypeScript `confirmHeld`, Go
+  `sandboxWait.confirmHeld`: a target frame received during a step ends it;
+  a target the hub held when a step registered (Python and TypeScript read the hub's held state when the
+  step registers, Go `stateObservation.Held`) is confirmed by re-subscribing, since a restart
+  ends in the state it began in (and a start's held `started` may be from
+  before its request), and a snapshot answering a subscribe sent
+  before the step confirms nothing; a terminal state, live or held,
+  `destroyed` included, gets the shared confirming read as for any wait. `error` / `destroying` /
+  `destroyed`, and `stopped` / `paused` once the wait has seen the start
+  begin, raise `SandboxTerminalStateError` (CLI exit 6); a start refused or
+  failed before the wait sees it begin, which leaves the sandbox `stopped`,
+  runs the wait out, as does a stop and start between two observations.
+  Refusals: 409 is `NotSupportedForClassError` / `ConflictError` (Go
+  `ErrNotSupportedForClass` / `ErrConflict`), 402 is `OrgSuspendedError` /
+  `ProjectBudgetExceededError` (Go `ErrOrgSuspended` /
+  `ErrProjectBudgetExceeded`). An operation's own failure state (`started`
+  for a pause, `stopped` for a resume, `stopped` / `paused` for restart's
+  last step) is also the state
+  before it, which a lagging report shows; the confirming read decides it.
+  When batched reads decide instead, the server holds a loose `wait=paused`
+  on `started` and `wait=running` on `paused` for the whole slice, so such a
+  failure is reported up to one 30-second slice later; a loose `wait=running`
+  answers `stopped` at once, so a lagging `stopped` row can still fail a
+  resume or restart's last step (an accepted residual risk). A closed client's waits raise `ClientClosedError` (Go
+  `ErrClientClosed`), the events hub's included.
   Once the create or fork REQUEST has succeeded, `create*()` and `fork()`
-  return the handle however their `wait_seconds` / `waitSeconds` wait ends:
-  budget spent, terminal state, or a failed read (any `DaytonaError`). A
+  return the handle however their `wait_seconds` / `waitSeconds` wait ends
+  with an SDK error: budget spent, terminal state, or a failed read (any
+  `DaytonaError`). The fallback batch rounds retry a transient failure
+  within the budget; the confirming reads and the final check's read do
+  not. A
   raised create or fork means the request itself failed, except for
   `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
   carry the idempotency key because a sandbox may exist), caller
-  cancellation, and an unexpected non-SDK error during the wait. The lifecycle methods do not
+  cancellation (Python and Go; TypeScript's create and fork take no
+  cancellation signal), and an unexpected non-SDK error during the wait. The lifecycle methods do not
   pre-check support by class or persistence: the API decides; `fork()` still
   needs the class, because its wait target depends on it. The target comes
   from the source read just before the request (Python `_fork_wait_targets`,

@@ -68,18 +68,31 @@ func TestStart_whenTargetEventIsHeld_confirmsBeforeCompleting(t *testing.T) {
 					detail["status"] = []string{"stopped", "booting", "running"}[min(reads-1, 2)]
 					writeJSON(t, w, detail)
 				})
-				sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{{
-					{State: SandboxStateStarted, RawState: "running", Held: held},
-				}}}
+				// A held started may predate the request: the wait re-subscribes
+				// the id, and the snapshot answering it (the sandbox still
+				// stopped) and then a live event decide, with no read.
+				source := &heldStateSource{
+					watches: [][]stateObservation{{
+						{State: SandboxStateStarted, RawState: "running", Held: held},
+					}},
+					answers: [][]stateObservation{{
+						{State: SandboxStateStopped, RawState: "stopped", Version: 2},
+						{State: SandboxStateStarted, RawState: "running", Version: 3},
+					}},
+				}
+				sandbox.client.stateSource = source
 				// When
 				err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
-				// Then: only a fresh target can complete without a read.
+				// Then: the one request, and no read; a held target is
+				// confirmed on the stream, a fresh one ends the wait at once.
 				require.NoError(t, err)
 				require.Equal(t, SandboxStateStarted, sandbox.State())
+				require.Equal(t, []string{"POST"}, requests)
+				require.Zero(t, reads)
 				if held {
-					require.Equal(t, []string{"POST", "GET", "GET", "GET"}, requests)
+					require.Equal(t, 1, source.resubscribes)
 				} else {
-					require.Equal(t, []string{"POST"}, requests)
+					require.Zero(t, source.resubscribes)
 				}
 			})
 		})

@@ -250,31 +250,6 @@ describe.each(PRE_OPERATION.filter((row) => row.method === 'start'))('macOS $met
   })
 })
 
-describe.each(PRE_OPERATION)('$method with a read showing $stale, the state before it', ({ method, before, frame, stale, target }) => {
-  it('lets long polls decide when the hub still holds that state', async () => {
-    const { sandbox, get } = fixture([...before, stale, frame], [stale])
-
-    await sandbox[method]({ timeoutSeconds: 30 })
-
-    expect(sandbox.state).toBe(target)
-    expect(readParams(get).at(-1)).toEqual(expect.objectContaining({ wait: frame }))
-  })
-
-  it('throws through the long poll when the hub holds that state and every read confirms it', async () => {
-    // The operation failed: the hub reports the state before it (for a pause,
-    // `started`), and every read agrees. The confirming plain read does not
-    // decide it; the long poll for the target does.
-    const { sandbox, get } = fixture(method === 'pause' ? [...before, stale] : [stale, 'failed'], [stale])
-
-    const error = await sandbox[method]({ timeoutSeconds: 30 }).catch((failure: unknown) => failure)
-
-    expect(error).toBeInstanceOf(SandboxTerminalStateError)
-    expect((error as SandboxTerminalStateError).rawState).toBe(method === 'pause' ? stale : 'failed')
-    const params = readParams(get).slice(before.length)
-    expect(params).toEqual([method === 'pause' ? undefined : expect.objectContaining({ wait: frame }), expect.objectContaining({ wait: frame })])
-  })
-})
-
 it('a macOS resume throws at once when the read after a target event shows a state no lag can show', async () => {
   const { sandbox, get } = fixture(['deleting'], ['running'], undefined, 'macos')
   // `deleting` reads as `destroying`.
@@ -286,9 +261,9 @@ it('a macOS resume throws at once when the read after a target event shows a sta
 })
 
 it.each([
-  // A pause whose events report still holds `started`, its failure state.
-  { path: 'terminal report', method: 'pause', sandboxClass: 'linux', frame: 'running', statuses: ['running', 'paused'], target: 'paused' },
   // A macOS resume whose read after the target report still shows `paused`.
+  // (A terminal report is confirmed by the hub's shared confirming read:
+  // tests/terminal-report.test.ts.)
   { path: 'target report', method: 'resume', sandboxClass: 'macos', frame: 'running', statuses: ['paused', 'running'], target: 'started' },
 ] as const)('keeps the minimum spacing before the first long poll after a confirming read ($path)', async ({ method, sandboxClass, frame, statuses, target }) => {
   // The read that confirms an events report shows the state before the

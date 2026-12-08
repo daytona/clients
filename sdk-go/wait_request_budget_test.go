@@ -6,6 +6,8 @@ package daytona
 import (
 	"context"
 	"net/http"
+	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -180,15 +182,16 @@ func TestWaitForSeveralStatesSpacesOutReadsOfAnUnchangedState(t *testing.T) {
 		})
 		// When it waits for either of two states (plain reads, no long poll).
 		require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}}))
-		// Then the reads are 200 ms apart after the first, doubling each time.
-		require.Equal(t, []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisecond, 1400 * time.Millisecond}, reads)
+		// Then the batched reads are a second apart after the first, growing
+		// to two seconds while the state stays.
+		require.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 5 * time.Second}, reads)
 		require.Equal(t, []string{"", "", "", ""}, queries)
 	})
 }
 
 func TestWaitRetriesAFailedReadNoSoonerThanItsSpacing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given two unchanged answers (spacing 400 ms), a transient failure, then the target.
+		// Given two unchanged answers (spacing 2 s), a transient failure, then the target.
 		pending, stopped := sandboxFixture("sbx"), sandboxFixture("sbx")
 		pending["status"], stopped["status"] = "pending", "stopped"
 		began := time.Now()
@@ -206,9 +209,9 @@ func TestWaitRetriesAFailedReadNoSoonerThanItsSpacing(t *testing.T) {
 		})
 		// When it waits for either of two states.
 		require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}}))
-		// Then the failed read is retried after the grown spacing (400 ms), not
+		// Then the failed read is retried after the grown spacing (2 s), not
 		// the 200 ms backoff.
-		require.Equal(t, []time.Duration{0, 200 * time.Millisecond, 600 * time.Millisecond, 1000 * time.Millisecond}, reads)
+		require.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 5 * time.Second}, reads)
 	})
 }
 
@@ -466,4 +469,368 @@ func TestSandboxTokenRefreshItsOnlyCallerAbandonedIsNotRetriedAtOnce(t *testing.
 			require.Equal(t, "Bearer old", request.Header.Get("Authorization"))
 		}
 	}
+}
+
+func TestWaitANewcomerPullsAnIdleBatchsNextRoundInToTheMinimumInterval(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a batch whose interval grew to 2 s (rounds at 0, 1 and 3 s).
+		began := time.Now()
+		type round struct {
+			at  time.Duration
+			ids string
+		}
+		var mu sync.Mutex
+		var rounds []round
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			ids := r.URL.Query().Get("ids")
+			mu.Lock()
+			rounds = append(rounds, round{time.Since(began), ids})
+			mu.Unlock()
+			split := strings.Split(ids, ",")
+			items := make([]any, 0, len(split))
+			for _, id := range split {
+				item := sandboxFixture(id)
+				item["status"] = "pending"
+				items = append(items, item)
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": items})
+		})
+		until := &WaitOptions{Until: []SandboxState{SandboxStateStopped, SandboxStatePaused}, Timeout: time.Minute}
+		ctx, cancel := context.WithCancel(t.Context())
+		done := make(chan error, 2)
+		go func() { done <- sandbox.Wait(ctx, until) }()
+		time.Sleep(3*time.Second + 20*time.Millisecond)
+		synctest.Wait()
+		// When: another wait joins the idle batch.
+		other, err := sandbox.client.lifecycleSandbox("other")
+		require.NoError(t, err)
+		go func() { done <- other.Wait(ctx, until) }()
+		time.Sleep(1500 * time.Millisecond)
+		synctest.Wait()
+		// Then: it is read at the minimum interval after the last round (4 s),
+		// not after the grown one (5 s).
+		mu.Lock()
+		got := append([]round(nil), rounds...)
+		mu.Unlock()
+		require.GreaterOrEqual(t, len(got), 4)
+		require.Equal(t, []time.Duration{0, time.Second, 3 * time.Second, 4 * time.Second},
+			[]time.Duration{got[0].at, got[1].at, got[2].at, got[3].at})
+		require.Equal(t, "sbx,other", got[3].ids)
+		cancel()
+		for range 2 {
+			require.ErrorIs(t, <-done, context.Canceled)
+		}
+	})
+}
+
+func TestWaitANewcomerOnASandboxTheHeldRequestCarriesRidesIt(t *testing.T) {
+	for _, sameID := range []bool{true, false} {
+		t.Run(strconv.FormatBool(sameID), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a held request (2 s, the first wait's budget) on the
+				// wire, answered at 1.6 s.
+				release := make(chan struct{})
+				began := time.Now()
+				var mu sync.Mutex
+				var sent []string
+				var sentAt []time.Duration
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					ids := r.URL.Query().Get("ids")
+					mu.Lock()
+					sent = append(sent, ids)
+					sentAt = append(sentAt, time.Since(began))
+					mu.Unlock()
+					select {
+					case <-release:
+					case <-r.Context().Done():
+						return
+					}
+					split := strings.Split(ids, ",")
+					items := make([]any, 0, len(split))
+					for _, id := range split {
+						items = append(items, sandboxFixture(id))
+					}
+					writeJSON(t, w, map[string]any{"sandboxes": items})
+				})
+				done := make(chan error, 16)
+				go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 2 * time.Second}) }()
+				synctest.Wait()
+				// When: a new wait arrives every 100 ms for 1.5 s.
+				for index := range 15 {
+					time.Sleep(100 * time.Millisecond)
+					id := "sbx"
+					if !sameID {
+						id = "sb" + strconv.Itoa(index)
+					}
+					other, err := sandbox.client.lifecycleSandbox(id)
+					require.NoError(t, err)
+					go func() { done <- other.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}) }()
+				}
+				time.Sleep(100 * time.Millisecond)
+				synctest.Wait()
+				mu.Lock()
+				whileHeld := append([]string(nil), sent...)
+				heldAt := append([]time.Duration(nil), sentAt...)
+				mu.Unlock()
+				close(release)
+				for range 16 {
+					require.NoError(t, <-done)
+				}
+				// Then: on the same sandbox each rode the one request while it
+				// was held and took its answer; on other sandboxes it was
+				// re-issued with them.
+				if sameID {
+					require.Equal(t, []string{"sbx"}, whileHeld)
+					return
+				}
+				// Each re-issue carries every newcomer that registered before
+				// it went out (newcomer i at (i+1) × 100 ms), sb0 included.
+				require.GreaterOrEqual(t, len(whileHeld), 2)
+				require.Contains(t, strings.Split(whileHeld[1], ","), "sb0")
+				for request := 1; request < len(whileHeld); request++ {
+					carried := strings.Split(whileHeld[request], ",")
+					for index := range 15 {
+						if time.Duration(index+1)*100*time.Millisecond < heldAt[request] {
+							require.Contains(t, carried, "sb"+strconv.Itoa(index), "request %d at %v", request, heldAt[request])
+						}
+					}
+				}
+			})
+		})
+	}
+}
+
+func TestWaitANewcomerTheCarriedAnswerCouldMisleadNeverRides(t *testing.T) {
+	sandbox := virtualBatchSandbox(t, nil)
+	plain, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	plain.terminal = []SandboxState{SandboxStateError, SandboxStateDestroying, SandboxStateDestroyed}
+	restart, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	restart.confirmHeld = true
+	joined, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	joined.terminal = []SandboxState{SandboxStateError, SandboxStateStopped, SandboxStatePaused}
+	// Given: a held request on the wire carrying the sandbox.
+	now := time.Now()
+	slot := &batchSlot{asked: map[string]bool{sandboxIdentity("sbx"): true}, hold: time.Second}
+	slot.wired.Store(&now)
+	for _, test := range []struct {
+		name  string
+		wait  *sandboxWait
+		rides bool
+	}{{"plain", plain, true}, {"restart", restart, false}, {"resume", joined, false}} {
+		member := &batchMember{id: "sbx", noRide: !test.wait.mayRide()}
+		// Then: only a wait the answer cannot mislead rides it.
+		require.Equal(t, test.rides, slot.rides(member), test.name)
+	}
+}
+
+func TestWaitANewcomerThatMustNotRideIsNotAnsweredByTheRequestOnTheWire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a held request carrying sbx, answered 500 ms after it went
+		// out (before a re-issue could cancel it, 1 s after it went out).
+		began := time.Now()
+		var mu sync.Mutex
+		var sentAt []time.Duration
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			sentAt = append(sentAt, time.Since(began))
+			mu.Unlock()
+			select {
+			case <-time.After(500 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+		})
+		done := make(chan error, 2)
+		go func() { done <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: 10 * time.Second}) }()
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		// When: a wait that must not ride (a resume: stopped is a
+		// terminal state a lagging read can show) joins the batch while that
+		// request is on the wire.
+		joined, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		joined.terminal = append(joined.terminal, SandboxStateStopped, SandboxStatePaused)
+		joined.deadline = time.Now().Add(10 * time.Second)
+		require.False(t, joined.mayRide())
+		go func() { done <- joined.run(t.Context()) }()
+		for range 2 {
+			require.NoError(t, <-done)
+		}
+		// Then: the answer from before it joined did not end it: it was read
+		// in a request of its own round, sent after it joined.
+		mu.Lock()
+		defer mu.Unlock()
+		require.Len(t, sentAt, 2)
+		require.Greater(t, sentAt[1], 100*time.Millisecond)
+	})
+}
+
+func TestWaitAFinalCheckReadIsNotAnsweredByTheRequestOnTheWire(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: an unheld request carrying sbx (a wait for several states),
+		// answered 500 ms after it went out (before a re-issue could cancel
+		// it, 1 s after it went out).
+		began := time.Now()
+		var mu sync.Mutex
+		var sentAt []time.Duration
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			sentAt = append(sentAt, time.Since(began))
+			mu.Unlock()
+			select {
+			case <-time.After(500 * time.Millisecond):
+			case <-r.Context().Done():
+				return
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		done := make(chan error, 1)
+		go func() {
+			done <- sandbox.Wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStarted, SandboxStateStopped}, Timeout: 10 * time.Second})
+		}()
+		time.Sleep(100 * time.Millisecond)
+		synctest.Wait()
+		// When: a wait the answer could not mislead otherwise (a plain wait
+		// for started) makes its final check's read while that request is on
+		// the wire.
+		final, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		final.deadline = time.Now().Add(10 * time.Second)
+		require.True(t, final.mayRide())
+		observer := &waitObserver{w: final}
+		observer.finalRead(ctx)
+		defer observer.stopReading()
+		result := <-observer.member.results
+		// Then: the answer from before it read did not answer it: it was read
+		// in a request sent after.
+		require.NoError(t, result.err)
+		mu.Lock()
+		defer mu.Unlock()
+		require.Len(t, sentAt, 2)
+		require.Greater(t, sentAt[1], 100*time.Millisecond)
+		require.NoError(t, <-done)
+	})
+}
+
+func TestWaitARetryHintOnASlowTransientFailureCountsFromItsArrival(t *testing.T) {
+	for _, status := range []int{http.StatusInternalServerError, http.StatusBadGateway, http.StatusGatewayTimeout} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: the first batched read fails after 1.2 s with a
+				// transient status and a 1 s retry hint.
+				var mu sync.Mutex
+				var sentAt []time.Time
+				var failedAt time.Time
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					sentAt = append(sentAt, time.Now())
+					first := len(sentAt) == 1
+					mu.Unlock()
+					if first {
+						time.Sleep(1200 * time.Millisecond)
+						mu.Lock()
+						failedAt = time.Now()
+						mu.Unlock()
+						w.Header().Set("Retry-After", "1")
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(status)
+						writeJSON(t, w, map[string]string{"code": "UNAVAILABLE", "message": "gateway"})
+						return
+					}
+					writeJSON(t, w, map[string]any{"sandboxes": []any{sandboxFixture("sbx")}})
+				})
+				// When
+				require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 30 * time.Second}))
+				// Then: the next round went out at least 1 s after the failure
+				// arrived, not 1 s after it was sent.
+				mu.Lock()
+				defer mu.Unlock()
+				require.Len(t, sentAt, 2)
+				require.GreaterOrEqual(t, sentAt[1].Sub(failedAt), time.Second)
+			})
+		})
+	}
+}
+
+func TestWaitAHeldReadIsRenewedAfterItsRoundsLengthening(t *testing.T) {
+	for _, draw := range []float64{0, 0.5} {
+		t.Run(strconv.FormatFloat(draw, 'f', -1, 64), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: every held read returns at its 30 s hold with nothing
+				// changed (booting), and each round's lengthening draws draw.
+				var mu sync.Mutex
+				var sentAt, answeredAt []time.Time
+				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					sentAt = append(sentAt, time.Now())
+					mu.Unlock()
+					select {
+					case <-time.After(30 * time.Second):
+					case <-r.Context().Done():
+						return
+					}
+					mu.Lock()
+					answeredAt = append(answeredAt, time.Now())
+					mu.Unlock()
+					item := sandboxFixture("sbx")
+					item["status"] = "booting"
+					writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+				})
+				sandbox.client.batches().random = func() float64 { return draw }
+				spread := 1 + 2*batchJitter*draw
+				ctx, cancel := context.WithCancel(t.Context())
+				defer cancel()
+				done := make(chan error, 1)
+				go func() { done <- sandbox.Wait(ctx, &WaitOptions{Timeout: WaitForever}) }()
+				// When
+				time.Sleep(95 * time.Second)
+				synctest.Wait()
+				// Then: the first answer is a change (the first status seen),
+				// the interval is the minimum 1 s, and the second round waits
+				// (spread - 1) x 1 s after it (a fleet refused together does
+				// not renew in step); the second changed nothing, the interval
+				// has grown to 2 s, and the third round waits (spread - 1) x
+				// 2 s after it.
+				mu.Lock()
+				defer mu.Unlock()
+				require.GreaterOrEqual(t, len(sentAt), 3)
+				require.Equal(t, time.Duration((spread-1)*float64(time.Second)), sentAt[1].Sub(answeredAt[0]))
+				require.Equal(t, time.Duration((spread-1)*float64(2*time.Second)), sentAt[2].Sub(answeredAt[1]))
+				cancel()
+				<-done
+			})
+		})
+	}
+}
+
+func TestBatchSlotKeepsOnlyItsMembersStatuses(t *testing.T) {
+	// Given: a slot with one long-lived member, through which 8 rounds of 150
+	// short-lived members pass (each round answered, then they leave).
+	stay := &batchMember{id: "stay"}
+	slot := &batchSlot{interval: batchMinInterval, statuses: map[string]string{}, members: []*batchMember{stay}}
+	observe := func(status string) sandboxObservation {
+		return sandboxObservation{info: SandboxInfo{RawState: status}}
+	}
+	for round := range 8 {
+		churn := make([]*batchMember, 0, 150)
+		found := map[string]sandboxObservation{sandboxIdentity("stay"): observe("booting")}
+		for n := range 150 {
+			id := "churn-" + strconv.Itoa(round) + "-" + strconv.Itoa(n)
+			churn = append(churn, &batchMember{id: id})
+			found[sandboxIdentity(id)] = observe("booting")
+		}
+		slot.members = append([]*batchMember{stay}, churn...)
+		// When: the round is answered, and its short-lived members leave.
+		slot.answered(batchAnswer{found: found}, slot.members)
+		slot.members = []*batchMember{stay}
+	}
+	// Then: only the members of the last answered round keep a status.
+	slot.answered(batchAnswer{found: map[string]sandboxObservation{sandboxIdentity("stay"): observe("booting")}}, slot.members)
+	require.Equal(t, map[string]string{"stay": "booting"}, slot.statuses)
 }

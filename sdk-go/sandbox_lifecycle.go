@@ -14,14 +14,16 @@ import (
 // NoWait returns after acceptance. Toolbox calls require Start before reuse.
 // Persistence is required, including on macOS; Stop is unavailable on GPU.
 // Disk survives Stop/Start, memory and processes do not.
-// A failed completion returns ErrRequestTimeout or *SandboxTerminalStateError.
+// A failed completion returns ErrRequestTimeout or *SandboxTerminalStateError;
+// its other errors are as for Wait.
 func (s *Sandbox) Stop(ctx context.Context, opts *LifecycleWaitOptions) error {
 	return s.transition(ctx, lifecycleTransition{action: "stop", target: SandboxStateStopped}, opts)
 }
 
 // Pause saves sandbox memory and waits for paused (default 60 seconds).
-// Returning to started is a *SandboxTerminalStateError, once the wait's reads
-// confirm it (after up to one 30-second long-poll read). NoWait skips waiting.
+// Returning to started is a *SandboxTerminalStateError once that state is
+// confirmed (see the README's "How waits work"; without the events stream, up
+// to one 30-second held read later). NoWait skips waiting.
 // Pause requires a persistent sandbox; the server checks support.
 // Pause/Resume preserves disk, memory and processes.
 // Attached volumes currently prevent pausing (ErrConflict).
@@ -68,14 +70,15 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 //
 // The wait counts started only after it has seen the sandbox leave it
 // (stopping, stopped or a start state), so the started before the restart never
-// ends it. A target state the events stream reports during the wait ends a step
-// of it with no read. A terminal state it reports gets one confirming read,
-// which decides, except destroyed; when that read fails, the reported state is
-// returned. A state the events stream already held when a step began (possibly
-// from before the restart), target or terminal, counts only once a read shows
-// it, except a held destroyed; when that read fails transiently, the long-poll
-// reads decide, any other failed read is returned as itself, and a spent budget
-// is the timeout.
+// ends it. Each step waits as the README's "How waits work" describes; a state
+// the events stream already held when a step began (possibly from before the
+// restart) counts only once a fresh snapshot shows it if it is the target,
+// while a held terminal state gets the shared confirming read, as for any
+// wait. Refused credentials, a closed client, a missing sandbox and a response
+// that breaks the API contract return their own error as for Wait
+// (ErrAuthentication or ErrForbidden, ErrClientClosed, ErrNotFound,
+// ErrBadRequest), except that a missing sandbox after a reported destroyed
+// confirms it (*SandboxTerminalStateError).
 //
 // Reaching error, destroying or destroyed returns *SandboxTerminalStateError; so does a
 // return to stopped or paused once the wait has seen the start begin. The wait
@@ -142,7 +145,19 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 
 // Delete requests deletion and waits for destroyed or a subsequent 404.
 // Timeout defaults to 60 seconds; NoWait returns after acceptance. A failed
-// completion returns ErrRequestTimeout or *SandboxTerminalStateError.
+// completion returns ErrRequestTimeout or *SandboxTerminalStateError; refused
+// credentials (ErrAuthentication, ErrForbidden), a closed client
+// (ErrClientClosed), a response that breaks the API contract (ErrBadRequest)
+// and the caller's cancellation return their own error.
+//
+// The sandbox counts as gone when a plain read of it answers 404, when a
+// complete batched read's successful answer omits it, or on the events
+// socket's not-found, which counts only when the socket knew the sandbox
+// (was_known) or this client has already seen a snapshot or event of it, as
+// Wait describes. A batched read request that
+// fails is never a missing sandbox and never completes the delete: a
+// transient failure is retried within the budget, and any other ends the wait
+// with its error (the request's own 404 as ErrNotImplemented, 501).
 //
 // The platform releases the sandbox's image and volumes a few seconds after it
 // is destroyed: deleting them right away can return ErrConflict for a short

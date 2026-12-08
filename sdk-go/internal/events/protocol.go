@@ -99,8 +99,16 @@ type subscription struct {
 
 // Packing by bytes as well as count matters for long IDs and JSON escapes.
 func subscriptionFrames(kind string, ids []subscription) ([][]byte, error) {
+	frames, _, err := subscriptionFrameSizes(kind, ids)
+	return frames, err
+}
+
+// subscriptionFrameSizes is subscriptionFrames with how many ids each frame
+// carries, in order.
+func subscriptionFrameSizes(kind string, ids []subscription) ([][]byte, []int, error) {
 	prefix := []byte(`{"type":"` + kind + `","ids":[`)
 	var frames [][]byte
+	var sizes []int
 	current := append([]byte(nil), prefix...)
 	count := 0
 	for _, id := range ids {
@@ -113,10 +121,10 @@ func subscriptionFrames(kind string, ids []subscription) ([][]byte, error) {
 			encoded, err = json.Marshal(id.ID)
 		}
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if count > 0 && (count == maxFrameIDs || len(current)+len(encoded)+3 > maxClientFrame) {
-			frames = append(frames, append(current, ']', '}'))
+			frames, sizes = append(frames, append(current, ']', '}')), append(sizes, count)
 			current = append([]byte(nil), prefix...)
 			count = 0
 		}
@@ -127,7 +135,7 @@ func subscriptionFrames(kind string, ids []subscription) ([][]byte, error) {
 		count++
 	}
 	if count > 0 {
-		frames = append(frames, append(current, ']', '}'))
+		frames, sizes = append(frames, append(current, ']', '}')), append(sizes, count)
 	}
-	return frames, nil
+	return frames, sizes, nil
 }

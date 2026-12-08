@@ -15,8 +15,11 @@ import (
 // The API decides whether it can start; refusals return the API's typed error
 // unchanged, including ErrConflict for running or transitioning sandboxes.
 // NoWait returns once accepted, without any reads.
-// A started state already held by the events stream requires a confirming read;
-// a fresh target event completes without one, except on macOS as below.
+// The wait after acceptance is the wait every call makes (the README's "How
+// waits work"), with one difference: a started state the events stream already
+// held before the request may predate it, so it ends the wait only once the
+// snapshot of a fresh subscribe (or a live event) shows it; a fresh target
+// event completes the wait without a read, except on macOS as below.
 // A macOS sandbox is read once more after the events stream reports started,
 // while budget remains, for its boot mode and reservation; a failed read keeps
 // the observed success. Client.Start by ID knows the class only when a read
@@ -25,7 +28,7 @@ import (
 // of the last read.
 // An accepted cold start with a finite wait budget that stays stopped or paused
 // runs out that budget, returning ErrRequestTimeout; terminal failures return
-// *SandboxTerminalStateError.
+// *SandboxTerminalStateError; the wait's other errors are as for Wait.
 func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err

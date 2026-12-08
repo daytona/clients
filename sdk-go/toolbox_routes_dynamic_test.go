@@ -23,6 +23,7 @@ var routeForwarders = map[string][]sdkRoute{
 	"images_build.go|GET|":                 nil, // Request options populated before POST; assignment inventoried below.
 	"sandbox_wait_read.go|GET|":            nil, // Zero-valued requests returned with errors, never sent.
 	"sandbox_wait_read.go|GET|w.path":      apiRouteUses("GET", "/sandboxes/{param}"),
+	"confirm_batch.go|GET|fetch.path":      apiRouteUses("GET", "/sandboxes/{param}"),
 	"sandbox_list.go|GET|path":             apiRouteUses("GET", "/sandboxes", "/sandboxes/search"),
 	"sandbox_lifecycle.go|POST|w.path + \"/\" + transition.action": apiRouteUses("POST",
 		"/sandboxes/{param}/stop", "/sandboxes/{param}/pause", "/sandboxes/{param}/resume"),

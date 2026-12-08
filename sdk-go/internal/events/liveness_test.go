@@ -46,15 +46,49 @@ func TestLivenessReconnectsWhenOpenSocketSendsNothing(t *testing.T) {
 	p := receive(t, f.accepted)
 	nextFrame(t, p, "subscribe")
 
-	// When
-	f.clock.advance(liveness)
+	// When: no frame for the ping window, then none within the pong deadline.
+	f.clock.advance(pingAfter)
+	nextFrame(t, p, "ping")
+	f.clock.advance(pongDeadline)
 
-	// Then
+	// Then the socket is replaced; the watch stays and is resubscribed.
 	expectClosed(t, p.done)
 	awaitTimer(t, f.clock, f.clock.Now().Add(125*time.Millisecond))
 	f.clock.advance(125 * time.Millisecond)
 	reconnected := receive(t, f.accepted)
 	nextFrame(t, reconnected, "subscribe")
+}
+
+func TestLivenessKeepsASocketWhoseFrameAnswersThePing(t *testing.T) {
+	// Given
+	f := newFixture(t, 0)
+	_, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	f.clock.advance(pingAfter)
+	nextFrame(t, p, "ping")
+
+	// When the pong (and nothing else) arrives within the pong deadline. The
+	// clock moves only once the loop has taken it (its receive time and the
+	// cleared ping are set together, under the hub lock): a timer armed
+	// before that is no sign the pong was processed.
+	send(t, p, `{"type":"pong"}`)
+	require.Eventually(t, func() bool {
+		f.hub.mu.Lock()
+		defer f.hub.mu.Unlock()
+		return f.hub.regions[endpointKey{value: "a"}].lastFrameAt.Equal(f.clock.Now())
+	}, 5*time.Second, time.Millisecond)
+	f.clock.advance(pongDeadline)
+
+	// Then the socket outlives the first ping's deadline, and the next ping
+	// follows the pong's silence window.
+	nextFrame(t, p, "ping")
+	select {
+	case <-p.done:
+		t.Fatal("a live socket was closed")
+	default:
+	}
 }
 
 func TestCredentialRefusalFallsBackWhenThreeFreshTicketsFail(t *testing.T) {
@@ -125,4 +159,27 @@ func TestParentCancellationStopsHubWhenCallerForgetsClose(t *testing.T) {
 	expectClosed(t, ch)
 	expectClosed(t, p.done)
 	f.hub.workers.Wait()
+}
+
+func TestLivenessAWatchOnAHeldStateDoesNotResetTheSilenceClock(t *testing.T) {
+	// Given: the socket's last frame is a snapshot.
+	f := newFixture(t, 0)
+	first, release := f.hub.Watch(t.Context(), "sbx", "a")
+	defer release()
+	p := receive(t, f.accepted)
+	nextFrame(t, p, "subscribe")
+	send(t, p, `{"type":"snapshot","id":"sbx","status":"booting","version":1}`)
+	receive(t, first)
+	f.clock.advance(pingAfter / 2)
+
+	// When: a second watch registers on the held state mid-silence (Watch
+	// registers it before returning; whether the held state is replayed to it
+	// depends on whether the stale sweep's re-subscribe is still outstanding,
+	// so the test does not wait for that replay).
+	_, releaseSecond := f.hub.Watch(t.Context(), "sbx", "a")
+	defer releaseSecond()
+	f.clock.advance(pingAfter / 2)
+
+	// Then: the ping goes out one silence window after the snapshot.
+	nextFrame(t, p, "ping")
 }
