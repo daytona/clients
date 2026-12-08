@@ -17,6 +17,7 @@
     "dataTraps",
     "dockerfileImage",
     "receivers",
+    "v2Receivers",
     "suggestions",
     "v0Exports"
   ],
@@ -210,6 +211,16 @@
         }
       }
     },
+    "v2Receivers": {
+      "description": "The v2 classes a direct row's rewrite applies to, keyed by the name the row's rewrite.receiver uses. check-v2-surface binds every type to the SDK sources.",
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[a-z][a-zA-Z0-9]*$": {
+          "$ref": "#/$defs/v2Receiver"
+        }
+      }
+    },
     "suggestions": {
       "type": "array",
       "items": {
@@ -397,7 +408,11 @@
             "direct",
             "differs",
             "none"
-          ]
+          ],
+          "description": "direct: the v2 call behaves the same as the 0.x call (same effect, arguments and result; nothing for a note to say) and is mechanically writable from it (a rename or reordering of the receiver and the positional arguments, given by rewrite; a call passing an argument by keyword is not covered). Any behaviour or result difference, however small, is differs; no v2 equivalent is none. Only direct rows carry rewrite."
+        },
+        "rewrite": {
+          "$ref": "#/$defs/rewrite"
         },
         "notes": {
           "$ref": "#/$defs/languageStrings"
@@ -453,6 +468,51 @@
               }
             }
           }
+        },
+        {
+          "if": {
+            "properties": {
+              "category": {
+                "const": "direct"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "rewrite"
+            ],
+            "properties": {
+              "v2": {
+                "properties": {
+                  "py": {
+                    "type": "string"
+                  },
+                  "ts": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "category": {
+                "enum": [
+                  "differs",
+                  "none"
+                ]
+              }
+            }
+          },
+          "then": {
+            "not": {
+              "required": [
+                "rewrite"
+              ]
+            }
+          }
         }
       ]
     },
@@ -473,6 +533,80 @@
         },
         "parameter": {
           "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "v2Receiver": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "py",
+        "ts"
+      ],
+      "properties": {
+        "py": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "types"
+          ],
+          "properties": {
+            "types": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/strings"
+                },
+                {
+                  "minItems": 1
+                }
+              ],
+              "description": "Classes daytona.v2 exports for this object."
+            }
+          }
+        },
+        "ts": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "types"
+          ],
+          "properties": {
+            "types": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/strings"
+                },
+                {
+                  "minItems": 1
+                }
+              ],
+              "description": "Classes @daytona/sdk/v2 exports for this object."
+            }
+          }
+        }
+      }
+    },
+    "rewrite": {
+      "description": "The v2 form of a direct row's 0.x call, written mechanically: receiver names the v2Receivers entry the call is made on, and py / ts are templates over {receiver} (the receiver as written) and {0}, {1}, ... (the call's positional arguments as written, each exactly once, in order). The template covers calls that pass their arguments positionally: a call that passes one by keyword is not covered (v2 may take it positionally only, as Python write_stdin(data, /) does).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "receiver",
+        "py",
+        "ts"
+      ],
+      "properties": {
+        "receiver": {
+          "type": "string",
+          "pattern": "^[a-z][a-zA-Z0-9]*$"
+        },
+        "py": {
+          "type": "string",
+          "pattern": "^\\{receiver\\}\\."
+        },
+        "ts": {
+          "type": "string",
+          "pattern": "^\\{receiver\\}\\."
         }
       }
     }

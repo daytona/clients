@@ -526,6 +526,18 @@ TypeScript tool).
   a pin bump that adds 0.x surface needs mapping rows.
   `node upgrade/scripts/check-v2-surface.mjs` checks every v2 suggestion's call
   and argument names against the SDK sources in this repository.
+- **Direct rows.** Mark a row `direct` only when the v2 call has the same
+  effect, arguments and result as the 0.x call (nothing for a note to say) and
+  is mechanically writable from it; any difference is `differs`. A direct row
+  carries `rewrite`: the `v2Receivers` entry the call is made on and a
+  per-language template over `{receiver}` and the call's positional arguments
+  `{0}`, `{1}`, ... (each once, in order); a call passing an argument by
+  keyword is not covered by it. The schema requires `rewrite`
+  exactly on direct rows; `check-v2-surface.mjs` binds each template to the
+  `v2Receivers` classes (which must not have a member of the 0.x name) and
+  to the method the row's `v2` form calls, and each of those classes to the
+  SDK's v2 exports. Today only
+  `ptyHandle.sendInput` is direct.
 - **The `--json` report is public.** `upgrade/mapping/report.schema.json`
   stays open so reports from later 2.x releases still validate: no
   `additionalProperties: false`, and each vocabulary lists its values under
