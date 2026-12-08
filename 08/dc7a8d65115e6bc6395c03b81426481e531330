@@ -1,0 +1,23 @@
+sdk-go/desktop.go
+  s_452c5947994872::t_aad25c1a644e17 60-62
+sdk-typescript/src/v2/desktop.ts
+  s_452c5947994872::t_aad25c1a644e17 50-52
+changelog.d/sandbox-desktop.added.md
+  s_452c5947994872::t_37c40f0b9ea4bf 4-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "08dc7a8d65115e6bc6395c03b81426481e531330",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
