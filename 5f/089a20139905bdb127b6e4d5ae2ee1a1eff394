@@ -1,0 +1,23 @@
+cli/cmd/mcp_serve_test.go
+  s_671bc80666cb4d::t_56f6c819a2ce69 181-183
+cli/internal/mcp/sandboxtoken/verifier.go
+  s_671bc80666cb4d::t_56b0de121716ab 90-92
+cli/internal/mcp/sandboxtoken/verifier_test.go
+  s_671bc80666cb4d::t_ca1e084b82b99e 156,435-439
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5f089a20139905bdb127b6e4d5ae2ee1a1eff394",
+  "prompts": {},
+  "sessions": {
+    "s_671bc80666cb4d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daa588c2effed7kAvCrV6IJmGT",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
