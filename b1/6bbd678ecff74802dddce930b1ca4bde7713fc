@@ -1,0 +1,22 @@
+sdk-go/sandbox_list_parse.go
+  s_452c5947994872::t_84dc66bf1d8e28 100-103
+sdk-go/desktop_test.go
+  s_452c5947994872::t_84dc66bf1d8e28 364-365,367,371-428
+  s_452c5947994872::t_d773a81daeade1 429
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b16bbd678ecff74802dddce930b1ca4bde7713fc",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
