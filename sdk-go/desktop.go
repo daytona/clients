@@ -57,9 +57,9 @@ type DesktopConfig struct {
 // DesktopSettings are the desktop settings a sandbox was created with: for a
 // sandbox created with a desktop, the request with the server's defaults
 // filled in; for one restored from a snapshot or forked, the settings captured
-// from its source. They are not live state: restarting the desktop with other
-// settings changes what the sandbox runs, not this record, and
-// ComputerUse().Displays().Info reports the live display size.
+// from its source. They are not live state: a desktop restart can change the
+// settings the sandbox runs with, and ComputerUse().Displays().Info reports
+// the live display size.
 type DesktopSettings struct {
 	// Environment is the normalized environment, DesktopEnvironmentUnknown for
 	// one this SDK does not know.

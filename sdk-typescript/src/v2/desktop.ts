@@ -47,9 +47,9 @@ export interface DesktopConfig {
  * The desktop settings a sandbox was created with: for a sandbox created with
  * `desktop`, the request with the server's defaults filled in; for one
  * restored from a snapshot or forked, the settings captured from its source.
- * This is not live state: restarting the desktop with other settings changes
- * what the sandbox runs, not this record; `sandbox.computerUse.display.info()`
- * reports the live display size. An environment this SDK does not know is
+ * This is not live state: a desktop restart can change the settings the
+ * sandbox runs with, and `sandbox.computerUse.display.info()` reports the live
+ * display size. An environment this SDK does not know is
  * `'unknown'`, with the server's value in `rawEnvironment`.
  */
 export interface DesktopSettings {
