@@ -1,0 +1,33 @@
+cli/internal/mcp/creds/oauth_authenticator.go
+  s_4e3f9dcca99e0b::t_99fe94afae55d5 93-110
+cli/internal/mcp/creds/oauth_observation_test.go
+  s_4e3f9dcca99e0b::t_b21b6554a7c6d4 83-103
+cli/internal/mcp/httpserve/calls.go
+  s_4e3f9dcca99e0b::t_8e4fb07b654c0a 130
+cli/internal/mcp/httpserve/mcp.go
+  s_4e3f9dcca99e0b::t_04270022c7961f 116-117
+cli/internal/mcp/httpserve/transport_test.go
+  s_4e3f9dcca99e0b::t_7b28bf0c3e8abf 143-170
+cli/internal/mcp/server/middleware.go
+  s_4e3f9dcca99e0b::t_0c56bbd1d8a635 100-102,105,111,122-124,126-128
+cli/internal/mcp/server/server.go
+  s_4e3f9dcca99e0b::t_e2d2a2121dd08e 8-9,17,92,95-113
+cli/internal/mcp/server/unknown_tool_test.go
+  s_4e3f9dcca99e0b::t_9ee81e2ee30b26 1-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0511a80022e586d4e605fb18a2e1382232cc3cb1",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

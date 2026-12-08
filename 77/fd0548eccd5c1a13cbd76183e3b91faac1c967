@@ -1,0 +1,25 @@
+sdk-typescript/src/__tests__/DockerIgnore.test.ts
+  s_485bdeea37ca40::t_83a0d5cc45b692 226-233
+sdk-typescript/src/__tests__/ObjectStorage.test.ts
+  s_485bdeea37ca40::t_d10a8c4c20d122 14-20,533
+  s_485bdeea37ca40::t_5bff9b66007990 511-518,520,523-532,534-541
+sdk-python/tests/test_dockerignore.py
+  s_485bdeea37ca40::t_83a0d5cc45b692 7,204-209
+  s_485bdeea37ca40::t_26cbaadb520b8b 210-211
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "77fd0548eccd5c1a13cbd76183e3b91faac1c967",
+  "prompts": {},
+  "sessions": {
+    "s_485bdeea37ca40": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd640c00ffemI248sQejXIdTp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

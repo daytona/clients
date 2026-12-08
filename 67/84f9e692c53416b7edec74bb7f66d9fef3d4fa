@@ -1,0 +1,14 @@
+changelog.d/download-to-directory.breaking.md
+  h_e7759ddd73fa65 17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6784f9e692c53416b7edec74bb7f66d9fef3d4fa",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

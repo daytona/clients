@@ -1,0 +1,21 @@
+cli/README.md
+  s_9e9b2e21931298::t_3cc2ea1b8122c9 683-684
+cli/cmd/sandbox_session_test.go
+  s_9e9b2e21931298::t_3cc2ea1b8122c9 17,179-230,238-243,245,250,258-259,288-289,292,294-299,301,315-317,323-324,327,329-333,336
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "992c575e1058d1a5f1c34dc22935d519c17ced63",
+  "prompts": {},
+  "sessions": {
+    "s_9e9b2e21931298": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd72f6dfeffejXeV04Yc59gnbJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

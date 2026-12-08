@@ -1,0 +1,22 @@
+upgrade/typescript/src/components.ts
+  s_6423f285a2e300::t_6f1f3729974e13 64-66
+  s_6423f285a2e300::t_0c0bdb78465065 44-62,68,70-71,75,80-86,89
+upgrade/typescript/tests/component-scripts.test.ts
+  s_6423f285a2e300::t_0c0bdb78465065 82-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b3cb419764c8209da6450ee23a83a180994e031d",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

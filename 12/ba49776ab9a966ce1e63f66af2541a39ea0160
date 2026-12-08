@@ -1,0 +1,36 @@
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_4e2c66cce048aa 1712-1764
+sdk-typescript/src/v2/sandboxWait.ts
+  s_4e3f9dcca99e0b::t_62af40b7b8c879 254-256
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_1236c3fd974f32 2362-2396
+  s_4e3f9dcca99e0b::t_b708abb90a7ecb 871-889
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_2ee3b4c8f3c5b4 59
+  s_4e3f9dcca99e0b::t_b641edfa905f25 789-794,2627-2631
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_89e777a9ed22d8 72-73,96-100,116-121,3103-3105
+  s_4e3f9dcca99e0b::t_2ee3b4c8f3c5b4 3086-3102,3106-3114
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_32f08ba22aa20b 32,2122-2123,2125,2786-2796,2955-2956,2958,3040,3048-3059
+  s_4e3f9dcca99e0b::t_b641edfa905f25 3019-3023
+sdk-go/sandbox_wait_confirm.go
+  s_4e3f9dcca99e0b::t_b641edfa905f25 407-409,435-440
+  s_4e3f9dcca99e0b::t_8de8a0699348a7 441
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12ba49776ab9a966ce1e63f66af2541a39ea0160",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

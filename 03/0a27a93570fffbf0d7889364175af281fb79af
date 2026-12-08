@@ -1,0 +1,77 @@
+sdk-typescript/src/__tests__/ObjectStorage.test.ts
+  s_485bdeea37ca40::t_5078c0c73b0fd1 433
+  s_485bdeea37ca40::t_3ce9fadb084373 13,32,78,279-378,389-432
+  s_485bdeea37ca40::t_e729ddc47e9005 175-180
+  s_485bdeea37ca40::t_2c597428db7924 379-388
+sdk-typescript/src/Image.ts
+  s_485bdeea37ca40::t_d82603b0f77590 34-35,40,398-399,414,421,453,463-466,489-493,511
+sdk-typescript/src/ObjectStorage.ts
+  s_485bdeea37ca40::t_610bbf9ba1b83b 258
+  s_485bdeea37ca40::t_18e835b55180eb 11,65-66,70-75,83-84,86,98,108,111-115,123-138,227,229,248-250,268-286
+  s_485bdeea37ca40::t_115124ed0b025d 251-252,261
+  s_485bdeea37ca40::t_bb8d5dcb2d24dc 265
+  s_485bdeea37ca40::t_27db9186e6442c 253-257,259-260,262-264,266-267
+sdk-typescript/src/__tests__/DockerIgnore.test.ts
+  s_485bdeea37ca40::t_61b1b67ab4e8c4 129
+  s_485bdeea37ca40::t_91d71b4fce1ebf 1-128,130-258
+sdk-typescript/src/__tests__/Snapshot.test.ts
+  s_485bdeea37ca40::t_3ce9fadb084373 230-234,239
+sdk-typescript/src/utils/DockerIgnore.ts
+  s_485bdeea37ca40::t_18e835b55180eb 432
+  s_485bdeea37ca40::t_5ddac4882e0662 240,244
+  s_485bdeea37ca40::t_73c849c5ded4a0 1-233,235-239,241-243,245-431,433-578,580-612
+  s_485bdeea37ca40::t_2972fcaa1ac45b 234
+  s_485bdeea37ca40::t_27db9186e6442c 579
+sdk-typescript/src/Snapshot.ts
+  s_485bdeea37ca40::t_18e835b55180eb 378
+sdk-typescript/src/__tests__/Image.test.ts
+  s_485bdeea37ca40::t_29212c9e9f9521 698-736
+  s_485bdeea37ca40::t_e729ddc47e9005 810-814,852-856,864-869,1102-1104
+  s_485bdeea37ca40::t_fa7a91585064c7 530-532,851,857,863,1024
+artifacts/sdk-docs/go-sdk/daytona.mdx
+  s_485bdeea37ca40::t_9f12c0ccf01c5b 4468-4469,4497-4498,4523-4531,4559-4560,4572-4574,4990-4993,5015
+artifacts/sdk-docs/go-sdk/errors.mdx
+  s_485bdeea37ca40::t_6e4180b448c910 114-119
+artifacts/sdk-docs/java-sdk/computer-use.mdx
+  s_485bdeea37ca40::t_d81cbe0008ea26 638,651-654,663-666,674-688,704-707,719-722
+artifacts/sdk-docs/java-sdk/errors.mdx
+  s_485bdeea37ca40::t_fe74f40db1f341 18,275-280,285
+artifacts/sdk-docs/python-sdk/async/async-computer-use.mdx
+  s_485bdeea37ca40::t_f7e84a994ea790 1069-1071,1086-1092,1113-1119,1138-1142,1155-1158,1192-1195
+artifacts/sdk-docs/python-sdk/async/async-sandbox.mdx
+  s_485bdeea37ca40::t_ee8bdd9bb53985 237-238,257-258,270-279
+artifacts/sdk-docs/python-sdk/common/errors.mdx
+  s_485bdeea37ca40::t_17fae3215f5d8f 121-125
+artifacts/sdk-docs/python-sdk/sync/computer-use.mdx
+  s_485bdeea37ca40::t_e7794938e26060 1065-1067,1082-1088,1108-1114,1133-1137,1150-1153,1186-1189
+artifacts/sdk-docs/python-sdk/sync/sandbox.mdx
+  s_485bdeea37ca40::t_c7ca07ff0b8a76 236-237,256-257,269-278
+artifacts/sdk-docs/ruby-sdk/sandbox.mdx
+  s_485bdeea37ca40::t_f238e53aac1963 979-980,1003-1013
+artifacts/sdk-docs/typescript-sdk/computer-use.mdx
+  s_485bdeea37ca40::t_0732035bbf4f59 1020-1023,1050-1053,1076-1078,1088-1093,1111-1116,1130-1135
+artifacts/sdk-docs/typescript-sdk/errors.mdx
+  s_485bdeea37ca40::t_3717f96e426a86 89,111-114
+artifacts/sdk-docs/typescript-sdk/image.mdx
+  s_485bdeea37ca40::t_86a4e50cfc53a2 99-102,213-214,417-418
+artifacts/sdk-docs/typescript-sdk/object-storage.mdx
+  s_485bdeea37ca40::t_aa4f1f7f012c55 42-43,54-55
+artifacts/sdk-docs/typescript-sdk/sandbox.mdx
+  s_485bdeea37ca40::t_fcd5cb2b6376af 395-399,410-417,436-437
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "030a27a93570fffbf0d7889364175af281fb79af",
+  "prompts": {},
+  "sessions": {
+    "s_485bdeea37ca40": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd640c00ffemI248sQejXIdTp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

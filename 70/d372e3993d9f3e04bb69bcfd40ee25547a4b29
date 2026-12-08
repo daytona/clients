@@ -1,0 +1,175 @@
+.github/dependabot.yml
+  s_b5dc4e9f357e77::t_4cfcd6d41110c2 257-261
+AGENTS.md
+  s_b5dc4e9f357e77::t_01d079df1c7fcc 108-114
+changelog.d/796.fixed.md
+  s_b5dc4e9f357e77::t_d273a3b576e311 1-7
+changelog.d/797.fixed.md
+  s_b5dc4e9f357e77::t_c54d7b52c467e0 1-10
+changelog.d/cli-exec-shell-login.added.md
+  s_b5dc4e9f357e77::t_563e48ac146550 1-7
+changelog.d/python-pty-attach.added.md
+  s_b5dc4e9f357e77::t_41e02f82a79879 1-16
+changelog.d/python-text-decode-error.fixed.md
+  s_b5dc4e9f357e77::t_8685391c88ccb7 1-12
+changelog.d/python-websockets-floor.changed.md
+  s_b5dc4e9f357e77::t_dc092bdbb79a2b 1-5
+changelog.d/read-text-invalid-utf8.breaking.md
+  s_b5dc4e9f357e77::t_03795ddbfc22b7 6-10
+changelog.d/sandbox-secret-bindings.added.md
+  s_b5dc4e9f357e77::t_a5d84bd7f991a3 1-7
+cli/README.md
+  s_b5dc4e9f357e77::t_4e25b8c1d31511 112,273-282,963-966
+cli/cmd/sandbox_exec.go
+  s_b5dc4e9f357e77::t_bd905ffec16b6c 68,74-81,89-105,190-191
+cli/cmd/sandbox_exec_shell_test.go
+  s_b5dc4e9f357e77::t_b3a8059d3a20ea 1-103
+cli/cmd/sandbox_session.go
+  s_b5dc4e9f357e77::t_447897d2ca6a33 397-399,425-437
+cli/cmd/sandbox_settings.go
+  s_b5dc4e9f357e77::t_ef59df920f2aaf 246-251,254,274-277
+cli/cmd/sandbox_settings_test.go
+  s_b5dc4e9f357e77::t_a2f28767bf8994 9,82-143
+sdk-go/README.md
+  s_b5dc4e9f357e77::t_a559aaecda8d1b 410-413
+sdk-go/pty_live_test.go
+  s_b5dc4e9f357e77::t_dcf56ba925e68e 28-34,36-42,44-48
+sdk-go/sandbox_secrets.go
+  s_b5dc4e9f357e77::t_a8a3ade2fad5ad 11,44-55,200-203,206-231
+sdk-go/sandbox_secrets_test.go
+  s_b5dc4e9f357e77::t_ef3b03eaffb757 41,44-48,55-106,240-254
+sdk-python/README.md
+  s_b5dc4e9f357e77::t_4b602f6fb9f731 518-522,1245-1279,1394-1398,1869-1871
+sdk-python/gen/gen_sync.py
+  s_b5dc4e9f357e77::t_d93ddd91a220d0 65,110,118,267,521-527,760-764,775,777-778,780
+sdk-python/pyproject.toml
+  s_b5dc4e9f357e77::t_615b1e9c9a9436 40-43
+sdk-python/src/daytona/_client.py
+  s_b5dc4e9f357e77::t_e5cf64ad3cd205 24,588,666
+sdk-python/src/daytona/v2/__init__.py
+  s_663c8076fab05e::t_68ca532dc3af14 168,288,309,312,363,647,686,710,763
+sdk-python/src/daytona/v2/_exports.py
+  s_b5dc4e9f357e77::t_2bc190dc5520b1 248,287,311,364
+sdk-python/src/daytona/v2/_sync/__init__.py
+  s_663c8076fab05e::t_3dafa4ba3afc90 45,66,115
+sdk-python/src/daytona/v2/_sync/computer_use.py
+  s_663c8076fab05e::t_7a540c1a703f80 73,88,90-100
+sdk-python/src/daytona/v2/_sync/computer_use_services.py
+  s_663c8076fab05e::t_6830bab80810be 49,67,95,98,101,134,137,214,268,342
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_663c8076fab05e::t_a64157825d657c 14,791-802
+sdk-python/src/daytona/v2/_sync/filesystem.py
+  s_663c8076fab05e::t_146118c400bc0f 225-229
+sdk-python/src/daytona/v2/_sync/interpreter.py
+  s_663c8076fab05e::t_19a59f3019b393 14,181-183
+sdk-python/src/daytona/v2/_sync/process.py
+  s_663c8076fab05e::t_4b55dd006cff20 14-16,58-71,183-252,520-564,618-620
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_663c8076fab05e::t_f986f7b918f05e 14,897-908
+sdk-python/src/daytona/v2/_sync/session.py
+  s_663c8076fab05e::t_9b39d95ebb1c2e 14,139-141
+sdk-python/src/daytona/v2/_transport.py
+  s_b5dc4e9f357e77::t_7bdd3c19519eab 25,53,571-574,576-577,580-581,585,617,622,854-901,1422-1487
+sdk-python/src/daytona/v2/build_logs.py
+  s_b5dc4e9f357e77::t_062b2f9b19fb60 184,186
+sdk-python/src/daytona/v2/computer_use.py
+  s_b5dc4e9f357e77::t_47533bf642ea5d 24,66,82
+sdk-python/src/daytona/v2/computer_use_services.py
+  s_b5dc4e9f357e77::t_466d2076dc2ce9 43,46,48,50,54-56,60,63,65,106,118,130,217,274,303,312,332,361,454
+sdk-python/src/daytona/v2/errors.py
+  s_b5dc4e9f357e77::t_fb09da9d09b900 7,171-242,1193-1200
+sdk-python/src/daytona/v2/filesystem.py
+  s_b5dc4e9f357e77::t_5566d7ad09d014 72-79,113,115,117,389-393,399-405
+sdk-python/src/daytona/v2/mcp.py
+  s_663c8076fab05e::t_312714a51d3a60 10,12,14,35-49,53
+sdk-python/src/daytona/v2/process.py
+  s_b5dc4e9f357e77::t_7d99666a7344fc 6-8,10,12-15,40,51,156-159,499-551,589-810,1263-1308,1334-1339
+sdk-python/src/daytona/v2/sandbox_secrets.py
+  s_b5dc4e9f357e77::t_6ea6fcf29e08eb 12,78,82-101
+sdk-python/src/daytona/v2/sandbox_volumes.py
+  s_b5dc4e9f357e77::t_73280b2ef37d9f 29-34
+sdk-python/src/daytona/v2/session.py
+  s_b5dc4e9f357e77::t_cb74e31a8fbfce 8,168-173
+sdk-python/src/daytona/v2/types.py
+  s_b5dc4e9f357e77::t_b41e4e85790c2a 541-548,559-561
+sdk-python/tests/test_core.py
+  s_0acc0159174ae3::t_abae57904544f6 352-353
+sdk-python/tests/test_error_contract.py
+  s_0acc0159174ae3::t_6a310b94925793 79-94
+sdk-python/tests/test_error_pickle.py
+  s_0acc0159174ae3::t_a20c59cdfdd05d 58-60,180-238
+sdk-python/tests/test_inputs_and_messages.py
+  s_0acc0159174ae3::t_5aa4838e32a3e4 20,22-30,32,249-252,254-256,259,263-302
+sdk-python/tests/test_pty_attach.py
+  s_0acc0159174ae3::t_3c44aa80aa9bb1 1-916
+sdk-python/tests/test_public_surface_generated.py
+  s_0acc0159174ae3::t_8370b43cb099bd 13-15,29,95-100,102,152-159,161-162,276-452
+sdk-python/tests/test_sandbox_secrets_parity.py
+  s_0acc0159174ae3::t_5be18e8b5ab7a2 30,115,118-171,183,189,191,195-199,313-329
+sdk-python/tests/test_sync_surface.py
+  s_0acc0159174ae3::t_871e818e9cc182 100-107,115,167-189,249-251
+sdk-python/tests/test_type_hints_resolve.py
+  s_0acc0159174ae3::t_89817ef07c030d 1-157
+sdk-python/uv.lock
+  s_0acc0159174ae3::t_c896e79d836f6a 295
+sdk-typescript/README.md
+  s_0acc0159174ae3::t_aa024e951d437a 469-473
+sdk-typescript/package-lock.json
+  s_0acc0159174ae3::t_93dbf2eeca5280 1606-1608,1623-1625,1640-1642,1657-1659,1674-1676,1691-1693,1708-1710,1725-1727,1745-1747,1765-1767,1785-1787,1805-1807,1825-1827,1845-1847,1865-1867,1885-1887,1902-1904,1919-1921,1936-1938,1953-1955,3408-3410,5270-5272,5285-5303,5306
+sdk-typescript/src/v2/SandboxSecrets.ts
+  s_0acc0159174ae3::t_322fd97f2364bd 7,56-69
+sdk-typescript/src/v2/index.ts
+  s_0acc0159174ae3::t_68ca15068b868d 253
+sdk-typescript/src/v2/types.ts
+  s_0acc0159174ae3::t_82a84698e2f2b4 374-379,389-393
+sdk-typescript/tests/sandboxSecretsParity.test.ts
+  s_0acc0159174ae3::t_e68e07d9b0cbc1 106,119,125,127-167,295-314
+upgrade/MIGRATION.md
+  s_0acc0159174ae3::t_706cd408ba3109 444-445,470,751,755,761-762,766-767
+upgrade/mapping/mapping.json
+  s_0acc0159174ae3::t_c1fa83009accca 1056,1058,1984,1990-1993,2012-2013,2020,2026,2755,2761-2762,2786-2787,2880,2899,2905-2907
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_0acc0159174ae3::t_0ea99311400973 1056,1058,1984,1990-1993,2012-2013,2020,2026,2755,2761-2762,2786-2787,2880,2899,2905-2907
+upgrade/python/uv.lock
+  s_0acc0159174ae3::t_9df732bedd9818 1035,1037,1039
+upgrade/scripts/check-v2-surface.test.mjs
+  s_0acc0159174ae3::t_277949db6d19dc 66,73,98
+upgrade/scripts/v2-python-surface.py
+  s_0acc0159174ae3::t_940f5acfbcd21c 242-264,278-280,284-290
+upgrade/typescript/package-lock.json
+  s_0acc0159174ae3::t_b0881744863f19 67-72,452-454,457,493-495,500-502,857-859,864,885-887,931-933,1356-1358,1361-1362,1365,1714-1716,1721,1747-1748,1750-1752
+upgrade/typescript/src/mapping.json
+  s_0acc0159174ae3::t_d0329194ab5250 1056,1058,1984,1990-1993,2012-2013,2020,2026,2755,2761-2762,2786-2787,2880,2899,2905-2907
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "70d372e3993d9f3e04bb69bcfd40ee25547a4b29",
+  "prompts": {},
+  "sessions": {
+    "s_0acc0159174ae3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc37c1307ffe2dQQdD621EfqRU",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_663c8076fab05e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3818086ffestSx7DrQaVOstx",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_b5dc4e9f357e77": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc377b9b2ffenjWhLVl4GH60NO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

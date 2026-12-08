@@ -1,0 +1,16 @@
+sdk-typescript/src/v2/ComputerUseNamespaces.ts
+  h_5fc330b445be98 143-150
+sdk-typescript/tests/unit.test.ts
+  h_5fc330b445be98 12480-12499
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "60aba382eadddb2eceb7754e0b3a851368f88db9",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

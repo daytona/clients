@@ -1,0 +1,24 @@
+cli/internal/workload/wait.go
+  h_e7759ddd73fa65 123-125,129-133
+cli/internal/workload/wait_start_test.go
+  h_e7759ddd73fa65 1-59
+upgrade/MIGRATION.md
+  h_e7759ddd73fa65 102,117,262,309
+upgrade/mapping/mapping.json
+  h_e7759ddd73fa65 4036,4041,5362,5367
+upgrade/python/src/daytona_upgrade/mapping.json
+  h_e7759ddd73fa65 4036,4041,5362,5367
+upgrade/typescript/src/mapping.json
+  h_e7759ddd73fa65 4036,4041,5362,5367
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9e843f2be27ffe5a291adca2bb5492424695c74c",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

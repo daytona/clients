@@ -1,0 +1,367 @@
+cli/mcp/tools/execute_command.go
+  s_e8d5de05b9612d::t_6a2f4f3e055694 113-115,117-124
+sdk-java/README.md
+  s_e8d5de05b9612d::t_6a2f4f3e055694 77-78
+artifacts/sdk-docs/java-sdk/errors.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 18,275-280,285
+sdk-python/tests/test_computer_use.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 9-10,341-401
+sdk-ruby/spec/daytona/daytona_spec.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 693-694,702-840
+sdk-typescript/runtime-tests/README.md
+  s_e8d5de05b9612d::t_6a2f4f3e055694 40,45-46
+sdk-ruby/lib/daytona/computer_use.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 735-737,740-742,759-765,772-777,787-790,808-811
+sdk-ruby/spec/daytona/computer_use_spec.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 821-846
+sdk-typescript/runtime-tests/esbuild-cjs/isolated.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-56
+sdk-java/src/main/java/io/daytona/sdk/exception/DaytonaException.java
+  s_e8d5de05b9612d::t_6a2f4f3e055694 22
+sdk-typescript/src/Snapshot.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 378
+artifacts/sdk-docs/python-sdk/async/async-computer-use.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1069-1071,1086-1092,1113-1119,1138-1142,1155-1158,1192-1194
+  s_e8d5de05b9612d::t_0e0686e5da41ca 1195
+sdk-python/src/daytona/_async/sandbox.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 714-715,729-730,739-746,1043,1045-1047,1053-1062
+sdk-python/src/daytona/_utils/dockerignore.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 38-39,41-42,213-229,232-235,242,246-247,249-252,256-260,280-283
+sdk-typescript/runtime-tests/webpack-cjs/check.js
+  s_e8d5de05b9612d::t_6a2f4f3e055694 11-12,44-52
+  s_e8d5de05b9612d::t_9a856cc583637a 53
+sdk-java/src/main/java/io/daytona/sdk/Sandbox.java
+  s_e8d5de05b9612d::t_6a2f4f3e055694 399,401-403,412,414
+artifacts/sdk-docs/python-sdk/async/async-daytona.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 274,276-278,298-300
+sdk-python/tests/test_sandbox.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 15,526-554
+  s_e8d5de05b9612d::t_635ca6ff8804de 555
+sdk-typescript/README.md
+  s_e8d5de05b9612d::t_6a2f4f3e055694 62-64,236-238,240-271
+sdk-typescript/runtime-tests/esbuild-cjs/run.sh
+  s_e8d5de05b9612d::t_6a2f4f3e055694 13-17
+analytics-api-client-python/pyproject.toml
+  s_e8d5de05b9612d::t_6a2f4f3e055694 14-16
+sdk-typescript/src/Image.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 34-35,40,398-399,414,421,453,463-466,489-493,511
+artifacts/sdk-docs/typescript-sdk/image.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 99-102,213-214,417-418
+sdk-go/go.mod
+  s_e8d5de05b9612d::t_6a2f4f3e055694 7-9,12-13
+sdk-typescript/runtime-tests/nextjs/app/api/create/route.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-44
+artifacts/sdk-docs/go-sdk/daytona.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 4468-4469,4497-4498,4523-4532,4560-4561,4573-4575,4818,4820,4850,4991-4994,5016
+sdk-python/README.md
+  s_e8d5de05b9612d::t_6a2f4f3e055694 54-56
+sdk-java/src/main/java/io/daytona/sdk/exception/DaytonaAuthenticationException.java
+  s_e8d5de05b9612d::t_6a2f4f3e055694 7-12,18
+sdk-python/src/daytona/_sync/sandbox.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 747-748,762-763,772-779,1059,1061-1063,1069-1078
+sdk-python/tests/test_async_sandbox.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 15,518-548
+  s_e8d5de05b9612d::t_524bc0fb57729d 549
+sdk-python/src/daytona/_sync/daytona.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 657,659-661,676-678
+sdk-python/pyproject.toml
+  s_e8d5de05b9612d::t_6abdfa7a8b832e 21-23
+  s_e8d5de05b9612d::t_3e5da4bba35709 42-43
+  s_e8d5de05b9612d::t_6a2f4f3e055694 14-20,26-28,30,32,34,36-41
+sdk-typescript/runtime-tests/nextjs/run.sh
+  s_e8d5de05b9612d::t_6a2f4f3e055694 5-11,16-36,42,45-48,53-119,122-127,129-145,147-148
+sdk-typescript/src/errors/DaytonaError.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 66-72,248-295
+  s_e8d5de05b9612d::t_7d647ac349120e 296
+sdk-typescript/src/__tests__/DockerIgnore.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-472
+artifacts/sdk-docs/typescript-sdk/sandbox.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 274,276-278,292-302,395-399,410-417,436-437
+sdk-go/pkg/errors/errors.go
+  s_e8d5de05b9612d::t_6a2f4f3e055694 176-182
+cli/go.mod
+  s_e8d5de05b9612d::t_6a2f4f3e055694 7
+sdk-typescript/src/__tests__/Import.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-108
+sdk-python/tests/test_pty_handle.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 7,74-75,77-78,83-92,465-570
+  s_e8d5de05b9612d::t_9f702c1202972f 571-572
+sdk-typescript/src/__tests__/post-build.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 15-25,40-41,66-70,74,78-82,182-296
+sdk-typescript/src/utils/NodeLoaders.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-69
+artifacts/sdk-docs/typescript-sdk/daytona.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 231-234,251-253,317-323,336,344-350
+  s_e8d5de05b9612d::t_4ee6d54017c506 351-352
+sdk-go/README.md
+  s_e8d5de05b9612d::t_6a2f4f3e055694 63-65
+hack/request-media-types.mjs
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-77
+openapi-specs/toolbox.json
+  s_e8d5de05b9612d::t_6a2f4f3e055694 954,983-988,1000,1471,2844,4566,4600,5215-5235,5853
+sdk-go/pkg/daytona/VERSION
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1
+sdk-typescript/runtime-tests/webpack-cjs/package.json
+  s_e8d5de05b9612d::t_6a2f4f3e055694 5-6
+sdk-typescript/src/__tests__/DaytonaError.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 279-300
+sdk-typescript/scripts/post-build.js
+  s_e8d5de05b9612d::t_6a2f4f3e055694 31-49,65-136
+sdk-go/pkg/daytona/computer_use_test.go
+  s_e8d5de05b9612d::t_6a2f4f3e055694 9,18,414-449
+  s_e8d5de05b9612d::t_b3509a833d43d2 450
+sdk-python/src/daytona/handle/pty_handle.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 129,275-278
+sdk-typescript/runtime-tests/webpack-cjs/webpack.config.cjs
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-9
+hack/check-request-media-types.mjs
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-36
+sdk-java/src/test/java/io/daytona/sdk/SandboxTest.java
+  s_e8d5de05b9612d::t_6a2f4f3e055694 535-588
+sdk-typescript/src/__tests__/ErrorNamesMinified.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-91
+hack/python-client/openapi-templates/pyproject.mustache
+  s_e8d5de05b9612d::t_6a2f4f3e055694 46,48-49,61-62,67,75,80-81,90-91
+sdk-ruby/lib/daytona/sandbox_nodes.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 538,559-560,567,569-588,592-595,597
+hack/check-request-media-types.test.mjs
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-196
+artifacts/sdk-docs/go-sdk/errors.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 114-120
+sdk-typescript/src/__tests__/UntracedRequire.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-186
+sdk-typescript/src/Sandbox.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 552-553,570-574,578-582,978,980-982,989-996
+sdk-typescript/src/utils/DockerIgnore.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-631
+sdk-go/pkg/daytona/sandbox_test.go
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1236
+sdk-typescript/src/__tests__/ObjectStorage.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 13-20,39,64-69,91,188-193,292-612
+sdk-python/src/daytona/handle/async_pty_handle.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 16,145-149,153-159,163-175
+sdk-typescript/src/__tests__/NodeLoaders.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-59
+artifacts/sdk-docs/python-sdk/sync/daytona.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 221,223-225,245-247
+artifacts/sdk-docs/python-sdk/async/async-sandbox.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 237-238,257-258,270-279,538,540-542,549-560
+sdk-ruby/spec/daytona/sandbox_nodes_spec.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 228-256,374-426
+  s_e8d5de05b9612d::t_58a423984b9a4e 427
+sdk-ruby/README.md
+  s_e8d5de05b9612d::t_6a2f4f3e055694 61-63
+sdk-ruby/spec/daytona/process_spec.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 323-421
+sdk-ruby/lib/daytona/sdk/errors.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 70-74
+sdk-typescript/runtime-tests/nextjs/app/api/sandboxes/route.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 5-7,11-33,39,41,43-44
+sdk-ruby/spec/daytona/util_spec.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 54-121
+analytics-api-client-python-async/pyproject.toml
+  s_e8d5de05b9612d::t_6a2f4f3e055694 13-17
+sdk-python/tests/test_dockerignore.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 7,104-295,308-309,323-328
+  s_e8d5de05b9612d::t_237d6e21dcb20d 329-330
+examples/go/go.mod
+  s_e8d5de05b9612d::t_6a2f4f3e055694 13-14,22,27-28
+artifacts/sdk-docs/java-sdk/sandbox.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 157,159-161,172,174
+sdk-typescript/src/ComputerUse.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 644-646,649-651,669-674,681-686,697-700,720-723
+sdk-ruby/spec/daytona/sandbox_update_env_spec.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-48
+sdk-java/src/main/java/io/daytona/sdk/ComputerUse.java
+  s_e8d5de05b9612d::t_6a2f4f3e055694 669,680-683,686-689,699-714,726-729,739-742
+sdk-go/pkg/daytona/sandbox.go
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1234-1235,1260-1272,1591-1592,1594-1597,1608-1609
+artifacts/sdk-docs/python-sdk/sync/computer-use.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1065-1067,1082-1088,1108-1114,1133-1137,1150-1153,1186-1188
+  s_e8d5de05b9612d::t_94b891f5420ae1 1189
+artifacts/sdk-docs/typescript-sdk/computer-use.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1020-1023,1050-1053,1076-1078,1088-1093,1111-1116,1130-1135
+artifacts/sdk-docs/java-sdk/computer-use.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 638,651-654,663-666,674-688,704-707,719-721
+  s_e8d5de05b9612d::t_4e6bc870288ad0 722
+sdk-java/src/test/java/io/daytona/sdk/ComputerUseTest.java
+  s_e8d5de05b9612d::t_6a2f4f3e055694 6,45,233-256
+  s_e8d5de05b9612d::t_60bb9db62aa065 257
+sdk-python/src/daytona/_async/computer_use.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 774-776,787-791,808-814,828-832,843-846,871-873
+  s_e8d5de05b9612d::t_7fbbf729814f2d 874
+artifacts/sdk-docs/python-sdk/common/errors.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 121-126
+artifacts/sdk-docs/typescript-sdk/object-storage.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 42-43,54-55
+hack/npm-latest-guard.sh
+  s_e8d5de05b9612d::t_6a2f4f3e055694 36,40,100-103
+sdk-typescript/runtime-tests/nextjs/app/api/otel/route.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-23
+sdk-typescript/runtime-tests/nextjs/stub-api.js
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-61
+sdk-typescript/src/__tests__/Sandbox.updateEnv.server.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-111
+cli/mcp/tools/execute_command_test.go
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-80
+sdk-typescript/runtime-tests/nextjs/next.config.js
+  s_e8d5de05b9612d::t_6a2f4f3e055694 4-20
+sdk-typescript/src/utils/Import.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 10,12,20-22,39-46,62-122,134,167,170
+artifacts/sdk-docs/ruby-sdk/daytona.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 181-184,195-205
+  s_e8d5de05b9612d::t_bfa6e1a3b981e3 206
+artifacts/sdk-docs/ruby-sdk/sandbox.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 868,870-872,884-895,979-980,1003-1012
+  s_e8d5de05b9612d::t_7de5b0f11b5781 1013
+.github/actions/setup-toolchain/action.yml
+  s_e8d5de05b9612d::t_6a2f4f3e055694 72
+sdk-ruby/lib/daytona/util.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 19-23,25-29,31-79,81-89,91-93,96-104
+sdk-ruby/lib/daytona/daytona.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 135-138,143-150,373,377-380,383-384,451-488,503-515,517-520,531,539,553-591,637-640
+sdk-ruby/lib/daytona/sandbox.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 422,424-426,432-439,509-510,525-535
+package.json
+  s_e8d5de05b9612d::t_6a2f4f3e055694 25-26,31-32,45,54-60,69,82-84
+sdk-go/pkg/daytona/computer_use.go
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1107-1120,1153-1160,1170-1172,1192-1196,1222-1226
+sdk-ruby/lib/daytona/process.rb
+  s_e8d5de05b9612d::t_6a2f4f3e055694 276-280,293-297,299,304-305,310-311,355-359,372-376,378,383-384,389-390
+sdk-typescript/runtime-tests/esbuild-cjs/package.json
+  s_e8d5de05b9612d::t_6a2f4f3e055694 5
+sdk-python/tests/conftest.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 10,12-13,169-231
+  s_e8d5de05b9612d::t_14d061c39f21a3 232-233
+sdk-typescript/src/__tests__/Snapshot.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 230-234,239
+artifacts/sdk-docs/typescript-sdk/errors.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 89,111-113
+  s_e8d5de05b9612d::t_056ac70ce2645b 114
+artifacts/sdk-docs/python-sdk/sync/sandbox.mdx
+  s_e8d5de05b9612d::t_6a2f4f3e055694 236-237,256-257,269-278,537,539-541,548-559
+sdk-python/src/daytona/_sync/computer_use.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 773-775,786-790,807-813,827-831,842-845,870-872
+  s_e8d5de05b9612d::t_04fe90db182900 873
+.github/workflows/pr_checks.yaml
+  s_e8d5de05b9612d::t_6a2f4f3e055694 105-110,177-223
+  s_e8d5de05b9612d::t_7e49c793b4887f 224
+hack/python-floors-check.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-118
+sdk-python/src/daytona/common/errors.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 123-128
+sdk-typescript/src/ObjectStorage.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 11-12,16-45,96-97,101-106,114-115,117,129,139,142-146,154-169,258,260,279-302,304-312,319
+sdk-typescript/src/__tests__/Image.test.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 530-532,698-736,810-814,851-857,863-869,1024,1102-1104
+sdk-python/src/daytona/_async/daytona.py
+  s_e8d5de05b9612d::t_6a2f4f3e055694 786,788-790,805-807
+sdk-typescript/runtime-tests/webpack-cjs/run.sh
+  s_e8d5de05b9612d::t_6a2f4f3e055694 10-17,20,23-27
+sdk-typescript/src/Daytona.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 895-901,912-919,1109-1112,1121-1123
+sdk-typescript/src/utils/UntracedRequire.ts
+  s_e8d5de05b9612d::t_6a2f4f3e055694 1-123
+cli/mcp/tools/computer_use_recording.go
+  s_e8d5de05b9612d::t_6a2f4f3e055694 107
+api-client-go/VERSION
+  s_e8d5de05b9612d::t_479105d7ea826d 1
+api-client-python-async/pyproject.toml
+  s_e8d5de05b9612d::t_341c99194e3600 14-18
+api-client-python/pyproject.toml
+  s_e8d5de05b9612d::t_a339c714f8cb61 15-17
+examples/go/go.sum
+  s_e8d5de05b9612d::t_914482fb3fecd8 5-8,11-12,27-30,35-36
+poetry.lock
+  s_e8d5de05b9612d::t_a0cf8c695aa134 1090-1093,1095-1100,1102,1104,1106-1107,1125-1127,1145-1149,1166-1168,1186-1190,1207-1209,1227-1231
+sdk-go/go.sum
+  s_e8d5de05b9612d::t_51454bdb942664 5-8,11-12,27-30,35-36,45-47
+toolbox-api-client-go/VERSION
+  s_e8d5de05b9612d::t_7e15f418023fa9 1
+toolbox-api-client-go/api/openapi.yaml
+  s_e8d5de05b9612d::t_aaefe3a7d68987 814-817,839-844,857-860,1274,2445,4390,4424,5099-5105,5108-5121,5815-5818
+toolbox-api-client-go/api_computer_use.go
+  s_e8d5de05b9612d::t_af75ce5fdec3bd 441,469,4230,4315-4325,4469
+toolbox-api-client-go/api_server.go
+  s_e8d5de05b9612d::t_e6594e1da743f5 112,223
+toolbox-api-client-go/model_daemon_error_code.go
+  s_e8d5de05b9612d::t_81dda0982d10b8 43,80
+toolbox-api-client-go/model_initialize_request.go
+  s_e8d5de05b9612d::t_e6ad7038042a93 22-28,52-275,318-338,364-370
+toolbox-api-client-go/model_recording.go
+  s_e8d5de05b9612d::t_742540e265b3b2 30
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/api/ComputerUseApi.java
+  s_e8d5de05b9612d::t_b5f585d9cbea0d 3963,4020,4030,4041,4051,4063,4074,4276,4297,4319
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/api/ServerApi.java
+  s_e8d5de05b9612d::t_068bd108fb196d 124,253
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/model/DaemonErrorCode.java
+  s_e8d5de05b9612d::t_b727d755e0e517 74-75
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/model/InitializeRequest.java
+  s_e8d5de05b9612d::t_485673498bc8be 53-87,96-228,302-309,315,322-328,349,368-388
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/model/Recording.java
+  s_e8d5de05b9612d::t_3dd8187d045d64 236
+toolbox-api-client-java/src/test/java/io/daytona/toolbox/client/api/ComputerUseApiTest.java
+  s_e8d5de05b9612d::t_177cdffe97a1e8 475,502
+toolbox-api-client-java/src/test/java/io/daytona/toolbox/client/model/InitializeRequestTest.java
+  s_e8d5de05b9612d::t_c0753a1b80fc5d 40-95
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/api/computer_use_api.py
+  s_e8d5de05b9612d::t_72a59cd5375374 7909,7946,7979,8016,8049,8086,8436,8506,8576
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/api/server_api.py
+  s_e8d5de05b9612d::t_a6a32b5514d283 279-291,558-570
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/models/daemon_error_code.py
+  s_e8d5de05b9612d::t_e125496386b670 50
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/models/initialize_request.py
+  s_e8d5de05b9612d::t_ca8785d2dfa6b4 20,32-38,41,100-106
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/models/recording.py
+  s_e8d5de05b9612d::t_beb84195137bfe 39
+toolbox-api-client-python-async/pyproject.toml
+  s_e8d5de05b9612d::t_b85caf31f4c1aa 14-18
+toolbox-api-client-python/daytona_toolbox_api_client/api/computer_use_api.py
+  s_e8d5de05b9612d::t_09ae131206999d 7909,7946,7979,8016,8049,8086,8436,8506,8576
+toolbox-api-client-python/daytona_toolbox_api_client/api/server_api.py
+  s_e8d5de05b9612d::t_5923666b46b03a 279-291,558-570
+toolbox-api-client-python/daytona_toolbox_api_client/models/daemon_error_code.py
+  s_e8d5de05b9612d::t_d4b2164bbf9fce 50
+toolbox-api-client-python/daytona_toolbox_api_client/models/initialize_request.py
+  s_e8d5de05b9612d::t_248fda34a8f9e8 20,32-38,41,100-106
+toolbox-api-client-python/daytona_toolbox_api_client/models/recording.py
+  s_e8d5de05b9612d::t_7fa306b0418ded 39
+toolbox-api-client-python/pyproject.toml
+  s_e8d5de05b9612d::t_61e58147d69c81 15-17
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/api/computer_use_api.rb
+  s_e8d5de05b9612d::t_715c990a7bb177 1881,1891,2002,2012
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/api/server_api.rb
+  s_e8d5de05b9612d::t_ee5263159fecf9 55-59,123-127
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/models/daemon_error_code.rb
+  s_e8d5de05b9612d::t_1fc6b07988c865 39,53
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/models/initialize_request.rb
+  s_e8d5de05b9612d::t_bb8c16feca7d48 18-31,37-43,61-67,94-121,147-153,166
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/models/recording.rb
+  s_e8d5de05b9612d::t_49a3143f5b9c08 32
+toolbox-api-client/src/api/computer-use-api.ts
+  s_e8d5de05b9612d::t_29c8a71da785ce 1085,1148,1825,1850,2236,2255,2650,2671
+toolbox-api-client/src/models/daemon-error-code.ts
+  s_e8d5de05b9612d::t_213ab44cf5d165 40
+toolbox-api-client/src/models/initialize-request.ts
+  s_e8d5de05b9612d::t_a492f4075a2f18 18-24
+toolbox-api-client/src/models/recording.ts
+  s_e8d5de05b9612d::t_efb25ef0adf75f 25-27
+yarn.lock
+  s_e8d5de05b9612d::t_f6f5614344eae0 48-50,52,57,61-63,65-68,76,80-82,92,96-98,100,105,109-111,113,120,124-126,128-135,141,145-147,149-150,155,159-161,163-168,174,178-180,182,187,191-193,195-197,202,206-208,210-211,216,220-222,231-232,236-238,240,246,250-252,254,262,278-280,282-283,288,3062-3064,3073,3094-3096,3098-3099,3117,3121-3123,3125-3126,3131,3139,3143-3145,3149-3150,3171,3175-3177,3189-3190,3216,3220-3222,3227-3229,3234-3236,3241-3243,3248-3250,3255-3257,3262-3264,3269-3271,3276-3278,3283-3285,3290-3292,3295-3299,3305,3323,3327-3329,3331-3333,3342,3346-3348,3350-3351,3356,3366,3370-3372,3374-3375,3381-3386,3400,3404-3406,3409-3410,3453,3457-3459,3461,3464,3469,3473-3475,3490,3496,3712,3764,5838-5841,6795-6796,6800-6806,6810-6811,6826,6842-6844,6849,7016-7018,7024-7025,8386-8388,8390,8393,10134-10136,10147,10379-10381,10388,10394,10398-10400,10412,11220-11222,11231-11240,11363,11653-11655,11659,11662-11663,11665,11669-11671,11673,11676-11677,12436-12438,12445,12448,12513-12516,13905
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c1a955595100476d5f735403a2c3d62d99cb6877",
+  "prompts": {},
+  "sessions": {
+    "s_e8d5de05b9612d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc423d61cffefa7r6T1LWk8Kms",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

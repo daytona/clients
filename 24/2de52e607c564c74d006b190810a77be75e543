@@ -1,0 +1,54 @@
+changelog.d/797.fixed.md
+  h_e7759ddd73fa65 1-10
+changelog.d/cli-exec-shell-login.added.md
+  h_e7759ddd73fa65 1-7
+cli/README.md
+  h_e7759ddd73fa65 107,268-277
+cli/cmd/sandbox_exec.go
+  h_e7759ddd73fa65 68,74-81,89-105,190-191
+cli/cmd/sandbox_exec_shell_test.go
+  h_e7759ddd73fa65 1-103
+cli/cmd/sandbox_session.go
+  h_e7759ddd73fa65 397-399,425-437
+sdk-python/gen/gen_sync.py
+  h_e7759ddd73fa65 109,117,759-763,774,776-777,779
+sdk-python/src/daytona/_client.py
+  h_e7759ddd73fa65 24,588,666
+sdk-python/src/daytona/v2/_sync/computer_use.py
+  h_e7759ddd73fa65 90-100
+sdk-python/src/daytona/v2/_sync/daytona.py
+  h_e7759ddd73fa65 14,791-802
+sdk-python/src/daytona/v2/_sync/interpreter.py
+  h_e7759ddd73fa65 14,181-183
+sdk-python/src/daytona/v2/_sync/process.py
+  h_e7759ddd73fa65 14,618-620
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  h_e7759ddd73fa65 14,892-902
+sdk-python/src/daytona/v2/_sync/session.py
+  h_e7759ddd73fa65 14,139-141
+sdk-python/src/daytona/v2/build_logs.py
+  h_e7759ddd73fa65 184,186
+sdk-python/src/daytona/v2/errors.py
+  h_e7759ddd73fa65 7,1121-1128
+sdk-python/src/daytona/v2/filesystem.py
+  h_e7759ddd73fa65 106,108,110
+sdk-python/src/daytona/v2/process.py
+  h_e7759ddd73fa65 1334-1339
+sdk-python/src/daytona/v2/sandbox_volumes.py
+  h_e7759ddd73fa65 29-34
+sdk-python/src/daytona/v2/session.py
+  h_e7759ddd73fa65 8,168-173
+sdk-python/tests/test_type_hints_resolve.py
+  h_e7759ddd73fa65 1-157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "242de52e607c564c74d006b190810a77be75e543",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

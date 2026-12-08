@@ -1,0 +1,54 @@
+AGENTS.md
+  h_e7759ddd73fa65 804-806,808-811,1038-1043
+changelog.d/process-wait-record-reads.changed.md
+  h_e7759ddd73fa65 5-10
+changelog.d/wait-poll-spacing.changed.md
+  h_e7759ddd73fa65 9-11
+sdk-go/README.md
+  h_e7759ddd73fa65 378-384,391-392
+sdk-go/auth_sandbox.go
+  h_e7759ddd73fa65 57-60,74
+sdk-go/process_handle.go
+  h_e7759ddd73fa65 23-26,98-103
+sdk-go/sandbox_wait_probe.go
+  h_e7759ddd73fa65 64-66
+sdk-go/sandbox_wait_probe_test.go
+  h_e7759ddd73fa65 175-201
+sdk-go/wait_request_budget_test.go
+  h_e7759ddd73fa65 9,252-276,395-430
+sdk-python/README.md
+  h_e7759ddd73fa65 1475-1480,1489-1490
+sdk-python/src/daytona/v2/process.py
+  h_e7759ddd73fa65 265-267,282,287-288
+sdk-python/src/daytona/v2/sandbox.py
+  h_e7759ddd73fa65 1228-1232,1353,1357-1363
+sdk-python/tests/test_process_wait_rounds.py
+  h_e7759ddd73fa65 175-195
+sdk-python/tests/test_wait_read_retries.py
+  h_e7759ddd73fa65 36,554-555,559,561,566-568,594-597,599,617-632
+sdk-python/tests/test_wait_request_budget.py
+  h_e7759ddd73fa65 112
+sdk-typescript/README.md
+  h_e7759ddd73fa65 1413-1419,1428-1429
+sdk-typescript/src/v2/ProcessHandle.ts
+  h_e7759ddd73fa65 63-65,94-96
+sdk-typescript/src/v2/sandboxWait.ts
+  h_e7759ddd73fa65 299-300,340-341,345,388,390
+sdk-typescript/tests/process-wait-rounds.test.ts
+  h_e7759ddd73fa65 128-141
+sdk-typescript/tests/wait-read-retries.test.ts
+  h_e7759ddd73fa65 98-100,104,347-353,361-377
+sdk-typescript/tests/wait-request-budget.test.ts
+  h_e7759ddd73fa65 101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4ac5cf42d9a5e57fc2c78537c67b3c9af04fac52",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

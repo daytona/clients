@@ -1,0 +1,29 @@
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_4e3f9dcca99e0b::t_ed91e710e4985b 208-210
+sdk-go/sandbox_create.go
+  s_4e3f9dcca99e0b::t_ed91e710e4985b 42-44
+sdk-python/src/daytona/v2/sandbox.py
+  s_4e3f9dcca99e0b::t_ed91e710e4985b 1958-1963
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_4e3f9dcca99e0b::t_ed91e710e4985b 183-188
+sdk-python/src/daytona/v2/daytona.py
+  s_4e3f9dcca99e0b::t_ed91e710e4985b 390-392
+sdk-typescript/src/v2/Daytona.ts
+  s_4e3f9dcca99e0b::t_ed91e710e4985b 224-226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e05df67752b32f4e48ec7c361ec0eecdae236ab6",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

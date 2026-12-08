@@ -1,0 +1,21 @@
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_ae610dbd64f498 2349-2367
+  s_4e3f9dcca99e0b::t_b66eb664f05c97 2336-2340
+  s_4e3f9dcca99e0b::t_4329366ff2d835 2293-2297,2312-2318,2322-2335,2341-2348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d99f97c82bb6a9c623ad3ce6ed35dde6ebb26f26",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

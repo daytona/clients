@@ -1,0 +1,21 @@
+changelog.d/image-list-region.added.md
+  s_45145ad3be73b5::t_139ea693064bf4 1-5
+changelog.d/cli-image-list-region.changed.md
+  s_45145ad3be73b5::t_efe19d67dacdea 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e533b430acebde08af86f69133afc32afb5f0a0b",
+  "prompts": {},
+  "sessions": {
+    "s_45145ad3be73b5": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "fc1c9af4-279e-4d6d-aed7-cdd3eb4542e0",
+        "model": "gemini-4-neon"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

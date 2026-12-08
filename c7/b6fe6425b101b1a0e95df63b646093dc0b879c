@@ -1,0 +1,35 @@
+sdk-python/src/daytona/v2/_desktop_core.py
+  s_452c5947994872::t_00c1c4c6e2eb94 9,67-74
+sdk-python/src/daytona/v2/sandbox.py
+  s_452c5947994872::t_112ef5bb5ee420 545-549
+sdk-python/README.md
+  s_452c5947994872::t_112ef5bb5ee420 828-831
+sdk-python/src/daytona/v2/daytona.py
+  s_452c5947994872::t_bdd8f07f708692 497-501,734-753,755
+  s_452c5947994872::t_639aad24dca7e2 824-827,846-853
+  s_452c5947994872::t_da45720d559b10 854
+sdk-python/src/daytona/v2/desktop.py
+  s_452c5947994872::t_00c1c4c6e2eb94 9,42-43
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_452c5947994872::t_00c1c4c6e2eb94 725-729
+sdk-python/tests/test_desktop_settings.py
+  s_452c5947994872::t_00c1c4c6e2eb94 12,112-119,349-387
+  s_452c5947994872::t_09bd72909dc670 163,184,200
+  s_452c5947994872::t_051cb8ec3c209a 167-169,172,177
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7b6fe6425b101b1a0e95df63b646093dc0b879c",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

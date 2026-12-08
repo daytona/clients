@@ -1,0 +1,67 @@
+mcp/DEVELOPMENT.md
+  s_8247ab20aef6a4::t_b6761b93a6890d 112-117
+mcp/sandboxtools/contract_schema_test.go
+  s_db18d7a85500fe::t_48fc901c1e32ba 164,166-168,170-184,186-194,196
+mcp/sandboxtools/list_files.go
+  s_8fbde9be3292ed::t_2def3af0c92d52 18-19,58,61
+mcp/sandboxtools/process_exec.go
+  s_8fbde9be3292ed::t_baba5b7ab5b05d 22
+mcp/sandboxtools/process_exec_create.go
+  s_e46ef3d5f750b3::t_db4af1e739a1f6 21
+mcp/sandboxtools/process_exec_test.go
+  s_8247ab20aef6a4::t_1f7634d2c49156 12,194-266
+mcp/sandboxtools/process_list.go
+  s_8fbde9be3292ed::t_e4df7c469d6667 20-22,39,102-103
+mcp/sandboxtools/process_logs.go
+  s_8fbde9be3292ed::t_2de576c4472408 17-19
+mcp/sandboxtools/read_file.go
+  s_e46ef3d5f750b3::t_85d6cb8ffc2be5 17-19,62
+mcp/sandboxtools/read_text.go
+  s_e46ef3d5f750b3::t_0d3fee1f4e3522 30
+mcp/sandboxtools/results.go
+  s_8fbde9be3292ed::t_5e2e46c8403522 25-26,32
+mcp/sandboxtools/run.go
+  s_8fbde9be3292ed::t_23f00aa3480640 12-13,81-85,88,115,117,123,125,128,132,135,139,143,146,152,159-181
+mcp/sandboxtools/scan_limits_test.go
+  s_e46ef3d5f750b3::t_f7e9dc0548f42f 146-149,159
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "30ee46b89079e66750469898e662609a1d1509c6",
+  "prompts": {},
+  "sessions": {
+    "s_8247ab20aef6a4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec437affeaW61R0kSdKVWiu",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_8fbde9be3292ed": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_df1bf4b86ffefEbsRBSBnZm8CD",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_db18d7a85500fe": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec3979ffepS5OUXYspjhg19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_e46ef3d5f750b3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4f7c35fffeNJypx8O7avfD95",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,19 @@
+sdk-typescript/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_31f29d5d401955 18-22,60-66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "673282bd30e33d74c4df0cc6e23f91e0702e9f1a",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

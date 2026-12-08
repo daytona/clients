@@ -1,0 +1,58 @@
+sdk-python/tests/test_task_cancellation.py
+  s_25db0be8d4beee::t_5260282e28ea6f 14,107-115,129,137,144,153,175,199
+  s_25db0be8d4beee::t_1192de4b6d9084 25-26
+  s_25db0be8d4beee::t_1b0fde674f0960 1-13,15-24,27-106,116-128,130-136,138-143,145-152,154-174,176-198,200-204
+changelog.d/ts-abort-signal.added.md
+  s_25db0be8d4beee::t_41934889471396 1-11
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_25db0be8d4beee::t_fa7471b0a82aa9 27,29,103-104,107,184,187,196,221,231
+  s_25db0be8d4beee::t_bdecd66509df7b 106
+  s_25db0be8d4beee::t_3d955fa7570b59 25
+sdk-typescript/src/v2/Process.ts
+  s_25db0be8d4beee::t_464f7bd71c1250 158-159,164-165
+  s_25db0be8d4beee::t_b06ee559e3fa8c 42
+sdk-typescript/src/v2/filesystemInputs.ts
+  s_25db0be8d4beee::t_71adbc8a969fe1 29
+  s_25db0be8d4beee::t_ab504faf4ad12f 6
+sdk-typescript/src/v2/types.ts
+  s_25db0be8d4beee::t_e2640c5827b0d6 1207
+  s_25db0be8d4beee::t_23b1658f33d3f5 1102-1109,1208,1226-1231,1386-1394,1402-1409
+sdk-typescript/src/v2/Git.ts
+  s_25db0be8d4beee::t_4be206bbec993c 31-37,58-64,102,106,108
+  s_25db0be8d4beee::t_bdecd66509df7b 143,145,231,233,247,249,341-347
+  s_25db0be8d4beee::t_370a82c5bac00d 144,232,248,348-349,357
+  s_25db0be8d4beee::t_af2cbe0f1b6650 17
+sdk-typescript/tests/abort-signal.test.ts
+  s_25db0be8d4beee::t_ae335f9cd56fae 191,204-205,209-210
+  s_25db0be8d4beee::t_41a58927ef0ba8 1-190,192-203,206-208,211-237
+sdk-typescript/src/v2/Interpreter.ts
+  s_25db0be8d4beee::t_fc45800d15640c 30,114,123,145,148,184-188,228-229,236,242,252,258,261,266,273,275-276,380,384,453-460,464,476,478,481,665,669-677,684,701,707,723,725,728
+  s_25db0be8d4beee::t_55003e9547d95c 33,35,49,80,85,92,98-109
+sdk-python/README.md
+  s_25db0be8d4beee::t_6da0a45153cf69 1069-1076,1324-1328,1398-1399
+sdk-typescript/src/v2/ProcessRun.ts
+  s_25db0be8d4beee::t_cf30ec08fd4ce0 19,30,35,47,51,62,67-81,92,108,112
+sdk-typescript/src/v2/abort.ts
+  s_25db0be8d4beee::t_fd236856a52d1b 1-41
+sdk-typescript/README.md
+  s_25db0be8d4beee::t_881b4a82f84472 909-924,1259-1263
+  s_25db0be8d4beee::t_3c16b9db801456 1180-1185
+sdk-typescript/src/v2/Session.ts
+  s_25db0be8d4beee::t_464f7bd71c1250 65-72,77,117-118
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d81db97197c7e452d081c6b79dd067b7d2ef485a",
+  "prompts": {},
+  "sessions": {
+    "s_25db0be8d4beee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdadb67effeK1EzV9N4RqeywK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,1011 @@
+.github/workflows/sdk-ci.yaml
+  s_4e3f9dcca99e0b::t_948991651c8d37 517-544
+README.md
+  s_4e3f9dcca99e0b::t_b7438b772147db 97-100
+changelog.d/cli-outbound-proxy-flags.added.md
+  s_4e3f9dcca99e0b::t_2bef403d5def63 1-6
+changelog.d/docs-search-free-text.changed.md
+  s_4e3f9dcca99e0b::t_73dcfd3e5ae1ac 1-8
+changelog.d/python-sync-strict-types.fixed.md
+  s_4e3f9dcca99e0b::t_830412fdf607d5 1-6
+changelog.d/python-type-completeness.fixed.md
+  s_4e3f9dcca99e0b::t_3f36b5bdb7408e 1-7
+changelog.d/sdk-outbound-proxy.added.md
+  s_4e3f9dcca99e0b::t_7eb95191e70114 1-13
+changelog.d/sdk-typescript-network-policy-keys.fixed.md
+  s_4e3f9dcca99e0b::t_1093b3a9a9d147 1-5
+changelog.d/typescript-handle-identity-text.changed.md
+  s_4e3f9dcca99e0b::t_4ab46b0522261b 1-10
+cli/cmd/sandbox_create.go
+  s_4e3f9dcca99e0b::t_5d55dd84b08e53 44-45,227-229
+cli/cmd/sandbox_create_helpers.go
+  s_4e3f9dcca99e0b::t_58fe4e93739e9f 190-191,198-202
+cli/cmd/sandbox_outbound_proxy.go
+  s_4e3f9dcca99e0b::t_0fd53fc412cc5c 1-67
+cli/cmd/sandbox_outbound_proxy_test.go
+  s_4e3f9dcca99e0b::t_a73bd3fc7ae351 1-146
+cli/cmd/sandbox_search.go
+  s_4e3f9dcca99e0b::t_710c962f0e381a 64
+cli/cmd/sandbox_settings.go
+  s_4e3f9dcca99e0b::t_4f04e68db96b7c 422,427-430,432-433,440-442,445-451,458-462,491
+scripts/python_type_completeness.py
+  s_4e3f9dcca99e0b::t_2bfd1663e645ee 1-120
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_bf709a8f4a8704 138-143,420-445
+sdk-go/network_policy.go
+  s_4e3f9dcca99e0b::t_667a5425ea6cfb 6-9,23-47,60-61,93-101,123-130,134-138
+sdk-go/network_policy_parse.go
+  s_4e3f9dcca99e0b::t_af6708443f5ad3 61,83-88,92-109
+sdk-go/network_policy_proxy_test.go
+  s_4e3f9dcca99e0b::t_94c7132d0b3167 1-193
+sdk-go/sandbox_network.go
+  s_4e3f9dcca99e0b::t_4b2df5dae2a5c8 16-19
+sdk-go/sandbox_search.go
+  s_4e3f9dcca99e0b::t_011889815da3b5 19-22
+sdk-go/sandbox_search_options.go
+  s_4e3f9dcca99e0b::t_e7d11fa8730e5b 13-17
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_94bf498836c6aa 403-418
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_2dd37acff96f42 462-463,472-477,517-532
+sdk-python/gen/gen_sync.py
+  s_4e3f9dcca99e0b::t_ca78103a057b0d 110,115,118-122,126-139,479,763-882,888-903,921
+sdk-python/gen/templates/model_generic.mustache
+  s_4e3f9dcca99e0b::t_7f3b901d18e7bb 152
+sdk-python/gen/templates/model_oneof.mustache
+  s_4e3f9dcca99e0b::t_8217007bc491ec 11,27
+sdk-python/pyproject.toml
+  s_4e3f9dcca99e0b::t_4d94fa09f0bca7 74-80
+sdk-python/src/daytona/v2/__init__.py
+  s_4e3f9dcca99e0b::t_521137a516c303 354-355,648-649
+sdk-python/src/daytona/v2/_exports.py
+  s_4e3f9dcca99e0b::t_a0762cac61e132 247-248
+sdk-python/src/daytona/v2/_gen/api/models/accept_invitation_request.py
+  s_4e3f9dcca99e0b::t_0ad9049d7ac5ee 78
+sdk-python/src/daytona/v2/_gen/api/models/accept_privacy_policy_request.py
+  s_4e3f9dcca99e0b::t_d8f31a2ee43829 41
+sdk-python/src/daytona/v2/_gen/api/models/add_project_members_request.py
+  s_4e3f9dcca99e0b::t_020d10cd848267 41
+sdk-python/src/daytona/v2/_gen/api/models/add_project_service_account_request.py
+  s_4e3f9dcca99e0b::t_b60ddcffbafea6 41
+sdk-python/src/daytona/v2/_gen/api/models/analytics_config.py
+  s_4e3f9dcca99e0b::t_c3b64f9379f863 43
+sdk-python/src/daytona/v2/_gen/api/models/async_operation.py
+  s_4e3f9dcca99e0b::t_928632c4d130c6 42
+sdk-python/src/daytona/v2/_gen/api/models/audit_action_group.py
+  s_4e3f9dcca99e0b::t_884664c007e06e 42
+sdk-python/src/daytona/v2/_gen/api/models/audit_action_list.py
+  s_4e3f9dcca99e0b::t_7b14b93da8fab0 42
+sdk-python/src/daytona/v2/_gen/api/models/audit_config.py
+  s_4e3f9dcca99e0b::t_e435286f1796f2 41
+sdk-python/src/daytona/v2/_gen/api/models/audit_log_entry.py
+  s_4e3f9dcca99e0b::t_e32fc307e6181a 61
+sdk-python/src/daytona/v2/_gen/api/models/audit_log_page.py
+  s_4e3f9dcca99e0b::t_2bbd45b81e2b90 43
+sdk-python/src/daytona/v2/_gen/api/models/automatic_top_up.py
+  s_4e3f9dcca99e0b::t_d3fb1ae86f432c 44
+sdk-python/src/daytona/v2/_gen/api/models/balance.py
+  s_4e3f9dcca99e0b::t_e37a6542ee9d8e 52
+sdk-python/src/daytona/v2/_gen/api/models/balance_applicable_to.py
+  s_4e3f9dcca99e0b::t_586dda076ef30f 42
+sdk-python/src/daytona/v2/_gen/api/models/balance_notification.py
+  s_4e3f9dcca99e0b::t_67b56952872ea2 43
+sdk-python/src/daytona/v2/_gen/api/models/balance_page.py
+  s_4e3f9dcca99e0b::t_629624ade47fbf 43
+sdk-python/src/daytona/v2/_gen/api/models/billing_address.py
+  s_4e3f9dcca99e0b::t_72cafeae9d9547 46
+sdk-python/src/daytona/v2/_gen/api/models/billing_contact.py
+  s_4e3f9dcca99e0b::t_811c5775667de5 42
+sdk-python/src/daytona/v2/_gen/api/models/billing_period.py
+  s_4e3f9dcca99e0b::t_b603e42615933c 43
+sdk-python/src/daytona/v2/_gen/api/models/billing_plan.py
+  s_4e3f9dcca99e0b::t_b61408cc5bf2e1 53
+sdk-python/src/daytona/v2/_gen/api/models/billing_profile.py
+  s_4e3f9dcca99e0b::t_0c148df17e93df 47
+sdk-python/src/daytona/v2/_gen/api/models/billing_session.py
+  s_4e3f9dcca99e0b::t_f00dc0843006a4 43
+sdk-python/src/daytona/v2/_gen/api/models/billing_tax_id.py
+  s_4e3f9dcca99e0b::t_ae50fa3370316f 43
+sdk-python/src/daytona/v2/_gen/api/models/billing_usage_period.py
+  s_4e3f9dcca99e0b::t_405fb36bf9cf61 52
+sdk-python/src/daytona/v2/_gen/api/models/bucket_credentials.py
+  s_4e3f9dcca99e0b::t_76e1b3a3c46cc0 43
+sdk-python/src/daytona/v2/_gen/api/models/bucket_options.py
+  s_4e3f9dcca99e0b::t_8e75cf3595b584 49
+sdk-python/src/daytona/v2/_gen/api/models/build_context_upload.py
+  s_4e3f9dcca99e0b::t_4ffa1e37e5ac16 91
+sdk-python/src/daytona/v2/_gen/api/models/build_context_upload_part.py
+  s_4e3f9dcca99e0b::t_482171a8554851 80
+sdk-python/src/daytona/v2/_gen/api/models/build_log_chunk.py
+  s_4e3f9dcca99e0b::t_f5f5de92dc12f0 43
+sdk-python/src/daytona/v2/_gen/api/models/build_log_done.py
+  s_4e3f9dcca99e0b::t_9b3863eac158ca 45
+sdk-python/src/daytona/v2/_gen/api/models/build_log_error.py
+  s_4e3f9dcca99e0b::t_a9ca277510eaa0 44
+sdk-python/src/daytona/v2/_gen/api/models/build_log_gap.py
+  s_4e3f9dcca99e0b::t_31f3212ff7386f 45
+sdk-python/src/daytona/v2/_gen/api/models/build_log_source_changed.py
+  s_4e3f9dcca99e0b::t_5db5263a5874d9 41
+sdk-python/src/daytona/v2/_gen/api/models/build_log_state.py
+  s_4e3f9dcca99e0b::t_b12efd72c2280e 44
+sdk-python/src/daytona/v2/_gen/api/models/build_log_unavailable.py
+  s_4e3f9dcca99e0b::t_60b4c5421b7e1d 41
+sdk-python/src/daytona/v2/_gen/api/models/build_logs_url.py
+  s_4e3f9dcca99e0b::t_04b2d1d37bb6f0 41
+sdk-python/src/daytona/v2/_gen/api/models/change_impact.py
+  s_4e3f9dcca99e0b::t_f8bb3bd5d64a32 42
+sdk-python/src/daytona/v2/_gen/api/models/charge.py
+  s_4e3f9dcca99e0b::t_4bfac64ab08b56 53
+sdk-python/src/daytona/v2/_gen/api/models/charge_page.py
+  s_4e3f9dcca99e0b::t_18adbbef6ece2c 43
+sdk-python/src/daytona/v2/_gen/api/models/complete_build_context_upload_request.py
+  s_4e3f9dcca99e0b::t_b55c6a389a3f5c 40
+sdk-python/src/daytona/v2/_gen/api/models/config.py
+  s_4e3f9dcca99e0b::t_d52eff6f851dc5 55
+sdk-python/src/daytona/v2/_gen/api/models/coupon_redemption.py
+  s_4e3f9dcca99e0b::t_11e41ce3f722cd 46
+sdk-python/src/daytona/v2/_gen/api/models/cpu_arch_availability.py
+  s_4e3f9dcca99e0b::t_afba1c37dd86ef 44
+sdk-python/src/daytona/v2/_gen/api/models/cpu_catalog.py
+  s_4e3f9dcca99e0b::t_4b0e28a859cea3 46
+sdk-python/src/daytona/v2/_gen/api/models/cpu_catalog_region.py
+  s_4e3f9dcca99e0b::t_7dd0bfeedbf072 44
+sdk-python/src/daytona/v2/_gen/api/models/cpu_type.py
+  s_4e3f9dcca99e0b::t_6f6712e95935e1 48
+sdk-python/src/daytona/v2/_gen/api/models/create_build_context_upload_request.py
+  s_4e3f9dcca99e0b::t_b2ef269cde06d5 45
+sdk-python/src/daytona/v2/_gen/api/models/create_image_request.py
+  s_4e3f9dcca99e0b::t_8d930e70270b50 47
+sdk-python/src/daytona/v2/_gen/api/models/create_invitation_request.py
+  s_4e3f9dcca99e0b::t_a0028ca308630a 43
+sdk-python/src/daytona/v2/_gen/api/models/create_macos_sandbox_request.py
+  s_4e3f9dcca99e0b::t_8be426b482bf5c 64
+sdk-python/src/daytona/v2/_gen/api/models/create_organization_api_key_request.py
+  s_4e3f9dcca99e0b::t_c0e97399abff29 45
+sdk-python/src/daytona/v2/_gen/api/models/create_organization_region_request.py
+  s_4e3f9dcca99e0b::t_833822be0b141b 43
+sdk-python/src/daytona/v2/_gen/api/models/create_organization_request.py
+  s_4e3f9dcca99e0b::t_01e0eb3e436299 42
+sdk-python/src/daytona/v2/_gen/api/models/create_organization_role_request.py
+  s_4e3f9dcca99e0b::t_b0c7e13eec26f9 45
+sdk-python/src/daytona/v2/_gen/api/models/create_project_api_key_request.py
+  s_4e3f9dcca99e0b::t_7f942b2aa7a406 47
+sdk-python/src/daytona/v2/_gen/api/models/create_project_request.py
+  s_4e3f9dcca99e0b::t_f3eee63193a21a 42
+sdk-python/src/daytona/v2/_gen/api/models/create_region_proxy_token_request.py
+  s_4e3f9dcca99e0b::t_eb6cea44fd3a46 43
+sdk-python/src/daytona/v2/_gen/api/models/create_region_registration_token_request.py
+  s_4e3f9dcca99e0b::t_9c839661bcecf5 42
+sdk-python/src/daytona/v2/_gen/api/models/create_reservation_request.py
+  s_4e3f9dcca99e0b::t_7968af11b7a6b9 42
+sdk-python/src/daytona/v2/_gen/api/models/create_reservations_bulk_request.py
+  s_4e3f9dcca99e0b::t_3d740170277f45 44
+sdk-python/src/daytona/v2/_gen/api/models/create_sandbox_from_snapshot_request.py
+  s_4e3f9dcca99e0b::t_f8e0c9291754e9 50
+sdk-python/src/daytona/v2/_gen/api/models/create_sandbox_image_request.py
+  s_4e3f9dcca99e0b::t_5fd7521d069b0c 42
+sdk-python/src/daytona/v2/_gen/api/models/create_sandbox_request.py
+  s_4e3f9dcca99e0b::t_3d7dd81490fc90 70
+sdk-python/src/daytona/v2/_gen/api/models/create_sandbox_signed_preview_url_request.py
+  s_4e3f9dcca99e0b::t_a033367f50d443 41
+sdk-python/src/daytona/v2/_gen/api/models/create_sandbox_snapshot_request.py
+  s_4e3f9dcca99e0b::t_8c7736d3f8cfd3 40
+sdk-python/src/daytona/v2/_gen/api/models/create_service_account_request.py
+  s_4e3f9dcca99e0b::t_4b93ae37a0e6be 44
+sdk-python/src/daytona/v2/_gen/api/models/create_sso_setup_link_request.py
+  s_4e3f9dcca99e0b::t_0c7ab113b53d65 41
+sdk-python/src/daytona/v2/_gen/api/models/create_top_up_session_request.py
+  s_4e3f9dcca99e0b::t_0282201c87e158 42
+sdk-python/src/daytona/v2/_gen/api/models/create_v0_sandbox_import_request.py
+  s_4e3f9dcca99e0b::t_fa6ca1a0600ab3 40
+sdk-python/src/daytona/v2/_gen/api/models/create_volume_request.py
+  s_4e3f9dcca99e0b::t_9aa684da32bbd6 45
+sdk-python/src/daytona/v2/_gen/api/models/decline_invitation_request.py
+  s_4e3f9dcca99e0b::t_4f110cd85eb860 78
+sdk-python/src/daytona/v2/_gen/api/models/desktop_config.py
+  s_4e3f9dcca99e0b::t_b8d1d1eab277ee 43
+sdk-python/src/daytona/v2/_gen/api/models/desktop_resolution.py
+  s_4e3f9dcca99e0b::t_e62ac7c4509eb7 42
+sdk-python/src/daytona/v2/_gen/api/models/desktop_settings.py
+  s_4e3f9dcca99e0b::t_e234ea61f26b91 44
+sdk-python/src/daytona/v2/_gen/api/models/effective_lifecycle_policies.py
+  s_4e3f9dcca99e0b::t_57f5e24ce6fbbd 44
+sdk-python/src/daytona/v2/_gen/api/models/effective_lifecycle_policy.py
+  s_4e3f9dcca99e0b::t_f0242d37b976c4 49
+sdk-python/src/daytona/v2/_gen/api/models/effective_linux_lifecycle_policies.py
+  s_4e3f9dcca99e0b::t_2d9ca9596db148 43
+sdk-python/src/daytona/v2/_gen/api/models/effective_macos_lifecycle_policies.py
+  s_4e3f9dcca99e0b::t_e47d1506a9d624 43
+sdk-python/src/daytona/v2/_gen/api/models/entitlements.py
+  s_4e3f9dcca99e0b::t_9b8ae6b15eafc4 41
+sdk-python/src/daytona/v2/_gen/api/models/ephemeral_lifecycle_defaults.py
+  s_4e3f9dcca99e0b::t_e579ef3e141001 42
+sdk-python/src/daytona/v2/_gen/api/models/error_body.py
+  s_4e3f9dcca99e0b::t_b6bd60e28cb1bf 55
+sdk-python/src/daytona/v2/_gen/api/models/exchange_token_request.py
+  s_4e3f9dcca99e0b::t_5ad92e07bb2a79 85
+sdk-python/src/daytona/v2/_gen/api/models/fork_sandbox_operation.py
+  s_4e3f9dcca99e0b::t_a40f65f30852cd 44
+sdk-python/src/daytona/v2/_gen/api/models/fork_sandbox_request.py
+  s_4e3f9dcca99e0b::t_55cc7893f10c21 42
+sdk-python/src/daytona/v2/_gen/api/models/health.py
+  s_4e3f9dcca99e0b::t_24e6110519ac88 45
+sdk-python/src/daytona/v2/_gen/api/models/image.py
+  s_4e3f9dcca99e0b::t_e76adf20029e4f 67
+sdk-python/src/daytona/v2/_gen/api/models/image_build_limits.py
+  s_4e3f9dcca99e0b::t_9fb06794ce56ba 42
+sdk-python/src/daytona/v2/_gen/api/models/image_conversion.py
+  s_4e3f9dcca99e0b::t_5d295415cc4888 45
+sdk-python/src/daytona/v2/_gen/api/models/image_list_item.py
+  s_4e3f9dcca99e0b::t_56413c6b652eff 68
+sdk-python/src/daytona/v2/_gen/api/models/image_page.py
+  s_4e3f9dcca99e0b::t_b272df890f1dbb 43
+sdk-python/src/daytona/v2/_gen/api/models/image_reference.py
+  s_4e3f9dcca99e0b::t_b1f451f0ef0d2a 42
+sdk-python/src/daytona/v2/_gen/api/models/image_search_page.py
+  s_4e3f9dcca99e0b::t_396adc2f675411 47
+sdk-python/src/daytona/v2/_gen/api/models/image_source_value.py
+  s_4e3f9dcca99e0b::t_ea9648905c5901 25,45
+sdk-python/src/daytona/v2/_gen/api/models/image_source_value_one_of.py
+  s_4e3f9dcca99e0b::t_f516f3604e7612 49
+sdk-python/src/daytona/v2/_gen/api/models/image_source_value_one_of1.py
+  s_4e3f9dcca99e0b::t_5631b87f09f49e 50
+sdk-python/src/daytona/v2/_gen/api/models/image_source_value_one_of2.py
+  s_4e3f9dcca99e0b::t_72c1e0c38dacf9 49
+sdk-python/src/daytona/v2/_gen/api/models/image_source_value_one_of3.py
+  s_4e3f9dcca99e0b::t_21e34e44109963 49
+sdk-python/src/daytona/v2/_gen/api/models/imported_from.py
+  s_4e3f9dcca99e0b::t_e3a7b34a256f21 42
+sdk-python/src/daytona/v2/_gen/api/models/invitation.py
+  s_4e3f9dcca99e0b::t_1f136a88e115e5 50
+sdk-python/src/daytona/v2/_gen/api/models/invitation_lookup.py
+  s_4e3f9dcca99e0b::t_824c126dcd527d 49
+sdk-python/src/daytona/v2/_gen/api/models/invitation_page.py
+  s_4e3f9dcca99e0b::t_5e9feac5a73974 43
+sdk-python/src/daytona/v2/_gen/api/models/invitation_with_token.py
+  s_4e3f9dcca99e0b::t_83ed5f68eec0d2 51
+sdk-python/src/daytona/v2/_gen/api/models/invoice.py
+  s_4e3f9dcca99e0b::t_3aeec26c2e8718 60
+sdk-python/src/daytona/v2/_gen/api/models/invoice_page.py
+  s_4e3f9dcca99e0b::t_177e7b10eaf014 43
+sdk-python/src/daytona/v2/_gen/api/models/lifecycle_policy.py
+  s_4e3f9dcca99e0b::t_eb5eb59e8eb97d 51
+sdk-python/src/daytona/v2/_gen/api/models/lookup_invitation_request.py
+  s_4e3f9dcca99e0b::t_0259118d99001f 78
+sdk-python/src/daytona/v2/_gen/api/models/mac_catalog.py
+  s_4e3f9dcca99e0b::t_af2bda03f692e5 42
+sdk-python/src/daytona/v2/_gen/api/models/mac_catalog_model.py
+  s_4e3f9dcca99e0b::t_899715a4bd3377 45
+sdk-python/src/daytona/v2/_gen/api/models/mac_catalog_region.py
+  s_4e3f9dcca99e0b::t_90a4d42fbc7697 44
+sdk-python/src/daytona/v2/_gen/api/models/mac_model.py
+  s_4e3f9dcca99e0b::t_8742e066ae569b 49
+sdk-python/src/daytona/v2/_gen/api/models/mac_model_list.py
+  s_4e3f9dcca99e0b::t_a741ed761349e1 42
+sdk-python/src/daytona/v2/_gen/api/models/mac_price.py
+  s_4e3f9dcca99e0b::t_cbb005018aef85 44
+sdk-python/src/daytona/v2/_gen/api/models/mac_reservation.py
+  s_4e3f9dcca99e0b::t_00d7fb46239c29 68
+sdk-python/src/daytona/v2/_gen/api/models/mac_reservation_batch.py
+  s_4e3f9dcca99e0b::t_1e5acd5d6a732b 44
+sdk-python/src/daytona/v2/_gen/api/models/mac_resources.py
+  s_4e3f9dcca99e0b::t_1064292982c818 43
+sdk-python/src/daytona/v2/_gen/api/models/macos_settings.py
+  s_4e3f9dcca99e0b::t_0052dd9a2ffeb0 45
+sdk-python/src/daytona/v2/_gen/api/models/member_limits.py
+  s_4e3f9dcca99e0b::t_11719fee14b474 43
+sdk-python/src/daytona/v2/_gen/api/models/member_removal_preview.py
+  s_4e3f9dcca99e0b::t_e277676e7cd625 42
+sdk-python/src/daytona/v2/_gen/api/models/mint_sandbox_access_token_request.py
+  s_4e3f9dcca99e0b::t_bf966598440688 43
+sdk-python/src/daytona/v2/_gen/api/models/msa.py
+  s_4e3f9dcca99e0b::t_65e00f0705d737 44
+sdk-python/src/daytona/v2/_gen/api/models/msa_commit.py
+  s_4e3f9dcca99e0b::t_a1cf6d4ba45c62 57
+sdk-python/src/daytona/v2/_gen/api/models/msa_discount.py
+  s_4e3f9dcca99e0b::t_7ebcb75f70c1e1 53
+sdk-python/src/daytona/v2/_gen/api/models/network_policy.py
+  s_4e3f9dcca99e0b::t_9f8bdc38f62540 48
+sdk-python/src/daytona/v2/_gen/api/models/network_policy_rules.py
+  s_4e3f9dcca99e0b::t_a315370f18dd40 46
+sdk-python/src/daytona/v2/_gen/api/models/oidc_public_config.py
+  s_4e3f9dcca99e0b::t_0da103537b088e 47
+sdk-python/src/daytona/v2/_gen/api/models/organization.py
+  s_4e3f9dcca99e0b::t_ffdf65ef8398cf 57
+sdk-python/src/daytona/v2/_gen/api/models/organization_api_key.py
+  s_4e3f9dcca99e0b::t_fec6f3366215f1 52
+sdk-python/src/daytona/v2/_gen/api/models/organization_api_key_page.py
+  s_4e3f9dcca99e0b::t_7919783d970a9b 43
+sdk-python/src/daytona/v2/_gen/api/models/organization_api_key_with_token.py
+  s_4e3f9dcca99e0b::t_e165bc589297d5 90
+sdk-python/src/daytona/v2/_gen/api/models/organization_feature_flags.py
+  s_4e3f9dcca99e0b::t_b7edf08fc95902 41
+sdk-python/src/daytona/v2/_gen/api/models/organization_limits.py
+  s_4e3f9dcca99e0b::t_0fe9842755fcd5 57
+sdk-python/src/daytona/v2/_gen/api/models/organization_list_item.py
+  s_4e3f9dcca99e0b::t_d428764e51fc2a 59
+sdk-python/src/daytona/v2/_gen/api/models/organization_member.py
+  s_4e3f9dcca99e0b::t_ba760b70b73fbd 48
+sdk-python/src/daytona/v2/_gen/api/models/organization_member_page.py
+  s_4e3f9dcca99e0b::t_2ca784e402159b 43
+sdk-python/src/daytona/v2/_gen/api/models/organization_membership.py
+  s_4e3f9dcca99e0b::t_6a65a04084895d 44
+sdk-python/src/daytona/v2/_gen/api/models/organization_page.py
+  s_4e3f9dcca99e0b::t_b6f2aa057fcef8 43
+sdk-python/src/daytona/v2/_gen/api/models/organization_region.py
+  s_4e3f9dcca99e0b::t_681d6938093c5e 53
+sdk-python/src/daytona/v2/_gen/api/models/organization_region_page.py
+  s_4e3f9dcca99e0b::t_165c81b089bfcb 43
+sdk-python/src/daytona/v2/_gen/api/models/organization_role.py
+  s_4e3f9dcca99e0b::t_188da63b2b8994 51
+sdk-python/src/daytona/v2/_gen/api/models/organization_role_list.py
+  s_4e3f9dcca99e0b::t_887263e87e5d77 43
+sdk-python/src/daytona/v2/_gen/api/models/organization_role_update.py
+  s_4e3f9dcca99e0b::t_e6f4b02f8052ba 44
+sdk-python/src/daytona/v2/_gen/api/models/organization_runner.py
+  s_4e3f9dcca99e0b::t_074319d5527710 54
+sdk-python/src/daytona/v2/_gen/api/models/organization_runner_page.py
+  s_4e3f9dcca99e0b::t_68f897582ed350 43
+sdk-python/src/daytona/v2/_gen/api/models/organization_service_account.py
+  s_4e3f9dcca99e0b::t_357beae5b8ad45 52
+sdk-python/src/daytona/v2/_gen/api/models/organization_service_account_page.py
+  s_4e3f9dcca99e0b::t_f3cca275347194 43
+sdk-python/src/daytona/v2/_gen/api/models/otel_config.py
+  s_4e3f9dcca99e0b::t_d09a1e4298cae7 45
+sdk-python/src/daytona/v2/_gen/api/models/outbound_proxy.py
+  s_4e3f9dcca99e0b::t_95479e3524c827 42
+sdk-python/src/daytona/v2/_gen/api/models/outbound_proxy_settings.py
+  s_4e3f9dcca99e0b::t_af8ecd51bd6a2b 41
+sdk-python/src/daytona/v2/_gen/api/models/parent_region.py
+  s_4e3f9dcca99e0b::t_edb9a1a9214bcf 42
+sdk-python/src/daytona/v2/_gen/api/models/parent_region_list.py
+  s_4e3f9dcca99e0b::t_c18c59288ad3ec 42
+sdk-python/src/daytona/v2/_gen/api/models/payment_method.py
+  s_4e3f9dcca99e0b::t_a4c8d210e63eaf 47
+sdk-python/src/daytona/v2/_gen/api/models/payment_method_page.py
+  s_4e3f9dcca99e0b::t_0c65711b3d7747 43
+sdk-python/src/daytona/v2/_gen/api/models/pending_plan_change.py
+  s_4e3f9dcca99e0b::t_3f1934969c0751 44
+sdk-python/src/daytona/v2/_gen/api/models/permission.py
+  s_4e3f9dcca99e0b::t_c890230920dc8b 43
+sdk-python/src/daytona/v2/_gen/api/models/permission_list.py
+  s_4e3f9dcca99e0b::t_fb30014261dcc4 42
+sdk-python/src/daytona/v2/_gen/api/models/persistent_lifecycle_defaults.py
+  s_4e3f9dcca99e0b::t_9412e8ae46fbaf 46
+sdk-python/src/daytona/v2/_gen/api/models/plan.py
+  s_4e3f9dcca99e0b::t_433dcd5b9afb83 49
+sdk-python/src/daytona/v2/_gen/api/models/plan_limits.py
+  s_4e3f9dcca99e0b::t_d827cf48dabdcb 47
+sdk-python/src/daytona/v2/_gen/api/models/plan_list.py
+  s_4e3f9dcca99e0b::t_f741a8041e5706 42
+sdk-python/src/daytona/v2/_gen/api/models/port_assignment.py
+  s_4e3f9dcca99e0b::t_621fd4d5506dcd 45
+sdk-python/src/daytona/v2/_gen/api/models/port_mapping.py
+  s_4e3f9dcca99e0b::t_1db0820e4d998d 43
+sdk-python/src/daytona/v2/_gen/api/models/preview_member_update_request.py
+  s_4e3f9dcca99e0b::t_d41eb764dc2ce5 42
+sdk-python/src/daytona/v2/_gen/api/models/preview_organization_role_update_request.py
+  s_4e3f9dcca99e0b::t_a1b10bee7a216c 45
+sdk-python/src/daytona/v2/_gen/api/models/preview_service_account_update_request.py
+  s_4e3f9dcca99e0b::t_1b540a650e526c 43
+sdk-python/src/daytona/v2/_gen/api/models/preview_url.py
+  s_4e3f9dcca99e0b::t_47a56c5a6e0c10 79
+sdk-python/src/daytona/v2/_gen/api/models/preview_warning.py
+  s_4e3f9dcca99e0b::t_cb2973267a18c6 41
+sdk-python/src/daytona/v2/_gen/api/models/privacy_policy_status.py
+  s_4e3f9dcca99e0b::t_8844d60769b057 46
+sdk-python/src/daytona/v2/_gen/api/models/project.py
+  s_4e3f9dcca99e0b::t_fe5b059492f194 50
+sdk-python/src/daytona/v2/_gen/api/models/project_api_key.py
+  s_4e3f9dcca99e0b::t_1ed626b118b4f8 56
+sdk-python/src/daytona/v2/_gen/api/models/project_api_key_context.py
+  s_4e3f9dcca99e0b::t_664d73ec629fa4 43
+sdk-python/src/daytona/v2/_gen/api/models/project_api_key_page.py
+  s_4e3f9dcca99e0b::t_1195395304f57c 43
+sdk-python/src/daytona/v2/_gen/api/models/project_api_key_with_context.py
+  s_4e3f9dcca99e0b::t_2727fc0dc52105 58
+sdk-python/src/daytona/v2/_gen/api/models/project_api_key_with_token.py
+  s_4e3f9dcca99e0b::t_3f6ad9d424c9ac 94
+sdk-python/src/daytona/v2/_gen/api/models/project_budget.py
+  s_4e3f9dcca99e0b::t_27cbff87eefb2f 49
+sdk-python/src/daytona/v2/_gen/api/models/project_data_policy.py
+  s_4e3f9dcca99e0b::t_bc81613f5c7502 50
+sdk-python/src/daytona/v2/_gen/api/models/project_image_build_limits.py
+  s_4e3f9dcca99e0b::t_b308a2e14d6695 42
+sdk-python/src/daytona/v2/_gen/api/models/project_lifecycle_defaults.py
+  s_4e3f9dcca99e0b::t_c4b2d22b08149a 44
+sdk-python/src/daytona/v2/_gen/api/models/project_lifecycle_policy.py
+  s_4e3f9dcca99e0b::t_998f0ef2ef466a 44
+sdk-python/src/daytona/v2/_gen/api/models/project_limits.py
+  s_4e3f9dcca99e0b::t_52acccccabf9e2 44
+sdk-python/src/daytona/v2/_gen/api/models/project_member.py
+  s_4e3f9dcca99e0b::t_0d6d14eb7c20da 46
+sdk-python/src/daytona/v2/_gen/api/models/project_member_list.py
+  s_4e3f9dcca99e0b::t_71278f74548fe5 41
+sdk-python/src/daytona/v2/_gen/api/models/project_member_page.py
+  s_4e3f9dcca99e0b::t_703d4103b231b5 43
+sdk-python/src/daytona/v2/_gen/api/models/project_page.py
+  s_4e3f9dcca99e0b::t_fed35b21161f7d 43
+sdk-python/src/daytona/v2/_gen/api/models/project_sandbox_limits.py
+  s_4e3f9dcca99e0b::t_4aafd821591e15 44
+sdk-python/src/daytona/v2/_gen/api/models/project_service_account.py
+  s_4e3f9dcca99e0b::t_74d36bca031c9c 46
+sdk-python/src/daytona/v2/_gen/api/models/project_service_account_list.py
+  s_4e3f9dcca99e0b::t_59d70f76e12d63 41
+sdk-python/src/daytona/v2/_gen/api/models/project_service_account_page.py
+  s_4e3f9dcca99e0b::t_62cf52b149e547 43
+sdk-python/src/daytona/v2/_gen/api/models/public_image_source.py
+  s_4e3f9dcca99e0b::t_5c9ecc336e07a8 23,39
+sdk-python/src/daytona/v2/_gen/api/models/public_image_source_one_of.py
+  s_4e3f9dcca99e0b::t_e57d7b1b84c55c 49
+sdk-python/src/daytona/v2/_gen/api/models/public_image_source_one_of1.py
+  s_4e3f9dcca99e0b::t_8cc76c0b0136b2 49
+sdk-python/src/daytona/v2/_gen/api/models/redeem_coupon_request.py
+  s_4e3f9dcca99e0b::t_07e645705b58d3 49
+sdk-python/src/daytona/v2/_gen/api/models/region.py
+  s_4e3f9dcca99e0b::t_489f836ff09475 45
+sdk-python/src/daytona/v2/_gen/api/models/region_installation.py
+  s_4e3f9dcca99e0b::t_e36908cc20e95d 50
+sdk-python/src/daytona/v2/_gen/api/models/region_list.py
+  s_4e3f9dcca99e0b::t_26303e55e1b81d 43
+sdk-python/src/daytona/v2/_gen/api/models/region_multiplier.py
+  s_4e3f9dcca99e0b::t_c79a4bda0ebf41 42
+sdk-python/src/daytona/v2/_gen/api/models/region_multiplier_list.py
+  s_4e3f9dcca99e0b::t_7cbec37f9f626c 42
+sdk-python/src/daytona/v2/_gen/api/models/region_proxy_token.py
+  s_4e3f9dcca99e0b::t_eb717a8964a56a 49
+sdk-python/src/daytona/v2/_gen/api/models/region_proxy_token_page.py
+  s_4e3f9dcca99e0b::t_c9003eb8ab1b98 43
+sdk-python/src/daytona/v2/_gen/api/models/region_proxy_token_with_token.py
+  s_4e3f9dcca99e0b::t_e9742aa4976437 87
+sdk-python/src/daytona/v2/_gen/api/models/registration_token.py
+  s_4e3f9dcca99e0b::t_d6b8cacd80a575 49
+sdk-python/src/daytona/v2/_gen/api/models/registration_token_page.py
+  s_4e3f9dcca99e0b::t_6ff33fd3d1ca8c 43
+sdk-python/src/daytona/v2/_gen/api/models/registration_token_with_token.py
+  s_4e3f9dcca99e0b::t_d031a023bc147d 87
+sdk-python/src/daytona/v2/_gen/api/models/registry.py
+  s_4e3f9dcca99e0b::t_5e4154ee56834c 48
+sdk-python/src/daytona/v2/_gen/api/models/registry_page.py
+  s_4e3f9dcca99e0b::t_45316f6cb5d791 43
+sdk-python/src/daytona/v2/_gen/api/models/reservation_page.py
+  s_4e3f9dcca99e0b::t_8ed24d5e2c0b73 43
+sdk-python/src/daytona/v2/_gen/api/models/role.py
+  s_4e3f9dcca99e0b::t_63441ebecfa56a 44
+sdk-python/src/daytona/v2/_gen/api/models/role_change_impact.py
+  s_4e3f9dcca99e0b::t_f48798dc5ad768 45
+sdk-python/src/daytona/v2/_gen/api/models/role_list.py
+  s_4e3f9dcca99e0b::t_f920733927ed75 42
+sdk-python/src/daytona/v2/_gen/api/models/rotate_region_proxy_token_request.py
+  s_4e3f9dcca99e0b::t_da9378a4793fb5 44
+sdk-python/src/daytona/v2/_gen/api/models/sandbox.py
+  s_4e3f9dcca99e0b::t_2da6b3bc541693 89
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_access_token.py
+  s_4e3f9dcca99e0b::t_fb1da116926063 84
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_create_operation.py
+  s_4e3f9dcca99e0b::t_b69826715b5f0d 92
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_event_ticket.py
+  s_4e3f9dcca99e0b::t_2be3e2f2555d0c 44
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_labels.py
+  s_4e3f9dcca99e0b::t_9d6c8c092f349c 42
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_lifecycle_policy.py
+  s_4e3f9dcca99e0b::t_ef65d2bfca28fa 43
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_limits.py
+  s_4e3f9dcca99e0b::t_b20ca1431e4c61 43
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_list.py
+  s_4e3f9dcca99e0b::t_939189df863df8 42
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_list_item.py
+  s_4e3f9dcca99e0b::t_111e971fdcd08c 90
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_page.py
+  s_4e3f9dcca99e0b::t_7e0f68251e9664 43
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_port.py
+  s_4e3f9dcca99e0b::t_8153bb96c85e2a 45
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_port_page.py
+  s_4e3f9dcca99e0b::t_0cd1b5eefbb060 43
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_resource_limits.py
+  s_4e3f9dcca99e0b::t_4f81f8065840a6 43
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_search_page.py
+  s_4e3f9dcca99e0b::t_f4bee3fce158ee 47
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_secret_attachment.py
+  s_4e3f9dcca99e0b::t_bb5fa428217e61 22,38
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_secret_attachment_binding.py
+  s_4e3f9dcca99e0b::t_9b40e53005f03a 41
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_secret_binding.py
+  s_4e3f9dcca99e0b::t_d19c82550074ee 42
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_secrets.py
+  s_4e3f9dcca99e0b::t_a26b627c65722d 49
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_timeout_limits.py
+  s_4e3f9dcca99e0b::t_415c964b5fc4fe 42
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_usage.py
+  s_4e3f9dcca99e0b::t_cee90aeeda0295 43
+sdk-python/src/daytona/v2/_gen/api/models/sandbox_usage_sample.py
+  s_4e3f9dcca99e0b::t_84f7c848c6e4ce 57
+sdk-python/src/daytona/v2/_gen/api/models/secret.py
+  s_4e3f9dcca99e0b::t_3cb61c7b3d97c7 46
+sdk-python/src/daytona/v2/_gen/api/models/secret_page.py
+  s_4e3f9dcca99e0b::t_d63e502259044f 43
+sdk-python/src/daytona/v2/_gen/api/models/secret_search_list_item.py
+  s_4e3f9dcca99e0b::t_71c08eda302e93 47
+sdk-python/src/daytona/v2/_gen/api/models/secret_search_page.py
+  s_4e3f9dcca99e0b::t_fc72050adc3d8f 47
+sdk-python/src/daytona/v2/_gen/api/models/set_automatic_top_up_request.py
+  s_4e3f9dcca99e0b::t_4dbf250f436fbc 43
+sdk-python/src/daytona/v2/_gen/api/models/set_balance_notification_request.py
+  s_4e3f9dcca99e0b::t_155a659dd07553 42
+sdk-python/src/daytona/v2/_gen/api/models/set_billing_contact_request.py
+  s_4e3f9dcca99e0b::t_231be7539536d1 41
+sdk-python/src/daytona/v2/_gen/api/models/set_otel_config_request.py
+  s_4e3f9dcca99e0b::t_7bc4342d1a5efd 78
+sdk-python/src/daytona/v2/_gen/api/models/set_plan_request.py
+  s_4e3f9dcca99e0b::t_fff099fbc22198 42
+sdk-python/src/daytona/v2/_gen/api/models/set_project_budget_request.py
+  s_4e3f9dcca99e0b::t_e1ccd827410cd9 41
+sdk-python/src/daytona/v2/_gen/api/models/set_project_data_policy_request.py
+  s_4e3f9dcca99e0b::t_45ea02dce0bdd3 41
+sdk-python/src/daytona/v2/_gen/api/models/set_registry_request.py
+  s_4e3f9dcca99e0b::t_d62624f1d8b571 81
+sdk-python/src/daytona/v2/_gen/api/models/set_sandbox_labels_request.py
+  s_4e3f9dcca99e0b::t_647fdb91e8bc4c 41
+sdk-python/src/daytona/v2/_gen/api/models/set_sandbox_network_policy_request.py
+  s_4e3f9dcca99e0b::t_abbbb0cf1beb59 44
+sdk-python/src/daytona/v2/_gen/api/models/set_sandbox_port_request.py
+  s_4e3f9dcca99e0b::t_e781c8f7b6ec33 41
+sdk-python/src/daytona/v2/_gen/api/models/set_sandbox_secrets_request.py
+  s_4e3f9dcca99e0b::t_ed7640145673ad 41
+sdk-python/src/daytona/v2/_gen/api/models/set_secret_request.py
+  s_4e3f9dcca99e0b::t_a3c750995190b7 79
+sdk-python/src/daytona/v2/_gen/api/models/sign_sandbox_file_url_request.py
+  s_4e3f9dcca99e0b::t_f1fa58b1bd083e 43
+sdk-python/src/daytona/v2/_gen/api/models/signed_file_url.py
+  s_4e3f9dcca99e0b::t_23e8c51f4bb7f6 46
+sdk-python/src/daytona/v2/_gen/api/models/signed_preview_url.py
+  s_4e3f9dcca99e0b::t_c6213efee0a188 81
+sdk-python/src/daytona/v2/_gen/api/models/snapshot.py
+  s_4e3f9dcca99e0b::t_74bf3703b36c86 56
+sdk-python/src/daytona/v2/_gen/api/models/snapshot_list_item.py
+  s_4e3f9dcca99e0b::t_726aa7521acc36 57
+sdk-python/src/daytona/v2/_gen/api/models/snapshot_page.py
+  s_4e3f9dcca99e0b::t_3685129dfcdec7 43
+sdk-python/src/daytona/v2/_gen/api/models/snapshot_reference.py
+  s_4e3f9dcca99e0b::t_ded5dd79d49436 42
+sdk-python/src/daytona/v2/_gen/api/models/snapshot_search_page.py
+  s_4e3f9dcca99e0b::t_1bb2d089c9c015 47
+sdk-python/src/daytona/v2/_gen/api/models/ssh_gateway_config.py
+  s_4e3f9dcca99e0b::t_eb8c187b85c54e 43
+sdk-python/src/daytona/v2/_gen/api/models/sso_connection.py
+  s_4e3f9dcca99e0b::t_234e1fdc7a9fe9 48
+sdk-python/src/daytona/v2/_gen/api/models/sso_connection_page.py
+  s_4e3f9dcca99e0b::t_b02b842db0324c 43
+sdk-python/src/daytona/v2/_gen/api/models/sso_setup_link.py
+  s_4e3f9dcca99e0b::t_7564ddbdd71606 41
+sdk-python/src/daytona/v2/_gen/api/models/storage_limits.py
+  s_4e3f9dcca99e0b::t_32093d58b976e3 44
+sdk-python/src/daytona/v2/_gen/api/models/token_exchange.py
+  s_4e3f9dcca99e0b::t_a6ec77a88ade87 82
+sdk-python/src/daytona/v2/_gen/api/models/uncovered_resource.py
+  s_4e3f9dcca99e0b::t_eb3c00a2935ece 44
+sdk-python/src/daytona/v2/_gen/api/models/update_audit_config_request.py
+  s_4e3f9dcca99e0b::t_f7753e9184dea7 41
+sdk-python/src/daytona/v2/_gen/api/models/update_ephemeral_lifecycle_defaults.py
+  s_4e3f9dcca99e0b::t_860645b84a73a6 41
+sdk-python/src/daytona/v2/_gen/api/models/update_image_request.py
+  s_4e3f9dcca99e0b::t_37e5d39855d1ca 41
+sdk-python/src/daytona/v2/_gen/api/models/update_macos_settings_request.py
+  s_4e3f9dcca99e0b::t_1ee546b108fad9 41
+sdk-python/src/daytona/v2/_gen/api/models/update_member_request.py
+  s_4e3f9dcca99e0b::t_3f4fad8dce017c 42
+sdk-python/src/daytona/v2/_gen/api/models/update_organization_region_request.py
+  s_4e3f9dcca99e0b::t_96181924db7376 42
+sdk-python/src/daytona/v2/_gen/api/models/update_organization_request.py
+  s_4e3f9dcca99e0b::t_0d04df2b5df28d 42
+sdk-python/src/daytona/v2/_gen/api/models/update_organization_role_request.py
+  s_4e3f9dcca99e0b::t_2279eca2478d6a 45
+sdk-python/src/daytona/v2/_gen/api/models/update_persistent_lifecycle_defaults.py
+  s_4e3f9dcca99e0b::t_7afdb47779ecae 45
+sdk-python/src/daytona/v2/_gen/api/models/update_preview_warning_request.py
+  s_4e3f9dcca99e0b::t_bf3a2e56240878 40
+sdk-python/src/daytona/v2/_gen/api/models/update_project_api_key_request.py
+  s_4e3f9dcca99e0b::t_ab929e534aaf84 41
+sdk-python/src/daytona/v2/_gen/api/models/update_project_lifecycle_policy_request.py
+  s_4e3f9dcca99e0b::t_1e43c59fe8913a 43
+sdk-python/src/daytona/v2/_gen/api/models/update_project_limits_request.py
+  s_4e3f9dcca99e0b::t_1236dcd665baca 43
+sdk-python/src/daytona/v2/_gen/api/models/update_project_request.py
+  s_4e3f9dcca99e0b::t_db005ed770f872 42
+sdk-python/src/daytona/v2/_gen/api/models/update_reservation_request.py
+  s_4e3f9dcca99e0b::t_ebeb0262bea89d 40
+sdk-python/src/daytona/v2/_gen/api/models/update_sandbox_lifecycle_policy_request.py
+  s_4e3f9dcca99e0b::t_470b3b1d6da360 46
+sdk-python/src/daytona/v2/_gen/api/models/update_secret_request.py
+  s_4e3f9dcca99e0b::t_8c3f05220c1d27 79
+sdk-python/src/daytona/v2/_gen/api/models/update_service_account_request.py
+  s_4e3f9dcca99e0b::t_1451337141278e 43
+sdk-python/src/daytona/v2/_gen/api/models/usage_charge.py
+  s_4e3f9dcca99e0b::t_a0c4429835f35b 46
+sdk-python/src/daytona/v2/_gen/api/models/usage_limit.py
+  s_4e3f9dcca99e0b::t_ba2e2902197d89 42
+sdk-python/src/daytona/v2/_gen/api/models/usage_period_page.py
+  s_4e3f9dcca99e0b::t_b9791e835635eb 43
+sdk-python/src/daytona/v2/_gen/api/models/user.py
+  s_4e3f9dcca99e0b::t_21bd6105ce2b0e 43
+sdk-python/src/daytona/v2/_gen/api/models/v0_migration_summary.py
+  s_4e3f9dcca99e0b::t_da80a4b3ff15b4 47
+sdk-python/src/daytona/v2/_gen/api/models/v0_sandbox.py
+  s_4e3f9dcca99e0b::t_c2ec39f56718d9 53
+sdk-python/src/daytona/v2/_gen/api/models/v0_sandbox_import.py
+  s_4e3f9dcca99e0b::t_a88d165c397eaf 47
+sdk-python/src/daytona/v2/_gen/api/models/v0_sandbox_page.py
+  s_4e3f9dcca99e0b::t_69d83f88dd5724 43
+sdk-python/src/daytona/v2/_gen/api/models/v2_image_created_webhook.py
+  s_4e3f9dcca99e0b::t_8dcc5d12419711 49
+sdk-python/src/daytona/v2/_gen/api/models/v2_image_deleted_webhook.py
+  s_4e3f9dcca99e0b::t_af32093b6ea7e2 49
+sdk-python/src/daytona/v2/_gen/api/models/v2_image_status_changed_webhook.py
+  s_4e3f9dcca99e0b::t_b6dddc518ff599 51
+sdk-python/src/daytona/v2/_gen/api/models/v2_sandbox_created_webhook.py
+  s_4e3f9dcca99e0b::t_5d3bad9a835edf 49
+sdk-python/src/daytona/v2/_gen/api/models/v2_sandbox_status_changed_webhook.py
+  s_4e3f9dcca99e0b::t_8388aa4cceff6e 51
+sdk-python/src/daytona/v2/_gen/api/models/v2_snapshot_created_webhook.py
+  s_4e3f9dcca99e0b::t_013f9ae5a4fc6c 49
+sdk-python/src/daytona/v2/_gen/api/models/v2_snapshot_deleted_webhook.py
+  s_4e3f9dcca99e0b::t_0448b16e4c0f08 49
+sdk-python/src/daytona/v2/_gen/api/models/v2_snapshot_status_changed_webhook.py
+  s_4e3f9dcca99e0b::t_15594a61e50ae4 51
+sdk-python/src/daytona/v2/_gen/api/models/v2_volume_created_webhook.py
+  s_4e3f9dcca99e0b::t_21c5c0c8abac93 49
+sdk-python/src/daytona/v2/_gen/api/models/v2_volume_status_changed_webhook.py
+  s_4e3f9dcca99e0b::t_0c30d756783635 51
+sdk-python/src/daytona/v2/_gen/api/models/v2_wallet_depleted_webhook.py
+  s_4e3f9dcca99e0b::t_182d56927561f1 48
+sdk-python/src/daytona/v2/_gen/api/models/v2_wallet_low_balance_webhook.py
+  s_4e3f9dcca99e0b::t_b7a6126a9f2596 50
+sdk-python/src/daytona/v2/_gen/api/models/volume.py
+  s_4e3f9dcca99e0b::t_a83ed823233b1e 57
+sdk-python/src/daytona/v2/_gen/api/models/volume_mount.py
+  s_4e3f9dcca99e0b::t_0ea8940c3df266 44
+sdk-python/src/daytona/v2/_gen/api/models/volume_page.py
+  s_4e3f9dcca99e0b::t_b95884143560ec 43
+sdk-python/src/daytona/v2/_gen/api/models/volume_search_list_item.py
+  s_4e3f9dcca99e0b::t_3554ebca8c3e04 58
+sdk-python/src/daytona/v2/_gen/api/models/volume_search_page.py
+  s_4e3f9dcca99e0b::t_059bf02577592b 47
+sdk-python/src/daytona/v2/_gen/api/models/wallet.py
+  s_4e3f9dcca99e0b::t_b43d0b76af291a 50
+sdk-python/src/daytona/v2/_gen/api/models/webhook_image.py
+  s_4e3f9dcca99e0b::t_99c79c83d740ec 51
+sdk-python/src/daytona/v2/_gen/api/models/webhook_portal_access.py
+  s_4e3f9dcca99e0b::t_5e2148647cd8c1 79
+sdk-python/src/daytona/v2/_gen/api/models/webhook_sandbox.py
+  s_4e3f9dcca99e0b::t_ca5749a3257bee 51
+sdk-python/src/daytona/v2/_gen/api/models/webhook_snapshot.py
+  s_4e3f9dcca99e0b::t_d4580757f837cc 53
+sdk-python/src/daytona/v2/_gen/api/models/webhook_volume.py
+  s_4e3f9dcca99e0b::t_21d813fc7df518 50
+sdk-python/src/daytona/v2/_gen/api/models/webhook_wallet.py
+  s_4e3f9dcca99e0b::t_8d8788c2cd7bbb 44
+sdk-python/src/daytona/v2/_gen/api/models/webhooks_status.py
+  s_4e3f9dcca99e0b::t_10cbaab02e9ed0 48
+sdk-python/src/daytona/v2/_gen/toolbox/models/add_remote_request.py
+  s_4e3f9dcca99e0b::t_f554fd40b3d84c 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/add_request.py
+  s_4e3f9dcca99e0b::t_e8f1076006a662 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/attach_query.py
+  s_4e3f9dcca99e0b::t_48dec40c2cadd6 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/branch_list.py
+  s_4e3f9dcca99e0b::t_43234051c68c14 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/branch_request.py
+  s_4e3f9dcca99e0b::t_50214d9f86dac6 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/bulk_download_request.py
+  s_4e3f9dcca99e0b::t_590d047ecb9181 40
+sdk-python/src/daytona/v2/_gen/toolbox/models/bulk_upload_query.py
+  s_4e3f9dcca99e0b::t_6d9f91cd2a89f9 40
+sdk-python/src/daytona/v2/_gen/toolbox/models/bulk_upload_response.py
+  s_4e3f9dcca99e0b::t_ece774351ef90f 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/checkout_request.py
+  s_4e3f9dcca99e0b::t_a01e0d04b7d9d2 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/clone_request.py
+  s_4e3f9dcca99e0b::t_5e84eb8731959d 86
+sdk-python/src/daytona/v2/_gen/toolbox/models/commit_info.py
+  s_4e3f9dcca99e0b::t_f1324c755507e3 45
+sdk-python/src/daytona/v2/_gen/toolbox/models/commit_request.py
+  s_4e3f9dcca99e0b::t_ef565e9fdea80b 45
+sdk-python/src/daytona/v2/_gen/toolbox/models/commit_response.py
+  s_4e3f9dcca99e0b::t_34ac73d04dc2b1 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_a11y_find_request.py
+  s_4e3f9dcca99e0b::t_36cfd5aaa84ecc 47
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_a11y_find_response.py
+  s_4e3f9dcca99e0b::t_6f92966a4224f7 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_a11y_node_request.py
+  s_4e3f9dcca99e0b::t_aa017d31fc77fe 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_a11y_tree_query.py
+  s_4e3f9dcca99e0b::t_192c9a4a973198 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_a11y_tree_response.py
+  s_4e3f9dcca99e0b::t_972f28e50317ef 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_accessibility_bounds.py
+  s_4e3f9dcca99e0b::t_feea863b226f15 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_accessibility_node.py
+  s_4e3f9dcca99e0b::t_bb2bdc17ac88ff 51
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_desktop_failure.py
+  s_4e3f9dcca99e0b::t_7449bbb3b057c1 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_display.py
+  s_4e3f9dcca99e0b::t_ff7ae9cdd7b078 47
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_display_info_response.py
+  s_4e3f9dcca99e0b::t_2e80e78c40f1b9 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_display_windows_response.py
+  s_4e3f9dcca99e0b::t_e9fe6b47dd4fff 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_keyboard_hotkey_request.py
+  s_4e3f9dcca99e0b::t_d1af4ef6f01cf2 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_keyboard_key_request.py
+  s_4e3f9dcca99e0b::t_39b7a513b73892 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_keyboard_type_request.py
+  s_4e3f9dcca99e0b::t_79ef2ce9fc4be1 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_lifecycle_response.py
+  s_4e3f9dcca99e0b::t_413b5bcc2ba1cb 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_mouse_click_request.py
+  s_4e3f9dcca99e0b::t_3b2ab053b7ab7a 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_mouse_drag_request.py
+  s_4e3f9dcca99e0b::t_ca87230a6727e1 45
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_mouse_move_request.py
+  s_4e3f9dcca99e0b::t_4a59ca8c52d99c 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_mouse_scroll_request.py
+  s_4e3f9dcca99e0b::t_ca3d82f22d8f7a 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_point.py
+  s_4e3f9dcca99e0b::t_369f44e94f12f8 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_process_errors_response.py
+  s_4e3f9dcca99e0b::t_c29ef3139063d6 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_process_logs_response.py
+  s_4e3f9dcca99e0b::t_da1a119b4d7f01 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_process_restart_response.py
+  s_4e3f9dcca99e0b::t_d4bea7cfb65c94 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_process_running_status.py
+  s_4e3f9dcca99e0b::t_53f18bf4c9274d 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_process_status.py
+  s_4e3f9dcca99e0b::t_e248f345e97861 49
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_recording.py
+  s_4e3f9dcca99e0b::t_20eb19c2104da4 48
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_recording_start_request.py
+  s_4e3f9dcca99e0b::t_7b32f0e5d9c7c1 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_recording_stop_request.py
+  s_4e3f9dcca99e0b::t_b30074e8303415 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_recordings_response.py
+  s_4e3f9dcca99e0b::t_3390a209000e3a 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_resolution.py
+  s_4e3f9dcca99e0b::t_ada0952cc92aeb 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_restart_response.py
+  s_4e3f9dcca99e0b::t_79d2d6ac555f23 45
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_screenshot_query.py
+  s_4e3f9dcca99e0b::t_e7a166fc4919ae 48
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_screenshot_response.py
+  s_4e3f9dcca99e0b::t_5938295be707d3 45
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_scroll_response.py
+  s_4e3f9dcca99e0b::t_bd611ec77a6b3a 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_start_request.py
+  s_4e3f9dcca99e0b::t_e6fa85f7ac5be6 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_status_response.py
+  s_4e3f9dcca99e0b::t_3c4e8c7ff5d67a 50
+sdk-python/src/daytona/v2/_gen/toolbox/models/computer_use_window.py
+  s_4e3f9dcca99e0b::t_db3c1749b880b0 48
+sdk-python/src/daytona/v2/_gen/toolbox/models/create_process_query.py
+  s_4e3f9dcca99e0b::t_8ad7e6288c103d 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/create_process_request.py
+  s_4e3f9dcca99e0b::t_4f2947277942e8 61
+sdk-python/src/daytona/v2/_gen/toolbox/models/create_session_request.py
+  s_4e3f9dcca99e0b::t_254bf0588a15fa 45
+sdk-python/src/daytona/v2/_gen/toolbox/models/delete_query.py
+  s_4e3f9dcca99e0b::t_df0ed030c42572 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/docker_status.py
+  s_4e3f9dcca99e0b::t_6f9bcd208aeef2 46
+sdk-python/src/daytona/v2/_gen/toolbox/models/docker_status_query.py
+  s_4e3f9dcca99e0b::t_6bebeea73939ab 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/env_request.py
+  s_4e3f9dcca99e0b::t_18ef576b0fb474 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/error_envelope.py
+  s_4e3f9dcca99e0b::t_e8648e8ff37b64 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/exit_result.py
+  s_4e3f9dcca99e0b::t_bcec87857dbd2a 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/file_info.py
+  s_4e3f9dcca99e0b::t_eaa82f61a4d755 51
+sdk-python/src/daytona/v2/_gen/toolbox/models/file_status.py
+  s_4e3f9dcca99e0b::t_be845b61c7a214 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/find_response.py
+  s_4e3f9dcca99e0b::t_01aa32fc4b3963 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/fs_path_query.py
+  s_4e3f9dcca99e0b::t_25dd97918662bc 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/git_config_query.py
+  s_4e3f9dcca99e0b::t_b31372fe7d4305 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/git_config_response.py
+  s_4e3f9dcca99e0b::t_07f31f7323f18b 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/git_path_query.py
+  s_4e3f9dcca99e0b::t_21d2e992a0ae98 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/git_remote.py
+  s_4e3f9dcca99e0b::t_4c6cbcd8f06903 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/info_response.py
+  s_4e3f9dcca99e0b::t_12856da4d06429 45
+sdk-python/src/daytona/v2/_gen/toolbox/models/init_request.py
+  s_4e3f9dcca99e0b::t_643a107e421d35 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/is_port_in_use_response.py
+  s_4e3f9dcca99e0b::t_7eb99435c1c4a2 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/kill_processes_request.py
+  s_4e3f9dcca99e0b::t_62b522009e9c9f 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/kill_processes_response.py
+  s_4e3f9dcca99e0b::t_25ad34d73dc555 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/list_query.py
+  s_4e3f9dcca99e0b::t_64249de0e5fb04 47
+sdk-python/src/daytona/v2/_gen/toolbox/models/list_remotes_response.py
+  s_4e3f9dcca99e0b::t_fc4e80008af7fd 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/log_frame_dto.py
+  s_4e3f9dcca99e0b::t_2eaec99a805aad 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/logs_query.py
+  s_4e3f9dcca99e0b::t_ca33d06966bfe3 45
+sdk-python/src/daytona/v2/_gen/toolbox/models/match.py
+  s_4e3f9dcca99e0b::t_d0479e20829a96 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/metrics.py
+  s_4e3f9dcca99e0b::t_ed1013959ed989 48
+sdk-python/src/daytona/v2/_gen/toolbox/models/move_query.py
+  s_4e3f9dcca99e0b::t_fe4de0aa59d06a 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/path_mode_query.py
+  s_4e3f9dcca99e0b::t_bcb85441f7c8d3 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/permissions_query.py
+  s_4e3f9dcca99e0b::t_8b3f52a8a70804 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/port_list.py
+  s_4e3f9dcca99e0b::t_b8ec8bb36e58e1 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/process_dto.py
+  s_4e3f9dcca99e0b::t_65c7a4a3a66cfa 79
+sdk-python/src/daytona/v2/_gen/toolbox/models/process_eof_event_dto.py
+  s_4e3f9dcca99e0b::t_4ce2c374dc4cff 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/process_error_event_dto.py
+  s_4e3f9dcca99e0b::t_579a2bf38458b5 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/process_list_response.py
+  s_4e3f9dcca99e0b::t_230f21bcc3f3ee 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/process_logs_response.py
+  s_4e3f9dcca99e0b::t_31b656b23ad1e7 46
+sdk-python/src/daytona/v2/_gen/toolbox/models/process_record.py
+  s_4e3f9dcca99e0b::t_92600db82a3ad2 74
+sdk-python/src/daytona/v2/_gen/toolbox/models/process_state_event_dto.py
+  s_4e3f9dcca99e0b::t_cec48350111c62 80
+sdk-python/src/daytona/v2/_gen/toolbox/models/process_warning_event_dto.py
+  s_4e3f9dcca99e0b::t_e521ce9e6ee1f7 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/pull_volume_request.py
+  s_4e3f9dcca99e0b::t_df55f93db42d7f 49
+sdk-python/src/daytona/v2/_gen/toolbox/models/pull_volume_response.py
+  s_4e3f9dcca99e0b::t_4a9357a896843b 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/replace_request.py
+  s_4e3f9dcca99e0b::t_0ff40b08099a26 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/replace_result.py
+  s_4e3f9dcca99e0b::t_7b400ee85604d6 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/repo_request.py
+  s_4e3f9dcca99e0b::t_0ac4fce48454a3 83
+sdk-python/src/daytona/v2/_gen/toolbox/models/reset_request.py
+  s_4e3f9dcca99e0b::t_a3f2f6e29e1726 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/resize_request.py
+  s_4e3f9dcca99e0b::t_87933e4a45b005 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/restore_request.py
+  s_4e3f9dcca99e0b::t_441b7b18518608 45
+sdk-python/src/daytona/v2/_gen/toolbox/models/search_query.py
+  s_4e3f9dcca99e0b::t_c1e4ec034169fa 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/search_response.py
+  s_4e3f9dcca99e0b::t_c8b17f3f1036e3 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/session_dto.py
+  s_4e3f9dcca99e0b::t_7bfb8f87736252 48
+sdk-python/src/daytona/v2/_gen/toolbox/models/session_list_response.py
+  s_4e3f9dcca99e0b::t_27a91f1a0df27f 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/set_config_request.py
+  s_4e3f9dcca99e0b::t_c7fb266ccc1785 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/signal_request.py
+  s_4e3f9dcca99e0b::t_3a7f861e1a8dbc 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/status_response.py
+  s_4e3f9dcca99e0b::t_80068b8e7d1865 46
+sdk-python/src/daytona/v2/_gen/toolbox/models/stdin_request.py
+  s_4e3f9dcca99e0b::t_f1afa0ee71f566 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/terminal_size.py
+  s_4e3f9dcca99e0b::t_246807ad15cedf 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/upload_query.py
+  s_4e3f9dcca99e0b::t_61518b632803fa 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/uploaded_file.py
+  s_4e3f9dcca99e0b::t_61f8c0ffb2c1eb 43
+sdk-python/src/daytona/v2/_gen/toolbox/models/version_response.py
+  s_4e3f9dcca99e0b::t_5b79a513bdd3a5 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/wait_query.py
+  s_4e3f9dcca99e0b::t_a348f14515180a 42
+sdk-python/src/daytona/v2/_gen/toolbox/models/watch_fs_event.py
+  s_4e3f9dcca99e0b::t_32c0d653e469b9 44
+sdk-python/src/daytona/v2/_gen/toolbox/models/watch_overflow_event.py
+  s_4e3f9dcca99e0b::t_b8d89bd95c7e86 41
+sdk-python/src/daytona/v2/_gen/toolbox/models/watch_query.py
+  s_4e3f9dcca99e0b::t_d7d9f2a5e9f53c 42
+sdk-python/src/daytona/v2/_sync/computer_use.py
+  s_4e3f9dcca99e0b::t_0b2d9c89ec7088 14-15,18-28
+sdk-python/src/daytona/v2/_sync/computer_use_services.py
+  s_4e3f9dcca99e0b::t_3acf6457a47f8c 14,18-45
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_4e3f9dcca99e0b::t_84231d8646413c 14,21-42,45-49,56,215-217,651-659
+sdk-python/src/daytona/v2/_sync/docker.py
+  s_4e3f9dcca99e0b::t_c7126e9f0ebea3 14-15,18-24
+sdk-python/src/daytona/v2/_sync/filesystem.py
+  s_4e3f9dcca99e0b::t_c5ab93f1a26033 14-17,21-37
+sdk-python/src/daytona/v2/_sync/git.py
+  s_4e3f9dcca99e0b::t_3fd85e788e1b78 14,18-23
+sdk-python/src/daytona/v2/_sync/interpreter.py
+  s_4e3f9dcca99e0b::t_04f5f2e4a591ac 14,18,21-25
+sdk-python/src/daytona/v2/_sync/mcp.py
+  s_4e3f9dcca99e0b::t_808127372f98a9 14-15,18-23
+sdk-python/src/daytona/v2/_sync/ports.py
+  s_4e3f9dcca99e0b::t_79c2f9e8e60d7e 14,18-23
+sdk-python/src/daytona/v2/_sync/process.py
+  s_4e3f9dcca99e0b::t_28f22fbbe69114 14-15,21-43
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_4e3f9dcca99e0b::t_0dc45afe4201df 14-15,21-44,47-51,634-640
+sdk-python/src/daytona/v2/_sync/sandbox_volumes.py
+  s_4e3f9dcca99e0b::t_54b17ab9f5803f 14,18-23
+sdk-python/src/daytona/v2/_sync/services.py
+  s_4e3f9dcca99e0b::t_669160b2d51069 14,18-46
+sdk-python/src/daytona/v2/_sync/session.py
+  s_4e3f9dcca99e0b::t_cdcc9527ffe935 14,20-25
+sdk-python/src/daytona/v2/_sync/types.py
+  s_4e3f9dcca99e0b::t_93ee984394f38b 14,20-25
+sdk-python/src/daytona/v2/_transport.py
+  s_4e3f9dcca99e0b::t_d05dfde82b5058 232,658
+sdk-python/src/daytona/v2/computer_use.py
+  s_4e3f9dcca99e0b::t_6aff202ce30c1f 55-61
+sdk-python/src/daytona/v2/daytona.py
+  s_4e3f9dcca99e0b::t_b9a7e9de62d2e1 268,270,272,274,276,278,280,397-399,1194-1202
+sdk-python/src/daytona/v2/network_policy.py
+  s_4e3f9dcca99e0b::t_a44dc64af9b599 13,15-18,79-120,164-167,171-183
+sdk-python/src/daytona/v2/sandbox.py
+  s_4e3f9dcca99e0b::t_2de4e38d5f8d8a 2157-2163
+sdk-python/src/daytona/v2/types.py
+  s_4e3f9dcca99e0b::t_02f21a61f83d59 503-518,523-535,544-545
+sdk-python/tests/test_outbound_proxy.py
+  s_4e3f9dcca99e0b::t_5dc4b189d93fac 1-283
+sdk-python/tests/test_readme_types.py
+  s_4e3f9dcca99e0b::t_cadbaf3c1b253a 103-138
+sdk-python/tests/test_sync_surface.py
+  s_4e3f9dcca99e0b::t_52b6603f0273ac 257-270
+sdk-python/tests/test_type_completeness_ratchet.py
+  s_4e3f9dcca99e0b::t_4814488db97313 1-44
+sdk-python/type-completeness.json
+  s_4e3f9dcca99e0b::t_6bf3ed15ee8ae5 1-5
+sdk-python/uv.lock
+  s_4e3f9dcca99e0b::t_ad5b4f2678856a 278-282,304-306,620-644,885-902
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_6b8b93573d53ba 417-419,428-433,467-482
+sdk-typescript/src/diagnostics.ts
+  s_4e3f9dcca99e0b::t_e534cef4572085 18-59
+sdk-typescript/src/v2/Daytona.ts
+  s_4e3f9dcca99e0b::t_c5741949d57c04 361-368
+sdk-typescript/src/v2/Interpreter.ts
+  s_4e3f9dcca99e0b::t_11e2632190bb35 25,442-449,504
+sdk-typescript/src/v2/NetworkPolicy.ts
+  s_4e3f9dcca99e0b::t_6c5ced85501d2d 8-9,12-13,26-27,67-101,126,132-146
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_4e3f9dcca99e0b::t_2af15a594a2292 27,101-105,401
+sdk-typescript/src/v2/Sandbox.ts
+  s_4e3f9dcca99e0b::t_0e7e0f46bd5bc0 12,595-603,1164-1170,1485
+sdk-typescript/src/v2/Session.ts
+  s_4e3f9dcca99e0b::t_fbbce42eb1f4e2 16,157-161,163
+sdk-typescript/src/v2/index.ts
+  s_4e3f9dcca99e0b::t_d2a9f6f69eeb91 252-253
+sdk-typescript/src/v2/types.ts
+  s_4e3f9dcca99e0b::t_7952acf3170cee 319-332,337-338,358-367,373-374,887-893
+sdk-typescript/tests/handle-identity-text.test.ts
+  s_4e3f9dcca99e0b::t_8412747cd8ec0b 1-89
+sdk-typescript/tests/outboundProxy.test.ts
+  s_4e3f9dcca99e0b::t_cf38f55eb2aa06 1-237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "96a88c6ccb4ca432b6ae04e83ec43977c679bb91",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

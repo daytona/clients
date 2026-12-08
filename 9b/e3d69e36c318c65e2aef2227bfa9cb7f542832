@@ -1,0 +1,26 @@
+changelog.d/docs-go-git-fs-kill.changed.md
+  s_0497953b3a61e6::t_65841f2c89e7f7 1-6
+sdk-go/git_remote.go
+  s_0497953b3a61e6::t_eb9e0aa9ce8021 26-28,35,41-43,66,102
+  s_0497953b3a61e6::t_2e8d6899030a12 67-70
+sdk-go/process_options.go
+  s_0497953b3a61e6::t_eb9e0aa9ce8021 59-60
+sdk-go/transfer_options.go
+  s_0497953b3a61e6::t_eb9e0aa9ce8021 25-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9be3d69e36c318c65e2aef2227bfa9cb7f542832",
+  "prompts": {},
+  "sessions": {
+    "s_0497953b3a61e6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3126610ffeYvGPkQ60ISAq6v",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

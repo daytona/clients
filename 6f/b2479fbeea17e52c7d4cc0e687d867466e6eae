@@ -1,0 +1,29 @@
+changelog.d/wake-codes-python.added.md
+  s_d8862a21e5913a::t_2de5072806c52b 1-5
+sdk-go/toolbox_routes_dynamic_test.go
+  s_d8862a21e5913a::t_0efcda4b38050f 62-66
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_d8862a21e5913a::t_0efcda4b38050f 21
+changelog.d/wake-codes-typescript.added.md
+  s_d8862a21e5913a::t_2de5072806c52b 1-5
+changelog.d/wake-codes-go.added.md
+  s_d8862a21e5913a::t_2de5072806c52b 1-5
+sdk-typescript/src/v2/clientConfig.ts
+  s_d8862a21e5913a::t_2de5072806c52b 184
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6fb2479fbeea17e52c7d4cc0e687d867466e6eae",
+  "prompts": {},
+  "sessions": {
+    "s_d8862a21e5913a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce3a7901ffefbk3zqb5RoNcjk",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

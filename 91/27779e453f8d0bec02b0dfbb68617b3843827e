@@ -1,0 +1,21 @@
+sdk-typescript/src/__tests__/DockerIgnore.test.ts
+  s_485bdeea37ca40::t_385978675a67f7 90-101
+sdk-typescript/src/utils/DockerIgnore.ts
+  s_485bdeea37ca40::t_718dde48fcab12 247-254,258-262,266,279-280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9127779e453f8d0bec02b0dfbb68617b3843827e",
+  "prompts": {},
+  "sessions": {
+    "s_485bdeea37ca40": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd640c00ffemI248sQejXIdTp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_7c2d97c51b50c0 2188-2190,2194-2201,2203
+  s_4e3f9dcca99e0b::t_d75f3bf2c20082 2205-2212
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_197870ead9dc79 278-282
+sdk-go/sandbox_wait_confirm.go
+  s_4e3f9dcca99e0b::t_80e4589561ecd8 243,275-307,309
+  s_4e3f9dcca99e0b::t_d75f3bf2c20082 241
+  s_4e3f9dcca99e0b::t_a5528a20501b72 308,310-311
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d3d2127f00ba38fe90bcc1f494c46dfdeebf3e90",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": null
+    }
+  }
+}

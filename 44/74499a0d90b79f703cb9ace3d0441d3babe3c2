@@ -1,0 +1,40 @@
+sdk-go/e2e/process_test.go
+  s_b57125d64fafb3::t_848ba25cc20cb4 110-134
+  s_b57125d64fafb3::t_1ae296930acfb9 10
+sdk-go/pty_connection.go
+  s_b57125d64fafb3::t_a6afcbc306ba76 8,13,35-48,55-85,109-113,134,148-152,169-171,189-190,193-238,240
+  s_b57125d64fafb3::t_930bb2dc60fd6c 164,181-183,185
+sdk-go/pty_connection_test.go
+  s_b57125d64fafb3::t_ec6cf705dbbfda 120-121,134-135,193-194,210-211
+sdk-go/toolbox_routes_dynamic_test.go
+  s_b57125d64fafb3::t_7fbbd18b75a7c1 101-107
+  s_b57125d64fafb3::t_c7077b9156b464 108
+sdk-go/pty.go
+  s_b57125d64fafb3::t_3331fd20cbf490 64-67,74
+sdk-go/toolbox_routes_helpers_test.go
+  s_b57125d64fafb3::t_c7077b9156b464 78
+sdk-go/pty_delete_test.go
+  s_b57125d64fafb3::t_bfba6bdc5f258a 88-89,107-108
+sdk-go/pty_replay_test.go
+  s_b57125d64fafb3::t_7fbbd18b75a7c1 8,10,12,25,31-35,41,44
+  s_b57125d64fafb3::t_c635d96005624c 1-7,9,11,13-24,26-30,36-40,45-253
+  s_b57125d64fafb3::t_2e2344b5ffc2a3 42-43
+sdk-go/README.md
+  s_b57125d64fafb3::t_1628e01d56d6c2 346-349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4474499a0d90b79f703cb9ace3d0441d3babe3c2",
+  "prompts": {},
+  "sessions": {
+    "s_b57125d64fafb3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3853ffe6oHkTASOzg8aMz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

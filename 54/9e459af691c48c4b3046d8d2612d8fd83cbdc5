@@ -1,0 +1,53 @@
+cli/cmd/image_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 54,77,93
+cli/cmd/project_budget_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 245
+cli/cmd/auth_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 165,564
+cli/cmd/catalog_output_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 21,76
+cli/cmd/search_first_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 29,42,69,90
+cli/cmd/security_regressions_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 104
+cli/internal/workload/workload_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 54,77
+cli/cmd/org_limits_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 304,320
+cli/internal/workload/resolve_sandbox_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 47,84,113,135,218
+cli/cmd/image_more_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 660
+cli/cmd/sandbox_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 36,54,326
+cli/cmd/cli_contract_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 624,651,676,748,779,828
+cli/cmd/sandbox_pagination_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 57
+cli/cmd/catalog_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 215,238,250,294,519,543
+cli/cmd/sandbox_cursor_more_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 22
+cli/cmd/ga2_contract_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 47,144,342,439
+cli/cmd/platform_token_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 62,105,136,318,350,371
+cli/cmd/sandbox_port_test.go
+  s_95f8bb8677a6c4::t_0f10fe794621ef 50,92
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "549e459af691c48c4b3046d8d2612d8fd83cbdc5",
+  "prompts": {},
+  "sessions": {
+    "s_95f8bb8677a6c4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daaf394e9ffeZIg5D7RIfxSs9C",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

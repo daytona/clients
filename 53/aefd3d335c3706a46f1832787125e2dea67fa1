@@ -1,0 +1,31 @@
+changelog.d/cli-image-builds.added.md
+  s_babfe80246683f::t_39872012c336d4 1-4
+cli/README.md
+  s_babfe80246683f::t_71d15d77165cc0 263-267,563
+  s_babfe80246683f::t_4e9b2d2dd1183c 121
+cli/cmd/image_list.go
+  s_babfe80246683f::t_35ebbb6d45939d 113
+cli/cmd/image_builds.go
+  s_babfe80246683f::t_810b85166360e4 1-57,59-84
+  s_babfe80246683f::t_35ebbb6d45939d 58
+cli/cmd/image_builds_test.go
+  s_babfe80246683f::t_1cb2df59cfc378 1-87
+cli/cmd/image.go
+  s_babfe80246683f::t_35ebbb6d45939d 39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "53aefd3d335c3706a46f1832787125e2dea67fa1",
+  "prompts": {},
+  "sessions": {
+    "s_babfe80246683f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dab3fbfd9ffeohlb27WowToMNc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

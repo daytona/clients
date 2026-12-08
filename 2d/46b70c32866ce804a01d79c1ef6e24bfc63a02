@@ -1,0 +1,22 @@
+sdk-python/src/daytona/handle/pty_handle.py
+  s_3e00baf7ce86c4::t_7a04d5bfa8a9c9 129
+sdk-python/tests/test_pty_handle.py
+  s_3e00baf7ce86c4::t_7a04d5bfa8a9c9 74-75,77,84-92
+  s_3e00baf7ce86c4::t_11af3ea10746bf 78,83
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2d46b70c32866ce804a01d79c1ef6e24bfc63a02",
+  "prompts": {},
+  "sessions": {
+    "s_3e00baf7ce86c4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdada6b9ffeTjtn5SbLigdsLm",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

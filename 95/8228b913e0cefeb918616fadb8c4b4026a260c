@@ -1,0 +1,24 @@
+cli/internal/toolbox/process_stream.go
+  s_c116763a0a6931::t_c2c6781e4b0c0b 177,184-185,204-209
+cli/internal/toolbox/process_stream_reset_test.go
+  s_c116763a0a6931::t_158b69b5d41677 185-262
+cli/internal/toolbox/client.go
+  s_c116763a0a6931::t_c2c6781e4b0c0b 41-42,242-245,249-267,275-276
+  s_c116763a0a6931::t_01af4016e7a65d 13,16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "958228b913e0cefeb918616fadb8c4b4026a260c",
+  "prompts": {},
+  "sessions": {
+    "s_c116763a0a6931": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f0d9ffeOsW7dq2P7md87s",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

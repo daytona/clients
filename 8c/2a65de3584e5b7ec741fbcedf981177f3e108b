@@ -1,0 +1,25 @@
+changelog.d/sdk-outbound-proxy.added.md
+  s_1ab2e9467e023a::t_8c546b47810ed9 10-13
+sdk-typescript/tests/outboundProxy.test.ts
+  s_1ab2e9467e023a::t_8c546b47810ed9 146-161
+changelog.d/sdk-typescript-network-policy-keys.fixed.md
+  s_1ab2e9467e023a::t_8c546b47810ed9 1-4
+sdk-typescript/src/v2/NetworkPolicy.ts
+  s_1ab2e9467e023a::t_8c546b47810ed9 26-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c2a65de3584e5b7ec741fbcedf981177f3e108b",
+  "prompts": {},
+  "sessions": {
+    "s_1ab2e9467e023a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc440a90cffeA2EdzeI2XkVvSh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

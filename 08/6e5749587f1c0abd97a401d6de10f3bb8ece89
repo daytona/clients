@@ -1,0 +1,31 @@
+cli/gen/mcp/apiindex/index.json
+  s_ce90e79964e87d::t_457e7389634cef 351-376,768-793,2180,4167-4192,4199,5518,5521-5549,5551,5553-5555,5557-5752
+cli/hack/mcpgen/README.md
+  s_4e3f9dcca99e0b::t_2fc5a3bf474174 43,47
+cli/hack/mcpgen/classification.json
+  s_4e3f9dcca99e0b::t_9cc7288af8090e 66-67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "086e5749587f1c0abd97a401d6de10f3bb8ece89",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_ce90e79964e87d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc97f3f30ffez1eV4XsvoKhk5O",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

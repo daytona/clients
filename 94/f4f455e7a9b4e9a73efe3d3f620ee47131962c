@@ -1,0 +1,33 @@
+openapi-specs/toolbox.json
+  s_db18d7a85500fe::t_fe100feaee9c81 1471,2844
+sdk-java/src/test/java/io/daytona/sdk/SandboxTest.java
+  s_db18d7a85500fe::t_e6ad954ced2bce 535-588
+toolbox-api-client-go/api/openapi.yaml
+  s_db18d7a85500fe::t_d65477f0a7c9d8 1274,2445
+toolbox-api-client-go/api_server.go
+  s_db18d7a85500fe::t_661d2827b1ce64 112,223
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/api/ServerApi.java
+  s_db18d7a85500fe::t_e4caa2e67f2565 124,253
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/api/server_api.py
+  s_db18d7a85500fe::t_6a54ed006c5324 279-291,558-570
+toolbox-api-client-python/daytona_toolbox_api_client/api/server_api.py
+  s_db18d7a85500fe::t_cc6614a5c6a1b8 279-291,558-570
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/api/server_api.rb
+  s_db18d7a85500fe::t_289ffada62f66c 55-59,123-127
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "94f4f455e7a9b4e9a73efe3d3f620ee47131962c",
+  "prompts": {},
+  "sessions": {
+    "s_db18d7a85500fe": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec3979ffepS5OUXYspjhg19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

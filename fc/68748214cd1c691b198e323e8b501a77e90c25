@@ -1,0 +1,37 @@
+sdk-go/internal/events/not_found_test.go
+  s_4e3f9dcca99e0b::t_ce967117e3793d 43-47
+sdk-go/internal/events/permanent_move_test.go
+  s_4e3f9dcca99e0b::t_ce967117e3793d 85-86
+sdk-go/internal/events/routing_test.go
+  s_4e3f9dcca99e0b::t_ce967117e3793d 133-134,164
+sdk-go/internal/events/timers_test.go
+  s_4e3f9dcca99e0b::t_ce967117e3793d 597,631,688,702,712
+sdk-go/internal/events/subscriptions_cooldown_test.go
+  s_4e3f9dcca99e0b::t_103f7b7894e8f8 35,65
+sdk-go/internal/events/delivery_test.go
+  s_4e3f9dcca99e0b::t_57a466f803ced5 1-64
+sdk-go/sandbox_restart_test.go
+  s_4e3f9dcca99e0b::t_62a12fbab06128 454-606
+sdk-go/internal/events/dispatch.go
+  s_4e3f9dcca99e0b::t_ad242f5d76637e 92-96,99,141,159,199-273
+sdk-go/internal/events/hub.go
+  s_4e3f9dcca99e0b::t_ad242f5d76637e 87-99,265,279-284,377-380,390,413-414,416,419
+sdk-go/internal/events/watch.go
+  s_4e3f9dcca99e0b::t_465b3bcb9d34be 54-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc68748214cd1c691b198e323e8b501a77e90c25",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

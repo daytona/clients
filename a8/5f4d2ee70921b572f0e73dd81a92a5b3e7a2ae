@@ -1,0 +1,22 @@
+changelog.d/wake-on-request-go.added.md
+  h_e7759ddd73fa65 1-3
+changelog.d/wake-on-request-python.added.md
+  h_e7759ddd73fa65 1-5
+changelog.d/wake-on-request-typescript.added.md
+  h_e7759ddd73fa65 1-5
+sdk-go/README.md
+  h_e7759ddd73fa65 158-163
+sdk-python/README.md
+  h_e7759ddd73fa65 855
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a85f4d2ee70921b572f0e73dd81a92a5b3e7a2ae",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

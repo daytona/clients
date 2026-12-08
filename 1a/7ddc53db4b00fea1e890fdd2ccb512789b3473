@@ -1,0 +1,25 @@
+cli/README.md
+  s_382b9e2a2428d9::t_ebb290a3bdb6dd 722-724
+cli/internal/mcp/httpserve/admission.go
+  s_382b9e2a2428d9::t_bc9a2e190fc74e 23-26,36-38,43,46,61,66-72,83-90,93-95,114-122,126-128,134,136,149,160,163,169,180,188,200,206-208,216-218
+cli/internal/mcp/httpserve/admission_test.go
+  s_382b9e2a2428d9::t_6a3e21b7240c60 9,246,249,252-276,279,290-292,301,321-334,346-347,353,360,367,375,379-439,447,453,457,624,631,636,652,663,666,694,719,741,744
+cli/internal/mcp/httpserve/mcp.go
+  s_382b9e2a2428d9::t_944071c6c5ea23 65,178-179,216-225
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a7ddc53db4b00fea1e890fdd2ccb512789b3473",
+  "prompts": {},
+  "sessions": {
+    "s_382b9e2a2428d9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc43a90a8ffeCnD24G2N3LxCaA",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

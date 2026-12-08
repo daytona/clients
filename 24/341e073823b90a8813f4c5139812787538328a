@@ -1,0 +1,14 @@
+changelog.d/v0-pin-0-234-3.changed.md
+  h_e7759ddd73fa65 2-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "24341e073823b90a8813f4c5139812787538328a",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

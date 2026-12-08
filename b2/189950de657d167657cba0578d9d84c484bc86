@@ -1,0 +1,22 @@
+cli/cmd/sandbox_exec_test.go
+  s_c116763a0a6931::t_0c18fbcae45e54 259,263-265
+  s_c116763a0a6931::t_35cf28f5fe2754 214-258,260-262,266-267
+changelog.d/exec-stream-reset.fixed.md
+  s_c116763a0a6931::t_5859951c15b4b6 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b2189950de657d167657cba0578d9d84c484bc86",
+  "prompts": {},
+  "sessions": {
+    "s_c116763a0a6931": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f0d9ffeOsW7dq2P7md87s",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

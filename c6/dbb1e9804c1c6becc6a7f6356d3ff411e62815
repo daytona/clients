@@ -1,0 +1,19 @@
+sdk-ruby/spec/daytona/daytona_spec.rb
+  s_3e00baf7ce86c4::t_19b9b709927e38 818
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c6dbb1e9804c1c6becc6a7f6356d3ff411e62815",
+  "prompts": {},
+  "sessions": {
+    "s_3e00baf7ce86c4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdada6b9ffeTjtn5SbLigdsLm",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+upgrade/MIGRATION.md
+  s_ece58d2efdecae::t_9ea4ec6031f7bc 266,312
+upgrade/mapping/mapping.json
+  s_ece58d2efdecae::t_54f52738191727 5462-5463,5471-5472
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_ece58d2efdecae::t_f24550c45ba06a 5462-5463,5471-5472
+upgrade/typescript/src/mapping.json
+  s_ece58d2efdecae::t_ab8bb5b8ee0410 5462-5463,5471-5472
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "720ef7678aa594eee42a134dff66304c275f205c",
+  "prompts": {},
+  "sessions": {
+    "s_ece58d2efdecae": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbdd3ab75ffen6jkOoHlJiRzMT",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

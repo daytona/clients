@@ -1,0 +1,43 @@
+changelog.d/pty-attach-refused.fixed.md
+  s_b57125d64fafb3::t_1628e01d56d6c2 1-4
+sdk-typescript/tests/unit.test.ts
+  s_b57125d64fafb3::t_6bc579016bfc6b 6060,6074
+sdk-typescript/README.md
+  s_b57125d64fafb3::t_4495940094cfb3 999-1006
+sdk-typescript/tests/pty-attach.test.ts
+  s_b57125d64fafb3::t_9bb09f16605b21 273
+  s_b57125d64fafb3::t_9eb2031a156b45 298-302
+  s_b57125d64fafb3::t_49fde6470225a8 1-272,274-297,303-322
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_b57125d64fafb3::t_a1fcf967896f15 8,12,14,25,32,45,393-396
+  s_b57125d64fafb3::t_c92bf011f3f7a9 277-286,288-304,310,315-321,323-324,327,329,331-344,348-392,397-398,401-436
+  s_b57125d64fafb3::t_25d332dedf3725 345-347
+sdk-typescript/src/v2/index.ts
+  s_b57125d64fafb3::t_6f8df206c281fb 285
+sdk-typescript/src/v2/Process.ts
+  s_b57125d64fafb3::t_f6f3b58c73f81d 299-304,308
+sdk-typescript/src/v2/types.ts
+  s_b57125d64fafb3::t_0536025acdea02 1136-1146
+changelog.d/pty-attach-cursor.added.md
+  s_b57125d64fafb3::t_1628e01d56d6c2 1-4
+sdk-typescript/src/v2/ProcessWire.ts
+  s_b57125d64fafb3::t_3638e31fb78eac 435-447
+changelog.d/pty-attach-replay.fixed.md
+  s_b57125d64fafb3::t_1628e01d56d6c2 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b39480250495918d8d89fe894781501591bad90c",
+  "prompts": {},
+  "sessions": {
+    "s_b57125d64fafb3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3853ffe6oHkTASOzg8aMz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

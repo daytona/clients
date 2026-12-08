@@ -1,0 +1,22 @@
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_c627e897258bff 1603-1606,1647-1648,1652-1654
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_6e1afe845fcc07 2044,2046-2047,2051,2053,2064,2066,2070-2072
+  s_4e3f9dcca99e0b::t_3118f055287811 2045,2048-2050,2052,2054-2063,2065,2067-2069
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f4c2bd1482f0494a35b598daf798521383b93642",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

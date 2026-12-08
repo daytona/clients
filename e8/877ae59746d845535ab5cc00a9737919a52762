@@ -1,0 +1,16 @@
+AGENTS.md
+  h_e7759ddd73fa65 1055-1057,1072-1075
+changelog.d/sandbox-restart.added.md
+  h_e7759ddd73fa65 1-28
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e8877ae59746d845535ab5cc00a9737919a52762",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

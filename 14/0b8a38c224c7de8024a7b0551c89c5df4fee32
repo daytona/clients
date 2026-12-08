@@ -1,0 +1,55 @@
+sdk-typescript/README.md
+  s_ef19355ec9cc59::t_871c1e1e7ee42d 394-401
+changelog.d/sdk-registries.added.md
+  s_ef19355ec9cc59::t_871c1e1e7ee42d 6-8
+sdk-go/registry_test.go
+  s_ef19355ec9cc59::t_6dc1d4b73c40f9 7-8,10,90-94,96-98,100,106,116,128-130,135-136,142-146,150,159,167-169,173-176
+  s_ef19355ec9cc59::t_b7c27db59bcdea 102-104,108-110,170
+  s_ef19355ec9cc59::t_70c416edc9afb9 171-172
+AGENTS.md
+  s_ef19355ec9cc59::t_871c1e1e7ee42d 702,712
+sdk-python/tests/test_registries_and_bucket_volumes.py
+  s_ef19355ec9cc59::t_a5139db3cc6a63 231,233,235-236,238,240-241,244,246-247,249-252,256-257,261-263,266,268-272,274-275,277,280-281,283,288
+sdk-python/tests/test_core.py
+  s_ef19355ec9cc59::t_7b5b46fb47945c 10058,10080-10081,10112-10113
+sdk-typescript/src/v2/index.ts
+  s_ef19355ec9cc59::t_cd0e1dba640e43 80
+sdk-python/src/daytona/v2/services.py
+  s_ef19355ec9cc59::t_1dd93921f77c35 26,1624
+  s_ef19355ec9cc59::t_711441c02342d3 1599,1605-1610,1615,1617,1623,1625
+sdk-typescript/tests/registries-and-bucket-volumes.test.ts
+  s_ef19355ec9cc59::t_4f3a05eea8f160 10
+  s_ef19355ec9cc59::t_da6da8646378ea 144-146,148-153,155,159,163,165-174,176,181
+sdk-typescript/src/v2/Registries.ts
+  s_ef19355ec9cc59::t_cd0e1dba640e43 37-39,52-55,58-59,62,129,131,133,138-139
+sdk-go/README.md
+  s_ef19355ec9cc59::t_871c1e1e7ee42d 309-313
+sdk-python/README.md
+  s_ef19355ec9cc59::t_871c1e1e7ee42d 640-644
+sdk-go/registry.go
+  s_ef19355ec9cc59::t_aa9c9c61b8bdb0 8,11,33-34,38-40,44,53-54,57,72-74,78-79,81-102,159-161,175-179,198,210
+  s_ef19355ec9cc59::t_b7c27db59bcdea 64-65,70-71,75-77,80
+  s_ef19355ec9cc59::t_70c416edc9afb9 66-69
+sdk-python/src/daytona/v2/_sync/services.py
+  s_ef19355ec9cc59::t_1dd93921f77c35 624,630-635,639
+sdk-python/src/daytona/v2/_api_core.py
+  s_ef19355ec9cc59::t_711441c02342d3 204-209,211
+sdk-typescript/tests/platform-options.test.ts
+  s_ef19355ec9cc59::t_da6da8646378ea 32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "140b8a38c224c7de8024a7b0551c89c5df4fee32",
+  "prompts": {},
+  "sessions": {
+    "s_ef19355ec9cc59": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd64084affeFDJWAHH566Tujh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,42 @@
+sdk-ruby/spec/daytona/sandbox_update_env_spec.rb
+  s_db18d7a85500fe::t_dea9ca35684f04 1-48
+sdk-python/tests/test_async_sandbox.py
+  s_db18d7a85500fe::t_bbe36fac8b42e1 15,518-548
+  s_db18d7a85500fe::t_a672cecf7e0a0f 549
+sdk-python/tests/conftest.py
+  s_db18d7a85500fe::t_e5371c431870f1 169-231
+  s_db18d7a85500fe::t_5257b9656c7fad 10,12-13
+  s_8247ab20aef6a4::t_572cc6ef02863e 232-233
+sdk-typescript/src/__tests__/Sandbox.updateEnv.server.test.ts
+  s_db18d7a85500fe::t_7225b9cb21ea94 1-111
+sdk-go/pkg/daytona/sandbox_test.go
+  s_db18d7a85500fe::t_7c1b1acda68364 1236
+sdk-python/tests/test_sandbox.py
+  s_db18d7a85500fe::t_cdbf14f1878ba2 15,551
+  s_db18d7a85500fe::t_804f9a0681eaa4 526-550,552-554
+  s_db18d7a85500fe::t_03e5153f36635f 555
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "25e9fee7274a95399ea4b17b52cbdb42cc8ce2b9",
+  "prompts": {},
+  "sessions": {
+    "s_8247ab20aef6a4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec437affeaW61R0kSdKVWiu",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_db18d7a85500fe": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec3979ffepS5OUXYspjhg19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

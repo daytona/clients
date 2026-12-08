@@ -1,0 +1,24 @@
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_452c5947994872::t_880d14c5a5a576 22,720,728
+  s_452c5947994872::t_411453f400d6bd 721-726
+  s_452c5947994872::t_8e4f8562dcdcbe 727
+  s_452c5947994872::t_c56ce645155b5d 729
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_452c5947994872::t_880d14c5a5a576 21,118,154-159,243,272,332
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fd7f2a0bdc15e01ca7e1c2171581c3c5622c254c",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

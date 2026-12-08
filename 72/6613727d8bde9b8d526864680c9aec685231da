@@ -1,0 +1,21 @@
+sdk-go/internal/events/timers_test.go
+  s_4e3f9dcca99e0b::t_6be1c741f7d661 503
+  s_4e3f9dcca99e0b::t_0ed439f4bcd410 470-478
+  s_4e3f9dcca99e0b::t_3a33692b1e6fbb 454-459,467-468,483-492,496-497,499-502
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "726613727d8bde9b8d526864680c9aec685231da",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

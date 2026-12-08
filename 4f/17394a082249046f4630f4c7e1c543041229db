@@ -1,0 +1,28 @@
+cli/internal/input/request_fields_gen.go
+  s_1fdd18cc0c3604::t_ee1f9edfdd442e 58,61-64,147,150-153
+changelog.d/761-cli-secret-attachments.added.md
+  s_1fdd18cc0c3604::t_ad4905d5e128ee 1
+cli/internal/input/request_fields_test.go
+  s_1fdd18cc0c3604::t_4fc66e604adbd7 118-119,183-187,189,192,194,196,201,203-204,208,214-220,225-245,348-364
+  s_1fdd18cc0c3604::t_427dea4759c5fd 467-530
+cli/internal/input/fields.go
+  s_1fdd18cc0c3604::t_5b5f6dc66370b1 7,9-10,28-44,88-89,156-159,161-187,189-203,205-258
+  s_1fdd18cc0c3604::t_ee1f9edfdd442e 160,188,204
+  s_1fdd18cc0c3604::t_1edb4841aa659a 259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4f17394a082249046f4630f4c7e1c543041229db",
+  "prompts": {},
+  "sessions": {
+    "s_1fdd18cc0c3604": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3dd5363ffeYjtsIdKrSfIn1c",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

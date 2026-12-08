@@ -1,0 +1,153 @@
+mcp/sandboxtools/process_output_empty_page_test.go
+  s_552fd09db669ba::t_24bca2a11d5184 1-43
+mcp/sandboxtools/directory_entry.go
+  s_552fd09db669ba::t_eae7aa7a33e2e2 36-37
+  s_edf171e30f4cf2::t_324c4c655ba7fb 10,15-18,70-75,77,80
+mcp/sandboxtools/process_record_test.go
+  s_552fd09db669ba::t_b6c7292dc10794 147-155
+  s_214586d8ae4da0::t_e42564e0ea2d32 15
+mcp/sandboxtest/filesystem_case_test.go
+  s_552fd09db669ba::t_058dace1be00de 1-42
+mcp/sandboxtools/process_exec_deadline_test.go
+  s_214586d8ae4da0::t_e42564e0ea2d32 37
+mcp/sandboxtools/directory_entry_test.go
+  s_552fd09db669ba::t_936df7e016d441 42-45
+  s_4e3f9dcca99e0b::t_0c99f4510597bb 55-74
+mcp/sandboxtools/info_ready_cancel_test.go
+  s_552fd09db669ba::t_130935bfc0dbba 1-42
+mcp/sandboxtools/process_list_bounds_test.go
+  s_214586d8ae4da0::t_e42564e0ea2d32 50
+mcp/sandboxtest/contract_head_test.go
+  s_552fd09db669ba::t_5263798de578db 1-29
+mcp/sandboxtools/process_record_scan.go
+  s_214586d8ae4da0::t_e42564e0ea2d32 18,40-43,77
+  s_552fd09db669ba::t_997747b5458b12 13-17
+mcp/sandboxtest/process_command_shape_test.go
+  s_552fd09db669ba::t_24bca2a11d5184 33-37
+mcp/sandboxtools/process_cleanup_lifecycle_test.go
+  s_214586d8ae4da0::t_e42564e0ea2d32 28
+mcp/sandboxtools/process_output_status_test.go
+  s_552fd09db669ba::t_2f7dd13cd5250f 1-32
+mcp/sandboxtools/state_image_cancel_test.go
+  s_552fd09db669ba::t_e7f069ef20221a 1-28
+mcp/sandboxtest/contract_request.go
+  s_4e3f9dcca99e0b::t_645d2bf2d23b83 25-31,34-36
+mcp/sandboxtest/contract_response.go
+  s_4e3f9dcca99e0b::t_e4df57d0d845dd 15
+mcp/sandboxtest/daemon.go
+  s_558ef627e78b8f::t_d15b75d6ae1fd7 51,76
+mcp/sandboxtest/filesystem.go
+  s_558ef627e78b8f::t_32f4b987bdd7f2 66,81,98,124-137
+mcp/sandboxtest/handlers.go
+  s_4e3f9dcca99e0b::t_e4b68e18d15ca4 95
+mcp/sandboxtest/process_create.go
+  s_bafe2c4cfaa1c9::t_31b97f9c105855 98-102,121-123,144
+mcp/sandboxtest/process_logs.go
+  s_4e3f9dcca99e0b::t_8f1357a029ea97 60
+mcp/sandboxtest/process_logs_test.go
+  s_4e3f9dcca99e0b::t_175cc77cafca86 92-109
+mcp/sandboxtest/process_stream.go
+  s_2a7c6e8c284cfb::t_fb29e309e509b2 35,43,51,61-64,71-84
+mcp/sandboxtest/process_stream_retention_test.go
+  s_bafe2c4cfaa1c9::t_c2f0d157b5830b 7,50-71
+mcp/sandboxtools/cleanup_refresh_test.go
+  s_bafe2c4cfaa1c9::t_fde8c287f06245 30-32
+mcp/sandboxtools/edit_excerpts.go
+  s_6a8e13f01b7853::t_48e55865aa3a71 41-45,47
+mcp/sandboxtools/edit_excerpts_test.go
+  s_6a8e13f01b7853::t_42f6f92a34bce3 72-81
+mcp/sandboxtools/info.go
+  s_6a8e13f01b7853::t_2145a425fed2e4 42-44
+mcp/sandboxtools/process_cursor.go
+  s_4e3f9dcca99e0b::t_09ff09a7799193 142,146-148
+mcp/sandboxtools/process_cursor_strict_test.go
+  s_4e3f9dcca99e0b::t_632e99015c8ebb 72-99
+mcp/sandboxtools/process_exec_output_test.go
+  s_6a8e13f01b7853::t_14ac7106c4cfbd 41-43
+mcp/sandboxtools/process_output_page.go
+  s_6a8e13f01b7853::t_8d57803a268808 83-85
+mcp/sandboxtools/process_output_read.go
+  s_a639c08965a60a::t_3c3f585e69fc1c 62
+mcp/sandboxtools/state.go
+  s_6a8e13f01b7853::t_aeda8e7cbcba23 56-59,62-65,68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "21bd0148c9e2a3e840cf28a93f863823b7670bdd",
+  "prompts": {},
+  "sessions": {
+    "s_214586d8ae4da0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc3c250cffe2Nu6EVshNVkhJ3",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_2a7c6e8c284cfb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce044faaffew5OWVnh9em9T22",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_552fd09db669ba": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc3c2603ffegS1m82FXPp64te",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_558ef627e78b8f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc23a3a2ffehrraXpCgMrFLmp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_6a8e13f01b7853": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc2606d1ffeupR2RKj6ZO6M6t",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_a639c08965a60a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc500fa9ffedLMlebpkfTYc5D",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_bafe2c4cfaa1c9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc1fce7cffew4QPy0XdjmGpb0",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_edf171e30f4cf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc4dcec0ffe6LPlUOJbwViesj",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
