@@ -355,10 +355,11 @@ export class Sandbox {
   /**
    * The desktop settings the sandbox was created with (`DesktopSettings`).
    * Not live state: `computerUse.display.info()` reports the live display size.
-   * Read from every sandbox response that reports it; `get()` and
-   * `refreshData()` always do. Undefined when the sandbox has no desktop, and
-   * when the response did not report it: the create and fork responses carry
-   * none, and `list()` and `search()` items may omit it (`refreshData()` reads it).
+   * Read from every response that carries it: `get()`, `refreshData()` and
+   * `list()` / `search()` items. Undefined for a sandbox without a desktop, and
+   * on a `create*()` or `fork()` handle until a read (`refreshData()`), since
+   * those responses have no such field. A wait's batched read, whose items
+   * omit it, keeps the value the handle has.
    */
   public get desktop(): SandboxHandleJSON['desktop'] { return this.observed.desktop }
   public get spot(): boolean | undefined { return this.observed.spot }

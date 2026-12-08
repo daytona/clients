@@ -724,10 +724,11 @@ elsewhere the create rejects with `FeatureNotEnabledError` (403
 `FEATURE_NOT_ENABLED`). `sandbox.desktop` is the desktop the sandbox was
 created with (for a restored or forked sandbox, the one captured from its
 source), not live state: `sandbox.computerUse.display.info()` reports the live
-display size. It is read from every response that reports it, and `get()`
-and `refreshData()` always do. It is `undefined` for a sandbox without a
-desktop, and on a handle from a response that did not report it: create and
-fork responses carry none, and `list()` and `search()` items may omit it.
+display size. It is read from every response that carries it: `get()`,
+`refreshData()` and `list()` / `search()` items. It is `undefined` for a
+sandbox without a desktop, and on a `create*()` or `fork()` handle until it is
+read (`refreshData()`), since those responses have no such field. A wait's
+batched read omits it and keeps the value the handle has.
 
 Slow path: build first, then create.
 

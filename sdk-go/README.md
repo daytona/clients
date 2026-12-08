@@ -95,10 +95,11 @@ elsewhere the create returns `ErrFeatureNotEnabled` (403
 `FEATURE_NOT_ENABLED`). `SandboxInfo.Desktop` is the desktop the sandbox was
 created with (for a restored or forked sandbox, the one captured from its
 source), not live state: `ComputerUse().Displays().Info` reports the live
-display size. It is read from every response that reports it, and `Get` and
-`Refresh` always do. It is nil for a sandbox without a desktop, and on a
-handle from a response that did not report it: `Create` and `Fork` responses
-carry none, and `List` and `Search` items may omit it.
+display size. It is read from every response that carries it: `Get`,
+`Refresh`, and `List` / `Search` items. It is nil for a sandbox without a
+desktop, and on a `Create` or `Fork` handle until it is read (`Refresh`), since
+those responses have no such field. A wait's batched read omits it and keeps
+the value the handle has.
 
 ## Persistence
 
