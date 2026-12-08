@@ -841,9 +841,10 @@ daytona mcp serve --listen 0.0.0.0:8099 \
 - Browsers (any `Origin` header), query parameters and methods other than
   POST are refused. The server serves nothing of the Daytona MCP in this
   mode: no `/mcp`, no OAuth and no API tools.
-- Tool calls count as activity on the sandbox. The instructions name neither
-  the sandbox's operating system nor whether a running process keeps it
-  active.
+- Tool calls count as activity on the sandbox. The instructions do not name
+  the sandbox's operating system, and they tell the model that only its calls
+  count as activity, the safe reading when the runners' process hold is
+  unknown.
 
 ### Organization regions (BYOC)
 

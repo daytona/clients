@@ -225,8 +225,8 @@ func (h *Handler) serveSandbox(w http.ResponseWriter, request *http.Request) {
 		return
 	}
 	// The proxy's toolbox routes have no quiet read of the sandbox's info,
-	// so the instructions cannot tell the OS or the runners' process hold
-	// and hedge on both.
+	// so the instructions name no OS and, without that read, say only calls
+	// count as activity (the safe reading of an unknown process hold).
 	env := sandboxtools.Env{
 		SandboxID: id, Daemon: daemon, OS: sandboxtools.OSUnknown, Hold: sandboxtools.HoldUnknown, CredentialExpiry: claims.Expires,
 		Grant: sandboxtools.Grant{Exec: claims.Allows("toolbox:exec"), FS: claims.Allows("toolbox:fs")},
