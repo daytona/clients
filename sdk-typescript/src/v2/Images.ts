@@ -8,7 +8,8 @@ import { pathSegment } from './pathSegment.js'
 import { isBlank } from './pyText.js'
 import { frozenPage } from './frozen.js'
 import { listPage } from './listPage.js'
-import { SearchProbe, refuseSearchName, searchOrList } from './searchFirst.js'
+import { regionIdsParam } from './clientSearch.js'
+import { SearchProbe, refuseSearchName, searchOnly, searchOrList } from './searchFirst.js'
 import type { AxiosInstance } from 'axios'
 import { concealFields, credentialSafeDiagnostics } from '../diagnostics.js'
 import { followBuildLogs } from './BuildLogs.js'
@@ -50,6 +51,13 @@ export interface ListImagesOptions {
    * then create from an image you register with `pull()` or `build()`.
    */
   readonly platform?: 'true' | 'false' | 'any'
+  /**
+   * Filter by home region (`regionId`): a single region ID or a list (any-of).
+   * Broader regions (such as `us` or `earth`) are expanded server-side to
+   * match every region inside them. Requires the search route
+   * (`GET /images/search`) and does not fall back to `GET /images`.
+   */
+  readonly region?: string | readonly string[]
 }
 
 export interface ImagePullOptions extends BuildImageOptions {
@@ -72,7 +80,7 @@ export type BuildFromContextOptions = BuildImageOptions & {
 
 const BUILD_FROM_CONTEXT_OPTION_KEYS = optionKeys<BuildFromContextOptions>()({ ...BUILD_IMAGE_OPTION_KEYS, dockerfile: true, timeoutSeconds: true })
 const IMAGE_PULL_OPTION_KEYS = optionKeys<ImagePullOptions>()({ ...BUILD_IMAGE_OPTION_KEYS, wait: true, timeoutSeconds: true })
-const LIST_IMAGES_OPTION_KEYS = optionKeys<ListImagesOptions>()({ cursor: true, limit: true, name: true, anonymous: true, sandboxId: true, platform: true })
+const LIST_IMAGES_OPTION_KEYS = optionKeys<ListImagesOptions>()({ cursor: true, limit: true, name: true, anonymous: true, sandboxId: true, platform: true, region: true })
 
 // A per-call timeout in seconds as axios milliseconds: `0`, or a value above
 // the longest timer, is no limit, as for every 2.x timeout.
@@ -220,29 +228,35 @@ export class ImagesService {
    * List images, one page. Reads `GET /images/search` (every region,
    * eventually consistent: an image you just created may be missing until
    * the index catches up; `get()` reads it at once) and, on a deployment without search,
-   * `GET /images`.
+   * `GET /images`. Setting `region` requires search and does not fall back to `GET /images`.
    */
   public async list(options: ListImagesOptions = {}): Promise<ListResult<Image>> {
     options = snapshotOptions('ListImagesOptions', options, LIST_IMAGES_OPTION_KEYS) ?? {}
-    const params = {
+    const baseParams = {
       ...pageParams(options.cursor, options.limit),
       name: optionalQueryText(options.name, 'name'),
       anonymous: listImagesAnonymous(options.anonymous),
       sandbox_id: optionalQueryText(options.sandboxId, 'sandboxId'),
       platform: listImagesPlatform(options.platform),
     }
-    const data = await searchOrList<api.ImageSearchPage | api.ImagePage>(
-      () => this.http.get<api.ImageSearchPage>('/images/search', { params }).then((response) => response.data),
-      () => this.http.get<api.ImagePage>('/images', { params }).then((response) => response.data),
-      this.searchProbe,
-    )
+    const regionIds = regionIdsParam(options.region)
+    const params = regionIds === undefined ? baseParams : { ...baseParams, region_ids: regionIds }
+    const search = () => this.http.get<api.ImageSearchPage>('/images/search', { params }).then((response) => response.data)
+    const data: api.ImageSearchPage | api.ImagePage = regionIds !== undefined
+      ? await searchOnly(search, this.searchProbe)
+      : await searchOrList<api.ImageSearchPage | api.ImagePage>(
+        search,
+        () => this.http.get<api.ImagePage>('/images', { params }).then((response) => response.data),
+        this.searchProbe,
+      )
     const page = listPage<api.ImageListItem>(data, 'images', 'image list')
     return frozenPage({ items: page.items.map((image) => new Image(INTERNAL, image)), nextCursor: page.nextCursor })
   }
 
   public async *iter(options: ListImagesOptions = {}): AsyncIterable<Image> {
     options = snapshotOptions('ListImagesOptions', options, LIST_IMAGES_OPTION_KEYS) ?? {}
-    yield* iterPages((cursor) => this.list({ ...options, cursor }), options.cursor)
+    const base = Array.isArray(options.region) ? { ...options, region: [...options.region] } : options
+    yield* iterPages((cursor) => this.list({ ...base, cursor }), options.cursor ?? undefined)
   }
 
   /**

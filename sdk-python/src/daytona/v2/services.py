@@ -57,6 +57,7 @@ from ._core import (
     parse_search_page,
     parse_snapshot,
     path_segment,
+    query_text,
     region_selector,
     search_timestamp,
     wait_budget_seconds,
@@ -431,6 +432,7 @@ class AsyncImagesService:
         anonymous: bool = False,
         sandbox_id: Optional[str] = None,
         name: Optional[str] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         platform: Optional[Literal["true", "false", "any"]] = None,
@@ -440,6 +442,14 @@ class AsyncImagesService:
         Reads ``GET /images/search`` (every region, eventually consistent: an
         image you just created may be missing until the index catches up; :meth:`get`
         reads it at once) and, on a deployment without search, ``GET /images``.
+
+        ``region`` filters by the image's home region (``region_id``). Pass a
+        single region ID or a sequence of region IDs to match any of them.
+        Broader region IDs such as ``"us"`` or ``"earth"`` expand server-side to
+        their constituent regions. Filtering by ``region`` requires the search
+        route and does not fall back to ``GET /images`` (a deployment without
+        search raises :class:`SearchNotConfiguredError` or
+        :class:`NotFoundError`).
 
         ``platform`` picks the shared images the platform publishes to every
         project of the deployment: ``"false"`` (the server default) lists the
@@ -462,12 +472,18 @@ class AsyncImagesService:
             params["sandbox_id"] = sandbox_id
         if optional_query_text(name, "name") is not None:
             params["name"] = name
-        response = await _search_or_list(
-            self._transport,
-            RequestSpec("GET", "/images/search", params=params),
-            RequestSpec("GET", "/images", params=params),
-            self._search_probe,
-        )
+        if region is not None:
+            params["region_ids"] = query_text(_comma_list("region", region), "region")
+        search_request = RequestSpec("GET", "/images/search", params=params)
+        if "region_ids" in params:
+            response = await _search_only(self._transport, search_request, self._search_probe)
+        else:
+            response = await _search_or_list(
+                self._transport,
+                search_request,
+                RequestSpec("GET", "/images", params=params),
+                self._search_probe,
+            )
         return expect_images_page(response)
 
     async def iter(
@@ -476,15 +492,30 @@ class AsyncImagesService:
         anonymous: bool = False,
         sandbox_id: Optional[str] = None,
         name: Optional[str] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         platform: Optional[Literal["true", "false", "any"]] = None,
     ) -> AsyncIterator[Image]:
+        """Iterate images across pages.
+
+        Accepts the same filters as :meth:`list`. ``region`` filters by image
+        home region (``region_id``), accepts a single region ID or a sequence of
+        region IDs (any-of), expands broader regions such as ``"us"`` or
+        ``"earth"`` server-side, and requires the search route without falling
+        back to ``GET /images``.
+        """
+        image_region: Optional[Union[str, Sequence[str]]] = (
+            tuple(region)
+            if isinstance(region, SequenceABC) and not isinstance(region, (str, bytes, bytearray))
+            else region
+        )
         async for item in iter_pages(
             lambda next_cursor: self.list(
                 anonymous=anonymous,
                 sandbox_id=sandbox_id,
                 name=name,
+                region=image_region,
                 cursor=next_cursor,
                 limit=limit,
                 platform=platform,
@@ -548,6 +579,26 @@ async def _search_or_list(
             raise
     probe.not_served = False
     return await transport.send(search)
+
+
+async def _search_only(
+    transport: AsyncTransport,
+    search: RequestSpec,
+    probe: _SearchProbe,
+) -> TransportPayload:
+    """One page from ``search`` only, without falling back to the plain list route.
+
+    Updates ``probe.not_served`` from the outcome so later unfiltered calls
+    still learn whether the deployment serves search.
+    """
+    try:
+        response = await transport.send(search)
+    except DaytonaError as error:
+        if _search_not_served(error):
+            probe.not_served = True
+        raise
+    probe.not_served = False
+    return response
 
 
 def _refuse_search_name(ref: str, kind: str) -> None:

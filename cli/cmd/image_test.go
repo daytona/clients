@@ -226,3 +226,117 @@ func TestImageIdleExpiryNeedsAnAnonymousImage(t *testing.T) {
 		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v: %v", args, err)
 	}
 }
+
+func TestImageList_regionFlag(t *testing.T) {
+	catalog := `{"regions":[{"id":"earth","name":"Earth","available":false,"parent_region_ids":[]},{"id":"us","name":"US","available":true,"parent_region_ids":["earth"]},{"id":"eu","name":"EU","available":true,"parent_region_ids":["earth"]}],"default_region_id":null}`
+	emptyPage := withSearchTotals(t, `{"images":[],"next_cursor":null}`)
+	singlePage := withSearchTotals(t, imagePageFixture("11111111-1111-1111-1111-111111111111"))
+
+	t.Run("single region", func(t *testing.T) {
+		stdout, _, err := runCLI(t, []string{"image", "list", "--region", "us", "--limit", "1"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: catalog},
+			{method: http.MethodGet, path: "/images/search", query: "limit=1&region_ids=us", status: 200, response: singlePage},
+		})
+		require.NoError(t, err)
+		require.Len(t, requireJSONStdout(t, stdout)["items"], 1)
+	})
+
+	t.Run("case-insensitive canonicalization", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"image", "list", "--region", "US", "--limit", "1"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: catalog},
+			{method: http.MethodGet, path: "/images/search", query: "limit=1&region_ids=us", status: 200, response: emptyPage},
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("comma-separated multiple regions", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"image", "list", "--region", "us,eu", "--limit", "1"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: catalog},
+			{method: http.MethodGet, path: "/images/search", query: "limit=1&region_ids=us,eu", status: 200, response: emptyPage},
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("whitespace trimming", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"image", "list", "--region", " us , eu ", "--limit", "1"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: catalog},
+			{method: http.MethodGet, path: "/images/search", query: "limit=1&region_ids=us,eu", status: 200, response: emptyPage},
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("deduplication preserving order", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"image", "list", "--region", "eu,US,eu,us", "--limit", "1"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: catalog},
+			{method: http.MethodGet, path: "/images/search", query: "limit=1&region_ids=eu,us", status: 200, response: emptyPage},
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("broader parent region", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"image", "list", "--region", "earth", "--limit", "1"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: catalog},
+			{method: http.MethodGet, path: "/images/search", query: "limit=1&region_ids=earth", status: 200, response: emptyPage},
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("combined with name sandbox anonymous and platform", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{
+			"image", "list",
+			"--region", "us,eu",
+			"--name", "py312",
+			"--sandbox", "22222222-2222-2222-2222-222222222222",
+			"--anonymous", "true",
+			"--platform", "any",
+			"--limit", "5",
+		}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: catalog},
+			{
+				method:   http.MethodGet,
+				path:     "/images/search",
+				query:    "anonymous=true&limit=5&name=py312&platform=any&region_ids=us,eu&sandbox_id=22222222-2222-2222-2222-222222222222",
+				status:   200,
+				response: emptyPage,
+			},
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("catalog fetch error propagates", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"image", "list", "--region", "us"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: http.StatusServiceUnavailable, response: `{"code":"SERVICE_UNAVAILABLE","message":"regions unavailable","source":"DAYTONA_API"}`},
+		})
+		require.Error(t, err)
+		require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
+		require.ErrorContains(t, err, "regions unavailable")
+	})
+
+	t.Run("pre-command region flag", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"--region", "us,eu", "image", "list", "--limit", "1"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: catalog},
+			{method: http.MethodGet, path: "/images/search", query: "limit=1&region_ids=us,eu", status: 200, response: emptyPage},
+		})
+		require.NoError(t, err)
+	})
+
+	t.Run("unknown region exits 2", func(t *testing.T) {
+		_, _, err := runCLI(t, []string{"image", "list", "--region", "us,nope"}, []expectedRequest{
+			{method: http.MethodGet, path: "/regions", status: 200, response: catalog},
+		})
+		require.Error(t, err)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+		require.ErrorContains(t, err, `unknown region "nope"`)
+	})
+
+	t.Run("malformed comma lists exit 2 with zero HTTP calls", func(t *testing.T) {
+		for _, raw := range []string{"us,", ",eu", "us,,eu", "us, ,eu"} {
+			t.Run(raw, func(t *testing.T) {
+				_, _, err := runCLI(t, []string{"image", "list", "--region", raw}, nil)
+				require.Error(t, err)
+				require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+				require.ErrorContains(t, err, "--region contains an empty region")
+			})
+		}
+	})
+}

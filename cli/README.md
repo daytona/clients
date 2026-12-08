@@ -265,7 +265,10 @@ resource id and its `get` command; the operation keeps running on the server.
 `image capture` and `snapshot create` need `write:sandboxes` in addition to
 `write:images` / `write:snapshots` (exit code `4` without it).
 `image list --platform` accepts only `true`, `false` or `any`.
-`image list --name` and `snapshot list --name` send an explicit empty name
+`image list --region` filters images by home region via `GET /images/search`
+(`region_ids`, comma-separated for multiple; a broader region such as `earth`
+matches every region inside it); it requires search and does not fall back to
+`GET /images`. `image list --name` and `snapshot list --name` send an explicit empty name
 (`--name ''`) as `name=`, as the Python and TypeScript SDKs send it; `snapshot list
 --sandbox <id>` lists the snapshots of one sandbox. `image create` without a
 name, and `image capture` without `--name`, make an anonymous image, kept for
@@ -659,20 +662,23 @@ never prompts:
   `volume list` read it. Secret and volume lists use their project-wide search
   routes; the other lists use one request spanning every region (for
   `sandbox list`, `--region` becomes its
-  region filter; `image list` filters the results itself, keeping every image
-  available in the region, not only those homed there), and the results are
+  region filter; for `image list`, `--region` sends comma-separated home
+  regions as `region_ids` to `GET /images/search`, where a broader region such
+  as `earth` matches every region inside it, and requires search with no
+  fallback to `GET /images`), and the results are
   eventually consistent, so an item just created may
   be missing (`get` reads it at once). Where search is not served (`501
   SEARCH_NOT_CONFIGURED`, or `404` from an older API) all five fall back to
-  their list endpoints; `secret list` and `volume list` also fall back when an
+  their list endpoints (except `image list --region`, which requires search);
+  `secret list` and `volume list` also fall back when an
   older API answers their search path with the secret or volume named
   `search` instead of a page: `snapshot list` reads `GET /snapshots`, and
-  `sandbox list` and `image list` query each distinct API
+  `sandbox list` and unfiltered `image list` query each distinct API
   base URL in the region catalog once for fresh listings and regional cursors,
-  unless `--region` narrows them. With `--region R` they ask every API that
-  serves R or a region inside it and print only the items in R or a region
-  inside it (`region_id` for sandboxes; `region_id` or `region_ids` for
-  images); the list API has no region filter and regions can share an API,
+  unless `sandbox list --region` narrows it. With `sandbox list --region R` it
+  asks every API that serves R or a region inside it and prints only the
+  sandboxes in R or a region inside it (`region_id`); the list API has no
+  region filter and regions can share an API,
   so a page can then hold fewer than `--limit` items while the cursor still
   advances over each API's page. Saved cursors resume
   unfinished pages. A `--cursor` token is opaque and belongs to the command

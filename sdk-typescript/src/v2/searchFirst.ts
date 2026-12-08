@@ -65,6 +65,23 @@ export async function searchOrList<T>(search: () => Promise<T>, list: () => Prom
   return search()
 }
 
+/**
+ * One page from a search route with no list fallback (for filters only the
+ * search route supports). Clears `probe.notServed` on success, marks it on
+ * 501 `SEARCH_NOT_CONFIGURED` or 404, and rethrows every error.
+ * @internal
+ */
+export async function searchOnly<T>(search: () => Promise<T>, probe: SearchProbe): Promise<T> {
+  try {
+    const result = await search()
+    probe.notServed = false
+    return result
+  } catch (error) {
+    if (searchNotServed(error)) probe.notServed = true
+    throw error
+  }
+}
+
 function isPage(value: unknown, field: string): boolean {
   return isJsonObject(value) && Array.isArray(value[field])
 }

@@ -241,9 +241,7 @@ func printSandboxDetail(ctx context.Context, id string) error {
 // searchQuery adds --region to a search route's query as the region_ids
 // filter (the route matches every region inside it), checked against the
 // region catalog first (searchRegion). Without --region the search spans every
-// region. region_ids matches an item's home region only, so it suits sandboxes
-// (one region each); images, also available outside their home region, filter
-// their search items the way their list does (fetchImagePage).
+// region. region_ids matches an item's home region only.
 func (source regionalListSource) searchQuery(ctx context.Context, query url.Values) (url.Values, error) {
 	regionID, err := source.searchRegion(ctx)
 	if err != nil {

@@ -221,15 +221,25 @@ class ImagesService:
         anonymous: bool = False,
         sandbox_id: Optional[str] = None,
         name: Optional[str] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         platform: Optional[Literal["true", "false", "any"]] = None,
     ) -> Iterator[Image]:
+        """Iterate images across pages.
+
+        Accepts the same filters as :meth:`list`. ``region`` filters by image
+        home region (``region_id``), accepts a single region ID or a sequence of
+        region IDs (any-of), expands broader regions such as ``"us"`` or
+        ``"earth"`` server-side, and requires the search route without falling
+        back to ``GET /images``.
+        """
         return self._bridge.iterate(
             self._impl.iter(
                 anonymous=anonymous,
                 sandbox_id=sandbox_id,
                 name=name,
+                region=region,
                 cursor=cursor,
                 limit=limit,
                 platform=platform,
@@ -242,6 +252,7 @@ class ImagesService:
         anonymous: bool = False,
         sandbox_id: Optional[str] = None,
         name: Optional[str] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
         platform: Optional[Literal["true", "false", "any"]] = None,
@@ -251,6 +262,14 @@ class ImagesService:
         Reads ``GET /images/search`` (every region, eventually consistent: an
         image you just created may be missing until the index catches up; :meth:`get`
         reads it at once) and, on a deployment without search, ``GET /images``.
+
+        ``region`` filters by the image's home region (``region_id``). Pass a
+        single region ID or a sequence of region IDs to match any of them.
+        Broader region IDs such as ``"us"`` or ``"earth"`` expand server-side to
+        their constituent regions. Filtering by ``region`` requires the search
+        route and does not fall back to ``GET /images`` (a deployment without
+        search raises :class:`SearchNotConfiguredError` or
+        :class:`NotFoundError`).
 
         ``platform`` picks the shared images the platform publishes to every
         project of the deployment: ``"false"`` (the server default) lists the
@@ -265,6 +284,7 @@ class ImagesService:
                 anonymous=anonymous,
                 sandbox_id=sandbox_id,
                 name=name,
+                region=region,
                 cursor=cursor,
                 limit=limit,
                 platform=platform,

@@ -19,7 +19,13 @@ import pytest
 from network_policy_test_server import FakeApi, PlannedResponse
 
 from daytona import AsyncDaytona, AsyncDaytonaV2Client, Daytona, DaytonaConfig
-from daytona.v2 import BadRequestError, DaytonaError, NotFoundError, SearchUnavailableError
+from daytona.v2 import (
+    BadRequestError,
+    DaytonaError,
+    NotFoundError,
+    SearchNotConfiguredError,
+    SearchUnavailableError,
+)
 from daytona.v2.services import _search_not_served, _search_or_list, _SearchProbe
 
 pytestmark = pytest.mark.anyio
@@ -586,3 +592,225 @@ async def test_a_410_from_the_list_right_after_a_search_miss_is_raised() -> None
         await _search_or_list(t, "search", "list", _SearchProbe())  # type: ignore[arg-type]
     assert raised.value.status_code == 410
     assert t.calls == ["search", "list"]
+
+
+@pytest.mark.parametrize(
+    ("region", "expected_region_ids"),
+    [
+        ("us", "us"),
+        (["us", "eu"], "us,eu"),
+        (("us", "eu"), "us,eu"),
+    ],
+    ids=["single", "list", "tuple"],
+)
+async def test_images_list_sends_region_ids_with_all_other_filters(
+    region: str | list[str] | tuple[str, ...], expected_region_ids: str
+) -> None:
+    body = {"images": [_IMAGE], "next_cursor": "n2", "total": 1, "total_relation": "eq"}
+    page, paths = await _run(
+        [PlannedResponse(200, body)],
+        lambda v2: v2.images.list(
+            anonymous=True,
+            sandbox_id="sbx_1",
+            name="base",
+            region=region,
+            cursor="c1",
+            limit=5,
+            platform="any",
+        ),
+    )
+    assert len(paths) == 1
+    request = urlsplit(paths[0])
+    assert request.path == "/images/search"
+    assert parse_qs(request.query) == {
+        "cursor": ["c1"],
+        "limit": ["5"],
+        "anonymous": ["true"],
+        "platform": ["any"],
+        "sandbox_id": ["sbx_1"],
+        "name": ["base"],
+        "region_ids": [expected_region_ids],
+    }
+    assert [image.id for image in page.items] == ["img_1"]
+    assert page.next_cursor == "n2"
+
+
+async def test_images_list_passes_local_region_verbatim() -> None:
+    body = {"images": [_IMAGE], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    _, paths = await _run([PlannedResponse(200, body)], lambda v2: v2.images.list(region="local"))
+    assert len(paths) == 1
+    request = urlsplit(paths[0])
+    assert request.path == "/images/search"
+    assert parse_qs(request.query) == {"anonymous": ["false"], "region_ids": ["local"]}
+
+
+async def test_images_list_region_none_omits_region_ids_and_keeps_fallback() -> None:
+    responses = [
+        PlannedResponse(501, _error("SEARCH_NOT_CONFIGURED")),
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": None}),
+    ]
+    page, paths = await _run(responses, lambda v2: v2.images.list(region=None))
+    assert paths == ["/images/search?anonymous=false", "/images?anonymous=false"]
+    assert [image.id for image in page.items] == ["img_1"]
+
+
+async def test_images_iter_forwards_region_ids_and_snapshots_mutable_list() -> None:
+    responses = [
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": "p2", "total": 2, "total_relation": "eq"}),
+        PlannedResponse(
+            200,
+            {"images": [{**_IMAGE, "id": "img_2"}], "next_cursor": None, "total": 2, "total_relation": "eq"},
+        ),
+    ]
+
+    async def walk(v2: AsyncDaytonaV2Client) -> list[str]:
+        regions = ["us", "eu"]
+        seen: list[str] = []
+        async for image in v2.images.iter(region=regions, limit=1):
+            seen.append(image.id)
+            regions.append("ap")
+            regions[0] = "changed"
+        return seen
+
+    ids, paths = await _run(responses, walk)
+    assert ids == ["img_1", "img_2"]
+    assert len(paths) == 2
+    first, second = urlsplit(paths[0]), urlsplit(paths[1])
+    assert (first.path, second.path) == ("/images/search", "/images/search")
+    assert parse_qs(first.query) == {"limit": ["1"], "anonymous": ["false"], "region_ids": ["us,eu"]}
+    assert parse_qs(second.query) == {
+        "cursor": ["p2"],
+        "limit": ["1"],
+        "anonymous": ["false"],
+        "region_ids": ["us,eu"],
+    }
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "expected_error"),
+    [
+        (501, "SEARCH_NOT_CONFIGURED", SearchNotConfiguredError),
+        (404, "NOT_FOUND", NotFoundError),
+    ],
+)
+async def test_images_list_with_region_raises_without_fallback_and_sets_probe(
+    status: int, code: str, expected_error: type[DaytonaError]
+) -> None:
+    responses = [
+        PlannedResponse(status, _error(code)),
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": None}),
+    ]
+
+    async def call(v2: AsyncDaytonaV2Client) -> object:
+        with pytest.raises(expected_error) as raised:
+            await v2.images.list(region="us")
+        assert (raised.value.status_code, raised.value.code) == (status, code)
+        return await v2.images.list()
+
+    page, paths = await _run(responses, call)
+    assert paths == [
+        "/images/search?anonymous=false&region_ids=us",
+        "/images?anonymous=false",
+    ]
+    assert [image.id for image in page.items] == ["img_1"]
+
+
+async def test_images_list_with_region_503_does_not_set_probe() -> None:
+    responses = [
+        PlannedResponse(503, _error("SEARCH_UNAVAILABLE")),
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": None, "total": 1, "total_relation": "eq"}),
+    ]
+
+    async def call(v2: AsyncDaytonaV2Client) -> object:
+        with pytest.raises(SearchUnavailableError) as raised:
+            await v2.images.list(region="us")
+        assert (raised.value.status_code, raised.value.code) == (503, "SEARCH_UNAVAILABLE")
+        return await v2.images.list()
+
+    page, paths = await _run(responses, call)
+    assert paths == [
+        "/images/search?anonymous=false&region_ids=us",
+        "/images/search?anonymous=false",
+    ]
+    assert [image.id for image in page.items] == ["img_1"]
+
+
+async def test_images_list_with_region_bypasses_warm_probe_and_clears_it_on_success() -> None:
+    responses = [
+        PlannedResponse(501, _error("SEARCH_NOT_CONFIGURED")),
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": None}),
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": None, "total": 1, "total_relation": "eq"}),
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": None, "total": 1, "total_relation": "eq"}),
+    ]
+
+    async def call(v2: AsyncDaytonaV2Client) -> object:
+        await v2.images.list()
+        await v2.images.list(region="us")
+        return await v2.images.list()
+
+    page, paths = await _run(responses, call)
+    assert paths == [
+        "/images/search?anonymous=false",
+        "/images?anonymous=false",
+        "/images/search?anonymous=false&region_ids=us",
+        "/images/search?anonymous=false",
+    ]
+    assert [image.id for image in page.items] == ["img_1"]
+
+
+def test_sync_images_list_and_iter_region_parity() -> None:
+    responses = [
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": None, "total": 1, "total_relation": "eq"}),
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": "p2", "total": 2, "total_relation": "eq"}),
+        PlannedResponse(
+            200,
+            {"images": [{**_IMAGE, "id": "img_2"}], "next_cursor": None, "total": 2, "total_relation": "eq"},
+        ),
+        PlannedResponse(501, _error("SEARCH_NOT_CONFIGURED")),
+        PlannedResponse(200, {"images": [_IMAGE], "next_cursor": None}),
+    ]
+    with FakeApi(responses) as api:
+        os.environ["DAYTONA_V2_API_URL"] = api.url
+        with Daytona(DaytonaConfig(api_key="key")) as root:
+            first_page = root.v2.images.list(region=("us", "eu"), limit=5)
+            assert [image.id for image in first_page.items] == ["img_1"]
+
+            regions = ["us", "eu"]
+            seen: list[str] = []
+            for image in root.v2.images.iter(region=regions, limit=1):
+                seen.append(image.id)
+                regions.append("ap")
+            assert seen == ["img_1", "img_2"]
+
+            with pytest.raises(SearchNotConfiguredError):
+                root.v2.images.list(region="us")
+            fallback_page = root.v2.images.list()
+            assert [image.id for image in fallback_page.items] == ["img_1"]
+
+        paths = [request.path for request in api.requests]
+
+    assert [urlsplit(p).path for p in paths] == [
+        "/images/search",
+        "/images/search",
+        "/images/search",
+        "/images/search",
+        "/images",
+    ]
+    assert parse_qs(urlsplit(paths[0]).query) == {
+        "limit": ["5"],
+        "anonymous": ["false"],
+        "region_ids": ["us,eu"],
+    }
+    assert parse_qs(urlsplit(paths[1]).query) == {
+        "limit": ["1"],
+        "anonymous": ["false"],
+        "region_ids": ["us,eu"],
+    }
+    assert parse_qs(urlsplit(paths[2]).query) == {
+        "cursor": ["p2"],
+        "limit": ["1"],
+        "anonymous": ["false"],
+        "region_ids": ["us,eu"],
+    }
+    assert parse_qs(urlsplit(paths[3]).query) == {"anonymous": ["false"], "region_ids": ["us"]}
+    assert parse_qs(urlsplit(paths[4]).query) == {"anonymous": ["false"]}
