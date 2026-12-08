@@ -204,9 +204,13 @@ AVAILABLE. PRICE MULTIPLIER is what
 a create naming the region is billed at, relative to `earth`. It is read for
 the selected organization after `daytona login` with `read:billing`; with an
 API key or without that permission the table shows `-` and JSON/YAML output
-carries `"price_multiplier": null`. The region a create that names no region
-goes to is marked `(default)`; JSON/YAML output carries it as
-`default_region_id` next to `items` (`null` when it is not listed).
+carries `"price_multiplier": null`. When the project or organization sets a
+default region, a create that names no region goes there and the table marks
+it `(default)`; otherwise such a create is placed in a region that accepts
+automatic placement and no row is marked. JSON/YAML output carries
+`default_region_id` (`null` when that region is not listed) and
+`default_region_pinned` (whether a create that names no region goes to it)
+next to `items`.
 `--region` keeps its name on create,
 search and catalog commands. On a sandbox create, omitting it falls back to the
 project's default, then the organization's, then `earth`; `earth` means
@@ -953,9 +957,9 @@ without any changes is a usage error.
   always an array. `sandbox search` asks one API and prints
   `{"items": [...], "total": N, "total_relation": "eq" | "gte"}` plus
   `next_cursor` when another page exists (no `incomplete`). `region list` adds
-  `default_region_id`, and `cpu-type list` adds the catalog's `regions` (each
-  region's `default_arch` and `default_type`) and `arches`, as the API sent
-  them. `cpu-type list` and `mac-model list` print the same
+  `default_region_id` and `default_region_pinned`, and `cpu-type list` adds
+  the catalog's `regions` (each region's `default_arch`, `default_type` and
+  `automatic_placement`) and `arches`, as the API sent them. `cpu-type list` and `mac-model list` print the same
   envelope with or without `--region` (with `--region`, `mac-model list` items
   are the region's catalog entries: `model`, `available`, `price`).
 - `--follow` with `-o json` streams NDJSON, one object per line:

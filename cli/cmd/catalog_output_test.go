@@ -13,8 +13,9 @@ import (
 )
 
 // `region list` keeps the catalog's default region: JSON and YAML add
-// `default_region_id` next to the list envelope (null when the API sends
-// null), and the table marks that region.
+// `default_region_id` and `default_region_pinned` next to the list envelope
+// (the id null when the API sends null), and the table marks that region
+// when it is pinned.
 func TestRegionListKeepsTheDefaultRegion(t *testing.T) {
 	body := `{"regions":[` +
 		`{"id":"earth","name":"Earth","available":true,"parent_region_ids":[]},` +
@@ -26,6 +27,7 @@ func TestRegionListKeepsTheDefaultRegion(t *testing.T) {
 	var got map[string]json.RawMessage
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
 	require.JSONEq(t, `"region-b"`, string(got["default_region_id"]))
+	require.JSONEq(t, `true`, string(got["default_region_pinned"]))
 	require.JSONEq(t, `false`, string(got["incomplete"]))
 	var items []map[string]any
 	require.NoError(t, json.Unmarshal(got["items"], &items))
@@ -36,6 +38,7 @@ func TestRegionListKeepsTheDefaultRegion(t *testing.T) {
 	stdout, _, err = runCLIWithOutput(t, "yaml", []string{"region", "list"}, []expectedRequest{list})
 	require.NoError(t, err)
 	require.Contains(t, stdout, "default_region_id: region-b")
+	require.Contains(t, stdout, "default_region_pinned: true")
 
 	stdout, _, err = runCLIWithOutput(t, "table", []string{"region", "list"}, []expectedRequest{list})
 	require.NoError(t, err)
@@ -48,6 +51,31 @@ func TestRegionListKeepsTheDefaultRegion(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
 	require.JSONEq(t, `null`, string(got["default_region_id"]))
+	require.JSONEq(t, `false`, string(got["default_region_pinned"]))
+}
+
+// With no default region set on the project or organization, a create that
+// names no region is placed automatically: `region list` still reports the
+// default region's id, but the table marks no row as where such a create goes.
+func TestRegionListMarksNoRegionWhenTheDefaultIsNotPinned(t *testing.T) {
+	body := `{"regions":[` +
+		`{"id":"earth","name":"Earth","available":true,"parent_region_ids":[]},` +
+		`{"id":"region-b","name":"Region-B","available":true,"parent_region_ids":["earth"]}],"default_region_id":"region-b","default_region_pinned":false}`
+	list := expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: body}
+
+	stdout, _, err := runCLI(t, []string{"region", "list"}, []expectedRequest{list})
+	require.NoError(t, err)
+	var got map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(stdout), &got))
+	require.JSONEq(t, `"region-b"`, string(got["default_region_id"]))
+	require.JSONEq(t, `false`, string(got["default_region_pinned"]))
+
+	stdout, _, err = runCLIWithOutput(t, "table", []string{"region", "list"}, []expectedRequest{list})
+	require.NoError(t, err)
+	require.NotContains(t, stdout, "(default)")
+	lines := strings.Split(strings.TrimSpace(stdout), "\n")
+	require.Len(t, lines, 3)
+	require.Equal(t, []string{"Region-B", "region-b", "-", "true"}, strings.Fields(lines[2]))
 }
 
 // `cpu-type list` without --region also carries the catalog's regions and
