@@ -347,9 +347,10 @@ A failed build's `Cause` says who caused it: `ImageBuildCauseBuildCommand`,
 Dockerfile or the image size), or `ImageBuildCausePlatform`; a build that
 failed because of the platform is not charged (`*Billable` is false). A value a
 later API adds maps to the `...Unknown` constant, with the API's value on
-`RawStatus`, `RawCause` or `RawChargeStatus`. In `List` results `LastBuild`
-comes from the search index and can briefly lag a build that just started or
-ended; `Get` reads it at once.
+`RawStatus`, `RawCause` or `RawChargeStatus`. Where the API serves image
+search, `List` reads `LastBuild` from the search index, so it can briefly lag
+a build that just started or ended; elsewhere `List` and `Get` read it at
+once.
 
 **Private registries.** `client.Registries()` stores the credentials image
 pulls and builds use to reach a private registry. `List`, `ListAll` and `Get`

@@ -401,10 +401,10 @@ who caused it: `build_command`, `build_deadline` or `image_too_large` (the
 Dockerfile or the image size), or `platform`; a build that failed because of
 the platform is not charged (`billable` is `false`). `chargeStatus` says where
 the build's charge stands. A value a later API adds reads `'unknown'`, with the
-API's value on `rawStatus`, `rawCause` or `rawChargeStatus`. In
-`images.list()` results `lastBuild` comes from the search index and can
-briefly lag a build that just started or ended; `images.get()` reads it at
-once.
+API's value on `rawStatus`, `rawCause` or `rawChargeStatus`. Where the
+API serves image search, `images.list()` reads `lastBuild` from the search
+index, so it can briefly lag a build that just started or ended; elsewhere
+`images.list()` and `images.get()` read it at once.
 
 ### Surface overview
 

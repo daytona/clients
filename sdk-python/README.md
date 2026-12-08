@@ -469,9 +469,9 @@ Dockerfile or the image size), or `platform`; a build that failed because of
 the platform is not charged (`billable` is `False`). `charge_status` says
 where the build's charge stands. A value a later API adds reads `"unknown"`,
 with the API's value on `raw_status`, `raw_cause` or `raw_charge_status`.
-In `images.list()` results `last_build` comes from the search index and can
-briefly lag a build that just started or ended; `images.get()` reads it at
-once.
+Where the API serves image search, `images.list()` reads `last_build` from
+the search index, so it can briefly lag a build that just started or ended;
+elsewhere `images.list()` and `images.get()` read it at once.
 
 ### Surface overview
 
