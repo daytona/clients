@@ -56,7 +56,7 @@ export const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ time
  */
 export const NULL_MEANS_OMITTED: ReadonlySet<string> = new Set([
   'name', 'labels', 'ports', 'lifecyclePolicy', 'region', 'createTimeoutSeconds', 'idempotencyKey',
-  'volumes', 'env', 'resources', 'secrets', 'spot', 'user', 'cpuArch', 'cpuType', 'persistent', 'desktop',
+  'volumes', 'env', 'resources', 'secrets', 'spot', 'user', 'cpuArch', 'cpuType', 'persistent',
   'reservation', 'autoRenew', 'idleExpirySeconds', 'buildTimeoutSeconds', 'memory',
 ])
 

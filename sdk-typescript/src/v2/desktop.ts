@@ -7,7 +7,7 @@ import { DesktopEnvironment as DESKTOP_ENVIRONMENTS } from './gen/api-enums.js'
 import { knownOrUnknown } from './knownValue.js'
 import { checkResponse, nested } from './responseFields.js'
 import { assertKnownOptions, badRequest, optionKeys } from './options.js'
-import { hasLoneSurrogate } from './pyText.js'
+import { hasLoneSurrogate, isBlank } from './pyText.js'
 import type * as api from './gen/api-types.js'
 
 /** A Linux desktop environment; `'unknown'` is one this SDK does not know (see `DesktopSettings.rawEnvironment`). */
@@ -25,9 +25,10 @@ export interface DesktopResolution {
  *
  * `environment` is `'xfce'` or `'gnome'` and `resolution` one of 1024x768,
  * 1280x720 or 1920x1080; an omitted member uses the server's default (XFCE,
- * 1280x720), so `{}` asks for XFCE at 1280x720. A `null` member is omitted.
- * Unknown keys, wrong types and a resolution without both `width` and
- * `height` throw `BadRequestError` before any request.
+ * 1280x720), so `{}` asks for XFCE at 1280x720. A `null` member is omitted,
+ * as Python's `None` is. Unknown keys, wrong types, a blank environment and a
+ * resolution without both `width` and `height` throw `BadRequestError`
+ * before any request.
  *
  * Desktop creates are available only where the deployment enables them;
  * elsewhere the create rejects with `FeatureNotEnabledError` (403
@@ -38,8 +39,8 @@ export interface DesktopResolution {
  * macOS and fork creates take no desktop.
  */
 export interface DesktopConfig {
-  readonly environment?: Exclude<DesktopEnvironment, 'unknown'>
-  readonly resolution?: DesktopResolution
+  readonly environment?: Exclude<DesktopEnvironment, 'unknown'> | null
+  readonly resolution?: DesktopResolution | null
 }
 
 /**
@@ -87,6 +88,9 @@ export function desktopBody(options: DesktopConfig | null | undefined): DesktopB
   const environment: unknown = Reflect.get(options, 'environment')
   if (environment !== undefined && environment !== null) {
     if (typeof environment !== 'string') throw badRequest('desktop.environment must be a string')
+    // As every blank create field is refused (the server's enum has no blank
+    // value); Go's zero-value Environment is "omitted" instead.
+    if (isBlank(environment)) throw badRequest('desktop.environment must not be blank')
     if (hasLoneSurrogate(environment)) throw badRequest('desktop.environment must not contain a lone surrogate')
     body.environment = environment
   }

@@ -88,20 +88,23 @@ it.each(['list', 'search', 'create'] as const)('leaves desktop unknown on a %s h
   }
 })
 
-it('learns resolved desktop settings from the detail after an abbreviated create response', async () => {
-  // Given a create acknowledgement without desktop and a later complete detail.
-  const desktop = { environment: 'gnome', resolution: { width: 1920, height: 1080 } }
+it.each([false, true])('a batched wait read keeps a known desktop when its item omits it (carried: %s)', async (carried) => {
+  // Given a handle that knows its desktop, and a wait read in batches whose
+  // item omits it, as batch-wait snapshots do (or carries another one).
+  const known = { environment: 'gnome', resolution: { width: 1920, height: 1080 } }
+  const other = { environment: 'xfce', resolution: { width: 1280, height: 720 } }
   const api = await startFakeApi([
-    { status: 202, body: { id: 'sandbox', status: 'pending' } },
-    { status: 200, body: { ...detail, desktop } },
+    { status: 200, body: { ...detail, status: 'starting', desktop: known } },
+    { status: 200, body: { sandboxes: [{ ...detail, ...(carried ? { desktop: other } : {}) }] } },
   ])
   const client = clientAt(api.url)
   try {
-    // When create waits for the sandbox's resolved detail.
-    const sandbox = await client.v2.create({ desktop: {}, waitSeconds: 60 })
-    // Then server-resolved values, not requested defaults, populate the handle.
-    expect(sandbox.desktop).toEqual({ ...desktop, rawEnvironment: 'gnome' })
-    expect(sentRequest(api, 2, 1).path).toContain('/sandboxes/sandbox?')
+    // When the wait is decided by the batched read.
+    const sandbox = await client.v2.get('sandbox')
+    await sandbox.wait({ until: 'started', timeoutSeconds: 5 })
+    // Then an omitted desktop keeps the handle's; a carried one replaces it.
+    expect(sentRequest(api, 2, 1).path).toContain('/sandboxes/batch-wait?')
+    expect(sandbox.desktop?.environment).toBe(carried ? 'xfce' : 'gnome')
   } finally {
     await client.close()
     await api.close()
@@ -152,4 +155,24 @@ describe('malformed detail desktop', () => {
       await api.close()
     }
   })
+})
+
+it('keeps a list item whose toolbox lookup has an out-of-range desktop', async () => {
+  // Given a list item without a toolbox URL, whose detail breaks the contract.
+  const { toolbox_proxy_url: _omitted, ...item } = detail
+  const api = await startFakeApi([
+    { status: 200, body: { sandboxes: [item], total: 1, total_relation: 'eq' } },
+    { status: 200, body: { ...detail, desktop: { environment: 'xfce', resolution: { width: 2147483648, height: 720 } } } },
+  ])
+  const client = clientAt(api.url)
+  try {
+    // When listing.
+    const page = await client.v2.list()
+    // Then the page stands with the list item, as for any unreadable detail.
+    expect(page.items.map((sandbox) => sandbox.id)).toEqual(['sandbox'])
+    expect(page.items[0]?.desktop).toBeUndefined()
+  } finally {
+    await client.close()
+    await api.close()
+  }
 })

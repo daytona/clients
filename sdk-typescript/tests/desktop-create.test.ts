@@ -88,6 +88,8 @@ it.each([
   { desktop: { resolution: { width: 1280 } } },
   { desktop: { resolution: { width: 1280, height: null } } },
   { desktop: { environment: '\ud800' } },
+  { desktop: { environment: '' } },
+  { desktop: { environment: ' \t' } },
   { desktop: { resolution: { width: -1, height: 720 } } },
   { desktop: { resolution: { width: 1280, height: 2147483648 } } },
 ])('refuses a malformed desktop before a build: %j', async (options) => {
@@ -189,6 +191,42 @@ it('sends an environment the SDK does not list as given on createFromBuild', asy
     await client.v2.createFromBuild(ImageBuilder.fromRegistry('alpine'), options)
     // Then the server, not the SDK, decides whether it is supported.
     expect(jsonBody(sentRequest(api, 3, 2))).toHaveProperty('desktop', { environment: 'kde' })
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('reads the desktop option once on create, so what is checked is what is sent', async () => {
+  // Given options whose desktop getter answers differently on each read.
+  const api = await startFakeApi([{ status: 202, body: { id: 'sandbox', status: 'running' } }])
+  const client = clientAt(api.url)
+  let reads = 0
+  const options = Object.defineProperty({ waitSeconds: 0 }, 'desktop', {
+    enumerable: true, get: () => (++reads === 1 ? { environment: 'gnome' } : undefined),
+  }) as CreateSandboxOptions
+  try {
+    // When creating.
+    await client.v2.create(options)
+    // Then the first value read is the one sent.
+    expect(reads).toBe(1)
+    expect(jsonBody(sentRequest(api, 1))).toHaveProperty('desktop', { environment: 'gnome' })
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('types null members as omitted, as Python types None', async () => {
+  // Given a desktop whose members are null, typed under strict mode.
+  const api = await startFakeApi([{ status: 202, body: { id: 'sandbox', status: 'running' } }])
+  const client = clientAt(api.url)
+  const desktop: DesktopConfig = { environment: null, resolution: null }
+  try {
+    // When creating.
+    await client.v2.create({ desktop, waitSeconds: 0 })
+    // Then both are omitted.
+    expect(jsonBody(sentRequest(api, 1))).toHaveProperty('desktop', {})
   } finally {
     await client.close()
     await api.close()

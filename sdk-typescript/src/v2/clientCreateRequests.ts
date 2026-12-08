@@ -54,6 +54,9 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
   const { source, options: given } = linuxCreateArguments(imageOrOptions, maybeOptions)
   rejectV0Target(given)
   assertKnownOptions('CreateSandboxOptions', given, CREATE_KEYS)
+  // Read once, before anything else reads the options: what is checked is
+  // what is sent (`desktopBody` reads `null` as omitted).
+  const desktop = checkedDesktop ?? desktopBody(given.desktop)
   const options = withoutNullOptions(given)
   assertKnownOptions('Resources', options.resources, RESOURCES_KEYS)
   assertCreateNestedOptions(options)
@@ -74,7 +77,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
     name: options.name,
     ...(source !== undefined ? { image: source } : {}),
     env: createEnv(options.env),
-    desktop: checkedDesktop ?? desktopBody(options.desktop),
+    desktop,
     region_id: createRegion(options),
     cpu: options.resources?.cpu,
     cores_max: options.resources?.cpuMax,
