@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/require"
 )
 
@@ -39,6 +40,22 @@ func TestImageBuilds_listsOnePageAsJSON(t *testing.T) {
 	require.Equal(t, "sent", got.Items[1]["charge_status"])
 }
 
+func TestImageBuilds_refusesAnImageReferenceThatIsNoPathSegment(t *testing.T) {
+	for _, ref := range []string{"", "   ", ".", ".."} {
+		// When the reference is blank, `.` or `..`, no request is made.
+		_, _, err := runCLI(t, []string{"image", "builds", ref}, nil)
+
+		// Then it is a usage error naming what is wrong.
+		require.Error(t, err, "%q", ref)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%q", ref)
+		if strings.TrimSpace(ref) == "" {
+			require.Contains(t, err.Error(), "argument <id-or-name> is empty")
+		} else {
+			require.Contains(t, err.Error(), "image id or name must not be . or ..", "%q", ref)
+		}
+	}
+}
+
 func TestImageBuilds_followsEveryPageWithAll(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"image", "builds", "img_1", "--all"}, []expectedRequest{
 		{method: http.MethodGet, path: "/images/img_1/builds", query: "limit=100", status: 200, response: `{"image_builds":[` + runningImageBuildFixture + `],"next_cursor":"c2"}`},
@@ -61,9 +78,9 @@ func TestImageBuilds_rendersATable(t *testing.T) {
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 3, stdout)
-	require.Equal(t, []string{"ID", "STATUS", "CAUSE", "STARTED", "DURATION", "CPU", "MEMORY_MIB", "REGION", "BILLABLE", "ERROR"}, strings.Fields(lines[0]))
-	require.Equal(t, []string{"7a2d3e0f-9c4b-4a68-8d2f-3b8e6c5f1d24", "running", "2026-01-02T00:00:00Z", "30s", "1", "2048", "region-a"}, strings.Fields(lines[1]))
-	require.Equal(t, []string{"6f1c2d9e-8b3a-4f57-9c1e-2a7d5b4e0c13", "failed", "build_command", "2026-01-01T00:00:00Z", "3m12s", "2", "4096", "region-a", "true", "RUN", "make", "exited", "with", "code", "2"}, strings.Fields(lines[2]))
+	require.Equal(t, []string{"ID", "STATUS", "CAUSE", "STARTED", "DURATION", "CPU", "MEMORY_MIB", "REGION", "BILLABLE", "CHARGE", "ERROR"}, strings.Fields(lines[0]))
+	require.Equal(t, []string{"7a2d3e0f-9c4b-4a68-8d2f-3b8e6c5f1d24", "running", "2026-01-02T00:00:00Z", "30s", "1", "2048", "region-a", "pending"}, strings.Fields(lines[1]))
+	require.Equal(t, []string{"6f1c2d9e-8b3a-4f57-9c1e-2a7d5b4e0c13", "failed", "build_command", "2026-01-01T00:00:00Z", "3m12s", "2", "4096", "region-a", "true", "sent", "RUN", "make", "exited", "with", "code", "2"}, strings.Fields(lines[2]))
 }
 
 func TestImageBuilds_whenTheImageHasNoBuilds(t *testing.T) {

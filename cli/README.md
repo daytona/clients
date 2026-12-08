@@ -264,7 +264,8 @@ failures include the recorded build error and its code when available.
 `daytona image builds <id-or-name>` lists the image's builds, newest first
 (`--all` for every page, `-o json` for the full records); a failed build's
 `CAUSE` is `build_command`, `build_deadline`, `image_too_large` or `platform`
-(not charged), and `image get` shows the newest build as `last_build`. A timeout
+(not charged), `CHARGE` is where the build's charge stands, and `image get`
+shows the newest build as `last_build`. A timeout
 on `image create`, `build`, `capture` or `snapshot create` includes the pending
 resource id and its `get` command; the operation keeps running on the server.
 `image capture` and `snapshot create` need `write:sandboxes` in addition to
