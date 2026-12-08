@@ -78,9 +78,11 @@ func TestImageBuilds_rendersATable(t *testing.T) {
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 3, stdout)
-	require.Equal(t, []string{"ID", "STATUS", "CAUSE", "STARTED", "DURATION", "CPU", "MEMORY_MIB", "REGION", "BILLABLE", "CHARGE", "ERROR"}, strings.Fields(lines[0]))
-	require.Equal(t, []string{"7a2d3e0f-9c4b-4a68-8d2f-3b8e6c5f1d24", "running", "2026-01-02T00:00:00Z", "30s", "1", "2048", "region-a", "pending"}, strings.Fields(lines[1]))
-	require.Equal(t, []string{"6f1c2d9e-8b3a-4f57-9c1e-2a7d5b4e0c13", "failed", "build_command", "2026-01-01T00:00:00Z", "3m12s", "2", "4096", "region-a", "true", "sent", "RUN", "make", "exited", "with", "code", "2"}, strings.Fields(lines[2]))
+	headers := []string{"ID", "STATUS", "CAUSE", "STARTED", "DURATION", "CPU", "MEMORY_MIB", "REGION", "BILLABLE", "CHARGE", "ERROR"}
+	require.Equal(t, headers, strings.Fields(lines[0]))
+	// Cells are read by column position, so an empty cell is checked too.
+	require.Equal(t, []string{"7a2d3e0f-9c4b-4a68-8d2f-3b8e6c5f1d24", "running", "", "2026-01-02T00:00:00Z", "30s", "1", "2048", "region-a", "", "pending", ""}, tableCells(lines[0], lines[1]))
+	require.Equal(t, []string{"6f1c2d9e-8b3a-4f57-9c1e-2a7d5b4e0c13", "failed", "build_command", "2026-01-01T00:00:00Z", "3m12s", "2", "4096", "region-a", "true", "sent", "RUN make exited with code 2"}, tableCells(lines[0], lines[2]))
 }
 
 func TestImageBuilds_whenTheImageHasNoBuilds(t *testing.T) {
@@ -101,4 +103,26 @@ func TestImageGet_showsTheLastBuild(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Regexp(t, `(?m)^last_build\s+failed \(build_command\)$`, stdout)
+}
+
+// tableCells splits a plain table row into its cells at the column starts of
+// the header line, keeping empty cells.
+func tableCells(header, row string) []string {
+	var starts []int
+	for i := range header {
+		if header[i] != ' ' && (i == 0 || header[i-1] == ' ') {
+			starts = append(starts, i)
+		}
+	}
+	cells := make([]string, len(starts))
+	for i, start := range starts {
+		end := len(row)
+		if i+1 < len(starts) && starts[i+1] < end {
+			end = starts[i+1]
+		}
+		if start < end {
+			cells[i] = strings.TrimSpace(row[start:end])
+		}
+	}
+	return cells
 }
