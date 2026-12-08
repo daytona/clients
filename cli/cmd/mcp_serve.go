@@ -26,7 +26,6 @@ func init() { RegisterMCPSubcommand(newMCPServeCommand) }
 func newMCPServeCommand() *cobra.Command {
 	var listen, publicURL, metrics, sandboxIssuer, sandboxJWKS string
 	var origins, proxies, private, upstreams []string
-	var processActivity bool
 	command := &cobra.Command{
 		Use: "serve", Short: "Serve the Daytona MCP over HTTP using each request's bearer",
 		Long: "Serve stateless Streamable HTTP. Every request supplies its own API key or hosted OAuth token; the local sign-in is never used.\n\n" +
@@ -69,7 +68,7 @@ func newMCPServeCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			sandbox, err := mcpSandboxConfig(sandboxIssuer, sandboxJWKS, upstreams, processActivity, cmd.Flags().Changed("process-activity"))
+			sandbox, err := mcpSandboxConfig(cmd, sandboxIssuer, sandboxJWKS, upstreams)
 			if err != nil {
 				return err
 			}
@@ -119,18 +118,24 @@ func newMCPServeCommand() *cobra.Command {
 	command.Flags().StringVar(&sandboxIssuer, "sandbox-token-issuer", "", "serve the Sandbox MCP for sandbox access tokens from this issuer")
 	command.Flags().StringVar(&sandboxJWKS, "sandbox-token-jwks-url", "", "the sandbox token issuer's JWKS URL (with --sandbox-token-issuer)")
 	command.Flags().StringArrayVar(&upstreams, "toolbox-upstream", nil, "[host=]URL of the toolbox proxy serving a host, without host for the default (repeatable, with --sandbox-token-issuer)")
-	command.Flags().BoolVar(&processActivity, "process-activity", false, "the runners hold a sandbox active while a process runs (with --sandbox-token-issuer)")
 	return command
 }
 
 // mcpSandboxConfig returns the Sandbox MCP configuration, or nil when
-// --sandbox-token-issuer is unset and the Daytona MCP is served.
-func mcpSandboxConfig(issuer, jwks string, upstreams []string, activity, activitySet bool) (*httpserve.SandboxConfig, error) {
-	if strings.TrimSpace(issuer) == "" {
-		if jwks != "" || len(upstreams) > 0 || activitySet {
-			return nil, cerr.Usage("--sandbox-token-jwks-url, --toolbox-upstream and --process-activity need --sandbox-token-issuer")
+// --sandbox-token-issuer is absent and the Daytona MCP is served.
+func mcpSandboxConfig(cmd *cobra.Command, issuer, jwks string, upstreams []string) (*httpserve.SandboxConfig, error) {
+	if !cmd.Flags().Changed("sandbox-token-issuer") {
+		if cmd.Flags().Changed("sandbox-token-jwks-url") || cmd.Flags().Changed("toolbox-upstream") {
+			return nil, cerr.Usage("--sandbox-token-jwks-url and --toolbox-upstream need --sandbox-token-issuer")
 		}
 		return nil, nil
+	}
+	// The Sandbox MCP serves no Daytona MCP resource, browser or API
+	// setting; refuse them rather than ignore them.
+	for _, flag := range []string{"public-url", "allowed-origin", "api-url"} {
+		if cmd.Flags().Changed(flag) {
+			return nil, cerr.Usage("--%s does not apply with --sandbox-token-issuer", flag)
+		}
 	}
 	for _, name := range []string{"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_RELAY_SECRET"} {
 		if strings.TrimSpace(os.Getenv(name)) != "" {
@@ -155,7 +160,7 @@ func mcpSandboxConfig(issuer, jwks string, upstreams []string, activity, activit
 		}
 		parsed[host] = base
 	}
-	return &httpserve.SandboxConfig{Verifier: verifier, Upstreams: parsed, ProcessActivity: activity}, nil
+	return &httpserve.SandboxConfig{Verifier: verifier, Upstreams: parsed}, nil
 }
 
 func mcpServeAPIURL(cmd *cobra.Command) (string, error) {

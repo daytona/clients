@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"io"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -83,6 +84,9 @@ func New(config Config) (*Verifier, error) {
 	if strings.TrimSpace(config.Issuer) == "" || config.Issuer != strings.TrimSpace(config.Issuer) {
 		return nil, errors.New("sandbox token issuer must be set, without spaces")
 	}
+	// Normalized as the platform does: trailing slashes trimmed on both
+	// sides, the rest matched exactly.
+	config.Issuer = strings.TrimRight(config.Issuer, "/")
 	u, err := url.Parse(config.JWKSURL)
 	if err != nil || u.Hostname() == "" || u.User != nil || u.Fragment != "" || (u.Scheme != "https" && u.Scheme != "http") {
 		return nil, errors.New("sandbox token JWKS URL must be an http(s) URL without user information")
@@ -118,6 +122,8 @@ type header struct {
 	Critical  json.RawMessage `json:"crit"`
 }
 
+var strictBase64 = base64.RawURLEncoding.Strict()
+
 var uuidPattern = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
 
 // Verify returns the token's claims, ErrInvalid or ErrUnavailable.
@@ -126,7 +132,9 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 		return Claims{}, ErrInvalid
 	}
 	parts := strings.Split(token, ".")
-	headerBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	// Strict decoding: one spelling per token, so a token cannot be varied
+	// to multiply the per-credential call limit.
+	headerBytes, err := strictBase64.DecodeString(parts[0])
 	if err != nil {
 		return Claims{}, ErrInvalid
 	}
@@ -137,7 +145,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 		h.KeyID == "" || len(h.KeyID) > 256 || len(h.Critical) != 0 {
 		return Claims{}, ErrInvalid
 	}
-	body, err := base64.RawURLEncoding.DecodeString(parts[1])
+	body, err := strictBase64.DecodeString(parts[1])
 	if err != nil {
 		return Claims{}, ErrInvalid
 	}
@@ -145,7 +153,7 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 	if err != nil {
 		return Claims{}, err
 	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[2])
+	signature, err := strictBase64.DecodeString(parts[2])
 	if err != nil || len(signature) != 64 {
 		return Claims{}, ErrInvalid
 	}
@@ -162,17 +170,17 @@ func (v *Verifier) Verify(ctx context.Context, token string) (Claims, error) {
 }
 
 type payload struct {
-	Issuer    string `json:"iss"`
-	Audience  string `json:"aud"`
-	Subject   string `json:"sub"`
-	OrgID     string `json:"org_id"`
-	ProjectID string `json:"project_id"`
-	Region    string `json:"region"`
-	Scope     string `json:"scope"`
-	Expires   int64  `json:"exp"`
-	Issued    int64  `json:"iat"`
-	NotBefore *int64 `json:"nbf"`
-	ID        string `json:"jti"`
+	Issuer    string  `json:"iss"`
+	Audience  string  `json:"aud"`
+	Subject   string  `json:"sub"`
+	OrgID     string  `json:"org_id"`
+	ProjectID string  `json:"project_id"`
+	Region    *string `json:"region"`
+	Scope     *string `json:"scope"`
+	Expires   int64   `json:"exp"`
+	Issued    int64   `json:"iat"`
+	NotBefore *int64  `json:"nbf"`
+	ID        string  `json:"jti"`
 }
 
 func (v *Verifier) claims(body []byte) (Claims, error) {
@@ -187,43 +195,53 @@ func (v *Verifier) claims(body []byte) (Claims, error) {
 	if decoder.Decode(&p) != nil {
 		return Claims{}, ErrInvalid
 	}
+	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
+		return Claims{}, ErrInvalid // trailing data after the claims object
+	}
 	now := v.now()
 	expires := time.Unix(p.Expires, 0)
 	issued := time.Unix(p.Issued, 0)
 	switch {
-	case p.Issuer != v.issuer, p.Audience != Audience,
+	case strings.TrimRight(p.Issuer, "/") != v.issuer, p.Audience != Audience,
+		p.Region == nil, p.Scope == nil || strings.TrimSpace(*p.Scope) == "",
 		!uuidPattern.MatchString(p.Subject), !uuidPattern.MatchString(p.OrgID),
 		!uuidPattern.MatchString(p.ProjectID), !uuidPattern.MatchString(p.ID),
-		p.Expires <= 0 || !now.Before(expires),
+		p.Expires <= 0 || now.After(expires.Add(clockLeeway)),
 		p.Issued <= 0 || issued.After(now.Add(clockLeeway)) || !issued.Before(expires),
 		p.NotBefore != nil && time.Unix(*p.NotBefore, 0).After(now.Add(clockLeeway)):
 		return Claims{}, ErrInvalid
 	}
 	return Claims{
 		Subject: strings.ToLower(p.Subject), OrgID: strings.ToLower(p.OrgID), ProjectID: strings.ToLower(p.ProjectID),
-		Region: p.Region, Scope: strings.Fields(p.Scope), Expires: expires,
+		Region: *p.Region, Scope: strings.Fields(*p.Scope), Expires: expires,
 	}, nil
 }
 
-// duplicateKeys reports whether body is a JSON object with a key repeated in
-// any letter case. Invalid JSON reports false and fails decoding after.
+// duplicateKeys reports whether body is a JSON object with a key repeated
+// under Unicode case folding, as encoding/json matches keys, or with more
+// keys than a token carries. Invalid JSON reports false and fails decoding
+// after.
 func duplicateKeys(body []byte) bool {
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	if token, err := decoder.Token(); err != nil || token != json.Delim('{') {
 		return false
 	}
-	seen := map[string]bool{}
+	var seen []string
 	for decoder.More() {
 		token, err := decoder.Token()
 		if err != nil {
 			return false
 		}
 		key, _ := token.(string)
-		folded := strings.ToLower(key)
-		if seen[folded] {
+		if len(seen) >= 64 {
 			return true
 		}
-		seen[folded] = true
+		for _, other := range seen {
+			if strings.EqualFold(key, other) {
+				return true
+			}
+		}
+		seen = append(seen, key)
 		var skip json.RawMessage
 		if decoder.Decode(&skip) != nil {
 			return false

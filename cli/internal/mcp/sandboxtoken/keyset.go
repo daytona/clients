@@ -19,13 +19,15 @@ import (
 )
 
 const (
-	keyTTL      = time.Hour
+	// The platform's own windows, so this server and the toolbox proxy pick
+	// up rotations and fail closed on the same schedule.
+	keyTTL      = 5 * time.Minute
 	keyCooldown = time.Minute
 	// keyStaleMax is how long a known key keeps verifying after the last
-	// successful fetch while refreshes fail, so an outage of the key
+	// successful fetch while refreshes fail, so a brief outage of the key
 	// endpoint does not refuse keys still in memory. A new key ID still
 	// needs a fetch.
-	keyStaleMax = 24 * time.Hour
+	keyStaleMax = time.Hour
 	maxKeySet   = 64 << 10
 )
 
@@ -181,14 +183,19 @@ func (k *keySet) download(ctx context.Context) (map[string]*ecdsa.PublicKey, err
 		return nil, ErrUnavailable
 	}
 	var set struct {
-		Keys []jwk `json:"keys"`
+		Keys []json.RawMessage `json:"keys"`
 	}
 	if json.Unmarshal(body, &set) != nil {
 		return nil, ErrUnavailable
 	}
 	keys := map[string]*ecdsa.PublicKey{}
-	malformed := 0
-	for _, entry := range set.Keys {
+	for _, raw := range set.Keys {
+		// Each key on its own, so one with a wrongly typed field is skipped
+		// rather than failing the set.
+		var entry jwk
+		if json.Unmarshal(raw, &entry) != nil {
+			continue
+		}
 		if entry.KeyType != "EC" || entry.Alg != "" && entry.Alg != "ES256" || entry.Use != "" && entry.Use != "sig" ||
 			entry.KeyOps != nil && !slices.Contains(entry.KeyOps, "verify") {
 			continue
@@ -197,7 +204,6 @@ func (k *keySet) download(ctx context.Context) (map[string]*ecdsa.PublicKey, err
 		// skipped, so it cannot take the valid keys of the set down with it.
 		key := p256Key(entry)
 		if entry.KeyID == "" || key == nil {
-			malformed++
 			continue
 		}
 		// A duplicated key ID is ambiguous: refuse the whole set.
@@ -206,9 +212,10 @@ func (k *keySet) download(ctx context.Context) (map[string]*ecdsa.PublicKey, err
 		}
 		keys[entry.KeyID] = key
 	}
-	// A set whose every signing key is malformed is a broken response, not a
-	// rotation to no keys: keep the cached keys.
-	if len(keys) == 0 && malformed > 0 {
+	// A set with no usable signing key (empty, all malformed, or only other
+	// key types) is a broken response or a misconfigured URL, never a
+	// rotation to no keys: keep the cached keys and stay unready.
+	if len(keys) == 0 {
 		return nil, ErrUnavailable
 	}
 	return keys, nil

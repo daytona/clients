@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 )
 
@@ -143,13 +145,15 @@ func TestVerifyRefusesTokensItMustNotAccept(t *testing.T) {
 		"wrong issuer":        func(c map[string]any) { c["iss"] = "https://other.example.test" },
 		"wrong audience":      func(c map[string]any) { c["aud"] = "daytona:api" },
 		"audience array":      func(c map[string]any) { c["aud"] = []string{Audience} },
-		"expired":             func(c map[string]any) { c["exp"] = r.clock().Unix() - 1 },
 		"issued in future":    func(c map[string]any) { c["iat"] = r.clock().Unix() + 120 },
 		"not yet valid":       func(c map[string]any) { c["nbf"] = r.clock().Unix() + 120 },
 		"subject not uuid":    func(c map[string]any) { c["sub"] = "sandbox" },
 		"no organization":     func(c map[string]any) { delete(c, "org_id") },
 		"project not uuid":    func(c map[string]any) { c["project_id"] = "" },
 		"no token identifier": func(c map[string]any) { delete(c, "jti") },
+		"no region":           func(c map[string]any) { delete(c, "region") },
+		"no scope":            func(c map[string]any) { delete(c, "scope") },
+		"expired past leeway": func(c map[string]any) { c["exp"] = r.clock().Unix() - 61 },
 	}
 	for name, change := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -322,4 +326,109 @@ func TestShaped(t *testing.T) {
 	require.True(t, Shaped("a.b.c"))
 	require.False(t, Shaped("dtn_abc"))
 	require.False(t, Shaped(strings.Repeat("a", maxTokenBytes)+".b.c"))
+}
+
+func TestVerifyAcceptsExpiryWithinTheLeewayAndAnIssuerWithATrailingSlash(t *testing.T) {
+	r := newRig(t)
+	_, err := r.verifier.Verify(t.Context(), r.token(func(c map[string]any) {
+		c["iat"] = r.clock().Unix() - 120
+		c["exp"] = r.clock().Unix() - 30
+		c["iss"] = testIssuer + "/"
+	}))
+	require.NoError(t, err)
+}
+
+func TestVerifyRefusesAUnicodeCaseFoldedDuplicateClaim(t *testing.T) {
+	// Given: "sub" twice, the second spelled with U+017F, which encoding/json
+	// matches to "sub" and would choose.
+	r := newRig(t)
+	claims := r.claims()
+	raw, _ := json.Marshal(claims)
+	payload := strings.Replace(string(raw), "{", `{"\u017fub":"`+testOrg+`",`, 1)
+	// When
+	_, err := r.verifier.Verify(t.Context(), r.sign(nil, []byte(payload)))
+	// Then
+	require.ErrorIs(t, err, ErrInvalid)
+}
+
+func TestVerifyRefusesTrailingDataAfterTheClaims(t *testing.T) {
+	r := newRig(t)
+	raw, _ := json.Marshal(r.claims())
+	_, err := r.verifier.Verify(t.Context(), r.sign(nil, append(raw, []byte(` {"x":1}`)...)))
+	require.ErrorIs(t, err, ErrInvalid)
+}
+
+func TestVerifyRefusesANonCanonicalSignatureSpelling(t *testing.T) {
+	// Given: a valid token whose signature's last character is changed in
+	// its unused low bits, which lenient base64 decodes to the same bytes.
+	r := newRig(t)
+	token := r.token(nil)
+	_, err := r.verifier.Verify(t.Context(), token)
+	require.NoError(t, err)
+	last := token[len(token)-1]
+	index := strings.IndexByte("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_", last)
+	variant := token[:len(token)-1] + string("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[index|1])
+	if variant == token {
+		variant = token[:len(token)-1] + string("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"[index&^1])
+	}
+	// When
+	_, err = r.verifier.Verify(t.Context(), variant)
+	// Then
+	require.ErrorIs(t, err, ErrInvalid)
+}
+
+func TestAKeySetWithoutUsableKeysIsUnavailable(t *testing.T) {
+	for name, body := range map[string]string{
+		"empty":     `{"keys":[]}`,
+		"rsa only":  `{"keys":[{"kty":"RSA","kid":"k","n":"AQAB","e":"AQAB"}]}`,
+		"bad types": `{"keys":[{"kty":"EC","crv":"P-256","kid":"k","x":1,"y":2}]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			r.body.Store(body)
+			_, err := r.verifier.Verify(t.Context(), r.token(nil))
+			require.ErrorIs(t, err, ErrUnavailable)
+			require.False(t, r.verifier.Ready())
+		})
+	}
+}
+
+func TestAWronglyTypedKeyDoesNotBreakTheSet(t *testing.T) {
+	r := newRig(t)
+	var set map[string][]json.RawMessage
+	require.NoError(t, json.Unmarshal([]byte(r.jwks(r.key, "key-1")), &set))
+	set["keys"] = append([]json.RawMessage{json.RawMessage(`{"kty":"EC","crv":"P-256","kid":"bad","x":1}`)}, set["keys"]...)
+	raw, _ := json.Marshal(set)
+	r.body.Store(string(raw))
+	_, err := r.verifier.Verify(t.Context(), r.token(nil))
+	require.NoError(t, err)
+}
+
+func TestSandboxUUID(t *testing.T) {
+	id := "7e8f9a0b-aaaa-4bbb-8ccc-dddd11112222"
+	encoded := base58Encode(t, id)
+	for _, form := range []string{id, strings.ToUpper(id), "sbx_" + encoded, "sbx_" + encoded + "-us-east-1", encoded} {
+		got, ok := SandboxUUID(form)
+		require.True(t, ok, form)
+		require.Equal(t, id, got, form)
+	}
+	for _, bad := range []string{"", "sbx_", "sbx_0OIl", "sbx_" + strings.Repeat("z", 23), "{" + id + "}", "urn:uuid:" + id} {
+		_, ok := SandboxUUID(bad)
+		require.False(t, ok, bad)
+	}
+}
+
+func base58Encode(t *testing.T, id string) string {
+	t.Helper()
+	parsed, err := uuid.Parse(id)
+	require.NoError(t, err)
+	value := new(big.Int).SetBytes(parsed[:])
+	var out []byte
+	base := big.NewInt(58)
+	for value.Sign() > 0 {
+		mod := new(big.Int)
+		value.DivMod(value, base, mod)
+		out = append([]byte{base58Alphabet[mod.Int64()]}, out...)
+	}
+	return string(out)
 }

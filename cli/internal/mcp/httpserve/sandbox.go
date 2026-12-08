@@ -35,24 +35,25 @@ type SandboxConfig struct {
 	// Upstreams maps a request's Host (lowercase, without port) to the base
 	// URL of the toolbox proxy that serves it; the empty key is the default.
 	Upstreams map[string]*url.URL
-	// ProcessActivity says the runners behind the proxies hold a sandbox
-	// active while a process runs; it changes only the instructions.
-	ProcessActivity bool
 }
 
-var sandboxIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,200}$`)
+var (
+	sandboxIDPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,200}$`)
+	hostPattern      = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*$`)
+)
 
 // ParseUpstream parses one `[host=]URL` setting.
 func ParseUpstream(value string) (host string, base *url.URL, err error) {
 	raw := value
 	if before, after, found := strings.Cut(value, "="); found && !strings.Contains(before, "://") {
-		host, raw = strings.ToLower(strings.TrimSpace(before)), strings.TrimSpace(after)
-		if host == "" || strings.ContainsAny(host, ":/ ") {
-			return "", nil, &ConfigurationError{"toolbox-upstream", "host must be a bare host name"}
+		// Normalized as requests are routed: lowercase, no trailing dot.
+		host, raw = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(before)), "."), strings.TrimSpace(after)
+		if len(host) > 253 || !hostPattern.MatchString(host) {
+			return "", nil, &ConfigurationError{"toolbox-upstream", "host must be a DNS host name"}
 		}
 	}
 	base, err = url.Parse(raw)
-	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.Fragment != "" ||
+	if err != nil || base.Hostname() == "" || base.User != nil || base.RawQuery != "" || base.ForceQuery || base.Fragment != "" ||
 		strings.Trim(base.Path, "/") != "" || (base.Scheme != "http" && base.Scheme != "https") {
 		return "", nil, &ConfigurationError{"toolbox-upstream", "must be [host=]http(s)://host[:port] without a path"}
 	}
@@ -187,6 +188,12 @@ func (h *Handler) serveSandbox(w http.ResponseWriter, request *http.Request) {
 		h.refuseSandbox(w, http.StatusServiceUnavailable)
 		return
 	}
+	// The token must name the sandbox in the path, as the proxy requires on
+	// every route; refuse a mismatch here, before reading anything.
+	if want, ok := sandboxtoken.SandboxUUID(id); !ok || want != claims.Subject {
+		h.refuseSandbox(w, http.StatusUnauthorized)
+		return
+	}
 	h.metrics.check("sandbox_token", "valid")
 	tenant := "org:" + claims.OrgID
 	caller := h.policy.Caller(request)
@@ -217,12 +224,11 @@ func (h *Handler) serveSandbox(w http.ResponseWriter, request *http.Request) {
 		sandboxError(w, http.StatusInternalServerError, "Sandbox MCP is misconfigured")
 		return
 	}
-	hold := sandboxtools.HoldOff
-	if h.config.Sandbox.ProcessActivity {
-		hold = sandboxtools.HoldOn
-	}
+	// The proxy's toolbox routes have no quiet read of the sandbox's info,
+	// so the instructions cannot tell the OS or the runners' process hold
+	// and hedge on both.
 	env := sandboxtools.Env{
-		SandboxID: id, Daemon: daemon, OS: sandboxtools.OSUnknown, Hold: hold, CredentialExpiry: claims.Expires,
+		SandboxID: id, Daemon: daemon, OS: sandboxtools.OSUnknown, Hold: sandboxtools.HoldUnknown, CredentialExpiry: claims.Expires,
 		Grant: sandboxtools.Grant{Exec: claims.Allows("toolbox:exec"), FS: claims.Allows("toolbox:fs")},
 	}
 	ctx := creds.WithClientIdentity(request.Context(), request.UserAgent())

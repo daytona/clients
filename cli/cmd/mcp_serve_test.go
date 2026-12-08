@@ -159,3 +159,32 @@ func TestMCPServeRefusesLocalCredentialAndScopeFlags(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPServeRefusesMisplacedSandboxMCPSettings(t *testing.T) {
+	sandbox := []string{"--sandbox-token-issuer", "https://api.example", "--sandbox-token-jwks-url", "https://api.example/jwks"}
+	cases := map[string]struct {
+		args []string
+		want string
+	}{
+		"key set without issuer":  {[]string{"--sandbox-token-jwks-url", "https://api.example/jwks"}, "need --sandbox-token-issuer"},
+		"upstream without issuer": {[]string{"--toolbox-upstream", "http://proxy:9000"}, "need --sandbox-token-issuer"},
+		"no upstream":             {sandbox, "at least one --toolbox-upstream"},
+		"public url":              {append([]string{"--public-url", "https://mcp.example/mcp", "--toolbox-upstream", "http://proxy:9000"}, sandbox...), "--public-url does not apply"},
+		"allowed origin":          {append([]string{"--allowed-origin", "https://app.example", "--toolbox-upstream", "http://proxy:9000"}, sandbox...), "--allowed-origin does not apply"},
+		"api url":                 {append([]string{"--api-url", "https://api.example", "--toolbox-upstream", "http://proxy:9000"}, sandbox...), "--api-url does not apply"},
+		"same host twice":         {append([]string{"--toolbox-upstream", "a.example=http://p:1", "--toolbox-upstream", "A.example.=http://p:2"}, sandbox...), "twice"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			// Given.
+			t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
+			t.Setenv("DAYTONA_PROFILE", "")
+			root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
+			root.SetArgs(append([]string{"mcp", "serve", "--listen", "127.0.0.1:0"}, tc.args...))
+			// When.
+			err := root.ExecuteContext(t.Context())
+			// Then.
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}

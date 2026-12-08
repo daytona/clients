@@ -194,7 +194,10 @@ func TestSandboxModeRefusesRequestsBeforeReadingTheirBody(t *testing.T) {
 		status int
 	}{
 		{"api key", "dtn_" + strings.Repeat("a", 40), nil, http.StatusUnauthorized},
-		{"expired token", r.token("toolbox", func(c map[string]any) { c["exp"] = time.Now().Unix() - 1 }), nil, http.StatusUnauthorized},
+		{"expired token", r.token("toolbox", func(c map[string]any) {
+			c["iat"], c["exp"] = time.Now().Unix()-600, time.Now().Unix()-120
+		}), nil, http.StatusUnauthorized},
+		{"another sandbox's token", r.token("toolbox", func(c map[string]any) { c["sub"] = "00000000-0000-4000-8000-000000000001" }), nil, http.StatusUnauthorized},
 		{"wrong audience", r.token("toolbox", func(c map[string]any) { c["aud"] = "daytona:api" }), nil, http.StatusUnauthorized},
 		{"browser", r.token("toolbox", nil), func(request *http.Request) { request.Header.Set("Origin", "https://evil.example") }, http.StatusForbidden},
 		{"query", r.token("toolbox", nil), func(request *http.Request) { request.URL.RawQuery = "daytona_token=x" }, http.StatusBadRequest},
