@@ -1,0 +1,24 @@
+sdk-python/tests/test_forward_compat.py
+  s_95f8bb8677a6c4::t_f2443fb279465a 104-111
+sdk-typescript/tests/artifact-models.test.ts
+  s_95f8bb8677a6c4::t_f2443fb279465a 55-66
+sdk-go/image_parse_test.go
+  s_95f8bb8677a6c4::t_16ee62d5cf43b3 144
+  s_95f8bb8677a6c4::t_f2443fb279465a 118-143,145-151
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "53b7b98a01cdde679e3da5db842ea356251eb51e",
+  "prompts": {},
+  "sessions": {
+    "s_95f8bb8677a6c4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daaf394e9ffeZIg5D7RIfxSs9C",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
