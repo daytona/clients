@@ -752,6 +752,7 @@ export const API_ERROR_CLASS: Record<ApiErrorCode, typeof DaytonaError> = {
   NETWORK_POLICY_TRANSITION_IN_PROGRESS: ConflictError,
   SANDBOX_TRANSITION_IN_PROGRESS: ConflictError,
   STALE_NETWORK_POLICY_REVISION: PreconditionFailedError,
+  STALE_PROCESS_EXIT_ACTION: PreconditionFailedError,
   NOT_SUPPORTED_FOR_CLASS: NotSupportedForClassError,
   IMAGE_NOT_FOUND: ImageNotFoundError,
   IMAGE_NOT_READY: ImageNotReadyError,

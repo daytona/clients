@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeV0SandboxNotImportable is V0_SANDBOX_NOT_IMPORTABLE (API).
+const CodeV0SandboxNotImportable = "V0_SANDBOX_NOT_IMPORTABLE"
+
+// ErrV0SandboxNotImportable matches code V0_SANDBOX_NOT_IMPORTABLE, independently of its source.
+var ErrV0SandboxNotImportable = codeSentinel{"V0_SANDBOX_NOT_IMPORTABLE", 409}
+
 // CodeV0BackupRegistryUnconfigured is V0_BACKUP_REGISTRY_UNCONFIGURED (API).
 const CodeV0BackupRegistryUnconfigured = "V0_BACKUP_REGISTRY_UNCONFIGURED"
 
@@ -100,14 +106,12 @@ const CodeNotImplemented = "NOT_IMPLEMENTED"
 // ErrNotImplemented matches code NOT_IMPLEMENTED, independently of its source.
 var ErrNotImplemented = codeSentinel{"NOT_IMPLEMENTED", 501}
 
-// CodePaymentRequired is PAYMENT_REQUIRED (GENERIC).
-const CodePaymentRequired = "PAYMENT_REQUIRED"
-
-// ErrPaymentRequired matches code PAYMENT_REQUIRED, independently of its source.
-var ErrPaymentRequired = codeSentinel{"PAYMENT_REQUIRED", 402}
-
 func catalogStatus7(source, code string) int {
 	switch code {
+	case "V0_SANDBOX_NOT_IMPORTABLE":
+		if source == "DAYTONA_API" {
+			return 409
+		}
 	case "V0_BACKUP_REGISTRY_UNCONFIGURED":
 		if source == "DAYTONA_API" {
 			return 503
@@ -164,8 +168,6 @@ func catalogStatus7(source, code string) int {
 		return 404
 	case "NOT_IMPLEMENTED":
 		return 501
-	case "PAYMENT_REQUIRED":
-		return 402
 	}
 	return 0
 }

@@ -76,6 +76,12 @@ const CodeStaleNetworkPolicyRevision = "STALE_NETWORK_POLICY_REVISION"
 // ErrStaleNetworkPolicyRevision matches code STALE_NETWORK_POLICY_REVISION, independently of its source.
 var ErrStaleNetworkPolicyRevision = codeSentinel{"STALE_NETWORK_POLICY_REVISION", 412}
 
+// CodeStaleProcessExitAction is STALE_PROCESS_EXIT_ACTION (API).
+const CodeStaleProcessExitAction = "STALE_PROCESS_EXIT_ACTION"
+
+// ErrStaleProcessExitAction matches code STALE_PROCESS_EXIT_ACTION, independently of its source.
+var ErrStaleProcessExitAction = codeSentinel{"STALE_PROCESS_EXIT_ACTION", 412}
+
 // CodeNotSupportedForClass is NOT_SUPPORTED_FOR_CLASS (API).
 const CodeNotSupportedForClass = "NOT_SUPPORTED_FOR_CLASS"
 
@@ -117,12 +123,6 @@ const CodeImageClassMismatch = "IMAGE_CLASS_MISMATCH"
 
 // ErrImageClassMismatch matches code IMAGE_CLASS_MISMATCH, independently of its source.
 var ErrImageClassMismatch = codeSentinel{"IMAGE_CLASS_MISMATCH", 409}
-
-// CodeImageNameTaken is IMAGE_NAME_TAKEN (API).
-const CodeImageNameTaken = "IMAGE_NAME_TAKEN"
-
-// ErrImageNameTaken matches code IMAGE_NAME_TAKEN, independently of its source.
-var ErrImageNameTaken = codeSentinel{"IMAGE_NAME_TAKEN", 409}
 
 func catalogStatus4(source, code string) int {
 	switch code {
@@ -174,6 +174,10 @@ func catalogStatus4(source, code string) int {
 		if source == "DAYTONA_API" {
 			return 412
 		}
+	case "STALE_PROCESS_EXIT_ACTION":
+		if source == "DAYTONA_API" {
+			return 412
+		}
 	case "NOT_SUPPORTED_FOR_CLASS":
 		if source == "DAYTONA_API" {
 			return 409
@@ -199,10 +203,6 @@ func catalogStatus4(source, code string) int {
 			return 409
 		}
 	case "IMAGE_CLASS_MISMATCH":
-		if source == "DAYTONA_API" {
-			return 409
-		}
-	case "IMAGE_NAME_TAKEN":
 		if source == "DAYTONA_API" {
 			return 409
 		}
