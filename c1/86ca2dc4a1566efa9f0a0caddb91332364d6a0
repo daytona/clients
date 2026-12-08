@@ -1,0 +1,16 @@
+cli/README.md
+  h_e7759ddd73fa65 844-847
+cli/internal/mcp/httpserve/sandbox.go
+  h_e7759ddd73fa65 228-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c186ca2dc4a1566efa9f0a0caddb91332364d6a0",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
