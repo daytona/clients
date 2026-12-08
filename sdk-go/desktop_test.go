@@ -361,8 +361,69 @@ func TestList_whenAToolboxLookupHasAnOutOfRangeDesktop_keepsTheItem(t *testing.T
 	client := newTestClient(t, fake.Server)
 	// When listing.
 	page, err := client.List(t.Context(), nil)
-	// Then the page stands with the list item, as for any unreadable detail.
+	// Then the detail was read, and the page stands with the list item, as
+	// for any unreadable detail.
 	require.NoError(t, err)
+	require.Contains(t, requestPaths(fake), "/sandboxes/sbx")
 	require.Len(t, page.Items, 1)
 	require.Nil(t, page.Items[0].Info().Desktop)
+}
+
+func requestPaths(fake *fakeServer) []string {
+	requests := fake.requests()
+	paths := make([]string, 0, len(requests))
+	for _, request := range requests {
+		paths = append(paths, request.Path)
+	}
+	return paths
+}
+
+func TestList_whenAToolboxLookupOmitsTheDesktop_keepsTheItems(t *testing.T) {
+	// Given a list item that reports its desktop but no toolbox URL, and a
+	// detail that omits the desktop.
+	item := desktopDetail(map[string]any{"environment": "gnome", "resolution": map[string]int{"width": 1920, "height": 1080}})
+	delete(item, "toolbox_proxy_url")
+	item["cursor"] = "c1"
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/search": jsonHandler(t, map[string]any{
+			"sandboxes": []any{item}, "total": 1, "total_relation": "eq",
+		}),
+		"GET /sandboxes/sbx": jsonHandler(t, desktopDetail(nil)),
+	})
+	client := newTestClient(t, fake.Server)
+	// When listing.
+	page, err := client.List(t.Context(), nil)
+	// Then the detail was read, and the handle keeps the item's desktop.
+	require.NoError(t, err)
+	require.Contains(t, requestPaths(fake), "/sandboxes/sbx")
+	require.NotNil(t, page.Items[0].Info().Desktop)
+	require.Equal(t, DesktopEnvironmentGNOME, page.Items[0].Info().Desktop.Environment)
+}
+
+func TestListAndSearch_whenAnItemCarriesAMalformedDesktop_refuseThePage(t *testing.T) {
+	for _, operation := range []string{"search", "list"} {
+		t.Run(operation, func(t *testing.T) {
+			// Given a page item (with a toolbox URL, so no detail is read)
+			// whose desktop breaks the contract.
+			item := desktopDetail(map[string]any{"environment": "xfce"})
+			item["cursor"] = "c1"
+			page := map[string]any{"sandboxes": []any{item}, "total": 1, "total_relation": "eq"}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/search": jsonHandler(t, page),
+				"GET /sandboxes":        jsonHandler(t, page),
+			})
+			client := newTestClient(t, fake.Server)
+			// When the page is read.
+			var err error
+			if operation == "search" {
+				_, err = client.Search(t.Context(), nil)
+			} else {
+				client.searchFallback.Store(true)
+				_, err = client.List(t.Context(), nil)
+			}
+			// Then the page is refused, as for any malformed item.
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.ErrorContains(t, err, "desktop")
+		})
+	}
 }
