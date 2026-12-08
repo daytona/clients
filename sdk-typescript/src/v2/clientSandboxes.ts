@@ -45,7 +45,9 @@ async function resolveSandboxToolboxSource<T extends SandboxDto>(context: Sandbo
   // A detail that breaks the contract is unreadable too: the list item stands, as in Python.
   return context.api.get<api.Sandbox>(`/sandboxes/${strictUriEncode(sandbox.id)}`, undefined).then((response) => {
     assertSandboxResponse(response.data)
-    return response.data
+    // A detail that omits the desktop the item reported keeps the item's.
+    const omitted = response.data.desktop === undefined || response.data.desktop === null
+    return omitted && sandbox.desktop !== undefined && sandbox.desktop !== null ? { ...response.data, desktop: sandbox.desktop } : response.data
   }).catch((error: unknown) => {
     if (error instanceof DaytonaError) return sandbox
     throw error

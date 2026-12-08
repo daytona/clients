@@ -168,9 +168,50 @@ it('keeps a list item whose toolbox lookup has an out-of-range desktop', async (
   try {
     // When listing.
     const page = await client.v2.list()
-    // Then the page stands with the list item, as for any unreadable detail.
+    // Then the detail was read, and the page stands with the list item, as
+    // for any unreadable detail.
+    expect(api.requests).toHaveLength(2)
+    expect(api.requests[1]?.path).toBe('/sandboxes/sandbox')
     expect(page.items.map((sandbox) => sandbox.id)).toEqual(['sandbox'])
     expect(page.items[0]?.desktop).toBeUndefined()
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it.each(['list', 'search'] as const)('refuses a %s page whose item carries a malformed desktop', async (operation) => {
+  // Given a page item (with a toolbox URL, so no detail is read) whose desktop breaks the contract.
+  const item = { ...detail, desktop: { environment: 'xfce' } }
+  const api = await startFakeApi([{ status: 200, body: { sandboxes: [item], total: 1, total_relation: 'eq' } }])
+  const client = clientAt(api.url)
+  try {
+    // When the page is read.
+    const pending = operation === 'list' ? client.v2.list() : client.v2.search()
+    // Then the page is refused, as for any malformed item.
+    await expect(pending).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining('desktop') })
+    expect(api.requests).toHaveLength(1)
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('keeps a list item\'s desktop when its toolbox lookup omits it', async () => {
+  // Given a list item that reports its desktop but no toolbox URL, and a detail without it.
+  const desktop = { environment: 'gnome', resolution: { width: 1920, height: 1080 } }
+  const { toolbox_proxy_url: _omitted, ...item } = { ...detail, desktop }
+  const api = await startFakeApi([
+    { status: 200, body: { sandboxes: [item], total: 1, total_relation: 'eq' } },
+    { status: 200, body: detail },
+  ])
+  const client = clientAt(api.url)
+  try {
+    // When listing.
+    const page = await client.v2.list()
+    // Then the detail was read, and the handle keeps the item's desktop.
+    expect(api.requests[1]?.path).toBe('/sandboxes/sandbox')
+    expect(page.items[0]?.desktop?.environment).toBe('gnome')
   } finally {
     await client.close()
     await api.close()
