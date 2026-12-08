@@ -36,6 +36,7 @@ func newImageCommand() *cobra.Command {
 		newImageGetCommand(),
 		newImageDeleteCommand(),
 		newImageLogsCommand(),
+		newImageBuildsCommand(),
 	)
 	return cmd
 }

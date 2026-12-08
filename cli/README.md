@@ -118,6 +118,7 @@ daytona sandbox create --image py312 --volume shared:/models:ro   # read-only: b
 daytona snapshot create <id> --name saved-state
 daytona sandbox create-from-snapshot saved-state --name resumed   # resume a memory snapshot
 daytona image build my-app --context .  # honours .dockerignore
+daytona image builds my-app            # the image's builds, newest first: status, cause, duration
 daytona image capture <id> --name py312-after-setup
 daytona image create --ref python:3.12 --idle-expiry 24h   # anonymous: deleted after 24h unused
 daytona sandbox exec <id> --tag build -- make   # then: daytona sandbox process kill-all <id> --tag build
@@ -259,7 +260,11 @@ references locally.
 
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import
-failures include the recorded build error and its code when available. A timeout
+failures include the recorded build error and its code when available.
+`daytona image builds <id-or-name>` lists the image's builds, newest first
+(`--all` for every page, `-o json` for the full records); a failed build's
+`CAUSE` is `build_command`, `build_deadline`, `image_too_large` or `platform`
+(not charged), and `image get` shows the newest build as `last_build`. A timeout
 on `image create`, `build`, `capture` or `snapshot create` includes the pending
 resource id and its `get` command; the operation keeps running on the server.
 `image capture` and `snapshot create` need `write:sandboxes` in addition to
@@ -555,7 +560,7 @@ The CLI itself sends no telemetry of its own.
 | `sandbox process` | `list`, `get`, `wait`, `signal`, `kill`, `kill-all` (needs process containment: not on macOS), `logs`, `attach` |
 | `sandbox docker` | `status` |
 | `sandbox session` | `create`, `list`, `get`, `run`, `start`, `commands`, `delete` |
-| `image` | `create`, `build`, `capture`, `promote`, `list`, `get`, `delete`, `logs` |
+| `image` | `create`, `build`, `capture`, `promote`, `list`, `get`, `delete`, `logs`, `builds` |
 | `snapshot` | `create`, `list`, `get`, `delete` |
 | `volume` | `create`, `list`, `get`, `delete` |
 | `reservation` | `create`, `get`, `list`, `renew`, `update` |
