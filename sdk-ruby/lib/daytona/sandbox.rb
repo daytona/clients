@@ -349,18 +349,24 @@ module Daytona
     end
 
     # Replaces the set of organization vault secrets mounted in the Sandbox. Pass an empty
-    # hash to detach all secrets. Rotated, attached or detached secrets take effect for
-    # outbound requests within seconds. New environment variables are only visible to
-    # processes spawned after the update; a Sandbox created without any secrets must be
-    # restarted for newly attached secrets to work.
+    # hash to detach all secrets. The Sandbox receives placeholders, substituted only in HTTPS
+    # request headers to allowed hosts. Secrets created with omitted or empty +hosts+ permit any
+    # HTTPS destination. Set a narrow list of exact provider hostnames for every Secret. See
+    # `Daytona::Secret` for supported transports and restrictions. Provision Secrets from a trusted
+    # host or the dashboard before mounting their names.
+    #
+    # Live environment updates are best-effort. If the runner cannot apply an update, restart
+    # the Sandbox to apply the persisted changes.
+    # New environment variables are only visible to processes spawned after the update; a Sandbox
+    # created without any secrets must be restarted for newly attached secrets to work.
     #
     # @param secrets [Hash<String, String>] Mapping of environment variable name to
-    #   organization vault secret name
+    #   organization vault secret name. Every referenced Secret name must already exist in the organization.
     # @return [void]
     # @raise [Daytona::Sdk::Error]
     #
     # @example
-    #   sandbox.update_secrets({ 'API_KEY' => 'my-vault-secret' })
+    #   sandbox.update_secrets({ 'ANTHROPIC_API_KEY' => 'anthropic-prod' })
     def update_secrets(secrets)
       body = DaytonaApiClient::UpdateSandboxSecrets.new(
         secrets: secrets.map { |env_var, secret_name| { env_var.to_s => secret_name.to_s } }
@@ -583,9 +589,9 @@ module Daytona
     #
     # For a private sandbox, requests to the URL must authenticate, otherwise they are answered
     # with 401 Unauthorized. Send the returned token in the X-Daytona-Preview-Token header, or
-    # send your Daytona API key as "Authorization: Bearer <api key>". To get a URL that works
+    # send your Daytona API key as `Authorization: Bearer <api key>`. To get a URL that works
     # without extra headers (for example to open it in a browser or share it), use
-    # {#create_signed_preview_url} instead. Public sandboxes need no credentials.
+    # `create_signed_preview_url` instead. Public sandboxes need no credentials.
     #
     # @param port [Integer]
     # @return [DaytonaApiClient::PortPreviewUrl]
@@ -674,7 +680,7 @@ module Daytona
     #
     # The access token is embedded in the returned URL, so it can be used without any headers,
     # for example in a browser or by another service. The URL stops working when it expires or
-    # when it is expired with {#expire_signed_preview_url}.
+    # when it is expired with `expire_signed_preview_url`.
     #
     # @param port [Integer] The port to open the preview link on
     # @param expires_in_seconds [Integer, nil] The number of seconds the signed preview URL
@@ -930,7 +936,7 @@ module Daytona
 
     # Deprecated: Use +fork+ instead. This method will be removed in a future version.
     #
-    # @deprecated Use {#fork} instead. This method will be removed in a future version.
+    # @deprecated Use `fork` instead. This method will be removed in a future version.
     def experimental_fork(name: nil, timeout: DEFAULT_TIMEOUT)
       warn('[DEPRECATION] `experimental_fork` is deprecated. Use `fork` instead.', uplevel: 1)
       fork(name:, timeout:)
@@ -938,7 +944,7 @@ module Daytona
 
     # Deprecated: Use +create_snapshot+ instead. This method will be removed in a future version.
     #
-    # @deprecated Use {#create_snapshot} instead. This method will be removed in a future version.
+    # @deprecated Use `create_snapshot` instead. This method will be removed in a future version.
     def experimental_create_snapshot(name:, timeout: DEFAULT_TIMEOUT)
       warn('[DEPRECATION] `experimental_create_snapshot` is deprecated. Use `create_snapshot` instead.', uplevel: 1)
       create_snapshot(name:, timeout:)

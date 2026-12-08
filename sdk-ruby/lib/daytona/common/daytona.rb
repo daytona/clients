@@ -43,8 +43,12 @@ module Daytona
     attr_accessor :volumes
 
     # @return [Hash<String, String>, nil] Organization Secrets to expose in the Sandbox, as a mapping
-    #   of env var name to existing Secret name. The injected env var holds an opaque placeholder that
-    #   is resolved to the real value only for the Secret's allowed hosts.
+    #   of env var name to existing Secret name. The env var holds an opaque placeholder, substituted
+    #   only in HTTPS request headers to allowed hosts. Every referenced Secret name must already
+    #   exist in the organization. Provision Secrets from a trusted host or the dashboard before
+    #   mounting them. Secrets created with omitted or empty +hosts+ permit any HTTPS destination.
+    #   Set a narrow list of exact provider hostnames for every Secret. See `Daytona::Secret` for
+    #   supported transports and restrictions.
     attr_accessor :secrets
 
     # @return [Boolean, nil] Whether to block all network access for the Sandbox
@@ -105,7 +109,10 @@ module Daytona
     # @param auto_delete_interval [Integer, nil] Auto-delete interval in minutes
     # @param volumes [Array<DaytonaApiClient::SandboxVolume>, nil] List of volumes mounts to attach to the Sandbox
     # @param secrets [Hash<String, String>, nil] Organization Secrets to expose in the Sandbox, as a
-    #   mapping of env var name to existing Secret name
+    #   mapping of env var name to existing Secret name. Every referenced Secret name must already
+    #   exist in the organization. Provision Secrets from a trusted host or the dashboard.
+    #   Secrets created with omitted or empty +hosts+ permit any HTTPS destination; set a narrow
+    #   list of exact provider hostnames. See `Daytona::Secret` for HTTPS-header substitution and restrictions.
     # @param network_block_all [Boolean, nil] Whether to block all network access for the Sandbox
     # @param kvm [Boolean, nil] Expose KVM (/dev/kvm) inside the sandbox via nested virtualization.
     #   linux-vm snapshots only. Requires the sandbox_kvm feature for the organization.
@@ -258,7 +265,10 @@ module Daytona
     # @param queue_timeout [Integer, nil] Minutes to wait for runner assignment before the API auto-destroys the sandbox
     # @param volumes [Array<DaytonaApiClient::SandboxVolume>, nil] List of volumes mounts to attach to the Sandbox
     # @param secrets [Hash<String, String>, nil] Organization Secrets to expose in the Sandbox, as a
-    #   mapping of env var name to existing Secret name
+    #   mapping of env var name to existing Secret name. Every referenced Secret name must already
+    #   exist in the organization. Provision Secrets from a trusted host or the dashboard.
+    #   Secrets created with omitted or empty +hosts+ permit any HTTPS destination; set a narrow
+    #   list of exact provider hostnames. See `Daytona::Secret` for HTTPS-header substitution and restrictions.
     # @param network_block_all [Boolean, nil] Whether to block all network access for the Sandbox
     # @param kvm [Boolean, nil] Expose KVM (/dev/kvm) inside the sandbox via nested virtualization.
     #   linux-vm snapshots only. Requires the sandbox_kvm feature for the organization.
@@ -310,7 +320,10 @@ module Daytona
     # @param queue_timeout [Integer, nil] Minutes to wait for runner assignment before the API auto-destroys the sandbox
     # @param volumes [Array<DaytonaApiClient::SandboxVolume>, nil] List of volumes mounts to attach to the Sandbox
     # @param secrets [Hash<String, String>, nil] Organization Secrets to expose in the Sandbox, as a
-    #   mapping of env var name to existing Secret name
+    #   mapping of env var name to existing Secret name. Every referenced Secret name must already
+    #   exist in the organization. Provision Secrets from a trusted host or the dashboard.
+    #   Secrets created with omitted or empty +hosts+ permit any HTTPS destination; set a narrow
+    #   list of exact provider hostnames. See `Daytona::Secret` for HTTPS-header substitution and restrictions.
     # @param network_block_all [Boolean, nil] Whether to block all network access for the Sandbox
     # @param kvm [Boolean, nil] Expose KVM (/dev/kvm) inside the sandbox via nested virtualization.
     #   linux-vm snapshots only. Requires the sandbox_kvm feature for the organization.

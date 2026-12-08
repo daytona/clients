@@ -14,8 +14,10 @@ import java.util.List;
  *
  * <p>The plaintext {@code value} is write-only and is never returned by the API. When a Secret is
  * referenced from a Sandbox, the injected environment variable holds the opaque {@link #getPlaceholder()}
- * token, not the real value; the real value is substituted transparently on outbound requests to the
- * Secret's allowed {@link #getHosts() hosts}.
+ * token, not the real value. Substitution applies only to HTTPS request headers sent to allowed
+ * {@link #getHosts() hosts}. Secrets created with omitted or empty {@code hosts} permit any HTTPS
+ * destination. Set a narrow list of exact provider hostnames for every Secret.
+ * See {@link io.daytona.sdk.SecretService} for supported transports and host restrictions.
  */
 public class Secret {
     @JsonProperty("id")
@@ -92,7 +94,7 @@ public class Secret {
     /**
      * Returns the hosts the Secret value may be sent to.
      *
-     * @return list of allowed hosts (may be empty)
+     * @return list of allowed hosts; an empty list is unrestricted
      */
     public List<String> getHosts() { return hosts; }
 

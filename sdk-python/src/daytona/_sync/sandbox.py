@@ -1411,13 +1411,21 @@ class Sandbox(SandboxDto):
     def update_secrets(self, secrets: dict[str, str]) -> None:
         """Updates the set of vault secrets mounted in the Sandbox, replacing the previously mounted set.
 
-        Attached, detached and rotated secrets take effect for outbound requests within seconds.
+        The Sandbox receives placeholders, substituted only in HTTPS request headers to allowed
+        hosts. Secrets created with omitted or empty ``hosts`` permit any HTTPS destination.
+        Set a narrow list of exact provider hostnames for every Secret. See ``Secret`` for supported
+        transports and host restrictions. Provision Secrets from a trusted host or the dashboard
+        before mounting their names.
+
+        Live environment updates are best-effort. If the runner cannot apply an update, restart
+        the Sandbox to apply the persisted changes.
         New environment variables only become visible to processes spawned after the update, and a
         Sandbox created without any secrets must be restarted for newly attached secrets to work.
 
         Args:
             secrets (dict[str, str]): Map of environment variable name to the name of an existing
-                organization Secret. Pass an empty dict to detach all secrets.
+                organization Secret. Every referenced Secret name must already exist in the
+                organization. Pass an empty dict to detach all secrets.
 
         Example:
             ```python

@@ -18,11 +18,21 @@ import java.util.List;
 /**
  * Service for managing organization-scoped Daytona Secrets.
  *
- * <p>Secrets can be created, listed, retrieved, updated, and deleted, and referenced when creating a
- * Sandbox via the {@code secrets} field on the create-sandbox parameters. The plaintext {@code value}
- * is write-only and is never returned by the API; the Sandbox only ever sees the Secret's opaque
- * placeholder, and the real value is substituted at the network egress layer for the Secret's allowed
- * hosts.
+ * <p>Secrets can be created, listed, retrieved, updated, and deleted. Provision Secrets from a trusted
+ * host or the dashboard, and keep Daytona client credentials on that host, not in the Sandbox.
+ * Mount existing organization Secret names through the create-sandbox {@code secrets} field.
+ * The plaintext {@code value} is write-only and is never returned by the API.
+ * The Sandbox receives opaque placeholders, substituted only in HTTPS request headers to allowed hosts.
+ * Send the literal placeholder. For HTTP Basic authentication, Base64-encode {@code username:password}
+ * with the literal placeholder in either field, then send {@code Authorization: Basic <encoded credentials>}.
+ * Standard and URL-safe Base64, with or without padding, are accepted. The proxy decodes the
+ * credentials, substitutes placeholders, and re-encodes them using the same Base64 variant.
+ *
+ * <p>Secrets created with omitted or empty {@code hosts} permit any HTTPS destination. Set a narrow
+ * list of exact provider hostnames for every Secret. Allowed hosts do not limit API actions or charges.
+ *
+ * <p>Substitution does not apply to bodies, query strings, SSH, native database or raw TCP traffic,
+ * WebSocket messages, local signing, or inbound verification.
  */
 public class SecretService {
     private final SecretApi secretApi;
@@ -138,7 +148,11 @@ public class SecretService {
     }
 
     /**
-     * Updates an existing Secret. Omitted ({@code null}) fields are left unchanged.
+     * Updates an existing Secret. Omitted ({@code null}) value and description fields are left unchanged.
+     *
+     * <p>Set {@code params.hosts} to a narrow list of exact provider hostnames on every update
+     * to retain host restrictions. The Java client sends omitted hosts as an empty list,
+     * so omitted or empty hosts remove host restrictions.
      *
      * @param secretId Secret identifier
      * @param params fields to update
