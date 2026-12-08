@@ -1,0 +1,16 @@
+sdk-python/src/daytona/v2/_gen/api/models/cpu_catalog_region.py
+  h_5fc330b445be98 20,38,43,110
+sdk-python/src/daytona/v2/_gen/api/models/region_list.py
+  h_5fc330b445be98 20,39,42,117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "378327b9754d82c9fdf9cfc1a7b3f47e8c557e7a",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

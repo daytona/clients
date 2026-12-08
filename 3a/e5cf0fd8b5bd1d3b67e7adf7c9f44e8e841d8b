@@ -1,0 +1,16 @@
+sdk-typescript/src/v2/gen/api-enums.ts
+  h_5fc330b445be98 3,44-45
+sdk-typescript/src/v2/gen/api.ts
+  h_5fc330b445be98 2624-2648,3595,4224-4230,4699-4714,5157-5164,5387-5394,6999-7005,7434-7439,7981-8011,21126-21348
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3ae5cf0fd8b5bd1d3b67e7adf7c9f44e8e841d8b",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
