@@ -1,0 +1,18 @@
+cli/cmd/project_lifecycle_flags.go
+  h_5fc330b445be98 80,82,84
+cli/cmd/project_lifecycle_test.go
+  h_5fc330b445be98 19
+cli/gen/api/types.gen.go
+  h_5fc330b445be98 131,386-387,1339-1341,1347,1349,1351,1676-1717,3026-3031,3439-3450,3862-3867,4052-4057,5696-5702,6222-6226,6906-6929,9238-9243,9664-9666
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "913b980fe3ebf0f88f00c1a8a9f4ad1f4555b52d",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
