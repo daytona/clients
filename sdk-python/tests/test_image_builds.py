@@ -211,6 +211,8 @@ async def test_build_vocabularies_are_closed_and_keep_the_wire_value(
         ({"next_cursor": None}, "image_builds is required"),
         ({"image_builds": [_build(id=None)]}, "id is required"),
         ({"image_builds": [_build(cpu="2")]}, "cpu"),
+        ({"image_builds": [_build(memory_mib=2**31)]}, "memory_mib must be a signed 32-bit integer"),
+        ({"image_builds": [_build(memory_mib=-(2**31) - 1)]}, "memory_mib must be a signed 32-bit integer"),
         ({"image_builds": [_build(started_at="yesterday")]}, "started_at"),
         ({"image_builds": [{k: v for k, v in _build().items() if k != "charge_status"}]}, "charge_status"),
     ],
@@ -246,6 +248,13 @@ async def test_list_builds_refuses_bad_input_before_any_request(
         await AsyncImagesService(api).list_builds(image, cursor=cursor, limit=limit)  # type: ignore[arg-type]
 
     assert api.specs == []
+
+
+def test_an_image_whose_last_build_memory_is_outside_int32_is_the_malformed_response_error() -> None:
+    with pytest.raises(BadRequestError, match="memory_mib must be a signed 32-bit integer") as raised:
+        expect_image(_image(last_build=_build(memory_mib=2**31)))
+
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
 
 
 async def test_an_image_reports_its_last_build_in_a_read_and_in_a_list() -> None:

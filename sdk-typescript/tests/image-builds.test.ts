@@ -12,6 +12,7 @@ import { Image } from '../src/v2/Image.js'
 import { ImagesService } from '../src/v2/Images.js'
 import { BadRequestError } from '../src/v2/errors/DaytonaError.js'
 import type * as api from '../src/v2/gen/api-types.js'
+import type { ImageModel } from '../src/v2/imageModel.js'
 import { INTERNAL } from '../src/v2/internal.js'
 import type { ImageBuild } from '../src/v2/types.js'
 import { imageWire } from './artifactFixtures.js'
@@ -98,6 +99,8 @@ it.each([
   ['no builds array', { next_cursor: null }, 'image_builds'],
   ['a build without an id', { image_builds: [buildWire({ id: null })] }, 'id'],
   ['a cpu that is not a number', { image_builds: [buildWire({ cpu: '2' })] }, 'cpu'],
+  ['a memory_mib above int32', { image_builds: [buildWire({ memory_mib: 2 ** 31 })] }, 'memory_mib that is not a 32-bit integer'],
+  ['a memory_mib below int32', { image_builds: [buildWire({ memory_mib: -(2 ** 31) - 1 })] }, 'memory_mib that is not a 32-bit integer'],
   ['a bad started_at', { image_builds: [buildWire({ started_at: 'yesterday' })] }, 'started_at'],
   ['no charge status', { image_builds: [buildWire({ charge_status: undefined })] }, 'charge_status'],
 ])('refuses a malformed build page (%s) with the malformed-response error', async (_label, payload, field) => {
@@ -128,6 +131,12 @@ it('reports an image\'s last build when it was built from a Dockerfile', () => {
   expect(image.lastBuild).toEqual(EXPECTED_FAILED)
   expect(Object.isFrozen(image.lastBuild)).toBe(true)
   expect(image).not.toHaveProperty('last_build')
+})
+
+it('reports the last build through the SDK-owned image model', () => {
+  const model: ImageModel = new Image(INTERNAL, imageWire({ last_build: buildWire() } as Partial<api.ImageListItem>))
+  const lastBuild: ImageBuild | undefined = model.lastBuild
+  expect(lastBuild).toEqual(EXPECTED_FAILED)
 })
 
 it.each([['null', { last_build: null }], ['absent', {}]])('has no last build when the API reports %s', (_label, changes) => {

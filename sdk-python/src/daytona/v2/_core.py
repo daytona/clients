@@ -2847,6 +2847,8 @@ def parse_image_build(value: object) -> ImageBuild:
     raw_status = enum_str(wire.status)
     raw_charge_status = enum_str(wire.charge_status)
     raw_cause = None if wire.cause is None else enum_str(wire.cause)
+    # The contract's int32 bound, which the generated model does not check.
+    int32_field(wire.memory_mib, "memory_mib", "image build response")
     return ImageBuild(
         id=wire.id,
         image_id=wire.image_id,
