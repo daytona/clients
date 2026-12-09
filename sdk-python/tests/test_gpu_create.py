@@ -107,7 +107,8 @@ async def test_create_gpu_raises_the_typed_api_errors(status: int, code: str, er
 def test_gpu_type_is_an_open_str_enum() -> None:
     assert GpuType.GB10 == "gb10"
     assert str(GpuType.GB10) == "gb10"
-    assert [member.value for member in GpuType] == ["gb10"]
+    assert GpuType.H100 == "h100"
+    assert [member.value for member in GpuType] == ["gb10", "h100"]
     assert GpuTypeV2 is GpuType
 
 
