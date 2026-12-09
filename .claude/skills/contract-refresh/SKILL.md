@@ -49,6 +49,7 @@ new contract files; this skill turns them into a working SDK change.
    (cd sdk-typescript || exit; rc=0; npm run typecheck || rc=1; npm test || rc=1; exit $rc)
    (cd sdk-python || exit; rc=0; .venv/bin/python -m mypy || rc=1; .venv/bin/python -m pytest -q || rc=1; exit $rc)
    (cd cli || exit; rc=0; go build ./... || rc=1; go test ./... || rc=1; exit $rc)
+   (cd mcp || exit; go test ./...)   # the sandbox tools' fake daemon follows contract/toolbox-openapi.json
    ```
 
    Drift tests name what must change: a new error code (both `codes.py` and

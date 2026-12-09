@@ -1,0 +1,128 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package apiindex
+
+import (
+	_ "embed"
+	"encoding/json"
+	"slices"
+)
+
+//go:embed index.json
+var indexJSON []byte
+
+var catalog struct {
+	Operations []Operation        `json:"operations"`
+	Refusals   map[string]string  `json:"refusals"`
+	Schemas    map[string]*Schema `json:"schemas"`
+}
+
+func init() {
+	// The generator produces this embedded JSON; corruption is a build defect.
+	if err := json.Unmarshal(indexJSON, &catalog); err != nil {
+		panic(err)
+	}
+	if err := resolveResponses(catalog.Operations, catalog.Schemas); err != nil {
+		panic(err)
+	}
+	catalog.Schemas = nil
+}
+
+// Operations returns owned snapshots in stable operation-ID order.
+func Operations() []Operation {
+	result := make([]Operation, len(catalog.Operations))
+	for i, op := range catalog.Operations {
+		result[i] = cloneOperation(op)
+	}
+	return result
+}
+
+// Lookup returns an owned snapshot of an indexed operation.
+func Lookup(id string) (Operation, bool) {
+	i, found := slices.BinarySearchFunc(catalog.Operations, id, func(op Operation, id string) int {
+		if op.ID < id {
+			return -1
+		}
+		if op.ID > id {
+			return 1
+		}
+		return 0
+	})
+	if !found {
+		return Operation{}, false
+	}
+	return cloneOperation(catalog.Operations[i]), true
+}
+
+// Refusal explains why an explicitly excluded operation cannot be called.
+func Refusal(id string) string {
+	return catalog.Refusals[id]
+}
+
+func cloneOperation(op Operation) Operation {
+	op.Tags = slices.Clone(op.Tags)
+	op.Security = slices.Clone(op.Security)
+	op.Parameters = slices.Clone(op.Parameters)
+	for i := range op.Parameters {
+		op.Parameters[i].Schema = cloneSchema(op.Parameters[i].Schema)
+	}
+	op.RequestBody = cloneSchema(op.RequestBody)
+	responses := make(map[string]*Schema, len(op.Responses))
+	for status, schema := range op.Responses {
+		responses[status] = cloneSchema(schema)
+	}
+	op.Responses = responses
+	return op
+}
+
+func cloneSchema(schema *Schema) *Schema {
+	if schema == nil {
+		return nil
+	}
+	result := *schema
+	result.Minimum = cloneBound(schema.Minimum)
+	result.Maximum = cloneBound(schema.Maximum)
+	result.MinLength = cloneBound(schema.MinLength)
+	result.MaxLength = cloneBound(schema.MaxLength)
+	result.MinItems = cloneBound(schema.MinItems)
+	result.MaxItems = cloneBound(schema.MaxItems)
+	result.MinProperties = cloneBound(schema.MinProperties)
+	result.MaxProperties = cloneBound(schema.MaxProperties)
+	result.ExclusiveMinimum = slices.Clone(schema.ExclusiveMinimum)
+	result.ExclusiveMaximum = slices.Clone(schema.ExclusiveMaximum)
+	result.Default = slices.Clone(schema.Default)
+	result.Required = slices.Clone(schema.Required)
+	result.Enum = make([]json.RawMessage, len(schema.Enum))
+	for i, value := range schema.Enum {
+		result.Enum[i] = slices.Clone(value)
+	}
+	result.Items = cloneSchema(schema.Items)
+	result.AdditionalProperties = cloneSchema(schema.AdditionalProperties)
+	result.AnyOf = cloneSchemas(schema.AnyOf)
+	result.OneOf = cloneSchemas(schema.OneOf)
+	result.AllOf = cloneSchemas(schema.AllOf)
+	if schema.Properties != nil {
+		result.Properties = make(map[string]*Schema, len(schema.Properties))
+		for name, property := range schema.Properties {
+			result.Properties[name] = cloneSchema(property)
+		}
+	}
+	return &result
+}
+
+func cloneBound[T int | float64](bound *T) *T {
+	if bound == nil {
+		return nil
+	}
+	value := *bound
+	return &value
+}
+
+func cloneSchemas(schemas []*Schema) []*Schema {
+	result := make([]*Schema, len(schemas))
+	for i, schema := range schemas {
+		result[i] = cloneSchema(schema)
+	}
+	return result
+}

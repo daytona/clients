@@ -173,9 +173,11 @@ updates:
     commit-message:
       prefix: "chore(deps)"
 
-  # Daytona CLI.
+  # Daytona CLI and its lockstep shared sandbox tools.
   - package-ecosystem: gomod
-    directory: /cli
+    directories:
+      - /cli
+      - /mcp
     schedule:
       interval: weekly
       day: monday

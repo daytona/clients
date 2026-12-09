@@ -153,6 +153,7 @@ from .types import (
 )
 from .daytona import DEFAULT_V2_API_URL
 from ._sync import (
+    SandboxMcpService,
     Sandbox,
     ProcessHandle,
     ProcessService,
@@ -309,6 +310,7 @@ from .ports import PREVIEW_WARNING_SKIP_HEADER, PREVIEW_WARNING_SKIP_HEADER_VALU
 from .process import AsyncProcessHandle, AsyncProcessService, AsyncPtyConnection, AsyncPtyService
 from .session import AsyncSession
 from .sandbox import AsyncSandbox
+from .mcp import AsyncSandboxMcpService, McpEndpoint
 from .sandbox_volumes import PullVolumeResult, PullVolumeStatus, AsyncSandboxVolumesService
 from .registry import AsyncRegistriesService
 from .secret import AsyncSecretsService
@@ -402,6 +404,9 @@ VolumeMountV2 = VolumeMount
 # would count as exported. test_v2_all_matches_root_exports pins it to
 # _exports.ROOT_EXPORTS.
 __all__ = [
+    "AsyncSandboxMcpService",
+    "SandboxMcpService",
+    "McpEndpoint",
     "PullVolumeResult",
     "PullVolumeStatus",
     "AsyncSandboxVolumesService",

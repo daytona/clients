@@ -57,6 +57,11 @@ Or download the binary from the
 `PATH`: `daytona-linux-<amd64|arm64>`, `daytona-darwin-<amd64|arm64>`, or
 `daytona-windows-<amd64|arm64>.exe`; `SHA256SUMS` lists every asset.
 
+To build from source, clone the repository and run `go build -o daytona .` in
+`cli/`. The CLI builds the sandbox tools module from `../mcp` in the same
+checkout, so `go install github.com/daytona/clients/cli@<version>` does not
+work.
+
 ## Sign in
 
 ```sh
@@ -623,6 +628,266 @@ fixed vocabulary (`-o`, `sandbox wait --for`, `volume create --type`,
 regions. Arguments that name a remote resource get no local file names;
 `sandbox cp` keeps local file completion for both of its arguments, since
 either one may be the local endpoint.
+
+## MCP
+
+Most people want the **Daytona MCP**, hosted at
+`https://mcp.daytona.com/mcp` once the platform rolls it out (until then, run
+`daytona mcp` locally, below): connect with OAuth, or send a project API key
+in the `Authorization: Bearer <API key>` header. OAuth uses the organization
+chosen at sign-in and its default project; add `?project=<project-id>` to
+choose another project in that organization. An API key stays in its own
+project.
+
+The project-wide server offers 16 tools, or 17 with general API writes
+enabled: sandbox create, list and delete; command execution, process
+listing, logs and killing; file read, write, edit and listing; preview,
+upload and download links; and API search and read. Add `?api_writes=1`
+(`--api-writes` for `daytona mcp`) to list `daytona_api_write`. The same
+setting lets `sandbox_create` attach a secret that permits any host, or
+keep one a snapshot restores, which it otherwise refuses. Ordinary sandbox
+writes, including execution and deletion, are available either way.
+
+### Client setup
+
+| Client | Setup |
+|---|---|
+| Claude Code | `claude mcp add --transport http daytona https://mcp.daytona.com/mcp` |
+| Claude Desktop / claude.ai | *Customize → Connectors → + Add → Add custom connector*, URL `https://mcp.daytona.com/mcp` |
+| Claude Team / Enterprise owner | *Organization settings → Connectors → Add → Custom → Web*, URL `https://mcp.daytona.com/mcp` |
+| ChatGPT | *Plugins → + → Add custom MCP server*, URL `https://mcp.daytona.com/mcp`; availability and write-tool support depend on your plan |
+| Cursor | `.cursor/mcp.json`: `{"mcpServers":{"daytona":{"url":"https://mcp.daytona.com/mcp"}}}` |
+| VS Code | Command Palette → *MCP: Add Server* → HTTP, URL `https://mcp.daytona.com/mcp` |
+| Codex | `codex mcp add daytona --url https://mcp.daytona.com/mcp` |
+| OpenCode | `opencode mcp add daytona --url https://mcp.daytona.com/mcp` |
+| Any local stdio client | Command `daytona`, arguments `mcp` |
+| Any client with a project API key | Send header `Authorization: Bearer <API key>`; do not put the key in the URL |
+
+### Local and self-hosted commands
+
+```sh
+daytona login
+daytona mcp                              # stdio, using the CLI's credentials
+daytona mcp --api-writes                 # also offer the general API write tool
+daytona mcp --sandbox <id>                # one sandbox, without printing a token
+daytona mcp --allow-private-dial 10.20.0.0/16
+daytona mcp serve                        # HTTP on 127.0.0.1:8080; request bearers only
+```
+
+`daytona mcp` resolves credentials as other CLI commands do: `--api-key` /
+`DAYTONA_API_KEY`, a saved profile token, or the profile's sign-in. Select
+`--profile`, `--org` / `DAYTONA_ORG`, and `--project` / `DAYTONA_PROJECT`
+as usual. A project key cannot select another project. stdout is reserved
+for MCP; logs and notices go only to stderr.
+
+`daytona mcp serve` requires each MCP request's own bearer and never uses your
+local sign-in as its callers' credential. Its endpoint is `/mcp`; select
+project, general API writes or one sandbox through the same URL query
+parameters as the hosted server.
+
+| Command | Flag | Meaning |
+|---|---|---|
+| `mcp` | `--api-writes` | list the general API write tool |
+| `mcp` | `--sandbox ID` | fix the sandbox; cannot combine with `--api-writes` |
+| `mcp`, `mcp serve` | `--allow-private-dial CIDR` (repeatable) | permit toolbox connections to these private address ranges only |
+| `mcp serve` | `--listen ADDR` | listener, default `127.0.0.1:8080` |
+| `mcp serve` | `--public-url URL` | externally visible MCP resource URL; default derived from the listener |
+| `mcp serve` | `--allowed-origin ORIGIN` (repeatable) | browser origins allowed by the local listener's policy |
+| `mcp serve` | `--metrics-listen ADDR` | separate metrics listener; disabled when unset |
+| `mcp serve` | `--trusted-proxy CIDR` (repeatable) | load balancers trusted to supply the caller's address through `X-Forwarded-For` |
+| `mcp serve` | `--sandbox-token-issuer ISSUER` | serve the Sandbox MCP instead (below) |
+| `mcp serve` | `--sandbox-token-jwks-url URL` | the sandbox token issuer's key set |
+| `mcp serve` | `--toolbox-upstream [HOST=]URL` (repeatable) | the toolbox proxy that serves a host; without a host, the default |
+
+Both commands follow the CLI's API URL order: `--api-url`,
+`DAYTONA_V2_API_URL`, the profile's saved URL, then the default. Do not
+expose a metrics listener publicly. Trust only the actual load balancer
+ranges, not arbitrary callers.
+
+A request must name an allowed host in its `Host` header: a loopback name or
+address, the `--listen` host, or the host of an explicit `--public-url`.
+Clients on other machines therefore need `--public-url` set to the address
+they use. Loopback listeners, and non-loopback listeners without an explicit
+`--public-url`, reject browser origins unless listed in `--allowed-origin`;
+non-browser requests without `Origin` are accepted with a bearer.
+A non-loopback listener with explicit `--public-url` permits all origins
+and answers CORS preflight, for browser MCP clients. Put a publicly
+accessible listener behind TLS; a public URL is not authentication.
+
+Hosted OAuth uses operator settings `DAYTONA_MCP_OAUTH_ISSUER`,
+`DAYTONA_MCP_OAUTH_CLIENT_ID`, `DAYTONA_MCP_OAUTH_CLIENT_SECRET`,
+`DAYTONA_MCP_API_RESOURCE` and `DAYTONA_MCP_RELAY_SECRET`. These are
+deployment settings, not ordinary client configuration or part of the
+2.x stability promise. Never put their secret values in client setup.
+Signing keys are refreshed after one hour with an independent ten-second
+request timeout. After a failed refresh, an already-known key can verify tokens
+for at most five extra minutes; a successful refresh replaces the key set
+immediately. `/readyz` reports ready once the first key set has been fetched
+(at once without OAuth); a later outage of the key set fails OAuth requests
+only, so API-key callers stay served.
+
+`daytona mcp serve` checks a request's bearer on its headers before it reads
+the body, so a request without a valid credential makes it read nothing. It
+then receives the body, at most 4 MiB, before the request takes a shared
+slot: at most 16 bodies per caller address (an IPv4 address or IPv6 /64) are
+received at once, with up to 64 more waiting briefly and at most 512 per
+process, and the bodies of requests in progress take at most 96 MiB per
+process and 6 MiB per caller address, until each request ends. At most 512
+requests per process are then in progress until their response is written.
+One organization (the one the credential's project belongs to) gets at most
+half of the process's bodies, body memory and requests, so it cannot crowd
+out the others; requests whose project is refused share a caller's
+allowance. A call keeps
+up to five copies of a large argument while it runs, about 500 MiB for a
+full budget. In a Linux container with a memory limit, the server sets Go's
+soft memory limit to that limit less 512 MiB or 15%, whichever is larger (at
+most half the limit), unless `GOMEMLIMIT` is set; its startup log names the
+limit. Give it at least 1 GiB; at 1 GiB a full body budget keeps the garbage
+collector running continuously, which 1.5 GiB avoids. At most 64 requests
+per process are then decoded at a time, and at most 32 tool calls run per
+credential.
+
+**Migrating 0.x setup:** `daytona mcp start` is a deprecated alias for
+`daytona mcp`, with a one-line stderr notice. Replace it with arguments
+`mcp`. The old `mcp init` and `mcp config` commands fail with setup guidance;
+2.x does not edit client configuration files or generate their old contents.
+
+### One sandbox
+
+Use `https://mcp.daytona.com/mcp?sandbox=<id>`, or
+`https://mcp.daytona.com/mcp?project=<project-id>&sandbox=<id>` for a sandbox
+outside the OAuth organization's default project. Locally use
+`daytona mcp --sandbox <id>`.
+
+This offers the eight command, process and file tools without a sandbox
+argument, plus `sandbox_preview_url`, `sandbox_upload_url` and
+`sandbox_download_url`. It offers no project lifecycle or API tools and
+prints no sandbox token. `api_writes` cannot combine with `sandbox`;
+unknown query parameters are refused.
+
+This limits what the **model** sees, not what the client's sign-in can do:
+the same OAuth token can reconnect without the sandbox selector. Code
+requiring a one-sandbox credential uses the **Sandbox MCP** at the
+sandbox's toolbox base URL plus `/mcp`, with a sandbox access token.
+The SDK endpoint helpers supply the URL, bearer headers, expiry and
+recommended timeout; there is intentionally no `daytona mcp endpoint`
+command that would print that token. The Sandbox MCP has no link tools,
+accepts neither project API keys nor browser requests, and never accepts a
+token in the URL. Tokens minted without a helper must explicitly name
+`toolbox:exec`, `toolbox:fs` or both, rather than omit operations.
+
+### Safety and limits
+
+- Configure your client's approvals. Read-only and destructive annotations
+  are hints, not enforced prompts. Treat command output, files and web
+  content as untrusted data, not instructions.
+- General API writes can widen exposure (`set_sandbox_port` with
+  `public: true`, `set_sandbox_network_policy`, `set_sandbox_secrets`) or
+  revoke links other people use (`revoke_sandbox_signed_preview_urls`,
+  `rotate_sandbox_signing_key`). They cannot mint credentials, set secret
+  values or charge money. `api_writes` is not an authorization boundary.
+- Do not put secrets in model-visible `env` values; use secret references.
+  Execution can still print anything the sandbox's processes can read.
+  A file-only token can write code a later process runs: it is not an
+  execution boundary inside the guest.
+- Commands wait 30 seconds by default, then return a `process_id` for
+  `sandbox_process_logs` or `sandbox_process_kill`; ending a wait or
+  cancelling a client call does not kill the command. Process output is
+  bounded to its first and last 16 KiB per call with a cursor to read on.
+- Sandboxes created through MCP default to deletion after 30 minutes idle
+  and a four-hour lifetime backstop, capped by the organization's maximum.
+  When the organization refuses the default lifetime, the sandbox is created
+  without one (the project's lifetime default applies; the 30-minute idle
+  deletion stays), and the tool's result says so; a lifetime you set and
+  the organization refuses is an error. A running process may not count as
+  activity on every deployment; set lifetime and idle limits deliberately.
+- Signed file links last 15 minutes by default, at most one hour for an
+  upload and one day for a download. Signed preview links last one hour by
+  default, at most one day. Treat links as credentials: a link remains
+  usable until it expires, the sandbox's signing key is rotated, or, for
+  signed preview links, they are revoked (the API's
+  `revoke_sandbox_signed_preview_urls` operation, through
+  `daytona_api_write`).
+- A framework's sandbox token lives to its own expiry even if the key
+  used to mint it is revoked. An SDK endpoint helper refuses a requested
+  lifetime over one hour; when no lifetime is requested, the token gets
+  the deployment's default, normally one hour. Refresh before expiry for
+  longer runs. Resume an idle sandbox with your backend credential before
+  handing out its endpoint, or configure wake-on-request where supported.
+- Removing a connector stops that client, not an already issued link.
+  For server-side OAuth authorization revocation, contact Daytona support;
+  access can remain valid until the current access token expires.
+
+### Serving the Sandbox MCP
+
+`daytona mcp serve --sandbox-token-issuer …` serves the Sandbox MCP beside a
+toolbox proxy instead of the Daytona MCP: `POST /toolbox/<sandbox id>/mcp`,
+the sandbox's toolbox URL plus `/mcp`, with a sandbox access token as the
+bearer. Route that one path from the toolbox host's front to the server; the
+proxy keeps every other path.
+
+```bash
+daytona mcp serve --listen 0.0.0.0:8099 \
+  --sandbox-token-issuer https://api.example.com \
+  --sandbox-token-jwks-url https://api.example.com/.well-known/jwks.json \
+  --toolbox-upstream http://toolbox-proxy:9000 \
+  --allow-private-dial 10.0.0.0/8
+```
+
+- Each request's token is verified against the issuer's key set before its
+  body is read. Only a token with the toolbox audience is accepted: API keys,
+  OAuth tokens and anything else get 401. The token's operations decide
+  which tools are listed (`toolbox:exec` for commands and processes,
+  `toolbox:fs` for files).
+- The token must name the sandbox in the path. It is forwarded to the
+  proxy's ordinary toolbox routes, which check it again for every request;
+  the server holds no credential of its own and needs no API URL.
+  `--public-url`, `--allowed-origin` and `--api-url` are refused in this
+  mode.
+- `--toolbox-upstream HOST=URL` sends a toolbox host's requests to its own
+  proxy, so one server can serve several proxies; a value without a host is
+  the default. A host with neither gets 404. The upstream URL has no path.
+  An upstream on a private address needs `--allow-private-dial` for its range.
+- Browsers (any `Origin` header), query parameters and methods other than
+  POST are refused. The server serves nothing of the Daytona MCP in this
+  mode: no `/mcp`, no OAuth and no API tools.
+- Tool calls count as activity on the sandbox. The instructions do not name
+  the sandbox's operating system, and they tell the model that only its calls
+  count as activity, the safe reading when the runners' process hold is
+  unknown.
+
+### Organization regions (BYOC)
+
+The Daytona MCP uses ordinary toolbox routes with sandbox tokens; the
+organization's proxy need not serve the Sandbox MCP for those tools to work.
+It must support sandbox-token authentication.
+
+| Organization's proxy | Hosted Daytona MCP | Local / self-hosted Daytona MCP |
+|---|---|---|
+| Public address | reachable | reachable |
+| Private address only | not reachable | run inside the network and explicitly allow its range with `--allow-private-dial` |
+| Address allowlist | only if it admits the hosted service's shared egress; prefer local/self-hosted use | run from an allowed address |
+| Private CA | not supported | install the CA in the server's trust store |
+
+`daytona mcp` (not `serve`) sends toolbox requests through `HTTPS_PROXY` or
+`HTTP_PROXY` unless `NO_PROXY` matches. Through such a proxy, plain HTTP
+reaches only an organization proxy written as an allowed IP address: the
+HTTP proxy resolves a host name itself, where `--allow-private-dial` cannot
+check the address, so add such a host to `NO_PROXY` or serve it over HTTPS.
+
+With the hosted server, command output and file contents pass through
+Daytona's hosted service. To keep sandbox data inside your network, run
+`daytona mcp` or `daytona mcp serve` there, or use your own proxy's
+Sandbox MCP.
+
+The Sandbox MCP in an organization region is `daytona mcp serve
+--sandbox-token-issuer` deployed beside the region's proxy (above), with the
+proxy's front routing `/toolbox/<id>/mcp` to it. Without it, the region's
+toolbox URL plus `/mcp` answers 403 or 404. Ask your region
+administrator to confirm that it is deployed and that the installed proxy
+supports signed links. Preview links need a preview
+domain served by that proxy; file links use the region's toolbox URL.
+Neither a signed link nor its URL makes a private proxy publicly reachable.
 
 ## Scripts and agents
 

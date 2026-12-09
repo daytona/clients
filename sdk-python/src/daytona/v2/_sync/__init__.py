@@ -16,6 +16,7 @@ from .. import docker as _m_docker
 from .. import filesystem as _m_filesystem
 from .. import git as _m_git
 from .. import interpreter as _m_interpreter
+from .. import mcp as _m_mcp
 from .. import ports as _m_ports
 from .. import process as _m_process
 from .. import sandbox as _m_sandbox
@@ -39,6 +40,7 @@ from .docker import DockerService
 from .filesystem import FileSystemService, WatchHandle
 from .git import GitService
 from .interpreter import InterpreterService
+from .mcp import SandboxMcpService
 from .ports import PortsService
 from .process import ProcessHandle, ProcessService, PtyConnection, PtyService
 from .sandbox import Sandbox
@@ -72,6 +74,7 @@ _rt.REGISTRY.update(
         _m_types.AsyncInterpreterContext: InterpreterContext,
         _m_ports.AsyncPortsService: PortsService,
         _m_sandbox_volumes.AsyncSandboxVolumesService: SandboxVolumesService,
+        _m_mcp.AsyncSandboxMcpService: SandboxMcpService,
         _m_docker.AsyncDockerService: DockerService,
         _m_services.AsyncImagesService: ImagesService,
         _m_services.AsyncSnapshotsService: SnapshotsService,
@@ -115,6 +118,7 @@ __all__ = [
     "RegistriesService",
     "ReservationsService",
     "Sandbox",
+    "SandboxMcpService",
     "SandboxVolumesService",
     "ScreenService",
     "SecretsService",

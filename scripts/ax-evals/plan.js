@@ -25,7 +25,7 @@ function loadConfig() {
 // Every eval as {name, surface, task}; name is <surface>-<task>.
 function evalsOf(config) {
   return Object.keys(config.surfaces).flatMap((surface) =>
-    Object.keys(config.tasks).map((task) => ({ name: `${surface}-${task}`, surface, task })),
+    config.surfaces[surface].tasks.map((task) => ({ name: `${surface}-${task}`, surface, task })),
   )
 }
 
@@ -65,8 +65,7 @@ function titleOf(config, name) {
   return `${config.surfaces[e.surface].name}: ${config.tasks[e.task].name}`
 }
 
-async function run({ github, context, core }) {
-  const config = loadConfig()
+async function run({ github, context, core, config = loadConfig() }) {
   const repo = context.repo
   const isDispatch = context.eventName === 'workflow_dispatch'
   const prNumber = isDispatch ? Number(context.payload.inputs.pr) : context.payload.pull_request.number
@@ -152,7 +151,16 @@ async function run({ github, context, core }) {
 
   const missing = selected.filter((name) => !config.promptIds[name])
   if (missing.length > 0) {
-    return core.setFailed(`No Firegoat prompt for ${missing.join(', ')}: run scripts/ax-evals/sync.py to create it`)
+    const explicit = isDispatch && requested.some((token) => token !== 'all' &&
+      selectByTokens(config, [token]).names.some((name) => missing.includes(name)))
+    if (explicit) {
+      return core.setFailed(`No Firegoat prompt for ${missing.join(', ')}: run scripts/ax-evals/sync.py to create it`)
+    }
+    const notice = `Skipping unprovisioned evals: ${missing.join(', ')}. Run scripts/ax-evals/sync.py to create them.`
+    core.notice(notice)
+    harnessNotes.push(notice)
+    selected = selected.filter((name) => config.promptIds[name])
+    if (selected.length === 0) return
   }
   const matrix = selected.map((name) => ({ name, title: titleOf(config, name), promptId: config.promptIds[name] }))
   core.setOutput('matrix', JSON.stringify(matrix))

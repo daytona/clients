@@ -1,0 +1,138 @@
+{
+  "openapi": "3.1.0",
+  "info": {"title": "Generator fixture", "version": "1"},
+  "security": [{"api_key": []}, {"platform_token": []}],
+  "paths": {
+    "/fixture": {
+      "parameters": [{"$ref": "#/components/parameters/Resource"}],
+      "get": {
+        "operationId": "get_fixture",
+        "responses": {"200": {"$ref": "#/components/responses/Fixture"}}
+      }
+    },
+    "/unknown-write": {"post": {"operationId": "restore_new_sandbox", "responses": {}}},
+    "/unknown-header": {
+      "get": {
+        "operationId": "get_unknown_header",
+        "parameters": [{"name": "X-New-Required", "in": "header", "required": true}],
+        "responses": {}
+      }
+    },
+    "/supported-headers": {
+      "put": {
+        "operationId": "set_sandbox_network_policy",
+        "parameters": [
+          {"name": "If-Match", "in": "header", "required": true},
+          {"name": "Idempotency-Key", "in": "header", "required": true}
+        ],
+        "responses": {}
+      }
+    },
+    "/gpu": {
+      "post": {
+        "operationId": "create_gpu_sandbox",
+        "requestBody": {"$ref": "#/components/requestBodies/Create"},
+        "responses": {"201": {"$ref": "#/components/responses/Fixture"}}
+      }
+    },
+    "/gpu-snapshot": {
+      "post": {
+        "operationId": "create_gpu_sandbox_from_snapshot",
+        "requestBody": {"$ref": "#/components/requestBodies/Create"},
+        "responses": {"201": {"$ref": "#/components/responses/Fixture"}}
+      }
+    },
+    "/private": {"get": {"operationId": "get_user_only", "security": [{"user_session": []}], "responses": {}}},
+    "/public": {"get": {"operationId": "get_public", "security": [], "responses": {}}},
+    "/and": {"get": {"operationId": "get_two_bearers", "security": [{"api_key": [], "other": []}], "responses": {}}},
+    "/dedicated": {"get": {"operationId": "list_sandboxes", "responses": {}}}
+  },
+  "components": {
+    "parameters": {
+      "Resource": {"name": "id", "in": "path", "required": true, "schema": {"type": "string"}}
+    },
+    "requestBodies": {
+      "Create": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Create"}}}}
+    },
+    "responses": {
+      "Fixture": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/Fixture"}}}}
+    },
+    "schemas": {
+      "Create": {
+        "type": "object",
+        "properties": {
+          "timeout_ms": {"$ref": "#/components/schemas/BoundedNumber"},
+          "legacy": {"$ref": "#/components/schemas/LegacyNumber"},
+          "title": {"$ref": "#/components/schemas/BoundedString", "maxLength": 32},
+          "values": {"$ref": "#/components/schemas/BoundedArray"},
+          "mode": {"$ref": "#/components/schemas/OpenMode"},
+          "closed_mode": {"type": "string", "enum": ["a", "b"], "x-daytona-exact-enum": "discriminator"},
+          "level1": {"type": "object", "properties": {
+            "level2": {"type": "object", "properties": {
+              "level3": {"type": "object", "properties": {
+                "level4": {"$ref": "#/components/schemas/BoundedObject"}
+              }}
+            }}
+          }}
+        }
+      },
+      "Fixture": {
+        "type": "object",
+        "properties": {
+          "unknown_api_token": {"type": "string"},
+          "neutral": {"type": "string", "writeOnly": true},
+          "neutral_password": {"type": "string", "format": "password"},
+          "reviewed_url": {"type": "string"},
+          "safe": {"type": "string"},
+          "nested": {"$ref": "#/components/schemas/Deep"},
+          "items": {"type": "array", "items": {"$ref": "#/components/schemas/Deep"}},
+          "labels": {"type": "object", "additionalProperties": {"type": "string"}},
+          "options": {"type": "object"},
+          "closed": {"type": "object", "additionalProperties": false},
+          "explicit_open": {"type": "object", "additionalProperties": true},
+          "nullable": {"type": ["string", "null"]},
+          "nullable_ref": {"$ref": "#/components/schemas/Deep", "nullable": true},
+          "choice": {"anyOf": [{"type": "null"}, {"$ref": "#/components/schemas/Deep"}]},
+          "union": {"oneOf": [{"$ref": "#/components/schemas/Deep"}]},
+          "intersection": {"allOf": [{"$ref": "#/components/schemas/Deep"}]},
+          "recursive": {"$ref": "#/components/schemas/Node"}
+        }
+      },
+      "Deep": {
+        "type": "object",
+        "properties": {"a": {"type": "object", "properties": {
+          "b": {"type": "object", "properties": {
+            "c": {"type": "object", "properties": {
+              "d": {"type": "object", "properties": {"deep_token": {"type": "string"}, "visible": {"type": "string"}}}
+            }}
+          }}
+        }}}
+      },
+      "Node": {"type": "object", "properties": {"next": {"$ref": "#/components/schemas/Node"}}},
+      "BoundedNumber": {
+        "type": "integer", "minimum": 1, "maximum": 60000,
+        "exclusiveMinimum": 0, "exclusiveMaximum": 60001, "default": 0
+      },
+      "LegacyNumber": {
+        "type": "number", "minimum": 0, "maximum": 1,
+        "exclusiveMinimum": true, "exclusiveMaximum": false
+      },
+      "BoundedString": {
+        "type": "string", "minLength": 0, "maxLength": 64,
+        "pattern": "^[a-z]+$", "default": "", "readOnly": true
+      },
+      "BoundedArray": {
+        "type": "array", "minItems": 0, "maxItems": 10,
+        "uniqueItems": true, "items": {"type": "string"}, "default": []
+      },
+      "BoundedObject": {
+        "type": "object", "minProperties": 0, "maxProperties": 3,
+        "default": {"level5": "example"}, "readOnly": true,
+        "properties": {"level5": {"type": "string"}}
+      },
+      "OpenMode": {
+        "type": "string", "enum": ["known"], "x-daytona-open-enum": true, "default": null
+      }
+    }
+  }
+}

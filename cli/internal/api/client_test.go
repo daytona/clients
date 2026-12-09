@@ -205,3 +205,36 @@ func TestOnUnauthorizedIsToldTheRefusedCredential_afterEachRearm(t *testing.T) {
 		t.Fatalf("refused %v, want the credential of each request", refused)
 	}
 }
+
+type baseTransport struct{ base string }
+
+func (baseTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	return nil, errors.New("unused")
+}
+
+func TestWithBaseURL_rebindsTransportOnlyWhenAFactoryIsSet(t *testing.T) {
+	// Given: a client without and one with a per-base transport factory.
+	plain := New("https://api.example.test/", "tok", "test")
+	bound := New("https://api.example.test", "tok", "test")
+	bound.HTTP.Timeout = 7 * time.Second
+	bound.TransportForBase = func(base string) http.RoundTripper { return baseTransport{base: base} }
+	original := bound.HTTP
+	// When: each is copied to a regional base.
+	plainCopy := plain.WithBaseURL("https://eu.example.test/")
+	boundCopy := bound.WithBaseURL("https://eu.example.test/")
+	// Then: without a factory the copy shares the HTTP client; with one it gets
+	// a transport bound to the normalized base, and the original is unchanged.
+	if plainCopy.HTTP != plain.HTTP || plainCopy.BaseURL != "https://eu.example.test" {
+		t.Fatalf("plain copy: %+v", plainCopy)
+	}
+	got, ok := boundCopy.HTTP.Transport.(baseTransport)
+	if !ok || got.base != "https://eu.example.test" {
+		t.Fatalf("bound copy transport: %#v", boundCopy.HTTP.Transport)
+	}
+	if boundCopy.HTTP == original || boundCopy.HTTP.Timeout != 7*time.Second {
+		t.Fatalf("bound copy must copy the HTTP client and keep its timeout: %+v", boundCopy.HTTP)
+	}
+	if bound.HTTP != original || bound.HTTP.Transport != nil {
+		t.Fatalf("original client changed: %+v", bound.HTTP)
+	}
+}

@@ -120,6 +120,12 @@ func decodeSignedFileURLPayload(raw json.RawMessage) (string, error) {
 	if err := json.Unmarshal(raw, &response); err != nil {
 		return "", invalidSignedFileURLPayloadError()
 	}
+	return ValidateSignedFileURL(response)
+}
+
+// ValidateSignedFileURL checks the required signed-link response fields before
+// a caller hands the URL to a transfer tool.
+func ValidateSignedFileURL(response genapi.SignedFileUrl) (string, error) {
 	if strings.TrimSpace(response.Signature) == "" || response.ExpiresAt.IsZero() {
 		return "", invalidSignedFileURLPayloadError()
 	}

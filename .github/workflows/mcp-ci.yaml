@@ -1,0 +1,112 @@
+name: MCP CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'mcp/**'
+      # The fake daemon is held to the published toolbox contract.
+      - 'contract/toolbox-openapi.json'
+      # The Daytona MCP's own tool contract is checked here too.
+      - 'cli/internal/mcp/server/testdata/**'
+      - '.github/workflows/mcp-ci.yaml'
+  pull_request:
+    paths:
+      - 'mcp/**'
+      # The fake daemon is held to the published toolbox contract.
+      - 'contract/toolbox-openapi.json'
+      # The Daytona MCP's own tool contract is checked here too.
+      - 'cli/internal/mcp/server/testdata/**'
+      - '.github/workflows/mcp-ci.yaml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  go:
+    name: MCP build, vet, test, lint, contract
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: mcp/go.mod
+          cache-dependency-path: mcp/go.sum
+      - name: go.mod and go.sum are tidy
+        run: go mod tidy -diff
+      - run: go build ./...
+      - run: go vet ./...
+      - name: Unit tests (race detector, shuffled)
+        run: go test -race -shuffle=on -count=1 ./...
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.13.1
+          working-directory: mcp
+      # Its own step, so the token never reaches the code under test below.
+      - name: List published stable releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --repo "$GITHUB_REPOSITORY" --limit 1000 --exclude-drafts --exclude-pre-releases \
+            --json tagName --jq '.[].tagName' > "$RUNNER_TEMP/published-releases"
+      - name: Tool contract remains compatible with the latest release
+        run: |
+          set -euo pipefail
+          # The newest published stable release this branch contains: a
+          # pre-release, a draft left by a cancelled publish, or a tag cut from
+          # another branch is not a baseline. A module tag is cut with the CLI
+          # release of the same version.
+          published=$(cat "$RUNNER_TEMP/published-releases")
+          latest=""
+          for tag in $(git tag --merged HEAD --list 'mcp/v*' --sort=-version:refname |
+            grep -E '^mcp/v[0-9]+\.[0-9]+\.[0-9]+$' || true); do
+            if grep -qxF "${tag#mcp/}" <<<"$published"; then
+              latest=$tag
+              break
+            fi
+          done
+          if [ -z "$latest" ]; then
+            echo "::notice::No mcp/v* release tag exists; skipping the released-tool compatibility check"
+            exit 0
+          fi
+          previous=$(mktemp)
+          trap 'rm -f "$previous"' EXIT
+          git show "${latest}:mcp/sandboxtools/testdata/tools.json" > "$previous"
+          go run ./internal/compatcheck "$previous" sandboxtools/testdata/tools.json
+      - name: Daytona MCP tools remain compatible with the latest CLI release
+        run: |
+          set -euo pipefail
+          # Published stable CLI releases on this branch, newest first.
+          published=$(cat "$RUNNER_TEMP/published-releases")
+          releases=$(git tag --merged HEAD --list 'v*' --sort=-version:refname |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -xF -f <(printf '%s\n' "$published") || true)
+          previous=$(mktemp)
+          trap 'rm -f "$previous"' EXIT
+          for golden in project project-tools project-writes one-sandbox; do
+            path="cli/internal/mcp/server/testdata/${golden}.json"
+            # The newest stable release on this branch that has this golden.
+            latest=""
+            for release in $releases; do
+              if git cat-file -e "${release}:${path}" 2>/dev/null; then
+                latest=$release
+                break
+              fi
+            done
+            if [ -z "$latest" ]; then
+              echo "::notice::No CLI release has ${path}; skipping its released-tool compatibility check"
+              continue
+            fi
+            git show "${latest}:${path}" > "$previous"
+            go run ./internal/compatcheck "$previous" "../${path}"
+          done
