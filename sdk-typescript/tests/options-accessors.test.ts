@@ -56,6 +56,16 @@ describe('class-instance options', () => {
     expect(s.post.mock.calls[0]?.[1]).toMatchObject(expected)
   })
 
+  it('process.start and a computer-use request send inherited options', async () => {
+    const s = processServices()
+    await expect(s.process.start('ls', Object.create({ cwd: '/work' }) as object)).rejects.toBe(STOP)
+    expect(s.post.mock.calls[0]?.[1]).toMatchObject({ cwd: '/work' })
+    const post = jest.fn().mockRejectedValue(STOP)
+    const computerUse = new ComputerUseService(INTERNAL, { get: jest.fn(), post, delete: jest.fn(), getBytes: jest.fn() })
+    await expect(computerUse.mouse.move(Object.create({ x: 5, y: 6 }) as never)).rejects.toBe(STOP)
+    expect(JSON.parse(JSON.stringify(post.mock.calls[0]?.[1]))).toEqual({ x: 5, y: 6 })
+  })
+
   it('computer-use requests send getter fields', async () => {
     const post = jest.fn().mockRejectedValue(STOP)
     const transport: ComputerUseTransport = { get: jest.fn(), post, delete: jest.fn(), getBytes: jest.fn() }

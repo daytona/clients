@@ -139,8 +139,8 @@ export async function buildSandboxImage(images: ImagesService, builder: ImageBui
   const region = createRegion(options)
   createWaitSeconds(options.waitSeconds)
   const { buildTimeoutSeconds, idleExpirySeconds, ...createOptions } = options
-  // `null` is Python's `None`: no build bound.
-  const budget = optionalSeconds('buildTimeoutSeconds', buildTimeoutSeconds === null ? undefined : buildTimeoutSeconds)
+  // withoutNullOptions left a `null` out: Python's `None`, no build bound.
+  const budget = optionalSeconds('buildTimeoutSeconds', buildTimeoutSeconds)
   // Every create option is validated before the (billed) build: a caller
   // error must not cost a build first. The image id is not known yet.
   linuxCreateRequest('img_pending', createOptions)

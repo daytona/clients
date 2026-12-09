@@ -186,6 +186,20 @@ describe('class-instance options', () => {
     expect(request).toMatchObject({ volumes: [{ volume: 'vol', mount_path: '/data', read_only: true }] })
   })
 
+  // With no null option at all: the policy is sent whether it is a getter or
+  // inherited from a prototype, never dropped (it can block all egress).
+  describe.each([
+    ['a class getter', (): object => new (class { public readonly waitSeconds = 0; get networkPolicy(): object { return { blockAll: true } } })()],
+    ['an inherited key', (): object => Object.assign(Object.create({ networkPolicy: { blockAll: true } }) as object, { waitSeconds: 0 })],
+  ])('networkPolicy as %s', (_kind, options) => {
+    it.each([
+      ['create', (client: Daytona) => client.v2.create('img_1', options() as never)],
+      ['createMacos', (client: Daytona) => client.v2.createMacos('sonoma', options() as never)],
+    ] as const)('%s sends it', async (_route, send) => {
+      expect(await sent(send)).toMatchObject({ network_policy: { block_all: true } })
+    })
+  })
+
   it('reads ports and a lifecycle policy given as class instances, each field once', async () => {
     let reads = 0
     class Port {

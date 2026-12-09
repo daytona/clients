@@ -123,12 +123,14 @@ export function nonOptionsDescription(value: unknown): string | undefined {
 /**
  * A plain copy of `options`, refused with `BadRequestError` when it is not an
  * options object: `new NotFoundError('x', 404)` (a positional status from
- * plain JavaScript) would otherwise lose the status silently. The copy holds
- * every enumerable key, own or inherited (`for...in`), as the client
- * configuration reads them, so a prototype-based options object keeps its
- * fields through the spreads the constructors do; an enumerable symbol key
- * is refused. Internal: every error constructor that reads options runs it
- * first.
+ * plain JavaScript) would otherwise lose the status silently. Every
+ * enumerable key, own or inherited (`for...in`), must be a known one (an
+ * enumerable symbol key is refused); the copy then holds every known key,
+ * each read once through the object (prototypes and getters included), as
+ * the client configuration reads them, so a class instance or a
+ * prototype-based options object keeps its fields through the spreads the
+ * constructors do. Internal: every error constructor that reads options runs
+ * it first.
  */
 export function errorOptions<T extends object>(options: T | undefined, extraKeys: readonly string[] = []): T | undefined {
   if (options === undefined) return undefined
