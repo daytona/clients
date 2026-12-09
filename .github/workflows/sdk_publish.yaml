@@ -997,7 +997,7 @@ jobs:
       # No `cache: npm` here on purpose: release builds never restore a cache
       # (a poisoned cache would ship). A cold `npm ci` costs seconds; the
       # publish job never touches source or cache at all.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - name: Stamp version into the runner's checkout (not committed)
@@ -1180,7 +1180,7 @@ jobs:
       - name: Unpack source snapshot (no git checkout in this job)
         run: tar -xzf /tmp/sdk-src/sdk-src.tgz
       # No caches, as in the SDK builds.
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -1427,7 +1427,7 @@ jobs:
       - name: Set up Node for npm
         id: npm_node
         if: needs.gate.outputs.npm != '' || needs.gate.outputs.upgrade_npm != ''
-        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
           registry-url: 'https://registry.npmjs.org'
