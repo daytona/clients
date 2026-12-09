@@ -1,0 +1,30 @@
+sdk-typescript/tests/wait-read-retries.test.ts
+  s_b20a4cf2f5c56d::t_37c2d640f1b916 363,373
+sdk-typescript/tests/options-accessors.test.ts
+  s_b20a4cf2f5c56d::t_424b240ddf83a9 59-68
+sdk-typescript/tests/null-options.test.ts
+  s_b20a4cf2f5c56d::t_f89fec786954d9 189-202
+sdk-typescript/src/v2/clientCreate.ts
+  s_b20a4cf2f5c56d::t_96aab9d6877d89 142-143
+sdk-typescript/src/v2/errors/DaytonaError.ts
+  s_b20a4cf2f5c56d::t_060366bb2ff8f7 126-133
+changelog.d/ts-options-getters.fixed.md
+  s_b20a4cf2f5c56d::t_37c2d640f1b916 1-5,10-13
+  s_b20a4cf2f5c56d::t_741b9269682642 6-9
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1d941ade18b3ffacf7425fb947a488d5d8028ad",
+  "prompts": {},
+  "sessions": {
+    "s_b20a4cf2f5c56d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_da5508c55ffePkoEs4W8GUsl3t",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
