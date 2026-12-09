@@ -1,0 +1,19 @@
+cli/internal/mcp/httpserve/sandbox_test.go
+  s_c5461015fc4fed::t_f781abf558a6b7 244,247-248,251
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9fed981b7f21388f3de72dfeaa0b5ecc043b81ff",
+  "prompts": {},
+  "sessions": {
+    "s_c5461015fc4fed": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_da550ba4effeynOyfmBiCzJDK3",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
