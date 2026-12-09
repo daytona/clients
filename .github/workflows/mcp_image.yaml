@@ -1,0 +1,169 @@
+# Publishes the Daytona MCP image, ghcr.io/daytona/mcp, for one CLI release:
+# the release's unmodified daytona-linux-amd64 and -arm64 binaries on a
+# distroless base (cli/mcp-image/Dockerfile), running `daytona mcp serve`.
+#
+# Tags, both on one multi-arch image:
+#   vX.Y.Z[-pre.N]   the CLI release, for people and organization regions
+#   <40-hex commit>  the release's source commit, for deployment pins
+# A tag is never moved: when both already exist on one digest the run is a
+# no-op; any other existing state fails.
+#
+# sdk_publish.yaml calls this after a CLI release that carries the MCP module.
+# Dispatch it by hand to publish the image of an existing release:
+#   gh workflow run mcp_image.yaml -f version=v2.10.0
+#
+# The binaries come from the published GitHub release and are checked against
+# its SHA256SUMS, so the image holds exactly what users download. The
+# Dockerfile is the dispatch ref's.
+#
+# ghcr.io/daytona/mcp is a public package: the first push creates it private,
+# and an organization owner then sets its visibility to public once.
+name: MCP image
+run-name: MCP image ${{ inputs.version }}
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: CLI release tag (vX.Y.Z or vX.Y.Z-pre.N)
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      version:
+        description: CLI release tag (vX.Y.Z or vX.Y.Z-pre.N)
+        required: true
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: mcp-image-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/daytona/mcp
+  BUILDX_NO_DEFAULT_ATTESTATIONS: 1
+
+jobs:
+  image:
+    name: Publish ghcr.io/daytona/mcp:${{ inputs.version }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read   # the release, its assets and tags
+      packages: write  # push ghcr.io/daytona/mcp
+    steps:
+      - name: Resolve the release
+        id: release
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]] \
+            || { echo "::error::version must be a CLI release tag like v2.10.0, got '${VERSION}'"; exit 1; }
+          draft=$(gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft) \
+            || { echo "::error::no release ${VERSION} in ${GITHUB_REPOSITORY}"; exit 1; }
+          [ "$draft" = false ] || { echo "::error::release ${VERSION} is a draft"; exit 1; }
+          sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${VERSION}" --jq .sha)
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::could not resolve ${VERSION} to a commit"; exit 1; }
+          # Only a release that carries the MCP module serves MCP; its module
+          # tag sits on the same commit (sdk_publish.yaml).
+          mcp_sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/mcp/${VERSION}" --jq .sha 2>/dev/null) \
+            || { echo "::error::${VERSION} has no mcp/${VERSION} tag: that release does not carry the MCP module"; exit 1; }
+          [ "$mcp_sha" = "$sha" ] \
+            || { echo "::error::mcp/${VERSION} is at ${mcp_sha}, not at ${VERSION}'s ${sha}"; exit 1; }
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout the Dockerfile
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: cli/mcp-image
+
+      - name: Download and verify the Linux binaries
+        env:
+          VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          ctx="$RUNNER_TEMP/mcp-image"
+          mkdir -p "$ctx"
+          cp cli/mcp-image/Dockerfile "$ctx/"
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$ctx" \
+            --pattern SHA256SUMS --pattern daytona-linux-amd64 --pattern daytona-linux-arm64
+          cd "$ctx"
+          grep -E '  daytona-linux-(amd64|arm64)$' SHA256SUMS > SHA256SUMS.linux
+          [ "$(wc -l < SHA256SUMS.linux)" -eq 2 ] \
+            || { echo "::error::${VERSION}'s SHA256SUMS does not list both Linux binaries"; exit 1; }
+          sha256sum --check --strict SHA256SUMS.linux
+          chmod 0755 daytona-linux-amd64
+          # The release must serve MCP, in both modes.
+          ./daytona-linux-amd64 --version | grep -F -- "${VERSION#v}"
+          ./daytona-linux-amd64 mcp serve --help | grep -q -- '--sandbox-token-issuer' \
+            || { echo "::error::${VERSION}'s daytona mcp serve has no --sandbox-token-issuer"; exit 1; }
+          rm SHA256SUMS SHA256SUMS.linux
+
+      - name: Log in to ghcr.io
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+
+      - name: Check the existing tags
+        id: existing
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          digest() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null | jq -r .digest
+          }
+          v=$(digest "${IMAGE}:${VERSION}" || true)
+          s=$(digest "${IMAGE}:${SHA}" || true)
+          if [ -z "$v" ] && [ -z "$s" ]; then
+            echo "push=true" >> "$GITHUB_OUTPUT"
+          elif [ -n "$v" ] && [ "$v" = "$s" ]; then
+            echo "${IMAGE}:${VERSION} and :${SHA} already exist at ${v}; nothing to push (tags are never moved)"
+            echo "push=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::${IMAGE} has ${VERSION} at '${v:-none}' and ${SHA} at '${s:-none}'; tags are never moved. Inspect the package before re-running."
+            exit 1
+          fi
+
+      - name: Build and push
+        if: steps.existing.outputs.push == 'true'
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          docker buildx create --use --name mcp-image >/dev/null
+          docker buildx build "$RUNNER_TEMP/mcp-image" \
+            --platform linux/amd64,linux/arm64 \
+            --build-arg VERSION="$VERSION" --build-arg REVISION="$SHA" \
+            --tag "${IMAGE}:${VERSION}" --tag "${IMAGE}:${SHA}" \
+            --push
+
+      - name: Verify the published image
+        env:
+          VERSION: ${{ inputs.version }}
+          SHA: ${{ steps.release.outputs.sha }}
+        run: |
+          set -euo pipefail
+          v=$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' | jq -r .digest)
+          s=$(docker buildx imagetools inspect "${IMAGE}:${SHA}" --format '{{json .Manifest}}' | jq -r .digest)
+          [ "$v" = "$s" ] || { echo "::error::${VERSION} (${v}) and ${SHA} (${s}) differ"; exit 1; }
+          platforms=$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' \
+            | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(",")')
+          [ "$platforms" = "linux/amd64,linux/arm64" ] || { echo "::error::platforms are '${platforms}'"; exit 1; }
+          docker run --rm --platform linux/amd64 "${IMAGE}:${SHA}" --help | grep -q -- '--sandbox-token-issuer'
+          {
+            echo "### ghcr.io/daytona/mcp"
+            echo ""
+            echo "\`${IMAGE}:${VERSION}\` and \`${IMAGE}:${SHA}\` at \`${v}\` (linux/amd64, linux/arm64)."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Log out
+        if: always()
+        run: docker logout ghcr.io >/dev/null 2>&1 || true

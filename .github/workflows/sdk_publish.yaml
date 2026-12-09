@@ -2063,9 +2063,25 @@ jobs:
             delay=$(( delay < 60 ? delay * 2 : 60 ))
           done
 
+  mcp-image:
+    # The Daytona MCP image for a CLI release that carries the MCP module,
+    # from that release's published binaries (mcp_image.yaml). Outside
+    # publish, so a registry problem holds back no other target; dispatch
+    # mcp_image.yaml by hand to finish it.
+    name: MCP image ${{ needs.gate.outputs.tag }}
+    needs: [gate, publish]
+    if: >-
+      !cancelled() && needs.gate.outputs.mcp != '' && needs.publish.outputs.cli == 'success'
+    permissions:
+      contents: read
+      packages: write
+    uses: ./.github/workflows/mcp_image.yaml
+    with:
+      version: ${{ needs.gate.outputs.tag }}
+
   summary:
     name: Publish summary
-    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, build-mcp, publish, record-tag, go-proxy, mcp-proxy]
+    needs: [gate, registry-check, build-python, build-npm, build-cli, build-upgrade, build-go, build-mcp, publish, record-tag, go-proxy, mcp-proxy, mcp-image]
     if: always()
     runs-on: ubuntu-latest
     permissions: {}
@@ -2104,6 +2120,7 @@ jobs:
           MCP_BUILD: ${{ needs.build-mcp.result }}
           MCP_PUBLISH: ${{ needs.publish.outputs.mcp }}
           MCP_PROXY: ${{ needs.mcp-proxy.result }}
+          MCP_IMAGE: ${{ needs.mcp-image.result }}
           CLI_PUBLISH: ${{ needs.publish.outputs.cli }}
           HOMEBREW_PUBLISH: ${{ needs.publish.outputs.homebrew }}
           LATEST_PIN: ${{ needs.publish.outputs.latest }}
@@ -2182,6 +2199,11 @@ jobs:
             row "Sandbox tools \`${MCP_MODULE:-github.com/daytona/clients/mcp/v2}\` (tag \`${MCP_TAG:-—}\`)" "$MCP_VERSION" "$(if [ "$MCP_PUBLISH" = success ] && { [ "${MCP_PROXY:-}" = failure ] || [ "${MCP_PROXY:-}" = cancelled ]; }; then echo ":warning: TAGGED, MODULE PROXY NOT SERVING — re-run the mcp-proxy job"; else status "$MCP_VERSION" "$MCP_BUILD" "$MCP_PUBLISH"; fi)" \
                 "${MCP_VERSION:+\`go get ${MCP_MODULE}@${MCP_VERSION}\`}" \
                 "${MCP_VERSION:+https://proxy.golang.org/${MCP_MODULE}/@v/${MCP_VERSION}.info (proxy: ${MCP_PROXY:-skipped})}"
+            if [ -n "$MCP_VERSION" ] && [ -n "$CLI_VERSION" ]; then
+              row "MCP image \`ghcr.io/daytona/mcp\`" "v${CLI_VERSION}" "$(case "${MCP_IMAGE:-skipped}" in success) echo ":white_check_mark: published" ;; skipped) echo "skipped" ;; *) echo ":x: ${MCP_IMAGE} — dispatch mcp_image.yaml with version=v${CLI_VERSION}" ;; esac)" \
+                  "\`docker pull ghcr.io/daytona/mcp:v${CLI_VERSION}\`" \
+                  "https://github.com/daytona/clients/pkgs/container/mcp"
+            fi
             row "Migration tool \`daytona-upgrade\` (PyPI)" "$UPGRADE_PYPI" "$(status "$UPGRADE_PYPI" "$UPGRADE_BUILD" "$UPGRADE_PYPI_PUBLISH")" \
                 "${UPGRADE_PYPI:+\`uvx daytona-upgrade@${UPGRADE_PYPI}\`}" \
                 "${UPGRADE_PYPI:+https://pypi.org/project/daytona-upgrade/${UPGRADE_PYPI}/}"
@@ -2197,7 +2219,7 @@ jobs:
             echo
             echo "Nothing was committed; the versions above were stamped into the runner's checkout only. Registries refuse re-uploads — to finish a half-landed run, re-run the failed publish job, or re-dispatch the same version from the same commit with \`force_republish=true\` (already-published targets are skipped)."
           } >> "$GITHUB_STEP_SUMMARY"
-          for r in "$GATE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$MCP_BUILD" "$PUBLISH_RESULT" "$TAG_RESULT" "${GO_PROXY:-}" "${MCP_PROXY:-}"; do
+          for r in "$GATE_RESULT" "$REGISTRY_RESULT" "$PY_BUILD" "$NPM_BUILD" "$CLI_BUILD" "$UPGRADE_BUILD" "$GO_BUILD" "$MCP_BUILD" "$PUBLISH_RESULT" "$TAG_RESULT" "${GO_PROXY:-}" "${MCP_PROXY:-}" "${MCP_IMAGE:-}"; do
             case "$r" in failure|cancelled) exit 1;; esac
           done
           exit 0
