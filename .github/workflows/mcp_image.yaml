@@ -203,7 +203,7 @@ jobs:
           help=$(docker run --rm --platform linux/amd64 "${IMAGE}:${SHA}" --help)
           grep -q -- '--sandbox-token-issuer' <<< "$help"
           cmd=$(docker image inspect "${IMAGE}:${SHA}" --format '{{json .Config.Cmd}}')
-          [ "$cmd" = '["--listen","0.0.0.0:8098","--metrics-listen","0.0.0.0:9098"]' ] \
+          [ "$cmd" = '["--listen","0.0.0.0:8098"]' ] \
             || { echo "::error::default CMD is ${cmd}"; exit 1; }
           {
             echo "### ghcr.io/daytona/mcp"

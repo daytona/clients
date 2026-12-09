@@ -18,8 +18,9 @@ LABEL org.opencontainers.image.title="Daytona MCP" \
       org.opencontainers.image.licenses="AGPL-3.0-only"
 COPY --chmod=0755 daytona-linux-${TARGETARCH} /usr/local/bin/daytona
 USER 65532:65532
-EXPOSE 8098 9098
+EXPOSE 8098
 ENTRYPOINT ["/usr/local/bin/daytona", "mcp", "serve"]
-# Defaults for `docker run`; any arguments replace them, so a deployment
-# passes its own --listen.
-CMD ["--listen", "0.0.0.0:8098", "--metrics-listen", "0.0.0.0:9098"]
+# Default for `docker run`; any arguments replace it, so a deployment passes
+# its own --listen. Metrics stay off unless --metrics-listen is given: the
+# endpoint has no authentication.
+CMD ["--listen", "0.0.0.0:8098"]

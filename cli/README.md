@@ -841,7 +841,8 @@ Each CLI release that carries the MCP server (v2.10.0 and later) is also
 published as a container image, `ghcr.io/daytona/mcp:vX.Y.Z` (linux/amd64
 and linux/arm64): the same binary, running `daytona mcp serve` as a non-root
 user. Its arguments are the flags below; without any it listens on
-`0.0.0.0:8098`, with metrics on `:9098`.
+`0.0.0.0:8098`, with metrics off (enable them with `--metrics-listen`, on an
+address that is not reachable publicly).
 
 ```bash
 daytona mcp serve --listen 0.0.0.0:8099 \
