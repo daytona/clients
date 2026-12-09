@@ -64,9 +64,10 @@ export const NULL_MEANS_OMITTED: ReadonlySet<string> = new Set([
  * A copy of the options with every `null` that Python reads as an omitted
  * `None` left out. Each key `known` lists is read once, through prototypes
  * and getters (a class instance's accessors included), as
- * `snapshotOptions` reads them; the caller has checked the keys. The
- * `resources` and `volumes` entries are copied the same way, after their own
- * key check.
+ * `snapshotOptions` reads them; the caller has checked the keys. The nested
+ * `resources`, `lifecyclePolicy`, `ports` and `volumes` entries are copied
+ * the same way, after their own key check, so the request and its checks see
+ * one read of each field.
  * @internal
  */
 export function withoutNullOptions<T extends object>(options: T, known: OptionKeys<T>, resources?: 'Resources' | 'MacosResources'): T {
@@ -80,20 +81,28 @@ export function withoutNullOptions<T extends object>(options: T, known: OptionKe
   // as Python does.
   if (resources !== undefined && copy.resources !== undefined) {
     const keys = resources === 'Resources' ? RESOURCES_KEYS : MACOS_RESOURCES_KEYS
-    const given: unknown = copy.resources
-    assertOptionsObject(resources, given)
-    assertKnownOptions(resources, given, keys)
-    copy.resources = knownValues(given, Object.keys(keys), () => true)
+    copy.resources = nestedCopy(resources, copy.resources, keys, () => true)
+  }
+  // Anything but an options object gets the lifecycle validator's own message.
+  const policy = copy.lifecyclePolicy
+  if (typeof policy === 'object' && policy !== null && !Array.isArray(policy)) {
+    copy.lifecyclePolicy = nestedCopy('LifecyclePolicyOptions', policy, LIFECYCLE_POLICY_KEYS, () => false)
+  }
+  if (Array.isArray(copy.ports)) {
+    copy.ports = copy.ports.map((port: unknown) => nestedCopy('PortMapping', port, PORT_KEYS, () => false))
   }
   if (Array.isArray(copy.volumes)) {
-    copy.volumes = copy.volumes.map((volume: unknown) => {
-      assertOptionsObject('VolumeMount', volume)
-      assertKnownOptions('VolumeMount', volume, VOLUME_KEYS)
-      return knownValues(volume, Object.keys(VOLUME_KEYS), (key) => key === 'subpath' || key === 'readOnly')
-    })
+    copy.volumes = copy.volumes.map((volume: unknown) => nestedCopy('VolumeMount', volume, VOLUME_KEYS, (key) => key === 'subpath' || key === 'readOnly'))
   }
   // SAFETY: the known keys and their values, with Python's omitted `None`s left out.
   return copy as T
+}
+
+/** A nested options entry, checked as an options object with known keys, then copied by {@link knownValues}. */
+function nestedCopy<T>(typeName: string, value: unknown, known: OptionKeys<T>, nullOmitted: (key: string) => boolean): Record<string, unknown> {
+  assertOptionsObject(typeName, value)
+  assertKnownOptions(typeName, value, known)
+  return knownValues(value, Object.keys(known), nullOmitted)
 }
 
 /** Each of `keys` read once from `value` (prototypes and getters included); unset and omitted-null values are left out. */

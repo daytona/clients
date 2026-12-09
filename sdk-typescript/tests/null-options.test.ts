@@ -186,6 +186,21 @@ describe('class-instance options', () => {
     expect(request).toMatchObject({ volumes: [{ volume: 'vol', mount_path: '/data', read_only: true }] })
   })
 
+  it('reads ports and a lifecycle policy given as class instances, each field once', async () => {
+    let reads = 0
+    class Port {
+      get port(): number { reads++; return 8080 }
+    }
+    class Policy {
+      get wakeOnRequest(): boolean { reads++; return true }
+      get timeoutSeconds(): number { reads++; return 600 }
+      get onTimeout(): string { reads++; return 'delete' }
+    }
+    const request = await sent((client) => client.v2.create('img_1', { waitSeconds: 0, persistent: true, ports: [new Port() as never], lifecyclePolicy: new Policy() as never }))
+    expect(request).toMatchObject({ ports: [{ port: 8080, proto: 'tcp' }], lifecycle_policy: { wake_on_request: true, timeout_seconds: 600, on_timeout: 'delete' } })
+    expect(reads).toBe(4)
+  })
+
   it('fork reads getter options, each once, beside a null name', async () => {
     let reads = 0
     class ForkOptions {
