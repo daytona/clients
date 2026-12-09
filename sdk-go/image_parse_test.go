@@ -115,6 +115,40 @@ func TestImageGet_whenLastBuildIsReported(t *testing.T) {
 	}
 }
 
+func TestImageGetAndList_whenBaseImageIsReported(t *testing.T) {
+	for _, tt := range []struct {
+		name      string
+		baseImage any
+	}{
+		{"no base image", nil},
+		{"a base image", "python:3.12-slim"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given an image that reports the base image of its Dockerfile.
+			wire := imageFixture("img", "ready")
+			wire["base_image"] = tt.baseImage
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /images/img": jsonHandler(t, wire),
+				"GET /images":     jsonHandler(t, map[string]any{"images": []any{wire}, "next_cursor": nil}),
+			})
+			client := newTestClient(t, fake.Server)
+
+			// When reading and listing the image.
+			image, err := client.Images().Get(t.Context(), "img", nil)
+			require.NoError(t, err)
+			page, err := client.Images().List(t.Context(), nil)
+			require.NoError(t, err)
+
+			// Then both map as before.
+			require.Len(t, page.Items, 1)
+			for _, got := range []Image{*image, page.Items[0]} {
+				require.Equal(t, "img", got.ID)
+				require.Equal(t, ImageStatusReady, got.Status)
+			}
+		})
+	}
+}
+
 func merged(maps ...map[string]any) map[string]any {
 	out := map[string]any{}
 	for _, m := range maps {

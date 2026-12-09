@@ -51,7 +51,7 @@ func TestResolveSandbox_prefersTaggedRegion(t *testing.T) {
 	defer regional.Close()
 	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, "/regions", r.URL.Path)
-		_, _ = w.Write([]byte(`{"regions":[{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + regional.URL + `"}],"default_region_id":null}`))
+		_, _ = w.Write([]byte(`{"regions":[{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + regional.URL + `"}],"default_region_id":null,"default_region_pinned":false}`))
 	}))
 	defer home.Close()
 	resolved, err := ResolveSandbox(context.Background(), api.New(home.URL, "k", "test"), NewCatalogCache(), "sbx-region-a")
@@ -74,7 +74,7 @@ func TestResolveSandbox_fallsBackAcrossRegions(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"code":"NOT_FOUND","message":"not found","source":"DAYTONA_API"}`))
 		case "/regions":
-			_, _ = w.Write([]byte(`{"regions":[{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + regional.URL + `"}],"default_region_id":null}`))
+			_, _ = w.Write([]byte(`{"regions":[{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + regional.URL + `"}],"default_region_id":null,"default_region_pinned":false}`))
 		default:
 			t.Fatalf("unexpected path %s", r.URL.Path)
 		}

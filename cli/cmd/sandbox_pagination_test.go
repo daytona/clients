@@ -54,7 +54,7 @@ func TestSandboxListAll_multiRegionTerminalCursorYieldsEveryRowOnce(t *testing.T
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
 		case "/regions":
-			_, _ = io.WriteString(w, `{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"]},{"id":"region-a","name":"Region A","available":true,"parent_region_ids":["earth"],"api_base_url":"`+regionServer.URL+`"}],"default_region_id":null}`)
+			_, _ = io.WriteString(w, `{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"]},{"id":"region-a","name":"Region A","available":true,"parent_region_ids":["earth"],"api_base_url":"`+regionServer.URL+`"}],"default_region_id":null,"default_region_pinned":false}`)
 		case "/sandboxes":
 			requestsMu.Lock()
 			requests = append(requests, request{server: "a", query: r.URL.RawQuery})

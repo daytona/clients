@@ -101,7 +101,7 @@ func TestPlatformTokenIsNotReusedForAnotherAPIURL(t *testing.T) {
 	require.Equal(t, map[string]string{saved.srv.URL: "pt_saved"}, byURL)
 
 	// The saved API still gets its own cached token back.
-	saved.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	saved.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	saved.handle("GET", "/sandboxes", func(w http.ResponseWriter, r *http.Request) {
 		require.Equal(t, "Bearer pt_saved", r.Header.Get("Authorization"))
 		_, _ = w.Write([]byte(`{"sandboxes":[],"next_cursor":null}`))

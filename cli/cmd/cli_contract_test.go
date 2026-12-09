@@ -621,7 +621,7 @@ func TestJSONOutputIsTheAPIsRepresentation(t *testing.T) {
 func TestFanOutListFailures(t *testing.T) {
 	t.Run("the only target refuses the credential", func(t *testing.T) {
 		f := newFakeAPI(t)
-		f.on(http.MethodGet, "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+		f.on(http.MethodGet, "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 		f.on(http.MethodGet, "/sandboxes", 401, `{"code":"UNAUTHORIZED","message":"unauthorized","source":"DAYTONA_API"}`)
 		stdout, stderr, code := runReported(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "k", "sandbox", "list")
 		require.Equal(t, cerr.ExitAuth, code, stderr)
@@ -648,7 +648,7 @@ func TestFanOutListFailures(t *testing.T) {
 		}))
 		defer bad.Close()
 		f := newFakeAPI(t)
-		f.on(http.MethodGet, "/regions", 200, `{"regions":[{"id":"region-a","name":"A","available":true,"parent_region_ids":[]},`+regionalAPIRow("region-b", bad.URL)+`],"default_region_id":null}`)
+		f.on(http.MethodGet, "/regions", 200, `{"regions":[{"id":"region-a","name":"A","available":true,"parent_region_ids":[]},`+regionalAPIRow("region-b", bad.URL)+`],"default_region_id":null,"default_region_pinned":false}`)
 		f.on(http.MethodGet, "/sandboxes", 200, map[string]any{"sandboxes": []any{}})
 		stdout, stderr, code := runReported(t, cfgDir(t), map[string]string{"DAYTONA_TEST_SKIP_CONTRACT": "1"}, "--api-url", f.srv.URL, "--api-key", "k", "sandbox", "list")
 		require.Equal(t, cerr.ExitPartial, code, stderr)
@@ -673,7 +673,7 @@ func TestFanOutListFailures(t *testing.T) {
 		}))
 		defer bad.Close()
 		f := newFakeAPI(t)
-		f.on(http.MethodGet, "/regions", 200, `{"regions":[{"id":"region-a","name":"A","available":true,"parent_region_ids":[]},`+regionalAPIRow("region-b", bad.URL)+`],"default_region_id":null}`)
+		f.on(http.MethodGet, "/regions", 200, `{"regions":[{"id":"region-a","name":"A","available":true,"parent_region_ids":[]},`+regionalAPIRow("region-b", bad.URL)+`],"default_region_id":null,"default_region_pinned":false}`)
 		f.on(http.MethodGet, "/sandboxes", 401, `{"code":"UNAUTHORIZED","message":"bad key","source":"DAYTONA_API","trace_id":"tr-a"}`)
 		stdout, stderr, code := runReported(t, cfgDir(t), map[string]string{"DAYTONA_TEST_SKIP_CONTRACT": "1"}, "--api-url", f.srv.URL, "--api-key", "k", "sandbox", "list")
 		require.Equal(t, cerr.ExitAuth, code, stderr)
@@ -745,7 +745,7 @@ func TestFanOutListPrintsEachRowsOwnJSON(t *testing.T) {
 	}))
 	defer regional.Close()
 	f := newFakeAPI(t)
-	f.on(http.MethodGet, "/regions", 200, `{"regions":[{"id":"region-a","name":"A","available":true,"parent_region_ids":[]},`+regionalAPIRow("region-b", regional.URL)+`],"default_region_id":null}`)
+	f.on(http.MethodGet, "/regions", 200, `{"regions":[{"id":"region-a","name":"A","available":true,"parent_region_ids":[]},`+regionalAPIRow("region-b", regional.URL)+`],"default_region_id":null,"default_region_pinned":false}`)
 	f.handle(http.MethodGet, "/sandboxes", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"sandboxes":[{"id":"s1","name":"n","status":"running","region_id":"region-a","copy":"a"}]}`))
 	})
@@ -776,7 +776,7 @@ func TestWhoamiWithoutACredentialOmitsCredentialSource(t *testing.T) {
 
 // --region narrows the list to that region even when regions share one API.
 func TestRegionFlagFiltersListsOnASharedAPI(t *testing.T) {
-	regionsBody := `{"regions":[{"id":"earth","name":"Earth","available":false,"parent_region_ids":[]},{"id":"us","name":"US","available":true,"parent_region_ids":["earth"]},{"id":"eu","name":"EU","available":true,"parent_region_ids":["earth"]}],"default_region_id":null}`
+	regionsBody := `{"regions":[{"id":"earth","name":"Earth","available":false,"parent_region_ids":[]},{"id":"us","name":"US","available":true,"parent_region_ids":["earth"]},{"id":"eu","name":"EU","available":true,"parent_region_ids":["earth"]}],"default_region_id":null,"default_region_pinned":false}`
 	f := newFakeAPI(t)
 	f.on(http.MethodGet, "/regions", 200, regionsBody)
 	f.handle(http.MethodGet, "/sandboxes", func(w http.ResponseWriter, _ *http.Request) {
@@ -825,7 +825,7 @@ func TestRegionFlagOnAParentAsksEveryChildAPI(t *testing.T) {
 	}))
 	defer us.Close()
 	f := newFakeAPI(t)
-	f.on(http.MethodGet, "/regions", 200, `{"regions":[{"id":"earth","name":"Earth","available":false,"parent_region_ids":[]},{"id":"us","name":"US","available":true,"parent_region_ids":["earth"],"api_base_url":"`+us.URL+`"},{"id":"eu","name":"EU","available":true,"parent_region_ids":["earth"]},{"id":"mars","name":"Mars","available":true,"parent_region_ids":[]}],"default_region_id":null}`)
+	f.on(http.MethodGet, "/regions", 200, `{"regions":[{"id":"earth","name":"Earth","available":false,"parent_region_ids":[]},{"id":"us","name":"US","available":true,"parent_region_ids":["earth"],"api_base_url":"`+us.URL+`"},{"id":"eu","name":"EU","available":true,"parent_region_ids":["earth"]},{"id":"mars","name":"Mars","available":true,"parent_region_ids":[]}],"default_region_id":null,"default_region_pinned":false}`)
 	f.handle(http.MethodGet, "/sandboxes", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"sandboxes":[{"id":"sb2-eu","name":"b","status":"running","region_id":"eu"},{"id":"sb3-mars","name":"c","status":"running","region_id":"mars"}]}`))
 	})

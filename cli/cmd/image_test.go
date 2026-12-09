@@ -51,7 +51,7 @@ func TestImageCommands_routeAndRenderJSON(t *testing.T) {
 			args: []string{"image", "list", "--limit", "1"},
 			expected: []expectedRequest{
 				searchNotConfiguredRequest("/images/search"),
-				{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null}`},
+				{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null,"default_region_pinned":false}`},
 				{method: http.MethodGet, path: "/images", query: "limit=1", status: 200, response: imagePageFixture("11111111-1111-1111-1111-111111111111")},
 			},
 		},
@@ -74,7 +74,7 @@ func TestImageCommands_routeAndRenderJSON(t *testing.T) {
 			args: []string{"image", "list", "--name", "", "--limit", "1"},
 			expected: []expectedRequest{
 				searchNotConfiguredRequest("/images/search"),
-				{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null}`},
+				{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null,"default_region_pinned":false}`},
 				{method: http.MethodGet, path: "/images", query: "limit=1&name=", status: 200, response: `{"images":[],"next_cursor":null}`},
 			},
 		},
@@ -90,7 +90,7 @@ func TestImageCommands_routeAndRenderJSON(t *testing.T) {
 			args: []string{"image", "list", "--platform", "true", "--limit", "1"},
 			expected: []expectedRequest{
 				searchNotConfiguredRequest("/images/search"),
-				{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null}`},
+				{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null,"default_region_pinned":false}`},
 				{method: http.MethodGet, path: "/images", query: "limit=1&platform=true", status: 200, response: imagePageFixture("11111111-1111-1111-1111-111111111111")},
 			},
 		},
