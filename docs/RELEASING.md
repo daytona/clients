@@ -334,7 +334,8 @@ without its source tag. There is no separate `publish_mcp` input.
   from `main`. If exactly one of the two tags exists, the workflow refuses:
   inspect the package and decide by hand before anything is re-pushed. The package is
   public; an organization owner sets that once, after its first push.
-  Deployments pin the commit tag.
+  Deployments pin the commit tag. The job runs in the `release` environment,
+  so its reviewers approve it as they approve `publish`.
 - Check that `mcp/<version>` and the CLI's `<version>` tag identify the
   same commit. Module consumers pin that exact version; the Go API has no
   compatibility promise, while the

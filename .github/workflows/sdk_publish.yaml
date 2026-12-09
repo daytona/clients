@@ -2064,7 +2064,8 @@ jobs:
           done
 
   mcp-image:
-    # The Daytona MCP image for a CLI release that carries the MCP module,
+    # The Daytona MCP image for a CLI release that carries the MCP module
+    # (a second approval of the release environment, like publish's),
     # from that release's published binaries (mcp_image.yaml). Outside
     # publish, so a registry problem holds back no other target; dispatch
     # mcp_image.yaml by hand to finish it.
