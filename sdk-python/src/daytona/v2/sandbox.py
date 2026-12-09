@@ -2673,6 +2673,7 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "persistent": ("persistent",),
     "spot": ("spot",),
     "spot_evicted_at": ("spot_evicted_at",),
+    "gpu_count": ("gpu_count",),
     "lifecycle_policy": ("lifecycle_policy",),
     "forked_from": ("forked_from",),
     "reservation_id": ("reservation_id",),
