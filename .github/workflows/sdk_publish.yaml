@@ -2075,6 +2075,8 @@ jobs:
     permissions:
       contents: read
       packages: write
+      id-token: write
+      attestations: write
     uses: ./.github/workflows/mcp_image.yaml
     with:
       version: ${{ needs.gate.outputs.tag }}

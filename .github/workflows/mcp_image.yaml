@@ -50,9 +50,21 @@ jobs:
     name: Publish ghcr.io/daytona/mcp:${{ inputs.version }}
     runs-on: ubuntu-latest
     permissions:
-      contents: read   # the release, its assets and tags
-      packages: write  # push ghcr.io/daytona/mcp
+      contents: read      # the release, its assets and tags
+      packages: write     # push ghcr.io/daytona/mcp
+      id-token: write     # sign the provenance attestation
+      attestations: write # store it on this repository
     steps:
+      # The Dockerfile comes from the dispatch ref and tags are never moved,
+      # so only a protected ref may publish (as sdk_publish.yaml requires).
+      - name: Require main or release/*
+        run: |
+          set -euo pipefail
+          case "$GITHUB_REF" in
+            refs/heads/main|refs/heads/release/*) ;;
+            *) echo "::error::run this workflow from main or a release/* branch (got '${GITHUB_REF}'): the image's tags are permanent"; exit 1 ;;
+          esac
+
       - name: Resolve the release
         id: release
         env:
@@ -99,8 +111,13 @@ jobs:
           sha256sum --check --strict SHA256SUMS.linux
           chmod 0755 daytona-linux-amd64
           # The release must serve MCP, in both modes.
-          ./daytona-linux-amd64 --version | grep -F -- "${VERSION#v}"
-          ./daytona-linux-amd64 mcp serve --help | grep -q -- '--sandbox-token-issuer' \
+          # Captured first: `cmd | grep -q` under pipefail fails when grep
+          # stops reading early and the writer gets a broken pipe.
+          ver=$(./daytona-linux-amd64 --version)
+          grep -qF -- "${VERSION#v}" <<< "$ver" \
+            || { echo "::error::the binary reports '${ver}', not ${VERSION}"; exit 1; }
+          help=$(./daytona-linux-amd64 mcp serve --help)
+          grep -q -- '--sandbox-token-issuer' <<< "$help" \
             || { echo "::error::${VERSION}'s daytona mcp serve has no --sandbox-token-issuer"; exit 1; }
           rm SHA256SUMS SHA256SUMS.linux
 
@@ -116,11 +133,21 @@ jobs:
           SHA: ${{ steps.release.outputs.sha }}
         run: |
           set -euo pipefail
+          # The digest of a tag, empty when the registry says it does not
+          # exist; any other error fails, so a registry hiccup can never
+          # read as "absent" and let a tag be overwritten.
           digest() {
-            docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>/dev/null | jq -r .digest
+            local out
+            if out=$(docker buildx imagetools inspect "$1" --format '{{json .Manifest}}' 2>&1); then
+              jq -r .digest <<< "$out"
+            elif grep -qiE 'not found|manifest unknown|name unknown' <<< "$out"; then
+              echo ""
+            else
+              echo "::error::inspecting $1 failed: ${out}" >&2; return 1
+            fi
           }
-          v=$(digest "${IMAGE}:${VERSION}" || true)
-          s=$(digest "${IMAGE}:${SHA}" || true)
+          v=$(digest "${IMAGE}:${VERSION}")
+          s=$(digest "${IMAGE}:${SHA}")
           if [ -z "$v" ] && [ -z "$s" ]; then
             echo "push=true" >> "$GITHUB_OUTPUT"
           elif [ -n "$v" ] && [ "$v" = "$s" ]; then
@@ -132,6 +159,7 @@ jobs:
           fi
 
       - name: Build and push
+        id: push
         if: steps.existing.outputs.push == 'true'
         env:
           VERSION: ${{ inputs.version }}
@@ -143,7 +171,16 @@ jobs:
             --platform linux/amd64,linux/arm64 \
             --build-arg VERSION="$VERSION" --build-arg REVISION="$SHA" \
             --tag "${IMAGE}:${VERSION}" --tag "${IMAGE}:${SHA}" \
-            --push
+            --push --metadata-file "$RUNNER_TEMP/build-metadata.json"
+          echo "digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/build-metadata.json")" >> "$GITHUB_OUTPUT"
+
+      - name: Attest the image's provenance
+        if: steps.existing.outputs.push == 'true'
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-name: ghcr.io/daytona/mcp
+          subject-digest: ${{ steps.push.outputs.digest }}
+          push-to-registry: true
 
       - name: Verify the published image
         env:
@@ -157,7 +194,8 @@ jobs:
           platforms=$(docker buildx imagetools inspect "${IMAGE}:${VERSION}" --format '{{json .Manifest}}' \
             | jq -r '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort | join(",")')
           [ "$platforms" = "linux/amd64,linux/arm64" ] || { echo "::error::platforms are '${platforms}'"; exit 1; }
-          docker run --rm --platform linux/amd64 "${IMAGE}:${SHA}" --help | grep -q -- '--sandbox-token-issuer'
+          help=$(docker run --rm --platform linux/amd64 "${IMAGE}:${SHA}" --help)
+          grep -q -- '--sandbox-token-issuer' <<< "$help"
           {
             echo "### ghcr.io/daytona/mcp"
             echo ""

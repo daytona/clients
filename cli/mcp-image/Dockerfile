@@ -20,3 +20,6 @@ COPY --chmod=0755 daytona-linux-${TARGETARCH} /usr/local/bin/daytona
 USER 65532:65532
 EXPOSE 8098 9098
 ENTRYPOINT ["/usr/local/bin/daytona", "mcp", "serve"]
+# Defaults for `docker run`; any arguments replace them, so a deployment
+# passes its own --listen.
+CMD ["--listen", "0.0.0.0:8098", "--metrics-listen", "0.0.0.0:9098"]

@@ -80,5 +80,6 @@ jobs:
           cp cli/mcp-image/Dockerfile "$ctx/"
           (cd cli && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$ctx/daytona-linux-amd64" .)
           docker buildx build "$ctx" --platform linux/amd64 --load --tag mcp-image:ci
-          docker run --rm mcp-image:ci --help | grep -q -- '--sandbox-token-issuer'
+          help=$(docker run --rm mcp-image:ci --help)
+          grep -q -- '--sandbox-token-issuer' <<< "$help"
           [ "$(docker image inspect mcp-image:ci --format '{{.Config.User}}')" = "65532:65532" ]

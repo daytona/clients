@@ -329,8 +329,10 @@ without its source tag. There is no separate `publish_mcp` input.
   and `-arm64`, checked against its `SHA256SUMS`, on a distroless base
   (`cli/mcp-image/Dockerfile`), tagged `vX.Y.Z[-pre.N]` and with the source
   commit. Tags are never moved: a re-run with both tags on one digest does
-  nothing. To publish the image of an existing release, or finish a failed
-  job, run `gh workflow run mcp_image.yaml -f version=vX.Y.Z`. The package is
+  nothing. To publish the image of an existing release, or retry a job that
+  failed before pushing, run `gh workflow run mcp_image.yaml -f version=vX.Y.Z`
+  from `main`. If exactly one of the two tags exists, the workflow refuses:
+  inspect the package and decide by hand before anything is re-pushed. The package is
   public; an organization owner sets that once, after its first push.
   Deployments pin the commit tag.
 - Check that `mcp/<version>` and the CLI's `<version>` tag identify the
