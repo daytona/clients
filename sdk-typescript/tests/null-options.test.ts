@@ -110,3 +110,98 @@ describe('nested option fields', () => {
     }
   })
 })
+
+// Options given as a class instance: its accessors live on the prototype and
+// are not enumerable, so a copy built from the enumerable keys loses them.
+describe('class-instance options', () => {
+  let linuxReads = 0
+  class LinuxOptions {
+    public readonly name = null
+    public readonly waitSeconds = 0
+    get persistent(): boolean { linuxReads++; return true }
+    get user(): string { return 'dev' }
+    get labels(): Record<string, string> { return { team: 'sdk' } }
+    get resources(): Resources { return new Resources() }
+  }
+  class Resources {
+    public readonly memory = null
+    get cpu(): number { return 2 }
+  }
+  class MacosOptions {
+    public readonly name = null
+    public readonly waitSeconds = 0
+    get persistent(): boolean { return true }
+    get reservation(): string { return 'new' }
+    get autoRenew(): boolean { return true }
+  }
+  class SnapshotOptions {
+    public readonly name = null
+    public readonly waitSeconds = 0
+    get region(): string { return 'us' }
+    get labels(): Record<string, string> { return { team: 'sdk' } }
+  }
+
+  async function sent(send: (client: Daytona) => Promise<unknown>): Promise<Record<string, unknown>> {
+    const api = await startFakeApi([{ status: 200, body: { id: 'sbx', status: 'running' } }])
+    const client = clientAt(api.url)
+    try {
+      await send(client)
+      const request = JSON.parse(sentRequest(api, 1).body) as Record<string, unknown>
+      delete request.idempotency_key
+      return request
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  }
+
+  it('create reads getter options, each once, beside a null name', async () => {
+    linuxReads = 0
+    const request = await sent((client) => client.v2.create('img_1', new LinuxOptions() as never))
+    expect(linuxReads).toBe(1)
+    expect(request).toEqual(await sent((client) => client.v2.create('img_1', { waitSeconds: 0, persistent: true, user: 'dev', labels: { team: 'sdk' }, resources: { cpu: 2 } })))
+    expect(request).toMatchObject({ persistent: true, user: 'dev', cpu: 2 })
+  })
+
+  it('createMacos reads getter options beside a null name', async () => {
+    const request = await sent((client) => client.v2.createMacos('sonoma', new MacosOptions() as never))
+    expect(request).toEqual(await sent((client) => client.v2.createMacos('sonoma', { waitSeconds: 0, persistent: true, reservation: 'new', autoRenew: true })))
+    expect(request).toMatchObject({ persistent: true, reservation: 'new', auto_renew: true })
+  })
+
+  it('createFromSnapshot reads getter options beside a null name', async () => {
+    const request = await sent((client) => client.v2.createFromSnapshot('snap_1', new SnapshotOptions() as never))
+    expect(request).toEqual(await sent((client) => client.v2.createFromSnapshot('snap_1', { waitSeconds: 0, region: 'us', labels: { team: 'sdk' } })))
+    expect(request).toMatchObject({ region_id: 'us' })
+  })
+
+  it('reads a volume mount given as a class instance beside a null subpath', async () => {
+    class Mount {
+      public readonly subpath = null
+      get volumeId(): string { return 'vol' }
+      get mountPath(): string { return '/data' }
+      get readOnly(): boolean { return true }
+    }
+    const request = await sent((client) => client.v2.create('img_1', { waitSeconds: 0, volumes: [new Mount() as never] }))
+    expect(request).toMatchObject({ volumes: [{ volume: 'vol', mount_path: '/data', read_only: true }] })
+  })
+
+  it('fork reads getter options, each once, beside a null name', async () => {
+    let reads = 0
+    class ForkOptions {
+      public readonly name = null
+      get memory(): boolean { reads++; return false }
+      get waitSeconds(): number { reads++; return 0 }
+    }
+    const fork = { id: 'f', status: 'pending', forked_from: 'src', toolbox_proxy_url: 'https://proxy.example/sandboxes' }
+    const api = await startFakeApi([{ status: 200, body: fork }])
+    try {
+      const source = createSandbox({ id: 'src', class: 'linux', status: 'stopped' }, createHttpClient(api.url, 'key'))
+      await source.fork(new ForkOptions() as never)
+      expect(JSON.parse(sentRequest(api, 1).body)).toEqual({ memory: false })
+      expect(reads).toBe(2)
+    } finally {
+      await api.close()
+    }
+  })
+})
