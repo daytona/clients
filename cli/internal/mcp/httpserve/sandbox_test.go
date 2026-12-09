@@ -241,14 +241,14 @@ func TestSandboxModeServesNothingOfTheDaytonaMCP(t *testing.T) {
 }
 
 func TestParseUpstream(t *testing.T) {
-	host, base, err := ParseUpstream("Proxy.Ash-1.example.test=http://rlp-proxy.rlp:9000")
+	host, base, err := ParseUpstream("Proxy.Ash-1.example.test=http://proxy.internal.example:9000")
 	require.NoError(t, err)
 	require.Equal(t, "proxy.ash-1.example.test", host)
-	require.Equal(t, "http://rlp-proxy.rlp:9000", base.String())
-	host, base, err = ParseUpstream("http://rlp-proxy.rlp:9000/")
+	require.Equal(t, "http://proxy.internal.example:9000", base.String())
+	host, base, err = ParseUpstream("http://proxy.internal.example:9000/")
 	require.NoError(t, err)
 	require.Empty(t, host)
-	require.Equal(t, "http://rlp-proxy.rlp:9000", base.String())
+	require.Equal(t, "http://proxy.internal.example:9000", base.String())
 	for _, bad := range []string{"", "ftp://x", "http://x/toolbox", "http://u@x", "h:1=http://x", "http://x?q=1"} {
 		_, _, err := ParseUpstream(bad)
 		require.Error(t, err, bad)
