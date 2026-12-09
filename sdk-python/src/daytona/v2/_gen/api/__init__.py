@@ -72,6 +72,7 @@ from daytona.v2._gen.api.models.create_reservation_request import CreateReservat
 from daytona.v2._gen.api.models.create_reservations_bulk_request import CreateReservationsBulkRequest as CreateReservationsBulkRequest
 from daytona.v2._gen.api.models.create_sandbox_from_snapshot_request import CreateSandboxFromSnapshotRequest as CreateSandboxFromSnapshotRequest
 from daytona.v2._gen.api.models.create_sandbox_image_request import CreateSandboxImageRequest as CreateSandboxImageRequest
+from daytona.v2._gen.api.models.create_sandbox_process_exit_action_request import CreateSandboxProcessExitActionRequest as CreateSandboxProcessExitActionRequest
 from daytona.v2._gen.api.models.create_sandbox_request import CreateSandboxRequest as CreateSandboxRequest
 from daytona.v2._gen.api.models.create_sandbox_signed_preview_url_request import CreateSandboxSignedPreviewUrlRequest as CreateSandboxSignedPreviewUrlRequest
 from daytona.v2._gen.api.models.create_sandbox_snapshot_request import CreateSandboxSnapshotRequest as CreateSandboxSnapshotRequest
@@ -211,6 +212,8 @@ from daytona.v2._gen.api.models.preview_service_account_update_request import Pr
 from daytona.v2._gen.api.models.preview_url import PreviewUrl as PreviewUrl
 from daytona.v2._gen.api.models.preview_warning import PreviewWarning as PreviewWarning
 from daytona.v2._gen.api.models.privacy_policy_status import PrivacyPolicyStatus as PrivacyPolicyStatus
+from daytona.v2._gen.api.models.process_exit_action_kind import ProcessExitActionKind as ProcessExitActionKind
+from daytona.v2._gen.api.models.process_exit_action_status import ProcessExitActionStatus as ProcessExitActionStatus
 from daytona.v2._gen.api.models.project import Project as Project
 from daytona.v2._gen.api.models.project_api_key import ProjectApiKey as ProjectApiKey
 from daytona.v2._gen.api.models.project_api_key_context import ProjectApiKeyContext as ProjectApiKeyContext
@@ -268,6 +271,7 @@ from daytona.v2._gen.api.models.sandbox_list_item import SandboxListItem as Sand
 from daytona.v2._gen.api.models.sandbox_page import SandboxPage as SandboxPage
 from daytona.v2._gen.api.models.sandbox_port import SandboxPort as SandboxPort
 from daytona.v2._gen.api.models.sandbox_port_page import SandboxPortPage as SandboxPortPage
+from daytona.v2._gen.api.models.sandbox_process_exit_action import SandboxProcessExitAction as SandboxProcessExitAction
 from daytona.v2._gen.api.models.sandbox_resource_limits import SandboxResourceLimits as SandboxResourceLimits
 from daytona.v2._gen.api.models.sandbox_search_page import SandboxSearchPage as SandboxSearchPage
 from daytona.v2._gen.api.models.sandbox_search_sort import SandboxSearchSort as SandboxSearchSort

@@ -120,6 +120,7 @@ from .mcp import AsyncSandboxMcpService
 from .network_policy import parse_network_policy_response, serialize_network_policy_input
 from .ports import AsyncPortsService
 from .process import AsyncProcessService, AsyncPtyService
+from .process_exit_action import ProcessExitAction, parse_process_exit_action, process_exit_action_body
 from .sandbox_secrets import (
     parse_sandbox_secrets_response,
     serialize_sandbox_secrets_input,
@@ -2135,6 +2136,31 @@ class AsyncSandbox:
             headers={"If-Match": if_match, "Content-Type": "application/json"},
         )
         return parse_network_policy_response(response)
+
+    async def create_process_exit_action(
+        self, *, pid: int, action: Literal["delete", "stop", "pause"], delay_seconds: int = 0
+    ) -> ProcessExitAction:
+        """Arm a lifecycle action for when a running process in this sandbox exits."""
+        response = await self._require_api().post(
+            f"/sandboxes/{path_segment(self.id, 'sandbox id')}/process-exit-action",
+            json=process_exit_action_body(pid, action, delay_seconds),
+        )
+        return parse_process_exit_action(response.content)
+
+    async def get_process_exit_action(self) -> ProcessExitAction:
+        """Read the process exit action; ``status`` is ``unset`` when there is none."""
+        response = await self._require_api().get(
+            f"/sandboxes/{path_segment(self.id, 'sandbox id')}/process-exit-action"
+        )
+        return parse_process_exit_action(response.content)
+
+    async def cancel_process_exit_action(self, *, if_match: str) -> None:
+        """Cancel an action that has not fired. Pass the action's ``id`` as ``if_match``."""
+        _require_if_match(if_match)
+        await self._require_api().delete(
+            f"/sandboxes/{path_segment(self.id, 'sandbox id')}/process-exit-action",
+            headers={"If-Match": if_match},
+        )
 
     async def get_secrets(self) -> SandboxSecretsInfo:
         """Read this sandbox's attached secret names and their apply state (``GET /sandboxes/{id}/secrets``).

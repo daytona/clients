@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.cpu_architecture import CpuArchitecture
 from typing import Optional, Set
@@ -35,11 +35,12 @@ class CpuCatalogRegion(BaseModel):
     """
     CPU defaults for one included region.
     """ # noqa: E501
+    automatic_placement: StrictBool = Field(description="Whether a create can be placed in this region without naming it: one that names no region (when no default region is pinned) or names a region that contains this one. `false`: only a create that names this region lands here. Not a health or capacity signal.")
     default_arch: CpuArchitecture
     default_type: Optional[StrictStr] = Field(default=None, description="Default CPU type for an unhinted create, when configured.")
     id: StrictStr = Field(description="Region identifier.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["default_arch", "default_type", "id"]
+    __properties: ClassVar[List[str]] = ["automatic_placement", "default_arch", "default_type", "id"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -106,6 +107,7 @@ class CpuCatalogRegion(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            "automatic_placement": obj.get("automatic_placement"),
             "default_arch": obj.get("default_arch"),
             **({"default_type": obj["default_type"]} if "default_type" in obj else {}),
             "id": obj.get("id")

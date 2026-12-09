@@ -22,6 +22,11 @@ export type BuildLogError = Schema<"BuildLogError">
 export type SetSandboxPortRequest = Schema<"SetSandboxPortRequest">
 export type DaytonaPreviewUrl = Schema<"PreviewUrl">
 export type CreateImageRequest = Schema<"CreateImageRequest">
+type ProcessExitActionRequest = Schema<"CreateSandboxProcessExitActionRequest">
+// The generator marks defaulted properties required; callers may omit this one.
+export type CreateSandboxProcessExitActionRequest =
+  Omit<ProcessExitActionRequest, "delay_seconds"> & Partial<Pick<ProcessExitActionRequest, "delay_seconds">>
+export type SandboxProcessExitAction = Schema<"SandboxProcessExitAction">
 export type AsyncOperation = Schema<"AsyncOperation">
 export type CreateImageResponse = AsyncOperation
 export type CreateBuildContextUploadRequest = Schema<"CreateBuildContextUploadRequest">

@@ -1024,6 +1024,7 @@ API_ERROR_CLASSES: Dict[str, Type[DaytonaError]] = {
     codes.NETWORK_POLICY_TRANSITION_IN_PROGRESS: ConflictError,
     codes.SANDBOX_TRANSITION_IN_PROGRESS: ConflictError,
     codes.STALE_NETWORK_POLICY_REVISION: PreconditionFailedError,
+    codes.STALE_PROCESS_EXIT_ACTION: PreconditionFailedError,
     codes.NOT_SUPPORTED_FOR_CLASS: NotSupportedForClassError,
     codes.IMAGE_NOT_FOUND: ImageNotFoundError,
     codes.IMAGE_NOT_READY: ImageNotReadyError,

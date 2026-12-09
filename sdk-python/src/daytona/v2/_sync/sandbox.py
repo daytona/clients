@@ -19,6 +19,7 @@ from typing_extensions import Self
 from .. import sandbox as _async
 from .._bridge import SyncBridge
 from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
+from ..process_exit_action import ProcessExitAction
 from ..types import (
     Image,
     ImageRef,
@@ -82,6 +83,10 @@ class Sandbox:
         Use :meth:`follow_build_logs` for live output and completeness metadata.
         """
         return self._bridge.call(lambda: self._impl.build_logs())
+
+    def cancel_process_exit_action(self, *, if_match: str) -> None:
+        """Cancel an action that has not fired. Pass the action's ``id`` as ``if_match``."""
+        return self._bridge.call(lambda: self._impl.cancel_process_exit_action(if_match=if_match))
 
     def capture_image(
         self, *, name: Optional[str] = None, idle_expiry_seconds: Optional[int] = None
@@ -148,6 +153,14 @@ class Sandbox:
             lambda: self._impl.create_access_token(
                 operations=operations, ports=ports, ttl_seconds=ttl_seconds
             )
+        )
+
+    def create_process_exit_action(
+        self, *, pid: int, action: Literal["delete", "stop", "pause"], delay_seconds: int = 0
+    ) -> ProcessExitAction:
+        """Arm a lifecycle action for when a running process in this sandbox exits."""
+        return self._bridge.call(
+            lambda: self._impl.create_process_exit_action(pid=pid, action=action, delay_seconds=delay_seconds)
         )
 
     def create_snapshot(self, name: str, /) -> Snapshot:
@@ -356,6 +369,10 @@ class Sandbox:
 
     def get_network_policy(self) -> NetworkPolicyInfo:
         return self._bridge.call(lambda: self._impl.get_network_policy())
+
+    def get_process_exit_action(self) -> ProcessExitAction:
+        """Read the process exit action; ``status`` is ``unset`` when there is none."""
+        return self._bridge.call(lambda: self._impl.get_process_exit_action())
 
     def get_secrets(self) -> SandboxSecretsInfo:
         """Read this sandbox's attached secret names and their apply state (``GET /sandboxes/{id}/secrets``).

@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.region import Region
 from typing import Optional, Set
@@ -36,9 +36,10 @@ class RegionList(BaseModel):
     The caller's regions.
     """ # noqa: E501
     default_region_id: Optional[StrictStr] = Field(description="ID of the caller's default region: the project's default region, else the organization's, else the platform's. A client sends a create that names no region to this region's `api_base_url`. `null` when that region is not listed.")
+    default_region_pinned: StrictBool = Field(description="Whether a create that names no region is placed in the default region. `true` when the project or organization sets one. `false`: the create is placed in a region that accepts automatic placement.")
     regions: List[Region] = Field(description="Every listed region in tree order: Earth first, then each region followed by the regions inside it.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["default_region_id", "regions"]
+    __properties: ClassVar[List[str]] = ["default_region_id", "default_region_pinned", "regions"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -113,6 +114,7 @@ class RegionList(BaseModel):
 
         _obj = cls.model_validate({
             "default_region_id": obj.get("default_region_id"),
+            "default_region_pinned": obj.get("default_region_pinned"),
             "regions": [Region.from_dict(_item) for _item in obj["regions"]] if obj.get("regions") is not None else None
         })
         # store additional fields in additional_properties
