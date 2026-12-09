@@ -149,12 +149,18 @@ export function errorOptions<T extends object>(options: T | undefined, extraKeys
   if (symbol !== undefined) {
     throw new TypeError(`ErrorOptions has no option \`${String(symbol)}\``)
   }
-  const copy: Record<string, unknown> = {}
   for (const key in options) {
     if (!definedBelowObjectPrototype(keyed, key)) continue
     const known = Object.prototype.hasOwnProperty.call(ERROR_OPTION_KEYS, key) || extraKeys.includes(key)
     if (!known) throw new TypeError(`ErrorOptions has no option \`${key}\``)
-    copy[key] = options[key]
+  }
+  // Each known key read once, through prototypes and getters (a class
+  // instance's accessors are not enumerable), as the SDK reads every options object.
+  const copy: Record<string, unknown> = {}
+  for (const key of [...Object.keys(ERROR_OPTION_KEYS), ...extraKeys]) {
+    if (!definedBelowObjectPrototype(keyed, key)) continue
+    const value: unknown = Reflect.get(options, key)
+    if (value !== undefined) copy[key] = value
   }
   if (copy.statusCode !== undefined && (typeof copy.statusCode !== 'number' || !Number.isInteger(copy.statusCode))) {
     throw new TypeError('statusCode must be an integer or undefined')

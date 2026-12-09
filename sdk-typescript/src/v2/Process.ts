@@ -23,7 +23,7 @@ import { requireSessionId, Session } from './Session.js'
 import type { CreateSessionOptions, SessionJSON } from './Session.js'
 import { assertInternal, INTERNAL } from './internal.js'
 import type { Internal } from './internal.js'
-import { assertKnownOptions, badRequest, isPlainStringRecord, optionKeys } from './options.js'
+import { assertKnownOptions, badRequest, isPlainStringRecord, optionKeys, snapshotOptions } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { pathSegment, refuseDotSegment } from './pathSegment.js'
 
@@ -120,7 +120,7 @@ export class ProcessService {
    *   `'until_cleanup'` (until it is deleted) or `'none'` (no log).
    */
   public async start(command: ProcessCommand, options: ProcessStartOptions = {}): Promise<ProcessHandle> {
-    assertKnownOptions('ProcessStartOptions', options, START_OPTION_KEYS)
+    options = snapshotOptions('ProcessStartOptions', options, START_OPTION_KEYS) ?? {}
     return startProcess(this.transport, this.sandboxId, { ...options, ...commandSpec(command), stdin: options.stdin ?? 'closed', keepLogs: options.keepLogs ?? 'on_exit_ttl' })
   }
 
@@ -161,7 +161,7 @@ export class ProcessService {
    * @returns Output, stdout, stderr, logs and the exit result.
    */
   public async run(command: ProcessCommand, options: RunOptions = {}): Promise<ProcessResult> {
-    assertKnownOptions('RunOptions', options, RUN_OPTION_KEYS)
+    options = snapshotOptions('RunOptions', options, RUN_OPTION_KEYS) ?? {}
     const { timeoutSeconds, keepLogs, signal, ...start } = options
     return runProcess(this.binding(), { ...start, ...commandSpec(command), kind: 'exec' }, { timeoutSeconds, keepLogs, signal, what: 'process run' })
   }
@@ -172,7 +172,7 @@ export class ProcessService {
    * macOS; another shell is refused when the session is created.
    */
   public async createSession(options: CreateSessionOptions = {}): Promise<Session> {
-    assertKnownOptions('CreateSessionOptions', options, CREATE_SESSION_OPTION_KEYS)
+    options = snapshotOptions('CreateSessionOptions', options, CREATE_SESSION_OPTION_KEYS) ?? {}
     const data = await this.transport.post<toolbox.ProcessDto>('/processes', bodyFor({ ...options, kind: 'session' }))
     return this.connectSession(processFromWire(data).id)
   }
@@ -282,7 +282,7 @@ export class PtyService {
    * `env` sets it.
    */
   public async start(command?: string, options: PtyStartOptions = {}): Promise<ProcessHandle> {
-    assertKnownOptions('PtyStartOptions', options, PTY_START_OPTION_KEYS)
+    options = snapshotOptions('PtyStartOptions', options, PTY_START_OPTION_KEYS) ?? {}
     // Omitted starts the default shell; anything but a string is refused.
     if (command !== undefined && typeof command !== 'string') throw badRequest('command must be a string')
     const { terminal, stdin, keepLogs, env, ...rest } = options

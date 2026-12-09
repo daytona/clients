@@ -23,7 +23,7 @@ import { FILE_READ_HINT, maxResponseBytesOption, withPerCallHint } from './bodyL
 import { BadRequestError, ConnectionError, DaytonaError, createDaytonaError } from './errors/DaytonaError.js'
 import { assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
-import { assertKnownOptions, badRequest, optionKeys } from './options.js'
+import { assertKnownOptions, badRequest, optionKeys, snapshotOptions } from './options.js'
 import { binaryBytes, optionalBoolean, pathSequence, sandboxPath, transferOptions } from './filesystemInputs.js'
 import type { OptionKeys } from './options.js'
 import { bulkWriteResultFromWire, envelopeList, fileInfoFromWire, fileMatchFromWire, listItems, malformedResponse, record, replaceResultFromWire, searchSkipped, strList } from './toolboxModels.js'
@@ -400,7 +400,7 @@ export class FileSystemService {
   public async uploadFile(localPath: string, remotePath: string, options: UploadFileOptions = {}): Promise<void> {
     if (typeof localPath !== 'string') throw badRequest('localPath must be a path to a local file; use writeBytes() or writeText() for in-memory content')
     sandboxPath('remotePath', remotePath)
-    assertKnownOptions('UploadFileOptions', options, UPLOAD_FILE_OPTION_KEYS)
+    options = snapshotOptions('UploadFileOptions', options, UPLOAD_FILE_OPTION_KEYS) ?? {}
     transferOptions(options.signal, options.onProgress)
     optionalBoolean('atomic', options.atomic)
     await uploadFile(this.transport, localPath, remotePath, options)
@@ -409,7 +409,7 @@ export class FileSystemService {
   /** Stream a sandbox file to disk via an exclusive random temp file in the destination directory, renaming on success. A `localPath` that is a directory, or a symbolic link to one, throws `BadRequestError` before any request. Progress callback errors are swallowed. Node.js only. */
   public async downloadFile(remotePath: string, localPath: string, options: DownloadFileOptions = {}): Promise<void> {
     sandboxPath('remotePath', remotePath)
-    assertKnownOptions('DownloadFileOptions', options, DOWNLOAD_FILE_OPTION_KEYS)
+    options = snapshotOptions('DownloadFileOptions', options, DOWNLOAD_FILE_OPTION_KEYS) ?? {}
     transferOptions(options.signal, options.onProgress)
     await downloadFile(this.transport, remotePath, localPath, options)
   }
