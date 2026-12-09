@@ -17,6 +17,7 @@ from ._core import (
     _expect_model_from_dict,
     expect_object,
     parse_image,
+    parse_image_build,
     parse_timestamp,
     path_segment,
 )
@@ -24,6 +25,7 @@ from ._events import region_of
 from ._gen.api import (
     AsyncOperation,
     ForkSandboxOperation,
+    ImageBuildPage,
     ImagePage,
     PreviewUrl,
     Sandbox,
@@ -42,6 +44,7 @@ from .types import (
     AuditActionGroup,
     AuditActionList,
     Image,
+    ImageBuild,
     ImageBuildLimits,
     JsonObject,
     ListResult,
@@ -454,6 +457,15 @@ def expect_image(value: TransportPayload) -> Image:
             _gen.api.Image.from_dict,
         )
     return _with_source(parse_image(wire), unknown)
+
+
+def expect_image_builds_page(value: TransportPayload) -> ListResult[ImageBuild]:
+    page = _expect_model_from_dict(
+        value, ImageBuildPage, "image build list response", ImageBuildPage.from_dict
+    )
+    return ListResult(
+        items=[parse_image_build(item) for item in page.image_builds], next_cursor=page.next_cursor
+    )
 
 
 def expect_list_secrets_resp(value: TransportPayload) -> SecretPage:
