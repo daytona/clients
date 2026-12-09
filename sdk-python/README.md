@@ -450,6 +450,31 @@ Cancelling the task that awaits `follow_build_logs` propagates as ordinary
 keyboard interrupt is surfaced as `BuildLogInterruptedError` with
 `code="BUILD_LOG_CANCELED"` so the last checkpoint remains available.
 
+### Image build history
+
+Each build is one run of an image's Dockerfile on a dedicated builder. An
+image reports its newest build as `image.last_build` (`None` for an image that
+was not built from a Dockerfile, such as a registry import or a platform
+image), and `images.list_builds(image)` returns one page of its builds, newest
+first, by the image's id or name; `images.iter_builds(image)` walks every page:
+
+```python
+for build in d.v2.images.iter_builds("my-worker"):
+    print(build.id, build.status, build.cause, build.duration_seconds, build.error)
+```
+
+`status` is `running`, `succeeded` or `failed`. A failed build's `cause` says
+who caused it: `build_command`, `build_deadline` or `image_too_large` (the
+Dockerfile or the image size), or `platform`; a build that failed because of
+the platform is not charged (`billable` is `False`). `charge_status` says
+where the build's charge stands. A value a later API adds reads `"unknown"`,
+with the API's value on `raw_status`, `raw_cause` or `raw_charge_status`.
+Where the API serves image search, `images.list()` reads `last_build` from
+the search index, so it can briefly lag a build that just started or ended;
+elsewhere `images.list()` and `images.get()` read it at once. A value that is
+one image's id and another image's name is ambiguous: `list_builds` and
+`iter_builds` raise `BadRequestError` (400, `BAD_REQUEST`), so pass the id.
+
 ### Surface overview
 
 - **`Daytona` client** (sync) and **`AsyncDaytona`** (async) — sandbox
@@ -489,7 +514,7 @@ keyboard interrupt is surfaced as `BuildLogInterruptedError` with
   `page_cursor` resume.
 - **`Sandbox`** (sync) / **`AsyncSandbox`** (async) — a handle with
   `fork()`, `wait()` and the `process`, `fs`, `git`, `interpreter`,
-  `pty`, `ports`, `volumes`, `docker` and `computer_use` namespaces.
+  `pty`, `ports`, `volumes`, `docker`, `mcp` and `computer_use` namespaces.
   Sandbox handles borrow the client's shared transport; they do not need
   closing.
 - **Network policy** (Linux and macOS sandboxes; the API rejects unsupported
@@ -643,6 +668,74 @@ Use `sandbox.update_env({...}, unset=(...))` to update the environment
 inherited by processes, PTYs and sessions started afterwards. Running processes
 keep their current environment, and `unset` removes only values previously set
 through `update_env()`, not image-level environment entries.
+
+### Sandbox MCP for agent frameworks
+
+Hand an agent an MCP connection limited to one sandbox, not your project API
+key. On the sync client call `sandbox.mcp.endpoint(ttl_seconds=900)`; on the
+async client await the same call. It returns `daytona.v2.McpEndpoint` with
+`url`, bearer `headers`, `expires_at`, and `recommended_timeout_seconds` (660).
+Do not log or share the headers.
+
+```python
+from agents import Agent, Runner
+from agents.mcp import MCPServerStreamableHttp
+
+endpoint = await sandbox.mcp.endpoint(ttl_seconds=900)
+async with MCPServerStreamableHttp(
+    name="Sandbox MCP",
+    params={"url": endpoint.url, "headers": dict(endpoint.headers)},
+    client_session_timeout_seconds=endpoint.recommended_timeout_seconds,
+    require_approval={
+        "always": {
+            "tool_names": [
+                "sandbox_exec",
+                "sandbox_process_kill",
+                "sandbox_write_file",
+                "sandbox_edit_file",
+            ]
+        }
+    },
+) as server:
+    agent = Agent(name="Builder", mcp_servers=[server])
+    result = await Runner.run(agent, "Run the tests in /workspace")
+```
+
+The MCP session lives inside the `async with` block: run the agent there.
+
+Set your framework's tool-approval policy explicitly; tool annotations alone
+do not enforce it. Use the recommended timeout rather than a short default.
+For `sandbox_exec` or `sandbox_process_logs` waits longer than 45 seconds,
+also send an MCP progress token (`_meta.progressToken`) with the tool call and
+set `wait_seconds` to the desired wait, at most 600. Without a progress token,
+the server keeps its 45-second call deadline whatever the client's timeout. A
+command that runs longer returns a `process_id`: follow it with further
+`sandbox_process_logs` calls, or stop it with `sandbox_process_kill`.
+The helper grants `toolbox:exec` and `toolbox:fs`, selecting all eight sandbox
+tools, and no private preview ports. For a narrower connection, mint with
+`create_access_token(operations=["toolbox:fs"], ports=[])` (the four file
+tools) or `create_access_token(operations=["toolbox:exec"], ports=[])`
+(execution and three process tools). Connect with the `url` of an endpoint
+from `sandbox.mcp.endpoint()` and the narrower token's `access_token` as the
+bearer (`Authorization: Bearer <access_token>`), in place of the endpoint's
+headers. The URL does not depend on the token, so mint that endpoint with a
+short `ttl_seconds`: its own broader token goes unused. File-only access is
+not an isolation boundary inside the guest: an agent can write a script
+another process later runs.
+Always name those operations, never omit them or grant bare `toolbox` for
+MCP: older platforms must refuse rather than forward the connection.
+
+The helper's `ttl_seconds` must be a positive whole number, at most 3,600;
+omission uses the deployment's default, normally one hour.
+`create_access_token(ttl_seconds=...)` takes a positive whole number of
+seconds up to the deployment's cap and refuses a longer one; omit it, rather
+than pass 0, for the deployment default. Ask for a new endpoint before
+`expires_at` for a longer run: a token cannot refresh itself. The sandbox's
+region must serve the Sandbox MCP at its toolbox URL plus `/mcp`; a region
+without it answers 403 or 404, and updating this SDK alone cannot enable
+it. Resume a paused sandbox with your own
+credential before handing it to the agent, unless it is configured to wake
+on request.
 
 ### Secret search
 

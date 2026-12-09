@@ -1,0 +1,171 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package apitools
+
+import (
+	"encoding/json"
+	"net/http"
+	"strings"
+	"testing"
+
+	gen "github.com/daytona/clients/cli/gen/api"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+)
+
+func TestRuntimeMacCreateRequiresExistingReservationBeforeDependencies(t *testing.T) {
+	for _, body := range []string{
+		`{"image":"base-macos"}`,
+		`{"image":"base-macos","reservation":""}`,
+		`{"image":"base-macos","reservation":"new"}`,
+	} {
+		t.Run(body, func(t *testing.T) {
+			// Given
+			deps := &runtimeDeps{kind: "api_key", writes: true}
+			session := runtimeSession(t, deps)
+			// When
+			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+				Arguments: map[string]any{"operation": "create_macos_sandbox", "body": json.RawMessage(body)}})
+			// Then
+			require.Contains(t, runtimeError(t, result, "PURCHASE_REQUIRED"), "daytona reservation create")
+			require.Zero(t, deps.apiCalls.Load())
+			require.Zero(t, deps.resolveCalls.Load())
+			require.Zero(t, deps.limitCalls.Load())
+		})
+	}
+}
+
+func TestRuntimeMacCreateUsesNamedReservationWithCleanupDefaults(t *testing.T) {
+	// Given
+	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+		return runtimeReply{status: 202, body: runtimeCreated}
+	})
+	session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true})
+	// When
+	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+		Arguments: map[string]any{"operation": "create_macos_sandbox",
+			"body": map[string]any{"image": "base-macos", "reservation": "res_fixture"}}})
+	// Then
+	require.False(t, result.IsError)
+	requests := upstream.requests()
+	require.Len(t, requests, 1)
+	body := runtimeDecode[map[string]json.RawMessage](t, json.RawMessage(requests[0].body))
+	require.JSONEq(t, `"res_fixture"`, string(body["reservation"]))
+	require.JSONEq(t, `{"timeout_seconds":14400,"on_timeout":"delete","idle_expiry_seconds":1800,"on_idle_timeout":"delete"}`,
+		string(body["lifecycle_policy"]))
+}
+
+func TestRuntimeMacReservationAutoRenewRequiresPurchaseConfirmation(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(map[bool]string{false: "disable", true: "enable"}[enabled], func(t *testing.T) {
+			// Given
+			upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+				return runtimeReply{status: 200, body: runtimeReservation}
+			})
+			deps := &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true}
+			session := runtimeSession(t, deps)
+			// When
+			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+				Arguments: map[string]any{"operation": "update_reservation",
+					"path_params": map[string]string{"id": "res_fixture"},
+					"body":        map[string]bool{"auto_renew": enabled}}})
+			// Then
+			if enabled {
+				require.Contains(t, runtimeError(t, result, "PURCHASE_REQUIRED"), "daytona reservation create")
+				require.Empty(t, upstream.requests())
+				require.Zero(t, deps.apiCalls.Load())
+			} else {
+				require.False(t, result.IsError)
+				requests := upstream.requests()
+				require.Len(t, requests, 1)
+				require.JSONEq(t, `{"auto_renew":false}`, string(requests[0].body))
+			}
+		})
+	}
+}
+
+func TestRuntimeStoppedMacStartRequiresLiveRegionalReservation(t *testing.T) {
+	for _, tc := range []struct {
+		name, status, region string
+		allowed, paginated   bool
+		failure              bool
+	}{
+		{name: "active", status: "active", region: "earth", allowed: true},
+		{name: "pending_charge", status: "pending_charge", region: "earth", allowed: true},
+		{name: "pending_mac", status: "pending_mac", region: "earth", allowed: true},
+		{name: "none"},
+		{name: "other_region", status: "active", region: "moon"},
+		{name: "ended", status: "ended", region: "earth"},
+		{name: "failed_reservation", status: "failed", region: "earth"},
+		{name: "read_failure", failure: true},
+		{name: "second_page", status: "active", region: "earth", allowed: true, paginated: true},
+		{name: "cursor_cycle", paginated: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			upstream := newRuntimeAPI(t, func(r *http.Request, _ []byte) runtimeReply {
+				if r.Method == http.MethodPost {
+					return runtimeReply{status: 202, body: runtimeAccepted}
+				}
+				if tc.failure {
+					return runtimeReply{status: 403, body: `{"code":"FORBIDDEN","message":"read denied","source":"DAYTONA_API"}`}
+				}
+				if tc.paginated && (r.URL.Query().Get("cursor") == "" || tc.status == "") {
+					return runtimeReply{status: 200, body: `{"reservations":[],"next_cursor":"page-two"}`}
+				}
+				if tc.status == "" {
+					return runtimeReply{status: 200, body: `{"reservations":[]}`}
+				}
+				reservation := strings.Replace(runtimeReservation, `"status":"active"`, `"status":"`+tc.status+`"`, 1)
+				reservation = strings.Replace(reservation, `"region_id":"earth"`, `"region_id":"`+tc.region+`"`, 1)
+				return runtimeReply{status: 200, body: `{"reservations":[` + reservation + `]}`}
+			})
+			deps := &runtimeDeps{regional: upstream.client(), kind: "api_key", writes: true,
+				detail: gen.Sandbox{Class: "macos", Status: "stopped", RegionId: "earth"}}
+			session := runtimeSession(t, deps)
+			// When
+			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+				Arguments: map[string]any{"operation": "start_sandbox",
+					"path_params": map[string]string{"sandbox_id": "sbx_fixture"}}})
+			// Then
+			require.Equal(t, !tc.allowed, result.IsError)
+			if !tc.allowed {
+				require.Contains(t, runtimeError(t, result, "PURCHASE_REQUIRED"), "daytona reservation create")
+			}
+			requests := upstream.requests()
+			posts := 0
+			for _, request := range requests {
+				if request.request.Method == http.MethodPost {
+					posts++
+					require.Equal(t, "/sandboxes/sbx_fixture/start", request.request.URL.Path)
+				}
+			}
+			require.Equal(t, map[bool]int{false: 0, true: 1}[tc.allowed], posts)
+			if tc.paginated {
+				require.GreaterOrEqual(t, len(requests), 2)
+				require.Equal(t, "page-two", requests[1].request.URL.Query().Get("cursor"))
+			}
+			require.Zero(t, deps.apiCalls.Load())
+			require.Equal(t, int64(1), deps.resolveCalls.Load())
+		})
+	}
+}
+
+func TestRuntimePausedMacResumeDoesNotReadReservations(t *testing.T) {
+	// Given
+	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+		return runtimeReply{status: 202, body: runtimeAccepted}
+	})
+	session := runtimeSession(t, &runtimeDeps{regional: upstream.client(), kind: "api_key", writes: true,
+		detail: gen.Sandbox{Class: "macos", Status: "paused", RegionId: "earth"}})
+	// When
+	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+		Arguments: map[string]any{"operation": "resume_sandbox",
+			"path_params": map[string]string{"sandbox_id": "sbx_fixture"}}})
+	// Then
+	require.False(t, result.IsError)
+	requests := upstream.requests()
+	require.Len(t, requests, 1)
+	require.Equal(t, "/sandboxes/sbx_fixture/resume", requests[0].request.URL.Path)
+}

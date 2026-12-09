@@ -5,5 +5,8 @@
   "devDependencies": {
     "@apiture/openapi-down-convert": "0.14.2",
     "@openapitools/openapi-generator-cli": "2.44.0"
+  },
+  "overrides": {
+    "glob": "^14.0.6"
   }
 }

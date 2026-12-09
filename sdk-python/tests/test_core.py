@@ -10117,6 +10117,9 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
     from daytona.v2._gen.api import BuildLogDoneReason as BuildLogDoneReasonEnum
     from daytona.v2._gen.api import BuildLogGapReason as BuildLogGapReasonEnum
     from daytona.v2._gen.api import DesktopEnvironment as DesktopEnvironmentEnum
+    from daytona.v2._gen.api import ImageBuildCause as ImageBuildCauseEnum
+    from daytona.v2._gen.api import ImageBuildChargeStatus as ImageBuildChargeStatusEnum
+    from daytona.v2._gen.api import ImageBuildStatus as ImageBuildStatusEnum
     from daytona.v2._gen.api import RegistryKind as RegistryKindEnum
     from daytona.v2._gen.toolbox import ComputerUseDesktopFailureCode as ComputerUseDesktopFailureCodeEnum
     from daytona.v2._gen.toolbox import ComputerUseDesktopState as ComputerUseDesktopStateEnum
@@ -10135,6 +10138,9 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
     from daytona.v2.types import (
         DockerOwner,
         DockerState,
+        ImageBuildCause,
+        ImageBuildChargeStatus,
+        ImageBuildStatus,
         ProcessKeepLogs,
         ProcessReason,
         ProcessReportedKind,
@@ -10176,6 +10182,9 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
     assert literal_values(SetRegistryKind) == enum_values(RegistryKindEnum)
     assert literal_values(DesktopEnvironment) == enum_values(DesktopEnvironmentEnum)
     assert literal_values(get_type_hints(DesktopConfig)["environment"]) == enum_values(DesktopEnvironmentEnum)
+    assert literal_values(ImageBuildStatus) == enum_values(ImageBuildStatusEnum)
+    assert literal_values(ImageBuildCause) == enum_values(ImageBuildCauseEnum)
+    assert literal_values(ImageBuildChargeStatus) == enum_values(ImageBuildChargeStatusEnum)
 
 
 def test_unknown_fields_from_a_newer_server_are_tolerated() -> None:

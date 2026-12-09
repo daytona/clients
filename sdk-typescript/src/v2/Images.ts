@@ -13,7 +13,7 @@ import type { AxiosInstance } from 'axios'
 import { concealFields, credentialSafeDiagnostics } from '../diagnostics.js'
 import { followBuildLogs } from './BuildLogs.js'
 import type { BuildLogFollowOptions, BuildLogFollowResult } from './BuildLogs.js'
-import { Image, ImageBuilder, Snapshot, buildImageRequest, imageOptionsBody, isImageBuilder } from './Image.js'
+import { Image, ImageBuilder, Snapshot, buildImageRequest, imageOptionsBody, isImageBuilder, mapImageBuild } from './Image.js'
 import { contextUploadRuntime, uploadBuildContext } from './contextUpload.js'
 import { archiveBuilder, archiveDirectory, isContextDirectory } from './contextArchive.js'
 import { localSourcesOf } from './ImageBuilder.js'
@@ -23,7 +23,7 @@ import { HttpTransport, boundedRequestTimeout, closedSignalOf, ensureOpenOf, isR
 import { acknowledgedId } from './responseFields.js'
 import type { HttpTransportConfig } from './http.js'
 import type * as api from './gen/api-types.js'
-import type { BuildImageOptions, ListResult } from './types.js'
+import type { BuildImageOptions, ImageBuild, ListImageBuildsOptions, ListResult } from './types.js'
 import { ImageBuildFailedError, RequestTimeoutError } from './errors/DaytonaError.js'
 import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, optionalSeconds, optionKeys, snapshotOptions, waitDeadline } from './options.js'
 import { getArtifact } from './artifactOptions.js'
@@ -73,6 +73,7 @@ export type BuildFromContextOptions = BuildImageOptions & {
 const BUILD_FROM_CONTEXT_OPTION_KEYS = optionKeys<BuildFromContextOptions>()({ ...BUILD_IMAGE_OPTION_KEYS, dockerfile: true, timeoutSeconds: true })
 const IMAGE_PULL_OPTION_KEYS = optionKeys<ImagePullOptions>()({ ...BUILD_IMAGE_OPTION_KEYS, wait: true, timeoutSeconds: true })
 const LIST_IMAGES_OPTION_KEYS = optionKeys<ListImagesOptions>()({ cursor: true, limit: true, name: true, anonymous: true, sandboxId: true, platform: true })
+const LIST_IMAGE_BUILDS_OPTION_KEYS = optionKeys<ListImageBuildsOptions>()({ cursor: true, limit: true })
 
 // A per-call timeout in seconds as axios milliseconds: `0`, or a value above
 // the longest timer, is no limit, as for every 2.x timeout.
@@ -243,6 +244,27 @@ export class ImagesService {
   public async *iter(options: ListImagesOptions = {}): AsyncIterable<Image> {
     options = snapshotOptions('ListImagesOptions', options, LIST_IMAGES_OPTION_KEYS) ?? {}
     yield* iterPages((cursor) => this.list({ ...options, cursor }), options.cursor)
+  }
+
+  /**
+   * One page of an image's builds, by the image's ID or name, newest first.
+   * Each build is one run of the image's Dockerfile on a dedicated builder.
+   * An image that was not built from a Dockerfile has no builds. An image
+   * that does not exist throws `NotFoundError`.
+   */
+  public async listBuilds(image: string, options: ListImageBuildsOptions = {}): Promise<ListResult<ImageBuild>> {
+    const path = `/images/${pathSegment(image, 'image')}/builds`
+    options = snapshotOptions('ListImageBuildsOptions', options, LIST_IMAGE_BUILDS_OPTION_KEYS) ?? {}
+    const params = pageParams(options.cursor, options.limit)
+    const data = await this.http.get<api.ImageBuildPage>(path, { params }).then((response) => response.data)
+    const page = listPage<api.ImageBuild>(data, 'image_builds', 'image build list')
+    return frozenPage({ items: page.items.map(mapImageBuild), nextCursor: page.nextCursor })
+  }
+
+  /** Every build of an image, newest first, reading page by page. */
+  public async *iterBuilds(image: string, options: ListImageBuildsOptions = {}): AsyncIterable<ImageBuild> {
+    options = snapshotOptions('ListImageBuildsOptions', options, LIST_IMAGE_BUILDS_OPTION_KEYS) ?? {}
+    yield* iterPages((cursor) => this.listBuilds(image, { ...options, cursor }), options.cursor)
   }
 
   /**

@@ -25,9 +25,10 @@ Lists the contract/*.json files that differ between --base and --head, then:
   they have one, otherwise by position; lists of values (enums, `required`)
   as sets.
 - every other contract file (the toolbox spec, the proxy and router error
-  catalogs, the sandbox events protocol): the deployment publishes nothing to
-  compare it with, so a change passes only as the automated contract refresh
-  for that file (see `bot_refresh_files`; the events protocol has none).
+  catalogs, the sandbox events protocol, the relay MAC vectors): the
+  deployment publishes nothing to compare it with, so a change passes only as
+  the automated contract refresh for that file (see `bot_refresh_files`; the
+  events protocol and the relay MAC vectors have none).
 
 A change that does not pass fails the check unless the pull request carries
 the OVERRIDE_LABEL label, which turns the failure into a visible warning: for
@@ -477,8 +478,8 @@ UNDEPLOYED_NOTE = (
 )
 UNVERIFIABLE_NOTE = (
     "The deployment publishes no document to check these files against, so re-running does not help: "
-    "they pass only as the automated contract refresh of that file (the sandbox events protocol has "
-    f"none), or with the `{OVERRIDE_LABEL}` label once a maintainer has confirmed the change is deployed "
+    "they pass only as the automated contract refresh of that file (the sandbox events protocol and "
+    f"the relay MAC vectors have none), or with the `{OVERRIDE_LABEL}` label once a maintainer has confirmed the change is deployed "
     "or is fine to merge ahead of it."
 )
 OVERRIDE_NOTE = (

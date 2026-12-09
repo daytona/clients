@@ -856,6 +856,11 @@ class Sandbox:
         return self._impl.mac_boot_mode
 
     @property
+    def mcp(self) -> SandboxMcpService:
+        """Sandbox MCP connections for agent frameworks."""
+        return SandboxMcpService(self._bridge.call_sync(lambda: self._impl.mcp), self._bridge)
+
+    @property
     def memory(self) -> Optional[float]:
         """Memory in GiB, exactly the API's MiB / 1024 (4608 MiB -> 4.5)."""
         return self._impl.memory
@@ -1002,6 +1007,7 @@ from .docker import DockerService
 from .filesystem import FileSystemService
 from .git import GitService
 from .interpreter import InterpreterService
+from .mcp import SandboxMcpService
 from .ports import PortsService
 from .process import ProcessService, PtyService
 from .sandbox_volumes import SandboxVolumesService

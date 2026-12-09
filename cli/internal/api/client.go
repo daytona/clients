@@ -36,6 +36,8 @@ type Client struct {
 	HTTP       *http.Client
 	UserAgent  string
 	Version    string // sent as X-Daytona-SDK-Version
+	// Source overrides the attribution value for clients embedded in another surface.
+	Source string
 	// Debug, when set, receives one line per request/response.
 	Debug func(format string, a ...any)
 	// OnUnauthorized, when set, is consulted once per arming after a 401 with
@@ -50,7 +52,11 @@ type Client struct {
 	// a since-widened ceiling (or revoked) — the exchange then re-evaluates
 	// against the server instead of failing until the cache entry expires.
 	RetryForbidden bool
-	exchanged      bool
+	// TransportForBase, when set, gives each regional copy (WithBaseURL) a
+	// transport bound to that base, for transports that may only talk to the
+	// API host they were built for (the MCP server's relay signer).
+	TransportForBase func(base string) http.RoundTripper
+	exchanged        bool
 }
 
 // New builds a Client with sane timeouts.
@@ -102,8 +108,13 @@ func (c *Client) CheckCredential() error {
 // SetIdentityHeaders stamps the client-identity triple onto req.
 func (c *Client) SetIdentityHeaders(req *http.Request) {
 	req.Header.Set("User-Agent", c.UserAgent)
-	req.Header.Set("X-Daytona-Source", Source)
+	source := c.Source
+	if source == "" {
+		source = Source
+	}
+	req.Header.Set("X-Daytona-Source", source)
 	req.Header.Set("X-Daytona-SDK-Version", c.Version)
+	applyRequestIdentity(req)
 }
 
 // WithCredential returns a shallow copy using another bearer.
@@ -136,6 +147,14 @@ func (c *Client) WithTimeoutAtLeast(d time.Duration) *Client {
 func (c *Client) WithBaseURL(base string) *Client {
 	cp := *c
 	cp.BaseURL = strings.TrimRight(base, "/")
+	if c.TransportForBase != nil {
+		var httpClient http.Client
+		if c.HTTP != nil {
+			httpClient = *c.HTTP
+		}
+		httpClient.Transport = c.TransportForBase(cp.BaseURL)
+		cp.HTTP = &httpClient
+	}
 	return &cp
 }
 
@@ -145,9 +164,11 @@ type APIError struct {
 	Message string
 	Source  string
 	TraceID string
-	Body    map[string]any
-	Method  string
-	Path    string
+	// RetryAfter is the server's Retry-After header, when present.
+	RetryAfter string
+	Body       map[string]any
+	Method     string
+	Path       string
 }
 
 // ErrorCode, ErrorSource and ErrorTraceID expose the server's error
@@ -309,7 +330,7 @@ func (c *Client) raw(ctx context.Context, method, path string, query url.Values,
 }
 
 func (c *Client) mapError(method, path string, resp *http.Response) error {
-	ae := &APIError{Status: resp.StatusCode, Method: method, Path: path, TraceID: resp.Header.Get("x-daytona-trace-id")}
+	ae := &APIError{Status: resp.StatusCode, Method: method, Path: path, TraceID: resp.Header.Get("x-daytona-trace-id"), RetryAfter: resp.Header.Get("Retry-After")}
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if json.Unmarshal(raw, &ae.Body) == nil {
 		if s, ok := ae.Body["code"].(string); ok {

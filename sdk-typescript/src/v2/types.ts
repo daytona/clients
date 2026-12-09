@@ -13,6 +13,9 @@ import type * as api from './gen/api-types.js'
 import {
   BuildLogDoneReason as API_BUILD_LOG_DONE_REASONS,
   BuildLogGapReason as API_BUILD_LOG_GAP_REASONS,
+  ImageBuildCause as API_IMAGE_BUILD_CAUSES,
+  ImageBuildChargeStatus as API_IMAGE_BUILD_CHARGE_STATUSES,
+  ImageBuildStatus as API_IMAGE_BUILD_STATUSES,
   ImageRetention as API_IMAGE_RETENTIONS,
   SearchTotalRelation as API_SEARCH_TOTAL_RELATIONS,
   SnapshotKind as API_SNAPSHOT_KINDS,
@@ -1639,6 +1642,54 @@ export type ImageSource =
   | { readonly type: 'named'; readonly name: string }
   | { readonly type: 'manifest'; readonly name: string }
   | { readonly type: 'unknown'; readonly rawType: string }
+
+/** The status of one image build; `unknown` for a value this release does not know (`rawStatus` keeps it). */
+export type ImageBuildStatus = (typeof API_IMAGE_BUILD_STATUSES)[number] | 'unknown'
+/**
+ * Who caused a failed image build: the Dockerfile's build command, the build's
+ * time limit, the image size limit, or the platform; `unknown` for a value
+ * this release does not know (`rawCause` keeps it).
+ */
+export type ImageBuildCause = (typeof API_IMAGE_BUILD_CAUSES)[number] | 'unknown'
+/** Where an image build's charge stands; `unknown` for a value this release does not know (`rawChargeStatus` keeps it). */
+export type ImageBuildChargeStatus = (typeof API_IMAGE_BUILD_CHARGE_STATUSES)[number] | 'unknown'
+
+/**
+ * One build of an image: one run of its Dockerfile on a dedicated builder.
+ * `cause` and `error` are set only for a failed build; `endedAt` and
+ * `billable` are absent while the build runs. `durationSeconds` is how long
+ * the build ran, or, while it runs, the time elapsed so far. A build that
+ * failed because of the platform is not charged. Timestamps are RFC 3339
+ * strings.
+ */
+export interface ImageBuild {
+  readonly id: string
+  readonly imageId: string
+  readonly status: ImageBuildStatus
+  readonly rawStatus: string
+  /** The builder's reserved CPU, in cores. */
+  readonly cpu: number
+  /** The builder's reserved memory, in MiB. */
+  readonly memoryMib: number
+  /** The region the build ran in. */
+  readonly region: string
+  readonly startedAt: string
+  readonly durationSeconds: number
+  readonly chargeStatus: ImageBuildChargeStatus
+  readonly rawChargeStatus: string
+  readonly createdAt: string
+  readonly updatedAt: string
+  readonly cause?: ImageBuildCause
+  readonly rawCause?: string
+  readonly error?: string
+  readonly endedAt?: string
+  readonly billable?: boolean
+}
+
+export interface ListImageBuildsOptions {
+  readonly cursor?: string
+  readonly limit?: number
+}
 
 
 export type VolumeState = (typeof API_VOLUME_STATUSES)[number] | 'unknown'

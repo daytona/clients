@@ -212,7 +212,7 @@ func TestCatalogCommands_routeAndRenderJSON(t *testing.T) {
 		args []string
 		exp  expectedRequest
 	}{
-		{name: "region list", args: []string{"region", "list"}, exp: expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"]}],"default_region_id":null}`}},
+		{name: "region list", args: []string{"region", "list"}, exp: expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"]}],"default_region_id":null,"default_region_pinned":false}`}},
 		{name: "cpu type list", args: []string{"cpu-type", "list"}, exp: expectedRequest{method: http.MethodGet, path: "/cpu-catalog", status: 200, response: `{"regions":[],"arches":[{"id":"amd64","available":false,"region_ids":[]}],"cpu_types":[{"id":"zen5","name":"Zen 5","cpu_arch":"amd64","tier":1,"available":false,"exact_region_ids":[],"fallback_region_ids":[]}]}`}},
 	}
 	for _, tt := range tests {
@@ -235,7 +235,7 @@ func cpuTableLines(t *testing.T, stdout, defaultLine string) []string {
 }
 
 func cpuCatalogFixture() string {
-	return `{"regions":[{"id":"region-b","default_arch":"amd64","default_type":"zen5"}],` +
+	return `{"regions":[{"id":"region-b","default_arch":"amd64","automatic_placement":true,"default_type":"zen5"}],` +
 		`"arches":[{"id":"amd64","available":true,"region_ids":["region-b"]},{"id":"arm64","available":false,"region_ids":[]}],` +
 		`"cpu_types":[` +
 		`{"id":"zen3","name":"AMD Zen 3","cpu_arch":"amd64","tier":1,"available":true,"exact_region_ids":[],"fallback_region_ids":["region-b"]},` +
@@ -247,7 +247,7 @@ func cpuCatalogFixture() string {
 // api_base_url is absent; extra appends regions.
 func regionsFixture(extra ...string) string {
 	items := append([]string{`{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"]}`}, extra...)
-	return `{"regions":[` + strings.Join(items, ",") + `],"default_region_id":null}`
+	return `{"regions":[` + strings.Join(items, ",") + `],"default_region_id":null,"default_region_pinned":false}`
 }
 
 func regionalAPIRow(id, apiBaseURL string) string {
@@ -291,7 +291,7 @@ func TestCPUTypeList_regionUsesCatalog(t *testing.T) {
 
 	t.Run("empty catalog prints no results and still the region defaults", func(t *testing.T) {
 		empty := catalog
-		empty.response = `{"regions":[{"id":"region-b","default_arch":"amd64"}],"arches":[{"id":"amd64","available":false,"region_ids":[]},{"id":"arm64","available":false,"region_ids":[]}],"cpu_types":[]}`
+		empty.response = `{"regions":[{"id":"region-b","default_arch":"amd64","automatic_placement":true}],"arches":[{"id":"amd64","available":false,"region_ids":[]},{"id":"arm64","available":false,"region_ids":[]}],"cpu_types":[]}`
 		stdout, _, err := runCLIWithOutput(t, "table", []string{"cpu-type", "list", "--region", "region-b"}, []expectedRequest{routing, empty})
 		require.NoError(t, err)
 		require.Equal(t, "No results.\n\nDefaults for a create that names no CPU type:\n  region-b: amd64\n", stdout)
@@ -516,7 +516,7 @@ func TestRegionListRendersTheTreeInAPIOrder(t *testing.T) {
 		`{"id":"earth","name":"Earth","available":true,"parent_region_ids":[]},` +
 		`{"id":"group-a","name":"Group-A","available":true,"parent_region_ids":["earth"]},` +
 		`{"id":"group-b","name":"Group-B","available":false,"parent_region_ids":["earth","group-a"]},` +
-		`{"id":"region-b","name":"Region-B","available":true,"parent_region_ids":["earth","group-a","group-b"],"api_base_url":"https://api.example.com"}],"default_region_id":null}`
+		`{"id":"region-b","name":"Region-B","available":true,"parent_region_ids":["earth","group-a","group-b"],"api_base_url":"https://api.example.com"}],"default_region_id":null,"default_region_pinned":false}`
 	stdout, _, err := runCLIWithOutput(t, "table", []string{"region", "list"}, []expectedRequest{{method: http.MethodGet, path: "/regions", status: 200, response: body}})
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
@@ -540,7 +540,7 @@ func TestRegionListShowsPriceMultipliersUnderALogin(t *testing.T) {
 		map[string]any{"id": "earth", "name": "Earth", "available": true, "parent_region_ids": []string{}},
 		map[string]any{"id": "group-a", "name": "Group-A", "available": true, "parent_region_ids": []string{"earth"}},
 		map[string]any{"id": "region-b", "name": "Region-B", "available": true, "parent_region_ids": []string{"earth", "group-a"}},
-	}, "default_region_id": nil}
+	}, "default_region_id": nil, "default_region_pinned": false}
 	multipliers := map[string]any{"region_multipliers": []any{
 		map[string]any{"region_id": "earth", "multiplier": 1},
 		map[string]any{"region_id": "region-b", "multiplier": 1.15},

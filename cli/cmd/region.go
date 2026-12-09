@@ -43,7 +43,7 @@ func newRegionCommand() *cobra.Command {
 	list := &cobra.Command{
 		Use:   "list",
 		Short: "List regions",
-		Long:  "List your regions, indenting each region under its parent.\nColumns are NAME, ID, PRICE MULTIPLIER and AVAILABLE.\nThe region a create that names no region goes to is marked (default); JSON and YAML name it in default_region_id (null when it is not listed).\nAVAILABLE says whether a create can name the region; a create can still fail for lack of capacity.\nPRICE MULTIPLIER is the region's rate relative to the base price. It needs a login with read:billing in the selected organization, and shows - otherwise (null in JSON and YAML).\nExample:\n  daytona region list",
+		Long:  "List your regions, indenting each region under its parent.\nColumns are NAME, ID, PRICE MULTIPLIER and AVAILABLE.\nWhen the project or organization sets a default region, a create that names no region goes there and the table marks it (default); otherwise such a create is placed in a region that accepts automatic placement and no row is marked. JSON and YAML carry default_region_id (null when that region is not listed) and default_region_pinned (whether creates that name no region go to it).\nAVAILABLE says whether a create can name the region; a create can still fail for lack of capacity.\nPRICE MULTIPLIER is the region's rate relative to the base price. It needs a login with read:billing in the selected organization, and shows - otherwise (null in JSON and YAML).\nExample:\n  daytona region list",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			a := FromContext(cmd.Context())
@@ -60,7 +60,8 @@ func newRegionCommand() *cobra.Command {
 				return fmt.Errorf("decode GET /regions response: %w", err)
 			}
 			var envelope struct {
-				DefaultRegionID *string `json:"default_region_id"`
+				DefaultRegionID     *string `json:"default_region_id"`
+				DefaultRegionPinned *bool   `json:"default_region_pinned"`
 			}
 			if err := json.Unmarshal(body, &envelope); err != nil {
 				return fmt.Errorf("decode GET /regions response: %w", err)
@@ -70,20 +71,26 @@ func newRegionCommand() *cobra.Command {
 			for _, region := range page.Items {
 				rows = append(rows, regionListRow{Region: region.V, PriceMultiplier: multiplierFor(multipliers, region.V.Id), raw: region.JSON})
 			}
-			out := regionListOutput{List: wholeList(rows), DefaultRegionID: envelope.DefaultRegionID}
-			return a.Printer().TableOf(out, regionListTable(rows, envelope.DefaultRegionID))
+			out := regionListOutput{List: wholeList(rows), DefaultRegionID: envelope.DefaultRegionID, DefaultRegionPinned: envelope.DefaultRegionPinned}
+			marked := envelope.DefaultRegionID
+			if envelope.DefaultRegionPinned != nil && !*envelope.DefaultRegionPinned {
+				marked = nil
+			}
+			return a.Printer().TableOf(out, regionListTable(rows, marked))
 		},
 	}
 	cmd.AddCommand(list)
 	return cmd
 }
 
-// regionListOutput is the list envelope plus the catalog's default region:
-// the region a create that names none is sent to, or null when it is not
-// listed.
+// regionListOutput is the list envelope plus the catalog's default region
+// (null when it is not listed) and whether a create that names no region is
+// placed there (false: it is placed in a region that accepts automatic
+// placement), as the API sent them.
 type regionListOutput struct {
 	output.List[regionListRow]
-	DefaultRegionID *string `json:"default_region_id"`
+	DefaultRegionID     *string `json:"default_region_id"`
+	DefaultRegionPinned *bool   `json:"default_region_pinned"`
 }
 
 func regionListTable(items []regionListRow, defaultRegionID *string) output.Table {

@@ -1,0 +1,85 @@
+{
+  "paths": {
+    "/info": {"get": {"responses": {"200": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/InfoResponse"}}}}}}},
+    "/files": {"get": {
+      "parameters": [
+        {"name": "path", "in": "query", "schema": {"type": "string"}},
+        {"name": "depth", "in": "query", "schema": {"type": "string"}}
+      ],
+      "responses": {
+        "200": {"content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/FileInfo"}}}}},
+        "400": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}},
+        "403": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}},
+        "404": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}
+      }
+    }},
+    "/files/download": {"get": {
+      "parameters": [
+        {"name": "path", "in": "query", "schema": {"type": "string"}},
+        {"name": "depth", "in": "query", "schema": {"type": "string"}}
+      ],
+      "responses": {
+        "200": {"content": {"application/octet-stream": {}}},
+        "400": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}},
+        "403": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}},
+        "404": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}
+      }
+    }},
+    "/files/upload": {"post": {
+      "parameters": [
+        {"name": "path", "in": "query", "schema": {"type": "string"}},
+        {"name": "atomic", "in": "query", "schema": {"type": "boolean"}}
+      ],
+      "requestBody": {"required": true, "content": {"multipart/form-data": {"schema": {"type": "string"}}}},
+      "responses": {
+        "200": {},
+        "400": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}},
+        "403": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}},
+        "404": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}},
+        "409": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}
+      }
+    }},
+    "/files/folder": {"post": {
+      "parameters": [
+        {"name": "path", "in": "query", "schema": {"type": "string"}},
+        {"name": "mode", "in": "query", "schema": {"type": "string"}}
+      ],
+      "responses": {
+        "201": {},
+        "400": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}},
+        "403": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}},
+        "404": {"content": {"application/json": {"schema": {"$ref": "#/components/schemas/ErrorEnvelope"}}}}
+      }
+    }}
+  },
+  "components": {"schemas": {
+    "InfoResponse": {
+      "type": "object", "required": ["version", "workDir"],
+      "properties": {
+        "version": {"type": "string"}, "workDir": {"type": "string"},
+        "userHomeDir": {"type": ["string", "null"]},
+        "buildTime": {"type": ["string", "null"]},
+        "buildSha": {"type": ["string", "null"]}
+      }
+    },
+    "FileInfo": {
+      "type": "object",
+      "required": ["name", "path", "size", "mode", "modTime", "modifiedAt", "isDir", "owner", "group", "permissions"],
+      "properties": {
+        "name": {"type": "string"}, "path": {"type": "string"},
+        "size": {"type": "integer", "format": "int64", "minimum": 0},
+        "mode": {"type": "string"}, "modTime": {"type": "string"},
+        "modifiedAt": {"type": "string"}, "isDir": {"type": "boolean"},
+        "owner": {"type": "string"}, "group": {"type": "string"},
+        "permissions": {"type": "string"}
+      }
+    },
+    "ErrorEnvelope": {
+      "type": "object", "required": ["code", "message", "source"],
+      "properties": {
+        "code": {"type": "string"}, "message": {"type": "string"},
+        "source": {"type": "string"}, "trace_id": {"type": "string"}
+      }
+    }
+  }}
+}

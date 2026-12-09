@@ -6,26 +6,39 @@
 import { selectRegion } from './region.js'
 import { deepFrozen } from './frozen.js'
 import type * as api from './gen/api-types.js'
-import { ImageRetention as IMAGE_RETENTIONS, SnapshotClass as SNAPSHOT_CLASSES, SnapshotKind as SNAPSHOT_KINDS } from './gen/api-enums.js'
+import {
+  ImageBuildCause as IMAGE_BUILD_CAUSES,
+  ImageBuildChargeStatus as IMAGE_BUILD_CHARGE_STATUSES,
+  ImageBuildStatus as IMAGE_BUILD_STATUSES,
+  ImageRetention as IMAGE_RETENTIONS,
+  SnapshotClass as SNAPSHOT_CLASSES,
+  SnapshotKind as SNAPSHOT_KINDS,
+} from './gen/api-enums.js'
 import { knownOrUnknown } from './knownValue.js'
 import { badRequest } from './options.js'
 import { isBlank } from './pyText.js'
 import type { ImageBuilder } from './ImageBuilder.js'
 export { ImageBuilder, isImageBuilder } from './ImageBuilder.js'
-import type { ArtifactRetention, CpuArch, ImageOrigin, ImageSource, ImageStatus, SnapshotClass, SnapshotKind } from './types.js'
+import type { ArtifactRetention, CpuArch, ImageBuild, ImageOrigin, ImageSource, ImageStatus, SnapshotClass, SnapshotKind } from './types.js'
 import type { ImageModel } from './imageModel.js'
 import { assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
-import { arrayOf, checkResponse } from './responseFields.js'
+import { arrayOf, checkResponse, nested } from './responseFields.js'
 import type { ResponseFields } from './responseFields.js'
 
-// The contract fields an Image / Snapshot maps; a field the contract requires
-// must be present, as in Python.
+// The contract fields an ImageBuild / Image / Snapshot maps; a field the
+// contract requires must be present, as in Python.
+const IMAGE_BUILD: ResponseFields = {
+  id: 'string', image_id: 'string', status: 'string', cpu: 'number', memory_mib: 'int32', region_id: 'string',
+  started_at: 'timestamp', duration_seconds: 'integer', charge_status: 'string', created_at: 'timestamp',
+  updated_at: 'timestamp', cause: 'string?', error: 'string?', ended_at: 'timestamp?', billable: 'boolean?',
+}
 const IMAGE: ResponseFields = {
   id: 'string', anonymous: 'boolean', class: 'string', created_at: 'timestamp', updated_at: 'timestamp', origin: 'string',
   region_id: 'string', retention: 'string', status: 'string', format_version: 'integer', format_outdated: 'boolean',
   region_ids: arrayOf('string'), platform: 'boolean', default: 'boolean', deprecated: 'boolean', name: 'string?',
   bytes: 'integer?', disk_mib: 'integer?', error: 'string?', expires_at: 'timestamp?', layer_count: 'integer?', source: 'object?',
+  last_build: nested(IMAGE_BUILD, true),
 }
 const SNAPSHOT: ResponseFields = {
   id: 'string', name: 'string', class: 'string', kind: 'string', status: 'string', region_id: 'string',
@@ -57,6 +70,13 @@ export class Image implements ImageModel {
   public readonly default: boolean
   public readonly deprecated: boolean
   public readonly diskMib?: number
+  /**
+   * The image's newest build; absent for an image that was not built from a
+   * Dockerfile (every platform image included). In `list()` results it is
+   * read from the search index, so it can briefly lag a build that just
+   * started or ended; `get()` reads it at once.
+   */
+  public readonly lastBuild?: ImageBuild
 
   /** @internal */
   constructor(token: Internal, image: api.ImageListItem)
@@ -88,9 +108,39 @@ export class Image implements ImageModel {
     this.default = image.default
     this.deprecated = image.deprecated
     this.diskMib = image.disk_mib ?? undefined
+    this.lastBuild = image.last_build == null ? undefined : mapImageBuild(image.last_build)
     // An SDK-owned data model with no live state: frozen at run time.
     Object.freeze(this)
   }
+}
+
+/**
+ * One image build, checked against the contract, with its open vocabularies
+ * normalized to the known values or `unknown` (the wire values on `raw*`).
+ * @internal
+ */
+export function mapImageBuild(value: api.ImageBuild): ImageBuild {
+  const build = checkResponse<api.ImageBuild>(value, IMAGE_BUILD, 'image build')
+  return deepFrozen({
+    id: build.id,
+    imageId: build.image_id,
+    status: knownOrUnknown(build.status, IMAGE_BUILD_STATUSES),
+    rawStatus: build.status,
+    cpu: build.cpu,
+    memoryMib: build.memory_mib,
+    region: build.region_id,
+    startedAt: build.started_at,
+    durationSeconds: build.duration_seconds,
+    chargeStatus: knownOrUnknown(build.charge_status, IMAGE_BUILD_CHARGE_STATUSES),
+    rawChargeStatus: build.charge_status,
+    createdAt: build.created_at,
+    updatedAt: build.updated_at,
+    cause: build.cause == null ? undefined : knownOrUnknown(build.cause, IMAGE_BUILD_CAUSES),
+    rawCause: build.cause ?? undefined,
+    error: build.error ?? undefined,
+    endedAt: build.ended_at ?? undefined,
+    billable: build.billable ?? undefined,
+  })
 }
 
 export class Snapshot {

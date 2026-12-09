@@ -70,6 +70,7 @@ TARGETS: dict[str, list[str]] = {
     "types": ["AsyncInterpreterContext"],
     "ports": ["AsyncPortsService"],
     "sandbox_volumes": ["AsyncSandboxVolumesService"],
+    "mcp": ["AsyncSandboxMcpService"],
     "docker": ["AsyncDockerService"],
     "services": [
         "AsyncImagesService",

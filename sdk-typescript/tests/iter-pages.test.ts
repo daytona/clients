@@ -225,6 +225,7 @@ it('gives concurrent walks sharing one failed token exchange their own page curs
 const ITERATORS: readonly (readonly [string, string, (client: Daytona, url: string) => AsyncIterable<unknown>])[] = [
   ['sandboxes', 'sandboxes', (client) => client.v2.iter()],
   ['images', 'images', (client) => client.v2.images.iter()],
+  ['image builds', 'image_builds', (client) => client.v2.images.iterBuilds('img')],
   ['snapshots', 'snapshots', (client) => client.v2.snapshots.iter()],
   ['volumes', 'volumes', (client) => client.v2.volumes.iter()],
   ['secrets', 'secrets', (client) => client.v2.secrets.iter()],

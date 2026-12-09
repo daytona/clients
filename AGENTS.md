@@ -72,6 +72,7 @@ husky hooks. Scans need git 2.36 or later.
 | `sdk-typescript/` | `@daytona/sdk` — root client + `/v2` + `/v0` (bundled at publish), ESM + CJS |
 | `sdk-go/` | `go.daytona.com/sdk/v2` — flat public package `daytona`; generated wire types in `internal/gen/`, live tests in `e2e/` |
 | `cli/` | the `daytona` CLI (Go) |
+| `mcp/` | Apache-2.0 shared sandbox MCP tools, module `github.com/daytona/clients/mcp/v2` |
 | `contract/` | the machine-readable API contracts the SDKs and the CLI are built against |
 | `scripts/` | v0 bundling (+ the `scripts/v0-sdk-version` pin), release helpers, the changelog tool, the AX evals harness (`scripts/ax-evals/`) |
 | `changelog.d/` | changelog fragments, one per user-visible change (see below) |
@@ -125,6 +126,8 @@ Use Go's language conventions (`context.Context`, `time.Duration`, owned
 structs and `errors.Is` / `errors.As`), documented in
 [`sdk-go/DEVELOPMENT.md`](sdk-go/DEVELOPMENT.md). Go has one flat package and
 no bundled v0 namespace; the 0.x SDK remains a separate module.
+For `sandbox.mcp.endpoint`, Go's `MCPEndpointOptions.TTL` of 0 keeps the server
+default; Python and TypeScript instead omit the option and refuse an explicit 0.
 
 Versions are NOT bumped per PR, nor anywhere else in git: the tracked
 `version` fields in `sdk-python/pyproject.toml`, `sdk-typescript/package.json` and
@@ -163,6 +166,7 @@ the SDK does call fails as stale).
 | `contract/toolbox-openapi.json` | the client-callable in-sandbox toolbox surface, including the complete error-code catalog (`components.schemas.ErrorCode` + the `x-daytona-error-codes` / `x-daytona-generic-codes` status metadata) |
 | `contract/proxy-errors.json`, `contract/router-errors.json` | the error catalogs of the toolbox proxy and the API router |
 | `contract/sandbox-events-protocol.json` | the sandbox state events WebSocket protocol, as example frames both SDKs' event hubs are tested against |
+| `contract/relay-mac-vectors.json` | the API's relay MAC test vectors (secret, inputs, expected `X-Daytona-Relay` header), which the Daytona MCP's relay signer (`cli/internal/mcp/relay`) is tested against |
 
 - **Never hand-edit these files.** Maintainers refresh them from the platform.
   New surface appearing in the contract does **not** need immediate SDK
@@ -183,7 +187,8 @@ the SDK does call fails as stale).
     the automated refresh of that file: a pull request from the bot's own
     branch in this repository, where the bot is both author and committer of
     every commit on that branch that changes the file (the sandbox events
-    protocol has no refresh). Re-running does not clear a hand change to them, nor a rebase
+    protocol and the relay MAC vectors have none, so every change to either
+    needs the label). Re-running does not clear a hand change to them, nor a rebase
     or a merge that changes the file (a person commits it); a fresh bot run
     or the label does.
 
@@ -781,7 +786,8 @@ TypeScript tool).
     `ports`, `followBuildLogs()` (client and sandbox) `cursor` /
     `timeoutSeconds` / `onEvent`, `reservations.create()` / `createBulk()`
     `model` / `autoRenew`, `createBulk()` `minCount`, and
-    `sandbox.volumes.pull()` `timeoutSeconds`.
+    `sandbox.volumes.pull()` `timeoutSeconds`, and `sandbox.mcp.endpoint()`
+    `ttlSeconds`.
 - **Errors have one shape.** v2 category names are identical in both SDKs
   (`AuthenticationError` 401, `ForbiddenError` 403, `ClientTimeoutError` for
   the client's own timeout, ...); no `Daytona…` synonyms in v2. Errors carry

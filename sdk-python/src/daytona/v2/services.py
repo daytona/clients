@@ -26,6 +26,7 @@ from ._api_core import (
     REGISTRY_SET_KINDS,
     expect_create_image_resp,
     expect_image,
+    expect_image_builds_page,
     expect_images_page,
     expect_list_secrets_resp,
     expect_list_snapshots_resp,
@@ -81,6 +82,7 @@ from .types import (
     CreateReservationRequest,
     CreateReservationsBulkRequest,
     Image,
+    ImageBuild,
     JsonObject,
     JsonValue,
     ListResult,
@@ -489,6 +491,29 @@ class AsyncImagesService:
                 limit=limit,
                 platform=platform,
             ),
+            cursor,
+        ):
+            yield item
+
+    async def list_builds(
+        self, image: str, /, *, cursor: Optional[str] = None, limit: Optional[int] = None
+    ) -> ListResult[ImageBuild]:
+        """One page of an image's builds, by the image's ID or name, newest first.
+
+        Each build is one run of the image's Dockerfile on a dedicated builder.
+        An image that was not built from a Dockerfile has no builds. An image
+        that does not exist raises :class:`NotFoundError`.
+        """
+        path = f"/images/{_path(image, 'image')}/builds"
+        params = page_params(cursor, limit)
+        return expect_image_builds_page(await self._transport.send(RequestSpec("GET", path, params=params)))
+
+    async def iter_builds(
+        self, image: str, /, *, cursor: Optional[str] = None, limit: Optional[int] = None
+    ) -> AsyncIterator[ImageBuild]:
+        """Every build of an image, newest first, reading page by page."""
+        async for item in iter_pages(
+            lambda next_cursor: self.list_builds(image, cursor=next_cursor, limit=limit),
             cursor,
         ):
             yield item

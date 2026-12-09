@@ -382,6 +382,32 @@ queued builds continue to be observed until completion or a deadline.
 Cancellation stops awaiting a pending callback but cannot undo its side effects;
 make asynchronous callback work cancellation-aware when needed.
 
+### Image build history
+
+Each build is one run of an image's Dockerfile on a dedicated builder. An
+image reports its newest build as `image.lastBuild` (absent for an image that
+was not built from a Dockerfile, such as a registry import or a platform
+image), and `images.listBuilds(image)` returns one page of its builds, newest
+first, by the image's id or name; `images.iterBuilds(image)` walks every page:
+
+```ts
+for await (const build of daytona.v2.images.iterBuilds('my-worker')) {
+  console.log(build.id, build.status, build.cause, build.durationSeconds, build.error)
+}
+```
+
+`status` is `running`, `succeeded` or `failed`. A failed build's `cause` says
+who caused it: `build_command`, `build_deadline` or `image_too_large` (the
+Dockerfile or the image size), or `platform`; a build that failed because of
+the platform is not charged (`billable` is `false`). `chargeStatus` says where
+the build's charge stands. A value a later API adds reads `'unknown'`, with the
+API's value on `rawStatus`, `rawCause` or `rawChargeStatus`. Where the
+API serves image search, `images.list()` reads `lastBuild` from the search
+index, so it can briefly lag a build that just started or ended; elsewhere
+`images.list()` and `images.get()` read it at once. A value that is one image's
+id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
+`BadRequestError` (400, `BAD_REQUEST`), so pass the id.
+
 ### Surface overview
 
 - **`daytona.v2` client** — sandbox lifecycle (`create`, `get`, `list`, `iter`,
@@ -505,7 +531,7 @@ make asynchronous callback work cancellation-aware when needed.
   secret's name needs server support for aliases.
 - **`Sandbox`** — a serializable handle with `fork()`, `wait()` and
   the `process`, `fs`, `git`, `interpreter`, `pty`, `ports`, `volumes`,
-  `docker` and `computerUse` namespaces. Sandbox handles do not need explicit
+  `docker`, `mcp` and `computerUse` namespaces. Sandbox handles do not need explicit
   disposal. `autoDelete` defaults to `false`; pass `autoDelete: true` to a
   create, `get()` or `fork()` call to delete the sandbox on `await using` scope exit
   (explicit resource management: Node 24+, or TypeScript 5.2+ downlevelling;
@@ -518,6 +544,8 @@ make asynchronous callback work cancellation-aware when needed.
   The read-only `sandbox.accessToken` getter is the sandbox-scoped bearer the
   handle currently authenticates with: from create, a caller override, or a
   minted token. It is `undefined` until known and is never serialized.
+  To hand one sandbox to an agent framework, use
+  [`sandbox.mcp.endpoint()`](#sandbox-mcp-for-agent-frameworks).
   Sandbox metadata is read-only: use methods such as `setLabels()` to update it
   and `refreshData()` to reload it. Sandboxes expose `labels`, `cpu`, `cpuMax` (cores; 1 core =
   2 vCPUs; a macOS core is one Mac CPU), `memory`,
@@ -1386,6 +1414,82 @@ A timeout or an abort ends the SDK's wait, not the operation in the sandbox: a c
 times out can keep running and leave its destination directory behind, and a
 retry into the same path then fails because the destination is not empty.
 Clone into a new path, or remove the old one first.
+
+### Sandbox MCP for agent frameworks
+
+Most interactive clients should use the Daytona MCP. The Sandbox MCP is for
+code that gives an agent access to one sandbox:
+
+```ts
+const endpoint = await sandbox.mcp.endpoint({ ttlSeconds: 900 })
+// Give these directly to your framework's Streamable HTTP MCP client:
+const connection = {
+  url: endpoint.url,
+  headers: endpoint.headers,
+}
+const timeoutSeconds = endpoint.recommendedTimeoutSeconds // 660
+const requireApprovalFor = [
+  'sandbox_exec',
+  'sandbox_process_kill',
+  'sandbox_write_file',
+  'sandbox_edit_file',
+]
+```
+
+Configure the framework to use `connection`, a 660-second call timeout, and
+approval for **every** tool in `requireApprovalFor`. Tool annotations alone
+do not enforce approval; unattended agents may deliberately relax this policy.
+For `sandbox_exec` or `sandbox_process_logs` waits longer than 45 seconds, also
+send an MCP progress token (`_meta.progressToken`) with the tool call and set
+`wait_seconds` to the desired wait, at most 600. Without a progress token, the
+server keeps its 45-second call deadline regardless of the client's timeout.
+A longer client timeout does not force the server to wait longer: long commands
+can return a `process_id` to read or stop later. Frameworks must namespace
+tools when connecting several sandboxes, because their tool names match.
+
+The immutable endpoint contains `url`, bearer `headers`, RFC 3339 `expiresAt`,
+and `recommendedTimeoutSeconds`. `console.log` and `util.inspect` redact the
+headers; JSON serialization keeps them, so a client configuration built from
+the endpoint carries the bearer. Keep them private and never log the JSON.
+Call `endpoint()` again before `expiresAt` for longer runs; there is no automatic
+renewal. `ttlSeconds` must be a positive whole number at most 3600; omission
+uses the deployment's default. Revoking the parent API key does not immediately
+revoke a bearer already issued: it remains usable until its expiry.
+
+The helper grants eight tools:
+`sandbox_exec`, `sandbox_process_list`, `sandbox_process_logs`,
+`sandbox_process_kill`, `sandbox_read_file`, `sandbox_write_file`,
+`sandbox_edit_file`, and `sandbox_list_files`. It cannot mint preview, upload,
+or download links; your backend creates those with its own credentials.
+For narrower access, mint the token with `sandbox.createAccessToken()`
+(options type `CreateAccessTokenOptions`, exported from `@daytona/sdk/v2`),
+naming the operations and an empty `ports`: omitted `ports` grants every
+private-preview port.
+
+```ts
+// The four file tools only, with no private-preview access.
+const { accessToken } = await sandbox.createAccessToken({ operations: ['toolbox:fs'], ports: [] })
+// Execution and the three process tools: operations: ['toolbox:exec'], ports: []
+```
+
+Connect with the `url` of an endpoint from `sandbox.mcp.endpoint()` and the
+narrower token as the bearer (`Authorization: Bearer <accessToken>`), in place
+of the endpoint's headers. The URL does not depend on the token, so mint that
+endpoint with a short `ttlSeconds`: its own broader token goes unused. The
+narrower token lives for the `ttlSeconds` you give `createAccessToken()` (the
+deployment default when omitted).
+
+Always name the operations, never omit them or grant bare `toolbox` for
+MCP: older platforms must refuse rather than forward the connection.
+File-only access is not an isolation boundary inside the guest: an agent can
+write a script another process later runs.
+
+Endpoint creation mints credentials only; it neither probes availability nor
+resumes the sandbox. Resume a paused sandbox with your backend's credentials
+before handing it to an agent, or enable wake-on-request where supported.
+Organization regions use their regional endpoint. Sandbox MCP must be enabled
+on the deployment; otherwise connecting can return 403 or 404.
+Updating this SDK alone cannot enable it.
 
 ### Ports, computer use
 

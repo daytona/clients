@@ -25,6 +25,7 @@ import { DockerService } from './Docker.js'
 import { parseNetworkPolicyResponse, serializeNetworkPolicyInput } from './NetworkPolicy.js'
 import { PortsService } from './Ports.js'
 import { SandboxVolumesService } from './SandboxVolumes.js'
+import { SandboxMcpService } from './SandboxMcp.js'
 import { parseSandboxSecretsResponse, serializeSandboxSecretsInput } from './SandboxSecrets.js'
 import { ProcessService, PtyService, WAIT_READ_SLACK_MS } from './Process.js'
 import { systemMetricsFromWire } from './toolboxModels.js'
@@ -438,6 +439,7 @@ export class Sandbox {
   private dockerNamespace?: DockerService
   private portsNamespace?: PortsService
   private volumesNamespace?: SandboxVolumesService
+  private mcpNamespace?: SandboxMcpService
   private _hub?: WaitHub
 
   /** @internal */
@@ -551,6 +553,12 @@ export class Sandbox {
   public get volumes(): SandboxVolumesService {
     this.volumesNamespace ??= new SandboxVolumesService(INTERNAL, this.requireToolbox())
     return this.volumesNamespace
+  }
+
+  /** Connection details for handing this sandbox to an agent's MCP client. */
+  public get mcp(): SandboxMcpService {
+    this.mcpNamespace ??= new SandboxMcpService(INTERNAL, this)
+    return this.mcpNamespace
   }
 
   /**

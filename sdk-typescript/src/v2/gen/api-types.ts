@@ -46,6 +46,8 @@ export type EndpointListResponse = Omit<Schema<"SandboxPortPage">, 'ports'> & {
 }
 export type ForkRequest = Schema<"ForkSandboxRequest">
 export type ForkResponse = Schema<"ForkSandboxOperation">
+export type ImageBuild = Schema<"ImageBuild">
+export type ImageBuildPage = Schema<"ImageBuildPage">
 export type ImageListItem = Schema<"ImageListItem">
 export type ImagePage = Omit<Schema<"ImagePage">, 'images'> & {
   images: ImageListItem[]

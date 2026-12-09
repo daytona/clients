@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import type { ArtifactRetention, ImageOrigin, ImageSource, ImageStatus } from './types.js'
+import type { ArtifactRetention, ImageBuild, ImageOrigin, ImageSource, ImageStatus } from './types.js'
 
 /** SDK-owned image metadata, independent of the wire DTO. */
 export interface ImageModel {
@@ -30,4 +30,5 @@ export interface ImageModel {
   readonly default: boolean
   readonly deprecated: boolean
   readonly diskMib?: number
+  readonly lastBuild?: ImageBuild
 }

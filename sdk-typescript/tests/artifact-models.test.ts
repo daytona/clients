@@ -50,6 +50,22 @@ it.each([
   const image = await new ImagesService(INTERNAL, http).get('img-one')
   expect(image).toMatchObject({ id: 'img-one', status: 'ready' })
   expect(image).not.toHaveProperty('last_build')
+  if (lastBuild === null) expect(image.lastBuild).toBeUndefined()
+  else expect(image.lastBuild).toMatchObject({ rawStatus: lastBuild.status, rawChargeStatus: lastBuild.charge_status })
+})
+
+it.each([
+  ['no base image', null],
+  ['a base image', 'python:3.12-slim'],
+])('maps an image whose base_image reports %s', async (_label, baseImage) => {
+  const detail = await new ImagesService(INTERNAL, artifactApi(imageWire({ base_image: baseImage })).http).get('img-one')
+  const page = await new ImagesService(INTERNAL, artifactApi({ images: [imageWire({ base_image: baseImage })], next_cursor: null }).http).list()
+  for (const image of [detail, page.items[0]]) {
+    expect(image).toMatchObject({ id: 'img-one', status: 'ready' })
+    // Neither the wire spelling nor a camelCase field reaches the public model yet.
+    expect(image).not.toHaveProperty('base_image')
+    expect(image).not.toHaveProperty('baseImage')
+  }
 })
 
 it('normalizes absent image metadata to undefined, name and disk size included', () => {

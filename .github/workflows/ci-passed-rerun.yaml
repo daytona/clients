@@ -23,6 +23,7 @@ on:
       - Examples CI
       - Go SDK CI
       - License headers
+      - MCP CI
       - SDK CI
       - Secret scan
       - Tooling tests

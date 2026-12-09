@@ -59,7 +59,7 @@ func jsonInt(n int) string { b, _ := json.Marshal(n); return string(b) }
 func TestLoginUsesPlatformTokenOnIssuerAndCachesIt(t *testing.T) {
 	f := newFakeAPI(t)
 	is := installIssuer(t, f, 300)
-	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	mints := 0
 	f.handle("POST", "/projects/"+testProjP1+"/api-keys", func(w http.ResponseWriter, _ *http.Request) { mints++; w.WriteHeader(500) })
 	f.handle("GET", "/sandboxes", func(w http.ResponseWriter, r *http.Request) {
@@ -102,7 +102,7 @@ func TestLoginUsesPlatformTokenOnIssuerAndCachesIt(t *testing.T) {
 func TestPlatformTokenRejectedIsReexchangedOnce(t *testing.T) {
 	f := newFakeAPI(t)
 	is := installIssuer(t, f, 300)
-	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	var auths []string
 	f.handle("GET", "/sandboxes", func(w http.ResponseWriter, r *http.Request) {
 		a := r.Header.Get("Authorization")
@@ -133,7 +133,7 @@ func TestPlatformTokenRejectedIsReexchangedOnce(t *testing.T) {
 	// 403 stands: no re-exchange, exit 4.
 	f2 := newFakeAPI(t)
 	is2 := installIssuer(t, f2, 300)
-	f2.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f2.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	f2.on("DELETE", "/sandboxes/7fJk2mQpXv9dLc3RtY", 403, map[string]any{"code": "FORBIDDEN", "message": "permission denied", "source": "DAYTONA_API"})
 	f2.on("GET", "/sandboxes/7fJk2mQpXv9dLc3RtY", 200, sandboxDetailFixture("7fJk2mQpXv9dLc3RtY", "linux", "running"))
 	d2 := cfgDir(t)
@@ -315,7 +315,7 @@ func TestOrgLeaveReportsPartialFailureWhenLocalCleanupFails(t *testing.T) {
 func TestPlatformTokenExchangeResolvesDefaultProjectAlias(t *testing.T) {
 	f := newFakeAPI(t)
 	is := installIssuer(t, f, 300)
-	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	f.on("GET", "/orgs", 200, organizationsFixture())
 	f.on("GET", "/orgs/"+testOrgP+"/projects", 200, projectsFixture(testOrgP, "default"))
 	f.handle("GET", "/sandboxes", func(w http.ResponseWriter, r *http.Request) {
@@ -347,7 +347,7 @@ func TestPlatformTokenExchangeResolvesDefaultProjectAlias(t *testing.T) {
 // `/orgs//projects`.
 func TestStaticKeyWithProjectNameAndNoOrgPassesThrough(t *testing.T) {
 	f := newFakeAPI(t)
-	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	f.handle("GET", "/sandboxes", func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"sandboxes":[],"next_cursor":null}`))
 	})
@@ -368,7 +368,7 @@ func TestStaticKeyWithProjectNameAndNoOrgPassesThrough(t *testing.T) {
 // same cache entry as its lowercase spelling.
 func TestProjectKeyCacheKeyedByCanonicalProjectID(t *testing.T) {
 	f := newFakeAPI(t)
-	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	f.on("GET", "/orgs", 200, organizationsFixture())
 	f.on("GET", "/orgs/"+testOrgP+"/projects", 200, projectsFixture(testOrgP, "default"))
 	f.on("GET", "/orgs/"+testOrgA+"/projects", 200, projectsFixture(testOrgA, "default"))
