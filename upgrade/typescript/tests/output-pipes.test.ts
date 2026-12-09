@@ -3,25 +3,30 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 import { contents, invoke, temporaryProject } from './helpers.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 
-it.skipIf(process.platform === 'win32').each(['--print', '--dry'])('exits cleanly when the %s reader closes early', flag => {
-  // Given a preview larger than the pipe buffer, consumed by a one-byte reader.
+it.skipIf(process.platform === 'win32').each(['--print', '--dry'])('exits cleanly when the %s reader closes early', async flag => {
+  // Given a preview larger than the pipe buffer, consumed by a reader that closes after the first chunk.
   const root = temporaryProject({ 'package.json': JSON.stringify({
     dependencies: { '@daytonaio/sdk': '0.224.0' }, description: 'x'.repeat(512_000),
   }) });
   // When
-  const result = spawnSync('bash', ['-o', 'pipefail', '-c',
-    '"$1" "$2" "$3" --force --yes "$4" | head -c 1 >/dev/null',
-    'pipe-test', process.execPath, cli, root, flag], { encoding: 'utf8' });
+  const child = spawn(process.execPath, [cli, root, '--force', '--yes', flag], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.setEncoding('utf8').on('data', (chunk: string) => { stderr += chunk; });
+  child.stdout.once('data', () => child.stdout.destroy());
+  const status = await new Promise<number | null>((resolve, reject) => {
+    child.once('error', reject);
+    child.once('close', code => resolve(code));
+  });
   // Then
-  expect(result.status, result.stderr).toBe(0);
-  expect(result.stderr).toBe('');
+  expect(status, stderr).toBe(0);
+  expect(stderr).toBe('');
 });
 
 it('separates printed files and the report when files have no final newline', async () => {

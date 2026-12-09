@@ -59,6 +59,11 @@ type Image struct {
 	Deprecated bool
 	// DiskGiB is the disk size in GiB, or nil when unreported.
 	DiskGiB *float64
+	// LastBuild is the image's newest build, or nil for an image that was not
+	// built from a Dockerfile (every platform image included). In List results
+	// it is read from the search index, so it can briefly lag a build that
+	// just started or ended; Get reads it at once.
+	LastBuild *ImageBuild
 }
 
 // ImageStatus is an image's build status; future values map to ImageStatusUnknown.

@@ -291,6 +291,7 @@ async def test_a_retry_after_header_hint(
 _ITERATORS = [
     ("sandboxes", "sandboxes", lambda root, _sandbox: root.v2.iter()),
     ("images", "images", lambda root, _sandbox: root.v2.images.iter()),
+    ("image builds", "image_builds", lambda root, _sandbox: root.v2.images.iter_builds("img")),
     ("snapshots", "snapshots", lambda root, _sandbox: root.v2.snapshots.iter()),
     ("volumes", "volumes", lambda root, _sandbox: root.v2.volumes.iter()),
     ("secrets", "secrets", lambda root, _sandbox: root.v2.secrets.iter()),

@@ -142,5 +142,11 @@
   },
   "engines": {
     "node": ">=22.15.0"
+  },
+  "overrides": {
+    "glob": "^14.0.6",
+    "test-exclude": {
+      "minimatch": "^11.0.8"
+    }
   }
 }

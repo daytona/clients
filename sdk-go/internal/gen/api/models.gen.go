@@ -2978,6 +2978,12 @@ type CpuCatalog struct {
 
 // CpuCatalogRegion CPU defaults for one included region.
 type CpuCatalogRegion struct {
+	// AutomaticPlacement Whether a create can be placed in this region without naming it: one
+	// that names no region (when no default region is pinned) or names a
+	// region that contains this one. `false`: only a create that names this
+	// region lands here. Not a health or capacity signal.
+	AutomaticPlacement bool `json:"automatic_placement"`
+
 	// DefaultArch Default CPU architecture for an unhinted create.
 	DefaultArch CpuArchitecture `json:"default_arch"`
 
@@ -3796,6 +3802,12 @@ type Image struct {
 	// Anonymous Whether the image has no permanent name.
 	Anonymous bool `json:"anonymous"`
 
+	// BaseImage The base image reference of the final stage of the Dockerfile, as
+	// written in its `FROM`. Null for an image that was not built from a
+	// Dockerfile, for a Dockerfile image built before this field existed,
+	// and for a base reference that the API does not store.
+	BaseImage *string `json:"base_image,omitempty"`
+
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
 
@@ -3979,6 +3991,12 @@ type ImageConversion struct {
 type ImageListItem struct {
 	// Anonymous Whether the image has no permanent name.
 	Anonymous bool `json:"anonymous"`
+
+	// BaseImage The base image reference of the final stage of the Dockerfile, as
+	// written in its `FROM`. Null for an image that was not built from a
+	// Dockerfile, for a Dockerfile image built before this field existed,
+	// and for a base reference that the API does not store.
+	BaseImage *string `json:"base_image,omitempty"`
 
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
@@ -6136,6 +6154,11 @@ type RegionList struct {
 	// names no region to this region's `api_base_url`. `null` when that
 	// region is not listed.
 	DefaultRegionId *string `json:"default_region_id"`
+
+	// DefaultRegionPinned Whether a create that names no region is placed in the default region.
+	// `true` when the project or organization sets one. `false`: the create
+	// is placed in a region that accepts automatic placement.
+	DefaultRegionPinned bool `json:"default_region_pinned"`
 
 	// Regions Every listed region in tree order: Earth first, then each region followed by the regions inside it.
 	Regions []Region `json:"regions"`

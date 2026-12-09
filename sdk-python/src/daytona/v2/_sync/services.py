@@ -22,6 +22,7 @@ from ..types import (
     BucketOptions,
     CpuArch,
     Image,
+    ImageBuild,
     ListResult,
     MacCatalog,
     MacModel,
@@ -236,6 +237,12 @@ class ImagesService:
             )
         )
 
+    def iter_builds(
+        self, image: str, /, *, cursor: Optional[str] = None, limit: Optional[int] = None
+    ) -> Iterator[ImageBuild]:
+        """Every build of an image, newest first, reading page by page."""
+        return self._bridge.iterate(self._impl.iter_builds(image, cursor=cursor, limit=limit))
+
     def list(
         self,
         *,
@@ -270,6 +277,17 @@ class ImagesService:
                 platform=platform,
             )
         )
+
+    def list_builds(
+        self, image: str, /, *, cursor: Optional[str] = None, limit: Optional[int] = None
+    ) -> ListResult[ImageBuild]:
+        """One page of an image's builds, by the image's ID or name, newest first.
+
+        Each build is one run of the image's Dockerfile on a dedicated builder.
+        An image that was not built from a Dockerfile has no builds. An image
+        that does not exist raises :class:`NotFoundError`.
+        """
+        return self._bridge.call(lambda: self._impl.list_builds(image, cursor=cursor, limit=limit))
 
     def promote(self, image_id: str, name: str, /) -> Image:
         """Name an ANONYMOUS image, making it permanent (``PATCH /images/{id}``).

@@ -123,6 +123,7 @@ daytona sandbox create --image py312 --volume shared:/models:ro   # read-only: b
 daytona snapshot create <id> --name saved-state
 daytona sandbox create-from-snapshot saved-state --name resumed   # resume a memory snapshot
 daytona image build my-app --context .  # honours .dockerignore
+daytona image builds my-app            # the image's builds, newest first: status, cause, duration
 daytona image capture <id> --name py312-after-setup
 daytona image create --ref python:3.12 --idle-expiry 24h   # anonymous: deleted after 24h unused
 daytona sandbox exec <id> --tag build -- make   # then: daytona sandbox process kill-all <id> --tag build
@@ -209,9 +210,13 @@ AVAILABLE. PRICE MULTIPLIER is what
 a create naming the region is billed at, relative to `earth`. It is read for
 the selected organization after `daytona login` with `read:billing`; with an
 API key or without that permission the table shows `-` and JSON/YAML output
-carries `"price_multiplier": null`. The region a create that names no region
-goes to is marked `(default)`; JSON/YAML output carries it as
-`default_region_id` next to `items` (`null` when it is not listed).
+carries `"price_multiplier": null`. When the project or organization sets a
+default region, a create that names no region goes there and the table marks
+it `(default)`; otherwise such a create is placed in a region that accepts
+automatic placement and no row is marked. JSON/YAML output carries
+`default_region_id` (`null` when that region is not listed) and
+`default_region_pinned` (whether a create that names no region goes to it)
+next to `items`.
 `--region` keeps its name on create,
 search and catalog commands. On a sandbox create, omitting it falls back to the
 project's default, then the organization's, then `earth`; `earth` means
@@ -264,7 +269,13 @@ references locally.
 
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import
-failures include the recorded build error and its code when available. A timeout
+failures include the recorded build error and its code when available.
+`daytona image builds <id-or-name>` lists the image's builds, newest first
+(`--all` for every page, `-o json` for the full records); a failed build's
+`CAUSE` is `build_command`, `build_deadline`, `image_too_large` or `platform`
+(not charged), `CHARGE` is where the build's charge stands, and `image get`
+shows the newest build as `last_build`. A value that is one image's id and
+another image's name is refused as ambiguous (400 `BAD_REQUEST`); pass the id. A timeout
 on `image create`, `build`, `capture` or `snapshot create` includes the pending
 resource id and its `get` command; the operation keeps running on the server.
 `image capture` and `snapshot create` need `write:sandboxes` in addition to
@@ -560,7 +571,7 @@ The CLI itself sends no telemetry of its own.
 | `sandbox process` | `list`, `get`, `wait`, `signal`, `kill`, `kill-all` (needs process containment: not on macOS), `logs`, `attach` |
 | `sandbox docker` | `status` |
 | `sandbox session` | `create`, `list`, `get`, `run`, `start`, `commands`, `delete` |
-| `image` | `create`, `build`, `capture`, `promote`, `list`, `get`, `delete`, `logs` |
+| `image` | `create`, `build`, `capture`, `promote`, `list`, `get`, `delete`, `logs`, `builds` |
 | `snapshot` | `create`, `list`, `get`, `delete` |
 | `volume` | `create`, `list`, `get`, `delete` |
 | `reservation` | `create`, `get`, `list`, `renew`, `update` |
@@ -1224,9 +1235,9 @@ without any changes is a usage error.
   always an array. `sandbox search` asks one API and prints
   `{"items": [...], "total": N, "total_relation": "eq" | "gte"}` plus
   `next_cursor` when another page exists (no `incomplete`). `region list` adds
-  `default_region_id`, and `cpu-type list` adds the catalog's `regions` (each
-  region's `default_arch` and `default_type`) and `arches`, as the API sent
-  them. `cpu-type list` and `mac-model list` print the same
+  `default_region_id` and `default_region_pinned`, and `cpu-type list` adds
+  the catalog's `regions` (each region's `default_arch`, `default_type` and
+  `automatic_placement`) and `arches`, as the API sent them. `cpu-type list` and `mac-model list` print the same
   envelope with or without `--region` (with `--region`, `mac-model list` items
   are the region's catalog entries: `model`, `available`, `price`).
 - `--follow` with `-o json` streams NDJSON, one object per line:

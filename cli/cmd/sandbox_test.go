@@ -33,7 +33,7 @@ func TestSandboxCommands_routeAndRenderJSON(t *testing.T) {
 			args: []string{"sandbox", "create", "--image", "python:3.12", "--env", "A=B", "--label", "team=cli", "--idle-timeout", "10m", "--on-idle-timeout", "delete"},
 			expected: []expectedRequest{
 				{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"image":"python:3.12","env":{"A":"B"},"labels":{"team":"cli"},"lifecycle_policy":{"idle_expiry_seconds":600,"on_idle_timeout":"delete"}}`, response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`},
-				{method: http.MethodGet, path: "/regions", status: 200, response: fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil})},
+				{method: http.MethodGet, path: "/regions", status: 200, response: fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil, "default_region_pinned": false})},
 				{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")},
 			},
 			wantExit: 0,
@@ -51,7 +51,7 @@ func TestSandboxCommands_routeAndRenderJSON(t *testing.T) {
 			args: []string{"sandbox", "list", "--limit", "1"},
 			expected: []expectedRequest{
 				searchNotConfiguredRequest("/sandboxes/search"),
-				{method: http.MethodGet, path: "/regions", status: 200, response: fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil})},
+				{method: http.MethodGet, path: "/regions", status: 200, response: fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil, "default_region_pinned": false})},
 				{method: http.MethodGet, path: "/sandboxes", query: "limit=1", status: 200, response: sandboxPageFixture("11111111-1111-1111-1111-111111111111", "c1")},
 			},
 			wantExit: 0,
@@ -323,7 +323,7 @@ func TestTrimSandboxPage_preservesDeferredRegionWithoutLocalNextCursor(t *testin
 
 func TestSandboxListAll_preservesBareHomeCursorAcrossPages(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "list", "--all", "--limit", "1"}, []expectedRequest{searchNotConfiguredRequest("/sandboxes/search"),
-		{method: http.MethodGet, path: "/regions", status: 200, response: fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil})},
+		{method: http.MethodGet, path: "/regions", status: 200, response: fixtureJSON(map[string]any{"regions": regionCatalogFixture("region-c", "Region C", "group-a", "group-b"), "default_region_id": nil, "default_region_pinned": false})},
 		{method: http.MethodGet, path: "/sandboxes", query: "limit=1", status: 200, response: fixtureJSON(map[string]any{"sandboxes": []any{sandboxPageItemFixture("11111111-1111-1111-1111-111111111111", "home-c1", "one", "region-c", "2026-09-13T00:00:02Z")}, "next_cursor": "home-c1"})},
 		{method: http.MethodGet, path: "/sandboxes", query: "cursor=home-c1&limit=1", status: 200, response: fixtureJSON(map[string]any{"sandboxes": []any{sandboxPageItemFixture("22222222-2222-2222-2222-222222222222", "home-c2", "two", "region-c", "2026-09-13T00:00:01Z")}})},
 	})

@@ -44,7 +44,7 @@ func TestSandboxCreate_noWaitPrintsDetailWithoutAccessToken(t *testing.T) {
 func TestSandboxCreate_failedWaitNamesTheCreatedSandbox(t *testing.T) {
 	_, _, err := runCLI(t, []string{"sandbox", "create", "--timeout", "1s"}, []expectedRequest{
 		{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{}`, response: ga2CreateAck},
-		{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null}`},
+		{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null,"default_region_pinned":false}`},
 		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 403, response: `{"code":"FORBIDDEN","message":"no","source":"DAYTONA_API"}`},
 	})
 	require.Error(t, err)
@@ -141,7 +141,7 @@ func TestSandboxCreate_serverWaitSetsWaitSeconds(t *testing.T) {
 	require.ErrorContains(t, err, "--server-wait has no effect with --no-wait")
 	_, _, err = runCLI(t, []string{"sandbox", "create", "--server-wait", "0s", "--timeout", "1s"}, []expectedRequest{
 		{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"wait_seconds":0}`, response: ga2CreateAck},
-		{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null}`},
+		{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null,"default_region_pinned":false}`},
 		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running")},
 	})
 	require.NoError(t, err)
@@ -339,7 +339,7 @@ func TestSandboxDelete_noWaitPrintsDetailOrTheOperationWhenGone(t *testing.T) {
 
 func TestSandboxList_cursorNamingAnUnknownRegionIsRefused(t *testing.T) {
 	_, _, err := runCLI(t, []string{"sandbox", "list", "--cursor", "nosuchregion:abc"}, []expectedRequest{searchNotConfiguredRequest("/sandboxes/search"),
-		{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"]}],"default_region_id":null}`},
+		{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[{"id":"region-b","name":"Region B","available":true,"parent_region_ids":["earth"]}],"default_region_id":null,"default_region_pinned":false}`},
 	})
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
@@ -436,7 +436,7 @@ func projectKeyFixture() map[string]any {
 func TestStaticKey_projectOverrideMustMatchTheKey(t *testing.T) {
 	f := newFakeAPI(t)
 	f.on("GET", "/api-keys/current", 200, projectKeyFixture())
-	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil})
+	f.on("GET", "/regions", 200, map[string]any{"regions": []any{}, "default_region_id": nil, "default_region_pinned": false})
 	f.on("GET", "/sandboxes", 200, map[string]any{"sandboxes": []any{}})
 	base := []string{"--api-url", f.srv.URL, "--api-key", "k"}
 
