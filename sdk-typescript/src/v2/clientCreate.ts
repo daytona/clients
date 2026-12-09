@@ -12,8 +12,8 @@ import type { Sandbox, SandboxConnectOptionsFromCreate } from './Sandbox.js'
 import { artifactRefOf, imageOptionsBody, isImageBuilder } from './Image.js'
 import type { Image, ImageBuilder } from './Image.js'
 import type { ImagesService } from './Images.js'
-import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, optionalSeconds, snapshotOptions, waitDeadline } from './options.js'
-import { assertCreateNestedOptions, BUILD_CREATE_KEYS, RESOURCES_KEYS, withoutNullOptions } from './clientOptionKeys.js'
+import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, optionalSeconds, waitDeadline } from './options.js'
+import { assertCreateNestedOptions, BUILD_CREATE_KEYS, withoutNullOptions } from './clientOptionKeys.js'
 import { createRegion, createWaitSeconds, MAX_WIRE_WAIT_SECONDS, rejectV0Target } from './clientCreateOptions.js'
 import { linuxCreateRequest } from './clientCreateRequests.js'
 import { isRfc3339 } from './rfc3339.js'
@@ -133,15 +133,14 @@ export async function buildSandboxImage(images: ImagesService, builder: ImageBui
   if (!isImageBuilder(builder)) throw badRequest('createFromBuild expects an ImageBuilder')
   rejectV0Target(options)
   assertKnownOptions('CreateFromBuildOptions', options, BUILD_CREATE_KEYS, { timeout: 'buildTimeoutSeconds' })
-  // An own-key copy read through prototypes: the rest spread below keeps inherited options.
-  options = withoutNullOptions(snapshotOptions('CreateFromBuildOptions', options, BUILD_CREATE_KEYS) ?? options)
-  assertKnownOptions('Resources', options.resources, RESOURCES_KEYS)
+  // A copy read through prototypes and getters: the rest spread below keeps inherited options.
+  options = withoutNullOptions(options, BUILD_CREATE_KEYS, 'Resources')
   assertCreateNestedOptions(options)
   const region = createRegion(options)
   createWaitSeconds(options.waitSeconds)
   const { buildTimeoutSeconds, idleExpirySeconds, ...createOptions } = options
-  // `null` is Python's `None`: no build bound.
-  const budget = optionalSeconds('buildTimeoutSeconds', buildTimeoutSeconds === null ? undefined : buildTimeoutSeconds)
+  // withoutNullOptions left a `null` out: Python's `None`, no build bound.
+  const budget = optionalSeconds('buildTimeoutSeconds', buildTimeoutSeconds)
   // Every create option is validated before the (billed) build: a caller
   // error must not cost a build first. The image id is not known yet.
   linuxCreateRequest('img_pending', createOptions)

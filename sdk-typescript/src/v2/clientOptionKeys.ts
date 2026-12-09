@@ -5,6 +5,7 @@
 
 import { isBlank } from './pyText.js'
 import { assertKnownOptions, assertLabels, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys } from './options.js'
+import type { OptionKeys } from './options.js'
 import type {
   CreateRequestBaseOptions, CreateSandboxOptions, CreateSandboxFromSnapshotOptions,
   CreateMacosSandboxOptions, CreateFromBuildOptions, FindByNameOptions, GetLimitsOptions,
@@ -60,53 +61,59 @@ export const NULL_MEANS_OMITTED: ReadonlySet<string> = new Set([
 ])
 
 /**
- * The options with every `null` that Python reads as an omitted `None`
- * removed (a copy; read through prototypes, as the key check is).
+ * A copy of the options with every `null` that Python reads as an omitted
+ * `None` left out. Each key `known` lists is read once, through prototypes
+ * and getters (a class instance's accessors included), as
+ * `snapshotOptions` reads them; the caller has checked the keys. The nested
+ * `resources`, `lifecyclePolicy`, `ports` and `volumes` entries are copied
+ * the same way, after their own key check, so the request and its checks see
+ * one read of each field.
  * @internal
  */
-export function withoutNullOptions<T extends object>(options: T): T {
+export function withoutNullOptions<T extends object>(options: T, known: OptionKeys<T>, resources?: 'Resources' | 'MacosResources'): T {
   if (typeof options !== 'object' || options === null) return options
-  let copy: Record<string, unknown> | undefined
-  const edit = (): Record<string, unknown> => {
-    // SAFETY: an options object is a string-keyed record.
-    copy ??= Object.fromEntries(enumerableEntries(options as Readonly<Record<string, unknown>>))
-    return copy
-  }
-  for (const key of NULL_MEANS_OMITTED) {
-    if (Reflect.get(options, key) === null) edit()[key] = undefined
-  }
+  const copy = knownValues(options, Object.keys(known), (key) => NULL_MEANS_OMITTED.has(key))
   // The fields of nested option objects follow the same rule as their Python
   // dataclass fields: every `Resources` / `MacosResources` field and a volume
   // mount's `subpath` / `readOnly` default to `None`. A port entry's `port`
   // and `proto`, and a mount's `volumeId` / `mountPath`, are refused as
   // `None` is; the lifecycle and network policy validators already read null
   // as Python does.
-  const resources: unknown = Reflect.get(options, 'resources')
-  if (isRecord(resources) && Object.values(resources).some((value) => value === null)) {
-    edit().resources = withoutNulls(resources, Object.keys(resources))
+  if (resources !== undefined && copy.resources !== undefined) {
+    const keys = resources === 'Resources' ? RESOURCES_KEYS : MACOS_RESOURCES_KEYS
+    copy.resources = nestedCopy(resources, copy.resources, keys, () => true)
   }
-  const volumes: unknown = Reflect.get(options, 'volumes')
-  if (Array.isArray(volumes) && volumes.some((volume) => isRecord(volume) && (volume.subpath === null || volume.readOnly === null))) {
-    edit().volumes = volumes.map((volume: unknown) => isRecord(volume) ? withoutNulls(volume, ['subpath', 'readOnly']) : volume)
+  // Anything but an options object gets the lifecycle validator's own message.
+  const policy = copy.lifecyclePolicy
+  if (typeof policy === 'object' && policy !== null && !Array.isArray(policy)) {
+    copy.lifecyclePolicy = nestedCopy('LifecyclePolicyOptions', policy, LIFECYCLE_POLICY_KEYS, () => false)
   }
-  // SAFETY: the same keys and values, with Python's omitted `None`s left out.
-  return (copy ?? options) as T
+  if (Array.isArray(copy.ports)) {
+    copy.ports = copy.ports.map((port: unknown) => nestedCopy('PortMapping', port, PORT_KEYS, () => false))
+  }
+  if (Array.isArray(copy.volumes)) {
+    copy.volumes = copy.volumes.map((volume: unknown) => nestedCopy('VolumeMount', volume, VOLUME_KEYS, (key) => key === 'subpath' || key === 'readOnly'))
+  }
+  // SAFETY: the known keys and their values, with Python's omitted `None`s left out.
+  return copy as T
 }
 
-function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
+/** A nested options entry, checked as an options object with known keys, then copied by {@link knownValues}. */
+function nestedCopy<T>(typeName: string, value: unknown, known: OptionKeys<T>, nullOmitted: (key: string) => boolean): Record<string, unknown> {
+  assertOptionsObject(typeName, value)
+  assertKnownOptions(typeName, value, known)
+  return knownValues(value, Object.keys(known), nullOmitted)
 }
 
-function withoutNulls(value: Readonly<Record<string, unknown>>, keys: readonly string[]): Record<string, unknown> {
-  const copy = Object.fromEntries(enumerableEntries(value))
-  for (const key of keys) if (copy[key] === null) copy[key] = undefined
+/** Each of `keys` read once from `value` (prototypes and getters included); unset and omitted-null values are left out. */
+function knownValues<T extends object>(value: T, keys: readonly string[], nullOmitted: (key: string) => boolean): Record<string, unknown> {
+  const copy: Record<string, unknown> = {}
+  for (const key of keys) {
+    const entry: unknown = Reflect.get(value, key)
+    if (entry === undefined || (entry === null && nullOmitted(key))) continue
+    copy[key] = entry
+  }
   return copy
-}
-
-function enumerableEntries(options: Readonly<Record<string, unknown>>): [string, unknown][] {
-  const entries: [string, unknown][] = []
-  for (const key in options) entries.push([key, Reflect.get(options, key)])
-  return entries
 }
 
 /** The create options whose values are checked before any request (shared by every create route). */

@@ -10,7 +10,7 @@ import type { ProcessBinding } from './ProcessRun.js'
 import { BadRequestError, ProcessNotFoundError, SessionNotFoundError } from './errors/DaytonaError.js'
 import { assertInternal, INTERNAL } from './internal.js'
 import type { Internal } from './internal.js'
-import { assertKnownOptions, optionKeys } from './options.js'
+import { optionKeys, snapshotOptions } from './options.js'
 import { refuseDotSegment } from './pathSegment.js'
 import { shellCommand } from './ProcessWire.js'
 import { identityText, inspectAsString } from '../diagnostics.js'
@@ -115,14 +115,14 @@ export class Session {
 
   /** Run in this shell, wait, and collect output using the process run path. */
   public async run(command: string, options: SessionRunOptions = {}): Promise<ProcessResult> {
-    assertKnownOptions('SessionRunOptions', options, SESSION_RUN_OPTION_KEYS)
+    options = snapshotOptions('SessionRunOptions', options, SESSION_RUN_OPTION_KEYS) ?? {}
     const { timeoutSeconds, keepLogs, signal, ...start } = options
     return runProcess(this.binding, { ...start, cmd: shellCommand(command), kind: 'exec', sessionId: this.id }, { timeoutSeconds, keepLogs, signal, what: 'session run' })
   }
 
   /** Queue a command and return its handle without waiting for completion. */
   public async start(command: string, options: SessionStartOptions = {}): Promise<ProcessHandle> {
-    assertKnownOptions('SessionStartOptions', options, SESSION_START_OPTION_KEYS)
+    options = snapshotOptions('SessionStartOptions', options, SESSION_START_OPTION_KEYS) ?? {}
     return startProcess(this.binding.transport, this.sandboxId, { ...options, cmd: shellCommand(command), kind: 'exec', sessionId: this.id, stdin: options.stdin ?? 'closed', keepLogs: options.keepLogs ?? 'on_exit_ttl' })
   }
 
