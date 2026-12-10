@@ -79,8 +79,8 @@ from .image import ImageBuilder
 from .types import (
     BucketOptions,
     CpuArch,
-    CreateReservationRequest,
     CreateReservationRenewalRequest,
+    CreateReservationRequest,
     CreateReservationsBulkRequest,
     Image,
     ImageBuild,

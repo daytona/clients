@@ -93,8 +93,8 @@ func (s *Reservations) Renew(ctx context.Context, id string, opts *RenewReservat
 	if opts != nil {
 		options = *opts
 	}
-	if err := checkReservationPeriods(options.Periods); err != nil {
-		return nil, err
+	if validationErr := checkReservationPeriods(options.Periods); validationErr != nil {
+		return nil, validationErr
 	}
 	key, err := reservationKey(options.IdempotencyKey)
 	if err != nil {
@@ -102,8 +102,9 @@ func (s *Reservations) Renew(ctx context.Context, id string, opts *RenewReservat
 	}
 	request := apiRequest{Method: http.MethodPost, Path: "/reservations/" + segment + "/renew", IdempotencyKey: key}
 	if options.Periods != 0 {
-		periods := int32(options.Periods)
-		request.Body = gen.CreateReservationRenewalRequest{Periods: &periods}
+		request.Body = struct {
+			Periods int `json:"periods"`
+		}{Periods: options.Periods}
 	}
 	return s.read(ctx, request)
 }
@@ -116,7 +117,9 @@ func (s *Reservations) Update(ctx context.Context, id string, autoRenew bool) (*
 
 // UpdateWithOptions changes one or both renewal settings. At least one
 // setting must be supplied. A reservation that is no longer live returns ErrConflict.
-func (s *Reservations) UpdateWithOptions(ctx context.Context, id string, opts UpdateReservationOptions) (*MacReservation, error) {
+func (s *Reservations) UpdateWithOptions(
+	ctx context.Context, id string, opts UpdateReservationOptions,
+) (*MacReservation, error) {
 	segment, err := pathSegment(id)
 	if err != nil {
 		return nil, err
