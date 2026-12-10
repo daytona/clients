@@ -1,0 +1,1 @@
+**Sandbox fork idempotency** — Pass `idempotency_key` in Python, `idempotencyKey` in TypeScript, `IdempotencyKey` in Go, or `--idempotency-key` in the CLI. Retry the same fork with the same key to get its original sandbox ID. If you omit the key, each call gets a fresh key, even for named forks.

@@ -561,6 +561,14 @@ export interface ForkOptions {
   /** Wait budget in seconds; default 60; `0` returns immediately after acceptance; a value above about 24.8 days (the timer maximum) waits with no deadline. */
   readonly waitSeconds?: number
   readonly autoDelete?: boolean
+  /**
+   * Reuse the key with the same source and fork options to get the same sandbox.
+   * Omitting it generates a fresh key per call, even for named forks.
+   * A different fork with the same key throws `ConflictError`. If the original
+   * fork is no longer available, the API throws `GoneError`. Deleting the fork
+   * releases its key.
+   */
+  readonly idempotencyKey?: string
 }
 
 export interface CreateRequestBaseOptions {

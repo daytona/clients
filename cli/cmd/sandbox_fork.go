@@ -12,11 +12,13 @@ import (
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/workload"
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 )
 
 func newSandboxForkCommand() *cobra.Command {
 	name := ""
+	idempotencyKey := ""
 	memory := false
 	cmd := newSandboxActionCommand("fork", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
 		macos := resolved.Detail.Class == workload.ClassMacOS
@@ -38,13 +40,18 @@ func newSandboxForkCommand() *cobra.Command {
 				body.Memory = &memory
 			}
 		}
+		key := idempotencyKey
+		if !cmd.Flags().Changed("idempotency-key") {
+			key = uuid.NewString()
+		}
+		headers := http.Header{"Idempotency-Key": {key}}
 		attempts := 0
 		var resp api.Raw[gen.ForkSandboxOperation]
 		if err := retrySandboxTransition(cmd.Context(), func() error {
 			attempts++
-			return resolved.Client.Do(cmd.Context(), http.MethodPost, fmt.Sprintf("/sandboxes/%s/fork", url.PathEscape(resolved.Detail.Id)), nil, body, &resp)
+			return resolved.Client.DoWithHeaders(cmd.Context(), http.MethodPost, fmt.Sprintf("/sandboxes/%s/fork", url.PathEscape(resolved.Detail.Id)), nil, headers, body, &resp)
 		}); err != nil {
-			return nil, "", "", err
+			return nil, "", "", withRetryKeyHint(err, key)
 		}
 		status := resolved.Detail.Status
 		if attempts > 1 && !FromContext(cmd.Context()).Globals.NoWait {
@@ -69,8 +76,16 @@ func newSandboxForkCommand() *cobra.Command {
 		return resp, resp.V.Id, waitFor, nil
 	})
 	cmd.Flags().StringVar(&name, "name", "", "fork name")
+	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "idempotency key")
+	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Flags().Changed("idempotency-key") {
+			return checkIdempotencyKey(idempotencyKey, "--idempotency-key")
+		}
+		return nil
+	}
 	cmd.Flags().BoolVar(&memory, "memory", false, "include the source's memory, so the fork continues its running processes (the default on Linux); --memory=false copies only the disk and does not pause the source; a macOS fork is always disk only")
 	cmd.Long = "Fork a sandbox.\nA sandbox still starting, stopping or pausing is retried for up to 30 seconds before the fork is accepted." +
+		"\nRetry with the same source, options and --idempotency-key to get the same fork. By default, each invocation uses a fresh key." +
 		sandboxActionPersistenceNote("fork") + "\nA sandbox with attached volumes cannot fork (409).\nExample:\n  daytona sandbox fork <id>"
 	return cmd
 }

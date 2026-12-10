@@ -7142,14 +7142,13 @@ describe('toolbox service request shaping', () => {
     const client = new Daytona({ apiKey: 'key' })
     const sandbox = lazySandbox(client, { sandboxId: 'sbx', sandboxClass: 'linux' }, { toolboxUrl: 'http://10.0.0.7:2280' })
     const api = clientInstance(client)
-    const post = jest.spyOn(api, 'post').mockResolvedValueOnce({ data: { id: 'forked', class: 'linux', toolbox_proxy_url: 'https://proxy.example', name: 'forked', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [], forked_from: 'source', status: 'pending' } })
+    jest.spyOn(api, 'post').mockResolvedValueOnce({ data: { id: 'forked', class: 'linux', toolbox_proxy_url: 'https://proxy.example', name: 'forked', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [], forked_from: 'source', status: 'pending' } })
     jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { id: 'forked', class: 'linux', status: 'pending', name: 'forked', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
 
     const forked = await sandbox.fork({ waitSeconds: 0 })
 
     expect(forked.toolboxProxyUrl).toBe('https://proxy.example/forked')
     expect(forked.toolboxProxyUrl).not.toBe(sandbox.toolboxProxyUrl)
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/fork', {})
   })
 
   it('sends memory on fork only when given', async () => {
@@ -7167,8 +7166,10 @@ describe('toolbox service request shaping', () => {
 
     expect((await sandbox.fork({ name: 'disk', memory: false, waitSeconds: 0 })).id).toBe('a')
     expect((await sandbox.fork({ waitSeconds: 0 })).id).toBe('b')
-    expect(post).toHaveBeenNthCalledWith(1, '/sandboxes/sbx/fork', { name: 'disk', memory: false })
-    expect(post).toHaveBeenNthCalledWith(2, '/sandboxes/sbx/fork', {})
+    expect(post.mock.calls.map(([path, body]) => [path, body])).toEqual([
+      ['/sandboxes/sbx/fork', { name: 'disk', memory: false }],
+      ['/sandboxes/sbx/fork', {}],
+    ])
   })
 
   it('fork({ waitSeconds }) waits for the state the fork settles in, by source state', async () => {
@@ -10557,7 +10558,7 @@ describe('macOS sandboxes and reservations', () => {
     const fork = await sandbox.fork({ name: 'copy' })
 
     expect(fork.id).toBe('mac-fork')
-    expect(post.mock.calls).toEqual([['/sandboxes/mac/fork', { name: 'copy' }]])
+    expect(post.mock.calls.map(([path, body]) => [path, body])).toEqual([['/sandboxes/mac/fork', { name: 'copy' }]])
     expect(get.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac', '/sandboxes/mac-fork'])
   })
 

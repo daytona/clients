@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"bytes"
 	"net/http"
 	"testing"
 	"time"
@@ -129,4 +130,89 @@ func TestArtifactDeleteCommands_retryOnlyTransitionRefusals(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSandboxFork_keepsOneKeyAcrossAttempts(t *testing.T) {
+	const source = "11111111-1111-1111-1111-111111111111"
+	const fork = "22222222-2222-2222-2222-222222222222"
+	const uuidV4 = `^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$`
+	path := "/sandboxes/" + source
+	for _, key := range []string{"", "fork Key:123"} {
+		t.Run(key, func(t *testing.T) {
+			var keys []string
+			check := func(_ *testing.T, r *http.Request, _ []byte) {
+				keys = append(keys, r.Header.Get("Idempotency-Key"))
+			}
+			lookup := expectedRequest{method: http.MethodGet, path: path, status: 200, response: sandboxDetailFixture(source, "macos", "stopped")}
+			accepted := expectedRequest{method: http.MethodPost, path: path + "/fork", status: 202, bodyJSON: `{"name":"copy"}`, response: `{"id":"` + fork + `","status":"pending","forked_from":"` + source + `","toolbox_proxy_url":"https://proxy.example/test-tools"}`, check: check}
+			refusal := expectedRequest{method: http.MethodPost, path: path + "/fork", status: 409, bodyJSON: `{"name":"copy"}`, response: `{"code":"SANDBOX_TRANSITION_IN_PROGRESS","message":"settling","source":"DAYTONA_API","retry_after_seconds":1}`, check: check}
+			detail := expectedRequest{method: http.MethodGet, path: "/sandboxes/" + fork, status: 200, response: sandboxDetailFixture(fork, "macos", "stopped")}
+			base := []string{"sandbox", "fork", source, "--no-wait", "--name", "copy"}
+			args := append([]string(nil), base...)
+			if key != "" {
+				args = append(args, "--idempotency-key", key)
+			}
+			stdout, _, err := runCLI(t, args, []expectedRequest{lookup, refusal, accepted, detail})
+			require.NoError(t, err)
+			require.Equal(t, fork, requireJSONStdout(t, stdout)["id"])
+			_, _, err = runCLI(t, base, []expectedRequest{lookup, accepted, detail})
+			require.NoError(t, err)
+			require.Len(t, keys, 3)
+			if key == "" {
+				require.Regexp(t, uuidV4, keys[0])
+			} else {
+				require.Equal(t, key, keys[0])
+			}
+			require.Equal(t, keys[0], keys[1])
+			require.Regexp(t, uuidV4, keys[2])
+			require.NotEqual(t, keys[0], keys[2])
+		})
+	}
+}
+
+func TestSandboxFork_reportsTheKeyOnlyForAnUncertainFailure(t *testing.T) {
+	const source = "11111111-1111-1111-1111-111111111111"
+	const key = "caller's fork key"
+	path := "/sandboxes/" + source
+	for _, tc := range []struct {
+		status int
+		code   string
+		hint   bool
+	}{
+		{503, "SERVICE_UNAVAILABLE", true},
+		{409, "CONFLICT", false},
+		{410, "GONE", false},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			stdout, _, err := runCLI(t, []string{"sandbox", "fork", source, "--no-wait", "--idempotency-key", key}, []expectedRequest{
+				{method: http.MethodGet, path: path, status: 200, response: sandboxDetailFixture(source, "macos", "stopped")},
+				{method: http.MethodPost, path: path + "/fork", status: tc.status, bodyJSON: `null`,
+					response: `{"code":"` + tc.code + `","message":"fork refused","source":"DAYTONA_API"}`,
+					check: func(t *testing.T, r *http.Request, _ []byte) {
+						require.Equal(t, key, r.Header.Get("Idempotency-Key"))
+					}},
+			})
+			var refusal *api.APIError
+			require.ErrorAs(t, err, &refusal)
+			require.Equal(t, tc.code, refusal.Code)
+			require.Empty(t, stdout)
+			var printed bytes.Buffer
+			printErrorJSON(&printed, err)
+			output := requireJSONStdout(t, printed.String())["error"]
+			fields, ok := output.(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, tc.code, fields["code"])
+			if tc.hint {
+				require.Contains(t, fields["hint"], `--idempotency-key 'caller'"'"'s fork key'`)
+			} else {
+				require.NotContains(t, cerr.DetailsOf(err).Hint, "--idempotency-key")
+			}
+		})
+	}
+}
+
+func TestSandboxFork_rejectsInvalidKeyBeforeSendingRequests(t *testing.T) {
+	_, _, err := runCLI(t, []string{"sandbox", "fork", "11111111-1111-1111-1111-111111111111", "--idempotency-key", ""}, nil)
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "--idempotency-key must not be blank")
 }

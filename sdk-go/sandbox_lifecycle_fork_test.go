@@ -38,7 +38,6 @@ func TestForkNoWaitPostsOnceWithoutInheritingCredentials(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, fake.requests(), 1)
 	require.JSONEq(t, `{"name":"copy","memory":false}`, string(fake.requests()[0].Body))
-	require.Empty(t, fake.requests()[0].Header.Get("Idempotency-Key"))
 	require.Equal(t, SandboxStateCreating, fork.State())
 	require.Equal(t, "source", fork.Info().ForkedFrom)
 	require.Equal(t, "future-class", fork.Info().RawClass)
