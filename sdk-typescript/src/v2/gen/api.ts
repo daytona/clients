@@ -52,7 +52,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange a sign-in token
-         * @description Returns a project-scoped token for `daytona:api`, an organization-scoped token for `daytona:analytics`, or a project-scoped analytics token for `daytona:analytics:project`.
+         * @description Returns a project-scoped token for `daytona:api`, an organization-scoped token for `daytona:analytics`, or a project-scoped analytics token for `daytona:analytics:project`. An AuthKit Connect token addressed to this API and exchanged by an allowed actor may request only `daytona:api`; it may omit `project_id` to use the consented organization's default project.
          */
         post: operations["exchange_token"];
         delete?: never;
@@ -4142,6 +4142,8 @@ export interface components {
             built_at?: string | null;
             /** @description Public documentation site URL for this deployment. */
             docs_url?: string | null;
+            /** @description Public URL of the Daytona MCP endpoint. `null` when unavailable. */
+            mcp_url?: string | null;
             /** @description Login settings. `null` when login is unavailable. */
             oidc: null | components["schemas"]["OidcPublicConfig"];
             /**
@@ -5035,8 +5037,9 @@ export interface components {
             /**
              * Format: uuid
              * @description The project for the token. Required when `audience` is absent,
-             *     `daytona:api`, or `daytona:analytics:project`; omitted (or `null`) when
-             *     `audience` is `daytona:analytics`.
+             *     `daytona:api`, or `daytona:analytics:project`, except that a Connect token may
+             *     omit it for `daytona:api` to select the consented organization's default project.
+             *     Omitted (or `null`) when `audience` is `daytona:analytics`.
              */
             project_id?: string | null;
             /**
@@ -5076,6 +5079,8 @@ export interface components {
             toolbox_proxy_url: string;
         };
         ForkSandboxRequest: {
+            /** @description Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set. */
+            idempotency_key?: string | null;
             /**
              * @description Whether to copy memory so the child can continue the source's running processes.
              *     On Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only.
@@ -6390,7 +6395,10 @@ export interface components {
             sandbox_timeout: components["schemas"]["SandboxTimeoutLimits"];
             /** @description Sandbox count limits. */
             sandboxes: components["schemas"]["SandboxLimits"];
-            /** @description The maximum number of secrets in any one project and the highest current usage. */
+            /**
+             * @deprecated
+             * @description Always `{"limit": null, "usage": 0}`. The secrets-per-project limit is not returned, and its usage is not counted.
+             */
             secrets_per_project: components["schemas"]["UsageLimit"];
             /** @description Volume, image, and snapshot counts. Their organization limits are not returned. */
             storage: components["schemas"]["StorageLimits"];
@@ -9850,6 +9858,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description Connect user has not signed in to Daytona, requests analytics (`FORBIDDEN`), is suspended (`USER_SUSPENDED`), or is refused by the email access gate (`EMAIL_ACCESS_DENIED`) or closed-beta gate (`SIGNUP_NOT_INVITED`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Project or organization not found */
             404: {
                 headers: {
@@ -9861,6 +9879,17 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+            /** @description The closed-beta invite list is not loaded (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     create_build_context_upload: {
@@ -20145,7 +20174,10 @@ export interface operations {
     fork_sandbox: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Fork keys are scoped to the project on the regional API that owns the source; the same key on another regional API is a separate operation. Use 1 to 256 printable ASCII characters after trimming. Retry the same source and options with the same key to get the original fork ID. Use a new key for a new fork. A delete request for the fork releases its key. */
+                "Idempotency-Key"?: string | null;
+            };
             path: {
                 /** @description The sandbox ID */
                 sandbox_id: components["parameters"]["SandboxId"];
@@ -20169,7 +20201,7 @@ export interface operations {
                     "application/json": components["schemas"]["ForkSandboxOperation"];
                 };
             };
-            /** @description The fork cannot be placed with the requested settings (`BAD_REQUEST`) */
+            /** @description The idempotency key is invalid, or the fork cannot be placed with the requested settings (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20210,10 +20242,20 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The class or requested fork mode is unsupported, or Windows memory forks are not enabled for the organization or supported for this source (`NOT_SUPPORTED_FOR_CLASS`). The source state or configuration prevents the fork, the source changed state, or another fork is in progress (`CONFLICT`). The sandbox is still starting, stopping or pausing, or its previous fork is still being recorded; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The source's secrets changed during the fork; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The macOS source disk is not ready; retry later (`DISK_NOT_READY`). */
+            /** @description The class or requested fork mode is unsupported, or Windows memory forks are not enabled for the organization or supported for this source (`NOT_SUPPORTED_FOR_CLASS`). The idempotency key was used for a different fork, the source state or configuration prevents the fork, the source changed state, or another fork is in progress (`CONFLICT`). The sandbox is still starting, stopping or pausing, or its previous fork is still being recorded; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The source's secrets changed during the fork; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The macOS source disk is not ready; retry later (`DISK_NOT_READY`). */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The fork created with the idempotency key is no longer available (`GONE`) */
+            410: {
+                headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };
@@ -20657,7 +20699,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support pausing (`NOT_SUPPORTED_FOR_CLASS`). The sandbox has attached volumes, is not running, or its configuration does not allow pausing (`CONFLICT`) */
+            /** @description The sandbox class does not support pausing (`NOT_SUPPORTED_FOR_CLASS`); a Windows sandbox can be paused only when the organization has Windows pause enabled. The sandbox has attached volumes, is not running, its configuration does not allow pausing, or its host cannot pause it right now (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21168,6 +21210,16 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description The sandbox has a network policy, which a Windows sandbox cannot enforce (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             401: components["responses"]["Unauthorized"];

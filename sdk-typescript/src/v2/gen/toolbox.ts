@@ -1506,8 +1506,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Kill every process with a tag
-         * @description Kill every process created with `tag`, and everything those processes started, including descendants that detached and the survivors of tagged processes that already exited. Returns only when none of them is running. Records and logs are kept. The tag can be used again right after the call.
+         * Kill every process with a tag, or every process
+         * @description With `tag`: kill every process created with the tag, and everything those processes started, including descendants that detached and the survivors of tagged processes that already exited. The tag can be used again right after the call. With `all: true`: kill every process in the sandbox except the image entrypoint and everything it started outside containers, the Docker Engine (`dockerd` itself, which keeps accepting containers), and the daemon's own helpers. That includes untagged processes, PTYs, shell sessions (they end; a later command answers `SESSION_ENDED`), language kernels (the next code execution starts a fresh kernel; executions in progress or queued end), the commands of SSH sessions, and every container of the local Docker Engine, whoever started it (killed through the Engine API, so a restart policy does not bring it back while the engine runs, though a Docker swarm service starts new tasks afterwards, as after a sandbox restart; a container the engine is starting, including a stopped one under `docker start` or `docker restart`, is waited for and killed once it runs; once a container was seen running, the call waits a further second with none running). New processes wait while the call runs. Not reached: a process guest root moved to a cgroup of its own, and containers of another container engine (rootless Docker, Podman, an engine on another socket) that run outside the processes the daemon started. Either way a `200` means none of the killed processes is running any more; a `408 PROCESS_KILL_INCOMPLETE` means some may still be, and the call can be repeated. Records and logs are kept.
          */
         post: operations["kill_processes"];
         delete?: never;
@@ -2256,9 +2256,9 @@ export interface components {
             argv?: string[] | null;
             /** @description Code to execute in an interpreter session. */
             code?: string | null;
-            /** @description Optional working directory. For `exec` and `pty`, defaults to the configured user’s home when available. Code execution, an explicit `user`, or an unavailable home uses the sandbox’s default working directory. */
+            /** @description Optional working directory. For `exec` and `pty`, defaults to the configured user’s home when available. Code execution, an explicit `user`, or an unavailable home uses the sandbox’s default working directory. For `kind=code`, the working directory is fixed when the kernel session is created: a code execution that creates the implicit kernel session starts it in this directory; against an existing kernel session (implicit or `sessionId`), a different directory answers 400 `UNSUPPORTED_OPERATION`, and the record reports the kernel's directory. Directories are compared as written, path component by path component (case-insensitively on Windows), without resolving `..` or symbolic links. */
             cwd?: string | null;
-            /** @description Environment overrides applied at spawn time. PTY processes default to `TERM=xterm-256color`; an explicit TERM overrides the default. */
+            /** @description Environment overrides applied at spawn time. PTY processes default to `TERM=xterm-256color`; an explicit TERM overrides the default. For `kind=code` without `sessionId`, `env` applies only when the run creates the implicit interpreter context for its language; later runs in that context must send the same `env` or none, and a different `env` answers 400 `UNSUPPORTED_OPERATION`: create an explicit context (`POST /sessions`) for a different environment. With `sessionId`, `kind=code` refuses `env`; set it on the context instead. */
             env?: {
                 [key: string]: string;
             };
@@ -2268,7 +2268,7 @@ export interface components {
             language?: string | null;
             /** @description Whether to request a login shell. */
             login?: boolean;
-            /** @description Optional live-only alias. Must be a safe identifier. */
+            /** @description Optional live-only alias. Must be a safe identifier. Names exactly matching `mcp-` followed by 32 lowercase hexadecimal characters (`[0-9a-f]`) are reserved for MCP tools, which may clean up finished processes with those names. */
             name?: string | null;
             /** @description The session to run in. For `kind=exec`: the id or live name of a `kind=session` process; the `shellCommand` runs inside its shell, one command at a time, in order, and the request refuses `argv`, `cwd`, `env`, `shell`, `login: true`, `user` and `tag` (the session's settings apply; the command takes the session's tag). Unknown ids answer `SESSION_NOT_FOUND` (sessions are never created on first use) and an ended or deleted session answers `SESSION_ENDED`. For `kind=code`: the interpreter context to execute in. */
             sessionId?: string | null;
@@ -2497,17 +2497,21 @@ export interface components {
         KernelKind: ("shell" | "python" | "typescript" | "javascript") | (string & {});
         /** @description `POST /processes:kill` request body. */
         KillProcessesRequest: {
-            /** @description The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`). */
-            tag: string;
+            /** @description Linux only (macOS and Windows answer `400 UNSUPPORTED_OPERATION`): `true` kills every process in the sandbox except the ones the platform keeps it running with: the image entrypoint and everything it started outside containers, the Docker Engine the daemon started (`dockerd` itself), and the daemon's own helpers. Tagged and untagged processes, PTYs, shell sessions, language kernels, the commands of SSH sessions and every container of the local Docker Engine (`/var/run/docker.sock`) are killed. Not reached: a process guest root moved to a cgroup of its own, and containers of another container engine (rootless Docker, Podman, an engine on another socket) that run outside the processes the daemon started. Exactly one of `tag` and `all: true` is required. */
+            all?: boolean;
+            /** @description The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`). Exactly one of `tag` and `all: true` is required. */
+            tag?: string;
             /**
              * Format: int64
-             * @description How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000.
+             * @description How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000. With `all: true` and a Docker container to kill, the call waits one more second after the last container it saw running, so a value under 1000 then ends in `PROCESS_KILL_INCOMPLETE`.
              */
             timeoutMs?: number | null;
         };
         /** @description `POST /processes:kill` response body. */
         KillProcessesResponse: {
-            /** @description The tagged processes that were still running when the call started, and exited tagged processes that still had descendants running. Every one of them, and everything it started, has exited. Processes whose records were deleted or expired are killed too but not listed, so an empty list does not mean nothing was stopped. */
+            /** @description With `all: true`: the ids of the Docker containers the call killed (running, paused or restarting ones, and ones whose start was in progress), sorted; empty when none ran. Omitted for a kill by tag. */
+            containerIds?: string[] | null;
+            /** @description The processes the call stopped: those still running when it started (with `all: true`, also code executions, which end with their kernel), and exited processes that still had descendants running. Every one of them, and everything it started, has exited. Processes without a record are killed too but not listed: those whose records were deleted or expired, and, with `all: true`, the commands of SSH sessions. An empty list does not mean nothing was stopped. */
             processIds: string[];
         };
         /** @description What kind of process the API should run. */
@@ -2515,7 +2519,7 @@ export interface components {
         /** @description `GET /processes` filters. */
         ListQuery: {
             kind?: null | components["schemas"]["Kind"];
-            /** @description Filter by live name alias. */
+            /** @description Filter by the record's exact name, including exited records. Unlike lookup by live name alias in `GET /processes/{id}`, this filter continues to match after the process exits. */
             name?: string | null;
             /**
              * Format: int32
@@ -2638,7 +2642,7 @@ export interface components {
         };
         /** @description Process information returned by create, get, and list operations. */
         ProcessDto: components["schemas"]["ProcessRecord"] & {
-            /** @description Cursor of the first surviving log frame, omitted when nothing was evicted. */
+            /** @description The cursor to resume from after retention evicted older frames: reading after it returns the first frame retention kept. Omitted when nothing was evicted. */
             firstAvailableCursor?: string | null;
             /** @description Cursor of the last known log frame, omitted until at least one frame exists. */
             lastCursor?: string | null;
@@ -2667,7 +2671,7 @@ export interface components {
         ProcessLogsResponse: {
             /** @description Whether the process is terminal and there are no more frames after this page. */
             eof: boolean;
-            /** @description Cursor of the first surviving frame, omitted when nothing was evicted. */
+            /** @description The cursor to resume from after retention evicted older frames: reading after it returns the first frame retention kept. Omitted when nothing was evicted. */
             firstAvailableCursor?: string | null;
             /** @description Frames in this page. */
             frames: components["schemas"]["LogFrameDto"][];
@@ -2684,7 +2688,7 @@ export interface components {
             code?: string | null;
             /** @description RFC 3339 creation timestamp. */
             createdAt: string;
-            /** @description Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started. */
+            /** @description Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started; for a code execution, its kernel session's directory. */
             cwd: string;
             /**
              * Format: int32
@@ -2725,7 +2729,7 @@ export interface components {
             startedAt?: string | null;
             /** @description Lifecycle state. */
             state: components["schemas"]["State"];
-            /** @description Whether stdin is open. */
+            /** @description Whether stdin is open. A PTY created without `stdin`, and every shell session, reports `open`. */
             stdin: components["schemas"]["StdinMode"];
             /** @description Whether this is a protected system process. */
             system?: boolean;
@@ -2749,7 +2753,7 @@ export interface components {
         ProcessWarningEventDto: {
             /** @description Cursor whose requested position expired. */
             cursor: string;
-            /** @description Cursor of the first surviving frame the client should resume from. */
+            /** @description The cursor to resume from: reading after it returns the first frame retention kept. */
             firstAvailableCursor: string;
             /** @description Human-readable warning message. */
             message: string;
@@ -7019,7 +7023,7 @@ export interface operations {
                 kind?: components["schemas"]["Kind"];
                 /** @description Filter by the session a process ran in (`kind=session` process id or interpreter context id). */
                 sessionId?: string;
-                /** @description Filter by live name alias. */
+                /** @description Filter by the record's exact name, including exited records. Unlike lookup by live name alias in `GET /processes/{id}`, this filter continues to match after the process exits. */
                 name?: string;
                 /** @description Filter by OS process id. */
                 pid?: number;
@@ -7584,7 +7588,7 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Every process created under the tag before the call, and everything it started, has exited. A start admitted after the call may be running. */
+            /** @description Every process the call covers that was started before the call, and everything it started, has exited. A start admitted after the call may be running. */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -7593,7 +7597,7 @@ export interface operations {
                     "application/json": components["schemas"]["KillProcessesResponse"];
                 };
             };
-            /** @description `BAD_REQUEST` — invalid tag or `timeoutMs`; `UNSUPPORTED_OPERATION` — this sandbox cannot contain processes (macOS, or a Linux guest whose kernel or cgroup mount lacks the support). */
+            /** @description `BAD_REQUEST` — both `tag` and `all: true`, an invalid tag, or an invalid `timeoutMs`; `UNSUPPORTED_OPERATION` — this sandbox cannot contain processes (macOS, or a Linux guest whose kernel or cgroup mount lacks the support), or `all: true` on a Windows sandbox. */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -7602,7 +7606,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `PROCESS_KILL_INCOMPLETE` — some killed processes were still running when `timeoutMs` expired, or another start or kill under the tag was still in progress so the kill could not begin; call again to retry. */
+            /** @description `PROCESS_KILL_INCOMPLETE` — some killed processes or containers were still running when `timeoutMs` expired, the Docker Engine did not answer in time, `timeoutMs` expired within the second the call waits after killing a container (so with a container to kill, a `timeoutMs` under 1000 always ends here), or another start or kill that the call waits for was still in progress so the kill could not begin; call again to retry. */
             408: {
                 headers: {
                     [name: string]: unknown;
@@ -7611,7 +7615,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
-            /** @description `UNPROCESSABLE_ENTITY` — the JSON body was well-formed but did not match `KillProcessesRequest`. */
+            /** @description `UNPROCESSABLE_ENTITY` — the JSON body was well-formed but did not match `KillProcessesRequest`, including a body with neither `tag` nor `all: true`, or with a null `tag`. */
             422: {
                 headers: {
                     [name: string]: unknown;

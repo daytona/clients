@@ -2917,6 +2917,9 @@ type Config struct {
 	// DocsUrl Public documentation site URL for this deployment.
 	DocsUrl *string `json:"docs_url,omitempty"`
 
+	// McpUrl Public URL of the Daytona MCP endpoint. `null` when unavailable.
+	McpUrl *string `json:"mcp_url,omitempty"`
+
 	// Oidc Login settings. `null` when login is unavailable.
 	Oidc *OidcPublicConfig `json:"oidc"`
 
@@ -3730,8 +3733,9 @@ type ExchangeTokenRequest struct {
 	OrgId *openapi_types.UUID `json:"org_id,omitempty"`
 
 	// ProjectId The project for the token. Required when `audience` is absent,
-	// `daytona:api`, or `daytona:analytics:project`; omitted (or `null`) when
-	// `audience` is `daytona:analytics`.
+	// `daytona:api`, or `daytona:analytics:project`, except that a Connect token may
+	// omit it for `daytona:api` to select the consented organization's default project.
+	// Omitted (or `null`) when `audience` is `daytona:analytics`.
 	ProjectId *openapi_types.UUID `json:"project_id,omitempty"`
 
 	// Resource RFC 8693 target resource. Explicit down-scoping is not supported; omit
@@ -3772,6 +3776,9 @@ type ForkSandboxOperation struct {
 
 // ForkSandboxRequest defines model for ForkSandboxRequest.
 type ForkSandboxRequest struct {
+	// IdempotencyKey Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set.
+	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+
 	// Memory Whether to copy memory so the child can continue the source's running processes.
 	// On Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only.
 	// On Windows, omit this field or pass `true` for a live memory fork; `false` is unsupported.
@@ -5022,7 +5029,8 @@ type OrganizationLimits struct {
 	// Sandboxes Sandbox count limits.
 	Sandboxes SandboxLimits `json:"sandboxes"`
 
-	// SecretsPerProject The maximum number of secrets in any one project and the highest current usage.
+	// SecretsPerProject Always `{"limit": null, "usage": 0}`. The secrets-per-project limit is not returned, and its usage is not counted.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	SecretsPerProject UsageLimit `json:"secrets_per_project"`
 
 	// Storage Volume, image, and snapshot counts. Their organization limits are not returned.
@@ -9125,6 +9133,12 @@ type MintSandboxAccessTokenJSONBody = MintSandboxAccessTokenRequest
 
 // ForkSandboxJSONBody defines parameters for ForkSandbox.
 type ForkSandboxJSONBody = ForkSandboxRequest
+
+// ForkSandboxParams defines parameters for ForkSandbox.
+type ForkSandboxParams struct {
+	// IdempotencyKey Fork keys are scoped to the project on the regional API that owns the source; the same key on another regional API is a separate operation. Use 1 to 256 printable ASCII characters after trimming. Retry the same source and options with the same key to get the original fork ID. Use a new key for a new fork. A delete request for the fork releases its key.
+	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
+}
 
 // SetSandboxNetworkPolicyJSONBody defines parameters for SetSandboxNetworkPolicy.
 type SetSandboxNetworkPolicyJSONBody = SetSandboxNetworkPolicyRequest
