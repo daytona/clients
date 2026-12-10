@@ -558,10 +558,13 @@ one image's id and another image's name is ambiguous: `list_builds` and
   egress through the proxy, and one without `outbound_proxy` (or with `None`)
   removes the proxy. The policy reads it back as
   `outbound_proxy` (`OutboundProxy`, with the normalized URL; `None` when
-  egress is not proxied). Linux only: macOS sandboxes refuse it on create and
-  update (`BadRequestError`), and
-  where the feature is not available the API answers `ServiceUnavailableError`
-  (503).
+  egress is not proxied). The proxy works on Linux and macOS where support is
+  enabled. If removal on macOS raises `ConflictError` with code
+  `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop a persistent sandbox,
+  read its current policy and ETag, then retry the removal. An ephemeral
+  sandbox cannot stop; create a replacement without the proxy. Adding a proxy
+  raises `BadRequestError` (400) when macOS proxy support is disabled, or
+  `ServiceUnavailableError` (503) when the outbound proxy feature is disabled.
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)
   — `sandbox.get_secrets()` and `sandbox.replace_secrets(secrets=[...], if_match=...)`
   over `GET|PUT /sandboxes/{id}/secrets`.

@@ -11,11 +11,13 @@ import (
 )
 
 type reservationPurchase struct {
-	Region    string `json:"region_id"`
-	Model     string `json:"model,omitempty"`
-	AutoRenew *bool  `json:"auto_renew,omitempty"`
-	Count     int    `json:"count,omitempty"`
-	MinCount  int    `json:"min_count,omitempty"`
+	Region             string `json:"region_id"`
+	Model              string `json:"model,omitempty"`
+	AutoRenew          *bool  `json:"auto_renew,omitempty"`
+	AutoRenewWhenEmpty *bool  `json:"auto_renew_when_empty,omitempty"`
+	Periods            int    `json:"periods,omitempty"`
+	Count              int    `json:"count,omitempty"`
+	MinCount           int    `json:"min_count,omitempty"`
 }
 
 // Create purchases one Mac in region. Blank region is sent unchanged.
@@ -30,7 +32,10 @@ func (s *Reservations) Create(
 	if opts != nil {
 		options = *opts
 	}
-	body := reservationPurchase{Region: region, Model: options.Model, AutoRenew: options.AutoRenew}
+	body := reservationPurchase{
+		Region: region, Model: options.Model, AutoRenew: options.AutoRenew,
+		AutoRenewWhenEmpty: options.AutoRenewWhenEmpty, Periods: options.Periods,
+	}
 	if err := checkReservationPurchase(body); err != nil {
 		return nil, err
 	}
@@ -56,6 +61,7 @@ func (s *Reservations) CreateBulk(
 	}
 	body := reservationPurchase{
 		Region: region, Model: options.Model, AutoRenew: options.AutoRenew,
+		AutoRenewWhenEmpty: options.AutoRenewWhenEmpty, Periods: options.Periods,
 		Count: count, MinCount: options.MinCount,
 	}
 	if err := checkReservationPurchase(body); err != nil {
@@ -83,6 +89,13 @@ func (s *Reservations) CreateBulk(
 func checkReservationPurchase(body reservationPurchase) error {
 	if !utf8.ValidString(body.Region) || !utf8.ValidString(body.Model) {
 		return badRequest("region and Model must be valid UTF-8")
+	}
+	return checkReservationPeriods(body.Periods)
+}
+
+func checkReservationPeriods(periods int) error {
+	if periods < 0 || periods > 30 {
+		return badRequest("Periods must be 0 (defaults to one) or an integer from 1 to 30")
 	}
 	return nil
 }

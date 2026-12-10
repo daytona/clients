@@ -5,7 +5,7 @@
 
 import { Daytona } from '../src/v2/Daytona'
 import { serializeNetworkPolicyInput } from '../src/v2/NetworkPolicy'
-import { BadRequestError, ServiceUnavailableError, type OutboundProxy } from '../src/v2/index'
+import { BadRequestError, ConflictError, ServiceUnavailableError, type OutboundProxy } from '../src/v2/index'
 import { lazySandbox } from './lazySandbox'
 import { jsonBody, startFakeApi, type PlannedResponse } from './networkPolicyTestServer'
 
@@ -229,6 +229,21 @@ describe('network policy outbound proxy', () => {
       await expect(
         lazySandbox(client, 'sbx').updateNetworkPolicy({ outboundProxy: { url: 'http://proxy.example.com' } }, { ifMatch: '"np-1"' }),
       ).rejects.toBeInstanceOf(ServiceUnavailableError)
+    } finally {
+      await api.close()
+    }
+    expect(api.requests).toHaveLength(1)
+  })
+
+  it.each(['running', 'paused'])('surfaces the conflict when proxy removal on a %s macOS sandbox requires a stop', async (state) => {
+    const code = 'MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP'
+    const message = `The sandbox is ${state}. Stop the sandbox, then remove the proxy.`
+    const api = await startFakeApi([{ status: 409, body: { code, message, source: 'DAYTONA_API' } }])
+    const client = withApiUrl(api.url, () => new Daytona({ apiKey: 'key' }))
+    try {
+      const removal = lazySandbox(client, 'sbx').resetNetworkPolicy({ ifMatch: '"np-1"' })
+      await expect(removal).rejects.toBeInstanceOf(ConflictError)
+      await expect(removal).rejects.toMatchObject({ code, message, statusCode: 409 })
     } finally {
       await api.close()
     }

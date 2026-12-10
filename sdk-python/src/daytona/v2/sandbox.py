@@ -10,6 +10,7 @@ import enum
 import math
 import re
 import time
+import uuid
 from collections.abc import Mapping as MappingABC
 from collections.abc import Sequence as SequenceABC
 from datetime import datetime, timezone
@@ -61,6 +62,7 @@ from ._core import (
     finite_number,
     has_surrogate,
     header_text,
+    idempotency_key_text,
     image_options_body,
     lifecycle_body,
     mib_to_gib,
@@ -1787,6 +1789,7 @@ class AsyncSandbox:
         name: Optional[str] = None,
         memory: Optional[bool] = None,
         wait_seconds: float = 60,
+        idempotency_key: Optional[str] = None,
     ) -> AsyncSandbox:
         """Fork this sandbox and return the fork's handle.
 
@@ -1796,6 +1799,11 @@ class AsyncSandbox:
         While the source is still starting, stopping or pausing, the API may report
         ``SANDBOX_TRANSITION_IN_PROGRESS``. This submission retries that code
         for up to 30 seconds; other conflicts are raised immediately.
+        Pass ``idempotency_key`` to retry the same source and fork options
+        across calls. Omitting it generates a fresh key per call, even for
+        named forks. Reusing a key for a different fork raises
+        :class:`ConflictError` (409); a fork that is no longer available
+        raises :class:`GoneError` (410). Deleting the fork releases its key.
         By default the fork continues from the source's memory (running
         processes included). ``memory=False`` copies only the disk, and the
         fork boots fresh. A macOS fork copies the disk only: omit ``memory``
@@ -1832,6 +1840,7 @@ class AsyncSandbox:
             raise create_error("fork name must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK")
         if memory is not None and not isinstance(memory, bool):
             raise create_error("fork memory must be a boolean", 400, "BAD_REQUEST", "SDK")
+        key = None if idempotency_key is None else idempotency_key_text(idempotency_key)
         # The preflight of every lifecycle call: an id no request can carry,
         # or a well-formed id of another kind, is refused before the source
         # is read.
@@ -1866,6 +1875,7 @@ class AsyncSandbox:
                 "POST",
                 f"/sandboxes/{quote(self.id, safe='')}/fork",
                 json_body=body,
+                headers={"Idempotency-Key": key if key is not None else str(uuid.uuid4())},
                 on_headers=_capture_endpoint,
             ),
         )

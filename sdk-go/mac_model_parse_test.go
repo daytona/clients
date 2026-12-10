@@ -52,6 +52,8 @@ func TestMacModelsRejectMalformedCatalog(t *testing.T) {
 		"missing id":              map[string]any{"regions": []any{map[string]any{"default_model": "model", "models": []any{}}}},
 		"bad default":             map[string]any{"regions": []any{map[string]any{"id": "region", "default_model": 3, "models": []any{}}}},
 		"missing models":          map[string]any{"regions": []any{map[string]any{"id": "region", "default_model": "model"}}},
+		"nonpositive maximum":     map[string]any{"regions": []any{map[string]any{"id": "region", "default_model": "model", "models": []any{}, "max_reservation_periods": 0}}},
+		"maximum exceeds 30":      map[string]any{"regions": []any{map[string]any{"id": "region", "default_model": "model", "models": []any{}, "max_reservation_periods": 31}}},
 		"null models":             map[string]any{"regions": []any{map[string]any{"id": "region", "default_model": "model", "models": nil}}},
 		"non object model":        macCatalogWithEntry(nil),
 		"missing model":           macCatalogWithEntry(map[string]any{"available": 1, "price": nil}),

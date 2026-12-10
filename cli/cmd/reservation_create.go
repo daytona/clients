@@ -6,6 +6,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
 	"slices"
@@ -25,7 +26,8 @@ import (
 func newReservationCreateCommand() *cobra.Command {
 	var model, idempotencyKey string
 	var count, minCount int
-	var autoRenew, dryRun bool
+	var periods int32
+	var autoRenew, autoRenewWhenEmpty, dryRun bool
 	cmd := &cobra.Command{
 		Use:   "create",
 		Short: "Reserve a Mac",
@@ -58,12 +60,22 @@ func newReservationCreateCommand() *cobra.Command {
 			body.Set("region_id", region)
 			workload.SetIfChanged(body, flags, "model", "model", model)
 			workload.SetIfChanged(body, flags, "auto-renew", "auto_renew", autoRenew)
+			workload.SetIfChanged(body, flags, "auto-renew-when-empty", "auto_renew_when_empty", autoRenewWhenEmpty)
+			workload.SetIfChanged(body, flags, "periods", "periods", periods)
+			requestedPeriods, err := reservationPurchasePeriods(body["periods"])
+			if err != nil {
+				return err
+			}
 			if !dryRun {
 				quantity := 1
 				if flags.Changed("count") {
 					quantity = count
 				}
-				if err := a.Confirm("buy", fmt.Sprintf("%d 24-hour Mac reservation(s) in %s billed to the organization", quantity, region)); err != nil {
+				description := fmt.Sprintf("%d 24-hour Mac reservation(s) in %s billed to the organization", quantity, region)
+				if requestedPeriods != 1 {
+					description = fmt.Sprintf("%d Mac reservation(s) in %s for %d periods each, billed to the organization", quantity, region, requestedPeriods)
+				}
+				if err := a.Confirm("buy", description); err != nil {
 					return err
 				}
 			}
@@ -75,7 +87,7 @@ func newReservationCreateCommand() *cobra.Command {
 				if !flags.Changed("count") {
 					count = 1
 				}
-				return reservationDryRun(cmd, a, client, body, region, count)
+				return reservationDryRun(cmd, a, client, body, region, count, requestedPeriods)
 			}
 			if !flags.Changed("idempotency-key") {
 				idempotencyKey = uuid.NewString()
@@ -118,11 +130,14 @@ func newReservationCreateCommand() *cobra.Command {
 	f.IntVar(&count, "count", 0, "how many Macs to reserve, 1 to 100 (calls POST /reservations/bulk; default: one Mac through POST /reservations)")
 	f.IntVar(&minCount, "min-count", 0, "the fewest Macs to accept when fewer than --count are free or fit under the organization's Mac reservation limit (default: --count, all or nothing)")
 	f.BoolVar(&autoRenew, "auto-renew", false, autoRenewUsage)
+	f.BoolVar(&autoRenewWhenEmpty, "auto-renew-when-empty", false, autoRenewWhenEmptyUsage)
+	f.Int32Var(&periods, "periods", 1, "how many periods to buy per Mac, up to the region's limit (default: one)")
 	f.StringVar(&idempotencyKey, "idempotency-key", "", "a retry with the same key returns the first reservation instead of buying another (default: a fresh key per invocation)")
 	f.BoolVar(&dryRun, "dry-run", false, "print the price and the free Macs from GET /mac-catalog and reserve nothing")
 	flagPlaceholder(f, "model", "MODEL")
 	flagPlaceholder(f, "count", "N")
 	flagPlaceholder(f, "min-count", "M")
+	flagPlaceholder(f, "periods", "N")
 	flagPlaceholder(f, "idempotency-key", "KEY")
 	addRegionFlag(cmd, "region whose Macs to reserve (required unless region_id is in --file)")
 	addFileFlag(cmd, "")
@@ -146,6 +161,22 @@ func validateReservationCreateFlags(flags *pflag.FlagSet, count, minCount int) e
 	return nil
 }
 
+func reservationPurchasePeriods(raw any) (int64, error) {
+	var periods int64
+	switch value := raw.(type) {
+	case nil:
+		return 1, nil
+	case int32:
+		periods = int64(value)
+	case json.Number:
+		periods, _ = value.Int64()
+	}
+	if periods < 1 || periods > maxReservationPeriods {
+		return 0, cerr.Usage("periods must be an integer from 1 to 30")
+	}
+	return periods, nil
+}
+
 // reservationDryRunResult is `reservation create --dry-run`'s JSON: what the
 // purchase would buy and cost, from the region's GET /mac-catalog. The price
 // fields are null when pricing is unavailable.
@@ -160,11 +191,18 @@ type reservationDryRunResult struct {
 
 // reservationDryRun answers `--dry-run` from the regional API endpoint, reached the
 // way `mac-model list --region` reaches it. An omitted model uses the region's default.
-func reservationDryRun(cmd *cobra.Command, a *app.App, home *api.Client, body input.Body, region string, count int) error {
+func reservationDryRun(cmd *cobra.Command, a *app.App, home *api.Client, body input.Body, region string, count int, periods int64) error {
 	slug := strings.ToLower(region)
 	_, regionCatalog, err := fetchMacCatalog(cmd.Context(), home, slug)
 	if err != nil {
 		return err
+	}
+	limit := int64(1)
+	if regionCatalog.MaxReservationPeriods != nil {
+		limit = int64(*regionCatalog.MaxReservationPeriods)
+	}
+	if periods > limit {
+		return cerr.Usage("region %s supports at most %d reservation period(s) per request", slug, limit)
 	}
 	modelID := regionCatalog.DefaultModel
 	if requested, ok := body["model"].(string); ok && strings.TrimSpace(requested) != "" {
@@ -179,10 +217,18 @@ func reservationDryRun(cmd *cobra.Command, a *app.App, home *api.Client, body in
 	text := fmt.Sprintf("would reserve %d x %s in %s: no price in this region; %d available now", count, modelID, slug, result.Available)
 	if entry.Price != nil {
 		period := entry.Price.PeriodCents
+		hours := entry.Price.PeriodSeconds / 3600
 		total := period * int64(count)
 		result.PeriodCents, result.TotalCents = &period, &total
-		text = fmt.Sprintf("would reserve %d x %s in %s: %s per Mac per %d h, %s for the first period; %d available now",
-			count, modelID, slug, formatCents(period), entry.Price.PeriodSeconds/3600, formatCents(total), result.Available)
+		scope := "the first period"
+		if periods != 1 {
+			scope = fmt.Sprintf("%d periods", periods)
+			// A multi-period purchase prices its full duration in one charge per Mac.
+			// Multiplying the already-rounded period price would round each period.
+			total = int64(math.Ceil(float64(hours*periods)*entry.Price.CentsPerHour)) * int64(count)
+		}
+		text = fmt.Sprintf("would reserve %d x %s in %s: %s per Mac per %d h, %s for %s; %d available now",
+			count, modelID, slug, formatCents(period), hours, formatCents(total), scope, result.Available)
 	}
 	return a.Printer().Raw(text, result)
 }

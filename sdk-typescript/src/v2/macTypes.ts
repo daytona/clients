@@ -48,6 +48,8 @@ export interface MacCatalogRegion {
   readonly id: string
   readonly defaultModel: string
   readonly models: readonly MacCatalogModel[]
+  /** Most periods one request can buy or add. Absent if the API does not report it. */
+  readonly maxReservationPeriods?: number
 }
 
 export interface MacCatalog {
@@ -70,6 +72,8 @@ export interface MacReservation {
   readonly projectId: string
   readonly region: string
   readonly autoRenew: boolean
+  /** Whether automatic renewal also applies when no sandbox uses the Mac. */
+  readonly autoRenewWhenEmpty?: boolean
   readonly slotsUsed: number
   readonly model?: string
   readonly capacity?: MacResources
@@ -114,6 +118,10 @@ export interface CreateReservationOptions {
   readonly idempotencyKey?: string
   /** Omitted uses the organization's auto-reserve setting at purchase time. */
   readonly autoRenew?: boolean
+  /** How many 24-hour periods to buy per Mac, 1 to 30 (default 1). */
+  readonly periods?: number
+  /** With auto-renew on, also renew when no sandbox uses the Mac (default false). */
+  readonly autoRenewWhenEmpty?: boolean
 }
 
 export interface CreateReservationsBulkOptions extends CreateReservationOptions {
@@ -124,10 +132,15 @@ export interface CreateReservationsBulkOptions extends CreateReservationOptions 
 }
 
 export interface RenewReservationOptions {
-  /** Reuse this key on retries to avoid charging for another period. */
+  /** Reuse this key and period count on retries to avoid paying twice. */
   readonly idempotencyKey?: string
+  /** How many 24-hour periods to add, 1 to 30 (default 1). */
+  readonly periods?: number
 }
 
 export interface UpdateReservationOptions {
-  readonly autoRenew: boolean
+  /** Omit to leave automatic renewal unchanged. */
+  readonly autoRenew?: boolean
+  /** Omit to leave renewal when no sandbox uses the Mac unchanged. */
+  readonly autoRenewWhenEmpty?: boolean
 }

@@ -191,3 +191,25 @@ func TestSandboxNetworkOutboundProxyUnavailableIsTheAPIError(t *testing.T) {
 	require.Contains(t, err.Error(), "outbound proxy is not available")
 	require.Len(t, fake.requests(), 1)
 }
+
+func TestSandboxNetworkMacOSProxyResetCanRequireStopping(t *testing.T) {
+	const message = "The sandbox is running. Stop the sandbox, then remove the proxy."
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"PUT /sandboxes/sbx/network-policy": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			writeJSON(t, w, map[string]any{
+				"code": "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP", "message": message, "source": "DAYTONA_API",
+			})
+		},
+	})
+	sandbox := newMutatorSandbox(t, fake)
+	_, err := sandbox.ResetNetworkPolicy(t.Context(), &IfMatchOptions{IfMatch: `"np-1"`})
+	require.ErrorIs(t, err, ErrMacosOutboundProxyRemovalRequiresStop)
+	require.ErrorIs(t, err, ErrConflict)
+	var detail *Error
+	require.ErrorAs(t, err, &detail)
+	require.Equal(t, CodeMacosOutboundProxyRemovalRequiresStop, detail.Code)
+	require.Equal(t, message, detail.Message)
+	require.Len(t, fake.requests(), 1)
+}

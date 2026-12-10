@@ -7,6 +7,8 @@ import (
 	"context"
 	"iter"
 	"net/http"
+
+	gen "go.daytona.com/sdk/v2/internal/gen/api"
 )
 
 // Reservations manages dedicated Macs billed in 24-hour periods.
@@ -79,7 +81,7 @@ func (s *Reservations) ListAll(ctx context.Context, opts *ListReservationsOption
 	})
 }
 
-// Renew pays for the reservation's next period. Reuse an explicit idempotency
+// Renew adds paid periods up to the region's limit in the Mac catalog. Reuse an explicit idempotency
 // key with identical input after a lost response to avoid paying twice.
 // ErrLimitExceeded reports the organization's reservation limit.
 func (s *Reservations) Renew(ctx context.Context, id string, opts *RenewReservationOptions) (*MacReservation, error) {
@@ -87,29 +89,45 @@ func (s *Reservations) Renew(ctx context.Context, id string, opts *RenewReservat
 	if err != nil {
 		return nil, err
 	}
-	key := ""
+	var options RenewReservationOptions
 	if opts != nil {
-		key = opts.IdempotencyKey
+		options = *opts
 	}
-	key, err = reservationKey(key)
+	if validationErr := checkReservationPeriods(options.Periods); validationErr != nil {
+		return nil, validationErr
+	}
+	key, err := reservationKey(options.IdempotencyKey)
 	if err != nil {
 		return nil, err
 	}
-	return s.read(ctx, apiRequest{
-		Method: http.MethodPost, Path: "/reservations/" + segment + "/renew", IdempotencyKey: key,
-	})
+	request := apiRequest{Method: http.MethodPost, Path: "/reservations/" + segment + "/renew", IdempotencyKey: key}
+	if options.Periods != 0 {
+		request.Body = struct {
+			Periods int `json:"periods"`
+		}{Periods: options.Periods}
+	}
+	return s.read(ctx, request)
 }
 
 // Update enables or disables automatic renewal. Disabling it does not require
 // macOS access. A reservation that is no longer live returns ErrConflict.
 func (s *Reservations) Update(ctx context.Context, id string, autoRenew bool) (*MacReservation, error) {
+	return s.UpdateWithOptions(ctx, id, UpdateReservationOptions{AutoRenew: &autoRenew})
+}
+
+// UpdateWithOptions changes one or both renewal settings. At least one
+// setting must be supplied. A reservation that is no longer live returns ErrConflict.
+func (s *Reservations) UpdateWithOptions(
+	ctx context.Context, id string, opts UpdateReservationOptions,
+) (*MacReservation, error) {
 	segment, err := pathSegment(id)
 	if err != nil {
 		return nil, err
 	}
-	body := struct {
-		AutoRenew bool `json:"auto_renew"`
-	}{AutoRenew: autoRenew}
+	if opts.AutoRenew == nil && opts.AutoRenewWhenEmpty == nil {
+		return nil, badRequest("set AutoRenew or AutoRenewWhenEmpty")
+	}
+	body := gen.UpdateReservationRequest{AutoRenew: opts.AutoRenew, AutoRenewWhenEmpty: opts.AutoRenewWhenEmpty}
 	return s.read(ctx, apiRequest{Method: http.MethodPatch, Path: "/reservations/" + segment, Body: body})
 }
 

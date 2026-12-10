@@ -22,6 +22,7 @@ WIRE: Final = {
     "status": "released",
     "origin": "auto",
     "auto_renew": False,
+    "auto_renew_when_empty": True,
     "slots_used": 2,
     "model": "m4-10c-16g",
     "capacity": {"cores": 10, "memory_mib": 16384, "disk_mib": 235520},
@@ -106,6 +107,7 @@ async def test_optional_reservation_fields_when_null_or_omitted(omit: bool) -> N
     # Given
     optional_fields = (
         "activated_at",
+        "auto_renew_when_empty",
         "capacity",
         "model",
         "end_reason",

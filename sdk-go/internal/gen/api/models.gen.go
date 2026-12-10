@@ -13,140 +13,141 @@ import (
 
 // Defines values for ApiErrorCode.
 const (
-	AUTOMATICTOPUPNOTAVAILABLE          ApiErrorCode = "AUTOMATIC_TOP_UP_NOT_AVAILABLE"
-	AUTORESERVELIMITREACHED             ApiErrorCode = "AUTO_RESERVE_LIMIT_REACHED"
-	BADGATEWAY                          ApiErrorCode = "BAD_GATEWAY"
-	BADRANGE                            ApiErrorCode = "BAD_RANGE"
-	BADREQUEST                          ApiErrorCode = "BAD_REQUEST"
-	BADRESOLUTION                       ApiErrorCode = "BAD_RESOLUTION"
-	BILLINGACCOUNTCONFLICT              ApiErrorCode = "BILLING_ACCOUNT_CONFLICT"
-	BILLINGDISABLED                     ApiErrorCode = "BILLING_DISABLED"
-	BILLINGERROR                        ApiErrorCode = "BILLING_ERROR"
-	BILLINGFORBIDDEN                    ApiErrorCode = "BILLING_FORBIDDEN"
-	BILLINGNOTPROVISIONED               ApiErrorCode = "BILLING_NOT_PROVISIONED"
-	BILLINGUNAVAILABLE                  ApiErrorCode = "BILLING_UNAVAILABLE"
-	BILLINGUNREACHABLE                  ApiErrorCode = "BILLING_UNREACHABLE"
-	BUCKETCREATEFAILED                  ApiErrorCode = "BUCKET_CREATE_FAILED"
-	BUCKETDELETEFAILED                  ApiErrorCode = "BUCKET_DELETE_FAILED"
-	BUCKETNOTEMPTY                      ApiErrorCode = "BUCKET_NOT_EMPTY"
-	BUCKETROLEINVALID                   ApiErrorCode = "BUCKET_ROLE_INVALID"
-	BUCKETROLEUNVERIFIABLE              ApiErrorCode = "BUCKET_ROLE_UNVERIFIABLE"
-	CHARGEFAILED                        ApiErrorCode = "CHARGE_FAILED"
-	CHARGENOTFOUND                      ApiErrorCode = "CHARGE_NOT_FOUND"
-	CHARGENOTSUCCEEDED                  ApiErrorCode = "CHARGE_NOT_SUCCEEDED"
-	CONFLICT                            ApiErrorCode = "CONFLICT"
-	COUPONALREADYREDEEMED               ApiErrorCode = "COUPON_ALREADY_REDEEMED"
-	COUPONEXPIRED                       ApiErrorCode = "COUPON_EXPIRED"
-	COUPONLIMITREACHED                  ApiErrorCode = "COUPON_LIMIT_REACHED"
-	COUPONNOTFOUND                      ApiErrorCode = "COUPON_NOT_FOUND"
-	CREATEBODYTOOLARGE                  ApiErrorCode = "CREATE_BODY_TOO_LARGE"
-	CREATETTLOUTOFRANGE                 ApiErrorCode = "CREATE_TTL_OUT_OF_RANGE"
-	DEFAULTIMAGENOTCONFIGURED           ApiErrorCode = "DEFAULT_IMAGE_NOT_CONFIGURED"
-	DELETELOCKTIMEOUT                   ApiErrorCode = "DELETE_LOCK_TIMEOUT"
-	DISKNOTREADY                        ApiErrorCode = "DISK_NOT_READY"
-	ECRACCOUNTMISMATCH                  ApiErrorCode = "ECR_ACCOUNT_MISMATCH"
-	ECRCREDENTIALSINVALID               ApiErrorCode = "ECR_CREDENTIALS_INVALID"
-	ECROWNERSHIPUNVERIFIABLE            ApiErrorCode = "ECR_OWNERSHIP_UNVERIFIABLE"
-	EMAILACCESSDENIED                   ApiErrorCode = "EMAIL_ACCESS_DENIED"
-	ENTITLEMENTREQUIRED                 ApiErrorCode = "ENTITLEMENT_REQUIRED"
-	FEATURENOTENABLED                   ApiErrorCode = "FEATURE_NOT_ENABLED"
-	FORBIDDEN                           ApiErrorCode = "FORBIDDEN"
-	GATEWAYTIMEOUT                      ApiErrorCode = "GATEWAY_TIMEOUT"
-	GONE                                ApiErrorCode = "GONE"
-	GPUACCESSUNDERREVIEW                ApiErrorCode = "GPU_ACCESS_UNDER_REVIEW"
-	IDEMPOTENCYKEYREUSED                ApiErrorCode = "IDEMPOTENCY_KEY_REUSED"
-	IDLEOUTOFRANGE                      ApiErrorCode = "IDLE_OUT_OF_RANGE"
-	IFMATCHREQUIRED                     ApiErrorCode = "IF_MATCH_REQUIRED"
-	IMAGEBUILDFAILED                    ApiErrorCode = "IMAGE_BUILD_FAILED"
-	IMAGECLASSMISMATCH                  ApiErrorCode = "IMAGE_CLASS_MISMATCH"
-	IMAGEFORMATOUTDATED                 ApiErrorCode = "IMAGE_FORMAT_OUTDATED"
-	IMAGENAMERESERVED                   ApiErrorCode = "IMAGE_NAME_RESERVED"
-	IMAGENAMETAKEN                      ApiErrorCode = "IMAGE_NAME_TAKEN"
-	IMAGENOTFOUND                       ApiErrorCode = "IMAGE_NOT_FOUND"
-	IMAGENOTREADY                       ApiErrorCode = "IMAGE_NOT_READY"
-	IMAGETOOLARGE                       ApiErrorCode = "IMAGE_TOO_LARGE"
-	IMPORTEDKEYALWAYSSYNCED             ApiErrorCode = "IMPORTED_KEY_ALWAYS_SYNCED"
-	INSUFFICIENTBALANCE                 ApiErrorCode = "INSUFFICIENT_BALANCE"
-	INTERNALSERVERERROR                 ApiErrorCode = "INTERNAL_SERVER_ERROR"
-	INVALIDFORSOURCE                    ApiErrorCode = "INVALID_FOR_SOURCE"
-	INVALIDPARENTREGION                 ApiErrorCode = "INVALID_PARENT_REGION"
-	INVALIDPREVIEWDOMAIN                ApiErrorCode = "INVALID_PREVIEW_DOMAIN"
-	INVALIDSANDBOXCIDR                  ApiErrorCode = "INVALID_SANDBOX_CIDR"
-	INVALIDTOOLBOXPROXYURL              ApiErrorCode = "INVALID_TOOLBOX_PROXY_URL"
-	INVOICENOTFINALIZED                 ApiErrorCode = "INVOICE_NOT_FINALIZED"
-	INVOICENOTFOUND                     ApiErrorCode = "INVOICE_NOT_FOUND"
-	INVOICENOTPAYABLE                   ApiErrorCode = "INVOICE_NOT_PAYABLE"
-	KEYSYNCNOTAPPLICABLE                ApiErrorCode = "KEY_SYNC_NOT_APPLICABLE"
-	LIMITEXCEEDED                       ApiErrorCode = "LIMIT_EXCEEDED"
-	MACDISKFULL                         ApiErrorCode = "MAC_DISK_FULL"
-	MANAGEMENTPLANEELSEWHERE            ApiErrorCode = "MANAGEMENT_PLANE_ELSEWHERE"
-	MEMBERSHIPEDITSFROZEN               ApiErrorCode = "MEMBERSHIP_EDITS_FROZEN"
-	METHODNOTALLOWED                    ApiErrorCode = "METHOD_NOT_ALLOWED"
-	NETWORKPOLICYDOMAINSREQUIREBLOCKALL ApiErrorCode = "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL"
-	NETWORKPOLICYTRANSITIONINPROGRESS   ApiErrorCode = "NETWORK_POLICY_TRANSITION_IN_PROGRESS"
-	NOACTIVERESERVATION                 ApiErrorCode = "NO_ACTIVE_RESERVATION"
-	NOFREESLOT                          ApiErrorCode = "NO_FREE_SLOT"
-	NOMACAVAILABLE                      ApiErrorCode = "NO_MAC_AVAILABLE"
-	NOTFOUND                            ApiErrorCode = "NOT_FOUND"
-	NOTIMPLEMENTED                      ApiErrorCode = "NOT_IMPLEMENTED"
-	NOTSUPPORTEDFORCLASS                ApiErrorCode = "NOT_SUPPORTED_FOR_CLASS"
-	ORGSUSPENDED                        ApiErrorCode = "ORG_SUSPENDED"
-	ORIGINIMPORTONLY                    ApiErrorCode = "ORIGIN_IMPORT_ONLY"
-	OVERLOADED                          ApiErrorCode = "OVERLOADED"
-	PAYLOADTOOLARGE                     ApiErrorCode = "PAYLOAD_TOO_LARGE"
-	PAYMENTMETHODREQUIRED               ApiErrorCode = "PAYMENT_METHOD_REQUIRED"
-	PAYMENTREQUIRED                     ApiErrorCode = "PAYMENT_REQUIRED"
-	PLACEMENTUNAVAILABLE                ApiErrorCode = "PLACEMENT_UNAVAILABLE"
-	PLANCHANGEPENDING                   ApiErrorCode = "PLAN_CHANGE_PENDING"
-	PLANMANAGEDBYOPERATOR               ApiErrorCode = "PLAN_MANAGED_BY_OPERATOR"
-	PLANREQUIRESSALES                   ApiErrorCode = "PLAN_REQUIRES_SALES"
-	PLANUNCHANGED                       ApiErrorCode = "PLAN_UNCHANGED"
-	PROJECTBUDGETEXCEEDED               ApiErrorCode = "PROJECT_BUDGET_EXCEEDED"
-	RATELIMITED                         ApiErrorCode = "RATE_LIMITED"
-	READONLYUNSUPPORTED                 ApiErrorCode = "READ_ONLY_UNSUPPORTED"
-	REGIONLIMITREACHED                  ApiErrorCode = "REGION_LIMIT_REACHED"
-	REGIONNOTEMPTY                      ApiErrorCode = "REGION_NOT_EMPTY"
-	REGIONNOTFOUND                      ApiErrorCode = "REGION_NOT_FOUND"
-	REGIONSUBNETSEXHAUSTED              ApiErrorCode = "REGION_SUBNETS_EXHAUSTED"
-	REGIONUNAVAILABLE                   ApiErrorCode = "REGION_UNAVAILABLE"
-	REQUESTTIMEOUT                      ApiErrorCode = "REQUEST_TIMEOUT"
-	RESERVATIONNOTFOUND                 ApiErrorCode = "RESERVATION_NOT_FOUND"
-	ROLEINUSE                           ApiErrorCode = "ROLE_IN_USE"
-	RUNNERHASSANDBOXES                  ApiErrorCode = "RUNNER_HAS_SANDBOXES"
-	SANDBOXABUSEHOLD                    ApiErrorCode = "SANDBOX_ABUSE_HOLD"
-	SANDBOXTRANSITIONINPROGRESS         ApiErrorCode = "SANDBOX_TRANSITION_IN_PROGRESS"
-	SEARCHNOTCONFIGURED                 ApiErrorCode = "SEARCH_NOT_CONFIGURED"
-	SEARCHUNAVAILABLE                   ApiErrorCode = "SEARCH_UNAVAILABLE"
-	SECRETALREADYEXISTS                 ApiErrorCode = "SECRET_ALREADY_EXISTS"
-	SECRETSTRANSITIONINPROGRESS         ApiErrorCode = "SECRETS_TRANSITION_IN_PROGRESS"
-	SERVICEUNAVAILABLE                  ApiErrorCode = "SERVICE_UNAVAILABLE"
-	SIGNUPNOTINVITED                    ApiErrorCode = "SIGNUP_NOT_INVITED"
-	SNAPSHOTCLASSMISMATCH               ApiErrorCode = "SNAPSHOT_CLASS_MISMATCH"
-	SNAPSHOTINPROGRESS                  ApiErrorCode = "SNAPSHOT_IN_PROGRESS"
-	SNAPSHOTNOTFOUND                    ApiErrorCode = "SNAPSHOT_NOT_FOUND"
-	SNAPSHOTNOTREADY                    ApiErrorCode = "SNAPSHOT_NOT_READY"
-	SNAPSHOTTOOLARGE                    ApiErrorCode = "SNAPSHOT_TOO_LARGE"
-	SOURCEAMBIGUOUS                     ApiErrorCode = "SOURCE_AMBIGUOUS"
-	STALENETWORKPOLICYREVISION          ApiErrorCode = "STALE_NETWORK_POLICY_REVISION"
-	STALESECRETSREVISION                ApiErrorCode = "STALE_SECRETS_REVISION"
-	TOOMANYREQUESTS                     ApiErrorCode = "TOO_MANY_REQUESTS"
-	UNAUTHORIZED                        ApiErrorCode = "UNAUTHORIZED"
-	UNKNOWNPLAN                         ApiErrorCode = "UNKNOWN_PLAN"
-	UNPROCESSABLEENTITY                 ApiErrorCode = "UNPROCESSABLE_ENTITY"
-	UNSUPPORTEDMEDIATYPE                ApiErrorCode = "UNSUPPORTED_MEDIA_TYPE"
-	UNSUPPORTEDVOLUMETYPE               ApiErrorCode = "UNSUPPORTED_VOLUME_TYPE"
-	USAGEUNAVAILABLE                    ApiErrorCode = "USAGE_UNAVAILABLE"
-	USERSUSPENDED                       ApiErrorCode = "USER_SUSPENDED"
-	V0BACKUPREGISTRYUNCONFIGURED        ApiErrorCode = "V0_BACKUP_REGISTRY_UNCONFIGURED"
-	V0BRIDGEUNAVAILABLE                 ApiErrorCode = "V0_BRIDGE_UNAVAILABLE"
-	V0MIGRATIONDEFAULTPROJECTONLY       ApiErrorCode = "V0_MIGRATION_DEFAULT_PROJECT_ONLY"
-	V0SANDBOXNOTFOUND                   ApiErrorCode = "V0_SANDBOX_NOT_FOUND"
-	V0SANDBOXNOTIMPORTABLE              ApiErrorCode = "V0_SANDBOX_NOT_IMPORTABLE"
-	VOLUMENOTFOUND                      ApiErrorCode = "VOLUME_NOT_FOUND"
-	WEBHOOKSNOTCONFIGURED               ApiErrorCode = "WEBHOOKS_NOT_CONFIGURED"
-	WEBHOOKSNOTINITIALIZED              ApiErrorCode = "WEBHOOKS_NOT_INITIALIZED"
-	WEBHOOKSPROVIDERUNAVAILABLE         ApiErrorCode = "WEBHOOKS_PROVIDER_UNAVAILABLE"
-	WORKLOADPLANEELSEWHERE              ApiErrorCode = "WORKLOAD_PLANE_ELSEWHERE"
+	AUTOMATICTOPUPNOTAVAILABLE            ApiErrorCode = "AUTOMATIC_TOP_UP_NOT_AVAILABLE"
+	AUTORESERVELIMITREACHED               ApiErrorCode = "AUTO_RESERVE_LIMIT_REACHED"
+	BADGATEWAY                            ApiErrorCode = "BAD_GATEWAY"
+	BADRANGE                              ApiErrorCode = "BAD_RANGE"
+	BADREQUEST                            ApiErrorCode = "BAD_REQUEST"
+	BADRESOLUTION                         ApiErrorCode = "BAD_RESOLUTION"
+	BILLINGACCOUNTCONFLICT                ApiErrorCode = "BILLING_ACCOUNT_CONFLICT"
+	BILLINGDISABLED                       ApiErrorCode = "BILLING_DISABLED"
+	BILLINGERROR                          ApiErrorCode = "BILLING_ERROR"
+	BILLINGFORBIDDEN                      ApiErrorCode = "BILLING_FORBIDDEN"
+	BILLINGNOTPROVISIONED                 ApiErrorCode = "BILLING_NOT_PROVISIONED"
+	BILLINGUNAVAILABLE                    ApiErrorCode = "BILLING_UNAVAILABLE"
+	BILLINGUNREACHABLE                    ApiErrorCode = "BILLING_UNREACHABLE"
+	BUCKETCREATEFAILED                    ApiErrorCode = "BUCKET_CREATE_FAILED"
+	BUCKETDELETEFAILED                    ApiErrorCode = "BUCKET_DELETE_FAILED"
+	BUCKETNOTEMPTY                        ApiErrorCode = "BUCKET_NOT_EMPTY"
+	BUCKETROLEINVALID                     ApiErrorCode = "BUCKET_ROLE_INVALID"
+	BUCKETROLEUNVERIFIABLE                ApiErrorCode = "BUCKET_ROLE_UNVERIFIABLE"
+	CHARGEFAILED                          ApiErrorCode = "CHARGE_FAILED"
+	CHARGENOTFOUND                        ApiErrorCode = "CHARGE_NOT_FOUND"
+	CHARGENOTSUCCEEDED                    ApiErrorCode = "CHARGE_NOT_SUCCEEDED"
+	CONFLICT                              ApiErrorCode = "CONFLICT"
+	COUPONALREADYREDEEMED                 ApiErrorCode = "COUPON_ALREADY_REDEEMED"
+	COUPONEXPIRED                         ApiErrorCode = "COUPON_EXPIRED"
+	COUPONLIMITREACHED                    ApiErrorCode = "COUPON_LIMIT_REACHED"
+	COUPONNOTFOUND                        ApiErrorCode = "COUPON_NOT_FOUND"
+	CREATEBODYTOOLARGE                    ApiErrorCode = "CREATE_BODY_TOO_LARGE"
+	CREATETTLOUTOFRANGE                   ApiErrorCode = "CREATE_TTL_OUT_OF_RANGE"
+	DEFAULTIMAGENOTCONFIGURED             ApiErrorCode = "DEFAULT_IMAGE_NOT_CONFIGURED"
+	DELETELOCKTIMEOUT                     ApiErrorCode = "DELETE_LOCK_TIMEOUT"
+	DISKNOTREADY                          ApiErrorCode = "DISK_NOT_READY"
+	ECRACCOUNTMISMATCH                    ApiErrorCode = "ECR_ACCOUNT_MISMATCH"
+	ECRCREDENTIALSINVALID                 ApiErrorCode = "ECR_CREDENTIALS_INVALID"
+	ECROWNERSHIPUNVERIFIABLE              ApiErrorCode = "ECR_OWNERSHIP_UNVERIFIABLE"
+	EMAILACCESSDENIED                     ApiErrorCode = "EMAIL_ACCESS_DENIED"
+	ENTITLEMENTREQUIRED                   ApiErrorCode = "ENTITLEMENT_REQUIRED"
+	FEATURENOTENABLED                     ApiErrorCode = "FEATURE_NOT_ENABLED"
+	FORBIDDEN                             ApiErrorCode = "FORBIDDEN"
+	GATEWAYTIMEOUT                        ApiErrorCode = "GATEWAY_TIMEOUT"
+	GONE                                  ApiErrorCode = "GONE"
+	GPUACCESSUNDERREVIEW                  ApiErrorCode = "GPU_ACCESS_UNDER_REVIEW"
+	IDEMPOTENCYKEYREUSED                  ApiErrorCode = "IDEMPOTENCY_KEY_REUSED"
+	IDLEOUTOFRANGE                        ApiErrorCode = "IDLE_OUT_OF_RANGE"
+	IFMATCHREQUIRED                       ApiErrorCode = "IF_MATCH_REQUIRED"
+	IMAGEBUILDFAILED                      ApiErrorCode = "IMAGE_BUILD_FAILED"
+	IMAGECLASSMISMATCH                    ApiErrorCode = "IMAGE_CLASS_MISMATCH"
+	IMAGEFORMATOUTDATED                   ApiErrorCode = "IMAGE_FORMAT_OUTDATED"
+	IMAGENAMERESERVED                     ApiErrorCode = "IMAGE_NAME_RESERVED"
+	IMAGENAMETAKEN                        ApiErrorCode = "IMAGE_NAME_TAKEN"
+	IMAGENOTFOUND                         ApiErrorCode = "IMAGE_NOT_FOUND"
+	IMAGENOTREADY                         ApiErrorCode = "IMAGE_NOT_READY"
+	IMAGETOOLARGE                         ApiErrorCode = "IMAGE_TOO_LARGE"
+	IMPORTEDKEYALWAYSSYNCED               ApiErrorCode = "IMPORTED_KEY_ALWAYS_SYNCED"
+	INSUFFICIENTBALANCE                   ApiErrorCode = "INSUFFICIENT_BALANCE"
+	INTERNALSERVERERROR                   ApiErrorCode = "INTERNAL_SERVER_ERROR"
+	INVALIDFORSOURCE                      ApiErrorCode = "INVALID_FOR_SOURCE"
+	INVALIDPARENTREGION                   ApiErrorCode = "INVALID_PARENT_REGION"
+	INVALIDPREVIEWDOMAIN                  ApiErrorCode = "INVALID_PREVIEW_DOMAIN"
+	INVALIDSANDBOXCIDR                    ApiErrorCode = "INVALID_SANDBOX_CIDR"
+	INVALIDTOOLBOXPROXYURL                ApiErrorCode = "INVALID_TOOLBOX_PROXY_URL"
+	INVOICENOTFINALIZED                   ApiErrorCode = "INVOICE_NOT_FINALIZED"
+	INVOICENOTFOUND                       ApiErrorCode = "INVOICE_NOT_FOUND"
+	INVOICENOTPAYABLE                     ApiErrorCode = "INVOICE_NOT_PAYABLE"
+	KEYSYNCNOTAPPLICABLE                  ApiErrorCode = "KEY_SYNC_NOT_APPLICABLE"
+	LIMITEXCEEDED                         ApiErrorCode = "LIMIT_EXCEEDED"
+	MACDISKFULL                           ApiErrorCode = "MAC_DISK_FULL"
+	MACOSOUTBOUNDPROXYREMOVALREQUIRESSTOP ApiErrorCode = "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP"
+	MANAGEMENTPLANEELSEWHERE              ApiErrorCode = "MANAGEMENT_PLANE_ELSEWHERE"
+	MEMBERSHIPEDITSFROZEN                 ApiErrorCode = "MEMBERSHIP_EDITS_FROZEN"
+	METHODNOTALLOWED                      ApiErrorCode = "METHOD_NOT_ALLOWED"
+	NETWORKPOLICYDOMAINSREQUIREBLOCKALL   ApiErrorCode = "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL"
+	NETWORKPOLICYTRANSITIONINPROGRESS     ApiErrorCode = "NETWORK_POLICY_TRANSITION_IN_PROGRESS"
+	NOACTIVERESERVATION                   ApiErrorCode = "NO_ACTIVE_RESERVATION"
+	NOFREESLOT                            ApiErrorCode = "NO_FREE_SLOT"
+	NOMACAVAILABLE                        ApiErrorCode = "NO_MAC_AVAILABLE"
+	NOTFOUND                              ApiErrorCode = "NOT_FOUND"
+	NOTIMPLEMENTED                        ApiErrorCode = "NOT_IMPLEMENTED"
+	NOTSUPPORTEDFORCLASS                  ApiErrorCode = "NOT_SUPPORTED_FOR_CLASS"
+	ORGSUSPENDED                          ApiErrorCode = "ORG_SUSPENDED"
+	ORIGINIMPORTONLY                      ApiErrorCode = "ORIGIN_IMPORT_ONLY"
+	OVERLOADED                            ApiErrorCode = "OVERLOADED"
+	PAYLOADTOOLARGE                       ApiErrorCode = "PAYLOAD_TOO_LARGE"
+	PAYMENTMETHODREQUIRED                 ApiErrorCode = "PAYMENT_METHOD_REQUIRED"
+	PAYMENTREQUIRED                       ApiErrorCode = "PAYMENT_REQUIRED"
+	PLACEMENTUNAVAILABLE                  ApiErrorCode = "PLACEMENT_UNAVAILABLE"
+	PLANCHANGEPENDING                     ApiErrorCode = "PLAN_CHANGE_PENDING"
+	PLANMANAGEDBYOPERATOR                 ApiErrorCode = "PLAN_MANAGED_BY_OPERATOR"
+	PLANREQUIRESSALES                     ApiErrorCode = "PLAN_REQUIRES_SALES"
+	PLANUNCHANGED                         ApiErrorCode = "PLAN_UNCHANGED"
+	PROJECTBUDGETEXCEEDED                 ApiErrorCode = "PROJECT_BUDGET_EXCEEDED"
+	RATELIMITED                           ApiErrorCode = "RATE_LIMITED"
+	READONLYUNSUPPORTED                   ApiErrorCode = "READ_ONLY_UNSUPPORTED"
+	REGIONLIMITREACHED                    ApiErrorCode = "REGION_LIMIT_REACHED"
+	REGIONNOTEMPTY                        ApiErrorCode = "REGION_NOT_EMPTY"
+	REGIONNOTFOUND                        ApiErrorCode = "REGION_NOT_FOUND"
+	REGIONSUBNETSEXHAUSTED                ApiErrorCode = "REGION_SUBNETS_EXHAUSTED"
+	REGIONUNAVAILABLE                     ApiErrorCode = "REGION_UNAVAILABLE"
+	REQUESTTIMEOUT                        ApiErrorCode = "REQUEST_TIMEOUT"
+	RESERVATIONNOTFOUND                   ApiErrorCode = "RESERVATION_NOT_FOUND"
+	ROLEINUSE                             ApiErrorCode = "ROLE_IN_USE"
+	RUNNERHASSANDBOXES                    ApiErrorCode = "RUNNER_HAS_SANDBOXES"
+	SANDBOXABUSEHOLD                      ApiErrorCode = "SANDBOX_ABUSE_HOLD"
+	SANDBOXTRANSITIONINPROGRESS           ApiErrorCode = "SANDBOX_TRANSITION_IN_PROGRESS"
+	SEARCHNOTCONFIGURED                   ApiErrorCode = "SEARCH_NOT_CONFIGURED"
+	SEARCHUNAVAILABLE                     ApiErrorCode = "SEARCH_UNAVAILABLE"
+	SECRETALREADYEXISTS                   ApiErrorCode = "SECRET_ALREADY_EXISTS"
+	SECRETSTRANSITIONINPROGRESS           ApiErrorCode = "SECRETS_TRANSITION_IN_PROGRESS"
+	SERVICEUNAVAILABLE                    ApiErrorCode = "SERVICE_UNAVAILABLE"
+	SIGNUPNOTINVITED                      ApiErrorCode = "SIGNUP_NOT_INVITED"
+	SNAPSHOTCLASSMISMATCH                 ApiErrorCode = "SNAPSHOT_CLASS_MISMATCH"
+	SNAPSHOTINPROGRESS                    ApiErrorCode = "SNAPSHOT_IN_PROGRESS"
+	SNAPSHOTNOTFOUND                      ApiErrorCode = "SNAPSHOT_NOT_FOUND"
+	SNAPSHOTNOTREADY                      ApiErrorCode = "SNAPSHOT_NOT_READY"
+	SNAPSHOTTOOLARGE                      ApiErrorCode = "SNAPSHOT_TOO_LARGE"
+	SOURCEAMBIGUOUS                       ApiErrorCode = "SOURCE_AMBIGUOUS"
+	STALENETWORKPOLICYREVISION            ApiErrorCode = "STALE_NETWORK_POLICY_REVISION"
+	STALESECRETSREVISION                  ApiErrorCode = "STALE_SECRETS_REVISION"
+	TOOMANYREQUESTS                       ApiErrorCode = "TOO_MANY_REQUESTS"
+	UNAUTHORIZED                          ApiErrorCode = "UNAUTHORIZED"
+	UNKNOWNPLAN                           ApiErrorCode = "UNKNOWN_PLAN"
+	UNPROCESSABLEENTITY                   ApiErrorCode = "UNPROCESSABLE_ENTITY"
+	UNSUPPORTEDMEDIATYPE                  ApiErrorCode = "UNSUPPORTED_MEDIA_TYPE"
+	UNSUPPORTEDVOLUMETYPE                 ApiErrorCode = "UNSUPPORTED_VOLUME_TYPE"
+	USAGEUNAVAILABLE                      ApiErrorCode = "USAGE_UNAVAILABLE"
+	USERSUSPENDED                         ApiErrorCode = "USER_SUSPENDED"
+	V0BACKUPREGISTRYUNCONFIGURED          ApiErrorCode = "V0_BACKUP_REGISTRY_UNCONFIGURED"
+	V0BRIDGEUNAVAILABLE                   ApiErrorCode = "V0_BRIDGE_UNAVAILABLE"
+	V0MIGRATIONDEFAULTPROJECTONLY         ApiErrorCode = "V0_MIGRATION_DEFAULT_PROJECT_ONLY"
+	V0SANDBOXNOTFOUND                     ApiErrorCode = "V0_SANDBOX_NOT_FOUND"
+	V0SANDBOXNOTIMPORTABLE                ApiErrorCode = "V0_SANDBOX_NOT_IMPORTABLE"
+	VOLUMENOTFOUND                        ApiErrorCode = "VOLUME_NOT_FOUND"
+	WEBHOOKSNOTCONFIGURED                 ApiErrorCode = "WEBHOOKS_NOT_CONFIGURED"
+	WEBHOOKSNOTINITIALIZED                ApiErrorCode = "WEBHOOKS_NOT_INITIALIZED"
+	WEBHOOKSPROVIDERUNAVAILABLE           ApiErrorCode = "WEBHOOKS_PROVIDER_UNAVAILABLE"
+	WORKLOADPLANEELSEWHERE                ApiErrorCode = "WORKLOAD_PLANE_ELSEWHERE"
 )
 
 // Valid indicates whether the value is a known member of the ApiErrorCode enum.
@@ -283,6 +284,8 @@ func (e ApiErrorCode) Valid() bool {
 	case LIMITEXCEEDED:
 		return true
 	case MACDISKFULL:
+		return true
+	case MACOSOUTBOUNDPROXYREMOVALREQUIRESSTOP:
 		return true
 	case MANAGEMENTPLANEELSEWHERE:
 		return true
@@ -2917,6 +2920,9 @@ type Config struct {
 	// DocsUrl Public documentation site URL for this deployment.
 	DocsUrl *string `json:"docs_url,omitempty"`
 
+	// McpUrl Public URL of the Daytona MCP endpoint. `null` when unavailable.
+	McpUrl *string `json:"mcp_url,omitempty"`
+
 	// Oidc Login settings. `null` when login is unavailable.
 	Oidc *OidcPublicConfig `json:"oidc"`
 
@@ -3306,14 +3312,25 @@ type CreateRegionRegistrationTokenRequest struct {
 	Name string `json:"name"`
 }
 
+// CreateReservationRenewalRequest POST /reservations/{id}/renew body.
+type CreateReservationRenewalRequest struct {
+	// Periods Number of periods to add to the reservation, from 1 to 30. Defaults to 1.
+	Periods *int32 `json:"periods,omitempty"`
+}
+
 // CreateReservationRequest POST /reservations body.
 type CreateReservationRequest struct {
-	// AutoRenew Renew the reservation near each period end while a macOS sandbox is active
-	// on it. Defaults to the organization's auto-reserve setting.
+	// AutoRenew Automatically add one period near the reservation's end. Defaults to the organization's auto-reserve setting.
 	AutoRenew *bool `json:"auto_renew,omitempty"`
+
+	// AutoRenewWhenEmpty With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false. This setting has no effect when auto-renew is off.
+	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
 
 	// Model Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model.
 	Model *string `json:"model,omitempty"`
+
+	// Periods Number of periods to buy for this Mac, from 1 to 30. Defaults to 1.
+	Periods *int32 `json:"periods,omitempty"`
 
 	// RegionId Region slug whose Macs to reserve. Blank or `local` names no region:
 	// when this API serves exactly one region with Macs, the reservation is
@@ -3324,9 +3341,11 @@ type CreateReservationRequest struct {
 
 // CreateReservationsBulkRequest POST /reservations/bulk body.
 type CreateReservationsBulkRequest struct {
-	// AutoRenew Renew each reservation near each period end while a macOS sandbox is
-	// active on it. Defaults to the organization's auto-reserve setting.
+	// AutoRenew Automatically add one period near each reservation's end. Defaults to the organization's auto-reserve setting.
 	AutoRenew *bool `json:"auto_renew,omitempty"`
+
+	// AutoRenewWhenEmpty With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false. This setting has no effect when auto-renew is off.
+	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
 
 	// Count How many Macs to reserve, 1 to 100.
 	Count int32 `json:"count"`
@@ -3336,6 +3355,9 @@ type CreateReservationsBulkRequest struct {
 
 	// Model Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model.
 	Model *string `json:"model,omitempty"`
+
+	// Periods Number of periods to buy for each Mac, from 1 to 30. Defaults to 1.
+	Periods *int32 `json:"periods,omitempty"`
 
 	// RegionId Region slug whose Macs to reserve. Blank or `local` names no region:
 	// when this API serves exactly one region with Macs, the reservations are
@@ -3441,6 +3463,13 @@ type CreateSandboxRequest struct {
 
 	// Image Image name or `img_…` id. Omit to boot the platform default image.
 	Image *string `json:"image,omitempty"`
+
+	// Kvm Whether the sandbox gets nested virtualization: it boots with
+	// `/dev/kvm`, so it can run virtual machines of its own. Requires kvm
+	// sandboxes to be enabled for the organization. A kvm sandbox cannot be
+	// persistent and cannot have volumes, project secrets, a desktop or a
+	// network policy. Defaults to `false`.
+	Kvm *bool `json:"kvm,omitempty"`
 
 	// Labels User-defined labels.
 	Labels *map[string]string `json:"labels,omitempty"`
@@ -3730,8 +3759,9 @@ type ExchangeTokenRequest struct {
 	OrgId *openapi_types.UUID `json:"org_id,omitempty"`
 
 	// ProjectId The project for the token. Required when `audience` is absent,
-	// `daytona:api`, or `daytona:analytics:project`; omitted (or `null`) when
-	// `audience` is `daytona:analytics`.
+	// `daytona:api`, or `daytona:analytics:project`, except that a Connect token may
+	// omit it for `daytona:api` to select the consented organization's default project.
+	// Omitted (or `null`) when `audience` is `daytona:analytics`.
 	ProjectId *openapi_types.UUID `json:"project_id,omitempty"`
 
 	// Resource RFC 8693 target resource. Explicit down-scoping is not supported; omit
@@ -3760,7 +3790,8 @@ type ForkSandboxOperation struct {
 	// Id The ID of the new fork.
 	Id string `json:"id"`
 
-	// Status Always `pending` at acceptance. A successful Windows fork goes directly to `running` with
+	// Status On the first acceptance, `pending`. On an idempotent replay, the fork's current status.
+	// A successful Windows fork goes directly to `running` with
 	// its own identity; a Windows child left `stopped` does not start automatically.
 	// On Linux and macOS, a child of a running source starts or resumes automatically;
 	// a child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.
@@ -3772,6 +3803,9 @@ type ForkSandboxOperation struct {
 
 // ForkSandboxRequest defines model for ForkSandboxRequest.
 type ForkSandboxRequest struct {
+	// IdempotencyKey Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set.
+	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+
 	// Memory Whether to copy memory so the child can continue the source's running processes.
 	// On Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only.
 	// On Windows, omit this field or pass `true` for a live memory fork; `false` is unsupported.
@@ -4424,8 +4458,7 @@ type MacCatalogModel struct {
 	// Model The Mac model, as `GET /mac-models` lists it.
 	Model MacModel `json:"model"`
 
-	// Price What one reservation of this model costs. Null where billing is not
-	// enabled.
+	// Price What one period for this model costs. Null where billing is not enabled.
 	Price *MacPrice `json:"price"`
 }
 
@@ -4436,6 +4469,9 @@ type MacCatalogRegion struct {
 
 	// Id The region ID.
 	Id string `json:"id"`
+
+	// MaxReservationPeriods The most periods a reservation can buy or add in one request in this region.
+	MaxReservationPeriods *int32 `json:"max_reservation_periods,omitempty"`
 
 	// Models One entry per Mac model, in `GET /mac-models` order.
 	Models []MacCatalogModel `json:"models"`
@@ -4476,15 +4512,14 @@ type MacModelList struct {
 
 // MacPrice One reservation's price.
 type MacPrice struct {
-	// CentsPerHour The hourly rate of one Mac in cents, which can be fractional. The
-	// amount charged is `period_cents`.
+	// CentsPerHour The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required.
 	CentsPerHour float64 `json:"cents_per_hour"`
 
 	// Currency The lowercase ISO 4217 currency code.
 	Currency string `json:"currency"`
 
 	// PeriodCents Price of one reservation period in cents, rounded up to a whole cent.
-	// Each period is charged when it is bought.
+	// A purchase or renewal charges for all the periods it buys.
 	PeriodCents int64 `json:"period_cents"`
 
 	// PeriodSeconds The reservation period in seconds.
@@ -4496,10 +4531,11 @@ type MacReservation struct {
 	// ActivatedAt When the reservation became active.
 	ActivatedAt *time.Time `json:"activated_at,omitempty"`
 
-	// AutoRenew The reservation renews itself shortly before `period_end` (an hour by
-	// default) while a macOS sandbox is active on it; an idle reservation lapses
-	// instead.
+	// AutoRenew The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.
 	AutoRenew bool `json:"auto_renew"`
+
+	// AutoRenewWhenEmpty Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.
+	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
 
 	// Capacity The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.
 	Capacity *MacResources `json:"capacity,omitempty"`
@@ -4532,18 +4568,16 @@ type MacReservation struct {
 	// it.
 	PendingMacStartedAt *time.Time `json:"pending_mac_started_at,omitempty"`
 
-	// PeriodEnd When the reservation ends unless renewed. Absent until a Mac first takes
-	// the reservation; period 1 starts then, so the wait for a Mac is not paid
-	// time.
+	// PeriodEnd When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.
 	PeriodEnd *time.Time `json:"period_end,omitempty"`
 
-	// PeriodN The current paid period (1-based).
+	// PeriodN The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods.
 	PeriodN int32 `json:"period_n"`
 
-	// PeriodSeconds The period length in seconds.
+	// PeriodSeconds The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once.
 	PeriodSeconds int64 `json:"period_seconds"`
 
-	// PeriodStartedAt When the current period started.
+	// PeriodStartedAt When the first paid period started. Renewals do not change it.
 	PeriodStartedAt *time.Time `json:"period_started_at,omitempty"`
 
 	// ProjectId The project whose key bought the reservation. The reservation serves
@@ -4558,9 +4592,7 @@ type MacReservation struct {
 	// ReissuedAt Set when the reservation moved to another Mac after a Mac failure.
 	ReissuedAt *time.Time `json:"reissued_at,omitempty"`
 
-	// RenewalError Why the renewal of the next period failed (billing refused it, or the
-	// balance was too low); the reservation ends at `period_end` unless renewed by
-	// hand. Null when no renewal has failed.
+	// RenewalError Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.
 	RenewalError *string `json:"renewal_error,omitempty"`
 
 	// RenewalPending A renewal charge is still waiting for billing's answer.
@@ -4582,7 +4614,7 @@ type MacReservationBatch struct {
 	// Requested The request's count.
 	Requested int32 `json:"requested"`
 
-	// Reservations The created reservations, one per reserved Mac, each with its own ID, period and charge.
+	// Reservations The created reservations, one per reserved Mac, each with its own ID and charge.
 	Reservations []MacReservation `json:"reservations"`
 
 	// Reserved How many reservations this request created, from `min_count` to `count`. A reservation whose charge did not succeed counts here and shows status `failed` with end reason `charge_failed`.
@@ -5022,7 +5054,8 @@ type OrganizationLimits struct {
 	// Sandboxes Sandbox count limits.
 	Sandboxes SandboxLimits `json:"sandboxes"`
 
-	// SecretsPerProject The maximum number of secrets in any one project and the highest current usage.
+	// SecretsPerProject Always `{"limit": null, "usage": 0}`. The secrets-per-project limit is not returned, and its usage is not counted.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	SecretsPerProject UsageLimit `json:"secrets_per_project"`
 
 	// Storage Volume, image, and snapshot counts. Their organization limits are not returned.
@@ -6480,6 +6513,10 @@ type Sandbox struct {
 	// a sandbox created here.
 	ImportedFrom *ImportedFrom `json:"imported_from,omitempty"`
 
+	// Kvm Whether the sandbox was created with nested virtualization (`kvm`), so
+	// it has `/dev/kvm`.
+	Kvm *bool `json:"kvm,omitempty"`
+
 	// Labels User-defined sandbox labels.
 	Labels *map[string]string `json:"labels,omitempty"`
 
@@ -6734,6 +6771,10 @@ type SandboxListItem struct {
 	// ImportedFrom The platform and sandbox ID this sandbox was imported from; absent for
 	// a sandbox created here.
 	ImportedFrom *ImportedFrom `json:"imported_from,omitempty"`
+
+	// Kvm Whether the sandbox was created with nested virtualization (`kvm`), so
+	// it has `/dev/kvm`.
+	Kvm *bool `json:"kvm,omitempty"`
 
 	// Labels User-defined sandbox labels.
 	Labels *map[string]string `json:"labels,omitempty"`
@@ -7656,9 +7697,11 @@ type UpdateProjectRequest struct {
 
 // UpdateReservationRequest PATCH /reservations/{id} body.
 type UpdateReservationRequest struct {
-	// AutoRenew Renew the reservation near each period end while a macOS sandbox is active
-	// on it; off lets it lapse at `period_end`.
-	AutoRenew bool `json:"auto_renew"`
+	// AutoRenew Automatically add one period near the reservation's end. Omit to keep the current setting.
+	AutoRenew *bool `json:"auto_renew,omitempty"`
+
+	// AutoRenewWhenEmpty With `auto_renew` on, renew even when no sandbox is using the Mac. Omit to keep the current setting.
+	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
 }
 
 // UpdateSandboxLifecyclePolicyRequest Sandbox lifecycle settings accepted during creation and lifecycle updates.
@@ -8972,19 +9015,22 @@ type ListReservationsParams struct {
 
 // CreateReservationParams defines parameters for CreateReservation.
 type CreateReservationParams struct {
-	// IdempotencyKey Unique per organization. A replay with the same body returns the existing reservation
+	// IdempotencyKey Unique per organization. A replay checks the original region, model, and number of periods. It does not apply changes to auto-renew settings.
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
 // CreateReservationsBulkParams defines parameters for CreateReservationsBulk.
 type CreateReservationsBulkParams struct {
-	// IdempotencyKey Unique per organization. A replay with the same body returns the same reservations
+	// IdempotencyKey Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods. It does not apply changes to auto-renew settings.
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// CreateReservationRenewalJSONBody defines parameters for CreateReservationRenewal.
+type CreateReservationRenewalJSONBody = CreateReservationRenewalRequest
+
 // CreateReservationRenewalParams defines parameters for CreateReservationRenewal.
 type CreateReservationRenewalParams struct {
-	// IdempotencyKey Unique per reservation renewal. A replay returns the reservation without charging another period
+	// IdempotencyKey Unique per reservation renewal. A replay with the same number of periods returns the reservation without another charge
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
@@ -9125,6 +9171,12 @@ type MintSandboxAccessTokenJSONBody = MintSandboxAccessTokenRequest
 
 // ForkSandboxJSONBody defines parameters for ForkSandbox.
 type ForkSandboxJSONBody = ForkSandboxRequest
+
+// ForkSandboxParams defines parameters for ForkSandbox.
+type ForkSandboxParams struct {
+	// IdempotencyKey Fork keys are scoped to the project on the regional API that owns the source; the same key on another regional API is a separate operation. Use 1 to 256 printable ASCII characters after trimming. Retry the same source and options with the same key to get the original fork ID and its current status. Omitting an option and sending its default are equivalent. Use a new key for a new fork. A delete request for the fork releases its key.
+	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
+}
 
 // SetSandboxNetworkPolicyJSONBody defines parameters for SetSandboxNetworkPolicy.
 type SetSandboxNetworkPolicyJSONBody = SetSandboxNetworkPolicyRequest
@@ -9530,6 +9582,9 @@ type CreateReservationsBulkJSONRequestBody = CreateReservationsBulkRequest
 
 // UpdateReservationJSONRequestBody defines body for UpdateReservation for application/json ContentType.
 type UpdateReservationJSONRequestBody = UpdateReservationRequest
+
+// CreateReservationRenewalJSONRequestBody defines body for CreateReservationRenewal for application/json ContentType.
+type CreateReservationRenewalJSONRequestBody = CreateReservationRenewalJSONBody
 
 // CreateSandboxJSONRequestBody defines body for CreateSandbox for application/json ContentType.
 type CreateSandboxJSONRequestBody = CreateSandboxRequest

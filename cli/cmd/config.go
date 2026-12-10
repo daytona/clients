@@ -38,7 +38,8 @@ func init() {
 				"confirm true|false: whether the commands that confirm ask at a terminal: every delete, remove,\n" +
 				"revoke and leave command, Mac reservation purchases (reservation create, sandbox create-macos\n" +
 				"without a reservation, a macOS sandbox start that auto-reserves), reservation renew,\n" +
-				"reservation update --auto-renew=true, org region proxy-token rotate with no or a zero --overlap,\n" +
+				"reservation update --auto-renew=true or --auto-renew-when-empty=true,\n" +
+				"org region proxy-token rotate with no or a zero --overlap,\n" +
 				"billing plan set and billing automatic-top-up set.\n" +
 				"It affects prompts only: in non-interactive mode (no terminal, --output json or yaml, or CI)\n" +
 				"those commands always need --yes or DAYTONA_YES=1. --dry-run previews and every other\n" +

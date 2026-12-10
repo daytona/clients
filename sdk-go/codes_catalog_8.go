@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodePaymentRequired is PAYMENT_REQUIRED (GENERIC).
+const CodePaymentRequired = "PAYMENT_REQUIRED"
+
+// ErrPaymentRequired matches code PAYMENT_REQUIRED, independently of its source.
+var ErrPaymentRequired = codeSentinel{"PAYMENT_REQUIRED", 402}
+
 // CodePayloadTooLarge is PAYLOAD_TOO_LARGE (GENERIC).
 const CodePayloadTooLarge = "PAYLOAD_TOO_LARGE"
 
@@ -48,6 +54,8 @@ var ErrRequestCancelled = codeSentinel{"REQUEST_CANCELLED", 499}
 
 func catalogStatus8(source, code string) int {
 	switch code {
+	case "PAYMENT_REQUIRED":
+		return 402
 	case "PAYLOAD_TOO_LARGE":
 		return 413
 	case "REQUEST_TIMEOUT":

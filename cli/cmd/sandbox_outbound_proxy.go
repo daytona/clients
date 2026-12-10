@@ -20,7 +20,7 @@ const (
 )
 
 func addOutboundProxyFlags(f *pflag.FlagSet, proxyURL, secret *string, prefix string) {
-	f.StringVar(proxyURL, outboundProxyFlag, "", prefix+"send web egress through this http:// or https:// forward proxy (Linux only)")
+	f.StringVar(proxyURL, outboundProxyFlag, "", prefix+"send web egress through this http:// or https:// forward proxy")
 	f.StringVar(secret, outboundProxySecretFlag, "", prefix+"project secret holding the proxy's username:password (needs an https --outbound-proxy)")
 }
 

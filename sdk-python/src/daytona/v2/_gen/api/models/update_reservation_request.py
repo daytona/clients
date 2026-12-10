@@ -18,7 +18,7 @@ import re  # noqa: F401
 import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -34,8 +34,9 @@ class UpdateReservationRequest(BaseModel):
     """
     PATCH /reservations/{id} body.
     """ # noqa: E501
-    auto_renew: StrictBool = Field(description="Renew the reservation near each period end while a macOS sandbox is active on it; off lets it lapse at `period_end`.")
-    __properties: ClassVar[List[str]] = ["auto_renew"]
+    auto_renew: Optional[StrictBool] = Field(default=None, description="Automatically add one period near the reservation's end. Omit to keep the current setting.")
+    auto_renew_when_empty: Optional[StrictBool] = Field(default=None, description="With `auto_renew` on, renew even when no sandbox is using the Mac. Omit to keep the current setting.")
+    __properties: ClassVar[List[str]] = ["auto_renew", "auto_renew_when_empty"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -78,6 +79,16 @@ class UpdateReservationRequest(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # set to None if auto_renew (nullable) is None
+        # and model_fields_set contains the field
+        if self.auto_renew is None and "auto_renew" in self.model_fields_set:
+            _dict['auto_renew'] = None
+
+        # set to None if auto_renew_when_empty (nullable) is None
+        # and model_fields_set contains the field
+        if self.auto_renew_when_empty is None and "auto_renew_when_empty" in self.model_fields_set:
+            _dict['auto_renew_when_empty'] = None
+
         return _dict
 
     @classmethod
@@ -90,7 +101,8 @@ class UpdateReservationRequest(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
-            "auto_renew": obj.get("auto_renew")
+            **({"auto_renew": obj["auto_renew"]} if "auto_renew" in obj else {}),
+            **({"auto_renew_when_empty": obj["auto_renew_when_empty"]} if "auto_renew_when_empty" in obj else {})
         })
         return _obj
 

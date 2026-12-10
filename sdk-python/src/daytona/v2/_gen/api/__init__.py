@@ -68,6 +68,7 @@ from daytona.v2._gen.api.models.create_project_api_key_request import CreateProj
 from daytona.v2._gen.api.models.create_project_request import CreateProjectRequest as CreateProjectRequest
 from daytona.v2._gen.api.models.create_region_proxy_token_request import CreateRegionProxyTokenRequest as CreateRegionProxyTokenRequest
 from daytona.v2._gen.api.models.create_region_registration_token_request import CreateRegionRegistrationTokenRequest as CreateRegionRegistrationTokenRequest
+from daytona.v2._gen.api.models.create_reservation_renewal_request import CreateReservationRenewalRequest as CreateReservationRenewalRequest
 from daytona.v2._gen.api.models.create_reservation_request import CreateReservationRequest as CreateReservationRequest
 from daytona.v2._gen.api.models.create_reservations_bulk_request import CreateReservationsBulkRequest as CreateReservationsBulkRequest
 from daytona.v2._gen.api.models.create_sandbox_from_snapshot_request import CreateSandboxFromSnapshotRequest as CreateSandboxFromSnapshotRequest

@@ -3,12 +3,57 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { ConflictError, GoneError } from '../src/v2/errors/DaytonaError'
 import { createHttpClient } from '../src/v2/http'
 import { createSandbox } from './helpers/sandbox'
 import { sentRequest, startFakeApi } from './networkPolicyTestServer'
 
 describe('sandbox fork completion', () => {
   afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers() })
+
+  it.each([undefined, 'fork Key:123'])('keeps one fork key across attempts (%s)', async (idempotencyKey) => {
+    const api = await startFakeApi([
+      { status: 409, body: { code: 'SANDBOX_TRANSITION_IN_PROGRESS', source: 'DAYTONA_API' } },
+      { status: 202, body: { id: 'fork' } },
+      { status: 202, body: { id: 'another-fork' } },
+    ])
+    const source = createSandbox('source', createHttpClient(api.url))
+    try {
+      const first = await source.fork({ name: 'copy', waitSeconds: 0, idempotencyKey })
+      const next = await source.fork({ name: 'copy', waitSeconds: 0 })
+      expect([first.id, next.id]).toEqual(['fork', 'another-fork'])
+      expect(api.requests.map(({ method, path, body }) => [method, path, JSON.parse(body)])).toEqual([
+        ['POST', '/sandboxes/source/fork', { name: 'copy' }],
+        ['POST', '/sandboxes/source/fork', { name: 'copy' }],
+        ['POST', '/sandboxes/source/fork', { name: 'copy' }],
+      ])
+      const [sent, retry, fresh] = api.requests.map(({ headers }) => headers['idempotency-key'])
+      const uuidV4 = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
+      if (idempotencyKey === undefined) expect(sent).toMatch(uuidV4)
+      else expect(sent).toBe(idempotencyKey)
+      expect(retry).toBe(sent)
+      expect(fresh).toMatch(uuidV4)
+      expect(fresh).not.toBe(sent)
+    } finally {
+      await api.close()
+    }
+  })
+
+  it.each([[409, 'CONFLICT', ConflictError], [410, 'GONE', GoneError]] as const)(
+    'keeps the API error type when a fork replay returns %s',
+    async (statusCode, code, errorType) => {
+      const api = await startFakeApi([{ status: statusCode, body: { code, source: 'DAYTONA_API' } }])
+      const source = createSandbox('source', createHttpClient(api.url))
+      try {
+        const result = source.fork({ waitSeconds: 0, idempotencyKey: 'replay' })
+        await expect(result).rejects.toBeInstanceOf(errorType)
+        await expect(result).rejects.toMatchObject({ statusCode, code })
+        expect(api.requests.map(({ path }) => path)).toEqual(['/sandboxes/source/fork'])
+      } finally {
+        await api.close()
+      }
+    },
+  )
 
   it('refuses a fork when the fresh source metadata changes to an unknown class', async () => {
     // Given a previously known class and a newer server response outside the vocabulary.

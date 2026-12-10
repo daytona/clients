@@ -94,10 +94,10 @@ options structs, `time.Duration`, `errors.Is`); see
   with domains present they omit `block_all` unless the caller sets it, and an
   explicit false is rejected locally as
   `NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`; they also keep the read-side
-  `version` field out of write input. On Linux sandboxes only, an optional
-  outbound proxy (`outbound_proxy` / `outboundProxy`, Go `OutboundProxy`)
-  sends web egress through an HTTP or HTTPS forward proxy, set on create and
-  update and read back on the policy; macOS sandboxes refuse it. The API rejects unsupported sandbox configurations.
+  `version` field out of write input. Where outbound proxy support is enabled,
+  `outbound_proxy` (Python), `outboundProxy` (TypeScript), or `OutboundProxy` (Go)
+  sends web egress through an HTTP or HTTPS forward proxy. You can set the proxy
+  when you create a Linux or macOS sandbox or update its network policy.
 - **Runtime-managed sandbox secret attachments use the same compare-and-swap shape.**
   Both SDKs expose them on the sandbox handle: Python `sandbox.get_secrets()` /
   `sandbox.replace_secrets(secrets=..., if_match=...)`, TypeScript
