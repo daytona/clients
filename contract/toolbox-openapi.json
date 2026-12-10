@@ -1437,7 +1437,7 @@
             ]
           },
           "cwd": {
-            "description": "Optional working directory. For `exec` and `pty`, defaults to the configured user\u2019s home when available. Code execution, an explicit `user`, or an unavailable home uses the sandbox\u2019s default working directory.",
+            "description": "Optional working directory. For `exec` and `pty`, defaults to the configured user\u2019s home when available. Code execution, an explicit `user`, or an unavailable home uses the sandbox\u2019s default working directory. For `kind=code`, the working directory is fixed when the kernel session is created: a code execution that creates the implicit kernel session starts it in this directory; against an existing kernel session (implicit or `sessionId`), a different directory answers 400 `UNSUPPORTED_OPERATION`, and the record reports the kernel's directory. Directories are compared as written, path component by path component (case-insensitively on Windows), without resolving `..` or symbolic links.",
             "type": [
               "string",
               "null"
@@ -1447,7 +1447,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Environment overrides applied at spawn time. PTY processes default to `TERM=xterm-256color`; an explicit TERM overrides the default.",
+            "description": "Environment overrides applied at spawn time. PTY processes default to `TERM=xterm-256color`; an explicit TERM overrides the default. For `kind=code` without `sessionId`, `env` applies only when the run creates the implicit interpreter context for its language; later runs in that context must send the same `env` or none, and a different `env` answers 400 `UNSUPPORTED_OPERATION`: create an explicit context (`POST /sessions`) for a different environment. With `sessionId`, `kind=code` refuses `env`; set it on the context instead.",
             "propertyNames": {
               "type": "string"
             },
@@ -1487,7 +1487,7 @@
             "type": "boolean"
           },
           "name": {
-            "description": "Optional live-only alias. Must be a safe identifier.",
+            "description": "Optional live-only alias. Must be a safe identifier. Names exactly matching `mcp-` followed by 32 lowercase hexadecimal characters (`[0-9a-f]`) are reserved for MCP tools, which may clean up finished processes with those names.",
             "type": [
               "string",
               "null"
@@ -1521,7 +1521,7 @@
               },
               {
                 "$ref": "#/components/schemas/StdinMode",
-                "description": "Whether stdin stays open after create."
+                "description": "Whether stdin stays open after create. Defaults to `open` for `kind=pty` and `closed` for `exec` and `code`. `kind=session` refuses `open`, yet its record always reports `open`: the shell's stdin carries the session's commands, and each command run in the session takes its own `stdin`. While a PTY created with `closed` runs, `/processes/{id}/stdin` writes answer 409 `STDIN_UNAVAILABLE` (409 `PROCESS_TERMINAL` once it has exited) and attach input is discarded."
               }
             ]
           },
@@ -2120,12 +2120,16 @@
         "additionalProperties": false,
         "description": "`POST /processes:kill` request body.",
         "properties": {
+          "all": {
+            "description": "Linux only (macOS and Windows answer `400 UNSUPPORTED_OPERATION`): `true` kills every process in the sandbox except the ones the platform keeps it running with: the image entrypoint and everything it started outside containers, the Docker Engine the daemon started (`dockerd` itself), and the daemon's own helpers. Tagged and untagged processes, PTYs, shell sessions, language kernels, the commands of SSH sessions and every container of the local Docker Engine (`/var/run/docker.sock`) are killed. Not reached: a process guest root moved to a cgroup of its own, and containers of another container engine (rootless Docker, Podman, an engine on another socket) that run outside the processes the daemon started. Exactly one of `tag` and `all: true` is required.",
+            "type": "boolean"
+          },
           "tag": {
-            "description": "The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`).",
+            "description": "The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`). Exactly one of `tag` and `all: true` is required.",
             "type": "string"
           },
           "timeoutMs": {
-            "description": "How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000.",
+            "description": "How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000. With `all: true` and a Docker container to kill, the call waits one more second after the last container it saw running, so a value under 1000 then ends in `PROCESS_KILL_INCOMPLETE`.",
             "format": "int64",
             "maximum": 60000,
             "minimum": 1,
@@ -2135,16 +2139,23 @@
             ]
           }
         },
-        "required": [
-          "tag"
-        ],
         "type": "object"
       },
       "KillProcessesResponse": {
         "description": "`POST /processes:kill` response body.",
         "properties": {
+          "containerIds": {
+            "description": "With `all: true`: the ids of the Docker containers the call killed (running, paused or restarting ones, and ones whose start was in progress), sorted; empty when none ran. Omitted for a kill by tag.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "processIds": {
-            "description": "The tagged processes that were still running when the call started, and exited tagged processes that still had descendants running. Every one of them, and everything it started, has exited. Processes whose records were deleted or expired are killed too but not listed, so an empty list does not mean nothing was stopped.",
+            "description": "The processes the call stopped: those still running when it started (with `all: true`, also code executions, which end with their kernel), and exited processes that still had descendants running. Every one of them, and everything it started, has exited. Processes without a record are killed too but not listed: those whose records were deleted or expired, and, with `all: true`, the commands of SSH sessions. An empty list does not mean nothing was stopped.",
             "items": {
               "type": "string"
             },
@@ -2182,7 +2193,7 @@
             ]
           },
           "name": {
-            "description": "Filter by live name alias.",
+            "description": "Filter by the record's exact name, including exited records. Unlike lookup by live name alias in `GET /processes/{id}`, this filter continues to match after the process exits.",
             "type": [
               "string",
               "null"
@@ -2480,7 +2491,7 @@
           {
             "properties": {
               "firstAvailableCursor": {
-                "description": "Cursor of the first surviving log frame, omitted when nothing was evicted.",
+                "description": "The cursor to resume from after retention evicted older frames: reading after it returns the first frame retention kept. Omitted when nothing was evicted.",
                 "type": [
                   "string",
                   "null"
@@ -2572,7 +2583,7 @@
             "type": "boolean"
           },
           "firstAvailableCursor": {
-            "description": "Cursor of the first surviving frame, omitted when nothing was evicted.",
+            "description": "The cursor to resume from after retention evicted older frames: reading after it returns the first frame retention kept. Omitted when nothing was evicted.",
             "type": [
               "string",
               "null"
@@ -2627,7 +2638,7 @@
             "type": "string"
           },
           "cwd": {
-            "description": "Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started.",
+            "description": "Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started; for a code execution, its kernel session's directory.",
             "type": "string"
           },
           "exitCode": {
@@ -2742,7 +2753,7 @@
           },
           "stdin": {
             "$ref": "#/components/schemas/StdinMode",
-            "description": "Whether stdin is open."
+            "description": "Whether stdin is open. A PTY created without `stdin`, and every shell session, reports `open`."
           },
           "system": {
             "description": "Whether this is a protected system process.",
@@ -2823,7 +2834,7 @@
             "type": "string"
           },
           "firstAvailableCursor": {
-            "description": "Cursor of the first surviving frame the client should resume from.",
+            "description": "The cursor to resume from: reading after it returns the first frame retention kept.",
             "type": "string"
           },
           "message": {
@@ -8624,7 +8635,7 @@
             }
           },
           {
-            "description": "Filter by live name alias.",
+            "description": "Filter by the record's exact name, including exited records. Unlike lookup by live name alias in `GET /processes/{id}`, this filter continues to match after the process exits.",
             "in": "query",
             "name": "name",
             "required": false,
@@ -9381,7 +9392,7 @@
     },
     "/processes:kill": {
       "post": {
-        "description": "Kill every process created with `tag`, and everything those processes started, including descendants that detached and the survivors of tagged processes that already exited. Returns only when none of them is running. Records and logs are kept. The tag can be used again right after the call.",
+        "description": "With `tag`: kill every process created with the tag, and everything those processes started, including descendants that detached and the survivors of tagged processes that already exited. The tag can be used again right after the call. With `all: true`: kill every process in the sandbox except the image entrypoint and everything it started outside containers, the Docker Engine (`dockerd` itself, which keeps accepting containers), and the daemon's own helpers. That includes untagged processes, PTYs, shell sessions (they end; a later command answers `SESSION_ENDED`), language kernels (the next code execution starts a fresh kernel; executions in progress or queued end), the commands of SSH sessions, and every container of the local Docker Engine, whoever started it (killed through the Engine API, so a restart policy does not bring it back while the engine runs, though a Docker swarm service starts new tasks afterwards, as after a sandbox restart; a container the engine is starting, including a stopped one under `docker start` or `docker restart`, is waited for and killed once it runs; once a container was seen running, the call waits a further second with none running). New processes wait while the call runs. Not reached: a process guest root moved to a cgroup of its own, and containers of another container engine (rootless Docker, Podman, an engine on another socket) that run outside the processes the daemon started. Either way a `200` means none of the killed processes is running any more; a `408 PROCESS_KILL_INCOMPLETE` means some may still be, and the call can be repeated. Records and logs are kept.",
         "operationId": "kill_processes",
         "requestBody": {
           "content": {
@@ -9402,7 +9413,7 @@
                 }
               }
             },
-            "description": "Every process created under the tag before the call, and everything it started, has exited. A start admitted after the call may be running."
+            "description": "Every process the call covers that was started before the call, and everything it started, has exited. A start admitted after the call may be running."
           },
           "400": {
             "content": {
@@ -9412,7 +9423,7 @@
                 }
               }
             },
-            "description": "`BAD_REQUEST` \u2014 invalid tag or `timeoutMs`; `UNSUPPORTED_OPERATION` \u2014 this sandbox cannot contain processes (macOS, or a Linux guest whose kernel or cgroup mount lacks the support)."
+            "description": "`BAD_REQUEST` \u2014 both `tag` and `all: true`, an invalid tag, or an invalid `timeoutMs`; `UNSUPPORTED_OPERATION` \u2014 this sandbox cannot contain processes (macOS, or a Linux guest whose kernel or cgroup mount lacks the support), or `all: true` on a Windows sandbox."
           },
           "408": {
             "content": {
@@ -9422,7 +9433,7 @@
                 }
               }
             },
-            "description": "`PROCESS_KILL_INCOMPLETE` \u2014 some killed processes were still running when `timeoutMs` expired, or another start or kill under the tag was still in progress so the kill could not begin; call again to retry."
+            "description": "`PROCESS_KILL_INCOMPLETE` \u2014 some killed processes or containers were still running when `timeoutMs` expired, the Docker Engine did not answer in time, `timeoutMs` expired within the second the call waits after killing a container (so with a container to kill, a `timeoutMs` under 1000 always ends here), or another start or kill that the call waits for was still in progress so the kill could not begin; call again to retry."
           },
           "422": {
             "content": {
@@ -9432,10 +9443,10 @@
                 }
               }
             },
-            "description": "`UNPROCESSABLE_ENTITY` \u2014 the JSON body was well-formed but did not match `KillProcessesRequest`."
+            "description": "`UNPROCESSABLE_ENTITY` \u2014 the JSON body was well-formed but did not match `KillProcessesRequest`, including a body with neither `tag` nor `all: true`, or with a null `tag`."
           }
         },
-        "summary": "Kill every process with a tag",
+        "summary": "Kill every process with a tag, or every process",
         "tags": [
           "processes"
         ]
