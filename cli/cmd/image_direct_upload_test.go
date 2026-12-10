@@ -21,6 +21,7 @@ import (
 	"testing"
 	"time"
 
+	gen "github.com/daytona/clients/cli/gen/api"
 	apiinternal "github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/require"
@@ -315,6 +316,37 @@ func TestPostImageDirect_refusesARedirectFromStorage(t *testing.T) {
 	defer hitsMu.Unlock()
 	require.Zero(t, hits)
 	require.False(t, p.completed)
+}
+
+func TestPostImageDirect_leavesAStorageRedirectBodyUnread(t *testing.T) {
+	// Given storage that redirects a part with a body that never ends.
+	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Location", "/elsewhere")
+		w.WriteHeader(http.StatusTemporaryRedirect)
+		chunk := []byte(strings.Repeat("x", 32<<10))
+		for r.Context().Err() == nil {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+		}
+	}))
+	t.Cleanup(storage.Close)
+	file, err := os.Open(writeContextFile(t, []byte("0123")))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = file.Close() })
+	// When the part is uploaded, then the redirect is reported without reading its body.
+	done := make(chan error, 1)
+	go func() {
+		done <- putImageContextPart(t.Context(), file, 0, gen.BuildContextUploadPart{PartNumber: 1, Bytes: 4, Url: storage.URL + "/part"})
+	}()
+	select {
+	case err := <-done:
+		require.ErrorContains(t, err, "storage answered build context part 1 with HTTP 307: unexpected redirect")
+	case <-time.After(10 * time.Second):
+		t.Fatal("the part upload kept reading the redirect body")
+	}
 }
 
 func TestStageImageContext_stopsWhenCancelled(t *testing.T) {

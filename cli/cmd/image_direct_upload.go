@@ -264,7 +264,9 @@ func putImageContextPartAttempt(ctx context.Context, file *os.File, offset int64
 	if err != nil {
 		return 0, errors.Is(context.Cause(attemptCtx), errImageContextPartStalled), err
 	}
-	_, _ = io.Copy(io.Discard, resp.Body)
+	if !api.IsRedirect(resp.StatusCode) {
+		_, _ = io.Copy(io.Discard, resp.Body)
+	}
 	_ = resp.Body.Close()
 	return resp.StatusCode, false, nil
 }
