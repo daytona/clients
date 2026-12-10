@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync/atomic"
 	"testing"
 
@@ -26,8 +27,13 @@ func redirecting(t *testing.T, status int) (string, *atomic.Int32) {
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	t.Cleanup(target.Close)
-	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, target.URL+"/elsewhere?signature=private", status)
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Location", target.URL+"/elsewhere?signature=private")
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		if status != http.StatusNotModified {
+			_, _ = w.Write([]byte(`{"code":"NOT_FOUND","message":"from the body"}`))
+		}
 	}))
 	t.Cleanup(origin.Close)
 	return origin.URL, &reached
@@ -41,13 +47,17 @@ func requireRedirectError(t *testing.T, err error, status int) {
 	require.Equal(t, status, ae.Status)
 	require.ErrorContains(t, err, "unexpected redirect (the CLI does not follow redirects)")
 	require.NotContains(t, err.Error(), "signature")
+	require.NotContains(t, err.Error(), "from the body")
+	require.Empty(t, ae.Code)
 	require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
 	require.Equal(t, cerr.SourceCLI, cerr.DetailsOf(err).Source)
 }
 
 func TestDo_refusesRedirects(t *testing.T) {
-	for _, status := range []int{http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusTemporaryRedirect, http.StatusPermanentRedirect} {
-		t.Run(http.StatusText(status), func(t *testing.T) {
+	// Every 3xx, including those Go's client never follows (300, 304, 305) and
+	// the range's upper bound.
+	for _, status := range []int{http.StatusMultipleChoices, http.StatusMovedPermanently, http.StatusFound, http.StatusSeeOther, http.StatusNotModified, http.StatusUseProxy, http.StatusTemporaryRedirect, http.StatusPermanentRedirect, 399} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
 			// Given an API that answers with a redirect.
 			base, reached := redirecting(t, status)
 			// When the CLI calls it.

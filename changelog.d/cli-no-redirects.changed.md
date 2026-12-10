@@ -1,4 +1,4 @@
-**The CLI never follows an HTTP redirect**, like the SDKs: a 3xx answer to
+**The CLI never follows an HTTP redirect** — like the SDKs, a 3xx answer to
 an API request, a toolbox request, a `sandbox cp` transfer or a login request
 (OIDC discovery and the token endpoint) fails with
 `HTTP <status>: unexpected redirect (the CLI does not follow redirects)`

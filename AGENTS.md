@@ -245,9 +245,11 @@ the profile's saved URL, then `app.DefaultAPIURL` (equal to the SDKs'
 `DAYTONA_REGION` (regions come from `--region` only).
 
 Like the SDKs, the CLI never follows an HTTP redirect: every HTTP client it
-uses refuses them (`api.RefuseRedirect` / `api.NoRedirects`), and a 3xx is
-`api.RedirectError` (its status as `APIError.Status`, source `CLI`, exit 1;
-body and `Location` unread).
+uses refuses them (`api.RefuseRedirect` / `api.NoRedirects`), and no 3xx body
+or `Location` is read. A 3xx answer to an API, toolbox, signed-transfer or
+OIDC request is `api.RedirectError` (its status as `APIError.Status`, source
+`CLI`, exit 1); a redirected build-context part upload is a plain CLI error
+naming the part and the status (exit 1).
 
 The `daytona` CLI (Go) shares the SDKs' version line but is not part of the
 Python↔TS parity contract. Its wire types (`cli/gen/`) are generated from
