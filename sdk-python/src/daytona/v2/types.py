@@ -522,8 +522,7 @@ class OutboundProxyInput(TypedDict):
     ``username:password``, sent to the proxy as basic proxy authorization; it
     needs an ``https`` URL, and the secret's ``allowed_domains`` must include
     the proxy host (``["*"]`` for an IP address host). Omitting it, or passing
-    ``None`` or ``""``, uses the proxy without credentials. macOS sandboxes
-    refuse an outbound proxy.
+    ``None`` or ``""``, uses the proxy without credentials.
     """
 
     url: str

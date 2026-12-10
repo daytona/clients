@@ -328,7 +328,7 @@ export interface PortMapping {
  * `username:password`, sent to the proxy as basic proxy authorization; it
  * needs an `https` URL, and the secret's `allowedDomains` must include the
  * proxy host (`['*']` for an IP address host). Omitted, `null` or `''` uses
- * the proxy without credentials. macOS sandboxes refuse an outbound proxy.
+ * the proxy without credentials.
  */
 export interface OutboundProxyInput {
   readonly url: string
@@ -339,7 +339,7 @@ export interface NetworkPolicyInput {
   readonly blockAll?: boolean | null
   readonly allowCidrs?: readonly string[]
   readonly allowDomains?: readonly string[] | null
-  /** Sends web egress through a forward proxy; macOS sandboxes refuse it. `null` sends an explicit "not proxied". */
+  /** Sends web egress through a forward proxy. `null` sends an explicit "not proxied". */
   readonly outboundProxy?: OutboundProxyInput | null
 }
 

@@ -73,7 +73,7 @@ class ExchangeTokenRequest(BaseModel):
     audience: Optional[StrictStr] = Field(default=None, description="Target audience. Omit it, or send `daytona:api`, for a project-scoped token; send `daytona:analytics` for an organization-scoped analytics token, or `daytona:analytics:project` for a project-scoped analytics token. Any other value is refused; the parameter may not be repeated.")
     grant_type: StrictStr = Field(description="Must be `urn:ietf:params:oauth:grant-type:token-exchange`.")
     org_id: Optional[StrictStr] = Field(default=None, description="The organization for the analytics token. Required when `audience` is `daytona:analytics`; omitted (or `null`) otherwise.")
-    project_id: Optional[StrictStr] = Field(default=None, description="The project for the token. Required when `audience` is absent, `daytona:api`, or `daytona:analytics:project`; omitted (or `null`) when `audience` is `daytona:analytics`.")
+    project_id: Optional[StrictStr] = Field(default=None, description="The project for the token. Required when `audience` is absent, `daytona:api`, or `daytona:analytics:project`, except that a Connect token may omit it for `daytona:api` to select the consented organization's default project. Omitted (or `null`) when `audience` is `daytona:analytics`.")
     resource: Optional[StrictStr] = Field(default=None, description="RFC 8693 target resource. Explicit down-scoping is not supported; omit this parameter.")
     scope: Optional[StrictStr] = Field(default=None, description="RFC 8693 scope request. Explicit down-scoping is not supported; omit this parameter.")
     subject_token: StrictStr = Field(description="The sign-in token. It must match the bearer token on the request.")

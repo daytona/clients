@@ -224,9 +224,7 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 		f.StringArrayVar(&flags.allowDomains, "allow-domain", nil, "network policy: allowed hostname or *.wildcard (repeatable; implies --block-all)")
 		f.StringArrayVar(&flags.allowCIDRs, "allow-cidr", nil, "network policy: allowed IPv4 address or CIDR, any port (repeatable; needs --block-all or --allow-domain)")
 		f.BoolVar(&flags.blockAll, "block-all", false, "network policy: deny all egress not explicitly allowed")
-		if !sf.macos {
-			addOutboundProxyFlags(f, &flags.proxyURL, &flags.proxySecret, "network policy: ")
-		}
+		addOutboundProxyFlags(f, &flags.proxyURL, &flags.proxySecret, "network policy: ")
 	}
 	addRegionFlag(cmd, "region to create the sandbox in (default: the project's, then the organization's, then earth)")
 	addFileFlag(cmd, "")
