@@ -107,3 +107,20 @@ async def test_a_handle_from_a_create_response_serializes_the_shared_fixture(
             else:
                 sandbox = await root.v2.create_macos(source, **options)  # type: ignore[arg-type]
     assert _canonical(sandbox.to_json()) == _canonical(case["handleJson"])
+
+
+@pytest.mark.anyio
+async def test_a_gpu_sandbox_serializes_the_shared_fixture_with_its_gpu_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API)
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    with respx.mock(assert_all_called=True) as router:
+        router.get(f"{_API}/sandboxes/sbx-gpu").mock(
+            return_value=httpx.Response(200, json=_FIXTURE["gpuDetail"])
+        )
+        async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+            sandbox = await root.v2.get("sbx-gpu")
+    assert sandbox.sandbox_class == "gpu"
+    assert sandbox.gpu_count == 1
+    assert _canonical(sandbox.to_json()) == _canonical(_FIXTURE["gpuHandleJson"])

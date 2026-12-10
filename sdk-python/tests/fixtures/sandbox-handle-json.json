@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared by sdk-python/tests/test_handle_json_fixture.py and sdk-typescript/tests/handle-json-fixture.test.ts: both SDKs must serialize this sandbox detail, and these create responses (wait 0), to exactly this SandboxHandleJSON (timestamp strings verbatim).",
+  "_comment": "Shared by sdk-python/tests/test_handle_json_fixture.py and sdk-typescript/tests/handle-json-fixture.test.ts: every SDK (Python, TypeScript, Go) must serialize this sandbox detail, the GPU sandbox detail,, and these create responses (wait 0), to exactly this SandboxHandleJSON (timestamp strings verbatim).",
   "detail": {
     "id": "sbx-ts",
     "class": "linux",
@@ -68,6 +68,38 @@
     "createdAt": "2026-01-01T00:00:00.000000001Z",
     "updatedAt": "2026-01-02T05:04:05+02:00",
     "startedAt": "2026-01-02T03:00:00Z"
+  },
+  "gpuDetail": {
+    "id": "sbx-gpu",
+    "class": "gpu",
+    "status": "running",
+    "name": "gpu",
+    "cpu": 8,
+    "cores_max": 8,
+    "memory_mib": 65536,
+    "disk_mib": 102400,
+    "port_map": [],
+    "region_id": "region-a",
+    "labels": {},
+    "persistent": false,
+    "gpu_count": 1,
+    "toolbox_proxy_url": "https://proxy.example/sandboxes"
+  },
+  "gpuHandleJson": {
+    "sandboxId": "sbx-gpu",
+    "name": "gpu",
+    "state": "started",
+    "rawState": "running",
+    "region": "region-a",
+    "labels": {},
+    "cpu": 8,
+    "cpuMax": 8,
+    "memory": 64,
+    "disk": 100,
+    "sandboxClass": "gpu",
+    "rawSandboxClass": "gpu",
+    "persistent": false,
+    "gpuCount": 1
   },
   "createResponses": [
     {

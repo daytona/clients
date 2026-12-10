@@ -46,6 +46,8 @@ type SandboxHandleJSON struct {
 	Spot *bool `json:"spot,omitempty"`
 	// SpotEvictedAt is the server's RFC 3339 timestamp verbatim.
 	SpotEvictedAt string `json:"spotEvictedAt,omitempty"`
+	// GpuCount is the number of attached GPUs.
+	GpuCount *int `json:"gpuCount,omitempty"`
 	// LifecyclePolicy is the observed automatic expiry policy.
 	LifecyclePolicy *SandboxLifecycleJSON `json:"lifecyclePolicy,omitempty"`
 	// ForkedFrom identifies the source sandbox.

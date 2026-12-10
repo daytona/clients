@@ -367,6 +367,8 @@ export class Sandbox {
   public get persistent(): boolean | undefined { return this.observed.persistent }
   public get spot(): boolean | undefined { return this.observed.spot }
   public get spotEvictedAt(): string | undefined { return this.observed.spotEvictedAt }
+  /** GPUs attached to the sandbox; undefined for a non-GPU sandbox or until a read reports it. */
+  public get gpuCount(): number | undefined { return this.observed.gpuCount }
   public get lifecyclePolicy(): SandboxLifecycle | undefined { return this.observed.lifecyclePolicy }
   public get forkedFrom(): string | undefined { return this.observed.forkedFrom }
   /**

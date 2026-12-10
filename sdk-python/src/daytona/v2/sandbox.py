@@ -926,6 +926,8 @@ class AsyncSandbox:
             payload["spotEvictedAt"] = info.wire_timestamps.get("spotEvictedAt") or rfc3339(
                 info.spot_evicted_at
             )
+        if info.gpu_count is not None:
+            payload["gpuCount"] = info.gpu_count
         if info.lifecycle_policy is not None:
             payload["lifecyclePolicy"] = _sandbox_lifecycle_handle_json(
                 info.lifecycle_policy, info.wire_timestamps

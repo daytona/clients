@@ -111,6 +111,14 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 		return badRequest("response field ssh_gateway_port is not a non-negative 32-bit integer")
 	}
 	result.info.SSHGatewayPort = int(port)
+	if present(object["gpu_count"]) {
+		count, countErr := integerField(object, "gpu_count", false)
+		if countErr != nil {
+			return countErr
+		}
+		gpuCount := int(count)
+		result.info.GpuCount = &gpuCount
+	}
 	known := &result.info.jsonKnown
 	known.name = true
 	known.error = present(object["error"])

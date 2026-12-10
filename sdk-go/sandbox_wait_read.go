@@ -177,6 +177,7 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	take("snapshot", func() { out.Snapshot = clonePointer(fresh.Snapshot) })
 	take("persistent", func() { out.Persistent = clonePointer(fresh.Persistent) })
 	take("spot", func() { out.Spot = clonePointer(fresh.Spot) })
+	take("gpu_count", func() { out.GpuCount = clonePointer(fresh.GpuCount) })
 	take("lifecycle_policy", func() { out.LifecyclePolicy = clonePointer(fresh.LifecyclePolicy) })
 	// A present labels object replaces the handle's, an empty one included.
 	// Batch items carry no labels today, so this only matters if they do.

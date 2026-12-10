@@ -16,6 +16,8 @@ import (
 type sandboxJSONFixture struct {
 	Detail          json.RawMessage `json:"detail"`
 	HandleJSON      json.RawMessage `json:"handleJson"`
+	GpuDetail       json.RawMessage `json:"gpuDetail"`
+	GpuHandleJSON   json.RawMessage `json:"gpuHandleJson"`
 	CreateResponses []struct {
 		Call       string          `json:"call"`
 		Source     string          `json:"source"`
@@ -56,6 +58,25 @@ func TestSandboxToJSON_whenDetailRead_matchesSharedFixtureByteForByte(t *testing
 	roundTrip, err := json.Marshal(restored)
 	require.NoError(t, err)
 	require.Equal(t, encoded, roundTrip)
+}
+
+func TestSandboxToJSON_whenGPUSandboxRead_matchesSharedFixtureByteForByte(t *testing.T) {
+	// Given
+	fixture := readSandboxJSONFixture(t)
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/sbx-gpu": jsonHandler(t, fixture.GpuDetail),
+	})
+	client := newTestClient(t, fake.Server)
+	sandbox, err := client.Get(t.Context(), "sbx-gpu", nil)
+	require.NoError(t, err)
+	// When
+	encoded, err := json.Marshal(sandbox.ToJSON())
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, SandboxClassGPU, sandbox.Info().Class)
+	require.NotNil(t, sandbox.Info().GpuCount)
+	require.Equal(t, 1, *sandbox.Info().GpuCount)
+	require.Equal(t, canonicalSandboxJSON(t, fixture.GpuHandleJSON), canonicalSandboxJSON(t, encoded))
 }
 
 func TestSandboxToJSON_whenCreateDoesNotWait_matchesSharedFixture(t *testing.T) {

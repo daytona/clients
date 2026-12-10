@@ -21,6 +21,8 @@ interface CreateCase {
 const fixture = JSON.parse(readFileSync(join(__dirname, '..', '..', 'sdk-python', 'tests', 'fixtures', 'sandbox-handle-json.json'), 'utf8')) as {
   readonly detail: Record<string, unknown>
   readonly handleJson: Record<string, unknown>
+  readonly gpuDetail: Record<string, unknown>
+  readonly gpuHandleJson: Record<string, unknown>
   readonly createResponses: readonly CreateCase[]
 }
 
@@ -49,6 +51,20 @@ it('get and fork serialize the shared fixture byte for byte, timestamps verbatim
     const forked = await sandbox.fork({ waitSeconds: 5 })
     expect(canonical(sandbox.toJSON())).toBe(canonical(fixture.handleJson))
     expect(canonical(forked.toJSON())).toBe(canonical(fixture.handleJson))
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('serializes a GPU sandbox to the shared fixture with its gpuCount', async () => {
+  const api = await startFakeApi([{ status: 200, body: fixture.gpuDetail }])
+  const client = clientAt(api.url)
+  try {
+    const sandbox = await client.v2.get('sbx-gpu')
+    expect(sandbox.sandboxClass).toBe('gpu')
+    expect(sandbox.gpuCount).toBe(1)
+    expect(canonical(sandbox.toJSON())).toBe(canonical(fixture.gpuHandleJson))
   } finally {
     await client.close()
     await api.close()

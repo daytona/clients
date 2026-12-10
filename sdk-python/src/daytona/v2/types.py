@@ -720,6 +720,7 @@ class SandboxHandleJSON(TypedDict, total=False):
     persistent: bool
     spot: bool
     spotEvictedAt: str
+    gpuCount: int
     lifecyclePolicy: SandboxLifecycleJSON
     forkedFrom: str
     reservationId: str

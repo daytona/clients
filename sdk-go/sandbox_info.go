@@ -43,6 +43,9 @@ type SandboxInfo struct {
 	// SpotEvictedAt is zero until an eviction is reported.
 	SpotEvictedAt     time.Time
 	spotEvictedAtWire string
+	// GpuCount is the number of attached GPUs; nil for a non-GPU sandbox or
+	// until a read reports it (a create response does not carry it).
+	GpuCount *int
 	// LifecyclePolicy is the observed automatic expiry policy.
 	LifecyclePolicy *LifecyclePolicy
 	// ForkedFrom identifies the source sandbox of a fork.

@@ -192,6 +192,8 @@ export interface SandboxHandleJSON {
   readonly persistent?: boolean
   readonly spot?: boolean
   readonly spotEvictedAt?: string
+  /** GPUs attached to the sandbox; absent for a non-GPU sandbox or until a read reports it. */
+  readonly gpuCount?: number
   readonly lifecyclePolicy?: SandboxLifecycleJSON
   readonly forkedFrom?: string
   readonly reservationId?: string
@@ -779,6 +781,7 @@ export interface SandboxDto {
   labels?: unknown
   spot?: boolean | null
   spot_evicted_at?: string | null
+  gpu_count?: number | null
   toolboxProxyUrl?: string
   toolbox_proxy_url?: string | null
   region_id?: string
