@@ -2917,6 +2917,9 @@ type Config struct {
 	// DocsUrl Public documentation site URL for this deployment.
 	DocsUrl *string `json:"docs_url,omitempty"`
 
+	// McpUrl Public URL of the Daytona MCP endpoint. `null` when unavailable.
+	McpUrl *string `json:"mcp_url,omitempty"`
+
 	// Oidc Login settings. `null` when login is unavailable.
 	Oidc *OidcPublicConfig `json:"oidc"`
 
@@ -3306,14 +3309,25 @@ type CreateRegionRegistrationTokenRequest struct {
 	Name string `json:"name"`
 }
 
+// CreateReservationRenewalRequest POST /reservations/{id}/renew body.
+type CreateReservationRenewalRequest struct {
+	// Periods Number of periods to add to the reservation, from 1 to 30. Defaults to 1.
+	Periods *int32 `json:"periods,omitempty"`
+}
+
 // CreateReservationRequest POST /reservations body.
 type CreateReservationRequest struct {
-	// AutoRenew Renew the reservation near each period end while a macOS sandbox is active
-	// on it. Defaults to the organization's auto-reserve setting.
+	// AutoRenew Automatically add one period near the reservation's end. Defaults to the organization's auto-reserve setting.
 	AutoRenew *bool `json:"auto_renew,omitempty"`
+
+	// AutoRenewWhenEmpty With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false.
+	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
 
 	// Model Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model.
 	Model *string `json:"model,omitempty"`
+
+	// Periods Number of periods to buy for this Mac, from 1 to 30. Defaults to 1.
+	Periods *int32 `json:"periods,omitempty"`
 
 	// RegionId Region slug whose Macs to reserve. Blank or `local` names no region:
 	// when this API serves exactly one region with Macs, the reservation is
@@ -3324,9 +3338,11 @@ type CreateReservationRequest struct {
 
 // CreateReservationsBulkRequest POST /reservations/bulk body.
 type CreateReservationsBulkRequest struct {
-	// AutoRenew Renew each reservation near each period end while a macOS sandbox is
-	// active on it. Defaults to the organization's auto-reserve setting.
+	// AutoRenew Automatically add one period near each reservation's end. Defaults to the organization's auto-reserve setting.
 	AutoRenew *bool `json:"auto_renew,omitempty"`
+
+	// AutoRenewWhenEmpty With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false.
+	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
 
 	// Count How many Macs to reserve, 1 to 100.
 	Count int32 `json:"count"`
@@ -3336,6 +3352,9 @@ type CreateReservationsBulkRequest struct {
 
 	// Model Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model.
 	Model *string `json:"model,omitempty"`
+
+	// Periods Number of periods to buy for each Mac, from 1 to 30. Defaults to 1.
+	Periods *int32 `json:"periods,omitempty"`
 
 	// RegionId Region slug whose Macs to reserve. Blank or `local` names no region:
 	// when this API serves exactly one region with Macs, the reservations are
@@ -3730,8 +3749,9 @@ type ExchangeTokenRequest struct {
 	OrgId *openapi_types.UUID `json:"org_id,omitempty"`
 
 	// ProjectId The project for the token. Required when `audience` is absent,
-	// `daytona:api`, or `daytona:analytics:project`; omitted (or `null`) when
-	// `audience` is `daytona:analytics`.
+	// `daytona:api`, or `daytona:analytics:project`, except that a Connect token may
+	// omit it for `daytona:api` to select the consented organization's default project.
+	// Omitted (or `null`) when `audience` is `daytona:analytics`.
 	ProjectId *openapi_types.UUID `json:"project_id,omitempty"`
 
 	// Resource RFC 8693 target resource. Explicit down-scoping is not supported; omit
@@ -4424,8 +4444,7 @@ type MacCatalogModel struct {
 	// Model The Mac model, as `GET /mac-models` lists it.
 	Model MacModel `json:"model"`
 
-	// Price What one reservation of this model costs. Null where billing is not
-	// enabled.
+	// Price What one period for this model costs. Null where billing is not enabled.
 	Price *MacPrice `json:"price"`
 }
 
@@ -4436,6 +4455,9 @@ type MacCatalogRegion struct {
 
 	// Id The region ID.
 	Id string `json:"id"`
+
+	// MaxReservationPeriods The most periods a reservation can buy or add in one request in this region.
+	MaxReservationPeriods *int32 `json:"max_reservation_periods,omitempty"`
 
 	// Models One entry per Mac model, in `GET /mac-models` order.
 	Models []MacCatalogModel `json:"models"`
@@ -4476,15 +4498,14 @@ type MacModelList struct {
 
 // MacPrice One reservation's price.
 type MacPrice struct {
-	// CentsPerHour The hourly rate of one Mac in cents, which can be fractional. The
-	// amount charged is `period_cents`.
+	// CentsPerHour The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required.
 	CentsPerHour float64 `json:"cents_per_hour"`
 
 	// Currency The lowercase ISO 4217 currency code.
 	Currency string `json:"currency"`
 
 	// PeriodCents Price of one reservation period in cents, rounded up to a whole cent.
-	// Each period is charged when it is bought.
+	// A purchase or renewal charges for all the periods it buys.
 	PeriodCents int64 `json:"period_cents"`
 
 	// PeriodSeconds The reservation period in seconds.
@@ -4496,10 +4517,11 @@ type MacReservation struct {
 	// ActivatedAt When the reservation became active.
 	ActivatedAt *time.Time `json:"activated_at,omitempty"`
 
-	// AutoRenew The reservation renews itself shortly before `period_end` (an hour by
-	// default) while a macOS sandbox is active on it; an idle reservation lapses
-	// instead.
+	// AutoRenew The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.
 	AutoRenew bool `json:"auto_renew"`
+
+	// AutoRenewWhenEmpty Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.
+	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
 
 	// Capacity The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.
 	Capacity *MacResources `json:"capacity,omitempty"`
@@ -4532,18 +4554,16 @@ type MacReservation struct {
 	// it.
 	PendingMacStartedAt *time.Time `json:"pending_mac_started_at,omitempty"`
 
-	// PeriodEnd When the reservation ends unless renewed. Absent until a Mac first takes
-	// the reservation; period 1 starts then, so the wait for a Mac is not paid
-	// time.
+	// PeriodEnd When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.
 	PeriodEnd *time.Time `json:"period_end,omitempty"`
 
-	// PeriodN The current paid period (1-based).
+	// PeriodN The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods.
 	PeriodN int32 `json:"period_n"`
 
-	// PeriodSeconds The period length in seconds.
+	// PeriodSeconds The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once.
 	PeriodSeconds int64 `json:"period_seconds"`
 
-	// PeriodStartedAt When the current period started.
+	// PeriodStartedAt When the first paid period started. Renewals do not change it.
 	PeriodStartedAt *time.Time `json:"period_started_at,omitempty"`
 
 	// ProjectId The project whose key bought the reservation. The reservation serves
@@ -4558,9 +4578,7 @@ type MacReservation struct {
 	// ReissuedAt Set when the reservation moved to another Mac after a Mac failure.
 	ReissuedAt *time.Time `json:"reissued_at,omitempty"`
 
-	// RenewalError Why the renewal of the next period failed (billing refused it, or the
-	// balance was too low); the reservation ends at `period_end` unless renewed by
-	// hand. Null when no renewal has failed.
+	// RenewalError Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.
 	RenewalError *string `json:"renewal_error,omitempty"`
 
 	// RenewalPending A renewal charge is still waiting for billing's answer.
@@ -4582,7 +4600,7 @@ type MacReservationBatch struct {
 	// Requested The request's count.
 	Requested int32 `json:"requested"`
 
-	// Reservations The created reservations, one per reserved Mac, each with its own ID, period and charge.
+	// Reservations The created reservations, one per reserved Mac, each with its own ID and charge.
 	Reservations []MacReservation `json:"reservations"`
 
 	// Reserved How many reservations this request created, from `min_count` to `count`. A reservation whose charge did not succeed counts here and shows status `failed` with end reason `charge_failed`.
@@ -5022,7 +5040,8 @@ type OrganizationLimits struct {
 	// Sandboxes Sandbox count limits.
 	Sandboxes SandboxLimits `json:"sandboxes"`
 
-	// SecretsPerProject The maximum number of secrets in any one project and the highest current usage.
+	// SecretsPerProject Always `{"limit": null, "usage": 0}`. The secrets-per-project limit is not returned, and its usage is not counted.
+	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
 	SecretsPerProject UsageLimit `json:"secrets_per_project"`
 
 	// Storage Volume, image, and snapshot counts. Their organization limits are not returned.
@@ -7656,9 +7675,11 @@ type UpdateProjectRequest struct {
 
 // UpdateReservationRequest PATCH /reservations/{id} body.
 type UpdateReservationRequest struct {
-	// AutoRenew Renew the reservation near each period end while a macOS sandbox is active
-	// on it; off lets it lapse at `period_end`.
-	AutoRenew bool `json:"auto_renew"`
+	// AutoRenew Automatically add one period near the reservation's end. Omit to keep the current setting.
+	AutoRenew *bool `json:"auto_renew,omitempty"`
+
+	// AutoRenewWhenEmpty With `auto_renew` on, renew even when no sandbox is using the Mac. Omit to keep the current setting.
+	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
 }
 
 // UpdateSandboxLifecyclePolicyRequest Sandbox lifecycle settings accepted during creation and lifecycle updates.
@@ -8982,9 +9003,12 @@ type CreateReservationsBulkParams struct {
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
+// CreateReservationRenewalJSONBody defines parameters for CreateReservationRenewal.
+type CreateReservationRenewalJSONBody = CreateReservationRenewalRequest
+
 // CreateReservationRenewalParams defines parameters for CreateReservationRenewal.
 type CreateReservationRenewalParams struct {
-	// IdempotencyKey Unique per reservation renewal. A replay returns the reservation without charging another period
+	// IdempotencyKey Unique per reservation renewal. A replay with the same number of periods returns the reservation without another charge
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
@@ -9530,6 +9554,9 @@ type CreateReservationsBulkJSONRequestBody = CreateReservationsBulkRequest
 
 // UpdateReservationJSONRequestBody defines body for UpdateReservation for application/json ContentType.
 type UpdateReservationJSONRequestBody = UpdateReservationRequest
+
+// CreateReservationRenewalJSONRequestBody defines body for CreateReservationRenewal for application/json ContentType.
+type CreateReservationRenewalJSONRequestBody = CreateReservationRenewalJSONBody
 
 // CreateSandboxJSONRequestBody defines body for CreateSandbox for application/json ContentType.
 type CreateSandboxJSONRequestBody = CreateSandboxRequest

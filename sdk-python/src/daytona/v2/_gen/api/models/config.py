@@ -45,12 +45,13 @@ class Config(BaseModel):
     build_sha: StrictStr = Field(description="API build identifier; `unknown` when unavailable.")
     built_at: Optional[datetime] = Field(default=None, description="API build time; `null` when unavailable.")
     docs_url: Optional[StrictStr] = Field(default=None, description="Public documentation site URL for this deployment.")
+    mcp_url: Optional[StrictStr] = Field(default=None, description="Public URL of the Daytona MCP endpoint. `null` when unavailable.")
     oidc: Optional[OidcPublicConfig] = Field(description="Login settings. `null` when login is unavailable.")
     ssh_gateway: Optional[SshGatewayConfig] = Field(description="SSH gateway endpoint clients should use. `null` when the deployment does not publish one.")
     toolbox_url: Optional[StrictStr] = Field(default=None, description="Base URL for sandbox tools that the browser should use.")
     version: StrictStr = Field(description="Platform version, or `0.0.0-dev` when unavailable.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["analytics", "analytics_url", "api_url", "billing_enabled", "build_sha", "built_at", "docs_url", "oidc", "ssh_gateway", "toolbox_url", "version"]
+    __properties: ClassVar[List[str]] = ["analytics", "analytics_url", "api_url", "billing_enabled", "build_sha", "built_at", "docs_url", "mcp_url", "oidc", "ssh_gateway", "toolbox_url", "version"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -134,6 +135,11 @@ class Config(BaseModel):
         if self.docs_url is None and "docs_url" in self.model_fields_set:
             _dict['docs_url'] = None
 
+        # set to None if mcp_url (nullable) is None
+        # and model_fields_set contains the field
+        if self.mcp_url is None and "mcp_url" in self.model_fields_set:
+            _dict['mcp_url'] = None
+
         # set to None if oidc (nullable) is None
         # and model_fields_set contains the field
         if self.oidc is None and "oidc" in self.model_fields_set:
@@ -168,6 +174,7 @@ class Config(BaseModel):
             "build_sha": obj.get("build_sha"),
             **({"built_at": obj["built_at"]} if "built_at" in obj else {}),
             **({"docs_url": obj["docs_url"]} if "docs_url" in obj else {}),
+            **({"mcp_url": obj["mcp_url"]} if "mcp_url" in obj else {}),
             "oidc": OidcPublicConfig.from_dict(obj["oidc"]) if obj.get("oidc") is not None else None,
             "ssh_gateway": SshGatewayConfig.from_dict(obj["ssh_gateway"]) if obj.get("ssh_gateway") is not None else None,
             **({"toolbox_url": obj["toolbox_url"]} if "toolbox_url" in obj else {}),

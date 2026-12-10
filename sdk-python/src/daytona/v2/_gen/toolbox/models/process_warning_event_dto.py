@@ -35,7 +35,7 @@ class ProcessWarningEventDto(BaseModel):
     SSE `warning` event payload on `GET /processes/{id}/logs?follow=true`.
     """ # noqa: E501
     cursor: StrictStr = Field(description="Cursor whose requested position expired.")
-    first_available_cursor: StrictStr = Field(description="Cursor of the first surviving frame the client should resume from.", alias="firstAvailableCursor")
+    first_available_cursor: StrictStr = Field(description="The cursor to resume from: reading after it returns the first frame retention kept.", alias="firstAvailableCursor")
     message: StrictStr = Field(description="Human-readable warning message.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["cursor", "firstAvailableCursor", "message"]

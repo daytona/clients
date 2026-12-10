@@ -19,6 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
+from typing_extensions import Annotated
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -34,12 +35,14 @@ class CreateReservationsBulkRequest(BaseModel):
     """
     POST /reservations/bulk body.
     """ # noqa: E501
-    auto_renew: Optional[StrictBool] = Field(default=None, description="Renew each reservation near each period end while a macOS sandbox is active on it. Defaults to the organization's auto-reserve setting.")
+    auto_renew: Optional[StrictBool] = Field(default=None, description="Automatically add one period near each reservation's end. Defaults to the organization's auto-reserve setting.")
+    auto_renew_when_empty: Optional[StrictBool] = Field(default=False, description="With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false.")
     count: StrictInt = Field(description="How many Macs to reserve, 1 to 100.")
     min_count: Optional[StrictInt] = Field(default=None, description="The fewest Macs to accept, 1 to `count`. Omitted means `count`: all or nothing. With fewer than `count` Macs free, or fewer left under the organization's Mac reservation limit, but at least `min_count`, the request reserves as many as it can.")
     model: Optional[StrictStr] = Field(default=None, description="Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model.")
+    periods: Optional[Annotated[int, Field(le=30, strict=True, ge=1)]] = Field(default=1, description="Number of periods to buy for each Mac, from 1 to 30. Defaults to 1.")
     region_id: StrictStr = Field(description="Region slug whose Macs to reserve. Blank or `local` names no region: when this API serves exactly one region with Macs, the reservations are made there; otherwise the project, organization, then platform default applies.")
-    __properties: ClassVar[List[str]] = ["auto_renew", "count", "min_count", "model", "region_id"]
+    __properties: ClassVar[List[str]] = ["auto_renew", "auto_renew_when_empty", "count", "min_count", "model", "periods", "region_id"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -97,6 +100,11 @@ class CreateReservationsBulkRequest(BaseModel):
         if self.model is None and "model" in self.model_fields_set:
             _dict['model'] = None
 
+        # set to None if periods (nullable) is None
+        # and model_fields_set contains the field
+        if self.periods is None and "periods" in self.model_fields_set:
+            _dict['periods'] = None
+
         return _dict
 
     @classmethod
@@ -110,9 +118,11 @@ class CreateReservationsBulkRequest(BaseModel):
 
         _obj = cls.model_validate({
             **({"auto_renew": obj["auto_renew"]} if "auto_renew" in obj else {}),
+            "auto_renew_when_empty": obj.get("auto_renew_when_empty") if obj.get("auto_renew_when_empty") is not None else False,
             "count": obj.get("count"),
             **({"min_count": obj["min_count"]} if "min_count" in obj else {}),
             **({"model": obj["model"]} if "model" in obj else {}),
+            "periods": obj.get("periods") if obj.get("periods") is not None else 1,
             "region_id": obj.get("region_id")
         })
         return _obj

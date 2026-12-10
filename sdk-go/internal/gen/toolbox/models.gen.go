@@ -901,10 +901,10 @@ type CreateProcessRequest struct {
 	// Code Code to execute in an interpreter session.
 	Code *string `json:"code,omitempty"`
 
-	// Cwd Optional working directory. For `exec` and `pty`, defaults to the configured user’s home when available. Code execution, an explicit `user`, or an unavailable home uses the sandbox’s default working directory.
+	// Cwd Optional working directory. For `exec` and `pty`, defaults to the configured user’s home when available. Code execution, an explicit `user`, or an unavailable home uses the sandbox’s default working directory. For `kind=code`, the working directory is fixed when the kernel session is created: a code execution that creates the implicit kernel session starts it in this directory; against an existing kernel session (implicit or `sessionId`), a different directory answers 400 `UNSUPPORTED_OPERATION`, and the record reports the kernel's directory. Directories are compared as written, path component by path component (case-insensitively on Windows), without resolving `..` or symbolic links.
 	Cwd *string `json:"cwd,omitempty"`
 
-	// Env Environment overrides applied at spawn time. PTY processes default to `TERM=xterm-256color`; an explicit TERM overrides the default.
+	// Env Environment overrides applied at spawn time. PTY processes default to `TERM=xterm-256color`; an explicit TERM overrides the default. For `kind=code` without `sessionId`, `env` applies only when the run creates the implicit interpreter context for its language; later runs in that context must send the same `env` or none, and a different `env` answers 400 `UNSUPPORTED_OPERATION`: create an explicit context (`POST /sessions`) for a different environment. With `sessionId`, `kind=code` refuses `env`; set it on the context instead.
 	Env      *map[string]string `json:"env,omitempty"`
 	KeepLogs *KeepLogs          `json:"keepLogs,omitempty"`
 	Kind     *Kind              `json:"kind,omitempty"`
@@ -915,7 +915,7 @@ type CreateProcessRequest struct {
 	// Login Whether to request a login shell.
 	Login *bool `json:"login,omitempty"`
 
-	// Name Optional live-only alias. Must be a safe identifier.
+	// Name Optional live-only alias. Must be a safe identifier. Names exactly matching `mcp-` followed by 32 lowercase hexadecimal characters (`[0-9a-f]`) are reserved for MCP tools, which may clean up finished processes with those names.
 	Name *string `json:"name,omitempty"`
 
 	// SessionId The session to run in. For `kind=exec`: the id or live name of a `kind=session` process; the `shellCommand` runs inside its shell, one command at a time, in order, and the request refuses `argv`, `cwd`, `env`, `shell`, `login: true`, `user` and `tag` (the session's settings apply; the command takes the session's tag). Unknown ids answer `SESSION_NOT_FOUND` (sessions are never created on first use) and an ended or deleted session answers `SESSION_ENDED`. For `kind=code`: the interpreter context to execute in.
@@ -1136,16 +1136,22 @@ type KernelKind string
 
 // KillProcessesRequest `POST /processes:kill` request body.
 type KillProcessesRequest struct {
-	// Tag The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`).
-	Tag string `json:"tag"`
+	// All Linux only (macOS and Windows answer `400 UNSUPPORTED_OPERATION`): `true` kills every process in the sandbox except the ones the platform keeps it running with: the image entrypoint and everything it started outside containers, the Docker Engine the daemon started (`dockerd` itself), and the daemon's own helpers. Tagged and untagged processes, PTYs, shell sessions, language kernels, the commands of SSH sessions and every container of the local Docker Engine (`/var/run/docker.sock`) are killed. Not reached: a process guest root moved to a cgroup of its own, and containers of another container engine (rootless Docker, Podman, an engine on another socket) that run outside the processes the daemon started. Exactly one of `tag` and `all: true` is required.
+	All *bool `json:"all,omitempty"`
 
-	// TimeoutMs How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000.
+	// Tag The tag whose processes to kill: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`). Exactly one of `tag` and `all: true` is required.
+	Tag *string `json:"tag,omitempty"`
+
+	// TimeoutMs How long to wait for every killed process to exit, in milliseconds. 1-60000; default 10000. With `all: true` and a Docker container to kill, the call waits one more second after the last container it saw running, so a value under 1000 then ends in `PROCESS_KILL_INCOMPLETE`.
 	TimeoutMs *int64 `json:"timeoutMs,omitempty"`
 }
 
 // KillProcessesResponse `POST /processes:kill` response body.
 type KillProcessesResponse struct {
-	// ProcessIds The tagged processes that were still running when the call started, and exited tagged processes that still had descendants running. Every one of them, and everything it started, has exited. Processes whose records were deleted or expired are killed too but not listed, so an empty list does not mean nothing was stopped.
+	// ContainerIds With `all: true`: the ids of the Docker containers the call killed (running, paused or restarting ones, and ones whose start was in progress), sorted; empty when none ran. Omitted for a kill by tag.
+	ContainerIds *[]string `json:"containerIds,omitempty"`
+
+	// ProcessIds The processes the call stopped: those still running when it started (with `all: true`, also code executions, which end with their kernel), and exited processes that still had descendants running. Every one of them, and everything it started, has exited. Processes without a record are killed too but not listed: those whose records were deleted or expired, and, with `all: true`, the commands of SSH sessions. An empty list does not mean nothing was stopped.
 	ProcessIds []string `json:"processIds"`
 }
 
@@ -1226,7 +1232,7 @@ type ProcessDto struct {
 	// CreatedAt RFC 3339 creation timestamp.
 	CreatedAt string `json:"createdAt"`
 
-	// Cwd Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started.
+	// Cwd Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started; for a code execution, its kernel session's directory.
 	Cwd string `json:"cwd"`
 
 	// ExitCode Exit code, omitted until terminal.
@@ -1235,7 +1241,7 @@ type ProcessDto struct {
 	// ExitedAt RFC 3339 exit timestamp, omitted until terminal.
 	ExitedAt *string `json:"exitedAt,omitempty"`
 
-	// FirstAvailableCursor Cursor of the first surviving log frame, omitted when nothing was evicted.
+	// FirstAvailableCursor The cursor to resume from after retention evicted older frames: reading after it returns the first frame retention kept. Omitted when nothing was evicted.
 	FirstAvailableCursor *string `json:"firstAvailableCursor,omitempty"`
 
 	// Id Stable process id.
@@ -1285,7 +1291,7 @@ type ProcessDto struct {
 	// State Lifecycle state.
 	State State `json:"state"`
 
-	// Stdin Whether stdin is open.
+	// Stdin Whether stdin is open. A PTY created without `stdin`, and every shell session, reports `open`.
 	Stdin StdinMode `json:"stdin"`
 
 	// System Whether this is a protected system process.
@@ -1316,7 +1322,7 @@ type ProcessLogsResponse struct {
 	// Eof Whether the process is terminal and there are no more frames after this page.
 	Eof bool `json:"eof"`
 
-	// FirstAvailableCursor Cursor of the first surviving frame, omitted when nothing was evicted.
+	// FirstAvailableCursor The cursor to resume from after retention evicted older frames: reading after it returns the first frame retention kept. Omitted when nothing was evicted.
 	FirstAvailableCursor *string `json:"firstAvailableCursor,omitempty"`
 
 	// Frames Frames in this page.
@@ -1340,7 +1346,7 @@ type ProcessRecord struct {
 	// CreatedAt RFC 3339 creation timestamp.
 	CreatedAt string `json:"createdAt"`
 
-	// Cwd Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started.
+	// Cwd Working directory the API used. For a `kind=session` process, the session shell's current directory, updated after each command; for a command run in a session, the shell's directory when the command started; for a code execution, its kernel session's directory.
 	Cwd string `json:"cwd"`
 
 	// ExitCode Exit code, omitted until terminal.
@@ -1392,7 +1398,7 @@ type ProcessRecord struct {
 	// State Lifecycle state.
 	State State `json:"state"`
 
-	// Stdin Whether stdin is open.
+	// Stdin Whether stdin is open. A PTY created without `stdin`, and every shell session, reports `open`.
 	Stdin StdinMode `json:"stdin"`
 
 	// System Whether this is a protected system process.
@@ -1845,7 +1851,7 @@ type ListProcessesParams struct {
 	// SessionId Filter by the session a process ran in (`kind=session` process id or interpreter context id).
 	SessionId *string `form:"sessionId,omitempty" json:"sessionId,omitempty"`
 
-	// Name Filter by live name alias.
+	// Name Filter by the record's exact name, including exited records. Unlike lookup by live name alias in `GET /processes/{id}`, this filter continues to match after the process exits.
 	Name *string `form:"name,omitempty" json:"name,omitempty"`
 
 	// Pid Filter by OS process id.

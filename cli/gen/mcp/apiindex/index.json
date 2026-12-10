@@ -1898,7 +1898,7 @@
         }
       ],
       "responses": {
-        "200": "16d9f0e177df3e9c",
+        "200": "e07f4ae2ac2a84d8",
         "400": "af6ad896c2c6570f",
         "401": "af6ad896c2c6570f",
         "403": "af6ad896c2c6570f",
@@ -1935,7 +1935,7 @@
         }
       ],
       "responses": {
-        "200": "082356905d56ac27",
+        "200": "cc5084555a77fb6c",
         "401": "af6ad896c2c6570f",
         "403": "af6ad896c2c6570f",
         "404": "af6ad896c2c6570f",
@@ -2003,7 +2003,7 @@
         }
       ],
       "responses": {
-        "200": "f547c9f5b4456471",
+        "200": "7ead1d29ee21f6cb",
         "401": "af6ad896c2c6570f",
         "403": "af6ad896c2c6570f",
         "404": "af6ad896c2c6570f",
@@ -2838,7 +2838,7 @@
         }
       ],
       "responses": {
-        "200": "ae3d14563b7f3cba",
+        "200": "e4d197b45e92aa61",
         "400": "af6ad896c2c6570f",
         "401": "af6ad896c2c6570f",
         "403": "af6ad896c2c6570f",
@@ -3251,6 +3251,7 @@
       ],
       "responses": {
         "202": "232e8ce7f92a9e6d",
+        "400": "af6ad896c2c6570f",
         "401": "af6ad896c2c6570f",
         "402": "af6ad896c2c6570f",
         "403": "af6ad896c2c6570f",
@@ -4636,16 +4637,19 @@
         "properties": {
           "auto_renew": {
             "type": "boolean",
-            "description": "Renew the reservation near each period end while a macOS sandbox is active\non it; off lets it lapse at `period_end`."
+            "description": "Automatically add one period near the reservation's end. Omit to keep the current setting.",
+            "nullable": true
+          },
+          "auto_renew_when_empty": {
+            "type": "boolean",
+            "description": "With `auto_renew` on, renew even when no sandbox is using the Mac. Omit to keep the current setting.",
+            "nullable": true
           }
-        },
-        "required": [
-          "auto_renew"
-        ]
+        }
       },
       "request_body_required": true,
       "responses": {
-        "200": "f547c9f5b4456471",
+        "200": "7ead1d29ee21f6cb",
         "400": "af6ad896c2c6570f",
         "401": "af6ad896c2c6570f",
         "403": "af6ad896c2c6570f",
@@ -4883,345 +4887,6 @@
         "name",
         "created_at",
         "updated_at"
-      ]
-    },
-    "082356905d56ac27": {
-      "type": "object",
-      "description": "An organization's limits and current usage. Some organization limits are not returned. Daytona determines them for each organization to keep the platform available for everyone. A create that reaches one is refused with `LIMIT_EXCEEDED`; contact support to request a higher limit.",
-      "properties": {
-        "api_keys_per_organization": {
-          "type": "object",
-          "description": "The organization's live API-key limit and current usage.",
-          "properties": {
-            "limit": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-              "nullable": true
-            },
-            "usage": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The current usage counted against the limit."
-            }
-          },
-          "required": [
-            "limit",
-            "usage"
-          ]
-        },
-        "api_keys_per_project": {
-          "type": "object",
-          "description": "The maximum number of live API keys in any one project and the highest current usage.",
-          "properties": {
-            "limit": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-              "nullable": true
-            },
-            "usage": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The current usage counted against the limit."
-            }
-          },
-          "required": [
-            "limit",
-            "usage"
-          ]
-        },
-        "image_builds": {
-          "type": "object",
-          "description": "Concurrent image-build limits.",
-          "properties": {
-            "concurrent": {
-              "type": "object",
-              "description": "The concurrent image-build limit and current usage.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            }
-          },
-          "required": [
-            "concurrent"
-          ]
-        },
-        "mac_reservations": {
-          "type": "object",
-          "description": "Mac reservations the organization holds: pending, active or ending. Renewals do not count again.",
-          "properties": {
-            "limit": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-              "nullable": true
-            },
-            "usage": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The current usage counted against the limit."
-            }
-          },
-          "required": [
-            "limit",
-            "usage"
-          ]
-        },
-        "members": {
-          "description": "Organization member limits. Omitted for project-scoped callers.",
-          "all_of": [
-            {
-              "type": "object",
-              "description": "The member usage limit.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            },
-            {
-              "type": "object",
-              "properties": {
-                "pending_invitations": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "Invitations that reserve a member slot until accepted or declined."
-                }
-              },
-              "required": [
-                "pending_invitations"
-              ]
-            }
-          ]
-        },
-        "sandbox_resources": {
-          "type": "object",
-          "description": "Per-sandbox resource maximums for Linux sandboxes.",
-          "properties": {
-            "max_cores": {
-              "type": "number",
-              "format": "double",
-              "description": "The maximum `cores_max` of one sandbox, in cores (1 core = 2 vCPUs)."
-            },
-            "max_disk_mib": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The maximum `disk_max_mib` of one sandbox, in MiB."
-            },
-            "max_memory_mib": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The maximum `memory_max_mib` of one sandbox, in MiB."
-            }
-          },
-          "required": [
-            "max_cores",
-            "max_memory_mib"
-          ]
-        },
-        "sandbox_timeout": {
-          "type": "object",
-          "description": "Sandbox timeout maximums.",
-          "properties": {
-            "ceiling_seconds": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The highest value the organization's own cap may be set to, in seconds: the plan maximum, or the platform maximum when there is no plan maximum."
-            },
-            "max_seconds": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The longest `timeout_seconds` a sandbox may have now, in seconds: the organization's own cap, bounded by the plan maximum."
-            }
-          },
-          "required": [
-            "max_seconds",
-            "ceiling_seconds"
-          ]
-        },
-        "sandboxes": {
-          "type": "object",
-          "description": "Sandbox count limits.",
-          "properties": {
-            "concurrent": {
-              "type": "object",
-              "description": "The concurrent sandbox limit and current usage.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            },
-            "total": {
-              "type": "object",
-              "description": "The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            }
-          },
-          "required": [
-            "concurrent",
-            "total"
-          ]
-        },
-        "secrets_per_project": {
-          "type": "object",
-          "description": "The maximum number of secrets in any one project and the highest current usage.",
-          "properties": {
-            "limit": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-              "nullable": true
-            },
-            "usage": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The current usage counted against the limit."
-            }
-          },
-          "required": [
-            "limit",
-            "usage"
-          ]
-        },
-        "storage": {
-          "type": "object",
-          "description": "Volume, image, and snapshot counts. Their organization limits are not returned.",
-          "properties": {
-            "images": {
-              "type": "object",
-              "description": "The image count. Captured, built, and imported images count; failed images do not. Its organization limit is not returned, so `limit` is always `null`.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            },
-            "snapshots": {
-              "type": "object",
-              "description": "The snapshot count. Failed snapshots do not count. Its organization limit is not returned, so `limit` is always `null`.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            },
-            "volumes": {
-              "type": "object",
-              "description": "The volume count. Deleted volumes do not count. Its organization limit is not returned, so `limit` is always `null`.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            }
-          },
-          "required": [
-            "volumes",
-            "images",
-            "snapshots"
-          ]
-        }
-      },
-      "required": [
-        "sandboxes",
-        "sandbox_timeout",
-        "image_builds",
-        "storage",
-        "secrets_per_project",
-        "api_keys_per_project",
-        "api_keys_per_organization"
       ]
     },
     "0bdb4413c78d4f42": {
@@ -5995,180 +5660,6 @@
       },
       "required": [
         "desired_revision"
-      ]
-    },
-    "16d9f0e177df3e9c": {
-      "type": "object",
-      "description": "Free Macs and prices per Mac model, per region.",
-      "properties": {
-        "regions": {
-          "type": "array",
-          "description": "Every region the answer covers, in catalog order.",
-          "items": {
-            "type": "object",
-            "description": "One covered region.",
-            "properties": {
-              "default_model": {
-                "type": "string",
-                "description": "The model a purchase that names none reserves."
-              },
-              "id": {
-                "type": "string",
-                "description": "The region ID."
-              },
-              "models": {
-                "type": "array",
-                "description": "One entry per Mac model, in `GET /mac-models` order.",
-                "items": {
-                  "type": "object",
-                  "description": "One Mac model in one region.",
-                  "properties": {
-                    "available": {
-                      "type": "integer",
-                      "format": "int64",
-                      "description": "Macs of this model that a purchase in this region can reserve now. Another purchase can take a Mac first. 0 when the model has no price."
-                    },
-                    "model": {
-                      "type": "object",
-                      "description": "The Mac model, as `GET /mac-models` lists it.",
-                      "properties": {
-                        "cores": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "CPU cores in the Mac. A Mac core is one CPU (Apple Silicon has no SMT)."
-                        },
-                        "default_size": {
-                          "description": "The default size: the cores, memory and disk that a create gives each size field it omits. A create from a captured image gets the image's disk size instead. Null when this Mac model takes no sandbox.",
-                          "one_of": [
-                            {
-                              "type": "null"
-                            },
-                            {
-                              "type": "object",
-                              "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
-                              "properties": {
-                                "cores": {
-                                  "type": "integer",
-                                  "format": "int32",
-                                  "description": "CPU cores."
-                                },
-                                "disk_mib": {
-                                  "type": "integer",
-                                  "format": "int32",
-                                  "description": "Sandbox disk in MiB."
-                                },
-                                "memory_mib": {
-                                  "type": "integer",
-                                  "format": "int32",
-                                  "description": "Memory in MiB."
-                                }
-                              },
-                              "required": [
-                                "cores",
-                                "memory_mib",
-                                "disk_mib"
-                              ]
-                            }
-                          ]
-                        },
-                        "disk_mib": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "Size of the Mac's SSD in MiB. Sandboxes use the disk space in `sandbox_disk_mib`."
-                        },
-                        "id": {
-                          "type": "string",
-                          "description": "Mac model slug accepted by POST /reservations."
-                        },
-                        "max_sandboxes": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "Most sandboxes on one Mac of this model at once. Stopped sandboxes do not count. The sizes of the sandboxes on one Mac must fit that Mac. 0 when this Mac model takes no sandbox."
-                        },
-                        "memory_mib": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "Physical memory in MiB."
-                        },
-                        "name": {
-                          "type": "string",
-                          "description": "Display name of the Mac model."
-                        },
-                        "sandbox_disk_mib": {
-                          "type": "integer",
-                          "format": "int32",
-                          "description": "Disk space for sandboxes on one Mac of this model, in MiB. The disks and disk volumes of the sandboxes on one Mac must fit in it. 0 until this Mac model's disk space is known."
-                        }
-                      },
-                      "required": [
-                        "id",
-                        "name",
-                        "cores",
-                        "memory_mib",
-                        "disk_mib",
-                        "sandbox_disk_mib",
-                        "max_sandboxes",
-                        "default_size"
-                      ]
-                    },
-                    "price": {
-                      "description": "What one reservation of this model costs. Null where billing is not\nenabled.",
-                      "one_of": [
-                        {
-                          "type": "null"
-                        },
-                        {
-                          "type": "object",
-                          "description": "One reservation's price.",
-                          "properties": {
-                            "cents_per_hour": {
-                              "type": "number",
-                              "format": "double",
-                              "description": "The hourly rate of one Mac in cents, which can be fractional. The\namount charged is `period_cents`."
-                            },
-                            "currency": {
-                              "type": "string",
-                              "description": "The lowercase ISO 4217 currency code."
-                            },
-                            "period_cents": {
-                              "type": "integer",
-                              "format": "int64",
-                              "description": "Price of one reservation period in cents, rounded up to a whole cent.\nEach period is charged when it is bought."
-                            },
-                            "period_seconds": {
-                              "type": "integer",
-                              "format": "int64",
-                              "description": "The reservation period in seconds."
-                            }
-                          },
-                          "required": [
-                            "cents_per_hour",
-                            "period_cents",
-                            "currency",
-                            "period_seconds"
-                          ]
-                        }
-                      ]
-                    }
-                  },
-                  "required": [
-                    "model",
-                    "available",
-                    "price"
-                  ]
-                }
-              }
-            },
-            "required": [
-              "id",
-              "default_model",
-              "models"
-            ]
-          }
-        }
-      },
-      "required": [
-        "regions"
       ]
     },
     "1aad1ae0b172eae2": {
@@ -8059,6 +7550,225 @@
         "cpu_types"
       ]
     },
+    "7ead1d29ee21f6cb": {
+      "type": "object",
+      "description": "A Mac reservation.",
+      "properties": {
+        "activated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the reservation became active.",
+          "nullable": true
+        },
+        "auto_renew": {
+          "type": "boolean",
+          "description": "The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true."
+        },
+        "auto_renew_when_empty": {
+          "type": "boolean",
+          "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
+        },
+        "capacity": {
+          "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
+              "properties": {
+                "cores": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "CPU cores."
+                },
+                "disk_mib": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Sandbox disk in MiB."
+                },
+                "memory_mib": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Memory in MiB."
+                }
+              },
+              "required": [
+                "cores",
+                "memory_mib",
+                "disk_mib"
+              ]
+            }
+          ]
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the reservation was created."
+        },
+        "end_reason": {
+          "description": "Why the reservation ended, or `null` while it is live.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "string",
+              "enum": [
+                "expired",
+                "released",
+                "charge_failed",
+                "not_accepted",
+                "reissued",
+                "operator"
+              ],
+              "open_enum": true
+            }
+          ]
+        },
+        "ended_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the reservation ended.",
+          "nullable": true
+        },
+        "id": {
+          "type": "string",
+          "description": "The reservation ID."
+        },
+        "model": {
+          "type": "string",
+          "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
+          "nullable": true
+        },
+        "org_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The organization ID."
+        },
+        "origin": {
+          "type": "string",
+          "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
+          "enum": [
+            "explicit",
+            "auto"
+          ],
+          "open_enum": true
+        },
+        "pending_mac_started_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
+          "nullable": true
+        },
+        "period_end": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.",
+          "nullable": true
+        },
+        "period_n": {
+          "type": "integer",
+          "format": "int32",
+          "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
+        },
+        "period_seconds": {
+          "type": "integer",
+          "format": "int64",
+          "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
+        },
+        "period_started_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the first paid period started. Renewals do not change it.",
+          "nullable": true
+        },
+        "project_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization; this project's monthly budget gates\nits renewals, manual and automatic, which answer\n`PROJECT_BUDGET_EXCEEDED` while the project is held."
+        },
+        "region_id": {
+          "type": "string",
+          "description": "The reservation region."
+        },
+        "reissued_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Set when the reservation moved to another Mac after a Mac failure.",
+          "nullable": true
+        },
+        "renewal_error": {
+          "type": "string",
+          "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
+          "nullable": true
+        },
+        "renewal_pending": {
+          "type": "boolean",
+          "description": "A renewal charge is still waiting for billing's answer."
+        },
+        "resources_used": {
+          "type": "object",
+          "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
+          "properties": {
+            "cores": {
+              "type": "integer",
+              "format": "int32",
+              "description": "CPU cores."
+            },
+            "disk_mib": {
+              "type": "integer",
+              "format": "int32",
+              "description": "Sandbox disk in MiB."
+            },
+            "memory_mib": {
+              "type": "integer",
+              "format": "int32",
+              "description": "Memory in MiB."
+            }
+          },
+          "required": [
+            "cores",
+            "memory_mib",
+            "disk_mib"
+          ]
+        },
+        "slots_used": {
+          "type": "integer",
+          "format": "int64",
+          "description": "macOS sandboxes currently occupying this reservation's Mac."
+        },
+        "status": {
+          "type": "string",
+          "description": "The reservation status.",
+          "enum": [
+            "pending_charge",
+            "pending_mac",
+            "active",
+            "ending",
+            "released",
+            "failed"
+          ],
+          "open_enum": true
+        }
+      },
+      "required": [
+        "id",
+        "org_id",
+        "project_id",
+        "region_id",
+        "status",
+        "origin",
+        "auto_renew",
+        "slots_used",
+        "period_n",
+        "period_seconds",
+        "renewal_pending",
+        "created_at",
+        "resources_used"
+      ]
+    },
     "7f095cb78fafd0ef": {
       "type": "object",
       "description": "A page of matching snapshots.",
@@ -8555,239 +8265,6 @@
         "secrets",
         "total",
         "total_relation"
-      ]
-    },
-    "ae3d14563b7f3cba": {
-      "type": "object",
-      "description": "GET /reservations response.",
-      "properties": {
-        "next_cursor": {
-          "type": "string",
-          "description": "The cursor for the next page, or null on the last page.",
-          "nullable": true
-        },
-        "reservations": {
-          "type": "array",
-          "description": "The reservations in this page.",
-          "items": {
-            "type": "object",
-            "description": "A Mac reservation.",
-            "properties": {
-              "activated_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the reservation became active.",
-                "nullable": true
-              },
-              "auto_renew": {
-                "type": "boolean",
-                "description": "The reservation renews itself shortly before `period_end` (an hour by\ndefault) while a macOS sandbox is active on it; an idle reservation lapses\ninstead."
-              },
-              "capacity": {
-                "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
-                    "properties": {
-                      "cores": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "CPU cores."
-                      },
-                      "disk_mib": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Sandbox disk in MiB."
-                      },
-                      "memory_mib": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Memory in MiB."
-                      }
-                    },
-                    "required": [
-                      "cores",
-                      "memory_mib",
-                      "disk_mib"
-                    ]
-                  }
-                ]
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the reservation was created."
-              },
-              "end_reason": {
-                "description": "Why the reservation ended, or `null` while it is live.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "expired",
-                      "released",
-                      "charge_failed",
-                      "not_accepted",
-                      "reissued",
-                      "operator"
-                    ],
-                    "open_enum": true
-                  }
-                ]
-              },
-              "ended_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the reservation ended.",
-                "nullable": true
-              },
-              "id": {
-                "type": "string",
-                "description": "The reservation ID."
-              },
-              "model": {
-                "type": "string",
-                "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
-                "nullable": true
-              },
-              "org_id": {
-                "type": "string",
-                "format": "uuid",
-                "description": "The organization ID."
-              },
-              "origin": {
-                "type": "string",
-                "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
-                "enum": [
-                  "explicit",
-                  "auto"
-                ],
-                "open_enum": true
-              },
-              "pending_mac_started_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
-                "nullable": true
-              },
-              "period_end": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the reservation ends unless renewed. Absent until a Mac first takes\nthe reservation; period 1 starts then, so the wait for a Mac is not paid\ntime.",
-                "nullable": true
-              },
-              "period_n": {
-                "type": "integer",
-                "format": "int32",
-                "description": "The current paid period (1-based)."
-              },
-              "period_seconds": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The period length in seconds."
-              },
-              "period_started_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the current period started.",
-                "nullable": true
-              },
-              "project_id": {
-                "type": "string",
-                "format": "uuid",
-                "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization; this project's monthly budget gates\nits renewals, manual and automatic, which answer\n`PROJECT_BUDGET_EXCEEDED` while the project is held."
-              },
-              "region_id": {
-                "type": "string",
-                "description": "The reservation region."
-              },
-              "reissued_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Set when the reservation moved to another Mac after a Mac failure.",
-                "nullable": true
-              },
-              "renewal_error": {
-                "type": "string",
-                "description": "Why the renewal of the next period failed (billing refused it, or the\nbalance was too low); the reservation ends at `period_end` unless renewed by\nhand. Null when no renewal has failed.",
-                "nullable": true
-              },
-              "renewal_pending": {
-                "type": "boolean",
-                "description": "A renewal charge is still waiting for billing's answer."
-              },
-              "resources_used": {
-                "type": "object",
-                "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
-                "properties": {
-                  "cores": {
-                    "type": "integer",
-                    "format": "int32",
-                    "description": "CPU cores."
-                  },
-                  "disk_mib": {
-                    "type": "integer",
-                    "format": "int32",
-                    "description": "Sandbox disk in MiB."
-                  },
-                  "memory_mib": {
-                    "type": "integer",
-                    "format": "int32",
-                    "description": "Memory in MiB."
-                  }
-                },
-                "required": [
-                  "cores",
-                  "memory_mib",
-                  "disk_mib"
-                ]
-              },
-              "slots_used": {
-                "type": "integer",
-                "format": "int64",
-                "description": "macOS sandboxes currently occupying this reservation's Mac."
-              },
-              "status": {
-                "type": "string",
-                "description": "The reservation status.",
-                "enum": [
-                  "pending_charge",
-                  "pending_mac",
-                  "active",
-                  "ending",
-                  "released",
-                  "failed"
-                ],
-                "open_enum": true
-              }
-            },
-            "required": [
-              "id",
-              "org_id",
-              "project_id",
-              "region_id",
-              "status",
-              "origin",
-              "auto_renew",
-              "slots_used",
-              "period_n",
-              "period_seconds",
-              "renewal_pending",
-              "created_at",
-              "resources_used"
-            ]
-          }
-        }
-      },
-      "required": [
-        "reservations"
       ]
     },
     "af6ad896c2c6570f": {
@@ -10074,6 +9551,345 @@
         "volumes"
       ]
     },
+    "cc5084555a77fb6c": {
+      "type": "object",
+      "description": "An organization's limits and current usage. Some organization limits are not returned. Daytona determines them for each organization to keep the platform available for everyone. A create that reaches one is refused with `LIMIT_EXCEEDED`; contact support to request a higher limit.",
+      "properties": {
+        "api_keys_per_organization": {
+          "type": "object",
+          "description": "The organization's live API-key limit and current usage.",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+              "nullable": true
+            },
+            "usage": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The current usage counted against the limit."
+            }
+          },
+          "required": [
+            "limit",
+            "usage"
+          ]
+        },
+        "api_keys_per_project": {
+          "type": "object",
+          "description": "The maximum number of live API keys in any one project and the highest current usage.",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+              "nullable": true
+            },
+            "usage": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The current usage counted against the limit."
+            }
+          },
+          "required": [
+            "limit",
+            "usage"
+          ]
+        },
+        "image_builds": {
+          "type": "object",
+          "description": "Concurrent image-build limits.",
+          "properties": {
+            "concurrent": {
+              "type": "object",
+              "description": "The concurrent image-build limit and current usage.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            }
+          },
+          "required": [
+            "concurrent"
+          ]
+        },
+        "mac_reservations": {
+          "type": "object",
+          "description": "Mac reservations the organization holds: pending, active or ending. Renewals do not count again.",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+              "nullable": true
+            },
+            "usage": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The current usage counted against the limit."
+            }
+          },
+          "required": [
+            "limit",
+            "usage"
+          ]
+        },
+        "members": {
+          "description": "Organization member limits. Omitted for project-scoped callers.",
+          "all_of": [
+            {
+              "type": "object",
+              "description": "The member usage limit.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "pending_invitations": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Invitations that reserve a member slot until accepted or declined."
+                }
+              },
+              "required": [
+                "pending_invitations"
+              ]
+            }
+          ]
+        },
+        "sandbox_resources": {
+          "type": "object",
+          "description": "Per-sandbox resource maximums for Linux sandboxes.",
+          "properties": {
+            "max_cores": {
+              "type": "number",
+              "format": "double",
+              "description": "The maximum `cores_max` of one sandbox, in cores (1 core = 2 vCPUs)."
+            },
+            "max_disk_mib": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The maximum `disk_max_mib` of one sandbox, in MiB."
+            },
+            "max_memory_mib": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The maximum `memory_max_mib` of one sandbox, in MiB."
+            }
+          },
+          "required": [
+            "max_cores",
+            "max_memory_mib"
+          ]
+        },
+        "sandbox_timeout": {
+          "type": "object",
+          "description": "Sandbox timeout maximums.",
+          "properties": {
+            "ceiling_seconds": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The highest value the organization's own cap may be set to, in seconds: the plan maximum, or the platform maximum when there is no plan maximum."
+            },
+            "max_seconds": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The longest `timeout_seconds` a sandbox may have now, in seconds: the organization's own cap, bounded by the plan maximum."
+            }
+          },
+          "required": [
+            "max_seconds",
+            "ceiling_seconds"
+          ]
+        },
+        "sandboxes": {
+          "type": "object",
+          "description": "Sandbox count limits.",
+          "properties": {
+            "concurrent": {
+              "type": "object",
+              "description": "The concurrent sandbox limit and current usage.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            },
+            "total": {
+              "type": "object",
+              "description": "The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            }
+          },
+          "required": [
+            "concurrent",
+            "total"
+          ]
+        },
+        "secrets_per_project": {
+          "type": "object",
+          "description": "Always `{\"limit\": null, \"usage\": 0}`. The secrets-per-project limit is not returned, and its usage is not counted.",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+              "nullable": true
+            },
+            "usage": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The current usage counted against the limit."
+            }
+          },
+          "required": [
+            "limit",
+            "usage"
+          ]
+        },
+        "storage": {
+          "type": "object",
+          "description": "Volume, image, and snapshot counts. Their organization limits are not returned.",
+          "properties": {
+            "images": {
+              "type": "object",
+              "description": "The image count. Captured, built, and imported images count; failed images do not. Its organization limit is not returned, so `limit` is always `null`.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            },
+            "snapshots": {
+              "type": "object",
+              "description": "The snapshot count. Failed snapshots do not count. Its organization limit is not returned, so `limit` is always `null`.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            },
+            "volumes": {
+              "type": "object",
+              "description": "The volume count. Deleted volumes do not count. Its organization limit is not returned, so `limit` is always `null`.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            }
+          },
+          "required": [
+            "volumes",
+            "images",
+            "snapshots"
+          ]
+        }
+      },
+      "required": [
+        "sandboxes",
+        "sandbox_timeout",
+        "image_builds",
+        "storage",
+        "secrets_per_project",
+        "api_keys_per_project",
+        "api_keys_per_organization"
+      ]
+    },
     "cd65429559d2c315": {
       "type": "object",
       "description": "The requested sandboxes, after the optional wait.",
@@ -10566,6 +10382,424 @@
         "converted"
       ]
     },
+    "e07f4ae2ac2a84d8": {
+      "type": "object",
+      "description": "Free Macs and prices per Mac model, per region.",
+      "properties": {
+        "regions": {
+          "type": "array",
+          "description": "Every region the answer covers, in catalog order.",
+          "items": {
+            "type": "object",
+            "description": "One covered region.",
+            "properties": {
+              "default_model": {
+                "type": "string",
+                "description": "The model a purchase that names none reserves."
+              },
+              "id": {
+                "type": "string",
+                "description": "The region ID."
+              },
+              "max_reservation_periods": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The most periods a reservation can buy or add in one request in this region.",
+                "minimum": 1,
+                "maximum": 30
+              },
+              "models": {
+                "type": "array",
+                "description": "One entry per Mac model, in `GET /mac-models` order.",
+                "items": {
+                  "type": "object",
+                  "description": "One Mac model in one region.",
+                  "properties": {
+                    "available": {
+                      "type": "integer",
+                      "format": "int64",
+                      "description": "Macs of this model that a purchase in this region can reserve now. Another purchase can take a Mac first. 0 when the model has no price."
+                    },
+                    "model": {
+                      "type": "object",
+                      "description": "The Mac model, as `GET /mac-models` lists it.",
+                      "properties": {
+                        "cores": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "CPU cores in the Mac. A Mac core is one CPU (Apple Silicon has no SMT)."
+                        },
+                        "default_size": {
+                          "description": "The default size: the cores, memory and disk that a create gives each size field it omits. A create from a captured image gets the image's disk size instead. Null when this Mac model takes no sandbox.",
+                          "one_of": [
+                            {
+                              "type": "null"
+                            },
+                            {
+                              "type": "object",
+                              "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
+                              "properties": {
+                                "cores": {
+                                  "type": "integer",
+                                  "format": "int32",
+                                  "description": "CPU cores."
+                                },
+                                "disk_mib": {
+                                  "type": "integer",
+                                  "format": "int32",
+                                  "description": "Sandbox disk in MiB."
+                                },
+                                "memory_mib": {
+                                  "type": "integer",
+                                  "format": "int32",
+                                  "description": "Memory in MiB."
+                                }
+                              },
+                              "required": [
+                                "cores",
+                                "memory_mib",
+                                "disk_mib"
+                              ]
+                            }
+                          ]
+                        },
+                        "disk_mib": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "Size of the Mac's SSD in MiB. Sandboxes use the disk space in `sandbox_disk_mib`."
+                        },
+                        "id": {
+                          "type": "string",
+                          "description": "Mac model slug accepted by POST /reservations."
+                        },
+                        "max_sandboxes": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "Most sandboxes on one Mac of this model at once. Stopped sandboxes do not count. The sizes of the sandboxes on one Mac must fit that Mac. 0 when this Mac model takes no sandbox."
+                        },
+                        "memory_mib": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "Physical memory in MiB."
+                        },
+                        "name": {
+                          "type": "string",
+                          "description": "Display name of the Mac model."
+                        },
+                        "sandbox_disk_mib": {
+                          "type": "integer",
+                          "format": "int32",
+                          "description": "Disk space for sandboxes on one Mac of this model, in MiB. The disks and disk volumes of the sandboxes on one Mac must fit in it. 0 until this Mac model's disk space is known."
+                        }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "cores",
+                        "memory_mib",
+                        "disk_mib",
+                        "sandbox_disk_mib",
+                        "max_sandboxes",
+                        "default_size"
+                      ]
+                    },
+                    "price": {
+                      "description": "What one period for this model costs. Null where billing is not enabled.",
+                      "one_of": [
+                        {
+                          "type": "null"
+                        },
+                        {
+                          "type": "object",
+                          "description": "One reservation's price.",
+                          "properties": {
+                            "cents_per_hour": {
+                              "type": "number",
+                              "format": "double",
+                              "description": "The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required."
+                            },
+                            "currency": {
+                              "type": "string",
+                              "description": "The lowercase ISO 4217 currency code."
+                            },
+                            "period_cents": {
+                              "type": "integer",
+                              "format": "int64",
+                              "description": "Price of one reservation period in cents, rounded up to a whole cent.\nA purchase or renewal charges for all the periods it buys."
+                            },
+                            "period_seconds": {
+                              "type": "integer",
+                              "format": "int64",
+                              "description": "The reservation period in seconds."
+                            }
+                          },
+                          "required": [
+                            "cents_per_hour",
+                            "period_cents",
+                            "currency",
+                            "period_seconds"
+                          ]
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "model",
+                    "available",
+                    "price"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "id",
+              "default_model",
+              "models"
+            ]
+          }
+        }
+      },
+      "required": [
+        "regions"
+      ]
+    },
+    "e4d197b45e92aa61": {
+      "type": "object",
+      "description": "GET /reservations response.",
+      "properties": {
+        "next_cursor": {
+          "type": "string",
+          "description": "The cursor for the next page, or null on the last page.",
+          "nullable": true
+        },
+        "reservations": {
+          "type": "array",
+          "description": "The reservations in this page.",
+          "items": {
+            "type": "object",
+            "description": "A Mac reservation.",
+            "properties": {
+              "activated_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the reservation became active.",
+                "nullable": true
+              },
+              "auto_renew": {
+                "type": "boolean",
+                "description": "The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true."
+              },
+              "auto_renew_when_empty": {
+                "type": "boolean",
+                "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
+              },
+              "capacity": {
+                "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
+                    "properties": {
+                      "cores": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "CPU cores."
+                      },
+                      "disk_mib": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Sandbox disk in MiB."
+                      },
+                      "memory_mib": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Memory in MiB."
+                      }
+                    },
+                    "required": [
+                      "cores",
+                      "memory_mib",
+                      "disk_mib"
+                    ]
+                  }
+                ]
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the reservation was created."
+              },
+              "end_reason": {
+                "description": "Why the reservation ended, or `null` while it is live.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "string",
+                    "enum": [
+                      "expired",
+                      "released",
+                      "charge_failed",
+                      "not_accepted",
+                      "reissued",
+                      "operator"
+                    ],
+                    "open_enum": true
+                  }
+                ]
+              },
+              "ended_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the reservation ended.",
+                "nullable": true
+              },
+              "id": {
+                "type": "string",
+                "description": "The reservation ID."
+              },
+              "model": {
+                "type": "string",
+                "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
+                "nullable": true
+              },
+              "org_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The organization ID."
+              },
+              "origin": {
+                "type": "string",
+                "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
+                "enum": [
+                  "explicit",
+                  "auto"
+                ],
+                "open_enum": true
+              },
+              "pending_mac_started_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
+                "nullable": true
+              },
+              "period_end": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.",
+                "nullable": true
+              },
+              "period_n": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
+              },
+              "period_seconds": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
+              },
+              "period_started_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the first paid period started. Renewals do not change it.",
+                "nullable": true
+              },
+              "project_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization; this project's monthly budget gates\nits renewals, manual and automatic, which answer\n`PROJECT_BUDGET_EXCEEDED` while the project is held."
+              },
+              "region_id": {
+                "type": "string",
+                "description": "The reservation region."
+              },
+              "reissued_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Set when the reservation moved to another Mac after a Mac failure.",
+                "nullable": true
+              },
+              "renewal_error": {
+                "type": "string",
+                "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
+                "nullable": true
+              },
+              "renewal_pending": {
+                "type": "boolean",
+                "description": "A renewal charge is still waiting for billing's answer."
+              },
+              "resources_used": {
+                "type": "object",
+                "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
+                "properties": {
+                  "cores": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "CPU cores."
+                  },
+                  "disk_mib": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "Sandbox disk in MiB."
+                  },
+                  "memory_mib": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "Memory in MiB."
+                  }
+                },
+                "required": [
+                  "cores",
+                  "memory_mib",
+                  "disk_mib"
+                ]
+              },
+              "slots_used": {
+                "type": "integer",
+                "format": "int64",
+                "description": "macOS sandboxes currently occupying this reservation's Mac."
+              },
+              "status": {
+                "type": "string",
+                "description": "The reservation status.",
+                "enum": [
+                  "pending_charge",
+                  "pending_mac",
+                  "active",
+                  "ending",
+                  "released",
+                  "failed"
+                ],
+                "open_enum": true
+              }
+            },
+            "required": [
+              "id",
+              "org_id",
+              "project_id",
+              "region_id",
+              "status",
+              "origin",
+              "auto_renew",
+              "slots_used",
+              "period_n",
+              "period_seconds",
+              "renewal_pending",
+              "created_at",
+              "resources_used"
+            ]
+          }
+        }
+      },
+      "required": [
+        "reservations"
+      ]
+    },
     "e7ef046ecd5ec410": {
       "type": "object",
       "description": "The secrets attached to a sandbox: the requested names and how far the\nsandbox has applied them.",
@@ -10635,221 +10869,6 @@
       "required": [
         "secrets",
         "desired_revision"
-      ]
-    },
-    "f547c9f5b4456471": {
-      "type": "object",
-      "description": "A Mac reservation.",
-      "properties": {
-        "activated_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the reservation became active.",
-          "nullable": true
-        },
-        "auto_renew": {
-          "type": "boolean",
-          "description": "The reservation renews itself shortly before `period_end` (an hour by\ndefault) while a macOS sandbox is active on it; an idle reservation lapses\ninstead."
-        },
-        "capacity": {
-          "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
-              "properties": {
-                "cores": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "CPU cores."
-                },
-                "disk_mib": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Sandbox disk in MiB."
-                },
-                "memory_mib": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Memory in MiB."
-                }
-              },
-              "required": [
-                "cores",
-                "memory_mib",
-                "disk_mib"
-              ]
-            }
-          ]
-        },
-        "created_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the reservation was created."
-        },
-        "end_reason": {
-          "description": "Why the reservation ended, or `null` while it is live.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "string",
-              "enum": [
-                "expired",
-                "released",
-                "charge_failed",
-                "not_accepted",
-                "reissued",
-                "operator"
-              ],
-              "open_enum": true
-            }
-          ]
-        },
-        "ended_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the reservation ended.",
-          "nullable": true
-        },
-        "id": {
-          "type": "string",
-          "description": "The reservation ID."
-        },
-        "model": {
-          "type": "string",
-          "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
-          "nullable": true
-        },
-        "org_id": {
-          "type": "string",
-          "format": "uuid",
-          "description": "The organization ID."
-        },
-        "origin": {
-          "type": "string",
-          "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
-          "enum": [
-            "explicit",
-            "auto"
-          ],
-          "open_enum": true
-        },
-        "pending_mac_started_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
-          "nullable": true
-        },
-        "period_end": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the reservation ends unless renewed. Absent until a Mac first takes\nthe reservation; period 1 starts then, so the wait for a Mac is not paid\ntime.",
-          "nullable": true
-        },
-        "period_n": {
-          "type": "integer",
-          "format": "int32",
-          "description": "The current paid period (1-based)."
-        },
-        "period_seconds": {
-          "type": "integer",
-          "format": "int64",
-          "description": "The period length in seconds."
-        },
-        "period_started_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the current period started.",
-          "nullable": true
-        },
-        "project_id": {
-          "type": "string",
-          "format": "uuid",
-          "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization; this project's monthly budget gates\nits renewals, manual and automatic, which answer\n`PROJECT_BUDGET_EXCEEDED` while the project is held."
-        },
-        "region_id": {
-          "type": "string",
-          "description": "The reservation region."
-        },
-        "reissued_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Set when the reservation moved to another Mac after a Mac failure.",
-          "nullable": true
-        },
-        "renewal_error": {
-          "type": "string",
-          "description": "Why the renewal of the next period failed (billing refused it, or the\nbalance was too low); the reservation ends at `period_end` unless renewed by\nhand. Null when no renewal has failed.",
-          "nullable": true
-        },
-        "renewal_pending": {
-          "type": "boolean",
-          "description": "A renewal charge is still waiting for billing's answer."
-        },
-        "resources_used": {
-          "type": "object",
-          "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
-          "properties": {
-            "cores": {
-              "type": "integer",
-              "format": "int32",
-              "description": "CPU cores."
-            },
-            "disk_mib": {
-              "type": "integer",
-              "format": "int32",
-              "description": "Sandbox disk in MiB."
-            },
-            "memory_mib": {
-              "type": "integer",
-              "format": "int32",
-              "description": "Memory in MiB."
-            }
-          },
-          "required": [
-            "cores",
-            "memory_mib",
-            "disk_mib"
-          ]
-        },
-        "slots_used": {
-          "type": "integer",
-          "format": "int64",
-          "description": "macOS sandboxes currently occupying this reservation's Mac."
-        },
-        "status": {
-          "type": "string",
-          "description": "The reservation status.",
-          "enum": [
-            "pending_charge",
-            "pending_mac",
-            "active",
-            "ending",
-            "released",
-            "failed"
-          ],
-          "open_enum": true
-        }
-      },
-      "required": [
-        "id",
-        "org_id",
-        "project_id",
-        "region_id",
-        "status",
-        "origin",
-        "auto_renew",
-        "slots_used",
-        "period_n",
-        "period_seconds",
-        "renewal_pending",
-        "created_at",
-        "resources_used"
       ]
     },
     "f6cf84ee7ca9029b": {
