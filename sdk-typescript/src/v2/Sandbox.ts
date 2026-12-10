@@ -201,8 +201,11 @@ function isScopedProxyToolboxUrl(toolboxUrl: string, sandboxId: string): boolean
  */
 /**
  * The sandbox classes `fork()` supports. Every class the API reports is known
- * (`SandboxClass`), but only these can be forked: a GPU sandbox, or a class this
- * SDK does not know, is refused before any request.
+ * (`SandboxClass`), but only these can be forked: a waiting fork (`waitSeconds`
+ * above 0) of a GPU sandbox, or of a class this SDK does not know, is refused
+ * before the fork request (a handle that does not know its class reads it
+ * first). `waitSeconds: 0` sends the fork request unchecked and the API decides,
+ * as in Python and Go.
  */
 const FORKABLE_CLASSES = ['linux', 'macos'] as const
 type ForkableClass = (typeof FORKABLE_CLASSES)[number]

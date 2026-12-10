@@ -10759,11 +10759,14 @@ describe('macOS sandboxes and reservations', () => {
   it('reads a GPU sandbox as class gpu and refuses a waiting fork of it, as Python and Go do', async () => {
     const client = macClient()
     const api = clientInstance(client)
+    const get = jest.spyOn(api, 'get')
     const post = jest.spyOn(api, 'post')
     const gpu = createSandbox({ id: 'gpu', status: 'running', class: 'gpu', name: 'gpu', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
     expect(gpu.sandboxClass).toBe('gpu')
     expect(gpu.rawSandboxClass).toBe('gpu')
     await expect(gpu.fork()).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', message: 'unsupported sandbox class gpu' })
+    // A known class is refused before any request: no source read, no fork.
+    expect(get).not.toHaveBeenCalled()
     expect(post).not.toHaveBeenCalled()
   })
 
