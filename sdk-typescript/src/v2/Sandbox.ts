@@ -199,6 +199,18 @@ function isScopedProxyToolboxUrl(toolboxUrl: string, sandboxId: string): boolean
  * state that names none of them waits for the first resting state the fork
  * reaches.
  */
+/**
+ * The sandbox classes `fork()` supports. Every class the API reports is known
+ * (`SandboxClass`), but only these can be forked: a GPU sandbox, or a class this
+ * SDK does not know, is refused before any request.
+ */
+const FORKABLE_CLASSES = ['linux', 'macos'] as const
+type ForkableClass = (typeof FORKABLE_CLASSES)[number]
+
+function isForkableClass(value: string | undefined): value is ForkableClass {
+  return FORKABLE_CLASSES.some((forkable) => forkable === value)
+}
+
 export function forkWaitStates(sourceState: SandboxState, sandboxClass: SandboxClass | 'unknown' | undefined, memory: boolean | undefined): readonly SandboxWaitState[] {
   switch (sourceState) {
     case 'started':
@@ -770,10 +782,10 @@ export class Sandbox {
     return this.sandboxClass
   }
 
-  /** The class for a call that depends on it; refuses a class this SDK does not know rather than guess `linux`. */
-  private async requireSandboxClass(): Promise<SandboxClass> {
+  /** The class `fork()` needs: one of {@link FORKABLE_CLASSES}, else refused rather than guessed as `linux`. */
+  private async requireSandboxClass(): Promise<ForkableClass> {
     const sandboxClass = await this.loadSandboxClass()
-    if (sandboxClass !== undefined && sandboxClass !== 'unknown') return sandboxClass
+    if (isForkableClass(sandboxClass)) return sandboxClass
     throw unsupportedOperationError(`unsupported sandbox class ${this.rawSandboxClass ?? '(none)'}`)
   }
 
@@ -1090,7 +1102,7 @@ export class Sandbox {
       // Loading an unknown class already fetched the source state; a known
       // source needs exactly one fresh observation before the POST.
       if (classWasKnown) await this.refreshData()
-      if (this.sandboxClass === undefined || this.sandboxClass === 'unknown') {
+      if (!isForkableClass(this.sandboxClass)) {
         throw unsupportedOperationError(`unsupported sandbox class ${this.rawSandboxClass ?? '(none)'}`)
       }
     }

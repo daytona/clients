@@ -10167,6 +10167,7 @@ describe('sandbox search', () => {
 
     // (a) a single value is one entry — accepted by the types, not only at runtime.
     expect(searchQueryParams({ states: 'started', sandboxClass: 'linux', region: 'local' })).toEqual({ status: 'running', class: 'linux', region_ids: 'local' })
+    expect(searchQueryParams({ sandboxClass: ['linux', 'macos', 'gpu'] })).toEqual({ class: 'linux,macos,gpu' })
     expect(searchQueryParams({ region: ['region-a', 'region-b'] })).toEqual({ region_ids: 'region-a,region-b' })
 
     // (b) client-side rejections, none of them reach the transport.
@@ -10752,6 +10753,30 @@ describe('macOS sandboxes and reservations', () => {
     expect(unknown.sandboxClass).toBe('unknown')
     expect(unknown.rawSandboxClass).toBe('future-class')
     await expect(unknown.fork()).rejects.toThrow('unsupported sandbox class future-class')
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('reads a GPU sandbox as class gpu and refuses a waiting fork of it, as Python and Go do', async () => {
+    const client = macClient()
+    const api = clientInstance(client)
+    const post = jest.spyOn(api, 'post')
+    const gpu = createSandbox({ id: 'gpu', status: 'running', class: 'gpu', name: 'gpu', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
+    expect(gpu.sandboxClass).toBe('gpu')
+    expect(gpu.rawSandboxClass).toBe('gpu')
+    await expect(gpu.fork()).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', message: 'unsupported sandbox class gpu' })
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('refuses a waiting fork once the source read shows a GPU sandbox', async () => {
+    const client = macClient()
+    const api = clientInstance(client)
+    const gpu = { id: 'gpu', status: 'running', class: 'gpu', name: 'gpu', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] }
+    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: gpu })
+    const post = jest.spyOn(api, 'post')
+    const sandbox = lazySandbox(client, 'gpu', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/gpu' })
+    expect(sandbox.sandboxClass).toBeUndefined()
+    await expect(sandbox.fork()).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', message: 'unsupported sandbox class gpu' })
+    expect(get).toHaveBeenCalledTimes(1)
     expect(post).not.toHaveBeenCalled()
   })
 
