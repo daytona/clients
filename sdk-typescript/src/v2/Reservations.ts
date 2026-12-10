@@ -44,7 +44,7 @@ function setReservationPurchaseFields(
   if (periods !== undefined) body.periods = periods
 }
 
-function checkReservationBool(name: string, value: unknown): void {
+function checkReservationBool(name: string, value: boolean | undefined): void {
   if (value !== undefined && typeof value !== 'boolean') throw badRequest(`${name} must be a boolean`)
 }
 

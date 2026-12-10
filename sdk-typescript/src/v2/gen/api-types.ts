@@ -29,7 +29,7 @@ export type CompleteBuildContextUploadRequest = Schema<"CompleteBuildContextUplo
 export type BuildContextUpload = Schema<"BuildContextUpload">
 export type BuildContextUploadPart = Schema<"BuildContextUploadPart">
 type ReservationDefaults = 'auto_renew_when_empty' | 'periods'
-type ReservationPurchase<T extends Record<ReservationDefaults, unknown>> =
+type ReservationPurchase<T extends Schema<"CreateReservationRequest">> =
   Omit<T, ReservationDefaults> & Partial<Pick<T, ReservationDefaults>>
 export type CreateReservationRequest = ReservationPurchase<Schema<"CreateReservationRequest">>
 export type CreateReservationsBulkRequest = ReservationPurchase<Schema<"CreateReservationsBulkRequest">>

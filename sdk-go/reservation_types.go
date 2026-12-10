@@ -29,7 +29,7 @@ type MacReservation struct {
 	Capacity *MacResources
 	// ResourcesUsed is the current resource usage.
 	ResourcesUsed MacResources
-	// PeriodN is the server's billing-period number.
+	// PeriodN counts confirmed charges, starting at one for the purchase.
 	PeriodN int64
 	// Period is the billing-period duration.
 	Period time.Duration
@@ -39,9 +39,9 @@ type MacReservation struct {
 	ActivatedAt time.Time
 	// PendingMacStartedAt is when Mac assignment began.
 	PendingMacStartedAt time.Time
-	// PeriodStartedAt is when the current period began.
+	// PeriodStartedAt is when the first paid period began.
 	PeriodStartedAt time.Time
-	// PeriodEnd is when the current period ends.
+	// PeriodEnd is when all purchased time ends unless renewed.
 	PeriodEnd time.Time
 	// ReissuedAt is the latest reissue timestamp.
 	ReissuedAt time.Time
