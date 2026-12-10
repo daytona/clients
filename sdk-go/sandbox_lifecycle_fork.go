@@ -138,7 +138,7 @@ func (s *Sandbox) forkSource(ctx context.Context, budget time.Duration) (Sandbox
 	if budget == NoWait {
 		return source, nil
 	}
-	if source.Class == SandboxClassUnknown && source.RawClass != "" {
+	if source.Class == SandboxClassGPU || (source.Class == SandboxClassUnknown && source.RawClass != "") {
 		return source, newSDKError(CodeUnsupportedOperation, 400, "unsupported sandbox class "+source.RawClass)
 	}
 	if err := s.Refresh(ctx); err != nil {
@@ -148,7 +148,7 @@ func (s *Sandbox) forkSource(ctx context.Context, budget time.Duration) (Sandbox
 	switch source.Class {
 	case SandboxClassLinux, SandboxClassMacOS:
 		return source, nil
-	case SandboxClassUnknown:
+	case SandboxClassGPU, SandboxClassUnknown:
 		return source, newSDKError(CodeUnsupportedOperation, 400, "unsupported sandbox class "+source.RawClass)
 	default:
 		return source, newSDKError(CodeUnsupportedOperation, 400, "unsupported sandbox class "+source.RawClass)

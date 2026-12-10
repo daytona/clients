@@ -47,6 +47,8 @@ func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
 		result.info.Class = SandboxClassLinux
 	case "macos":
 		result.info.Class = SandboxClassMacOS
+	case "gpu":
+		result.info.Class = SandboxClassGPU
 	default:
 		result.info.Class = SandboxClassUnknown
 	}
