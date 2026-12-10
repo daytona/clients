@@ -52,7 +52,7 @@ export interface paths {
         put?: never;
         /**
          * Exchange a sign-in token
-         * @description Returns a project-scoped token for `daytona:api`, an organization-scoped token for `daytona:analytics`, or a project-scoped analytics token for `daytona:analytics:project`.
+         * @description Returns a project-scoped token for `daytona:api`, an organization-scoped token for `daytona:analytics`, or a project-scoped analytics token for `daytona:analytics:project`. An AuthKit Connect token addressed to this API and exchanged by an allowed actor may request only `daytona:api`; it may omit `project_id` to use the consented organization's default project.
          */
         post: operations["exchange_token"];
         delete?: never;
@@ -2156,7 +2156,7 @@ export interface paths {
         put?: never;
         /**
          * Create reservations in bulk
-         * @description Reserves up to 100 Macs of one model in one region. Each reserved Mac is one reservation with its own period and charge.
+         * @description Reserves up to 100 Macs of one model in one region. Each Mac has its own reservation and charge for all periods purchased.
          */
         post: operations["create_reservations_bulk"];
         delete?: never;
@@ -2194,7 +2194,7 @@ export interface paths {
         put?: never;
         /**
          * Create a reservation renewal
-         * @description Charges the next period of an active reservation; `period_end` moves out by one period on the same Mac. A retry with the same idempotency key never charges twice.
+         * @description Extends an active reservation on the same Mac by one or more periods. An empty body adds one period. A retry with the same idempotency key never charges twice.
          */
         post: operations["create_reservation_renewal"];
         delete?: never;
@@ -2686,7 +2686,10 @@ export interface paths {
         };
         /** Get the sandbox secrets */
         get: operations["get_sandbox_secrets"];
-        /** Set the sandbox secrets */
+        /**
+         * Set the sandbox secrets
+         * @description On a running macOS sandbox, new processes inherit newly attached placeholders, but existing processes keep their original environment. After the sandbox applies the revision, it stops substituting the detached secret's value even if its placeholder remains in the environment.
+         */
         put: operations["set_sandbox_secrets"];
         post?: never;
         delete?: never;
@@ -2877,11 +2880,11 @@ export interface paths {
         head?: never;
         /**
          * Update a secret
-         * @description Changes any subset of the value, the allowed domains and the description,
-         *     and keeps the rest. Without `value`, `allowed_domains` can only remove
-         *     hosts from the scope. Running Linux sandboxes receive a changed value or
-         *     scope without a restart; other sandboxes may receive it only when they
-         *     next start.
+         * @description Update the value, allowed domains, description, or any combination of these;
+         *     omitted fields are unchanged. If you omit `value`, you can remove hosts from
+         *     the allowed domains but cannot add hosts. Running Linux, GPU, and macOS
+         *     sandboxes that support runtime secrets apply changes without a restart; use
+         *     `GET /sandboxes/{id}/secrets` to check when the revision is applied.
          */
         patch: operations["update_secret"];
         trace?: never;
@@ -3567,7 +3570,7 @@ export interface components {
          * @description Stable machine-readable error codes, returned as `ErrorBody.code`
          *     when `source` is `DAYTONA_API`.
          */
-        ApiErrorCode: ("ORG_SUSPENDED" | "SANDBOX_ABUSE_HOLD" | "PROJECT_BUDGET_EXCEEDED" | "FEATURE_NOT_ENABLED" | "ENTITLEMENT_REQUIRED" | "EMAIL_ACCESS_DENIED" | "GPU_ACCESS_UNDER_REVIEW" | "SIGNUP_NOT_INVITED" | "USER_SUSPENDED" | "OVERLOADED" | "DELETE_LOCK_TIMEOUT" | "RATE_LIMITED" | "LIMIT_EXCEEDED" | "IMAGE_TOO_LARGE" | "SNAPSHOT_TOO_LARGE" | "IF_MATCH_REQUIRED" | "STALE_SECRETS_REVISION" | "SECRETS_TRANSITION_IN_PROGRESS" | "STALE_NETWORK_POLICY_REVISION" | "SECRET_ALREADY_EXISTS" | "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL" | "NETWORK_POLICY_TRANSITION_IN_PROGRESS" | "SANDBOX_TRANSITION_IN_PROGRESS" | "BILLING_DISABLED" | "BILLING_UNREACHABLE" | "BILLING_UNAVAILABLE" | "BILLING_NOT_PROVISIONED" | "CHARGE_NOT_FOUND" | "INVOICE_NOT_FOUND" | "COUPON_NOT_FOUND" | "COUPON_EXPIRED" | "COUPON_LIMIT_REACHED" | "COUPON_ALREADY_REDEEMED" | "INVOICE_NOT_FINALIZED" | "INVOICE_NOT_PAYABLE" | "CHARGE_NOT_SUCCEEDED" | "PLAN_UNCHANGED" | "PLAN_CHANGE_PENDING" | "PLAN_MANAGED_BY_OPERATOR" | "PAYMENT_METHOD_REQUIRED" | "BILLING_ACCOUNT_CONFLICT" | "UNKNOWN_PLAN" | "PLAN_REQUIRES_SALES" | "AUTOMATIC_TOP_UP_NOT_AVAILABLE" | "SEARCH_NOT_CONFIGURED" | "SEARCH_UNAVAILABLE" | "WEBHOOKS_NOT_CONFIGURED" | "WEBHOOKS_NOT_INITIALIZED" | "WEBHOOKS_PROVIDER_UNAVAILABLE" | "UNSUPPORTED_VOLUME_TYPE" | "BUCKET_CREATE_FAILED" | "BUCKET_DELETE_FAILED" | "BUCKET_NOT_EMPTY" | "ORIGIN_IMPORT_ONLY" | "READ_ONLY_UNSUPPORTED" | "VOLUME_NOT_FOUND" | "WORKLOAD_PLANE_ELSEWHERE" | "MANAGEMENT_PLANE_ELSEWHERE" | "NOT_SUPPORTED_FOR_CLASS" | "INVALID_FOR_SOURCE" | "ROLE_IN_USE" | "MEMBERSHIP_EDITS_FROZEN" | "USAGE_UNAVAILABLE" | "BAD_RANGE" | "BAD_RESOLUTION" | "BILLING_FORBIDDEN" | "BILLING_ERROR" | "PLACEMENT_UNAVAILABLE" | "REGION_UNAVAILABLE" | "SOURCE_AMBIGUOUS" | "CREATE_BODY_TOO_LARGE" | "NO_ACTIVE_RESERVATION" | "NO_FREE_SLOT" | "RESERVATION_NOT_FOUND" | "NO_MAC_AVAILABLE" | "MAC_DISK_FULL" | "DISK_NOT_READY" | "AUTO_RESERVE_LIMIT_REACHED" | "IDEMPOTENCY_KEY_REUSED" | "INSUFFICIENT_BALANCE" | "CHARGE_FAILED" | "ECR_CREDENTIALS_INVALID" | "ECR_ACCOUNT_MISMATCH" | "ECR_OWNERSHIP_UNVERIFIABLE" | "BUCKET_ROLE_INVALID" | "BUCKET_ROLE_UNVERIFIABLE" | "IMAGE_NOT_FOUND" | "IMAGE_NOT_READY" | "IMAGE_BUILD_FAILED" | "DEFAULT_IMAGE_NOT_CONFIGURED" | "IMAGE_FORMAT_OUTDATED" | "IMAGE_CLASS_MISMATCH" | "IMAGE_NAME_TAKEN" | "IMAGE_NAME_RESERVED" | "IDLE_OUT_OF_RANGE" | "CREATE_TTL_OUT_OF_RANGE" | "SNAPSHOT_NOT_FOUND" | "SNAPSHOT_NOT_READY" | "SNAPSHOT_CLASS_MISMATCH" | "SNAPSHOT_IN_PROGRESS" | "IMPORTED_KEY_ALWAYS_SYNCED" | "KEY_SYNC_NOT_APPLICABLE" | "V0_BRIDGE_UNAVAILABLE" | "V0_SANDBOX_NOT_FOUND" | "V0_SANDBOX_NOT_IMPORTABLE" | "V0_BACKUP_REGISTRY_UNCONFIGURED" | "V0_MIGRATION_DEFAULT_PROJECT_ONLY" | "INVALID_PARENT_REGION" | "INVALID_SANDBOX_CIDR" | "INVALID_PREVIEW_DOMAIN" | "INVALID_TOOLBOX_PROXY_URL" | "REGION_NOT_FOUND" | "REGION_LIMIT_REACHED" | "REGION_NOT_EMPTY" | "REGION_SUBNETS_EXHAUSTED" | "RUNNER_HAS_SANDBOXES" | "NOT_FOUND" | "UNAUTHORIZED" | "FORBIDDEN" | "BAD_REQUEST" | "PAYMENT_REQUIRED" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "UNPROCESSABLE_ENTITY" | "TOO_MANY_REQUESTS" | "SERVICE_UNAVAILABLE" | "NOT_IMPLEMENTED" | "BAD_GATEWAY" | "GATEWAY_TIMEOUT" | "INTERNAL_SERVER_ERROR") | (string & {});
+        ApiErrorCode: ("ORG_SUSPENDED" | "SANDBOX_ABUSE_HOLD" | "PROJECT_BUDGET_EXCEEDED" | "FEATURE_NOT_ENABLED" | "ENTITLEMENT_REQUIRED" | "EMAIL_ACCESS_DENIED" | "GPU_ACCESS_UNDER_REVIEW" | "SIGNUP_NOT_INVITED" | "USER_SUSPENDED" | "OVERLOADED" | "DELETE_LOCK_TIMEOUT" | "RATE_LIMITED" | "LIMIT_EXCEEDED" | "IMAGE_TOO_LARGE" | "SNAPSHOT_TOO_LARGE" | "IF_MATCH_REQUIRED" | "STALE_SECRETS_REVISION" | "SECRETS_TRANSITION_IN_PROGRESS" | "STALE_NETWORK_POLICY_REVISION" | "SECRET_ALREADY_EXISTS" | "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL" | "NETWORK_POLICY_TRANSITION_IN_PROGRESS" | "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP" | "SANDBOX_TRANSITION_IN_PROGRESS" | "BILLING_DISABLED" | "BILLING_UNREACHABLE" | "BILLING_UNAVAILABLE" | "BILLING_NOT_PROVISIONED" | "CHARGE_NOT_FOUND" | "INVOICE_NOT_FOUND" | "COUPON_NOT_FOUND" | "COUPON_EXPIRED" | "COUPON_LIMIT_REACHED" | "COUPON_ALREADY_REDEEMED" | "INVOICE_NOT_FINALIZED" | "INVOICE_NOT_PAYABLE" | "CHARGE_NOT_SUCCEEDED" | "PLAN_UNCHANGED" | "PLAN_CHANGE_PENDING" | "PLAN_MANAGED_BY_OPERATOR" | "PAYMENT_METHOD_REQUIRED" | "BILLING_ACCOUNT_CONFLICT" | "UNKNOWN_PLAN" | "PLAN_REQUIRES_SALES" | "AUTOMATIC_TOP_UP_NOT_AVAILABLE" | "SEARCH_NOT_CONFIGURED" | "SEARCH_UNAVAILABLE" | "WEBHOOKS_NOT_CONFIGURED" | "WEBHOOKS_NOT_INITIALIZED" | "WEBHOOKS_PROVIDER_UNAVAILABLE" | "UNSUPPORTED_VOLUME_TYPE" | "BUCKET_CREATE_FAILED" | "BUCKET_DELETE_FAILED" | "BUCKET_NOT_EMPTY" | "ORIGIN_IMPORT_ONLY" | "READ_ONLY_UNSUPPORTED" | "VOLUME_NOT_FOUND" | "WORKLOAD_PLANE_ELSEWHERE" | "MANAGEMENT_PLANE_ELSEWHERE" | "NOT_SUPPORTED_FOR_CLASS" | "INVALID_FOR_SOURCE" | "ROLE_IN_USE" | "MEMBERSHIP_EDITS_FROZEN" | "USAGE_UNAVAILABLE" | "BAD_RANGE" | "BAD_RESOLUTION" | "BILLING_FORBIDDEN" | "BILLING_ERROR" | "PLACEMENT_UNAVAILABLE" | "REGION_UNAVAILABLE" | "SOURCE_AMBIGUOUS" | "CREATE_BODY_TOO_LARGE" | "NO_ACTIVE_RESERVATION" | "NO_FREE_SLOT" | "RESERVATION_NOT_FOUND" | "NO_MAC_AVAILABLE" | "MAC_DISK_FULL" | "DISK_NOT_READY" | "AUTO_RESERVE_LIMIT_REACHED" | "IDEMPOTENCY_KEY_REUSED" | "INSUFFICIENT_BALANCE" | "CHARGE_FAILED" | "ECR_CREDENTIALS_INVALID" | "ECR_ACCOUNT_MISMATCH" | "ECR_OWNERSHIP_UNVERIFIABLE" | "BUCKET_ROLE_INVALID" | "BUCKET_ROLE_UNVERIFIABLE" | "IMAGE_NOT_FOUND" | "IMAGE_NOT_READY" | "IMAGE_BUILD_FAILED" | "DEFAULT_IMAGE_NOT_CONFIGURED" | "IMAGE_FORMAT_OUTDATED" | "IMAGE_CLASS_MISMATCH" | "IMAGE_NAME_TAKEN" | "IMAGE_NAME_RESERVED" | "IDLE_OUT_OF_RANGE" | "CREATE_TTL_OUT_OF_RANGE" | "SNAPSHOT_NOT_FOUND" | "SNAPSHOT_NOT_READY" | "SNAPSHOT_CLASS_MISMATCH" | "SNAPSHOT_IN_PROGRESS" | "IMPORTED_KEY_ALWAYS_SYNCED" | "KEY_SYNC_NOT_APPLICABLE" | "V0_BRIDGE_UNAVAILABLE" | "V0_SANDBOX_NOT_FOUND" | "V0_SANDBOX_NOT_IMPORTABLE" | "V0_BACKUP_REGISTRY_UNCONFIGURED" | "V0_MIGRATION_DEFAULT_PROJECT_ONLY" | "INVALID_PARENT_REGION" | "INVALID_SANDBOX_CIDR" | "INVALID_PREVIEW_DOMAIN" | "INVALID_TOOLBOX_PROXY_URL" | "REGION_NOT_FOUND" | "REGION_LIMIT_REACHED" | "REGION_NOT_EMPTY" | "REGION_SUBNETS_EXHAUSTED" | "RUNNER_HAS_SANDBOXES" | "NOT_FOUND" | "UNAUTHORIZED" | "FORBIDDEN" | "BAD_REQUEST" | "PAYMENT_REQUIRED" | "METHOD_NOT_ALLOWED" | "REQUEST_TIMEOUT" | "CONFLICT" | "GONE" | "PAYLOAD_TOO_LARGE" | "UNSUPPORTED_MEDIA_TYPE" | "UNPROCESSABLE_ENTITY" | "TOO_MANY_REQUESTS" | "SERVICE_UNAVAILABLE" | "NOT_IMPLEMENTED" | "BAD_GATEWAY" | "GATEWAY_TIMEOUT" | "INTERNAL_SERVER_ERROR") | (string & {});
         /** @description An accepted asynchronous operation. */
         AsyncOperation: {
             /** @description The ID of the resource the operation acts on. */
@@ -4142,6 +4145,8 @@ export interface components {
             built_at?: string | null;
             /** @description Public documentation site URL for this deployment. */
             docs_url?: string | null;
+            /** @description Public URL of the Daytona MCP endpoint. `null` when unavailable. */
+            mcp_url?: string | null;
             /** @description Login settings. `null` when login is unavailable. */
             oidc: null | components["schemas"]["OidcPublicConfig"];
             /**
@@ -4575,15 +4580,32 @@ export interface components {
             /** @description The display name, 1 to 100 characters. */
             name: string;
         };
+        /** @description POST /reservations/{id}/renew body. */
+        CreateReservationRenewalRequest: {
+            /**
+             * Format: int32
+             * @description Number of periods to add to the reservation, from 1 to 30. Defaults to 1.
+             * @default 1
+             */
+            periods: number | null;
+        };
         /** @description POST /reservations body. */
         CreateReservationRequest: {
-            /**
-             * @description Renew the reservation near each period end while a macOS sandbox is active
-             *     on it. Defaults to the organization's auto-reserve setting.
-             */
+            /** @description Automatically add one period near the reservation's end. Defaults to the organization's auto-reserve setting. */
             auto_renew?: boolean | null;
+            /**
+             * @description With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false. This setting has no effect when auto-renew is off.
+             * @default false
+             */
+            auto_renew_when_empty: boolean;
             /** @description Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model. */
             model?: string | null;
+            /**
+             * Format: int32
+             * @description Number of periods to buy for this Mac, from 1 to 30. Defaults to 1.
+             * @default 1
+             */
+            periods: number | null;
             /**
              * @description Region slug whose Macs to reserve. Blank or `local` names no region:
              *     when this API serves exactly one region with Macs, the reservation is
@@ -4595,11 +4617,13 @@ export interface components {
         };
         /** @description POST /reservations/bulk body. */
         CreateReservationsBulkRequest: {
-            /**
-             * @description Renew each reservation near each period end while a macOS sandbox is
-             *     active on it. Defaults to the organization's auto-reserve setting.
-             */
+            /** @description Automatically add one period near each reservation's end. Defaults to the organization's auto-reserve setting. */
             auto_renew?: boolean | null;
+            /**
+             * @description With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false. This setting has no effect when auto-renew is off.
+             * @default false
+             */
+            auto_renew_when_empty: boolean;
             /**
              * Format: int32
              * @description How many Macs to reserve, 1 to 100.
@@ -4612,6 +4636,12 @@ export interface components {
             min_count?: number | null;
             /** @description Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model. */
             model?: string | null;
+            /**
+             * Format: int32
+             * @description Number of periods to buy for each Mac, from 1 to 30. Defaults to 1.
+             * @default 1
+             */
+            periods: number | null;
             /**
              * @description Region slug whose Macs to reserve. Blank or `local` names no region:
              *     when this API serves exactly one region with Macs, the reservations are
@@ -4734,6 +4764,14 @@ export interface components {
             idempotency_key?: string | null;
             /** @description Image name or `img_…` id. Omit to boot the platform default image. */
             image?: string | null;
+            /**
+             * @description Whether the sandbox gets nested virtualization: it boots with
+             *     `/dev/kvm`, so it can run virtual machines of its own. Requires kvm
+             *     sandboxes to be enabled for the organization. A kvm sandbox cannot be
+             *     persistent and cannot have volumes, project secrets, a desktop or a
+             *     network policy. Defaults to `false`.
+             */
+            kvm?: boolean;
             /** @description User-defined labels. */
             labels?: {
                 [key: string]: string;
@@ -5035,8 +5073,9 @@ export interface components {
             /**
              * Format: uuid
              * @description The project for the token. Required when `audience` is absent,
-             *     `daytona:api`, or `daytona:analytics:project`; omitted (or `null`) when
-             *     `audience` is `daytona:analytics`.
+             *     `daytona:api`, or `daytona:analytics:project`, except that a Connect token may
+             *     omit it for `daytona:api` to select the consented organization's default project.
+             *     Omitted (or `null`) when `audience` is `daytona:analytics`.
              */
             project_id?: string | null;
             /**
@@ -5065,7 +5104,8 @@ export interface components {
             /** @description The ID of the new fork. */
             id: string;
             /**
-             * @description Always `pending` at acceptance. A successful Windows fork goes directly to `running` with
+             * @description On the first acceptance, `pending`. On an idempotent replay, the fork's current status.
+             *     A successful Windows fork goes directly to `running` with
              *     its own identity; a Windows child left `stopped` does not start automatically.
              *     On Linux and macOS, a child of a running source starts or resumes automatically;
              *     a child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.
@@ -5076,6 +5116,8 @@ export interface components {
             toolbox_proxy_url: string;
         };
         ForkSandboxRequest: {
+            /** @description Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set. */
+            idempotency_key?: string | null;
             /**
              * @description Whether to copy memory so the child can continue the source's running processes.
              *     On Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only.
@@ -5746,10 +5788,7 @@ export interface components {
             available: number;
             /** @description The Mac model, as `GET /mac-models` lists it. */
             model: components["schemas"]["MacModel"];
-            /**
-             * @description What one reservation of this model costs. Null where billing is not
-             *     enabled.
-             */
+            /** @description What one period for this model costs. Null where billing is not enabled. */
             price: null | components["schemas"]["MacPrice"];
         };
         /** @description One covered region. */
@@ -5764,6 +5803,11 @@ export interface components {
              * @example region-a
              */
             id: string;
+            /**
+             * Format: int32
+             * @description The most periods a reservation can buy or add in one request in this region.
+             */
+            max_reservation_periods?: number;
             /** @description One entry per Mac model, in `GET /mac-models` order. */
             models: components["schemas"]["MacCatalogModel"][];
         };
@@ -5810,8 +5854,7 @@ export interface components {
         MacPrice: {
             /**
              * Format: double
-             * @description The hourly rate of one Mac in cents, which can be fractional. The
-             *     amount charged is `period_cents`.
+             * @description The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required.
              * @example 135.12
              */
             cents_per_hour: number;
@@ -5823,7 +5866,7 @@ export interface components {
             /**
              * Format: int64
              * @description Price of one reservation period in cents, rounded up to a whole cent.
-             *     Each period is charged when it is bought.
+             *     A purchase or renewal charges for all the periods it buys.
              * @example 3243
              */
             period_cents: number;
@@ -5841,12 +5884,10 @@ export interface components {
              * @description When the reservation became active.
              */
             activated_at?: string | null;
-            /**
-             * @description The reservation renews itself shortly before `period_end` (an hour by
-             *     default) while a macOS sandbox is active on it; an idle reservation lapses
-             *     instead.
-             */
+            /** @description The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. */
             auto_renew: boolean;
+            /** @description Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false. */
+            auto_renew_when_empty?: boolean;
             /** @description The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox. */
             capacity?: null | components["schemas"]["MacResources"];
             /**
@@ -5885,24 +5926,22 @@ export interface components {
             pending_mac_started_at?: string | null;
             /**
              * Format: date-time
-             * @description When the reservation ends unless renewed. Absent until a Mac first takes
-             *     the reservation; period 1 starts then, so the wait for a Mac is not paid
-             *     time.
+             * @description When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.
              */
             period_end?: string | null;
             /**
              * Format: int32
-             * @description The current paid period (1-based).
+             * @description The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods.
              */
             period_n: number;
             /**
              * Format: int64
-             * @description The period length in seconds.
+             * @description The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once.
              */
             period_seconds: number;
             /**
              * Format: date-time
-             * @description When the current period started.
+             * @description When the first paid period started. Renewals do not change it.
              */
             period_started_at?: string | null;
             /**
@@ -5920,11 +5959,7 @@ export interface components {
              * @description Set when the reservation moved to another Mac after a Mac failure.
              */
             reissued_at?: string | null;
-            /**
-             * @description Why the renewal of the next period failed (billing refused it, or the
-             *     balance was too low); the reservation ends at `period_end` unless renewed by
-             *     hand. Null when no renewal has failed.
-             */
+            /** @description Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed. */
             renewal_error?: string | null;
             /** @description A renewal charge is still waiting for billing's answer. */
             renewal_pending: boolean;
@@ -5948,7 +5983,7 @@ export interface components {
              * @description The request's count.
              */
             requested: number;
-            /** @description The created reservations, one per reserved Mac, each with its own ID, period and charge. */
+            /** @description The created reservations, one per reserved Mac, each with its own ID and charge. */
             reservations: components["schemas"]["MacReservation"][];
             /**
              * Format: int32
@@ -6390,7 +6425,10 @@ export interface components {
             sandbox_timeout: components["schemas"]["SandboxTimeoutLimits"];
             /** @description Sandbox count limits. */
             sandboxes: components["schemas"]["SandboxLimits"];
-            /** @description The maximum number of secrets in any one project and the highest current usage. */
+            /**
+             * @deprecated
+             * @description Always `{"limit": null, "usage": 0}`. The secrets-per-project limit is not returned, and its usage is not counted.
+             */
             secrets_per_project: components["schemas"]["UsageLimit"];
             /** @description Volume, image, and snapshot counts. Their organization limits are not returned. */
             storage: components["schemas"]["StorageLimits"];
@@ -7691,6 +7729,11 @@ export interface components {
              *     a sandbox created here.
              */
             imported_from?: components["schemas"]["ImportedFrom"];
+            /**
+             * @description Whether the sandbox was created with nested virtualization (`kvm`), so
+             *     it has `/dev/kvm`.
+             */
+            kvm?: boolean | null;
             /** @description User-defined sandbox labels. */
             labels?: {
                 [key: string]: string;
@@ -8740,11 +8783,10 @@ export interface components {
         };
         /** @description PATCH /reservations/{id} body. */
         UpdateReservationRequest: {
-            /**
-             * @description Renew the reservation near each period end while a macOS sandbox is active
-             *     on it; off lets it lapse at `period_end`.
-             */
-            auto_renew: boolean;
+            /** @description Automatically add one period near the reservation's end. Omit to keep the current setting. */
+            auto_renew?: boolean | null;
+            /** @description With `auto_renew` on, renew even when no sandbox is using the Mac. Omit to keep the current setting. */
+            auto_renew_when_empty?: boolean | null;
         };
         /**
          * @description Sandbox lifecycle settings accepted during creation and lifecycle updates.
@@ -9850,6 +9892,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description Connect user has not signed in to Daytona, requests analytics (`FORBIDDEN`), is suspended (`USER_SUSPENDED`), or is refused by the email access gate (`EMAIL_ACCESS_DENIED`) or closed-beta gate (`SIGNUP_NOT_INVITED`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             /** @description Project or organization not found */
             404: {
                 headers: {
@@ -9861,6 +9913,17 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+            /** @description The closed-beta invite list is not loaded (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     create_build_context_upload: {
@@ -18873,7 +18936,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Unique per organization. A replay with the same body returns the existing reservation */
+                /** @description Unique per organization. A replay checks the original region, model, and number of periods. It does not apply changes to auto-renew settings. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -18936,7 +18999,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No Mac of the selected model is available, or the idempotency key identifies another request (`CONFLICT`) */
+            /** @description No Mac of the selected model is available (`NO_MAC_AVAILABLE`). The idempotency key already bought a reservation for a different region, model, or number of periods (`IDEMPOTENCY_KEY_REUSED`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -18974,7 +19037,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Unique per organization. A replay with the same body returns the same reservations */
+                /** @description Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods. It does not apply changes to auto-renew settings. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -19037,7 +19100,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Fewer Macs of the model are available than the minimum count, or the idempotency key identifies another request (`CONFLICT`) */
+            /** @description Fewer Macs of the model are available than the minimum count (`NO_MAC_AVAILABLE`). The idempotency key already bought reservations with a different region, model, Mac count, minimum count, or number of periods (`IDEMPOTENCY_KEY_REUSED`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -19182,7 +19245,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Unique per reservation renewal. A replay returns the reservation without charging another period */
+                /** @description Unique per reservation renewal. A replay with the same number of periods returns the reservation without another charge */
                 "Idempotency-Key": string;
             };
             path: {
@@ -19191,7 +19254,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["CreateReservationRenewalRequest"];
+            };
+        };
         responses: {
             /** @description The reservation */
             200: {
@@ -19203,7 +19270,7 @@ export interface operations {
                     "application/json": components["schemas"]["MacReservation"];
                 };
             };
-            /** @description The idempotency key is invalid (`BAD_REQUEST`) */
+            /** @description The idempotency key, number of periods, or request body is invalid, or multiple periods are unavailable in this region (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -19244,7 +19311,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The reservation is not active, or a renewal of it under another idempotency key is still pending (`CONFLICT`) */
+            /** @description The reservation is not active or another renewal is still pending (`CONFLICT`). The key already requested a different number of periods (`IDEMPOTENCY_KEY_REUSED`). Another request already extended the reservation (`CONFLICT`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20145,7 +20212,10 @@ export interface operations {
     fork_sandbox: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                /** @description Fork keys are scoped to the project on the regional API that owns the source; the same key on another regional API is a separate operation. Use 1 to 256 printable ASCII characters after trimming. Retry the same source and options with the same key to get the original fork ID and its current status. Omitting an option and sending its default are equivalent. Use a new key for a new fork. A delete request for the fork releases its key. */
+                "Idempotency-Key"?: string | null;
+            };
             path: {
                 /** @description The sandbox ID */
                 sandbox_id: components["parameters"]["SandboxId"];
@@ -20169,7 +20239,7 @@ export interface operations {
                     "application/json": components["schemas"]["ForkSandboxOperation"];
                 };
             };
-            /** @description The fork cannot be placed with the requested settings (`BAD_REQUEST`) */
+            /** @description The idempotency key is invalid, or the fork cannot be placed with the requested settings (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20210,10 +20280,20 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The class or requested fork mode is unsupported, or Windows memory forks are not enabled for the organization or supported for this source (`NOT_SUPPORTED_FOR_CLASS`). The source state or configuration prevents the fork, the source changed state, or another fork is in progress (`CONFLICT`). The sandbox is still starting, stopping or pausing, or its previous fork is still being recorded; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The source's secrets changed during the fork; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The macOS source disk is not ready; retry later (`DISK_NOT_READY`). */
+            /** @description The class or requested fork mode is unsupported, or Windows memory forks are not enabled for the organization or supported for this source (`NOT_SUPPORTED_FOR_CLASS`). The idempotency key was used for a different fork, the source state or configuration prevents the fork, the source changed state, or another fork is in progress (`CONFLICT`). The sandbox is still starting, stopping or pausing, or its previous fork is still being recorded; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The source's secrets changed during the fork; retry (`SECRETS_TRANSITION_IN_PROGRESS`). The macOS source disk is not ready; retry later (`DISK_NOT_READY`). */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The fork created with the idempotency key is no longer available (`GONE`) */
+            410: {
+                headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
                 };
@@ -20538,7 +20618,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. An `outbound_proxy` is rejected on macOS sandboxes (`400 BAD_REQUEST`) and while the feature is not enabled (`503 SERVICE_UNAVAILABLE`). */
+        /** @description Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. An `outbound_proxy` is rejected while the feature is not enabled (`503 SERVICE_UNAVAILABLE`). Adding a proxy on macOS also requires macOS proxy support to be enabled (`400 BAD_REQUEST`). On macOS, intercepted web traffic goes through the proxy even when the destination is in `allow_cidrs`. Removing the proxy from a running or paused macOS sandbox can be refused (`409 MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`); stop the sandbox first. */
         requestBody?: {
             content: {
                 "application/json": null | components["schemas"]["SetSandboxNetworkPolicyRequest"];
@@ -20579,7 +20659,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A sandbox transition is in progress (`NETWORK_POLICY_TRANSITION_IN_PROGRESS`) */
+            /** @description A sandbox transition is in progress (`NETWORK_POLICY_TRANSITION_IN_PROGRESS`), or a macOS sandbox must stop before removing the proxy (`MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20657,7 +20737,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support pausing (`NOT_SUPPORTED_FOR_CLASS`). The sandbox has attached volumes, is not running, or its configuration does not allow pausing (`CONFLICT`) */
+            /** @description The sandbox class does not support pausing (`NOT_SUPPORTED_FOR_CLASS`); a Windows sandbox can be paused only when the organization has Windows pause enabled. The sandbox has attached volumes, is not running, its configuration does not allow pausing, or its host cannot pause it right now (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21168,6 +21248,16 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description The sandbox has a network policy, which a Windows sandbox cannot enforce (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             401: components["responses"]["Unauthorized"];

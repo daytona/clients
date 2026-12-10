@@ -40,7 +40,8 @@ class MacReservation(BaseModel):
     A Mac reservation.
     """ # noqa: E501
     activated_at: Optional[datetime] = Field(default=None, description="When the reservation became active.")
-    auto_renew: StrictBool = Field(description="The reservation renews itself shortly before `period_end` (an hour by default) while a macOS sandbox is active on it; an idle reservation lapses instead.")
+    auto_renew: StrictBool = Field(description="The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.")
+    auto_renew_when_empty: Optional[StrictBool] = Field(default=None, description="Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.")
     capacity: Optional[MacResources] = Field(default=None, description="The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.")
     created_at: datetime = Field(description="When the reservation was created.")
     end_reason: Optional[MacReservationEndReason] = Field(default=None, description="Why the reservation ended, or `null` while it is live.")
@@ -50,20 +51,20 @@ class MacReservation(BaseModel):
     org_id: StrictStr = Field(description="The organization ID.")
     origin: MacReservationOrigin
     pending_mac_started_at: Optional[datetime] = Field(default=None, description="When the reservation last began to wait for a Mac: at its first charge, or when it moved after a Mac failure. Kept after a Mac takes it.")
-    period_end: Optional[datetime] = Field(default=None, description="When the reservation ends unless renewed. Absent until a Mac first takes the reservation; period 1 starts then, so the wait for a Mac is not paid time.")
-    period_n: StrictInt = Field(description="The current paid period (1-based).")
-    period_seconds: StrictInt = Field(description="The period length in seconds.")
-    period_started_at: Optional[datetime] = Field(default=None, description="When the current period started.")
+    period_end: Optional[datetime] = Field(default=None, description="When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.")
+    period_n: StrictInt = Field(description="The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods.")
+    period_seconds: StrictInt = Field(description="The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once.")
+    period_started_at: Optional[datetime] = Field(default=None, description="When the first paid period started. Renewals do not change it.")
     project_id: StrictStr = Field(description="The project whose key bought the reservation. The reservation serves every project of the organization; this project's monthly budget gates its renewals, manual and automatic, which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.")
     region_id: StrictStr = Field(description="The reservation region.")
     reissued_at: Optional[datetime] = Field(default=None, description="Set when the reservation moved to another Mac after a Mac failure.")
-    renewal_error: Optional[StrictStr] = Field(default=None, description="Why the renewal of the next period failed (billing refused it, or the balance was too low); the reservation ends at `period_end` unless renewed by hand. Null when no renewal has failed.")
+    renewal_error: Optional[StrictStr] = Field(default=None, description="Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.")
     renewal_pending: StrictBool = Field(description="A renewal charge is still waiting for billing's answer.")
     resources_used: MacResources
     slots_used: StrictInt = Field(description="macOS sandboxes currently occupying this reservation's Mac.")
     status: MacReservationStatus
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "status"]
+    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "status"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -183,6 +184,7 @@ class MacReservation(BaseModel):
         _obj = cls.model_validate({
             **({"activated_at": obj["activated_at"]} if "activated_at" in obj else {}),
             "auto_renew": obj.get("auto_renew"),
+            **({"auto_renew_when_empty": obj["auto_renew_when_empty"]} if "auto_renew_when_empty" in obj else {}),
             **({"capacity": MacResources.from_dict(obj["capacity"]) if obj["capacity"] is not None else None} if "capacity" in obj else {}),
             "created_at": obj.get("created_at"),
             **({"end_reason": obj["end_reason"]} if "end_reason" in obj else {}),

@@ -51,6 +51,7 @@ class CreateSandboxRequest(BaseModel):
     env: Optional[Dict[str, StrictStr]] = Field(default=None, description="Sandbox-specific environment variables (real values, verbatim). Names must be POSIX-ish identifiers (`[A-Za-z_][A-Za-z0-9_]*`). Names the platform reserves for its own use, including every `DAYTONA_*` name other than `DAYTONA_API_URL`, `DAYTONA_OTEL_ENDPOINT` and `DAYTONA_DOCKER_START` (so `DAYTONA_SANDBOX_TOKEN` too), fail the create with 400 naming the key.")
     idempotency_key: Optional[StrictStr] = Field(default=None, description="Key used to replay the same create operation safely.")
     image: Optional[StrictStr] = Field(default=None, description="Image name or `img_…` id. Omit to boot the platform default image.")
+    kvm: Optional[StrictBool] = Field(default=None, description="Whether the sandbox gets nested virtualization: it boots with `/dev/kvm`, so it can run virtual machines of its own. Requires kvm sandboxes to be enabled for the organization. A kvm sandbox cannot be persistent and cannot have volumes, project secrets, a desktop or a network policy. Defaults to `false`.")
     labels: Optional[Dict[str, StrictStr]] = Field(default=None, description="User-defined labels.")
     lifecycle_policy: Optional[UpdateSandboxLifecyclePolicyRequest] = Field(default=None, description="Automatic timeout and idle-expiry behavior.")
     memory_max_mib: Optional[StrictInt] = Field(default=None, description="Per-sandbox memory limit in MiB. Defaults to the most memory a sandbox can have.")
@@ -65,7 +66,7 @@ class CreateSandboxRequest(BaseModel):
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
     volumes: Optional[List[VolumeMount]] = Field(default=None, description="Volumes mounted in the sandbox.")
     wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds to wait before returning. Defaults to 3; `0` returns immediately.")
-    __properties: ClassVar[List[str]] = ["cores_max", "cpu", "cpu_arch", "cpu_type", "create_timeout_seconds", "desktop", "disk_max_mib", "disk_mib", "env", "idempotency_key", "image", "labels", "lifecycle_policy", "memory_max_mib", "memory_mib", "name", "network_policy", "persistent", "ports", "region_id", "secrets", "spot", "user", "volumes", "wait_seconds"]
+    __properties: ClassVar[List[str]] = ["cores_max", "cpu", "cpu_arch", "cpu_type", "create_timeout_seconds", "desktop", "disk_max_mib", "disk_mib", "env", "idempotency_key", "image", "kvm", "labels", "lifecycle_policy", "memory_max_mib", "memory_mib", "name", "network_policy", "persistent", "ports", "region_id", "secrets", "spot", "user", "volumes", "wait_seconds"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -246,6 +247,7 @@ class CreateSandboxRequest(BaseModel):
             **({"env": obj["env"]} if "env" in obj else {}),
             **({"idempotency_key": obj["idempotency_key"]} if "idempotency_key" in obj else {}),
             **({"image": obj["image"]} if "image" in obj else {}),
+            **({"kvm": obj["kvm"]} if "kvm" in obj else {}),
             **({"labels": obj["labels"]} if "labels" in obj else {}),
             **({"lifecycle_policy": UpdateSandboxLifecyclePolicyRequest.from_dict(obj["lifecycle_policy"]) if obj["lifecycle_policy"] is not None else None} if "lifecycle_policy" in obj else {}),
             **({"memory_max_mib": obj["memory_max_mib"]} if "memory_max_mib" in obj else {}),

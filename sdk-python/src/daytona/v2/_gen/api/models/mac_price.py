@@ -34,9 +34,9 @@ class MacPrice(BaseModel):
     """
     One reservation's price.
     """ # noqa: E501
-    cents_per_hour: Union[StrictFloat, StrictInt] = Field(description="The hourly rate of one Mac in cents, which can be fractional. The amount charged is `period_cents`.")
+    cents_per_hour: Union[StrictFloat, StrictInt] = Field(description="The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required.")
     currency: StrictStr = Field(description="The lowercase ISO 4217 currency code.")
-    period_cents: StrictInt = Field(description="Price of one reservation period in cents, rounded up to a whole cent. Each period is charged when it is bought.")
+    period_cents: StrictInt = Field(description="Price of one reservation period in cents, rounded up to a whole cent. A purchase or renewal charges for all the periods it buys.")
     period_seconds: StrictInt = Field(description="The reservation period in seconds.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["cents_per_hour", "currency", "period_cents", "period_seconds"]
