@@ -309,7 +309,7 @@ func TestPostImageDirect_refusesARedirectFromStorage(t *testing.T) {
 	err := p.post(t, writeContextFile(t, []byte("0123456789")))
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
-	require.Contains(t, err.Error(), "storage refused build context part 1 (HTTP 307)")
+	require.Contains(t, err.Error(), "storage answered build context part 1 with HTTP 307: unexpected redirect (the CLI does not follow redirects)")
 	require.Equal(t, 1, p.partPuts["1"])
 	hitsMu.Lock()
 	defer hitsMu.Unlock()

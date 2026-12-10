@@ -16,7 +16,14 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+
+	"github.com/daytona/clients/cli/internal/api"
 )
+
+// signedTransferHTTP sends the pre-signed transfers: no total timeout (a
+// transfer runs as long as it moves bytes, bounded by the caller's context)
+// and no redirects, like every other CLI request.
+var signedTransferHTTP = api.NoRedirects(nil)
 
 var openUploadFile = func(path string) (io.ReadCloser, error) {
 	return os.Open(path)
@@ -67,7 +74,7 @@ func (c *Client) openSignedDownload(ctx context.Context, signedURL string) (io.R
 		return nil, fmt.Errorf("build signed download request: %w", signedURLParseError(err))
 	}
 	c.inner.SetIdentityHeaders(req)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := signedTransferHTTP.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("download signed file: %w", redactURLError(err))
 	}
@@ -121,7 +128,7 @@ func (c *Client) UploadReader(ctx context.Context, signedURL, localPath, remoteP
 		return err
 	}
 	c.inner.SetIdentityHeaders(req)
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := signedTransferHTTP.Do(req)
 	if err != nil {
 		_ = req.Body.Close()
 		producerErr := <-producerDone

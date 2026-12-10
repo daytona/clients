@@ -59,11 +59,7 @@ var errImageContextPartStalled = errors.New("build context part made no progress
 // URLs carry their own signature and must never receive the API credential,
 // and its errors are never returned as they name the URL. It has no total
 // timeout: each attempt is bounded by imageContextPartIdle instead.
-var imageContextStorage = &http.Client{
-	CheckRedirect: func(*http.Request, []*http.Request) error {
-		return http.ErrUseLastResponse
-	},
-}
+var imageContextStorage = api.NoRedirects(nil)
 
 // imageContextPartBody wraps a part's body before it is sent; tests slow it.
 var imageContextPartBody = func(r io.Reader) io.Reader { return r }
@@ -292,6 +288,10 @@ func putImageContextPart(ctx context.Context, file *os.File, offset int64, part 
 		} else {
 			if status >= 200 && status < 300 {
 				return nil
+			}
+			if api.IsRedirect(status) {
+				return cerr.New(cerr.ExitFailure,
+					"storage answered build context part %d with HTTP %d: unexpected redirect (the CLI does not follow redirects)", part.PartNumber, status)
 			}
 			// Not CodeForStatus: a storage 403 is an expired or refused part
 			// URL, not a missing API permission.

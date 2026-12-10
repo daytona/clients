@@ -244,6 +244,11 @@ the profile's saved URL, then `app.DefaultAPIURL` (equal to the SDKs'
 `DEFAULT_V2_API_URL`). The CLI never reads `DAYTONA_API_URL` or
 `DAYTONA_REGION` (regions come from `--region` only).
 
+Like the SDKs, the CLI never follows an HTTP redirect: every HTTP client it
+uses refuses them (`api.RefuseRedirect` / `api.NoRedirects`), and a 3xx is
+`api.RedirectError` (its status as `APIError.Status`, source `CLI`, exit 1;
+body and `Location` unread).
+
 The `daytona` CLI (Go) shares the SDKs' version line but is not part of the
 Python↔TS parity contract. Its wire types (`cli/gen/`) are generated from
 `contract/*.json` by `cli/hack/gen.sh`; its README is public-facing. Verify:
