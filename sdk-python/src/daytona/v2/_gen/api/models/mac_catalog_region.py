@@ -18,7 +18,8 @@ import re  # noqa: F401
 import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar, Dict, List, Optional
+from typing_extensions import Annotated
 from daytona.v2._gen.api.models.mac_catalog_model import MacCatalogModel
 from typing import Optional, Set
 from typing_extensions import Self
@@ -37,9 +38,10 @@ class MacCatalogRegion(BaseModel):
     """ # noqa: E501
     default_model: StrictStr = Field(description="The model a purchase that names none reserves.")
     id: StrictStr = Field(description="The region ID.")
+    max_reservation_periods: Optional[Annotated[int, Field(le=30, strict=True, ge=1)]] = Field(default=None, description="The most periods a reservation can buy or add in one request in this region.")
     models: List[MacCatalogModel] = Field(description="One entry per Mac model, in `GET /mac-models` order.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["default_model", "id", "models"]
+    __properties: ClassVar[List[str]] = ["default_model", "id", "max_reservation_periods", "models"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -110,6 +112,7 @@ class MacCatalogRegion(BaseModel):
         _obj = cls.model_validate({
             "default_model": obj.get("default_model"),
             "id": obj.get("id"),
+            **({"max_reservation_periods": obj["max_reservation_periods"]} if "max_reservation_periods" in obj else {}),
             "models": [MacCatalogModel.from_dict(_item) for _item in obj["models"]] if obj.get("models") is not None else None
         })
         # store additional fields in additional_properties
