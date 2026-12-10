@@ -33,9 +33,11 @@ func (e executor) checkValues(call apiRequest) error {
 		if err != nil {
 			return err
 		}
-		var renew bool
-		if json.Unmarshal(body["auto_renew"], &renew) == nil && renew {
-			return &toolError{Code: "PURCHASE_REQUIRED", Message: purchaseRefusal}
+		for _, key := range []string{"auto_renew", "auto_renew_when_empty"} {
+			var enabled bool
+			if json.Unmarshal(body[key], &enabled) == nil && enabled {
+				return &toolError{Code: "PURCHASE_REQUIRED", Message: purchaseRefusal}
+			}
 		}
 	case "create_gpu_sandbox", "create_gpu_sandbox_from_snapshot":
 		if e.deps.HTTPTransport() {

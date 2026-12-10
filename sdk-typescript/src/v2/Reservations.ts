@@ -22,19 +22,36 @@ import { assertKnownOptions, assertOptionsObject, badRequest, idempotencyKeyText
 import { arrayOf, checkResponse, MAC_RESERVATION, nested } from './responseFields.js'
 import { iterPages } from './pages.js'
 
-const CREATE_RESERVATION_KEYS = optionKeys<CreateReservationOptions>()({ region: true, model: true, autoRenew: true, idempotencyKey: true })
-const CREATE_RESERVATIONS_BULK_KEYS = optionKeys<CreateReservationsBulkOptions>()({ region: true, model: true, autoRenew: true, idempotencyKey: true, count: true, minCount: true })
+const CREATE_RESERVATION_KEYS = optionKeys<CreateReservationOptions>()({ region: true, model: true, autoRenew: true, autoRenewWhenEmpty: true, periods: true, idempotencyKey: true })
+const CREATE_RESERVATIONS_BULK_KEYS = optionKeys<CreateReservationsBulkOptions>()({ ...CREATE_RESERVATION_KEYS, count: true, minCount: true })
 const LIST_RESERVATIONS_KEYS = optionKeys<ListReservationsOptions>()({ cursor: true, limit: true })
-const RENEW_RESERVATION_KEYS = optionKeys<RenewReservationOptions>()({ idempotencyKey: true })
-const UPDATE_RESERVATION_KEYS = optionKeys<UpdateReservationOptions>()({ autoRenew: true })
+const RENEW_RESERVATION_KEYS = optionKeys<RenewReservationOptions>()({ idempotencyKey: true, periods: true })
+const UPDATE_RESERVATION_KEYS = optionKeys<UpdateReservationOptions>()({ autoRenew: true, autoRenewWhenEmpty: true })
 
-/** Every reservation option is checked before any request, as in Python. */
-function checkReservationOptions(options: { readonly region?: unknown; readonly model?: unknown; readonly autoRenew?: unknown }): void {
-  // A blank region names no region and a blank model is the region's default
-  // model (the contract), so only a non-string is refused.
-  if (typeof options.region !== 'string') throw badRequest('region must be a string')
-  if (options.model !== undefined && typeof options.model !== 'string') throw badRequest('model must be a string')
-  if (options.autoRenew !== undefined && typeof options.autoRenew !== 'boolean') throw badRequest('autoRenew must be a boolean')
+function setReservationPurchaseFields(
+  body: api.CreateReservationRequest,
+  { model, autoRenew, autoRenewWhenEmpty, periods }: CreateReservationOptions,
+): void {
+  // A blank region names no region; a blank model uses the region's default.
+  if (typeof body.region_id !== 'string') throw badRequest('region must be a string')
+  if (model !== undefined && typeof model !== 'string') throw badRequest('model must be a string')
+  checkReservationBool('autoRenew', autoRenew)
+  checkReservationBool('autoRenewWhenEmpty', autoRenewWhenEmpty)
+  checkReservationPeriods(periods)
+  if (model !== undefined) body.model = model
+  if (autoRenew !== undefined) body.auto_renew = autoRenew
+  if (autoRenewWhenEmpty !== undefined) body.auto_renew_when_empty = autoRenewWhenEmpty
+  if (periods !== undefined) body.periods = periods
+}
+
+function checkReservationBool(name: string, value: unknown): void {
+  if (value !== undefined && typeof value !== 'boolean') throw badRequest(`${name} must be a boolean`)
+}
+
+function checkReservationPeriods(periods: number | undefined): void {
+  if (periods !== undefined && (!Number.isInteger(periods) || periods < 1 || periods > 30)) {
+    throw badRequest('periods must be an integer from 1 to 30')
+  }
 }
 
 function reservation(wire: api.MacReservation): MacReservation {
@@ -45,6 +62,7 @@ function reservation(wire: api.MacReservation): MacReservation {
     orgId: value.org_id,
     projectId: value.project_id,
     autoRenew: value.auto_renew,
+    autoRenewWhenEmpty: value.auto_renew_when_empty ?? undefined,
     slotsUsed: value.slots_used,
     model: value.model ?? undefined,
     capacity: value.capacity == null ? undefined : mapMacResources(value.capacity),
@@ -100,10 +118,8 @@ export class ReservationsService {
   public async create(options: CreateReservationOptions): Promise<MacReservation> {
     assertOptionsObject('CreateReservationOptions', options)
     assertKnownOptions('CreateReservationOptions', options, CREATE_RESERVATION_KEYS)
-    checkReservationOptions(options)
     const body: api.CreateReservationRequest = { region_id: options.region }
-    if (options.model !== undefined) body.model = options.model
-    if (options.autoRenew !== undefined) body.auto_renew = options.autoRenew
+    setReservationPurchaseFields(body, options)
     const { data } = await this.http.post<api.MacReservation>('/reservations', body, idempotencyHeaders(options.idempotencyKey))
     return reservation(data)
   }
@@ -114,18 +130,15 @@ export class ReservationsService {
   public async createBulk(options: CreateReservationsBulkOptions): Promise<MacReservationBatch> {
     assertOptionsObject('CreateReservationsBulkOptions', options)
     assertKnownOptions('CreateReservationsBulkOptions', options, CREATE_RESERVATIONS_BULK_KEYS)
-    checkReservationOptions(options)
-    // Billed: the counts the contract allows only (count 1 to 100, minCount 1 to count).
-    const count: unknown = options.count
+    const { count, minCount } = options
+    const body: api.CreateReservationsBulkRequest = { region_id: options.region, count }
+    setReservationPurchaseFields(body, options)
     if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > 100) throw badRequest('count must be an integer from 1 to 100')
-    const minCount: unknown = options.minCount
+    // MinCount cannot accept more Macs than the purchase requests.
     if (minCount !== undefined && (typeof minCount !== 'number' || !Number.isInteger(minCount) || minCount < 1 || minCount > count)) {
       throw badRequest('minCount must be an integer from 1 to count')
     }
-    const body: api.CreateReservationsBulkRequest = { region_id: options.region, count: options.count }
-    if (options.minCount !== undefined) body.min_count = options.minCount
-    if (options.model !== undefined) body.model = options.model
-    if (options.autoRenew !== undefined) body.auto_renew = options.autoRenew
+    if (minCount !== undefined) body.min_count = minCount
     const { data } = await this.http.post<api.MacReservationBatch>('/reservations/bulk', body, idempotencyHeaders(options.idempotencyKey))
     const batch = checkResponse<api.MacReservationBatch>(data, { requested: 'integer', reserved: 'integer', reservations: arrayOf(nested(MAC_RESERVATION)) }, 'reservation batch')
     return deepFrozen({ requested: batch.requested, reserved: batch.reserved, reservations: batch.reservations.map(reservation) })
@@ -155,16 +168,20 @@ export class ReservationsService {
   }
 
   /**
-   * Renew the reservation for its next period, which the server charges. The request always carries an Idempotency-Key: idempotencyKey when given, otherwise a random key the SDK generates for this call. Pass your own key if you may retry, so a retry after a lost response does not pay for a second period. Throws LimitExceededError (a RateLimitError) with limit === 'max_mac_reservations' when the renewal would keep the organization over its Mac reservation limit.
+   * Add paid periods to a reservation, up to the region's limit in the Mac catalog. Retry with the same key and period count to avoid paying twice. Throws LimitExceededError (a RateLimitError) with limit === 'max_mac_reservations' when the renewal would keep the organization over its Mac reservation limit.
    */
   public async renew(reservationId: string, options: RenewReservationOptions = {}): Promise<MacReservation> {
+    const path = `/reservations/${pathSegment(reservationId, 'reservationId')}/renew`
     assertKnownOptions('RenewReservationOptions', options, RENEW_RESERVATION_KEYS)
-    const { data } = await this.http.post<api.MacReservation>(`/reservations/${pathSegment(reservationId, 'reservationId')}/renew`, undefined, idempotencyHeaders(options.idempotencyKey))
+    const periods = options.periods
+    checkReservationPeriods(periods)
+    const body: api.CreateReservationRenewalRequest | undefined = periods === undefined ? undefined : { periods }
+    const { data } = await this.http.post<api.MacReservation>(path, body, idempotencyHeaders(options.idempotencyKey))
     return reservation(data)
   }
 
   /**
-   * Turn the reservation's auto-renewal on or off. Turning it on needs the
+   * Change one or both renewal settings. Omitted settings stay unchanged. Turning auto-renew on needs the
    * organization's macOS access enabled; turning it off works
    * without that access, so an organization can stop a reservation renewing. Fails with
    * `ConflictError` when the reservation is no longer live.
@@ -173,9 +190,13 @@ export class ReservationsService {
     const path = `/reservations/${pathSegment(reservationId, 'reservationId')}`
     assertOptionsObject('UpdateReservationOptions', options)
     assertKnownOptions('UpdateReservationOptions', options, UPDATE_RESERVATION_KEYS)
-    // The one field to change is required: no empty PATCH is sent.
-    if (typeof options.autoRenew !== 'boolean') throw badRequest('autoRenew must be a boolean')
-    const body: api.UpdateReservationRequest = { auto_renew: options.autoRenew }
+    const { autoRenew, autoRenewWhenEmpty } = options
+    checkReservationBool('autoRenew', autoRenew)
+    checkReservationBool('autoRenewWhenEmpty', autoRenewWhenEmpty)
+    if (autoRenew === undefined && autoRenewWhenEmpty === undefined) throw badRequest('set autoRenew or autoRenewWhenEmpty')
+    const body: api.UpdateReservationRequest = {}
+    if (autoRenew !== undefined) body.auto_renew = autoRenew
+    if (autoRenewWhenEmpty !== undefined) body.auto_renew_when_empty = autoRenewWhenEmpty
     const { data } = await this.http.patch<api.MacReservation>(path, body)
     return reservation(data)
   }

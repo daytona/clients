@@ -858,6 +858,8 @@ class MacCatalogRegion:
     #: The model a reservation that names none buys.
     default_model: str
     models: tuple[MacCatalogModel, ...]
+    #: Most periods one request can buy or add. None if the API does not report it.
+    max_reservation_periods: Optional[int] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -897,6 +899,8 @@ class MacReservation:
     period_started_at: Optional[datetime] = None
     reissued_at: Optional[datetime] = None
     renewal_error: Optional[str] = None
+    #: Whether automatic renewal also applies when no sandbox uses the Mac.
+    auto_renew_when_empty: Optional[bool] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1847,6 +1851,8 @@ class CreateReservationRequest(TypedDict):
     region_id: str
     model: NotRequired[Optional[str]]
     auto_renew: NotRequired[Optional[bool]]
+    auto_renew_when_empty: NotRequired[bool]
+    periods: NotRequired[Optional[int]]
 
 
 class CreateReservationsBulkRequest(TypedDict):
@@ -1857,9 +1863,18 @@ class CreateReservationsBulkRequest(TypedDict):
     min_count: NotRequired[Optional[int]]
     model: NotRequired[Optional[str]]
     auto_renew: NotRequired[Optional[bool]]
+    auto_renew_when_empty: NotRequired[bool]
+    periods: NotRequired[Optional[int]]
+
+
+class CreateReservationRenewalRequest(TypedDict):
+    """Wire body of ``POST /reservations/{id}/renew``."""
+
+    periods: NotRequired[Optional[int]]
 
 
 class UpdateReservationRequest(TypedDict):
     """Wire body of ``PATCH /reservations/{id}`` (API schema ``UpdateReservationRequest``)."""
 
-    auto_renew: bool
+    auto_renew: NotRequired[Optional[bool]]
+    auto_renew_when_empty: NotRequired[Optional[bool]]

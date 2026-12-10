@@ -192,7 +192,7 @@ func (c *Client) ListPorts(ctx context.Context) ([]int32, error) {
 // the killed processes to exit (0 keeps the toolbox default); the request is
 // bounded by ctx only, since the toolbox holds it for up to that long.
 func (c *Client) KillTagged(ctx context.Context, tag string, timeout time.Duration) (api.Raw[tbgen.KillProcessesResponse], error) {
-	body := tbgen.KillProcessesRequest{Tag: tag}
+	body := tbgen.KillProcessesRequest{Tag: &tag}
 	if timeout > 0 {
 		ms := timeout.Milliseconds()
 		if timeout%time.Millisecond != 0 {

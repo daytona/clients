@@ -13057,6 +13057,8 @@ async def test_reservations_namespace_paths_idempotency_header_and_parsing():
             model="m4pro-12c-24g",
             idempotency_key="res-key",
             auto_renew=False,
+            periods=3,
+            auto_renew_when_empty=False,
         )
         await client.reservations.create(region="mac-region")
         await client.reservations.create(region="mac-region")
@@ -13071,6 +13073,8 @@ async def test_reservations_namespace_paths_idempotency_header_and_parsing():
         "region_id": "mac-region",
         "model": "m4pro-12c-24g",
         "auto_renew": False,
+        "periods": 3,
+        "auto_renew_when_empty": False,
     }
     assert requests[0].headers["Idempotency-Key"] == "res-key"
     # Without a caller key every request still carries one, fresh per call.
@@ -13115,13 +13119,14 @@ async def test_reservations_namespace_paths_idempotency_header_and_parsing():
 async def test_reservations_renew_sends_the_caller_key_or_a_fresh_one_per_call():
     api = RecordingTransport([_mac_reservation_payload(period_n=2) for _ in range(4)])
     service = AsyncReservationsService(api)
-    await service.renew("mac-region:res 1", idempotency_key="renew-1")
-    await service.renew("mac-region:res 1", idempotency_key="renew-1")
+    await service.renew("mac-region:res 1", idempotency_key="renew-1", periods=2)
+    await service.renew("mac-region:res 1", idempotency_key="renew-1", periods=2)
     await service.renew("mac-region:res 1")
     renewed = await service.renew("mac-region:res 1")
     assert [(spec.method, spec.path, spec.json_body) for spec in api.specs] == [
-        ("POST", "/reservations/mac-region%3Ares%201/renew", None)
-    ] * 4
+        ("POST", "/reservations/mac-region%3Ares%201/renew", body)
+        for body in ({"periods": 2}, {"periods": 2}, None, None)
+    ]
     keys = [spec.headers["Idempotency-Key"] if spec.headers is not None else None for spec in api.specs]
     assert keys[:2] == ["renew-1", "renew-1"]
     assert uuid.UUID(str(keys[2])) and uuid.UUID(str(keys[3])) and keys[2] != keys[3]
@@ -13150,6 +13155,8 @@ async def test_reservations_create_bulk_posts_the_bulk_body_with_an_idempotency_
         model="m4pro-12c-24g",
         auto_renew=True,
         idempotency_key="nightly-macs",
+        periods=30,
+        auto_renew_when_empty=True,
     )
     await service.create_bulk(region="mac-region", count=3)
     await service.create_bulk(region="mac-region", count=3)
@@ -13160,6 +13167,8 @@ async def test_reservations_create_bulk_posts_the_bulk_body_with_an_idempotency_
         "min_count": 2,
         "model": "m4pro-12c-24g",
         "auto_renew": True,
+        "periods": 30,
+        "auto_renew_when_empty": True,
     }
     assert api.specs[0].headers == {"Idempotency-Key": "nightly-macs"}
     # Omitted options stay off the body; every request still carries a key, fresh per call.
@@ -13233,6 +13242,7 @@ async def test_mac_models_catalog_reads_free_macs_and_prices():
             {
                 "id": "mac-region",
                 "default_model": "m4-10c-16g",
+                "max_reservation_periods": 30,
                 "models": [
                     {
                         "model": _MAC_MODELS[0],
@@ -13260,6 +13270,7 @@ async def test_mac_models_catalog_reads_free_macs_and_prices():
     assert isinstance(read, MacCatalog)
     region = read.regions[0]
     assert (region.id, region.default_model) == ("mac-region", "m4-10c-16g")
+    assert region.max_reservation_periods == 30
     priced, unpriced = region.models
     assert (priced.model.id, priced.available) == ("m4-10c-16g", 3)
     assert priced.price is not None
@@ -13352,16 +13363,41 @@ async def test_reservations_iter_drains_every_page_and_stops_on_a_repeated_curso
 async def test_reservations_update_patches_auto_renew_and_parses_the_reservation():
     route = respx.patch(f"{_SEARCH_BASE}/reservations/mac-region%3Ares%201").mock(
         return_value=httpx.Response(
-            200, json=_mac_reservation_payload(id="mac-region:res 1", origin="auto", auto_renew=False)
+            200, json=_mac_reservation_payload(
+                id="mac-region:res 1", origin="auto", auto_renew=False, auto_renew_when_empty=True
+            )
         )
     )
     client = AsyncDaytona(_config_at(_SEARCH_BASE, api_key="key"))
     try:
         updated = await client.reservations.update("mac-region:res 1", auto_renew=False)
+        changed = await client.reservations.update("mac-region:res 1", auto_renew_when_empty=True)
+        await client.reservations.update("mac-region:res 1", auto_renew=False, auto_renew_when_empty=False)
     finally:
         await client.close()
-    assert json.loads(route.calls.last.request.content) == {"auto_renew": False}
+    assert [json.loads(call.request.content) for call in route.calls] == [
+        {"auto_renew": False},
+        {"auto_renew_when_empty": True},
+        {"auto_renew": False, "auto_renew_when_empty": False},
+    ]
     assert (updated.id, updated.origin, updated.auto_renew) == ("mac-region:res 1", "auto", False)
+    assert changed.auto_renew_when_empty is True
+
+
+@pytest.mark.parametrize("periods", [0, -1, 31, True, 1.5])
+@pytest.mark.anyio
+async def test_reservation_periods_are_validated_before_purchase_or_renewal(periods):
+    api = RecordingTransport([])
+    service = AsyncReservationsService(api)
+    with pytest.raises(BadRequestError, match="periods must be an integer from 1 to 30"):
+        await service.create(region="mac-region", periods=periods)
+    with pytest.raises(BadRequestError, match="periods must be an integer from 1 to 30"):
+        await service.create_bulk(region="mac-region", count=2, periods=periods)
+    with pytest.raises(BadRequestError, match="periods must be an integer from 1 to 30"):
+        await service.renew("res-1", periods=periods)
+    with pytest.raises(BadRequestError, match="set auto_renew or auto_renew_when_empty"):
+        await service.update("res-1")
+    assert api.specs == []
 
 
 @pytest.mark.anyio

@@ -10937,6 +10937,7 @@ describe('macOS sandboxes and reservations', () => {
       regions: [{
         id: 'mac-region',
         default_model: 'm4-10c-16g',
+        max_reservation_periods: 30,
         models: [{
           model: { id: 'm4-10c-16g', name: 'Apple M4', cores: 10, memory_mib: 16384, disk_mib: 244198, sandbox_disk_mib: 235520, max_sandboxes: 2, default_size: { cores: 5, memory_mib: 8192, disk_mib: 117760 } },
           available: 3,
@@ -10946,7 +10947,7 @@ describe('macOS sandboxes and reservations', () => {
     }
     const get = jest.spyOn(clientInstance(client), 'get').mockResolvedValue({ data: catalog })
     await expect(client.macModels.catalog({ region: 'mac-region' })).resolves.toEqual({ regions: [{
-      id: 'mac-region', defaultModel: 'm4-10c-16g', models: [{
+      id: 'mac-region', defaultModel: 'm4-10c-16g', maxReservationPeriods: 30, models: [{
         model: { id: 'm4-10c-16g', name: 'Apple M4', cores: 10, memoryMib: 16384, diskMib: 244198,
           sandboxDiskMib: 235520, maxSandboxes: 2, defaultSize: { cores: 5, memoryMib: 8192, diskMib: 117760 } },
         available: 3, price: { centsPerHour: 135.12, periodCents: 3243, currency: 'usd', periodSeconds: 86400 },

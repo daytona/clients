@@ -249,6 +249,7 @@ def expect_mac_catalog(value: TransportPayload) -> MacCatalog:
             MacCatalogRegion(
                 id=region.id,
                 default_model=region.default_model,
+                max_reservation_periods=region.max_reservation_periods,
                 models=tuple(
                     MacCatalogModel(
                         model=mac_model_from_wire(entry.model),
