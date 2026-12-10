@@ -425,9 +425,10 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 		Short: "Replace a sandbox's network policy",
 		Long: "Replace a sandbox's whole network policy, with the same flags as `sandbox create`. A domain list implies\n" +
 			"--block-all; --allow-cidr needs --block-all or --allow-domain. --outbound-proxy sends web egress through an\n" +
-			"HTTP or HTTPS forward proxy (Linux only); a policy set without it is not proxied, and since the rules are\n" +
-			"replaced too, --outbound-proxy needs --allow-domain, --allow-cidr or --block-all (--block-all=false for open\n" +
-			"egress through the proxy). `reset` returns the sandbox to open network access. Requires write:sandboxes.\n" +
+			"HTTP or HTTPS forward proxy where support is enabled. Omitting it removes any existing proxy. If the API\n" +
+			"requires a stop before removal on macOS, stop the sandbox, read its policy and ETag, then retry. Because\n" +
+			"set replaces all rules, --outbound-proxy needs --allow-domain, --allow-cidr or --block-all (--block-all=false\n" +
+			"for open egress through the proxy). `reset` returns the sandbox to open network access. Requires write:sandboxes.\n" +
 			"Examples:\n  daytona sandbox network-policy set <sandbox> --allow-domain pypi.org --allow-domain '*.github.com'\n" +
 			"  daytona sandbox network-policy set <sandbox> --block-all --allow-cidr 10.0.0.0/8\n" +
 			"  daytona sandbox network-policy set <sandbox> --allow-domain pypi.org --outbound-proxy https://proxy.example.com:8443 --outbound-proxy-credentials-secret PROXY_CREDENTIALS",

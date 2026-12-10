@@ -57,8 +57,17 @@ func TestRuntimeMacCreateUsesNamedReservationWithCleanupDefaults(t *testing.T) {
 }
 
 func TestRuntimeMacReservationAutoRenewRequiresPurchaseConfirmation(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		t.Run(map[bool]string{false: "disable", true: "enable"}[enabled], func(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		field   string
+		enabled bool
+	}{
+		{"disable", "auto_renew", false},
+		{"enable", "auto_renew", true},
+		{"disable_when_empty", "auto_renew_when_empty", false},
+		{"enable_when_empty", "auto_renew_when_empty", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			// Given
 			upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
 				return runtimeReply{status: 200, body: runtimeReservation}
@@ -69,9 +78,9 @@ func TestRuntimeMacReservationAutoRenewRequiresPurchaseConfirmation(t *testing.T
 			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
 				Arguments: map[string]any{"operation": "update_reservation",
 					"path_params": map[string]string{"id": "res_fixture"},
-					"body":        map[string]bool{"auto_renew": enabled}}})
+					"body":        map[string]bool{tc.field: tc.enabled}}})
 			// Then
-			if enabled {
+			if tc.enabled {
 				require.Contains(t, runtimeError(t, result, "PURCHASE_REQUIRED"), "daytona reservation create")
 				require.Empty(t, upstream.requests())
 				require.Zero(t, deps.apiCalls.Load())
@@ -79,7 +88,7 @@ func TestRuntimeMacReservationAutoRenewRequiresPurchaseConfirmation(t *testing.T
 				require.False(t, result.IsError)
 				requests := upstream.requests()
 				require.Len(t, requests, 1)
-				require.JSONEq(t, `{"auto_renew":false}`, string(requests[0].body))
+				require.JSONEq(t, `{"`+tc.field+`":false}`, string(requests[0].body))
 			}
 		})
 	}

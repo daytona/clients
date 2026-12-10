@@ -18,6 +18,9 @@ type MacReservation struct {
 	Region string
 	// AutoRenew reports whether the reservation renews automatically.
 	AutoRenew bool
+	// AutoRenewWhenEmpty reports whether auto-renew also applies when no sandbox
+	// uses the Mac. Nil means the API did not report the setting.
+	AutoRenewWhenEmpty *bool
 	// SlotsUsed counts occupied sandbox slots.
 	SlotsUsed int64
 	// Model is the model slug, or empty when unreported.
@@ -26,7 +29,7 @@ type MacReservation struct {
 	Capacity *MacResources
 	// ResourcesUsed is the current resource usage.
 	ResourcesUsed MacResources
-	// PeriodN is the server's billing-period number.
+	// PeriodN counts confirmed charges, starting at one for the purchase.
 	PeriodN int64
 	// Period is the billing-period duration.
 	Period time.Duration
@@ -36,9 +39,9 @@ type MacReservation struct {
 	ActivatedAt time.Time
 	// PendingMacStartedAt is when Mac assignment began.
 	PendingMacStartedAt time.Time
-	// PeriodStartedAt is when the current period began.
+	// PeriodStartedAt is when the first paid period began.
 	PeriodStartedAt time.Time
-	// PeriodEnd is when the current period ends.
+	// PeriodEnd is when all purchased time ends unless renewed.
 	PeriodEnd time.Time
 	// ReissuedAt is the latest reissue timestamp.
 	ReissuedAt time.Time
@@ -79,6 +82,10 @@ type CreateReservationOptions struct {
 	Model string
 	// AutoRenew overrides the organization's setting; nil uses that setting.
 	AutoRenew *bool
+	// AutoRenewWhenEmpty renews an empty Mac when AutoRenew is on. Nil uses the server default (false).
+	AutoRenewWhenEmpty *bool
+	// Periods is the number of 24-hour periods to buy, 1–30; zero buys one.
+	Periods int
 	// IdempotencyKey is reused on retries to avoid buying a second Mac.
 	// Empty generates a fresh key for this call.
 	IdempotencyKey string
@@ -90,17 +97,32 @@ type CreateReservationsBulkOptions struct {
 	Model string
 	// AutoRenew overrides the organization's setting; nil uses that setting.
 	AutoRenew *bool
+	// AutoRenewWhenEmpty renews each empty Mac when AutoRenew is on. Nil uses the server default (false).
+	AutoRenewWhenEmpty *bool
+	// Periods is the number of 24-hour periods per Mac, 1–30; zero buys one.
+	Periods int
 	// IdempotencyKey avoids another purchase on retry; empty generates a key.
 	IdempotencyKey string
 	// MinCount is the fewest Macs to accept, from 1 to count; zero requires count.
 	MinCount int
 }
 
-// RenewReservationOptions controls safe retries of a billed renewal.
+// RenewReservationOptions controls the number of periods and safe retries of a billed renewal.
 type RenewReservationOptions struct {
-	// IdempotencyKey avoids paying for another period on retry.
+	// IdempotencyKey and Periods must match on retries to avoid paying twice.
 	// Empty generates a fresh key for this call.
 	IdempotencyKey string
+	// Periods is the number of 24-hour periods to add, 1–30; zero adds one.
+	Periods int
+}
+
+// UpdateReservationOptions changes one or both renewal settings.
+type UpdateReservationOptions struct {
+	// AutoRenew controls automatic renewal. Nil leaves it unchanged.
+	AutoRenew *bool
+	// AutoRenewWhenEmpty controls whether auto-renew applies when no sandbox
+	// uses the Mac. Nil leaves it unchanged.
+	AutoRenewWhenEmpty *bool
 }
 
 // ListReservationsOptions selects one page of reservations.

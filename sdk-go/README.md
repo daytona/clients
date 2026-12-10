@@ -458,8 +458,9 @@ each attached secret with the environment variable it is injected under
 none, which is also what an API that does not report bindings gives.
 
 **Outbound proxy.** `NetworkPolicySpec.OutboundProxy` sends a sandbox's web
-egress through an HTTP or HTTPS forward proxy, on create
-(`CreateOptions.NetworkPolicy`) and with `sandbox.UpdateNetworkPolicy`.
+egress through an HTTP or HTTPS forward proxy, on create using
+`CreateOptions.NetworkPolicy` or `CreateMacOSOptions.NetworkPolicy`, and
+with `sandbox.UpdateNetworkPolicy`.
 `CredentialsSecret` names a project secret holding `username:password`, sent
 to the proxy and never into the sandbox; it needs an `https` URL, which the
 SDK checks before sending, and an empty one means no credentials. The
@@ -469,9 +470,11 @@ spec with only `OutboundProxy` drops `BlockAll` and the allow lists, opening
 egress through the proxy, and one with a nil `OutboundProxy` removes the
 proxy. `GetNetworkPolicy` reports it as
 `NetworkPolicy.OutboundProxy` with the normalized URL, nil when egress is not
-proxied. Linux only: macOS sandboxes refuse it on create and update
-(`ErrBadRequest`), and where the feature is
-not available the API answers `ErrServiceUnavailable`.
+proxied. The proxy works on Linux and macOS where support is enabled. If
+removal on macOS matches `ErrMacosOutboundProxyRemovalRequiresStop` through
+`errors.Is`, stop the sandbox, read the current policy and ETag, then retry
+the removal. If the outbound proxy feature is disabled, the API returns an
+error that matches `ErrServiceUnavailable`.
 
 ```go
 domains := []string{"pypi.org"} // the rules to keep: an update replaces them all

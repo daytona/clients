@@ -328,7 +328,7 @@ export interface PortMapping {
  * `username:password`, sent to the proxy as basic proxy authorization; it
  * needs an `https` URL, and the secret's `allowedDomains` must include the
  * proxy host (`['*']` for an IP address host). Omitted, `null` or `''` uses
- * the proxy without credentials. macOS sandboxes refuse an outbound proxy.
+ * the proxy without credentials.
  */
 export interface OutboundProxyInput {
   readonly url: string
@@ -339,7 +339,7 @@ export interface NetworkPolicyInput {
   readonly blockAll?: boolean | null
   readonly allowCidrs?: readonly string[]
   readonly allowDomains?: readonly string[] | null
-  /** Sends web egress through a forward proxy; macOS sandboxes refuse it. `null` sends an explicit "not proxied". */
+  /** Sends web egress through a forward proxy. `null` sends an explicit "not proxied". */
   readonly outboundProxy?: OutboundProxyInput | null
 }
 
@@ -561,6 +561,14 @@ export interface ForkOptions {
   /** Wait budget in seconds; default 60; `0` returns immediately after acceptance; a value above about 24.8 days (the timer maximum) waits with no deadline. */
   readonly waitSeconds?: number
   readonly autoDelete?: boolean
+  /**
+   * Reuse the key with the same source and fork options to get the same sandbox.
+   * Omitting it generates a fresh key per call, even for named forks.
+   * A different fork with the same key throws `ConflictError`. If the original
+   * fork is no longer available, the API throws `GoneError`. Deleting the fork
+   * releases its key.
+   */
+  readonly idempotencyKey?: string
 }
 
 export interface CreateRequestBaseOptions {

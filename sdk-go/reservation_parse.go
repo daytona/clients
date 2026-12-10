@@ -108,6 +108,10 @@ func parseReservationScalars(object jsonObject, reservation *MacReservation) err
 			return err
 		}
 	}
+	reservation.AutoRenewWhenEmpty, err = field[*bool](object, "auto_renew_when_empty", false)
+	if err != nil {
+		return err
+	}
 	if !present(object["created_at"]) {
 		return badRequest("response field created_at is required")
 	}

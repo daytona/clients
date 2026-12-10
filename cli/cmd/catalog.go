@@ -201,7 +201,7 @@ func newMacModelListCommand() *cobra.Command {
 		Short: "List registered Mac models",
 		Long: "List registered Mac models.\n" +
 			"Find regions with daytona region list (GET /regions).\n" +
-			"With --region, also show how many Macs of each model a purchase can reserve now (AVAILABLE) and the price of one Mac-hour and one 24-hour period.\n" +
+			"With --region, also show availability and prices per model and the maximum reservation periods per request.\n" +
 			"Examples:\n" +
 			"  daytona mac-model list\n" +
 			"  daytona mac-model list --region '<region>'",
@@ -226,7 +226,11 @@ func newMacModelListCommand() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return output.ListOut(a.Printer(), wholeList(entries), func([]json.RawMessage) output.Table { return macCatalogTable(regionCatalog) })
+				out := struct {
+					output.List[json.RawMessage]
+					MaxReservationPeriods *int32 `json:"max_reservation_periods,omitempty"`
+				}{wholeList(entries), regionCatalog.MaxReservationPeriods}
+				return a.Printer().TableOf(out, macCatalogTable(regionCatalog))
 			}
 			list, err := getRawWhole[gen.MacModel](cmd.Context(), client, "/mac-models", nil, "mac_models")
 			if err != nil {
@@ -241,7 +245,7 @@ func newMacModelListCommand() *cobra.Command {
 			})
 		},
 	}
-	addRegionFlag(list, "region slug: also show free Macs and prices from GET /mac-catalog")
+	addRegionFlag(list, "region slug: also show availability, prices and the reservation period limit")
 	cmd.AddCommand(list)
 	return cmd
 }
@@ -266,15 +270,19 @@ func macDefaultSizeCell(item gen.MacModel) string {
 // columns plus AVAILABLE and the prices, `-` when pricing is unavailable.
 func macCatalogTable(region gen.MacCatalogRegion) output.Table {
 	rows := make([][]string, 0, len(region.Models))
+	maxPeriods := "-"
+	if region.MaxReservationPeriods != nil {
+		maxPeriods = strconv.Itoa(int(*region.MaxReservationPeriods))
+	}
 	for _, entry := range region.Models {
 		perHour, perPeriod := "-", "-"
 		if entry.Price != nil {
 			perHour = formatCentsPerHour(float64(entry.Price.CentsPerHour))
 			perPeriod = formatCents(entry.Price.PeriodCents)
 		}
-		rows = append(rows, append(macModelRow(entry.Model), strconv.FormatInt(int64(entry.Available), 10), perHour, perPeriod))
+		rows = append(rows, append(macModelRow(entry.Model), strconv.FormatInt(int64(entry.Available), 10), perHour, perPeriod, maxPeriods))
 	}
-	return output.Table{Headers: append(slices.Clone(macModelHeaders), "AVAILABLE", "PRICE_PER_HOUR", "PRICE_PER_PERIOD"), Rows: rows}
+	return output.Table{Headers: append(slices.Clone(macModelHeaders), "AVAILABLE", "PRICE_PER_HOUR", "PRICE_PER_PERIOD", "MAX_RESERVATION_PERIODS"), Rows: rows}
 }
 
 // fetchMacCatalog reads `GET /mac-catalog` from a regional API endpoint,

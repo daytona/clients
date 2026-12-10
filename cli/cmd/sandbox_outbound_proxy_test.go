@@ -86,11 +86,21 @@ func TestSandboxCreate_outboundProxyUsageErrors(t *testing.T) {
 	}
 }
 
-// macOS sandboxes refuse an outbound proxy, so create-macos has no flag for it.
-func TestSandboxCreateMacOS_hasNoOutboundProxyFlag(t *testing.T) {
-	_, _, err := runCLI(t, []string{"sandbox", "create-macos", "--image", "base-macos", "--outbound-proxy", "http://p.example"}, nil)
-	require.Error(t, err)
-	require.ErrorContains(t, err, "unknown flag: --outbound-proxy")
+func TestSandboxCreateMacOS_sendsOutboundProxyFlags(t *testing.T) {
+	_, _, err := runCLI(t, []string{
+		"sandbox", "create-macos", "--image", "base-macos", "--reservation", "region-a:res-1", "--no-wait",
+		"--outbound-proxy", "https://proxy.example.com:8443", "--outbound-proxy-credentials-secret", "proxy-creds",
+	}, []expectedRequest{{
+		method:   http.MethodPost,
+		path:     "/sandboxes/macos",
+		status:   202,
+		bodyJSON: `{"image":"base-macos","reservation":"region-a:res-1","network_policy":{"outbound_proxy":{"url":"https://proxy.example.com:8443","credentials_secret":"proxy-creds"}}}`,
+		response: proxyCreateResponse,
+	}, {
+		method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200,
+		response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "pending"),
+	}})
+	require.NoError(t, err)
 }
 
 const proxiedPolicyBody = `{"desired":{"version":3,"allow_cidrs":[],"block_all":false,"outbound_proxy":{"url":"https://proxy.example.com:443","credentials_secret":"proxy-creds"}},"applied":null,"desired_revision":2,"status":"pending"}`

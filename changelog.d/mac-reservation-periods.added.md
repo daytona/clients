@@ -1,0 +1,1 @@
+The Python, TypeScript and Go SDKs and the CLI can buy or add multiple 24-hour periods for Mac reservations, show each region’s per-request limit and let reservations renew even when no sandbox uses the Mac.
