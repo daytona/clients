@@ -436,9 +436,11 @@ first, never returning an unsettled observation; a budget above the timer
 maximum repeats them without a deadline (`services._get_artifact`).
 `ListResult` / `SearchResult` copy
 `items` into a tuple in their constructors. The toolbox transport holds no
-API credential: a handle sends its sandbox token only, and a failed mint
-fails the toolbox call (the next call mints again); a 401 whose re-mint fails
-surfaces the 401. A mint answered with 405/501 only stops the handle from
+API credential: a handle sends its sandbox token only. A failed mint fails
+the toolbox call when the handle holds no still-valid token (the next call
+mints again); a failed proactive refresh keeps using an unexpired one. A 401
+whose re-mint fails surfaces the 401, except a mint answered 403, which
+surfaces the 403. A mint answered with 405/501 only stops the handle from
 minting ports-scoped preview tokens.
 
 `list()` / `iter()` accept only `cursor` and `limit`. `search()` carries the

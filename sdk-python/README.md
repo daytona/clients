@@ -636,8 +636,8 @@ with (from the create response, a token you pass as
 `d.v2.get(id, access_token=...)`, which the handle never replaces, or one it
 minted); it is `None` until one is known and never serialized. Toolbox calls
 (files, processes, git, ...) are sent this token only, never your API key or
-project token: when the handle cannot mint one, the call raises the mint's
-error.
+project token: when the handle holds no valid token and cannot mint one, the
+call raises the mint's error.
 
 `sandbox.to_json()` returns a `SandboxHandleJSON` (exported from `daytona.v2`):
 the handle's metadata as camelCase JSON, exactly what the TypeScript SDK's
