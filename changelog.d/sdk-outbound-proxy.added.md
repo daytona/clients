@@ -7,8 +7,10 @@ egress through an HTTP or HTTPS forward proxy:
 `update_network_policy` / `updateNetworkPolicy` / `UpdateNetworkPolicy`.
 The policy reads it back as `outbound_proxy` (`None` when egress is not
 proxied) / `outboundProxy` (`undefined`) / `OutboundProxy` (nil).
-A credentials secret needs an `https` proxy URL. The SDKs check the URL
-before sending, and an empty secret name means no credentials.
+A credentials secret needs an `https` proxy URL, and its allowed domains
+must include the proxy host (`["*"]` for an IP address). An empty secret
+name means no credentials. The API rejects adding a proxy on macOS when
+macOS proxy support is disabled.
 A create without the option sends the same request as before. An update
 replaces the whole policy, so one without `outbound_proxy` requests removal of
 an existing proxy.
