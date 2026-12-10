@@ -1,0 +1,24 @@
+cli/cmd/build_logs_url.go
+  s_2a83c0b80b99f9::t_ca5fbb8ef1043a 21-22,38-40,57-64
+  s_2a83c0b80b99f9::t_d5e9ce530cc7ef 65-66
+cli/cmd/build_logs_url_test.go
+  s_2a83c0b80b99f9::t_1f9478af74e672 61-97
+cli/README.md
+  s_2a83c0b80b99f9::t_0842c307f987d2 1460-1461
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "68ceea50365b2ee017976c3a7c3b516b90feb2cf",
+  "prompts": {},
+  "sessions": {
+    "s_2a83c0b80b99f9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9fee0ec1ffeNwt4of65MjtPOe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
