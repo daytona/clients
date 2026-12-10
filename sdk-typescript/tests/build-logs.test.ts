@@ -717,6 +717,42 @@ describe('resumable build logs', () => {
     })
   })
 
+  describe.each([false, true])('build log URL scheme (follow=%s)', follow => {
+    it.each([
+      'https://logs.example/build-logs/sandboxes/sbx',
+      'HTTPS://LOGS.EXAMPLE:8443/build-logs/sandboxes/sbx',
+      'http://localhost/build-logs/sandboxes/sbx',
+      'http://LocalHost:8080/build-logs/sandboxes/sbx',
+      'HTTP://127.0.0.1:9000/build-logs/sandboxes/sbx',
+      'http://[::1]/build-logs/sandboxes/sbx',
+      'http://[::1]:8080/build-logs/sandboxes/sbx',
+    ])('accepts %s', async url => {
+      const { client, fetch } = setup([follow ? done() : new Response('state: ready\n')], { url })
+      const sandbox = lazySandbox(client, 'sbx')
+      if (follow) await expect(sandbox.followBuildLogs({ onLogs: () => {} })).resolves.toMatchObject({ status: 'ready' })
+      else await expect(sandbox.buildLogs()).resolves.toBe('state: ready\n')
+      expect(fetch).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([
+      'http://logs.example/build-logs/sandboxes/sbx',
+      'HTTP://LOGS.EXAMPLE:8080/build-logs/sandboxes/sbx',
+      'http://localhost.example/build-logs/sandboxes/sbx',
+      'http://localhost./build-logs/sandboxes/sbx',
+      'http://127.0.0.2/build-logs/sandboxes/sbx',
+      'http://127.1/build-logs/sandboxes/sbx',
+      'http://10.0.0.1:80/build-logs/sandboxes/sbx',
+      'http://[::2]/build-logs/sandboxes/sbx',
+      'http://[0:0:0:0:0:0:0:1]/build-logs/sandboxes/sbx',
+      'http://[::ffff:127.0.0.1]/build-logs/sandboxes/sbx',
+    ])('refuses plain http to a non-loopback host: %s', async url => {
+      const { client, fetch } = setup([], { url })
+      const sandbox = lazySandbox(client, 'sbx')
+      await expect(follow ? sandbox.followBuildLogs({ onLogs: () => {} }) : sandbox.buildLogs()).rejects.toMatchObject({ code: 'BUILD_LOG_PROTOCOL_ERROR' })
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
+  })
+
   it('refuses redirects rather than sending credentials to another destination', async () => {
     const { client, fetch } = setup([new Response('', { status: 307, headers: { location: 'https://evil.example/steal' } })])
     await expect(client.images.followBuildLogs('image', { onLogs: () => {} })).rejects.toBeInstanceOf(BuildLogInterruptedError)

@@ -1266,6 +1266,55 @@ async def test_noncanonical_destination_refused_without_forwarding_credentials(f
     ]
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://logs.example/build-logs/images/image",
+        "HTTPS://LOGS.EXAMPLE:8443/build-logs/images/image",
+        "http://localhost/build-logs/images/image",
+        "http://LocalHost:8080/build-logs/images/image",
+        "HTTP://127.0.0.1:9000/build-logs/images/image",
+        "http://[::1]/build-logs/images/image",
+        "http://[::1]:8080/build-logs/images/image",
+    ],
+)
+@pytest.mark.parametrize("follow", [False, True])
+async def test_https_or_loopback_http_build_log_url_is_accepted(follow, url):
+    api, requests, _ = setup([done() if follow else httpx.Response(200, text="state: ready\n")], url=url)
+    if follow:
+        assert (await follow_build_logs(api, DISCOVERY, on_logs=lambda _: None)).status == "ready"
+    else:
+        assert await read_build_logs(api, DISCOVERY) == "state: ready\n"
+    assert len(requests) == 2
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://logs.example/build-logs/images/image",
+        "HTTP://LOGS.EXAMPLE:8080/build-logs/images/image",
+        "http://localhost.example/build-logs/images/image",
+        "http://localhost./build-logs/images/image",
+        "http://127.0.0.2/build-logs/images/image",
+        "http://127.1/build-logs/images/image",
+        "http://10.0.0.1:80/build-logs/images/image",
+        "http://[::2]/build-logs/images/image",
+        "http://[0:0:0:0:0:0:0:1]/build-logs/images/image",
+        "http://[::ffff:127.0.0.1]/build-logs/images/image",
+    ],
+)
+@pytest.mark.parametrize("follow", [False, True])
+async def test_plain_http_build_log_url_to_a_non_loopback_host_is_refused(follow, url):
+    api, requests, _ = setup([], url=url)
+    with pytest.raises(DaytonaError) as failure:
+        if follow:
+            await follow_build_logs(api, DISCOVERY, on_logs=lambda _: None)
+        else:
+            await read_build_logs(api, DISCOVERY)
+    assert failure.value.code == "BUILD_LOG_PROTOCOL_ERROR"
+    assert [request.url.path for request in requests] == [DISCOVERY]
+
+
 async def test_redirects_do_not_forward_credentials_even_with_redirect_enabled_client():
     api, requests, _ = setup([httpx.Response(307, headers={"location": "https://evil.example/steal"})])
     with pytest.raises(BuildLogInterruptedError):

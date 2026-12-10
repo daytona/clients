@@ -575,7 +575,8 @@ the explicit exception to the one-page list rule.
   `follow_build_logs()` uses `follow=true&format=sse` and the processed cursor.
   State events carry status, optional error and deadline; availability is a
   separate `unavailable` event. Validate the destination before attaching the
-  project key and refuse redirects. Both modes preserve bounded reads and deadlines.
+  project key (`https` only, plain `http` for `localhost`, `127.0.0.1` and
+  `[::1]`) and refuse redirects. Both modes preserve bounded reads and deadlines.
   Match discovered resources by UUID identity, including sandbox base58 IDs and
   region tags, because discovery canonicalizes the caller's ID spelling.
 - Reserved sandbox `env` names: platform-reserved prefixes plus every
