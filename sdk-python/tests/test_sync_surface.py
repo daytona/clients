@@ -441,7 +441,7 @@ class _Server:
                 "access_token": "sandbox-token",
                 "token_type": "Bearer",
                 "expires_at": "2099-01-01T00:00:00Z",
-                "operations": [],
+                "operations": ["toolbox"],
             }
         if body is None:
             return httpx.Response(404, json={"message": f"no route {key}", "code": "NOT_FOUND"})
