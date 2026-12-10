@@ -472,9 +472,11 @@ proxy. `GetNetworkPolicy` reports it as
 `NetworkPolicy.OutboundProxy` with the normalized URL, nil when egress is not
 proxied. The proxy works on Linux and macOS where support is enabled. If
 removal on macOS matches `ErrMacosOutboundProxyRemovalRequiresStop` through
-`errors.Is`, stop the sandbox, read the current policy and ETag, then retry
-the removal. If the outbound proxy feature is disabled, the API returns an
-error that matches `ErrServiceUnavailable`.
+`errors.Is`, stop a persistent sandbox, read its current policy and ETag,
+then retry the removal. An ephemeral sandbox cannot stop; create a
+replacement without the proxy. Adding a proxy returns `ErrBadRequest`
+when macOS proxy support is disabled, or `ErrServiceUnavailable` when the
+outbound proxy feature is disabled.
 
 ```go
 domains := []string{"pypi.org"} // the rules to keep: an update replaces them all

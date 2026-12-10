@@ -73,7 +73,7 @@ func newReservationCreateCommand() *cobra.Command {
 				}
 				description := fmt.Sprintf("%d 24-hour Mac reservation(s) in %s billed to the organization", quantity, region)
 				if requestedPeriods != 1 {
-					description = fmt.Sprintf("%d Mac reservation(s) in %s for %d 24-hour periods each, billed to the organization", quantity, region, requestedPeriods)
+					description = fmt.Sprintf("%d Mac reservation(s) in %s for %d periods each, billed to the organization", quantity, region, requestedPeriods)
 				}
 				if err := a.Confirm("buy", description); err != nil {
 					return err
@@ -131,7 +131,7 @@ func newReservationCreateCommand() *cobra.Command {
 	f.IntVar(&minCount, "min-count", 0, "the fewest Macs to accept when fewer than --count are free or fit under the organization's Mac reservation limit (default: --count, all or nothing)")
 	f.BoolVar(&autoRenew, "auto-renew", false, autoRenewUsage)
 	f.BoolVar(&autoRenewWhenEmpty, "auto-renew-when-empty", false, autoRenewWhenEmptyUsage)
-	f.Int32Var(&periods, "periods", 1, "how many 24-hour periods to buy per Mac, 1 to 30 (default: one)")
+	f.Int32Var(&periods, "periods", 1, "how many periods to buy per Mac, up to the region's limit (default: one)")
 	f.StringVar(&idempotencyKey, "idempotency-key", "", "a retry with the same key returns the first reservation instead of buying another (default: a fresh key per invocation)")
 	f.BoolVar(&dryRun, "dry-run", false, "print the price and the free Macs from GET /mac-catalog and reserve nothing")
 	flagPlaceholder(f, "model", "MODEL")
@@ -197,8 +197,12 @@ func reservationDryRun(cmd *cobra.Command, a *app.App, home *api.Client, body in
 	if err != nil {
 		return err
 	}
-	if limit := regionCatalog.MaxReservationPeriods; limit != nil && periods > int64(*limit) {
-		return cerr.Usage("region %s supports at most %d reservation period(s) per request", slug, *limit)
+	limit := int64(1)
+	if regionCatalog.MaxReservationPeriods != nil {
+		limit = int64(*regionCatalog.MaxReservationPeriods)
+	}
+	if periods > limit {
+		return cerr.Usage("region %s supports at most %d reservation period(s) per request", slug, limit)
 	}
 	modelID := regionCatalog.DefaultModel
 	if requested, ok := body["model"].(string); ok && strings.TrimSpace(requested) != "" {

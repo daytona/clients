@@ -84,7 +84,7 @@ type CreateReservationOptions struct {
 	AutoRenew *bool
 	// AutoRenewWhenEmpty renews an empty Mac when AutoRenew is on. Nil uses the server default (false).
 	AutoRenewWhenEmpty *bool
-	// Periods is the number of 24-hour periods to buy, 1–30; zero buys one.
+	// Periods is the number of periods to buy, up to the region's MaxReservationPeriods. Zero buys one.
 	Periods int
 	// IdempotencyKey is reused on retries to avoid buying a second Mac.
 	// Empty generates a fresh key for this call.
@@ -99,7 +99,7 @@ type CreateReservationsBulkOptions struct {
 	AutoRenew *bool
 	// AutoRenewWhenEmpty renews each empty Mac when AutoRenew is on. Nil uses the server default (false).
 	AutoRenewWhenEmpty *bool
-	// Periods is the number of 24-hour periods per Mac, 1–30; zero buys one.
+	// Periods is the number of periods per Mac, up to the region's MaxReservationPeriods. Zero buys one.
 	Periods int
 	// IdempotencyKey avoids another purchase on retry; empty generates a key.
 	IdempotencyKey string
@@ -112,7 +112,7 @@ type RenewReservationOptions struct {
 	// IdempotencyKey and Periods must match on retries to avoid paying twice.
 	// Empty generates a fresh key for this call.
 	IdempotencyKey string
-	// Periods is the number of 24-hour periods to add, 1–30; zero adds one.
+	// Periods is the number of periods to add, up to the region's MaxReservationPeriods. Zero adds one.
 	Periods int
 }
 

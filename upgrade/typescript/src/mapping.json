@@ -5479,7 +5479,7 @@
           "Replaces the policy rather than patching individual v0 settings",
           "Pass v0 outbound_proxy_url as outbound_proxy={'url': ...}; the URL takes no credentials: put user:password in a project secret named by credentials_secret, which needs an https URL and a secret whose allowed_domains include the proxy host (['*'] for an IP address)",
           "v0 kept the proxy when outbound_proxy_url was left out and removed it only for an empty string; v2 removes it whenever outbound_proxy is left out, so keep it in the policy when changing only the other settings",
-          "If removing the proxy from a macOS sandbox returns MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP, stop the sandbox, read the current policy and ETag, then retry the removal",
+          "Adding a proxy on macOS requires macOS proxy support in the region. If removal returns MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP, stop a persistent sandbox, read the current policy and ETag, then retry removal. An ephemeral sandbox cannot stop; create a replacement without the proxy",
           "Applies asynchronously: poll get_network_policy() until applied_revision reaches desired_revision; a 409 NETWORK_POLICY_TRANSITION_IN_PROGRESS is not retried, so wait, reread the policy and etag, and resend the whole policy"
         ],
         "ts": [
@@ -5488,7 +5488,7 @@
           "Replaces the policy rather than patching individual v0 settings",
           "Pass v0 outboundProxyUrl as outboundProxy: { url }; the URL takes no credentials: put user:password in a project secret named by credentialsSecret, which needs an https URL and a secret whose allowedDomains include the proxy host (['*'] for an IP address)",
           "v0 kept the proxy when outboundProxyUrl was left out and removed it only for an empty string; v2 removes it whenever outboundProxy is left out, so keep it in the policy when changing only the other settings",
-          "If removing the proxy from a macOS sandbox returns MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP, stop the sandbox, read the current policy and ETag, then retry the removal",
+          "Adding a proxy on macOS requires macOS proxy support in the region. If removal returns MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP, stop a persistent sandbox, read the current policy and ETag, then retry removal. An ephemeral sandbox cannot stop; create a replacement without the proxy",
           "Applies asynchronously: poll getNetworkPolicy() until appliedRevision reaches desiredRevision; a 409 NETWORK_POLICY_TRANSITION_IN_PROGRESS is not retried, so wait, reread the policy and etag, and resend the whole policy"
         ]
       },

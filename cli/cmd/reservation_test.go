@@ -236,11 +236,11 @@ func TestReservationRenew_sendsAKeyPerInvocation(t *testing.T) {
 	require.NoError(t, err)
 	text := squashSpaces(help)
 	for _, line := range []string{
-		"Add paid 24-hour periods to an active reservation (POST /reservations/{id}/renew). Without --periods, add one period.",
+		"Add paid periods to an active reservation (POST /reservations/{id}/renew). Without --periods, add one period.",
 		"Without --idempotency-key the CLI sends a fresh key; retry with the same key and period count to avoid paying twice.",
 		"Asks for confirmation at a terminal; off a terminal pass --yes (or set DAYTONA_YES=1).",
 		"daytona reservation renew RESERVATION_ID --idempotency-key renew-RESERVATION_ID-2 --yes",
-		"--periods N how many 24-hour periods to add, 1 to 30 (default: one)",
+		"--periods N how many periods to add, up to the region's limit (default: one)",
 	} {
 		require.Contains(t, text, line)
 	}

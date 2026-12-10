@@ -511,9 +511,11 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   (`OutboundProxy`, with the normalized URL; absent when egress is not
   proxied). The proxy works on Linux and macOS where support is enabled. If
   removal on macOS throws `ConflictError` with code
-  `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop the sandbox, read the
-  current policy and ETag, then retry the removal. If the outbound proxy feature
-  is disabled, the API returns `ServiceUnavailableError` (503).
+  `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop a persistent sandbox,
+  read its current policy and ETag, then retry the removal. An ephemeral
+  sandbox cannot stop; create a replacement without the proxy. Adding a proxy
+  throws `BadRequestError` (400) when macOS proxy support is disabled, or
+  `ServiceUnavailableError` (503) when the outbound proxy feature is disabled.
   Unsupported sandbox configurations return `UNSUPPORTED_OPERATION`.
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)
   — `sandbox.getSecrets()` and `sandbox.replaceSecrets([...], { ifMatch })` over

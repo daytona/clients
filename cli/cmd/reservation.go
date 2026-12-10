@@ -82,7 +82,7 @@ func newReservationRenewCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "renew ID",
 		Short: "Charge and renew a Mac reservation",
-		Long: "Add paid 24-hour periods to an active reservation (POST /reservations/{id}/renew). Without --periods, add one period.\n" +
+		Long: "Add paid periods to an active reservation (POST /reservations/{id}/renew). Without --periods, add one period.\n" +
 			"Asks for confirmation at a terminal; off a terminal pass --yes (or set DAYTONA_YES=1).\n" +
 			"Without --idempotency-key the CLI sends a fresh key; retry with the same key and period count to avoid paying twice.\n" +
 			"Example:\n  daytona reservation renew RESERVATION_ID --idempotency-key renew-RESERVATION_ID-2 --yes",
@@ -120,7 +120,7 @@ func newReservationRenewCommand() *cobra.Command {
 	}
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "retry with the same key and period count to avoid paying twice (default: a fresh key per invocation)")
 	flagPlaceholder(cmd.Flags(), "idempotency-key", "KEY")
-	cmd.Flags().Int32Var(&periods, "periods", 1, "how many 24-hour periods to add, 1 to 30 (default: one)")
+	cmd.Flags().Int32Var(&periods, "periods", 1, "how many periods to add, up to the region's limit (default: one)")
 	flagPlaceholder(cmd.Flags(), "periods", "N")
 	return cmd
 }

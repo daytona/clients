@@ -10958,6 +10958,14 @@ describe('macOS sandboxes and reservations', () => {
     expect(get.mock.calls).toEqual([['/mac-catalog', { params: { region_ids: 'mac-region' } }], ['/mac-catalog', undefined]])
   })
 
+  it.each([0, 31])('rejects a catalog with a regional limit of %s periods', async (limit) => {
+    const client = macClient()
+    jest.spyOn(clientInstance(client), 'get').mockResolvedValue({
+      data: { regions: [{ id: 'mac-region', default_model: 'm4-10c-16g', max_reservation_periods: limit, models: [] }] },
+    })
+    await expect(client.macModels.catalog()).rejects.toThrow('max_reservation_periods must be between 1 and 30')
+  })
+
   it('lists the Mac model registry from GET /mac-models', async () => {
     const client = macClient()
     const models: ApiComponents['schemas']['MacModel'][] = [

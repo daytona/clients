@@ -64,6 +64,11 @@ export class MacModelsService {
     const region = optionalQueryText(options.region, 'region')
     const response = await this.http.get<api.MacCatalog>('/mac-catalog', region === undefined ? undefined : { params: { region_ids: region } })
     const data = checkResponse<api.MacCatalog>(response.data, MAC_CATALOG, 'Mac catalog')
+    for (const { max_reservation_periods: limit } of data.regions) {
+      if (limit != null && (limit < 1 || limit > 30)) {
+        throw badRequest('Mac catalog response max_reservation_periods must be between 1 and 30')
+      }
+    }
     return deepFrozen({
       regions: data.regions.map((region) => ({
         id: region.id,

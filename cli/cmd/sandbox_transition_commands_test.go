@@ -152,7 +152,7 @@ func TestSandboxFork_keepsOneKeyAcrossAttempts(t *testing.T) {
 			if key != "" {
 				args = append(args, "--idempotency-key", key)
 			}
-			stdout, _, err := runCLI(t, args, []expectedRequest{lookup, refusal, accepted, detail})
+			stdout, _, err := runCLIWithOptions(t, runCLIOptions{contextTimeout: 5 * time.Second}, args, []expectedRequest{lookup, refusal, accepted, detail})
 			require.NoError(t, err)
 			require.Equal(t, fork, requireJSONStdout(t, stdout)["id"])
 			_, _, err = runCLI(t, base, []expectedRequest{lookup, accepted, detail})

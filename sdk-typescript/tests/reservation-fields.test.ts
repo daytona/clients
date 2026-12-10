@@ -173,7 +173,7 @@ describe('reservation wire-to-public fields', () => {
     // Given: a reservation that has not acquired a Mac or started its period.
     const http = axios.create({ adapter: async (config) => ({
       config, status: 200, statusText: 'OK', headers: {},
-      data: JSON.stringify({ ...wire, auto_renew: true, slots_used: 0,
+      data: JSON.stringify({ ...wire, auto_renew: true, auto_renew_when_empty: value, slots_used: 0,
         activated_at: value, capacity: value, model: value, end_reason: value,
         ended_at: value, pending_mac_started_at: value, period_end: value,
         period_started_at: value, reissued_at: value, renewal_error: value }),
@@ -181,7 +181,7 @@ describe('reservation wire-to-public fields', () => {
     // When
     const result = await new ReservationsService(INTERNAL, http).get(wire.id)
     // Then
-    expect(result).toEqual({ ...expected, autoRenew: true, slotsUsed: 0,
+    expect(result).toEqual({ ...expected, autoRenew: true, autoRenewWhenEmpty: undefined, slotsUsed: 0,
       activatedAt: undefined, capacity: undefined, model: undefined, endReason: undefined, rawEndReason: undefined,
       endedAt: undefined, pendingMacStartedAt: undefined, periodEnd: undefined,
       periodStartedAt: undefined, reissuedAt: undefined, renewalError: undefined })

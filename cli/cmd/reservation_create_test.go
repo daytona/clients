@@ -175,6 +175,13 @@ func TestReservationCreate_dryRunPricesFromTheCatalog(t *testing.T) {
 	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
 	require.ErrorContains(t, err, "supports at most 1 reservation period")
 
+	oldCatalog := catalog
+	oldCatalog.response = strings.Replace(catalog.response, `"max_reservation_periods":30,`, "", 1)
+	oldCatalog.skipResponseContract = true
+	_, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--periods", "2", "--dry-run"}, []expectedRequest{routing, oldCatalog})
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "supports at most 1 reservation period")
+
 	stdout, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--model", "m4pro-12c-24g", "--dry-run"}, []expectedRequest{routing, catalog})
 	require.NoError(t, err)
 	require.JSONEq(t, `{"region":"region-b","model":"m4pro-12c-24g","count":1,"available":0,"period_cents":null,"total_cents":null}`, stdout)
