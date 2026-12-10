@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -84,4 +85,32 @@ func TestSignedUpload_refusesRedirects(t *testing.T) {
 	requireToolboxRedirectError(t, err)
 	require.ErrorContains(t, err, "POST /files/upload: ")
 	require.Zero(t, reached.Load())
+}
+
+func TestSignedUpload_doesNotReadARedirectBody(t *testing.T) {
+	// Given a redirect whose body never ends.
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.Copy(io.Discard, r.Body)
+		w.Header().Set("Location", "/elsewhere")
+		w.WriteHeader(http.StatusFound)
+		chunk := []byte(strings.Repeat("x", 32<<10))
+		for r.Context().Err() == nil {
+			if _, err := w.Write(chunk); err != nil {
+				return
+			}
+			w.(http.Flusher).Flush()
+		}
+	}))
+	t.Cleanup(origin.Close)
+	// When uploading to it, then the redirect error returns without reading the body.
+	done := make(chan error, 1)
+	go func() {
+		done <- transferClient().UploadReader(t.Context(), origin.URL+"/files/upload", "local", "/remote/file", strings.NewReader("payload"))
+	}()
+	select {
+	case err := <-done:
+		requireToolboxRedirectError(t, err)
+	case <-time.After(10 * time.Second):
+		t.Fatal("the upload kept reading the redirect body")
+	}
 }

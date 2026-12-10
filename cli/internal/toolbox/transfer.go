@@ -141,7 +141,9 @@ func (c *Client) UploadReader(ctx context.Context, signedURL, localPath, remoteP
 		// Read the error body before draining it: it carries the toolbox's
 		// message and code.
 		mapped := mapError(http.MethodPost, req.URL.Path, resp)
-		_, _ = io.Copy(io.Discard, resp.Body)
+		if !api.IsRedirect(resp.StatusCode) {
+			_, _ = io.Copy(io.Discard, resp.Body)
+		}
 		_ = resp.Body.Close()
 		producerErr := <-producerDone
 		if producerErr != nil && !errors.Is(producerErr, io.ErrClosedPipe) {
