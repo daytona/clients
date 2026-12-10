@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared by sdk-python/tests/test_handle_json_fixture.py and sdk-typescript/tests/handle-json-fixture.test.ts: every SDK (Python, TypeScript, Go) must serialize this sandbox detail, the GPU sandbox detail,, and these create responses (wait 0), to exactly this SandboxHandleJSON (timestamp strings verbatim).",
+  "_comment": "Shared by the Python, TypeScript and Go suites (sdk-python/tests/test_handle_json_fixture.py, sdk-typescript/tests/handle-json-fixture.test.ts, sdk-go/sandbox_json_test.go): every SDK must serialize this sandbox detail and the GPU sandbox detail, and these create responses (wait 0), to exactly their SandboxHandleJSON (timestamp strings verbatim).",
   "detail": {
     "id": "sbx-ts",
     "class": "linux",
