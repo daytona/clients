@@ -17,9 +17,11 @@ import (
 const sandboxTokenRefreshRetry = 5 * time.Second
 
 type sandboxCredential struct {
-	sandbox         *Sandbox
-	cache           tokenCache
-	mintable        bool
+	sandbox  *Sandbox
+	cache    tokenCache
+	mintable bool
+	// mintUnsupported records a mint route answering 405 or 501; it only
+	// stops preview links from asking for ports-scoped tokens.
 	mintUnsupported atomic.Bool
 	// refreshAfter is when a failed proactive refresh may be tried again (a
 	// cache-clock time, compared on its monotonic reading); zero when none failed.
@@ -27,13 +29,13 @@ type sandboxCredential struct {
 	refreshAfter time.Time
 }
 
+// bearer returns the sandbox token for a toolbox request. A failed mint fails
+// the request: the toolbox is only ever sent a sandbox token, never the API
+// credential.
 func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 	current := s.cache.snapshot()
 	if !s.mintable || s.cache.fresh(current) {
 		return current.token, nil
-	}
-	if s.mintUnsupported.Load() {
-		return s.compatBearer(ctx)
 	}
 	if s.refreshPaused() {
 		// Read the cache again: a concurrent 401 re-mint may have replaced or
@@ -46,13 +48,6 @@ func (s *sandboxCredential) bearer(ctx context.Context) (string, error) {
 	if err == nil {
 		s.pauseRefresh(0)
 		return token, nil
-	}
-	switch errorStatus(err) {
-	case 405, 501:
-		s.mintUnsupported.Store(true)
-		return s.compatBearer(ctx)
-	case 404:
-		return s.sandbox.client.auth.bearer(ctx)
 	}
 	// Read the cache again: a concurrent 401 re-mint may have replaced or
 	// dropped the token since the snapshot above.
@@ -98,20 +93,9 @@ func (s *sandboxCredential) stillValid(token cachedToken) bool {
 	return token.token != "" && !token.expiresAt.IsZero() && s.cache.now().Before(token.expiresAt)
 }
 
-func (s *sandboxCredential) compatBearer(ctx context.Context) (string, error) {
-	current := s.cache.snapshot()
-	if current.token != "" && (current.expiresAt.IsZero() || s.cache.now().Before(current.expiresAt)) {
-		return current.token, nil
-	}
-	return s.sandbox.client.auth.bearer(ctx)
-}
-
 func (s *sandboxCredential) unauthorized(ctx context.Context, rejected string) (string, error) {
 	if !s.mintable {
 		return "", nil
-	}
-	if s.mintUnsupported.Load() {
-		return s.apiRetry(ctx, rejected)
 	}
 	token, err := s.cache.resolve(ctx, rejected, s.mint)
 	if err == nil {
@@ -120,43 +104,13 @@ func (s *sandboxCredential) unauthorized(ctx context.Context, rejected string) (
 		}
 		return token, nil
 	}
-	switch errorStatus(err) {
-	case 405, 501:
-		s.mintUnsupported.Store(true)
-		return s.apiRetry(ctx, rejected)
-	case 404:
-		return s.apiRetry(ctx, rejected)
-	case 403:
-		return "", err
-	default:
-		if ctx.Err() != nil {
-			return "", transportError(ctx, err)
-		}
-		return "", nil // Preserve the actionable toolbox 401 when re-minting fails.
-	}
-}
-
-func (s *sandboxCredential) apiRetry(ctx context.Context, rejected string) (string, error) {
-	provider := s.sandbox.client.auth
-	token, err := provider.bearer(ctx)
-	if err != nil {
+	if errorStatus(err) == 403 {
 		return "", err
 	}
-	if token == rejected {
-		token, err = provider.unauthorized(ctx, rejected)
-		if err != nil {
-			return "", err
-		}
+	if ctx.Err() != nil {
+		return "", transportError(ctx, err)
 	}
-	if token == "" || token == rejected {
-		return "", nil
-	}
-	s.cache.mu.Lock()
-	if s.cache.value.token == rejected {
-		s.cache.value = cachedToken{}
-	}
-	s.cache.mu.Unlock()
-	return token, nil
+	return "", nil // Preserve the actionable toolbox 401 when re-minting fails.
 }
 
 func errorStatus(err error) int {

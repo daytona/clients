@@ -463,9 +463,10 @@ export class Sandbox {
   }
 
   private createToolboxTransport(toolboxUrl: string): HttpTransport {
-    const transportOptions = this.accessToken === undefined ? this.httpOptions : { ...this.httpOptions, authProvider: undefined }
-    return new HttpTransport(toolboxUrl, this.accessToken ?? this.apiKey, this.requestTimeout, {
-      ...transportOptions,
+    // The toolbox is sent a sandbox token only, never the API credential.
+    return new HttpTransport(toolboxUrl, this.accessToken, this.requestTimeout, {
+      ...this.httpOptions,
+      authProvider: undefined,
       auth: this.auth.transportAuth,
       sandboxId: this.id,
     })

@@ -18,24 +18,17 @@ import (
 func TestToolbox_whenMintingOrUsingCallerToken(t *testing.T) {
 	for _, test := range []struct {
 		name, caller string
-		mintStatus   int
 		expected     string
 	}{
-		{"mint", "", 200, "minted"},
-		{"caller", "caller", 200, "caller"},
-		{"unsupported fallback", "", 405, "test-key"},
-		{"missing fallback", "", 404, "test-key"},
+		{"mint", "", "minted"},
+		{"caller", "caller", "caller"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			// Given
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
-				"POST /sandboxes/sbx/access-token": func(w http.ResponseWriter, _ *http.Request) {
-					w.Header().Set("Content-Type", "application/json")
-					w.WriteHeader(test.mintStatus)
-					writeJSON(t, w, map[string]any{
-						"access_token": "minted", "expires_at": "malformed", "token_type": "Bearer", "operations": []string{"toolbox"},
-					})
-				},
+				"POST /sandboxes/sbx/access-token": jsonHandler(t, map[string]any{
+					"access_token": "minted", "expires_at": "malformed", "token_type": "Bearer", "operations": []string{"toolbox"},
+				}),
 				"GET /toolbox/sbx/files": jsonHandler(t, struct{}{}),
 			})
 			client := newTestClient(t, fake.Server)
@@ -55,6 +48,84 @@ func TestToolbox_whenMintingOrUsingCallerToken(t *testing.T) {
 			} else {
 				require.Len(t, requests, 2)
 			}
+		})
+	}
+}
+
+func TestToolbox_whenMintFailsNeverSendsTheAPIKey(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			// Given a mint that fails once, then succeeds.
+			var mints atomic.Int32
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /sandboxes/sbx/access-token": func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					if mints.Add(1) == 1 {
+						w.WriteHeader(status)
+						writeJSON(t, w, map[string]string{"code": "REFUSED", "source": SourceAPI})
+						return
+					}
+					writeJSON(t, w, map[string]any{
+						"access_token": "minted", "expires_at": "2040-01-01T00:00:00Z", "token_type": "Bearer", "operations": []string{},
+					})
+				},
+				"GET /toolbox/sbx/files": jsonHandler(t, struct{}{}),
+			})
+			client := newTestClient(t, fake.Server)
+			sandbox, err := client.newSandbox(sandboxInit{Info: SandboxInfo{ID: "sbx"}, ToolboxURL: fake.Server.URL + "/toolbox"})
+			require.NoError(t, err)
+			// When
+			first := sandbox.toolbox().do(t.Context(), toolboxRequest{Path: "/files"})
+			second := sandbox.toolbox().do(t.Context(), toolboxRequest{Path: "/files"})
+			// Then the first call fails with the mint's error, the next one mints again,
+			// and the toolbox only ever sees the minted token.
+			require.Equal(t, status, errorStatus(first))
+			require.NoError(t, second)
+			var toolbox []string
+			for _, request := range fake.requests() {
+				if request.Path == "/toolbox/sbx/files" {
+					toolbox = append(toolbox, request.Header.Get("Authorization"))
+				}
+			}
+			require.Equal(t, []string{"Bearer minted"}, toolbox)
+			require.EqualValues(t, 2, mints.Load())
+		})
+	}
+}
+
+func TestToolbox_whenRejectedAndRemintFailsSurfacesThe401(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusNotImplemented} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			// Given a create-response token the toolbox rejects, and a failing mint.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /sandboxes/sbx/access-token": func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(status)
+					writeJSON(t, w, map[string]string{"code": "REFUSED", "source": SourceAPI})
+				},
+				"GET /toolbox/sbx/files": func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(401)
+					writeJSON(t, w, map[string]string{"code": "UNAUTHORIZED", "source": SourceProxy})
+				},
+			})
+			client := newTestClient(t, fake.Server)
+			sandbox, err := client.newSandbox(sandboxInit{
+				Info: SandboxInfo{ID: "sbx"}, ToolboxURL: fake.Server.URL + "/toolbox",
+				AccessToken: "create-token", FromCreate: true,
+			})
+			require.NoError(t, err)
+			// When
+			err = sandbox.toolbox().do(t.Context(), toolboxRequest{Path: "/files"})
+			// Then
+			require.ErrorIs(t, err, ErrAuthentication)
+			var toolbox []string
+			for _, request := range fake.requests() {
+				if request.Path == "/toolbox/sbx/files" {
+					toolbox = append(toolbox, request.Header.Get("Authorization"))
+				}
+			}
+			require.Equal(t, []string{"Bearer create-token"}, toolbox)
 		})
 	}
 }

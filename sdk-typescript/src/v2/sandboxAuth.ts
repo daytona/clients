@@ -146,18 +146,16 @@ export class SandboxAuth {
     return expiresAtMs === undefined || expiresAtMs - Date.now() > REFRESH_LEAD_MS
   }
 
+  /**
+   * The sandbox token for a toolbox request. A failed mint fails the request:
+   * the toolbox only ever receives a sandbox token, never the API credential.
+   */
   private async bearer(): Promise<string | undefined> {
     if (this.fresh()) return this.token
-    if (this.mintUnsupported) return this.compatBearer()
     if (this.refreshAfter !== undefined && Date.now() < this.refreshAfter && this.stillValid()) return this.token
     try {
       return await this.refresh(undefined)
     } catch (error) {
-      if (mintRouteUnsupported(error)) {
-        this.mintUnsupported = true
-        return this.compatBearer()
-      }
-      if (error instanceof DaytonaError && error.statusCode === 404) return this.apiCredential()
       // A proactive mint failure must not discard a still-valid held token,
       // and the mint is tried again only after a pause (the API's retry hint
       // when longer), so every call in the meantime does not send one.
@@ -176,44 +174,11 @@ export class SandboxAuth {
     return this.token !== undefined && this.token !== '' && expiresAtMs !== undefined && expiresAtMs > Date.now()
   }
 
-  private async apiCredential(): Promise<string | undefined> {
-    if (this.init.apiKey) return this.init.apiKey
-    const header = await this.init.httpOptions?.authProvider?.authorizationHeader()
-    return header?.replace(/^Bearer\s+/i, '') || undefined
-  }
-
-  private async compatBearer(): Promise<string | undefined> {
-    const expiresAtMs = rfc3339EpochMs(this.expiry)
-    if (this.token && (expiresAtMs === undefined || expiresAtMs > Date.now())) return this.token
-    return (await this.apiCredential()) ?? this.token
-  }
-
-  private async apiCredentialRetry(failedToken: string | undefined): Promise<string | undefined> {
-    let fallback = await this.apiCredential()
-    const authProvider = this.init.httpOptions?.authProvider
-    if (fallback !== undefined && fallback === failedToken && !this.init.apiKey && authProvider) {
-      const header = await authProvider.authorizationHeader({ forceRefresh: true, rejectedAuthorization: `Bearer ${failedToken}` })
-      fallback = header.replace(/^Bearer\s+/i, '') || undefined
-    }
-    if (fallback === undefined || fallback === failedToken) return undefined
-    if (failedToken !== undefined && failedToken === this.token) {
-      this.token = undefined
-      this.expiry = undefined
-    }
-    return fallback
-  }
-
   private async remint(failedToken: string | undefined): Promise<string | undefined> {
     if (!this.mintable) return undefined
-    if (this.mintUnsupported) return this.apiCredentialRetry(failedToken)
     try {
       return await this.refresh(failedToken)
     } catch (error) {
-      if (mintRouteUnsupported(error)) {
-        this.mintUnsupported = true
-        return this.apiCredentialRetry(failedToken)
-      }
-      if (error instanceof DaytonaError && error.statusCode === 404) return this.apiCredentialRetry(failedToken)
       if (error instanceof DaytonaError && error.statusCode === 403) throw error
       // Keep the original toolbox 401 actionable when a re-mint fails.
       return undefined

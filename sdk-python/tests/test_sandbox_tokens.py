@@ -28,6 +28,7 @@ from _handles import lazy_sandbox
 from daytona.v2 import (
     AuthenticationError,
     BadRequestError,
+    DaytonaError,
     ForbiddenError,
     PreviewLink,
     SandboxAccessToken,
@@ -576,33 +577,14 @@ async def test_create_response_opaque_token_is_used_as_is_until_401():
 
 
 @pytest.mark.anyio
-@pytest.mark.parametrize("status", [405, 501])
-async def test_mint_route_unsupported_falls_back_to_the_project_key(status: int):
+@pytest.mark.parametrize("status", [404, 405, 501])
+async def test_a_failed_mint_fails_the_toolbox_call_without_sending_the_api_key(status: int):
     client = _client()
     sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)
     sandbox._update(sandbox_class="linux")
-    # An absent mint route (405/501) falls back to the API key without repeated mint attempts.
-    api = _RecordingApi([create_error("unsupported", status, None, "DAYTONA_API")])
-    sandbox._api = api  # type: ignore[assignment]
-    seen: list[Optional[str]] = []
-    _bind_toolbox(sandbox, _recording_handler(seen))
-
-    await sandbox.ports.list()
-    await sandbox.ports.list()
-
-    assert len(api.specs) == 1
-    assert seen == ["Bearer key", "Bearer key"]
-
-
-@pytest.mark.anyio
-async def test_a_mint_404_falls_back_once_and_keeps_minting():
-    client = _client()
-    sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)
-    sandbox._update(sandbox_class="linux")
-    # A 404 is not proof the route is absent: that request falls back, the next one mints again.
     api = _RecordingApi(
         [
-            create_error("not found", 404, "NOT_FOUND", "DAYTONA_API"),
+            create_error("mint refused", status, None, "DAYTONA_API"),
             {
                 "access_token": "minted",
                 "expires_at": "2999-01-01T00:00:00Z",
@@ -615,11 +597,14 @@ async def test_a_mint_404_falls_back_once_and_keeps_minting():
     seen: list[Optional[str]] = []
     _bind_toolbox(sandbox, _recording_handler(seen))
 
-    await sandbox.ports.list()
+    with pytest.raises(DaytonaError) as raised:
+        await sandbox.ports.list()
+    # The toolbox is never sent the API key; the next call mints again.
     await sandbox.ports.list()
 
+    assert raised.value.status_code == status
     assert len(api.specs) == 2
-    assert seen == ["Bearer key", "Bearer minted"]
+    assert seen == ["Bearer minted"]
 
 
 @pytest.mark.anyio
@@ -1131,147 +1116,97 @@ async def test_jwt_handle_without_create_token_lazily_mints_on_first_toolbox_use
     assert mint_calls[0] == "Bearer platform-tok"
 
 
-@pytest.mark.anyio
-async def test_jwt_handle_mint_404_falls_back_to_project_token():
-    mint_calls: list[object] = []
-
+def _jwt_control_handler(mint_status: int, exchanges: list[int]):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/auth/token":
+            exchanges.append(1)
             return httpx.Response(
                 200,
                 json={
-                    "access_token": "platform-tok",
+                    "access_token": f"project-tok-{len(exchanges)}",
                     "expires_in": 300,
                     "token_type": "Bearer",
                     "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
                 },
             )
-        if request.url.path == "/sandboxes/sbx/access-token":
-            mint_calls.append(request)
+        if request.url.path.endswith("/access-token"):
             return httpx.Response(
-                404, json={"message": "not found", "code": "NOT_FOUND", "source": "DAYTONA_API"}
+                mint_status, json={"message": "refused", "code": "REFUSED", "source": "DAYTONA_API"}
             )
         raise AssertionError(request.url.path)
 
-    client, http = _jwt_client_with_mock(handler)
+    return handler
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("status", [404, 405, 501])
+async def test_jwt_handle_whose_mint_fails_never_sends_the_project_token_to_the_toolbox(status: int):
+    exchanges: list[int] = []
+    client, http = _jwt_client_with_mock(_jwt_control_handler(status, exchanges))
     sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)  # type: ignore[union-attr]
     sandbox._update(sandbox_class="linux")
     seen: list[Optional[str]] = []
     _bind_toolbox(sandbox, _recording_handler(seen))
 
     try:
-        await sandbox.ports.list()
-        await sandbox.ports.list()
+        with pytest.raises(DaytonaError) as raised:
+            await sandbox.ports.list()
     finally:
         await http.aclose()
         await client.close()  # type: ignore[union-attr]
 
-    # Each 404 falls back to the project token for that request only.
-    assert len(mint_calls) == 2
-    assert seen == ["Bearer platform-tok", "Bearer platform-tok"]
+    assert raised.value.status_code == status
+    assert seen == []
+    assert exchanges == [1]
 
 
 @pytest.mark.anyio
-async def test_jwt_handle_without_mint_routes_falls_back_to_the_project_token():
-    """No mint routes: an expired creation token is replaced by the project
-    token, and a 401 on an opaque creation token retries once with it."""
-
-    def control_handler(request: httpx.Request) -> httpx.Response:
-        if request.url.path == "/auth/token":
-            return httpx.Response(
-                200,
-                json={
-                    "access_token": "project-tok",
-                    "expires_in": 300,
-                    "token_type": "Bearer",
-                    "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
-                },
-            )
-        if request.url.path.endswith("/access-token"):
-            return httpx.Response(
-                404, json={"message": "not found", "code": "NOT_FOUND", "source": "DAYTONA_API"}
-            )
-        raise AssertionError(request.url.path)
-
-    client, http = _jwt_client_with_mock(control_handler)
+@pytest.mark.parametrize("status", [404, 405, 501])
+async def test_jwt_handle_with_an_expired_creation_token_and_a_failed_mint_fails(status: int):
+    exchanges: list[int] = []
+    client, http = _jwt_client_with_mock(_jwt_control_handler(status, exchanges))
     expired = client._sandbox_from_sandbox(  # type: ignore[union-attr]
         {"id": "sbx", "status": "running"}, toolbox_url=TOOLBOX_URL, access_token="creation-tok"
     )
     expired._update(sandbox_class="linux")
     expired._access_token_expires_at = datetime.fromtimestamp(time.time() - 1, tz=timezone.utc)
-    expired_seen: list[Optional[str]] = []
-    _bind_toolbox(expired, _recording_handler(expired_seen))
-
-    rejected = client._sandbox_from_sandbox(  # type: ignore[union-attr]
-        {"id": "sbx2", "status": "running"}, toolbox_url=TOOLBOX_URL, access_token="opaque-creation-tok"
-    )
-    rejected._update(sandbox_class="linux")
-    rejected_seen: list[Optional[str]] = []
-
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.headers.get("authorization") == "Bearer project-tok":
-            return httpx.Response(200, json={"ports": []})
-        return httpx.Response(401, json={"error": "unauthorized"})
-
-    _bind_toolbox(rejected, _recording_handler(rejected_seen, respond))
+    seen: list[Optional[str]] = []
+    _bind_toolbox(expired, _recording_handler(seen))
 
     try:
-        await expired.ports.list()
-        await rejected.ports.list()
-        await rejected.ports.list()
+        with pytest.raises(DaytonaError) as raised:
+            await expired.ports.list()
     finally:
         await http.aclose()
         await client.close()  # type: ignore[union-attr]
 
-    assert expired_seen == ["Bearer project-tok"]
-    # The rejected token is dropped: the next call does not repeat the 401.
-    assert rejected_seen == ["Bearer opaque-creation-tok", "Bearer project-tok", "Bearer project-tok"]
+    assert raised.value.status_code == status
+    assert seen == []
 
 
 @pytest.mark.anyio
-async def test_jwt_handle_without_mint_routes_re_exchanges_a_rejected_project_token():
-    """No mint routes, no creation token: the toolbox 401s the cached project
-    token P1; the retry must re-exchange (P2) instead of surfacing the 401."""
-    exchanges = 0
-
-    def control_handler(request: httpx.Request) -> httpx.Response:
-        nonlocal exchanges
-        if request.url.path == "/auth/token":
-            exchanges += 1
-            return httpx.Response(
-                200,
-                json={
-                    "access_token": f"P{exchanges}",
-                    "expires_in": 300,
-                    "token_type": "Bearer",
-                    "issued_token_type": "urn:ietf:params:oauth:token-type:access_token",
-                },
-            )
-        if request.url.path.endswith("/access-token"):
-            return httpx.Response(
-                404, json={"message": "not found", "code": "NOT_FOUND", "source": "DAYTONA_API"}
-            )
-        raise AssertionError(request.url.path)
-
-    client, http = _jwt_client_with_mock(control_handler)
-    sandbox = lazy_sandbox(client, "sbx", toolbox_url=TOOLBOX_URL)  # type: ignore[union-attr]
-    sandbox._update(sandbox_class="linux")
+@pytest.mark.parametrize("status", [404, 405, 501])
+async def test_jwt_handle_whose_token_is_rejected_and_mint_fails_surfaces_the_401(status: int):
+    exchanges: list[int] = []
+    client, http = _jwt_client_with_mock(_jwt_control_handler(status, exchanges))
+    rejected = client._sandbox_from_sandbox(  # type: ignore[union-attr]
+        {"id": "sbx", "status": "running"}, toolbox_url=TOOLBOX_URL, access_token="opaque-creation-tok"
+    )
+    rejected._update(sandbox_class="linux")
     seen: list[Optional[str]] = []
+    _bind_toolbox(
+        rejected,
+        _recording_handler(seen, lambda request: httpx.Response(401, json={"error": "unauthorized"})),
+    )
 
-    def respond(request: httpx.Request) -> httpx.Response:
-        if request.headers.get("authorization") == "Bearer P2":
-            return httpx.Response(200, json={"ports": []})
-        return httpx.Response(401, json={"error": "unauthorized"})
-
-    _bind_toolbox(sandbox, _recording_handler(seen, respond))
     try:
-        await sandbox.ports.list()
+        with pytest.raises(AuthenticationError):
+            await rejected.ports.list()
     finally:
         await http.aclose()
         await client.close()  # type: ignore[union-attr]
 
-    assert seen == ["Bearer P1", "Bearer P2"]
-    assert exchanges == 2
+    assert seen == ["Bearer opaque-creation-tok"]
 
 
 @pytest.mark.parametrize("exp", ["100000000000000000000", "1e309", "1" + "0" * 400])

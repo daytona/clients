@@ -432,6 +432,14 @@ class _Server:
         key = (request.method, request.url.path)
         self.calls.append(key)
         body = self.routes.get(key)
+        if body is None and request.method == "POST" and request.url.path.endswith("/access-token"):
+            # Every handle mints its sandbox token before its first toolbox call.
+            body = {
+                "access_token": "sandbox-token",
+                "token_type": "Bearer",
+                "expires_at": "2099-01-01T00:00:00Z",
+                "operations": [],
+            }
         if body is None:
             return httpx.Response(404, json={"message": f"no route {key}", "code": "NOT_FOUND"})
         if callable(body):

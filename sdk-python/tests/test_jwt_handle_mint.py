@@ -3,8 +3,8 @@
 
 """A handle of a JWT client (``jwt_token`` + ``project_id``) mints its own
 sandbox token, as one with an API key does: its toolbox calls send the minted
-bearer, never the project token. A mint route answering 405 falls back to the
-project token, and a caller-supplied ``access_token`` is never minted over.
+bearer, never the project token. A failed mint fails the toolbox call, and a
+caller-supplied ``access_token`` is never minted over.
 The TypeScript twin is ``tests/jwt-handle-mint.test.ts``."""
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 import pytest
 from network_policy_test_server import FakeApi, PlannedResponse
 
-from daytona import AsyncDaytona, DaytonaConfig
+from daytona import AsyncDaytona, DaytonaConfig, DaytonaError
 from daytona.v2.types import JsonObject
 
 pytestmark = pytest.mark.anyio
@@ -76,16 +76,25 @@ async def test_a_jwt_handle_mints_and_sends_the_minted_bearer(monkeypatch: pytes
     ]
 
 
-async def test_a_jwt_handle_whose_mint_route_answers_405_falls_back_to_the_project_token(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("status", [404, 405, 501])
+async def test_a_jwt_handle_whose_mint_fails_never_sends_the_project_token_to_the_toolbox(
+    monkeypatch: pytest.MonkeyPatch, status: int
 ) -> None:
-    fake = await _list_files(
-        monkeypatch, [PlannedResponse(405, {"message": "no mint"}), PlannedResponse(200, {"items": []})]
-    )
-    assert _sent(fake)[2:] == [
-        ("POST", "/sandboxes/sbx/access-token", "Bearer project-token"),
-        ("GET", "/toolbox/sbx/files", "Bearer project-token"),
-    ]
+    with FakeApi([]) as fake:
+        fake._responses.extend(
+            [
+                PlannedResponse(200, _EXCHANGE),
+                PlannedResponse(200, _detail(fake.url)),
+                PlannedResponse(status, {"message": "no mint"}),
+            ]
+        )
+        monkeypatch.setenv("DAYTONA_V2_API_URL", fake.url)
+        async with AsyncDaytona(DaytonaConfig(jwt_token="jwt", project_id="project-1")) as root:
+            sandbox = await root.v2.get("sbx")
+            with pytest.raises(DaytonaError) as raised:
+                await sandbox.fs.list("/")
+    assert raised.value.status_code == status
+    assert _sent(fake)[2:] == [("POST", "/sandboxes/sbx/access-token", "Bearer project-token")]
 
 
 async def test_a_jwt_handle_sends_a_caller_token_unchanged_and_never_mints(

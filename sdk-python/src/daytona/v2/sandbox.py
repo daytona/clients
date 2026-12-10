@@ -43,7 +43,6 @@ from ._api_core import (
     expect_snapshot,
     sandbox_detail_wire,
 )
-from ._auth import ProjectTokenAuth
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES
 from ._core import (
     LIFECYCLE_ACTION_FIELDS,
@@ -308,15 +307,8 @@ class AsyncSandbox:
         if access_token_caller_supplied is None:
             access_token_caller_supplied = access_token is not None
         self._access_token_caller_supplied = access_token_caller_supplied
-        self._sandbox_token_key: Optional[str] = getattr(api, "token", None) if api is not None else None
-        # Use project authentication when token minting is unavailable.
-        # JWT-only clients resolve their project token instead of holding a static key.
-        _auth_obj = getattr(api, "_auth", None) if api is not None else None
-        self._project_auth: Optional[ProjectTokenAuth] = (
-            _auth_obj if isinstance(_auth_obj, ProjectTokenAuth) else None
-        )
         api_transport_has_credential = api is not None and (
-            bool(self._sandbox_token_key)
+            bool(getattr(api, "token", None))
             or getattr(api, "auth_provider", None) is not None
             or getattr(api, "_auth", None) is not None
         )
@@ -1871,7 +1863,6 @@ class AsyncSandbox:
         )
         data = expect_fork_resp(payload)
         fork_id = data.id
-        api_token = getattr(self._api, "token", None) if self._api else None
         # The fork's detail read counts against the wait budget; with no
         # deadline it is an ordinary request, bounded by the request timeout.
         deadline = _clock.monotonic() + budget if budget is not None and budget > 0 else None
@@ -1920,7 +1911,6 @@ class AsyncSandbox:
             None,
             toolbox_owner=self._toolbox_owner,
             toolbox_base_url=data.toolbox_proxy_url or None,
-            toolbox_token=api_token,
             request_timeout=self._request_timeout,
             # The events hub IS inherited: it is per process and identity, not
             # per sandbox (unlike the toolbox override above).
@@ -2387,8 +2377,6 @@ class AsyncSandbox:
     async def _sandbox_token_bearer(self) -> Optional[str]:
         if self._sandbox_token_fresh():
             return self.access_token
-        if self._sandbox_token_mint_unsupported:
-            return await self._fallback_sandbox_bearer()
         if self._sandbox_token_refresh_held():
             return self.access_token
         try:
@@ -2401,9 +2389,8 @@ class AsyncSandbox:
             self._sandbox_token_refresh_after = _clock.monotonic() + SANDBOX_TOKEN_REFRESH_RETRY_SECONDS
             raise
         except Exception as exc:
-            if _mint_route_unavailable(exc):
-                self._sandbox_token_mint_unsupported = _mint_route_unsupported(exc)
-                return await self._fallback_sandbox_bearer()
+            # A failed mint fails the request: the toolbox is only ever sent a
+            # sandbox token, never the API credential.
             # A failed proactive refresh must not fail requests a still-valid
             # token would have served: inside the 60 s refresh lead but before
             # ``expires_at``, use the held token until expiry, and try the mint
@@ -2428,35 +2415,13 @@ class AsyncSandbox:
         expires = _rfc3339_epoch(self.access_token_expires_at)
         return bool(self.access_token) and expires is not None and expires > time.time()
 
-    async def _fallback_sandbox_bearer(self) -> Optional[str]:
-        """The bearer on a deployment without the mint routes: the held token
-        until it is known to have expired, then the API credential (the
-        API key, or the project token of a JWT client)."""
-        expires = _rfc3339_epoch(self.access_token_expires_at)
-        if self.access_token and (expires is None or expires > time.time()):
-            return self.access_token
-        return await self._api_credential() or self.access_token
-
-    async def _api_credential(self) -> Optional[str]:
-        return self._sandbox_token_key or await self._project_token()
-
-    async def _project_token(self) -> Optional[str]:
-        if self._project_auth is None:
-            return None
-        return await self._project_auth.get_token()
-
     async def _sandbox_token_remint(self, failed_token: Optional[str]) -> Optional[str]:
         """One re-mint after a sandbox service 401; ``None`` surfaces the 401."""
         if not self._sandbox_token_mintable:
             return None
-        if self._sandbox_token_mint_unsupported:
-            return await self._api_credential_retry(failed_token)
         try:
             return await self._refresh_sandbox_token(failed_token=failed_token)
         except Exception as exc:
-            if _mint_route_unavailable(exc):
-                self._sandbox_token_mint_unsupported = _mint_route_unsupported(exc)
-                return await self._api_credential_retry(failed_token)
             if getattr(exc, "status_code", None) == 403:
                 # A FORBIDDEN mint is the actionable error — this credential
                 # cannot mint for this sandbox — and surfacing the original
@@ -2465,22 +2430,6 @@ class AsyncSandbox:
             # The sandbox service 401 is the actionable error; a failed re-mint
             # must not mask it.
             return None
-
-    async def _api_credential_retry(self, failed_token: Optional[str]) -> Optional[str]:
-        """Without the mint routes a rejected sandbox token is retried once with
-        the API credential; the same credential failing again surfaces. A
-        rejected sandbox token is dropped, so later requests go straight to the
-        API credential instead of repeating the 401."""
-        fallback = await self._api_credential()
-        if fallback and fallback == failed_token and self._project_auth is not None:
-            # The rejected token IS the cached project token: re-exchange it.
-            fallback = await self._project_auth.on_unauthorized(failed_token)
-        if not fallback or fallback == failed_token:
-            return None
-        if failed_token is not None and failed_token == self.access_token:
-            self._access_token = None
-            self._access_token_expires_at = None
-        return fallback
 
     async def _refresh_sandbox_token(self, *, failed_token: Optional[str]) -> str:
         """Mint a full-grant token, single-flighted per handle.
@@ -3305,20 +3254,15 @@ def _require_if_match(if_match: object) -> None:
 
 
 def _mint_route_unsupported(exc: Exception) -> bool:
-    """A mint failure proving the access-token route is absent (405/501).
-
-    The handle then keeps ``access_token or api key`` behavior for its
-    lifetime instead of failing every sandbox service call.
-    """
+    """A mint failure proving the access-token route is absent (405/501):
+    the handle stops asking for ports-scoped preview tokens."""
     return getattr(exc, "status_code", None) in (405, 501)
 
 
 def _mint_route_unavailable(exc: Exception) -> bool:
-    """A mint failure that falls back to the API credential for this request.
-
-    A 404 is not proof the route is absent (the sandbox may be missing), so it
-    falls back once without disabling minting; 405/501 also disable it.
-    """
+    """A preview-token mint failure after which the ports namespace uses the
+    route-returned preview token instead (a 404 may be a missing sandbox, so
+    it does not stop later preview mints)."""
     return _mint_route_unsupported(exc) or getattr(exc, "status_code", None) == 404
 
 

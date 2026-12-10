@@ -11562,12 +11562,12 @@ async def test_jwt_client_hub_mints_tickets_with_the_project_token_auth() -> Non
         await client.close()
 
 
-def test_daytona_jwt_constructor_shares_one_project_token_auth_object() -> None:
+def test_daytona_jwt_constructor_keeps_the_project_token_auth_off_the_toolbox() -> None:
     client = AsyncDaytona(DaytonaConfig(jwt_token="jwt", project_id="project-1"))
 
     try:
         assert isinstance(client._api._auth, ProjectTokenAuth)
-        assert client._api._auth is client._toolbox._auth
+        assert client._toolbox._auth is None
         assert client._api._auth._client is client._api._client
     finally:
         asyncio.run(client.close())

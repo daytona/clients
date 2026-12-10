@@ -435,9 +435,11 @@ until the artifact settles, and raise that error when the budget runs out
 first, never returning an unsettled observation; a budget above the timer
 maximum repeats them without a deadline (`services._get_artifact`).
 `ListResult` / `SearchResult` copy
-`items` into a tuple in their constructors. A sandbox-token mint answered
-with 405/501 disables minting for the handle; a 404 falls back to the API
-credential for that request only.
+`items` into a tuple in their constructors. The toolbox transport holds no
+API credential: a handle sends its sandbox token only, and a failed mint
+fails the toolbox call (the next call mints again); a 401 whose re-mint fails
+surfaces the 401. A mint answered with 405/501 only stops the handle from
+minting ports-scoped preview tokens.
 
 `list()` / `iter()` accept only `cursor` and `limit`. `search()` carries the
 filters, including public `states`, which map to the API's status vocabulary
