@@ -10,6 +10,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -69,11 +70,11 @@ func TestForkKeepsOneKeyAcrossAttempts(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				var keys []string
 				source := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-					require.Equal(t, http.MethodPost, r.Method)
-					require.Equal(t, "/sandboxes/sbx/fork", r.URL.Path)
+					assert.Equal(t, http.MethodPost, r.Method)
+					assert.Equal(t, "/sandboxes/sbx/fork", r.URL.Path)
 					var body map[string]any
-					require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
-					require.Equal(t, map[string]any{"name": "copy"}, body)
+					assert.NoError(t, json.NewDecoder(r.Body).Decode(&body))
+					assert.Equal(t, map[string]any{"name": "copy"}, body)
 					keys = append(keys, r.Header.Get("Idempotency-Key"))
 					if len(keys) == 1 {
 						w.Header().Set("Content-Type", "application/json")
@@ -127,4 +128,13 @@ func TestForkReplayReturnsTypedAPIErrors(t *testing.T) {
 			require.Len(t, fake.requests(), 1)
 		})
 	}
+}
+
+func TestForkRejectsInvalidKeyBeforeRefreshingSource(t *testing.T) {
+	fake := newFakeServer(t, nil)
+	source := newForkTestSource(t, fake)
+	_, err := source.Fork(t.Context(), &ForkOptions{IdempotencyKey: " padded "})
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.ErrorContains(t, err, "IdempotencyKey")
+	require.Empty(t, fake.requests())
 }

@@ -141,8 +141,8 @@ func prepareForkOptions(opts *ForkOptions) (ForkOptions, error) {
 		return options, badRequest("fork name must be non-blank valid UTF-8 when given")
 	}
 	if options.IdempotencyKey != "" {
-		if err := idempotencyKeyText(options.IdempotencyKey); err != nil {
-			return options, err
+		if keyErr := idempotencyKeyText(options.IdempotencyKey); keyErr != nil {
+			return options, keyErr
 		}
 	}
 	return options, nil
