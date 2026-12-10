@@ -1,0 +1,22 @@
+cli/internal/toolbox/transfer.go
+  s_b751a2cb662fbd::t_4b65c97da534bc 144-146
+cli/internal/toolbox/redirect_test.go
+  s_b751a2cb662fbd::t_d6d5bc4abd8dfc 15,89-115
+  s_b751a2cb662fbd::t_53d543b34e76e8 116
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ed55954268f233837d59622955f61756c43452bc",
+  "prompts": {},
+  "sessions": {
+    "s_b751a2cb662fbd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9fee0edbffeBCuHZ3w6W68rw4",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
