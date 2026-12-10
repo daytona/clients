@@ -314,6 +314,9 @@ func fetchMacCatalog(ctx context.Context, home *api.Client, slug string) ([]json
 	ids := make([]string, 0, len(resp.Regions))
 	for i, r := range resp.Regions {
 		if r.Id == slug {
+			if limit := r.MaxReservationPeriods; limit != nil && (*limit < 1 || *limit > maxReservationPeriods) {
+				return nil, gen.MacCatalogRegion{}, cerr.New(cerr.ExitFailure, "Mac catalog response max_reservation_periods must be between 1 and %d", maxReservationPeriods)
+			}
 			entries := []json.RawMessage{}
 			if i < len(rawRegions.Regions) && rawRegions.Regions[i].ID == slug {
 				entries = append(entries, rawRegions.Regions[i].Models...)

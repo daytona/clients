@@ -191,6 +191,28 @@ func TestReservationCreate_dryRunPricesFromTheCatalog(t *testing.T) {
 	require.Equal(t, "error: unknown Mac model \"m9-1c-1g\" in region region-b (see `daytona mac-model list --region region-b`)\n", stderrOf(err))
 }
 
+func TestReservationCommands_rejectMalformedCatalogLimit(t *testing.T) {
+	routing := expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()}
+	for _, limit := range []string{"0", "31"} {
+		t.Run(limit, func(t *testing.T) {
+			catalog := expectedRequest{
+				method: http.MethodGet, path: "/mac-catalog", query: "region_ids=region-b", status: 200,
+				response:             strings.Replace(macCatalogFixture(), `"max_reservation_periods":30`, `"max_reservation_periods":`+limit, 1),
+				skipResponseContract: true,
+			}
+			for _, args := range [][]string{
+				{"reservation", "create", "--region", "region-b", "--periods", "2", "--dry-run"},
+				{"mac-model", "list", "--region", "region-b"},
+			} {
+				stdout, _, err := runCLI(t, args, []expectedRequest{routing, catalog})
+				require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
+				require.ErrorContains(t, err, "Mac catalog response max_reservation_periods must be between 1 and 30")
+				require.Empty(t, stdout)
+			}
+		})
+	}
+}
+
 func TestReservationCreate_help(t *testing.T) {
 	help, _, err := runCLI(t, []string{"reservation", "create", "--help"}, nil)
 	require.NoError(t, err)
