@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import inspect
 import os
+import re
 import subprocess
 import sys
 import threading
@@ -432,8 +433,10 @@ class _Server:
         key = (request.method, request.url.path)
         self.calls.append(key)
         body = self.routes.get(key)
-        if body is None and request.method == "POST" and request.url.path.endswith("/access-token"):
-            # Every handle mints its sandbox token before its first toolbox call.
+        mint = re.fullmatch(r"/sandboxes/([^/]+)/access-token", request.url.path)
+        if body is None and request.method == "POST" and mint and ("GET", f"/sandboxes/{mint[1]}") in self.routes:
+            # A handle of a sandbox the test serves mints its sandbox token
+            # before its first toolbox call; any other mint stays a 404.
             body = {
                 "access_token": "sandbox-token",
                 "token_type": "Bearer",

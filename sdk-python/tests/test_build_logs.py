@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import anyio
 import anyio.lowlevel
@@ -1285,7 +1285,16 @@ async def test_https_or_loopback_http_build_log_url_is_accepted(follow, url):
         assert (await follow_build_logs(api, DISCOVERY, on_logs=lambda _: None)).status == "ready"
     else:
         assert await read_build_logs(api, DISCOVERY) == "state: ready\n"
+    # The log request goes to the discovered URL.
     assert len(requests) == 2
+    target = urlsplit(url)
+    sent = requests[1].url
+    assert (sent.scheme, sent.host, sent.port, sent.path) == (
+        target.scheme.lower(),
+        target.hostname,
+        target.port,
+        target.path,
+    )
 
 
 @pytest.mark.parametrize(

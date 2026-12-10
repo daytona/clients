@@ -126,6 +126,13 @@ func TestToolbox_whenRejectedAndRemintFailsSurfacesThe401(t *testing.T) {
 				}
 			}
 			require.Equal(t, []string{"Bearer create-token"}, toolbox)
+			mints := 0
+			for _, request := range fake.requests() {
+				if request.Path == "/sandboxes/sbx/access-token" {
+					mints++
+				}
+			}
+			require.Equal(t, 1, mints)
 		})
 	}
 }

@@ -731,7 +731,11 @@ describe('resumable build logs', () => {
       const sandbox = lazySandbox(client, 'sbx')
       if (follow) await expect(sandbox.followBuildLogs({ onLogs: () => {} })).resolves.toMatchObject({ status: 'ready' })
       else await expect(sandbox.buildLogs()).resolves.toBe('state: ready\n')
-      expect(fetch).toHaveBeenCalledTimes(2)
+      // The log request goes to the discovered URL.
+      expect(fetch.mock.calls.map(call => String(call[0]).split('?')[0])).toEqual([
+        'https://api.example/sandboxes/sbx/build-logs-url',
+        new URL(url).toString(),
+      ])
     })
 
     it.each([

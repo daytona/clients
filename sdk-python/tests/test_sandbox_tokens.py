@@ -1116,7 +1116,7 @@ async def test_jwt_handle_without_create_token_lazily_mints_on_first_toolbox_use
     assert mint_calls[0] == "Bearer platform-tok"
 
 
-def _jwt_control_handler(mint_status: int, exchanges: list[int]):
+def _jwt_control_handler(mint_status: int, exchanges: list[int], mints: Optional[list[str]] = None):
     def handler(request: httpx.Request) -> httpx.Response:
         if request.url.path == "/auth/token":
             exchanges.append(1)
@@ -1130,6 +1130,8 @@ def _jwt_control_handler(mint_status: int, exchanges: list[int]):
                 },
             )
         if request.url.path.endswith("/access-token"):
+            if mints is not None:
+                mints.append(request.url.path)
             return httpx.Response(
                 mint_status, json={"message": "refused", "code": "REFUSED", "source": "DAYTONA_API"}
             )
@@ -1188,7 +1190,8 @@ async def test_jwt_handle_with_an_expired_creation_token_and_a_failed_mint_fails
 @pytest.mark.parametrize("status", [404, 405, 501])
 async def test_jwt_handle_whose_token_is_rejected_and_mint_fails_surfaces_the_401(status: int):
     exchanges: list[int] = []
-    client, http = _jwt_client_with_mock(_jwt_control_handler(status, exchanges))
+    mints: list[str] = []
+    client, http = _jwt_client_with_mock(_jwt_control_handler(status, exchanges, mints))
     rejected = client._sandbox_from_sandbox(  # type: ignore[union-attr]
         {"id": "sbx", "status": "running"}, toolbox_url=TOOLBOX_URL, access_token="opaque-creation-tok"
     )
@@ -1206,6 +1209,9 @@ async def test_jwt_handle_whose_token_is_rejected_and_mint_fails_surfaces_the_40
         await http.aclose()
         await client.close()  # type: ignore[union-attr]
 
+    # The 401 re-mints once (through the project token), then surfaces.
+    assert mints == ["/sandboxes/sbx/access-token"]
+    assert exchanges == [1]
     assert seen == ["Bearer opaque-creation-tok"]
 
 
