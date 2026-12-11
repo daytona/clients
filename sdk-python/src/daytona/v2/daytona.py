@@ -342,7 +342,10 @@ class AsyncDaytona:
         ``{}`` asks for the server's default, XFCE at 1280x720. Whether desktop
         creates are available depends on the deployment: where they are not,
         the create raises :class:`FeatureNotEnabledError` (403
-        ``FEATURE_NOT_ENABLED``). Read the settings back with
+        ``FEATURE_NOT_ENABLED``). The sandbox's limits (``Resources.cpu_max`` /
+        ``memory_max``, or their defaults) must be at least 1 core and 2 GiB
+        for XFCE, 2 cores and 8 GiB for GNOME; lower limits raise
+        :class:`BadRequestError`. Read the settings back with
         ``sandbox.desktop`` after :meth:`AsyncSandbox.refresh_data`.
 
         **Waiting.** The server holds this create briefly, so a sandbox that

@@ -656,7 +656,10 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
    * Provision a Linux desktop ({@link DesktopConfig}); `{}` asks for the
    * server's default, XFCE at 1280x720. Whether desktop creates are available
    * depends on the deployment: where they are not, the create rejects with
-   * `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`).
+   * `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`). The sandbox's limits
+   * (`resources.cpuMax` / `resources.memoryMax`, or their defaults) must be at
+   * least 1 core and 2 GiB for XFCE, 2 cores and 8 GiB for GNOME; lower limits
+   * reject with `BadRequestError`.
    */
   readonly desktop?: DesktopConfig
   readonly volumes?: readonly VolumeMount[]
