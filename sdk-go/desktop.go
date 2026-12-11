@@ -41,6 +41,12 @@ type DesktopResolution struct {
 // floor: Resources.CPUMax / MemoryMaxGiB (or their defaults) of at least
 // 1 core and 2 GiB for XFCE, 2 cores and 8 GiB for GNOME. Snapshot, macOS and
 // fork creates take no desktop.
+//
+// These are create-time settings. Computer use has its own types for the
+// running desktop: ComputerUseResolution and ComputerUseDesktopEnvironment,
+// which ComputerUse.Start / Restart take and its status reports. They describe
+// the same sizes and environments; convert with DesktopResolution(r) and
+// DesktopEnvironment(e).
 type DesktopConfig struct {
 	// Environment is DesktopEnvironmentXFCE or DesktopEnvironmentGNOME; empty
 	// (the zero value) uses the server's default (XFCE), and a whitespace-only

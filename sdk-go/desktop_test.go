@@ -44,6 +44,14 @@ func TestCreate_whenDesktopIsRequested_sendsItAsGiven(t *testing.T) {
 		{"unsupported values", "", &DesktopConfig{
 			Environment: "kde", Resolution: &DesktopResolution{Width: 800, Height: 600},
 		}, `{"environment":"kde","resolution":{"width":800,"height":600}}`},
+		// The computer-use types convert, as the DesktopConfig doc says.
+		{"converted computer-use values", "", &DesktopConfig{
+			Environment: DesktopEnvironment(ComputerUseEnvironmentGNOME),
+			Resolution: func() *DesktopResolution {
+				resolution := DesktopResolution(ComputerUseResolution{Width: 1920, Height: 1080})
+				return &resolution
+			}(),
+		}, `{"environment":"gnome","resolution":{"width":1920,"height":1080}}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given an accepted create.

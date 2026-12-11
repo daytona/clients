@@ -37,6 +37,12 @@ export interface DesktopResolution {
  * floor: `resources.cpuMax` / `resources.memoryMax` (or their defaults) of at
  * least 1 core and 2 GiB for XFCE, 2 cores and 8 GiB for GNOME. Snapshot,
  * macOS and fork creates take no desktop.
+ *
+ * These are create-time settings. Computer use has its own vocabulary for the
+ * running desktop: `ComputerUseResolution` and `ComputerUseDesktopEnvironment`,
+ * which `computerUse.start()` / `restart()` take and its status reports. The
+ * two describe the same sizes and environments, so a `ComputerUseResolution`
+ * is accepted here as the `resolution`.
  */
 export interface DesktopConfig {
   readonly environment?: Exclude<DesktopEnvironment, 'unknown'> | null

@@ -4,7 +4,7 @@
  */
 
 import { FeatureNotEnabledError, ImageBuilder } from '../src/v2/index'
-import type { CreateFromBuildOptions, CreateSandboxOptions, DesktopConfig, DesktopEnvironment } from '../src/v2/index'
+import type { ComputerUseResolution, CreateFromBuildOptions, CreateSandboxOptions, DesktopConfig, DesktopEnvironment } from '../src/v2/index'
 import { clientAt } from './helpers/client'
 import { createSandbox } from './helpers/sandbox'
 import { imageWire } from './artifactFixtures'
@@ -231,6 +231,22 @@ it('reads the desktop option once on create when another option is null', async 
     // Then the desktop is read once and that value is sent.
     expect(reads).toBe(1)
     expect(jsonBody(sentRequest(api, 1))).toHaveProperty('desktop', { environment: 'gnome' })
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('takes a computer-use resolution as the desktop resolution', async () => {
+  // Given a resolution typed with the computer-use vocabulary.
+  const api = await startFakeApi([{ status: 202, body: { id: 'sandbox', status: 'running' } }])
+  const client = clientAt(api.url)
+  const resolution: ComputerUseResolution = { width: 1920, height: 1080 }
+  try {
+    // When creating with it.
+    await client.v2.create({ desktop: { resolution }, waitSeconds: 0 })
+    // Then it is sent as the desktop resolution.
+    expect(jsonBody(sentRequest(api, 1))).toHaveProperty('desktop', { resolution: { width: 1920, height: 1080 } })
   } finally {
     await client.close()
     await api.close()

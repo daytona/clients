@@ -201,7 +201,12 @@ ComputerUseStatusResponse = Union[
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ComputerUseResolution:
-    """A desktop resolution in pixels: 1024x768, 1280x720 or 1920x1080."""
+    """A desktop resolution in pixels: 1024x768, 1280x720 or 1920x1080.
+
+    The running desktop's size, which ``computer_use.start()`` / ``restart()``
+    take; the settings a sandbox is created with are :class:`DesktopConfig` /
+    :class:`DesktopResolution`.
+    """
 
     width: int
     height: int

@@ -39,6 +39,13 @@ class DesktopConfig(TypedDict, total=False):
     ``memory_max`` (or their defaults) of at least 1 core and 2 GiB for XFCE,
     2 cores and 8 GiB for GNOME. Snapshot, macOS and fork creates take no
     desktop.
+
+    These are create-time settings. Computer use has its own vocabulary for
+    the running desktop: :class:`ComputerUseResolution` and
+    ``ComputerUseDesktopEnvironment``, which ``computer_use.start()`` /
+    ``restart()`` take and its status reports. The environments are the same
+    strings; a :class:`ComputerUseResolution` is not accepted as
+    ``resolution``, so pass ``{"width": r.width, "height": r.height}``.
     """
 
     environment: Optional[Literal["xfce", "gnome"]]
