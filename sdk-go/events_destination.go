@@ -25,6 +25,7 @@ func (t *transport) learnSandboxEvents(spec apiRequest, response *http.Response,
 	var id string
 	switch {
 	case spec.Path == "/sandboxes", spec.Path == "/sandboxes/from-snapshot", spec.Path == "/sandboxes/macos",
+		spec.Path == "/sandboxes/gpu",
 		strings.HasPrefix(spec.Path, "/sandboxes/") && strings.HasSuffix(spec.Path, "/fork"):
 		var created struct {
 			ID string `json:"id"`
