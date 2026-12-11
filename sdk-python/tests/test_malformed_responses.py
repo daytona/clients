@@ -181,6 +181,7 @@ _BUDGET_NULLS: JsonObject = {
 _USAGE: JsonObject = {"limit": None, "usage": 1}
 _LIMITS: JsonObject = {
     "sandboxes": {"concurrent": _USAGE, "total": _USAGE},
+    "gpus": {"concurrent": _USAGE},
     "sandbox_timeout": {"max_seconds": 3600, "ceiling_seconds": 86400},
     "image_builds": {"concurrent": _USAGE},
     "storage": {"volumes": _USAGE, "images": _USAGE, "snapshots": _USAGE},

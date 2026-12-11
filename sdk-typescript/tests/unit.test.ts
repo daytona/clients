@@ -8569,6 +8569,8 @@ describe('toolbox service request shaping', () => {
       concurrent: { limit: 100, usage: 3 },
       total: { limit: 400, usage: 11 },
     },
+    // Not exposed by the SDK: an unread field it tolerates.
+    gpus: { concurrent: { limit: 2, usage: 0 } },
     sandbox_resources: { max_cores: 4, max_memory_mib: 8192 },
     sandbox_timeout: { max_seconds: 3600, ceiling_seconds: 86400 },
     mac_reservations: { limit: 10, usage: 4 },
