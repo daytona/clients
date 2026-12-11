@@ -77,12 +77,14 @@ async function reported(found: Case): Promise<string[]> {
   const result = await invoke(root, ['--suggest-v2', '--json']);
   expect(result.code, result.errors).toBe(0);
   const report = JSON.parse(result.output) as Report;
-  return report.items.flatMap((item) => {
-    if (item.kind !== 'suggestion') return [];
-    if (item.suggestion === undefined) return [item.message];
-    if (item.suggestion.id !== 'client.create') return [];
+  // Every item counts: one the case does not expect fails it. The one exception is the
+  // project-wide note that the fixture has no installed SDK types, which no case is about.
+  return report.items.filter((item) => item.kind !== 'types-unresolved').map((item) => {
+    if (item.kind !== 'suggestion') return `${item.kind}: ${item.message}`;
+    if (item.suggestion === undefined) return item.message;
+    if (item.suggestion.id !== 'client.create') return `${item.suggestion.id}: ${String(item.suggestion.v2)}`;
     const text = `create: ${String(item.suggestion.v2)}`;
-    return [text.includes('createGpu') ? `${text} ${JSON.stringify(item.suggestion.notes)}` : text];
+    return text.includes('createGpu') ? `${text} ${JSON.stringify(item.suggestion.notes)}` : text;
   }).sort();
 }
 

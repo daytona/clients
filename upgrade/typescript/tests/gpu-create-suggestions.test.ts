@@ -223,5 +223,16 @@ it('does not count a local function named require as an SDK import', async () =>
   const result = await invoke(root, ['--suggest-v2', '--json']);
   expect(result.code, result.errors).toBe(0);
   // Then the comparison is not flagged.
-  expect((JSON.parse(result.output) as Report).items.filter(item => item.message.includes('lowercase'))).toEqual([]);
+  // (The fixture has no installed SDK types, which the tool reports once.)
+  expect((JSON.parse(result.output) as Report).items.filter(item => item.kind !== 'types-unresolved')).toEqual([]);
+});
+
+it('counts a re-export of the SDK as an SDK import, as the Python tool counts its imports', async () => {
+  // Given a file that only re-exports the 0.x SDK and compares a gpuType field with an uppercase name.
+  const root = project("export { Daytona } from '@daytonaio/sdk';\nexport const isH100 = (s: { gpuType: string }) => s.gpuType === 'H100';\n");
+  const result = await invoke(root, ['--suggest-v2', '--json']);
+  expect(result.code, result.errors).toBe(0);
+  // Then the comparison is flagged, and nothing else is reported.
+  expect((JSON.parse(result.output) as Report).items.filter(item => item.kind !== 'types-unresolved').map(item => item.message))
+    .toEqual([COMPARISON("'H100'", "'h100'")]);
 });

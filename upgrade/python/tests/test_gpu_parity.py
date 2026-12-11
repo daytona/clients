@@ -115,18 +115,21 @@ def reported(case: dict[str, Any]) -> list[str]:
         TransformOptions(mapping, "suggest-v2"),  # pyright: ignore[reportArgumentType]
         SourceContext("app.py", "app", build_index({"app": source}, mapping)),
     )
+    # Every item counts: one the case does not expect fails it.
     found: list[str] = []
     for item in result.items:
-        if item["kind"] != "suggestion":
-            continue
         suggestion = item.get("suggestion")
-        if suggestion is None:
+        if item["kind"] != "suggestion":
+            found.append(f"{item['kind']}: {item['message']}")
+        elif suggestion is None:
             found.append(item["message"])
         elif suggestion["id"] == "client.create":
             text = "create: " + str(suggestion["v2"])
             if "create_gpu" in text:
                 text += " " + json.dumps(suggestion["notes"])
             found.append(text)
+        else:
+            found.append(f"{suggestion['id']}: {suggestion['v2']}")
     return sorted(found)
 
 

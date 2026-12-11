@@ -103,10 +103,9 @@ def test_the_gpu_create_is_proven_after_the_default_pass_moved_it_to_v0() -> Non
     )
     # Then the GPU create is suggested.
     assert [
-        item["suggestion"]["v2"]
+        (item["kind"], item["suggestion"]["v2"] if "suggestion" in item else None)
         for item in items
-        if "suggestion" in item and item["kind"] == "suggestion"
-    ] == ['client.v2.create_gpu(image, region=region, gpu_type="h200")']
+    ] == [("suggestion", 'client.v2.create_gpu(image, region=region, gpu_type="h200")')]
 
 
 @pytest.mark.parametrize(
@@ -207,12 +206,18 @@ def test_a_read_of_a_v0_gpu_type_member_gets_a_suggestion_as_in_typescript() -> 
         "v2 GpuType does not name B200: when this value moves to v2, use the type "
         'name "b200", which create_gpu sends unchanged'
     )
+    # (Every report without a v2 call form counts, not only GPU ones.)
     reads = [
-        (item["line"], item["message"])
+        (item["line"], item["kind"], item["message"])
         for item in items
-        if "suggestion" not in item and "GpuType" in item["message"]
+        if "suggestion" not in item
     ]
-    assert reads == [(5, named), (5, unnamed), (7, named), (8, named)]
+    assert reads == [
+        (5, "suggestion", named),
+        (5, "suggestion", unnamed),
+        (7, "suggestion", named),
+        (8, "suggestion", named),
+    ]
 
 
 def test_the_default_pass_adds_no_gpu_guidance() -> None:
@@ -266,8 +271,8 @@ def test_a_mapping_item_named_gpu_type_is_not_a_type_field() -> None:
     # Given a comparison of a mapping's "gpu_type" item with an uppercase name
     # (a 0.x sandbox is not subscriptable, so this is other data).
     _, items = run(HEADER + 'flag = row["gpu_type"] == "H100"\n')
-    # Then nothing is suggested.
-    assert [item for item in items if "suggestion" not in item] == []
+    # Then nothing is reported at all.
+    assert items == []
 
 
 def test_a_local_function_named_getattr_is_not_a_field_read() -> None:
@@ -277,5 +282,25 @@ def test_a_local_function_named_getattr_is_not_a_field_read() -> None:
         "    return row[name]\n"
         'flag = getattr(row, "gpu_type") == "H100"\n'
     )
-    # Then nothing is flagged: it is not the builtin.
-    assert [item for item in items if "suggestion" not in item] == []
+    # Then nothing is reported at all: it is not the builtin.
+    assert items == []
+
+
+def test_a_run_time_load_of_the_sdk_counts_as_an_import_as_in_typescript() -> None:
+    # Given files that load the SDK with __import__ (as TypeScript loads it
+    # with require), and one whose __import__ is a local function.
+    loaded, _ = run(
+        'box = __import__("daytona").Daytona().get("id")\nflag = box.gpu_type == "H100"\n'
+    )
+    _, shadowed = run(
+        "def __import__(name):\n"
+        "    return name\n"
+        '__import__("daytona")\n'
+        'flag = box.gpu_type == "H100"\n'
+    )
+    # Then the comparison is flagged only where the builtin loads the SDK.
+    assert (
+        '# daytona-v2: v2 GPU type names are lowercase (GpuType.H100 == "h100"): this comparison with "H100" does not match a v2 GPU type; compare with "h100"'
+        in loaded.splitlines()
+    )
+    assert shadowed == []

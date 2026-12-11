@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from ._workflow_index import WorkflowIndex
 from .flow import Call, Flow
-from .gpu_creates import gpu_type_comparisons, gpu_type_reads
+from .gpu_creates import gpu_type_comparisons, gpu_type_reads, loads_sdk
 from .lexical import single_line
 from .models import Item, Mapping, SuggestionReport
 from .optional_arguments import call_argument, render_optional_arguments
@@ -75,12 +75,11 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
             )
         )
 
-    if flow.found:
-        for node, message in gpu_type_comparisons(
-            index.scopes.nodes,
-            mapping,
-            lambda node: flow.kinds.get(_span(node), ""),
-        ):
+    def kind(node: ast.expr) -> str:
+        return flow.kinds.get(_span(node), "")
+
+    if loads_sdk(flow.found, index.scopes.nodes, mapping, kind):
+        for node, message in gpu_type_comparisons(index.scopes.nodes, mapping, kind):
             gpu_note(node, message)
     gpu_calls: list[ast.Call] = []
     for call in index.suggestion_calls():

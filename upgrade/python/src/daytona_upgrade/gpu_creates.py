@@ -89,8 +89,8 @@ def gpu_create(
         arguments[gpu.count] = (
             str(int(number))
             if number is not None
-            and float(number).is_integer()
             and abs(number) <= _MAX_SAFE_INTEGER
+            and float(number).is_integer()
             else segment(count) or gpu.count
         )
     if kind is not None:
@@ -107,47 +107,114 @@ def gpu_create(
     return GpuCreate(arguments, tuple(notes))
 
 
+def loads_sdk(
+    found: bool,
+    nodes: Iterable[ast.AST],
+    mapping: Mapping,
+    infer: Callable[[ast.expr], str],
+) -> bool:
+    """Whether a module uses the SDK: it imports it (``found``), or loads it at
+    run time with ``importlib.import_module("daytona")`` or the builtin
+    ``__import__("daytona")``, as the TypeScript tool counts ``require`` and
+    ``import()``."""
+    if found:
+        return True
+    walked = list(nodes)
+    shadowed = any(
+        (
+            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+            and node.name == "__import__"
+        )
+        or (
+            isinstance(node, ast.Name)
+            and node.id == "__import__"
+            and isinstance(node.ctx, ast.Store)
+        )
+        or (isinstance(node, ast.alias) and (node.asname or node.name) == "__import__")
+        or (isinstance(node, ast.arg) and node.arg == "__import__")
+        for node in walked
+    )
+    for node in walked:
+        if not isinstance(node, ast.Call) or not node.args:
+            continue
+        loader = infer(node.func) == "call:importlib.import_module" or (
+            isinstance(node.func, ast.Name)
+            and node.func.id == "__import__"
+            and not shadowed
+        )
+        module = node.args[0]
+        if (
+            loader
+            and isinstance(module, ast.Constant)
+            and isinstance(module.value, str)
+            and module.value.split(".")[0] in mapping.modules
+        ):
+            return True
+    return False
+
+
 def gpu_type_comparisons(
     nodes: Iterable[ast.AST], mapping: Mapping, infer: Callable[[ast.expr], str]
-) -> Iterator[tuple[ast.Compare, str]]:
+) -> Iterator[tuple[ast.expr, str]]:
     """Each ``==`` / ``!=`` comparison among ``nodes`` (a module's, already
     walked) of an uppercase 0.x GPU type name with a read of a ``gpu_type``
-    field (``sandbox.gpu_type``, or its ``.value``), and the message for it."""
+    field (see ``_reads_type_field``), and each ``case`` of that name in a
+    ``match`` on such a read, with the message for it."""
     gpu = mapping.gpu
     if gpu is None:
         return
     names = set(gpu.v0_types.values())
-    compares = (node for node in nodes if isinstance(node, ast.Compare))
-    for node in sorted(compares, key=lambda node: (node.lineno, node.col_offset)):
-        operands = [node.left, *node.comparators]
-        for index, operator in enumerate(node.ops):
-            if not isinstance(operator, (ast.Eq, ast.NotEq)):
-                continue
-            pair = operands[index : index + 2]
-            for literal, other in (pair, pair[::-1]):
-                if (
-                    isinstance(literal, ast.Constant)
-                    and isinstance(literal.value, str)
-                    and literal.value in names
-                    and _reads_type_field(other, gpu.type, infer)
-                ):
-                    yield (
-                        node,
-                        _fill(
-                            gpu.comparison,
-                            literal=_quoted(literal.value),
-                            lower=_quoted(literal.value.lower()),
-                        ),
-                    )
+
+    def message(value: str) -> str:
+        return _fill(
+            gpu.comparison, literal=_quoted(value), lower=_quoted(value.lower())
+        )
+
+    found: list[tuple[ast.expr, str]] = []
+    for node in nodes:
+        if isinstance(node, ast.Compare):
+            operands = [node.left, *node.comparators]
+            for index, operator in enumerate(node.ops):
+                if not isinstance(operator, (ast.Eq, ast.NotEq)):
+                    continue
+                pair = operands[index : index + 2]
+                for literal, other in (pair, pair[::-1]):
+                    if (
+                        isinstance(literal, ast.Constant)
+                        and isinstance(literal.value, str)
+                        and literal.value in names
+                        and _reads_type_field(other, gpu.type, infer)
+                    ):
+                        found.append((node, message(literal.value)))
+        elif isinstance(node, ast.Match) and _reads_type_field(
+            node.subject, gpu.type, infer
+        ):
+            for case in node.cases:
+                for value in _case_values(case.pattern):
+                    if isinstance(value.value, str) and value.value in names:
+                        found.append((value, message(value.value)))
+    yield from sorted(found, key=lambda pair: (pair[0].lineno, pair[0].col_offset))
+
+
+def _case_values(pattern: ast.pattern) -> Iterator[ast.Constant]:
+    """The literal values a ``case`` pattern compares with, through ``|``."""
+    if isinstance(pattern, ast.MatchValue) and isinstance(pattern.value, ast.Constant):
+        yield pattern.value
+    elif isinstance(pattern, ast.MatchOr):
+        for option in pattern.patterns:
+            yield from _case_values(option)
+    elif isinstance(pattern, ast.MatchAs) and pattern.pattern is not None:
+        yield from _case_values(pattern.pattern)
 
 
 def _reads_type_field(
     node: ast.expr, field: str, infer: Callable[[ast.expr], str]
 ) -> bool:
     """Whether ``node`` reads the ``field`` attribute (or its ``.value``), by
-    name or through the builtin ``getattr`` with a literal name, as TypeScript reads a
-    property or an element by a literal key. A subscript is a mapping's item,
-    not a 0.x sandbox's field, so it is not counted."""
+    name or through the builtin ``getattr`` with a literal name (and an
+    optional default), as TypeScript reads a property or an element by a
+    literal key. A subscript is a mapping's item, not a 0.x sandbox's field,
+    so it is not counted."""
     if isinstance(node, ast.Attribute) and node.attr == "value":
         node = node.value
     if isinstance(node, ast.Attribute):
@@ -155,7 +222,7 @@ def _reads_type_field(
     return (
         isinstance(node, ast.Call)
         and infer(node.func) == "call:builtins.getattr"
-        and len(node.args) == 2
+        and len(node.args) in (2, 3)
         and not node.keywords
         and isinstance(node.args[1], ast.Constant)
         and node.args[1].value == field

@@ -4,7 +4,7 @@
  */
 
 import { Node, SyntaxKind } from 'ts-morph';
-import type { BinaryExpression, CallExpression, ObjectLiteralExpression, SourceFile } from 'ts-morph';
+import type { CallExpression, ObjectLiteralExpression, SourceFile } from 'ts-morph';
 import type { Mapping } from './model.js';
 import { unwrap } from './edits.js';
 import { isV0Class } from './dockerfile-image.js';
@@ -152,32 +152,41 @@ export function gpuCreate(call: CallExpression, mapping: Mapping): GpuCreate | u
   return { arguments: rendered, notes };
 }
 
-/** Whether the file imports (or requires) an SDK module, as the Python tool's import proof. */
+/**
+ * Whether the file uses an SDK module: an import or export declaration,
+ * `import sdk = require(...)`, the global `require(...)` or `import(...)`, as
+ * the Python tool's import proof and its `importlib.import_module` /
+ * `__import__` loads.
+ */
 function importsSdk(source: SourceFile, mapping: Mapping): boolean {
-  const sdk = (module: string): boolean => mapping.v0Modules.ts.old.some((name) => module === name || module.startsWith(`${name}/`));
+  const sdk = (module: string | undefined): boolean =>
+    module !== undefined && mapping.v0Modules.ts.old.some((name) => module === name || module.startsWith(`${name}/`));
   if (source.getImportDeclarations().some((declaration) => sdk(declaration.getModuleSpecifierValue()))) return true;
+  if (source.getExportDeclarations().some((declaration) => sdk(declaration.getModuleSpecifierValue()))) return true;
   // `import sdk = require('@daytonaio/sdk')`
   if (source.getDescendantsOfKind(SyntaxKind.ImportEqualsDeclaration).some((declaration) => {
     const reference = declaration.getModuleReference();
     if (!Node.isExternalModuleReference(reference)) return false;
     const expression = reference.getExpression();
-    return expression !== undefined && sdk(stringValue(expression) ?? '');
+    return expression !== undefined && sdk(stringValue(expression));
   })) return true;
   return source.getDescendantsOfKind(SyntaxKind.CallExpression).some((call) => {
     const [argument] = call.getArguments();
+    if (argument === undefined || !sdk(stringValue(argument))) return false;
     const callee = call.getExpression();
-    // The global require only: a local function of that name loads nothing.
-    return Node.isIdentifier(callee) && callee.getText() === 'require' &&
-      declarations(callee).every((declaration) => declaration.getSourceFile().isDeclarationFile()) &&
-      argument !== undefined && sdk(stringValue(argument) ?? '');
+    // `import('@daytonaio/sdk')`, or the global require only: a local function of that name loads nothing.
+    return callee.getKind() === SyntaxKind.ImportKeyword || Node.isIdentifier(callee) && callee.getText() === 'require' &&
+      declarations(callee).every((declaration) => declaration.getSourceFile().isDeclarationFile());
   });
 }
 
 /**
- * Each equality comparison, in a file that imports the SDK, of an uppercase
- * 0.x GPU type name with a read of a `gpuType` field, and the message for it.
+ * Each equality comparison, in a file that uses the SDK, of an uppercase 0.x
+ * GPU type name with a read of a `gpuType` field (by name or a literal key),
+ * and each `case` of that name in a `switch` on such a read, with the
+ * message for it.
  */
-export function gpuTypeComparisons(source: SourceFile, mapping: Mapping): readonly (readonly [BinaryExpression, string])[] {
+export function gpuTypeComparisons(source: SourceFile, mapping: Mapping): readonly (readonly [Node, string])[] {
   const gpu = mapping.gpu;
   if (gpu === undefined || !importsSdk(source, mapping)) return [];
   const names = new Set(Object.values(gpu.v0Types));
@@ -185,16 +194,25 @@ export function gpuTypeComparisons(source: SourceFile, mapping: Mapping): readon
     const value = unwrap(node);
     return isMemberAccess(value) && memberName(value) === gpu.ts.type;
   };
-  const found: (readonly [BinaryExpression, string])[] = [];
+  const message = (value: string): string => fill(gpu.ts.comparison, { literal: quoted(value), lower: quoted(value.toLowerCase()) });
+  const found: (readonly [Node, string])[] = [];
   for (const node of source.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
     if (!EQUALITY.has(node.getOperatorToken().getKind())) continue;
     for (const [literal, other] of [[node.getLeft(), node.getRight()], [node.getRight(), node.getLeft()]] as const) {
       const value = stringValue(literal);
       if (value === undefined || !names.has(value) || !readsTypeField(other)) continue;
-      found.push([node, fill(gpu.ts.comparison, { literal: quoted(value), lower: quoted(value.toLowerCase()) })]);
+      found.push([node, message(value)]);
     }
   }
-  return found;
+  for (const node of source.getDescendantsOfKind(SyntaxKind.SwitchStatement)) {
+    if (!readsTypeField(node.getExpression())) continue;
+    for (const clause of node.getClauses()) {
+      if (!Node.isCaseClause(clause)) continue;
+      const value = stringValue(clause.getExpression());
+      if (value !== undefined && names.has(value)) found.push([clause.getExpression(), message(value)]);
+    }
+  }
+  return found.sort(([left], [right]) => left.getStart() - right.getStart());
 }
 
 /**
