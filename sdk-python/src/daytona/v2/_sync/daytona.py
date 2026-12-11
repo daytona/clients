@@ -449,8 +449,8 @@ class Daytona:
 
         The handle's :attr:`~Sandbox.sandbox_class` stays ``None`` until
         a read of the sandbox reports it (``refresh_data()``, or a read the
-        wait makes): the class depends on the type the API picked (a GB10
-        sandbox is reported as ``"linux"``). A waiting ``fork()`` reads it
+        wait makes): the class can depend on the type the API picked (a GB10
+        sandbox is expected to report ``"linux"``). A waiting ``fork()`` reads it
         first, as it does for any handle whose class is not known.
 
         GPU sandboxes are never persistent and run on fixed hardware, so this

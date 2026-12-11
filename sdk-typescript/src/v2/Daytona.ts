@@ -320,8 +320,9 @@ export class Daytona {
    * retryable.
    *
    * The handle's `sandboxClass` stays `undefined` until a read of the sandbox
-   * reports it (`refreshData()`, or a read the wait makes): the class depends
-   * on the type the API picked (a GB10 sandbox is reported as `'linux'`).
+   * reports it (`refreshData()`, or a read the wait makes): the class
+   * can depend on the type the API picked (a GB10 sandbox is expected to
+   * report `'linux'`).
    * A waiting `fork()` reads it first, as it does for any handle whose class
    * is not known.
    *

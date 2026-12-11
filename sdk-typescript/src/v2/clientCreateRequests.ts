@@ -38,7 +38,8 @@ export interface PreparedSandboxCreate {
     readonly snapshot?: string
     /**
      * The class the create route fixes; absent for a GPU create, whose class
-     * depends on the type the API picked (a GB10 sandbox is reported as linux).
+     * can depend on the type the API picked (a GB10 sandbox is expected to
+     * report linux).
      */
     readonly sandboxClass?: 'linux' | 'macos'
     /** Unknown for a snapshot restore, which inherits it from the snapshot. */

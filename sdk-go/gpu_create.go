@@ -24,8 +24,11 @@ const (
 // CreateGPUOptions configures a GPU sandbox. Zero fields use platform
 // defaults, and every field shared with CreateOptions behaves as it does
 // there. GPU sandboxes are never persistent and run on fixed hardware, so
-// there is no Persistent, Spot, CPUArch or CPUType. Invalid options return
-// ErrBadRequest before any request.
+// there is no Persistent, Spot, CPUArch or CPUType. An option CreateGPU
+// validates locally (the image, the wait, the lifecycle policy, resources,
+// env, volumes, secrets, the network policy, GPU type names that are not
+// valid UTF-8) returns ErrBadRequest before any request; the GPU types and
+// count themselves are sent to the API, which validates them.
 type CreateGPUOptions struct {
 	// GPUType lists the GPU types to run on in order of preference: nil uses
 	// the platform's default type, one entry is sent as a single type name,
@@ -88,8 +91,9 @@ type CreateGPUOptions struct {
 // create returns ErrServiceUnavailable, which is retryable.
 //
 // The returned handle's Info().Class stays empty until a read of the sandbox
-// reports it (Refresh, or a read the wait makes): the class depends on the
-// type the API picked (a GB10 sandbox is reported as SandboxClassLinux). A
+// reports it (Refresh, or a read the wait makes): the class can depend on the
+// type the API picked (a GB10 sandbox is expected to report
+// SandboxClassLinux). A
 // waiting Fork reads it first, as it does for any handle whose class is not
 // known.
 //

@@ -1264,9 +1264,10 @@ or that sets `env`, `secrets`, `user`, `ports` or `volumes`. A Spark runs one
 sandbox at a time: when every Spark in the region holds one, the create raises
 `ServiceUnavailableError`; retry after one is deleted.
 
-The class a GPU sandbox reports depends on the type: `"gpu"` for
-passed-through cards, `"linux"` for a GB10. So the handle a create returns
-has `sandbox_class` `None` until a read reports it (`refresh_data()`, or a
+The class a GPU sandbox reports can depend on the type: `"gpu"` for
+passed-through cards, while a GB10 sandbox is expected to report `"linux"`,
+as the platform runs a DGX Spark sandbox as a Linux sandbox. The SDK does not
+rely on either: the handle a create returns has `sandbox_class` `None` until a read reports it (`refresh_data()`, or a
 read its wait makes). `gpu_count` is `None` until a read reports it, and `0`
 is a reported count, which Linux and macOS sandboxes may report. A sandbox of
 class `"gpu"` cannot be forked: a waiting `fork()` reads the class first when

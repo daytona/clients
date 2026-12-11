@@ -11,6 +11,7 @@ reported count), and the handle JSON (`to_json()` / `toJSON()` / `ToJSON()`)
 carries it as `gpuCount`. The sandbox class and the search filter gain
 `"gpu"` in the three SDKs (Go `SandboxClassGPU`), and the CLI completes
 `gpu` for `sandbox search --class`. A GPU create leaves the handle's class
-unset until a read reports it, since a GB10 sandbox is reported as `linux`.
+unset until a read reports it, since the class can depend on the GPU type (a
+GB10 sandbox is expected to report `linux`).
 Creating one needs GPU access enabled for the organization
 (`FeatureNotEnabledError`, Go `ErrFeatureNotEnabled`, otherwise).

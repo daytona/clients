@@ -502,18 +502,25 @@ or pauses is refused, and there is no `Persistent`, `Spot`, `CPUArch` or
 `CPUType`.
 
 ```go
-sandbox, err := client.CreateGPU(ctx, "img_abc", &daytona.CreateGPUOptions{
-	GPUType: []daytona.GPUType{daytona.GPUTypeGB10},
-	Region:  "<region>",
-})
-if sandbox != nil {
-	// An accepted create returns the handle even when its wait fails.
-	defer sandbox.Delete(context.WithoutCancel(ctx), nil)
+func runOnGPU(ctx context.Context, client *daytona.Client) error {
+	sandbox, err := client.CreateGPU(ctx, "img_abc", &daytona.CreateGPUOptions{
+		GPUType: []daytona.GPUType{daytona.GPUTypeGB10},
+		Region:  "<region>",
+	})
+	if sandbox != nil {
+		// An accepted create returns the handle even when its wait fails.
+		defer sandbox.Delete(context.WithoutCancel(ctx), nil)
+	}
+	if err != nil {
+		return err
+	}
+	result, err := sandbox.Exec(ctx, "nvidia-smi", nil)
+	if err != nil {
+		return err
+	}
+	fmt.Println(result.Stdout)
+	return nil
 }
-if err != nil {
-	return err
-}
-res, err := sandbox.Exec(ctx, "nvidia-smi", nil)
 ```
 
 `GPUTypeGB10` is a whole NVIDIA DGX Spark. The API currently refuses a GB10
@@ -524,9 +531,10 @@ or that sets `Env`, `Secrets`, `SecretAttachments`, `User`, `Ports` or
 holds one, the create returns `ErrServiceUnavailable`; retry after one is
 deleted.
 
-The class a GPU sandbox reports depends on the type: `SandboxClassGPU` for
-passed-through cards, `SandboxClassLinux` for a GB10. So the handle a create
-returns has an empty `Info().Class` until a read reports it (`Refresh`, or a
+The class a GPU sandbox reports can depend on the type: `SandboxClassGPU` for
+passed-through cards, while a GB10 sandbox is expected to report
+`SandboxClassLinux`, as the platform runs a DGX Spark sandbox as a Linux
+sandbox. The SDK does not rely on either: the handle a create returns has an empty `Info().Class` until a read reports it (`Refresh`, or a
 read its wait makes). `Info().GPUCount` is nil until a read reports it, and 0
 is a reported count, which Linux and macOS sandboxes may report. A sandbox of
 class `SandboxClassGPU` cannot be forked: a waiting `Fork` reads the class
