@@ -58,6 +58,43 @@ func TestValidatedBuildLogBaseURL_rejectsUnsafeOrMismatchedURL(t *testing.T) {
 	}
 }
 
+func TestValidatedBuildLogBaseURL_allowsPlainHTTPOnlyForLoopbackHosts(t *testing.T) {
+	for _, tc := range []struct {
+		target   string
+		accepted bool
+	}{
+		{"https://logs.example/build-logs/sandboxes/sbx-a", true},
+		{"HTTPS://LOGS.EXAMPLE:8443/build-logs/sandboxes/sbx-a", true},
+		{"http://localhost/build-logs/sandboxes/sbx-a", true},
+		{"http://LocalHost:8080/build-logs/sandboxes/sbx-a", true},
+		{"HTTP://127.0.0.1:9000/build-logs/sandboxes/sbx-a", true},
+		{"http://[::1]/build-logs/sandboxes/sbx-a", true},
+		{"http://[::1]:8080/build-logs/sandboxes/sbx-a", true},
+		{"http://logs.example/build-logs/sandboxes/sbx-a", false},
+		{"HTTP://LOGS.EXAMPLE:8080/build-logs/sandboxes/sbx-a", false},
+		{"http://localhost.example/build-logs/sandboxes/sbx-a", false},
+		{"http://localhost./build-logs/sandboxes/sbx-a", false},
+		{"http://127.0.0.2/build-logs/sandboxes/sbx-a", false},
+		{"http://127.1/build-logs/sandboxes/sbx-a", false},
+		{"http://10.0.0.1:80/build-logs/sandboxes/sbx-a", false},
+		{"http://[::2]/build-logs/sandboxes/sbx-a", false},
+		{"http://[0:0:0:0:0:0:0:1]/build-logs/sandboxes/sbx-a", false},
+		{"http://[::ffff:127.0.0.1]/build-logs/sandboxes/sbx-a", false},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			// Given a discovered build-log URL for the requested sandbox.
+			// When the URL is validated.
+			_, err := validatedBuildLogBaseURL("/sandboxes/sbx-a/build-logs-url", tc.target)
+			// Then plain HTTP is accepted only for a loopback host.
+			if tc.accepted {
+				require.NoError(t, err)
+			} else {
+				require.ErrorContains(t, err, "invalid build log URL")
+			}
+		})
+	}
+}
+
 func TestValidatedBuildLogBaseURL_rejectsDifferentRegion(t *testing.T) {
 	// Given the same sandbox identity with different region suffixes.
 	discovery := "/sandboxes/37EWfWxhwVEGTT5BcjfE2L-region-a/build-logs-url"

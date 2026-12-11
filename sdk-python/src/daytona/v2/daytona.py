@@ -256,11 +256,12 @@ class AsyncDaytona:
             max_response_bytes=resolved.max_response_bytes,
         )
         self._auth = auth
+        # The toolbox transports carry no API credential: a handle sends its
+        # sandbox token only.
         self._toolbox = AsyncTransport.shared(
             source=_source,
             request_timeout=self._request_timeout,
             connection_pool_maxsize=resolved.connection_pool_maxsize,
-            auth=auth,
             otel=otel,
             max_response_bytes=resolved.max_response_bytes,
         )
@@ -1440,7 +1441,7 @@ class AsyncDaytona:
             _access_token=access_token,
             _access_token_expires_at=access_token_expires_at,
             _toolbox_base_url=base,
-            _toolbox_token=access_token or self._api_key,
+            _toolbox_token=access_token,
             _direct_toolbox_url=direct_toolbox_url,
             _request_timeout=self._request_timeout,
             _access_token_caller_supplied=access_token_caller_supplied,
@@ -1692,7 +1693,7 @@ class AsyncDaytona:
             toolbox_url=resolved,
             access_token=access_token,
             toolbox_base_url=base,
-            toolbox_token=access_token or self._api_key,
+            toolbox_token=access_token,
             direct_toolbox_url=toolbox_url,
             request_timeout=self._request_timeout,
             access_token_expires_at=access_token_expires_at,
@@ -1758,7 +1759,7 @@ class AsyncDaytona:
     ) -> tuple[Optional[AsyncTransport], Optional[str], Optional[str]]:
         base_url = base.rstrip("/") if base else None
         resolved = _scoped_toolbox_url(sandbox_id, direct=direct, base=base_url)
-        transport = self._toolbox.scoped(resolved, access_token or self._api_key) if resolved else None
+        transport = self._toolbox.scoped(resolved, access_token) if resolved else None
         return transport, resolved, base_url
 
 

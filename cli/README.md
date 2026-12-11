@@ -1460,7 +1460,9 @@ deleted profile.
 
 Cached platform tokens and minted keys are sent only to the API that issued
 them, and to the build-log endpoints that API names for an image, which can be
-on other (regional) hosts.
+on other (regional) hosts. A build-log endpoint must use HTTPS; plain HTTP is
+accepted only for `localhost`, `127.0.0.1` and `[::1]`. A redirect from a
+build-log endpoint is not followed; it fails the command.
 
 `daytona whoami` reports `org_id` and `project_id` only when they are resolved
 IDs; a selection given by name appears in `org_ref` / `project_ref`, and

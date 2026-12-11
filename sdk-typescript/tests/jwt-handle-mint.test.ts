@@ -9,9 +9,8 @@ import type { FakeApi, PlannedResponse } from './networkPolicyTestServer'
 
 // A handle of a JWT client (`jwtToken` + `projectId`) mints its own sandbox
 // token, as one with an API key does: its toolbox calls send the minted
-// bearer, never the project token. A mint route answering 405 falls back to
-// the project token, and a caller-supplied `accessToken` is never minted
-// over. The Python twin is tests/test_jwt_handle_mint.py.
+// bearer, never the project token. A failed mint fails the toolbox call, and
+// a caller-supplied `accessToken` is never minted over. The Python twin is tests/test_jwt_handle_mint.py.
 const EXCHANGE = { access_token: 'project-token', expires_in: 300, token_type: 'Bearer', issued_token_type: 'urn:ietf:params:oauth:token-type:access_token' }
 const MINTED = { access_token: 'minted-bearer', expires_at: '2040-01-01T00:00:00Z', token_type: 'Bearer', operations: ['toolbox'] }
 const detail = (url: string) => ({ id: 'sbx', class: 'linux', name: 'sbx', status: 'running', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, port_map: [], region_id: 'region-a', toolbox_proxy_url: `${url}/toolbox` })
@@ -42,12 +41,19 @@ it('mints on a JWT handle and sends the minted bearer', async () => {
   ])
 })
 
-it('falls back to the project token when the mint route answers 405', async () => {
-  const api = await listFiles([{ status: 405, body: { message: 'no mint' } }, { status: 200, body: { items: [] } }])
-  expect(sent(api).slice(2)).toEqual([
-    ['POST', '/sandboxes/sbx/access-token', 'Bearer project-token'],
-    ['GET', '/toolbox/sbx/files', 'Bearer project-token'],
-  ])
+it.each([404, 405, 501])('fails the toolbox call, never sending the project token, when the mint answers %i', async (status) => {
+  const planned: PlannedResponse[] = []
+  const api = await startFakeApi(planned)
+  planned.push({ status: 200, body: EXCHANGE }, { status: 200, body: detail(api.url) }, { status, body: { message: 'no mint' } })
+  const client = clientAt(api.url, { apiKey: undefined, jwtToken: 'jwt', projectId: 'project-1' })
+  try {
+    const sandbox = await client.v2.get('sbx')
+    await expect(sandbox.fs.list('/')).rejects.toMatchObject({ statusCode: status })
+  } finally {
+    await client.close()
+    await api.close()
+  }
+  expect(sent(api).slice(2)).toEqual([['POST', '/sandboxes/sbx/access-token', 'Bearer project-token']])
 })
 
 it('sends a caller token unchanged on a JWT handle and never mints', async () => {

@@ -30,7 +30,7 @@ func TestBuildLogsStreamOutlivesRequestBudget(t *testing.T) {
 			if strings.HasSuffix(request.URL.Path, "build-logs-url") {
 				return &http.Response{
 					StatusCode: 200, Header: http.Header{},
-					Body: io.NopCloser(strings.NewReader(`{"url":"http://logs.invalid/build-logs/images/image"}`)),
+					Body: io.NopCloser(strings.NewReader(`{"url":"https://logs.invalid/build-logs/images/image"}`)),
 				}, nil
 			}
 			reader, writer := io.Pipe()
@@ -72,7 +72,7 @@ func TestBuildLogsObservationTimeoutStopsBody(t *testing.T) {
 			if strings.HasSuffix(request.URL.Path, "build-logs-url") {
 				return &http.Response{
 					StatusCode: 200, Header: http.Header{},
-					Body: io.NopCloser(strings.NewReader(`{"url":"http://logs.invalid/build-logs/images/image"}`)),
+					Body: io.NopCloser(strings.NewReader(`{"url":"https://logs.invalid/build-logs/images/image"}`)),
 				}, nil
 			}
 			reader, writer := io.Pipe()
@@ -111,7 +111,7 @@ func TestBuildLogsSnapshotBudgetIncludesBody(t *testing.T) {
 			if strings.HasSuffix(request.URL.Path, "build-logs-url") {
 				return &http.Response{
 					StatusCode: 200, Header: http.Header{},
-					Body: io.NopCloser(strings.NewReader(`{"url":"http://logs.invalid/build-logs/sandboxes/sbx"}`)),
+					Body: io.NopCloser(strings.NewReader(`{"url":"https://logs.invalid/build-logs/sandboxes/sbx"}`)),
 				}, nil
 			}
 			reader, writer := io.Pipe()

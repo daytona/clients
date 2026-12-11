@@ -548,6 +548,9 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   The read-only `sandbox.accessToken` getter is the sandbox-scoped bearer the
   handle currently authenticates with: from create, a caller override, or a
   minted token. It is `undefined` until known and is never serialized.
+  Toolbox calls (files, processes, git, ...) are sent this token only, never
+  your API key or project token: when the handle holds no valid token and
+  cannot mint one, the call rejects with the mint's error.
   To hand one sandbox to an agent framework, use
   [`sandbox.mcp.endpoint()`](#sandbox-mcp-for-agent-frameworks).
   Sandbox metadata is read-only: use methods such as `setLabels()` to update it

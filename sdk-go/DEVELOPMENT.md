@@ -198,6 +198,12 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   and `AccessTokenExpiresAt` on `sandboxInit` (never on `SandboxInfo`, which
   must stay printable without leaking a credential); caller tokens are never automatically minted
   over. `Refresh` updates observations but preserves a direct URL override.
+  Toolbox requests carry the sandbox token only (`sandboxCredential.bearer`),
+  never the client's credential. A failed mint fails the request when the
+  handle holds no still-valid token; a failed proactive refresh keeps using
+  an unexpired one. A 401 whose re-mint fails surfaces the 401, except a mint
+  answered 403, which surfaces the 403. `mintUnsupported` (a mint answered 405
+  or 501) only stops preview links from minting ports-scoped tokens.
 - `checkDuration(name, value, allowed...)` validates a caller duration option:
   zero (the default) and positive values pass, each sentinel listed in
   `allowed` (`NoWait`, `WaitForever`, `NoTimeout`) passes, any other negative
