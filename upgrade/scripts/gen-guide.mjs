@@ -51,15 +51,17 @@ function gpuRow(receiver, entry, language) {
   const gpu = mapping.gpu[language];
   const quote = (text) => (language === 'py' ? JSON.stringify(text) : `'${text}'`);
   const [named, wire] = Object.entries(mapping.gpu.v2Types).find(([name]) => Object.hasOwn(mapping.gpu.v0Types, name));
+  const v2Only = Object.entries(mapping.gpu.v2Types).find(([name]) => !Object.hasOwn(mapping.gpu.v0Types, name))?.[1] ?? wire;
   const [unnamed, unnamedWire] = Object.entries(mapping.gpu.v0Types).find(([name]) => !Object.hasOwn(mapping.gpu.v2Types, name));
   const asks = language === 'py' ? `${gpu.resources[0]}(${gpu.count}=..., ${gpu.type}=...)` : `{ ${gpu.parameter}: { ${gpu.count}, ${gpu.type} } }`;
   const notes = [
     `differs; when the resources ask for GPUs (a ${gpu.count} that is not a numeric literal zero such as 0, 0.0 or -0, or a ${gpu.type} and no ${gpu.count}; a numeric literal ${gpu.count} of zero keeps the create above)`,
     ...entry.gpu.notes[language],
     `a ${gpu.count} that is not a numeric literal also gets this note: ${gpu.countAsWritten}`,
+    `a whole-number literal ${gpu.count} is written as an integer (2.0 and 2e0 become 2); a numeric literal v2 refuses (a fraction, a negative number, or one beyond the integers a double holds exactly) is passed as written with a note`,
     ...(entry.gpu.dockerfileNotes?.[language] ?? []).map((note) =>
       `when ${mapping.dockerfileImage[language].parameter} is also ${mapping.dockerfileImage[language].type}.${mapping.dockerfileImage[language].method}(...): ${note}`),
-    `${gpu.type}: a 0.x type is passed as its lowercase name (${gpu.gpuType}.${named} becomes ${quote(wire)}); one v2 ${gpu.gpuType} does not name (${gpu.gpuType}.${unnamed} becomes ${quote(unnamedWire.toLowerCase())}) also gets a note; a type name string neither version knows is passed as written, with the same note`,
+    `${gpu.type}: a 0.x ${gpu.gpuType} member is passed as its lowercase name (${gpu.gpuType}.${named} becomes ${quote(wire)}), and so is a type name string either version knows, in any case (${quote(mapping.gpu.v0Types[named])} becomes ${quote(wire)}, ${quote(v2Only.toUpperCase())} becomes ${quote(v2Only)}); a type v2 ${gpu.gpuType} does not name (${gpu.gpuType}.${unnamed} becomes ${quote(unnamedWire.toLowerCase())}) also gets a note; a type name string neither version knows is passed as written, with the same note; a literal that is not a string (a number, a boolean, ${language === 'py' ? 'None' : 'null'}) is passed as written with a note that v2 refuses it`,
     `${language === 'py' ? 'an == or !=' : 'an ===, !==, == or !='} comparison of an uppercase 0.x type name (${quote(mapping.gpu.v0Types[named])}) with a read of a ${gpu.type} field${language === 'py' ? ' (by name or getattr, or its .value)' : ' (by name or a literal key)'}, and a ${language === 'py' ? 'case of a match' : 'case of a switch'} on such a read, in a file that ${language === 'py' ? 'imports the SDK or loads it with importlib.import_module or __import__' : 'imports, re-exports, requires or import()s the SDK'} gets a suggestion to compare with the lowercase name`,
     `any other read of a 0.x ${gpu.gpuType} member (${gpu.gpuType}.${named}) gets a suggestion to use its lowercase type name when the value moves to v2`,
   ].map(cell).join('; ');
