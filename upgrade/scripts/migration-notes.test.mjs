@@ -159,4 +159,8 @@ test('the GPU create forms carry the GPU arguments and the guide shows them', ()
   for (const [name, value] of Object.entries(mapping.gpu.v2Types)) assert.equal(value, value.toLowerCase(), name);
   for (const [name, value] of Object.entries(mapping.gpu.v0Types)) assert.equal(value, value.toUpperCase(), name);
   assert.ok(Object.keys(mapping.gpu.v2Types).some((name) => Object.hasOwn(mapping.gpu.v0Types, name)));
+  // And: a member both majors name has the same value, uppercase in 0.x and lowercase in 2.x.
+  for (const [name, value] of Object.entries(mapping.gpu.v2Types)) {
+    if (Object.hasOwn(mapping.gpu.v0Types, name)) assert.equal(value, mapping.gpu.v0Types[name].toLowerCase(), name);
+  }
 });
