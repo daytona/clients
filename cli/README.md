@@ -480,8 +480,8 @@ network-policy flags, the lifecycle flags, `--server-wait`, `--create-ttl`,
 `--idempotency-key`, `--region` and `--file`. GPU sandboxes are never
 persistent: `stop`, `start`, `pause` and `resume` do not apply,
 `--on-lifecycle-timeout` and `--on-idle-timeout` take only `delete`, and
-`sandbox fork` refuses a GPU sandbox (exit 6). Delete a GPU sandbox when you
-are done with it.
+`sandbox fork` refuses a GPU sandbox (exit 6). `sandbox logs` and `sandbox cp`
+work as on a Linux sandbox. Delete a GPU sandbox when you are done with it.
 
 A `gb10` create takes `--gpu-count 1`, an image imported from a registry and
 no other type beside `gb10`, and takes no `--env`, `--secret`, `--user`,

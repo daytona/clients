@@ -94,6 +94,7 @@ func TestSignFileURL_postsTheContractBodyAndReturnsTheURLVerbatim(t *testing.T) 
 	}{
 		{name: "linux download", class: "linux", method: http.MethodGet, wantPath: "/sandboxes/sbx/files/sign"},
 		{name: "macOS upload", class: "macos", method: http.MethodPost, wantPath: "/sandboxes/sbx/files/sign"},
+		{name: "GPU download", class: "gpu", method: http.MethodGet, wantPath: "/sandboxes/sbx/files/sign"},
 		{name: "lowercase method is normalized", class: "linux", method: "post", wantPath: "/sandboxes/sbx/files/sign"},
 	}
 	for _, tc := range cases {

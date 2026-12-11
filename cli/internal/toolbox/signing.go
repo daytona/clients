@@ -65,7 +65,7 @@ var signedFileNow = time.Now
 // client to the CLI's usual exit codes.
 func SignFileURL(ctx context.Context, apiClient *api.Client, detailClass, sandboxID, method, filePath string, ttl time.Duration) (string, error) {
 	switch detailClass {
-	case "linux", "macos":
+	case "linux", "macos", "gpu":
 	default:
 		return "", cerr.Usage("signed file transfers are not available for sandbox class %q", detailClass)
 	}

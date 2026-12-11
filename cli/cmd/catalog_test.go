@@ -491,9 +491,11 @@ func TestCommandHelpers_coverPagingAndTables(t *testing.T) {
 	_, err = sandboxLogsPath(gen.Sandbox{Id: "id", Class: "unsupported"}, true)
 	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
 	for _, entrypoint := range []bool{false, true} {
-		path, err := sandboxLogsPath(gen.Sandbox{Id: "id", Class: "macos"}, entrypoint)
-		require.NoError(t, err)
-		require.Equal(t, map[bool]string{false: "/sandboxes/id/console-logs", true: "/sandboxes/id/logs"}[entrypoint], path)
+		for _, class := range []gen.SandboxClass{"macos", "gpu"} {
+			path, err := sandboxLogsPath(gen.Sandbox{Id: "id", Class: class}, entrypoint)
+			require.NoError(t, err, class)
+			require.Equal(t, map[bool]string{false: "/sandboxes/id/console-logs", true: "/sandboxes/id/logs"}[entrypoint], path)
+		}
 	}
 	require.Equal(t, "42", strconv.Itoa(42))
 }
