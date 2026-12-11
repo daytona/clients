@@ -83,11 +83,21 @@ it('maps every snapshot list filter and returns only the requested page', async 
   // Given a typed snapshot page with a continuation cursor.
   const { http, requests } = artifactApi({ snapshots: [snapshotWire()], next_cursor: 'next-snapshot' })
   // When listing one filtered page.
-  const page = await new SnapshotsService(INTERNAL, http).list({ cursor: 'first', limit: 2, name: 'saved', sandboxId: 'sbx' })
+  const page = await new SnapshotsService(INTERNAL, http).list({ cursor: 'first', limit: 2, name: 'saved', sandboxId: 'sbx', region: ['us', 'eu'] })
   // Then filters use wire names without automatically following the cursor.
   expect(requests).toHaveLength(1)
-  expect(requests[0]?.params).toEqual({ cursor: 'first', limit: 2, name: 'saved', sandbox_id: 'sbx' })
+  expect(requests[0]?.path).toBe('/snapshots/search')
+  expect(requests[0]?.params).toEqual({ cursor: 'first', limit: 2, name: 'saved', sandbox_id: 'sbx', region_ids: 'us,eu' })
   expect(page).toMatchObject({ items: [{ id: 'snap-one', sandboxClass: 'linux' }], nextCursor: 'next-snapshot' })
+})
+
+it('omits region_ids from snapshot list params when region is not provided', async () => {
+  const { http, requests } = artifactApi({ snapshots: [snapshotWire()], next_cursor: null })
+  await new SnapshotsService(INTERNAL, http).list({ cursor: 'first', limit: 2, name: 'saved', sandboxId: 'sbx' })
+  expect(requests).toHaveLength(1)
+  expect(requests[0]?.path).toBe('/snapshots/search')
+  expect(requests[0]?.params).toEqual({ cursor: 'first', limit: 2, name: 'saved', sandbox_id: 'sbx' })
+  expect(requests[0]?.params).not.toHaveProperty('region_ids')
 })
 
 it.each([

@@ -58,6 +58,7 @@ from ._core import (
     parse_search_page,
     parse_snapshot,
     path_segment,
+    query_text,
     region_selector,
     search_timestamp,
     wait_budget_seconds,
@@ -576,6 +577,30 @@ async def _search_or_list(
     return await transport.send(search)
 
 
+async def _search_only(
+    transport: AsyncTransport,
+    search: RequestSpec,
+    probe: _SearchProbe,
+) -> TransportPayload:
+    """One page from ``search`` with no fallback to a plain list route.
+
+    Used when a filter (such as ``region`` on snapshots) exists only on the
+    search route: falling back would drop the filter silently. Always sends
+    ``search`` even if ``probe`` remembered that search was not served; on
+    success clears ``probe.not_served``, and on 501 ``SEARCH_NOT_CONFIGURED``
+    or 404 sets ``probe.not_served`` and re-raises. Any other error is raised
+    without mutating ``probe``.
+    """
+    try:
+        response = await transport.send(search)
+    except DaytonaError as error:
+        if _search_not_served(error):
+            probe.not_served = True
+        raise
+    probe.not_served = False
+    return response
+
+
 def _refuse_search_name(ref: str, kind: str) -> None:
     """Refuse ``"search"`` as an image or snapshot reference: ``GET /images/search``
     and ``GET /snapshots/search`` are the search routes, so that name cannot be
@@ -770,6 +795,7 @@ class AsyncSnapshotsService:
         *,
         name: Optional[str] = None,
         sandbox_id: Optional[str] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
     ) -> ListResult[Snapshot]:
@@ -779,18 +805,30 @@ class AsyncSnapshotsService:
         snapshot you just captured may be missing until the index catches up; :meth:`get`
         reads it at once) and, on a deployment without search,
         ``GET /snapshots``.
+
+        ``region`` filters by snapshot home region (``region_id``). Pass a
+        single region ID or a sequence of region IDs (any-of). Broader region
+        identifiers (such as geo groups or ``earth``) are expanded server-side.
+        Filtering by ``region`` requires the search route and does not fall
+        back to ``GET /snapshots``.
         """
         params = page_params(cursor, limit)
         if optional_query_text(name, "name") is not None:
             params["name"] = name
         if optional_query_text(sandbox_id, "sandbox_id") is not None:
             params["sandbox_id"] = sandbox_id
-        response = await _search_or_list(
-            self._transport,
-            RequestSpec("GET", "/snapshots/search", params=params),
-            RequestSpec("GET", "/snapshots", params=params),
-            self._search_probe,
-        )
+        if region is not None:
+            params["region_ids"] = query_text(_comma_list("region", region), "region")
+        search_request = RequestSpec("GET", "/snapshots/search", params=params)
+        if "region_ids" in params:
+            response = await _search_only(self._transport, search_request, self._search_probe)
+        else:
+            response = await _search_or_list(
+                self._transport,
+                search_request,
+                RequestSpec("GET", "/snapshots", params=params),
+                self._search_probe,
+            )
         page = expect_list_snapshots_resp(response)
         return ListResult(
             items=[parse_snapshot(item) for item in page.snapshots], next_cursor=page.next_cursor
@@ -801,13 +839,20 @@ class AsyncSnapshotsService:
         *,
         name: Optional[str] = None,
         sandbox_id: Optional[str] = None,
+        region: Optional[Union[str, Sequence[str]]] = None,
         cursor: Optional[str] = None,
         limit: Optional[int] = None,
     ) -> AsyncIterator[Snapshot]:
+        snapshot_region: Optional[Union[str, Sequence[str]]] = (
+            tuple(region)
+            if isinstance(region, SequenceABC) and not isinstance(region, (str, bytes, bytearray))
+            else region
+        )
         async for item in iter_pages(
             lambda next_cursor: self.list(
                 name=name,
                 sandbox_id=sandbox_id,
+                region=snapshot_region,
                 cursor=next_cursor,
                 limit=limit,
             ),

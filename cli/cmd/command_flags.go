@@ -176,7 +176,7 @@ func renamedFlagHint(cmd *cobra.Command, err error) string {
 		return "put --no-wait after the command name (daytona sandbox stop ID --no-wait)"
 	}
 	if name == "region" {
-		return "--region applies only to commands that place or list by region (sandbox create*, sandbox list and search, image list, create and build, reservation create, cpu-type and mac-model list)"
+		return "--region applies only to commands that place or list by region (sandbox create*, sandbox list and search, image list, create and build, snapshot list, reservation create, cpu-type and mac-model list)"
 	}
 	return ""
 }
