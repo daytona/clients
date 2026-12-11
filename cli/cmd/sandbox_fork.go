@@ -22,6 +22,9 @@ func newSandboxForkCommand() *cobra.Command {
 	memory := false
 	cmd := newSandboxActionCommand("fork", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
 		macos := resolved.Detail.Class == workload.ClassMacOS
+		if resolved.Detail.Class == workload.ClassGPU {
+			return nil, "", "", cerr.New(cerr.ExitConflict, "cannot fork sandbox %s: a GPU sandbox cannot be forked", resolved.Detail.Id)
+		}
 		if resolved.Detail.Class != workload.ClassLinux && !macos {
 			return nil, "", "", cerr.New(cerr.ExitConflict, "cannot fork sandbox %s with unknown class %s", resolved.Detail.Id, resolved.Detail.Class)
 		}

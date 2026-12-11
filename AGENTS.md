@@ -550,6 +550,10 @@ TypeScript tool).
   to the method the row's `v2` form calls, and each of those classes to the
   SDK's v2 exports. Today only
   `ptyHandle.sendInput` is direct.
+- **Shared GPU cases.** `upgrade/mapping/gpu-parity-cases.json` holds 0.x
+  GPU statements in both languages and what both tools report for them;
+  both suites run every case. A change to the GPU suggestions adds or
+  updates a case there.
 - **The `--json` report is public.** `upgrade/mapping/report.schema.json`
   stays open so reports from later 2.x releases still validate: no
   `additionalProperties: false`, and each vocabulary lists its values under
@@ -1081,9 +1085,10 @@ TypeScript tool).
   builds an `ImageBuilder`, bounded by its own `build_timeout` /
   `buildTimeoutSeconds`, then creates from the image with the full create
   wait; `create_macos` / `createMacos` creates a macOS sandbox;
-  `create_gpu` / `createGpu` / `CreateGPU` creates a GPU sandbox from a
-  registered image and leaves the handle's class unset until a read reports
-  it (a GB10 sandbox is expected to report `linux`). Sizing is one
+  `create_gpu` / `createGpu` / `CreateGPU` (CLI `sandbox create-gpu`)
+  creates a GPU sandbox from a registered image and leaves the handle's
+  class unset until a read reports it (a GB10 sandbox is expected to report
+  `linux`). Sizing is one
   `resources` entry (`Resources`, `MacosResources`) whose GiB values must be
   whole MiB. `sandbox.fork()` is the only fork entrypoint.
 - **Lifecycle methods wait; create and fork hand back what they observed.**

@@ -23,6 +23,7 @@ import (
 const (
 	ClassLinux = "linux"
 	ClassMacOS = "macos"
+	ClassGPU   = "gpu"
 )
 
 type ResolvedSandbox struct {

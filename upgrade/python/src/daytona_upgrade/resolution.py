@@ -83,10 +83,11 @@ class Resolver:
             for kind, receiver in self.mapping.receivers.items():
                 if name in receiver.types:
                     return "type:" + kind
-            if name in self.mapping.dockerfile_names:
-                # The 0.x Image class and the parameters classes that take it,
-                # as `import daytona; daytona.Image` reads them: a create's
-                # Dockerfile image is then provable (dockerfile_images).
+            if name in self.mapping.proof_names:
+                # The 0.x Image, GpuType and resources classes and the
+                # parameters classes that take them, as `import daytona;
+                # daytona.Image` reads them: a create's Dockerfile image and
+                # GPU resources are then provable (dockerfile_images, gpu_creates).
                 return "module:" + module + "." + name
             if name == "DaytonaConfig":
                 return "type:config"

@@ -64,6 +64,11 @@ def render_optional_arguments(
     return _MARKER.sub(replace, template)
 
 
+def marker_positions(template: str) -> dict[str, int]:
+    """Each optional argument's name in ``template`` and its v0 position."""
+    return {match.group(1): int(match.group(2)) for match in _MARKER.finditer(template)}
+
+
 def call_argument(
     node: ast.Call, name: str, index: int, segment: Callable[[ast.expr], str | None]
 ) -> str | None:

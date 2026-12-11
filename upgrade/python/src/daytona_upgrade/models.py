@@ -78,6 +78,13 @@ class Suggestion:
     dockerfile_notes: tuple[str, ...] | None = None
     # The 0.x parameters class whose image keyword carries that image.
     dockerfile_parameters: str | None = None
+    # The form and notes for a call whose resources provably ask for GPUs
+    # (``Mapping.gpu``), and the 0.x parameters class that carries them.
+    gpu_form: str | None = None
+    gpu_notes: tuple[str, ...] | None = None
+    gpu_parameters: str | None = None
+    # The notes added to the GPU form when the image is a 0.x Dockerfile image.
+    gpu_dockerfile_notes: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -88,6 +95,28 @@ class DockerfileImage:
     type: str
     method: str
     parameter: str
+
+
+@dataclass(frozen=True)
+class GpuResources:
+    """How a 0.x create asks for GPUs, and the GPU type names of both majors."""
+
+    gpu_type: str
+    resources: tuple[str, ...]
+    parameter: str
+    count: str
+    type: str
+    unnamed: str
+    as_written: str
+    count_as_written: str
+    count_invalid: str
+    type_invalid: str
+    comparison: str
+    member_read: str
+    unnamed_read: str
+    # Member name -> value: uppercase in 0.x, lowercase in 2.x.
+    v0_types: dict[str, str]
+    v2_types: dict[str, str]
 
 
 @dataclass(frozen=True)
@@ -114,6 +143,7 @@ class Mapping:
     # Every extra the 2.x distribution defines; others are dropped on migration.
     known_extras: tuple[str, ...] = ()
     dockerfile_image: DockerfileImage | None = None
+    gpu: GpuResources | None = None
 
     @property
     def dockerfile_names(self) -> frozenset[str]:
@@ -131,6 +161,22 @@ class Mapping:
                 ),
             }
         )
+
+    @property
+    def proof_names(self) -> frozenset[str]:
+        """The 0.x classes the create-variant proofs read: the Dockerfile
+        image's, and the GPU type, resources and parameters classes."""
+        if self.gpu is None:
+            return self.dockerfile_names
+        return self.dockerfile_names | {
+            self.gpu.gpu_type,
+            *self.gpu.resources,
+            *(
+                suggestion.gpu_parameters
+                for suggestion in self.suggestions
+                if suggestion.gpu_parameters is not None
+            ),
+        }
 
     @property
     def root_imports(self) -> tuple[str, ...]:
@@ -191,10 +237,17 @@ def load_mapping(path: Path | None = None, tool_version: str | None = None) -> M
             entry["dockerfileImage"]["parameters"]["py"]
             if "dockerfileImage" in entry
             else None,
+            entry["gpu"]["v2"]["py"] if "gpu" in entry else None,
+            tuple(entry["gpu"]["notes"]["py"]) if "gpu" in entry else None,
+            entry["gpu"]["parameters"]["py"] if "gpu" in entry else None,
+            tuple(entry["gpu"]["dockerfileNotes"]["py"])
+            if "dockerfileNotes" in entry.get("gpu", {})
+            else None,
         )
         for entry in raw["suggestions"]
     )
     dockerfile_image = raw.get("dockerfileImage", {}).get("py")
+    gpu = raw.get("gpu")
     return Mapping(
         tuple(raw["rootNames"]["py"]),
         tuple(raw["movedClientMembers"]["py"]),
@@ -229,6 +282,25 @@ def load_mapping(path: Path | None = None, tool_version: str | None = None) -> M
             dockerfile_image["parameter"],
         )
         if dockerfile_image
+        else None,
+        GpuResources(
+            gpu["py"]["gpuType"],
+            tuple(gpu["py"]["resources"]),
+            gpu["py"]["parameter"],
+            gpu["py"]["count"],
+            gpu["py"]["type"],
+            gpu["py"]["unnamed"],
+            gpu["py"]["asWritten"],
+            gpu["py"]["countAsWritten"],
+            gpu["py"]["countInvalid"],
+            gpu["py"]["typeInvalid"],
+            gpu["py"]["comparison"],
+            gpu["py"]["memberRead"],
+            gpu["py"]["unnamedRead"],
+            dict(gpu["v0Types"]),
+            dict(gpu["v2Types"]),
+        )
+        if gpu
         else None,
     )
 

@@ -1,0 +1,200 @@
+{
+  "description": "One 0.x statement per case, in Python and in TypeScript, and what both migration tools report for it under --suggest-v2. Both suites run every case (upgrade/python/tests/test_gpu_parity.py, upgrade/typescript/tests/gpu-parity.test.ts) and render the expected text with their own language's quoting and the mapping's notes. A create is {create: plain} or {create: gpu} with its type (a type name, a list of them, or {asWritten: text}), its count as written (one text, or {py, ts}) and its notes (asWritten, countAsWritten, dockerfile, {unnamed: <member or type name>, value: <type name sent>}, {countInvalid: <count as written>} or {typeInvalid: <item as written>}; a text that differs by language is {py, ts}); {comparison: <0.x name>} and {read: <member>} are the other GPU suggestions. sdk: false runs the case without the header that imports the SDK. Every item a tool reports counts. python: X.Y runs the Python side only on that Python or later (match statements need 3.10; the tool supports 3.9).",
+  "cases": [
+    {
+      "name": "a v2-named type and a count",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(cpu=4, gpu=2, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { cpu: 4, gpu: 2, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "gpu", "type": "h100", "count": "2", "notes": [] }]
+    },
+    {
+      "name": "a list of types v2 does and does not name",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=[sdk.GpuType.B200, \"RTX-4090\", \"h100\"])))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: [sdk.GpuType.B200, 'RTX-4090', 'h100'] } });",
+      "expect": [{ "create": "gpu", "type": ["b200", "rtx-4090", "h100"], "notes": [{ "unnamed": "B200", "value": "b200" }, { "unnamed": "RTX_4090", "value": "rtx-4090" }] }]
+    },
+    {
+      "name": "a type name holding a placeholder and a colon",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=\"X{value}:Y\")))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: 'X{value}:Y' } });",
+      "expect": [{ "create": "gpu", "type": "X{value}:Y", "notes": [{ "unnamed": "X{value}:Y", "value": "X{value}:Y" }] }]
+    },
+    {
+      "name": "a type name neither version knows, kept as written",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=\"myFutureType\")))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: 'myFutureType' } });",
+      "expect": [{ "create": "gpu", "type": "myFutureType", "notes": [{ "unnamed": "myFutureType", "value": "myFutureType" }] }]
+    },
+    {
+      "name": "an uppercase spelling of a v2 type name",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=\"GB10\")))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: 'GB10' } });",
+      "expect": [{ "create": "gpu", "type": "gb10", "notes": [] }]
+    },
+    {
+      "name": "a type selected by name",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1, gpu_type=GpuType[\"H100\"])))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 1, gpuType: GpuType['H100'] } });",
+      "expect": [{ "create": "gpu", "type": "h100", "count": "1", "notes": [] }]
+    },
+    {
+      "name": "a type the tool cannot read",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1, gpu_type=kind)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 1, gpuType: kind } });",
+      "expect": [{ "create": "gpu", "type": { "asWritten": "kind" }, "count": "1", "notes": ["asWritten"] }]
+    },
+    {
+      "name": "a count that is not a numeric literal",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=count, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: count, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "gpu", "type": "h100", "count": "count", "notes": ["countAsWritten"] }]
+    },
+    {
+      "name": "a conditional count",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1 if big else 0)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: big ? 1 : 0 } });",
+      "expect": [{ "create": "gpu", "count": { "py": "1 if big else 0", "ts": "big ? 1 : 0" }, "notes": ["countAsWritten"] }]
+    },
+    {
+      "name": "a count of 0",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=0, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 0, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "plain" }, { "read": "H100" }]
+    },
+    {
+      "name": "a count of 0.0",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=0.0, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 0.0, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "plain" }, { "read": "H100" }]
+    },
+    {
+      "name": "a count of -0",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=-0, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: -0, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "plain" }, { "read": "H100" }]
+    },
+    {
+      "name": "a negative count, which 0.x refused as v2 does, with a note",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=-1, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: -1, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "gpu", "type": "h100", "count": "-1", "notes": [{ "countInvalid": "-1" }] }]
+    },
+    {
+      "name": "an integral count written as a float",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=2.0, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 2.0, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "gpu", "type": "h100", "count": "2", "notes": [] }]
+    },
+    {
+      "name": "an integral count written with an exponent",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1e0)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 1e0 } });",
+      "expect": [{ "create": "gpu", "count": "1", "notes": [] }]
+    },
+    {
+      "name": "a count that is not a whole number",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1.5)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 1.5 } });",
+      "expect": [{ "create": "gpu", "count": "1.5", "notes": [{ "countInvalid": "1.5" }] }]
+    },
+    {
+      "name": "a count beyond the integers a double holds exactly",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 } });",
+      "expect": [{ "create": "gpu", "count": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000", "notes": [{ "countInvalid": "10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" }] }]
+    },
+    {
+      "name": "a hexadecimal zero count",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=0x0, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 0x0, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "plain" }, { "read": "H100" }]
+    },
+    {
+      "name": "a count with digit separators",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1_0)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 1_0 } });",
+      "expect": [{ "create": "gpu", "count": "10", "notes": [] }]
+    },
+    {
+      "name": "a boolean count",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=True)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: true } });",
+      "expect": [{ "create": "gpu", "count": { "py": "True", "ts": "true" }, "notes": [{ "countInvalid": { "py": "True", "ts": "true" } }] }]
+    },
+    {
+      "name": "a string count",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=\"2\")))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: '2' } });",
+      "expect": [{ "create": "gpu", "count": { "py": "\"2\"", "ts": "'2'" }, "notes": [{ "countInvalid": { "py": "\"2\"", "ts": "'2'" } }] }]
+    },
+    {
+      "name": "a type that is a number, not a name",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1, gpu_type=7)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 1, gpuType: 7 } });",
+      "expect": [{ "create": "gpu", "type": { "asWritten": "7" }, "count": "1", "notes": [{ "typeInvalid": "7" }] }]
+    },
+    {
+      "name": "a type list with an empty item",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=[GpuType.H100, None])))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: [GpuType.H100, null] } });",
+      "expect": [{ "create": "gpu", "type": { "asWritten": { "py": "[\"h100\", None]", "ts": "['h100', null]" } }, "notes": [{ "typeInvalid": { "py": "None", "ts": "null" } }] }]
+    },
+    {
+      "name": "a Dockerfile image",
+      "py": "client.create(CreateSandboxFromImageParams(image=Image.from_dockerfile(\"Dockerfile\"), resources=Resources(gpu=1)))",
+      "ts": "await client.create({ image: Image.fromDockerfile('Dockerfile'), resources: { gpu: 1 } });",
+      "expect": [{ "create": "gpu", "count": "1", "notes": ["dockerfile"] }]
+    },
+    {
+      "name": "a member read by name outside a create",
+      "py": "chosen = GpuType[\"B200\"]",
+      "ts": "const chosen = GpuType['B200'];",
+      "expect": [{ "read": "B200" }]
+    },
+    {
+      "name": "a comparison of the type field with an uppercase name",
+      "py": "same = box.gpu_type == \"H100\"",
+      "ts": "const same = box.gpuType === 'H100';",
+      "expect": [{ "comparison": "H100" }]
+    },
+    {
+      "name": "a comparison of the type field read by name with an uppercase name",
+      "py": "same = getattr(box, \"gpu_type\") == \"H100\"",
+      "ts": "const same = box['gpuType'] === 'H100';",
+      "expect": [{ "comparison": "H100" }]
+    },
+    {
+      "name": "a comparison of the type field read with a default",
+      "py": "same = getattr(box, \"gpu_type\", None) == \"H100\"",
+      "ts": "const same = box?.gpuType === 'H100';",
+      "expect": [{ "comparison": "H100" }]
+    },
+    {
+      "name": "cases of a match or switch on the type field",
+      "python": "3.10",
+      "py": "match box.gpu_type:\n    case \"H100\" | \"B200\":\n        pass\n    case \"h100\":\n        pass",
+      "ts": "switch (box.gpuType) { case 'H100': case 'B200': break; case 'h100': break; }",
+      "expect": [{ "comparison": "H100" }, { "comparison": "B200" }]
+    },
+    {
+      "name": "a comparison of another GPU name with an uppercase name",
+      "py": "same = gpu_name == \"H100\"",
+      "ts": "const same = gpuName === 'H100';",
+      "expect": []
+    },
+    {
+      "name": "a comparison of a type field in a file that does not import the SDK",
+      "sdk": false,
+      "py": "same = box.gpu_type == \"H100\"",
+      "ts": "const same = box.gpuType === 'H100';",
+      "expect": []
+    },
+    {
+      "name": "a comparison in a file that loads the SDK at run time",
+      "sdk": false,
+      "py": "import importlib\nsdk = importlib.import_module(\"daytona\")\nsame = box.gpu_type == \"H100\"",
+      "ts": "const sdk = await import('@daytonaio/sdk');\nconst same = box.gpuType === 'H100';",
+      "expect": [{ "comparison": "H100" }]
+    }
+  ]
+}

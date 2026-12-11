@@ -34,6 +34,7 @@ func newSandboxCommand() *cobra.Command {
 		newSandboxCreateCommand(),
 		newSandboxCreateFromSnapshotCommand(),
 		newSandboxCreateMacosCommand(),
+		newSandboxCreateGpuCommand(),
 		newSandboxSearchCommand(),
 		newSandboxListCommand(),
 		newSandboxGetCommand(),

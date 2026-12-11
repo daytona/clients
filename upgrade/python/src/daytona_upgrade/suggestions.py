@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from ._workflow_index import WorkflowIndex
 from .flow import Call, Flow
+from .gpu_creates import gpu_type_comparisons, gpu_type_reads, loads_sdk
 from .lexical import single_line
 from .models import Item, Mapping, SuggestionReport
 from .optional_arguments import call_argument, render_optional_arguments
@@ -57,6 +58,30 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
                 message=message,
             )
         )
+    gpu_notes: set[tuple[int, str]] = set()
+
+    def gpu_note(node: ast.expr, message: str) -> None:
+        statement = flow.statements.get((node.lineno, node.col_offset), node.lineno)
+        if (statement, message) not in gpu_notes:
+            gpu_notes.add((statement, message))
+            comments.setdefault(statement, []).append("daytona-v2: " + message)
+        items.append(
+            Item(
+                file=flow.context.file,
+                line=node.lineno,
+                column=node.col_offset + 1,
+                kind="suggestion",
+                message=message,
+            )
+        )
+
+    def kind(node: ast.expr) -> str:
+        return flow.kinds.get(_span(node), "")
+
+    if loads_sdk(flow.found, index.scopes.nodes, mapping, kind):
+        for node, message in gpu_type_comparisons(index.scopes.nodes, mapping, kind):
+            gpu_note(node, message)
+    gpu_calls: list[ast.Call] = []
     for call in index.suggestion_calls():
         if call.kind == "unproven:client" and call.method in mapping.moved:
             receiver = single_line(call.receiver)
@@ -91,16 +116,37 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
             continue
         emitted.add(key)
         client, sandbox = (single_line(value) for value in receivers(call, owners))
-        # A 0.x Dockerfile image needs its build context: the row's own form for it.
+        # A create that asks for GPUs is create_gpu, and a 0.x Dockerfile
+        # image needs its build context: the row's own form for each.
+        gpu = call.gpu if entry.gpu_form is not None else None
+        if gpu is not None:
+            gpu_calls.append(call.node)
         dockerfile = call.dockerfile_image and entry.dockerfile_form is not None
-        entry_form = entry.dockerfile_form if dockerfile else entry.form
-        entry_notes = (entry.dockerfile_notes or ()) if dockerfile else entry.notes
-        category = "differs" if dockerfile else entry.category
+        if gpu is not None:
+            # A Dockerfile image needs its build step before create_gpu too.
+            entry_form = entry.gpu_form
+            entry_notes = (
+                *(entry.gpu_notes or ()),
+                *((entry.gpu_dockerfile_notes or ()) if call.dockerfile_image else ()),
+            )
+        elif dockerfile:
+            entry_form = entry.dockerfile_form
+            entry_notes = entry.dockerfile_notes or ()
+        else:
+            entry_form = entry.form
+            entry_notes = entry.notes
+        category = "differs" if gpu is not None or dockerfile else entry.category
         form = (
             owners.render(
                 render_optional_arguments(
                     entry_form,
-                    lambda name, position, node=call.node: _single(
+                    (
+                        lambda name, _position, arguments=gpu.arguments: _single(
+                            arguments.get(name)
+                        )
+                    )
+                    if gpu is not None
+                    else lambda name, position, node=call.node: _single(
                         call_argument(node, name, position, flow.text.segment)
                     ),
                 ),
@@ -117,6 +163,10 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
             .replace("{sandbox}", sandbox)
             for note in entry_notes
         ]
+        # The notes on how the GPU arguments were rendered quote source text,
+        # so no placeholder in them is filled.
+        if gpu is not None:
+            notes.extend(gpu.notes)
         docs = mapping.docs + "#" + entry.anchor
         manual_client = (
             call.kind.startswith("client.")
@@ -217,6 +267,13 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
                     },
                 }
             )
+    for node, message in gpu_type_reads(
+        index.scopes.nodes,
+        mapping,
+        lambda node: flow.kinds.get(_span(node), ""),
+        lambda node: any(_within(node, call) for call in gpu_calls),
+    ):
+        gpu_note(node, message)
     return Guidance(
         {line: [*headers.get(line, []), *block] for line, block in comments.items()},
         tuple(items),
@@ -275,6 +332,24 @@ def workflow_methods(producer: Call, flow: Flow | WorkflowIndex) -> list[str]:
         if name not in result:
             result.append(name)
     return result
+
+
+def _span(node: ast.expr) -> tuple[int, int, int, int]:
+    return (
+        node.lineno,
+        node.col_offset,
+        node.end_lineno or node.lineno,
+        node.end_col_offset or node.col_offset,
+    )
+
+
+def _within(node: ast.expr, outer: ast.expr) -> bool:
+    start, column, end, end_column = _span(outer)
+    first, first_column, last, last_column = _span(node)
+    return (start, column) <= (first, first_column) and (last, last_column) <= (
+        end,
+        end_column,
+    )
 
 
 def _single(text: str | None) -> str | None:
