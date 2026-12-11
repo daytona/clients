@@ -44,6 +44,14 @@ func (s *Sandbox) ToJSON() SandboxHandleJSON {
 	if info.Labels != nil {
 		result.Labels = &info.Labels
 	}
+	if info.Desktop != nil {
+		result.Desktop = &SandboxDesktopJSON{
+			Environment: info.Desktop.Environment, RawEnvironment: info.Desktop.RawEnvironment,
+			Resolution: SandboxDesktopResolutionJSON{
+				Width: info.Desktop.Resolution.Width, Height: info.Desktop.Resolution.Height,
+			},
+		}
+	}
 	if info.jsonKnown.resources {
 		result.CPU, result.Memory, result.Disk = &info.Resources.CPU, &info.Resources.MemoryGiB, &info.Resources.DiskGiB
 	}

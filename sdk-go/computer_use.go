@@ -39,7 +39,9 @@ func (c *ComputerUse) Recordings() *ComputerUseRecordings {
 	return &ComputerUseRecordings{s: c.s}
 }
 
-// ComputerUseResolution is a desktop size in pixels (1024x768, 1280x720 or 1920x1080).
+// ComputerUseResolution is a desktop size in pixels (1024x768, 1280x720 or 1920x1080):
+// the running desktop's size, which ComputerUse.Start / Restart take. The
+// settings a sandbox is created with are DesktopConfig / DesktopResolution.
 type ComputerUseResolution struct {
 	// Width is the horizontal pixel count.
 	Width int `json:"width"`

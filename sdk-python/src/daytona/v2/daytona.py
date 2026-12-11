@@ -79,12 +79,14 @@ from ._core import (
     search_params,
     wait_budget_seconds,
 )
+from ._desktop_core import desktop_config_body
 from ._events import WaitHub, attach_hub, detach_hub, endpoint_from_headers
 from ._gen.api import Sandbox as SandboxDto
 from ._gen.api import SandboxListItem
 from ._otel import load_opentelemetry_support
 from ._pages import iter_pages
 from ._transport import DEFAULT_REQUEST_TIMEOUT_SECONDS, AsyncTransport
+from .desktop import DesktopConfig
 from .errors import (
     AuthenticationError,
     ClientClosedError,
@@ -159,6 +161,7 @@ CreateConfigValue = (
     | Sequence[VolumeMount]
     | Sequence[Union[str, SandboxSecretAttachment]]
     | NetworkPolicyInput
+    | DesktopConfig
     | None
 )
 CreateConfig = dict[str, CreateConfigValue]
@@ -299,6 +302,7 @@ class AsyncDaytona:
         env: Optional[Mapping[str, str]] = None,
         labels: Optional[Mapping[str, str]] = None,
         resources: Optional[Resources] = None,
+        desktop: DesktopConfig | None = None,
         ports: Optional[Sequence[PortMapping]] = None,
         volumes: Optional[Sequence[VolumeMount]] = None,
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
@@ -333,6 +337,16 @@ class AsyncDaytona:
         a project lifecycle default overrides it, the platform lifetime timeout
         pauses persistent Linux sandboxes after 300 seconds (not an idle timeout);
         delete erases their writable state.
+
+        ``desktop`` (:class:`DesktopConfig`) provisions a Linux desktop;
+        ``{}`` asks for the server's default, XFCE at 1280x720. Whether desktop
+        creates are available depends on the deployment: where they are not,
+        the create raises :class:`FeatureNotEnabledError` (403
+        ``FEATURE_NOT_ENABLED``). The sandbox's limits (``Resources.cpu_max`` /
+        ``memory_max``, or their defaults) must be at least 1 core and 2 GiB
+        for XFCE, 2 cores and 8 GiB for GNOME; lower limits raise
+        :class:`BadRequestError`. Read the settings back with
+        ``sandbox.desktop`` after :meth:`AsyncSandbox.refresh_data`.
 
         **Waiting.** The server holds this create briefly, so a sandbox that
         reaches ``started`` within that hold returns in one round trip; the SDK
@@ -448,6 +462,7 @@ class AsyncDaytona:
             region=region,
             wait_seconds=wait_seconds,
             create_timeout_seconds=create_timeout_seconds,
+            desktop=desktop,
         )
         return await self._create_with_wait(
             config,
@@ -478,6 +493,7 @@ class AsyncDaytona:
         region: Optional[str],
         wait_seconds: int,
         create_timeout_seconds: Optional[int],
+        desktop: Optional[DesktopConfig] = None,
     ) -> CreateConfig:
         _validate_wait(wait_seconds)  # None is refused, not the default
         config = _merge_create_params(
@@ -503,6 +519,11 @@ class AsyncDaytona:
         )
         if network_policy is not _UNSET_NETWORK_POLICY:
             config["network_policy"] = network_policy
+        # A checked copy, read once: later changes to the caller's object reach
+        # neither the check nor the request.
+        desktop_body = desktop_config_body(desktop)
+        if desktop_body is not None:
+            config["desktop"] = desktop_body
         return config
 
     async def create_from_snapshot(
@@ -775,6 +796,7 @@ class AsyncDaytona:
         env: Optional[Mapping[str, str]] = None,
         labels: Optional[Mapping[str, str]] = None,
         resources: Optional[Resources] = None,
+        desktop: DesktopConfig | None = None,
         ports: Optional[Sequence[PortMapping]] = None,
         volumes: Optional[Sequence[VolumeMount]] = None,
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
@@ -834,28 +856,28 @@ class AsyncDaytona:
         _validate_wait(wait_seconds)
         # Every create option is validated before the (billed) build: a caller
         # error must not cost a build first. The image id is not known yet.
-        _create_body(
-            self._linux_create_config(
-                "img_pending",
-                name=name,
-                env=env,
-                labels=labels,
-                resources=resources,
-                ports=ports,
-                volumes=volumes,
-                secrets=secrets,
-                spot=spot,
-                persistent=persistent,
-                user=user,
-                lifecycle_policy=lifecycle_policy,
-                network_policy=network_policy,
-                cpu_arch=cpu_arch,
-                cpu_type=cpu_type,
-                region=region,
-                wait_seconds=wait_seconds,
-                create_timeout_seconds=create_timeout_seconds,
-            )
+        checked = self._linux_create_config(
+            "img_pending",
+            name=name,
+            env=env,
+            labels=labels,
+            resources=resources,
+            ports=ports,
+            volumes=volumes,
+            secrets=secrets,
+            spot=spot,
+            persistent=persistent,
+            user=user,
+            lifecycle_policy=lifecycle_policy,
+            network_policy=network_policy,
+            cpu_arch=cpu_arch,
+            cpu_type=cpu_type,
+            region=region,
+            wait_seconds=wait_seconds,
+            create_timeout_seconds=create_timeout_seconds,
+            desktop=desktop,
         )
+        _create_body(checked)
         _resolve_idempotency_key(idempotency_key, name)
         image_options_body(idle_expiry_seconds=idle_expiry_seconds, region=region, cpu_arch=cpu_arch)
         # 0, None or above the timer maximum (a huge integer included) is no limit.
@@ -924,8 +946,10 @@ class AsyncDaytona:
                 image_id=image.id,
                 build_error=image.error,
             )
-        return await self.create(
-            image.id,
+        # Created as create() creates it, with the desktop copy checked above.
+        built = _require_image_source(image.id)
+        config = self._linux_create_config(
+            built,
             name=name,
             env=env,
             labels=labels,
@@ -941,9 +965,17 @@ class AsyncDaytona:
             cpu_arch=cpu_arch,
             cpu_type=cpu_type,
             region=region,
-            idempotency_key=idempotency_key,
             wait_seconds=wait_seconds,
             create_timeout_seconds=create_timeout_seconds,
+        )
+        if "desktop" in checked:
+            config["desktop"] = checked["desktop"]
+        return await self._create_with_wait(
+            config,
+            idempotency_key=idempotency_key,
+            sandbox_class="linux",
+            image_ref=_source_image_ref(built),
+            snapshot_ref=None,
         )
 
     async def _create_with_wait(
@@ -1743,11 +1775,15 @@ class AsyncDaytona:
             # One unreadable item must not fail the page: this handle keeps no
             # toolbox and says so with the explicit error on first toolbox use.
             return sandbox
-        return self._sandbox_from_sandbox(
+        resolved = self._sandbox_from_sandbox(
             detail,
             access_token=access_token,
             access_token_expires_at=access_token_expires_at,
         )
+        if resolved.desktop is None and sandbox.desktop is not None:
+            # A detail that omits the desktop the item reported keeps the item's.
+            resolved._info = dataclasses.replace(resolved._info, desktop=sandbox.desktop)
+        return resolved
 
     def _toolbox_transport(
         self,
@@ -2164,6 +2200,9 @@ def _create_body(config: CreateConfig) -> CreateBody:
         if isinstance(spot, bool):
             body["spot"] = spot
     if route == "linux" and source_kind == "image":
+        desktop = desktop_config_body(config.get("desktop"))
+        if desktop is not None:
+            body["desktop"] = desktop
         cpu_arch = config.get("cpu_arch")
         if isinstance(cpu_arch, str):
             body["cpu_arch"] = cpu_arch

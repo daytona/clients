@@ -19,6 +19,7 @@ from typing_extensions import Self
 from .. import sandbox as _async
 from .._bridge import SyncBridge
 from ..build_logs import BuildLogEventCallback, BuildLogFollowResult, BuildLogsCallback
+from ..desktop import DesktopSettings
 from ..types import (
     Image,
     ImageRef,
@@ -784,6 +785,24 @@ class Sandbox:
         ``create*()`` or ``fork()`` handle whose wait read nothing).
         """
         return self._impl.created_at
+
+    @property
+    def desktop(self) -> DesktopSettings | None:
+        """The desktop settings the sandbox was created with (:class:`DesktopSettings`).
+
+        Not live state: ``computer_use.display.info()`` reports the live
+        display size. Read from every response that carries it: ``get()``,
+        ``refresh_data()`` and ``list()`` / ``search()`` items. ``None`` for a
+        sandbox without a desktop, and on a ``create*()`` or ``fork()`` handle
+        until a read, since those responses have no such field
+        (``refresh_data()`` reads it). A wait's batched read, whose items omit
+        it, keeps the value the handle has. A ``list()`` / ``search()`` item
+        also keeps its own value when the detail read for its toolbox omits
+        the field, while ``refresh_data()`` takes the detail as it is: one
+        that omits the field clears the value. A detail of a sandbox with a
+        desktop always carries it.
+        """
+        return self._impl.desktop
 
     @property
     def disk(self) -> Optional[float]:

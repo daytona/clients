@@ -74,6 +74,7 @@ from ._core import (
     sandbox_state,
     wait_budget_seconds,
 )
+from ._desktop_core import desktop_settings_from_wire
 from ._events import (
     WaitHub,
     WaitOutcome,
@@ -104,6 +105,7 @@ from .build_logs import (
     read_build_logs,
 )
 from .computer_use import AsyncComputerUseService
+from .desktop import DesktopSettings
 from .docker import AsyncDockerService
 from .errors import (
     ClientClosedError,
@@ -253,6 +255,7 @@ class AsyncSandbox:
             "raw_sandbox_class",
             "mac_boot_mode",
             "persistent",
+            "desktop",
             "spot",
             "spot_evicted_at",
             "gpu_count",
@@ -526,6 +529,24 @@ class AsyncSandbox:
         pause/resume; ``None`` until known.
         """
         return self._info.persistent
+
+    @property
+    def desktop(self) -> DesktopSettings | None:
+        """The desktop settings the sandbox was created with (:class:`DesktopSettings`).
+
+        Not live state: ``computer_use.display.info()`` reports the live
+        display size. Read from every response that carries it: ``get()``,
+        ``refresh_data()`` and ``list()`` / ``search()`` items. ``None`` for a
+        sandbox without a desktop, and on a ``create*()`` or ``fork()`` handle
+        until a read, since those responses have no such field
+        (``refresh_data()`` reads it). A wait's batched read, whose items omit
+        it, keeps the value the handle has. A ``list()`` / ``search()`` item
+        also keeps its own value when the detail read for its toolbox omits
+        the field, while ``refresh_data()`` takes the detail as it is: one
+        that omits the field clears the value. A detail of a sandbox with a
+        desktop always carries it.
+        """
+        return self._info.desktop
 
     @property
     def spot(self) -> Optional[bool]:
@@ -918,6 +939,15 @@ class AsyncSandbox:
             payload["rawSandboxClass"] = info.raw_sandbox_class
         if info.persistent is not None:
             payload["persistent"] = info.persistent
+        if info.desktop is not None:
+            payload["desktop"] = {
+                "environment": info.desktop.environment,
+                "rawEnvironment": info.desktop.raw_environment,
+                "resolution": {
+                    "width": info.desktop.resolution.width,
+                    "height": info.desktop.resolution.height,
+                },
+            }
         if info.spot is not None:
             payload["spot"] = info.spot
         if info.spot_evicted_at is not None:
@@ -2636,6 +2666,9 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "raw_sandbox_class": ("class", "var_class"),
     "mac_boot_mode": ("mac_boot_mode",),
     "persistent": ("persistent",),
+    # Batch-wait items omit it (the contract): a carried one replaces the
+    # handle's, an omitted one keeps it.
+    "desktop": ("desktop",),
     "spot": ("spot",),
     "spot_evicted_at": ("spot_evicted_at",),
     "gpu_count": ("gpu_count",),
@@ -2682,6 +2715,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         raw_sandbox_class=raw_class,
         mac_boot_mode=_wire_text(data.get("mac_boot_mode")),
         persistent=persistent if isinstance(persistent, bool) else None,
+        desktop=desktop_settings_from_wire(data.get("desktop")),
         spot=spot if isinstance(spot, bool) else None,
         spot_evicted_at=parse_timestamp(data.get("spot_evicted_at")),
         gpu_count=gpu_count if isinstance(gpu_count, int) and not isinstance(gpu_count, bool) else None,

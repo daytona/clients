@@ -31,6 +31,7 @@ from typing import (
 from typing_extensions import NotRequired, Required, Self
 
 from . import _gen
+from .desktop import DesktopSettings, DesktopSettingsJSON
 from .errors import create_error
 
 MacReservationStatus = Literal[
@@ -648,6 +649,7 @@ class _SandboxInfo:
     raw_sandbox_class: Optional[str] = None
     mac_boot_mode: Optional[MacBootMode] = None
     persistent: Optional[bool] = None
+    desktop: DesktopSettings | None = None
     spot: Optional[bool] = None
     spot_evicted_at: Optional[datetime] = None
     gpu_count: Optional[int] = None
@@ -717,6 +719,7 @@ class SandboxHandleJSON(TypedDict, total=False):
     sandboxClass: Literal["linux", "macos", "gpu", "unknown"]
     rawSandboxClass: str
     persistent: bool
+    desktop: DesktopSettingsJSON
     spot: bool
     spotEvictedAt: str
     gpuCount: int

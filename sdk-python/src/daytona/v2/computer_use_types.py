@@ -8,6 +8,7 @@ from datetime import datetime
 from typing import Dict, Literal, Optional, TypeGuard, Union
 
 from . import _gen
+from .desktop import ComputerUseResolution
 from .types import JsonValue
 
 ComputerUseMouseButton = Literal["left", "right", "middle"]
@@ -197,14 +198,6 @@ ComputerUseStatusResponse = Union[
     ComputerUseFailedStatus,
     ComputerUseUnknownStatus,
 ]
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class ComputerUseResolution:
-    """A desktop resolution in pixels: 1024x768, 1280x720 or 1920x1080."""
-
-    width: int
-    height: int
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

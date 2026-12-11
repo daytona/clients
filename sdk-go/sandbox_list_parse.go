@@ -97,6 +97,10 @@ func (c *Client) pageHandle(ctx context.Context, observation sandboxObservation)
 		detail, err := c.getSandbox(ctx, source.info.ID)
 		switch {
 		case err == nil:
+			// A detail that omits the desktop the item reported keeps the item's.
+			if detail.info.Desktop == nil {
+				detail.info.Desktop = clonePointer(source.info.Desktop)
+			}
 			source = detail
 		case ctx.Err() != nil, errors.Is(err, ErrClientClosed):
 			return nil, err

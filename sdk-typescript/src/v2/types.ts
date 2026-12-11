@@ -4,6 +4,8 @@
  */
 
 import type { OtelApiLike } from './http.js'
+import type { DesktopConfig, DesktopSettings } from './desktop.js'
+export type { DesktopConfig, DesktopEnvironment, DesktopSettings, DesktopResolution } from './desktop.js'
 import { optionKeys } from './options.js'
 /** Public V2 SDK types. */
 
@@ -190,6 +192,13 @@ export interface SandboxHandleJSON {
   readonly labels?: Readonly<Record<string, string>>
   readonly region?: string
   readonly persistent?: boolean
+  /**
+   * The stored desktop settings, once a response carried them (create and fork
+   * responses have no such field): those of the create, or for a sandbox
+   * restored from a snapshot or forked, those captured from its source. Not
+   * live display state.
+   */
+  readonly desktop?: DesktopSettings
   readonly spot?: boolean
   readonly spotEvictedAt?: string
   /** The number of GPUs the API reports; absent when no read has reported it, while `0` is a reported count. */
@@ -643,6 +652,16 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
    * Omitted or null uses the server default (false).
    */
   readonly persistent?: boolean
+  /**
+   * Provision a Linux desktop ({@link DesktopConfig}); `{}` asks for the
+   * server's default, XFCE at 1280x720. Whether desktop creates are available
+   * depends on the deployment: where they are not, the create rejects with
+   * `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`). The sandbox's limits
+   * (`resources.cpuMax` / `resources.memoryMax`, or their defaults) must be at
+   * least 1 core and 2 GiB for XFCE, 2 cores and 8 GiB for GNOME; lower limits
+   * reject with `BadRequestError`.
+   */
+  readonly desktop?: DesktopConfig
   readonly volumes?: readonly VolumeMount[]
   readonly env?: Readonly<Record<string, string>>
   readonly resources?: Resources
@@ -837,6 +856,10 @@ export interface SandboxDto {
   /** Whether writable state survives stop/start and, on Linux, memory survives
    * pause/resume; absent on `GET /sandboxes/batch-wait` items. */
   persistent?: boolean | null
+  /** The stored desktop settings (the create's, or for a restored or forked
+   * sandbox its source's); absent when it has no desktop, and on
+   * `GET /sandboxes/batch-wait` snapshots. */
+  desktop?: { readonly environment: string; readonly resolution: { readonly width: number; readonly height: number } } | null
   lifecycle_policy?: SandboxLifecycleDto | null
   /**
    * Present on `GET /sandboxes/search` items; absent

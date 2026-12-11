@@ -8,6 +8,16 @@ from typing import TYPE_CHECKING
 # ruff: noqa: I001, RUF022
 
 from . import codes
+from .desktop import (
+    ComputerUseResolution,
+    DesktopConfig,
+    DesktopEnvironment,
+    DesktopResolution,
+    DesktopResolutionConfig,
+    DesktopResolutionJSON,
+    DesktopSettings,
+    DesktopSettingsJSON,
+)
 from .build_logs import (
     BuildLogChunkEvent,
     BuildLogDoneEvent,
@@ -64,7 +74,6 @@ from .computer_use_types import (
     ComputerUseRecording,
     ComputerUseRecordingsResponse,
     ComputerUseRegion,
-    ComputerUseResolution,
     ComputerUseRestartResponse,
     ComputerUseScreenshotFormat,
     ComputerUseScreenshotResponse,
@@ -410,6 +419,13 @@ VolumeMountV2 = VolumeMount
 # would count as exported. test_v2_all_matches_root_exports pins it to
 # _exports.ROOT_EXPORTS.
 __all__ = [
+    "DesktopConfig",
+    "DesktopEnvironment",
+    "DesktopResolution",
+    "DesktopResolutionConfig",
+    "DesktopResolutionJSON",
+    "DesktopSettings",
+    "DesktopSettingsJSON",
     "AsyncSandboxMcpService",
     "SandboxMcpService",
     "McpEndpoint",
