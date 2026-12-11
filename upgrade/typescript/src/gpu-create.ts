@@ -100,11 +100,13 @@ class GpuTypes {
     }
     const literal = stringValue(value);
     if (literal !== undefined) {
-      const wire = literal.toLowerCase();
-      if (!Object.values(this.gpu.v2Types).includes(wire)) {
-        const name = Object.entries(this.gpu.v0Types).find(([, v0]) => v0.toLowerCase() === wire)?.[0] ?? literal;
-        if (!this.unnamed.has(name)) this.unnamed.set(name, wire);
-      }
+      // A name either major knows is written as v2 spells it (lowercase); any
+      // other name is sent unchanged by createGpu, as by 0.x, so it is kept as written.
+      const lower = literal.toLowerCase();
+      if (Object.values(this.gpu.v2Types).includes(lower)) return quoted(lower);
+      const member = Object.entries(this.gpu.v0Types).find(([, v0]) => v0.toLowerCase() === lower)?.[0];
+      const wire = member === undefined ? literal : lower;
+      if (!this.unnamed.has(member ?? literal)) this.unnamed.set(member ?? literal, wire);
       return quoted(wire);
     }
     this.asWritten = true;

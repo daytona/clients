@@ -65,15 +65,18 @@ await client.create({ image: 'img', resources: { gpu: 8, gpuType: GpuType.MI355X
 it('escapes a type name that needs escaping in a string literal', async () => {
   // Given a GPU create whose type string holds a quote, a backslash and a newline.
   const found = await creates("await client.create({ image: 'img', resources: { gpuType: 'A\\'B\\\\C\\nD\"E' } });\n");
-  // Then the suggested type is a valid literal of the lowercase name.
-  expect(found.map(({ v2 }) => v2)).toEqual(["client.v2.createGpu(image, { region, gpuType: 'a\\'b\\\\c\\nd\"e' })"]);
+  // Then the suggested type is a valid literal of the name, kept as written (no version names it).
+  expect(found.map(({ v2 }) => v2)).toEqual(["client.v2.createGpu(image, { region, gpuType: 'A\\'B\\\\C\\nD\"E' })"]);
 });
 
 it('passes a type it cannot read as written, with a note', async () => {
-  // Given a GPU create whose count and type are variables, one in shorthand.
-  const found = await creates("await client.create({ image: 'img', resources: { gpu: count, gpuType: kind } });\n");
+  // Given GPU creates whose count and type are variables, the type once in shorthand.
+  const found = await creates("await client.create({ image: 'img', resources: { gpu: count, gpuType: kind } });\n" +
+    "const gpuType = kind;\nawait client.create({ image: 'img', resources: { gpu: count, gpuType } });\n");
   // Then both are passed as written, and the notes ask for lowercase names and say a count of 0 keeps create().
-  expect(found.map(({ v2 }) => v2)).toEqual(['client.v2.createGpu(image, { region, gpuType: kind, gpuCount: count })']);
+  expect(found.map(({ v2 }) => v2)).toEqual(['client.v2.createGpu(image, { region, gpuType: kind, gpuCount: count })',
+    'client.v2.createGpu(image, { region, gpuType, gpuCount: count })']);
+  expect(found[1]?.notes).toEqual(found[0]?.notes);
   expect(found[0]?.notes.slice(-2)).toEqual([
     "gpuType is passed as written, but v2 GPU type names are lowercase ('h100', not 'H100'): lower-case a 0.x GpuType or an uppercase type name (gpuType.toLowerCase(), or each item of an array)",
     'gpuCount is passed as written: if it can be 0, that create asked for no GPUs in 0.x, so keep create() for that case (the API refuses a gpuCount below 1)',

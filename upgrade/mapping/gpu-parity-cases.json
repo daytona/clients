@@ -17,7 +17,19 @@
       "name": "a type name holding a placeholder and a colon",
       "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=\"X{value}:Y\")))",
       "ts": "await client.create({ image: 'img', resources: { gpuType: 'X{value}:Y' } });",
-      "expect": [{ "create": "gpu", "type": "x{value}:y", "notes": [{ "unnamed": "X{value}:Y", "value": "x{value}:y" }] }]
+      "expect": [{ "create": "gpu", "type": "X{value}:Y", "notes": [{ "unnamed": "X{value}:Y", "value": "X{value}:Y" }] }]
+    },
+    {
+      "name": "a type name neither version knows, kept as written",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=\"myFutureType\")))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: 'myFutureType' } });",
+      "expect": [{ "create": "gpu", "type": "myFutureType", "notes": [{ "unnamed": "myFutureType", "value": "myFutureType" }] }]
+    },
+    {
+      "name": "an uppercase spelling of a v2 type name",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=\"GB10\")))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: 'GB10' } });",
+      "expect": [{ "create": "gpu", "type": "gb10", "notes": [] }]
     },
     {
       "name": "a type selected by name",

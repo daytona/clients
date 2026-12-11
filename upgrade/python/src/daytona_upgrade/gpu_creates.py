@@ -338,17 +338,22 @@ class _GpuTypes:
             self.unnamed.setdefault(member, value)
             return _quoted(value)
         if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            value = node.value.lower()
-            if value not in self.gpu.v2_types.values():
-                name = next(
-                    (
-                        member
-                        for member, wire in self.gpu.v0_types.items()
-                        if wire.lower() == value
-                    ),
-                    node.value,
-                )
-                self.unnamed.setdefault(name, value)
+            # A name either major knows is written as v2 spells it (lowercase);
+            # any other name is sent unchanged by create_gpu, as by 0.x, so it
+            # is kept as written.
+            lower = node.value.lower()
+            if lower in self.gpu.v2_types.values():
+                return _quoted(lower)
+            member = next(
+                (
+                    member
+                    for member, wire in self.gpu.v0_types.items()
+                    if wire.lower() == lower
+                ),
+                None,
+            )
+            value = node.value if member is None else lower
+            self.unnamed.setdefault(member or node.value, value)
             return _quoted(value)
         self.as_written = True
         return self.segment(node) or self.gpu.type
