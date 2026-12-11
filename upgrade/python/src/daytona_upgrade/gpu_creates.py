@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+import sys
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
@@ -186,18 +187,30 @@ def gpu_type_comparisons(
                         and _reads_type_field(other, gpu.type, infer)
                     ):
                         found.append((node, message(literal.value)))
-        elif isinstance(node, ast.Match) and _reads_type_field(
-            node.subject, gpu.type, infer
-        ):
-            for case in node.cases:
-                for value in _case_values(case.pattern):
-                    if isinstance(value.value, str) and value.value in names:
-                        found.append((value, message(value.value)))
+        else:
+            for value in _match_case_values(node, gpu.type, infer):
+                if isinstance(value.value, str) and value.value in names:
+                    found.append((value, message(value.value)))
     yield from sorted(found, key=lambda pair: (pair[0].lineno, pair[0].col_offset))
 
 
-def _case_values(pattern: ast.pattern) -> Iterator[ast.Constant]:
+def _match_case_values(
+    node: ast.AST, field: str, infer: Callable[[ast.expr], str]
+) -> Iterator[ast.Constant]:
+    """The literal values the ``case`` patterns of ``node`` compare with,
+    when it is a ``match`` on a read of ``field``. ``match`` exists from
+    Python 3.10; the tool also runs on 3.9, which has no such node."""
+    if sys.version_info < (3, 10):
+        return
+    if isinstance(node, ast.Match) and _reads_type_field(node.subject, field, infer):
+        for case in node.cases:
+            yield from _case_values(case.pattern)
+
+
+def _case_values(pattern: ast.AST) -> Iterator[ast.Constant]:
     """The literal values a ``case`` pattern compares with, through ``|``."""
+    if sys.version_info < (3, 10):
+        return
     if isinstance(pattern, ast.MatchValue) and isinstance(pattern.value, ast.Constant):
         yield pattern.value
     elif isinstance(pattern, ast.MatchOr):

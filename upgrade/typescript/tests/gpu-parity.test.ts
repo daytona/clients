@@ -20,7 +20,7 @@ type Outcome =
   | { readonly create: 'plain' }
   | { readonly create: 'gpu'; readonly type?: string | readonly string[] | { readonly asWritten: string }; readonly count?: Count; readonly notes: readonly Note[] };
 type Note = string | { readonly unnamed: string; readonly value: string };
-type Case = { readonly name: string; readonly sdk?: boolean; readonly py: string; readonly ts: string; readonly expect: readonly Outcome[] };
+type Case = { readonly name: string; readonly sdk?: boolean; readonly python?: string; readonly py: string; readonly ts: string; readonly expect: readonly Outcome[] };
 
 const here = fileURLToPath(new URL('.', import.meta.url));
 const cases = (JSON.parse(readFileSync(join(here, '../../mapping/gpu-parity-cases.json'), 'utf8')) as { readonly cases: readonly Case[] }).cases;

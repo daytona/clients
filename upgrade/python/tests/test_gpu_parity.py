@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import sys
 from pathlib import Path
 from typing import Any
 
@@ -137,7 +138,10 @@ def reported(case: dict[str, Any]) -> list[str]:
 def test_the_python_tool_reports_each_shared_gpu_case_as_the_typescript_tool(
     case: dict[str, Any],
 ) -> None:
-    # Given one 0.x statement of the shared cases.
+    # Given one 0.x statement of the shared cases, in syntax this Python parses.
+    minimum = tuple(int(part) for part in case.get("python", "3.9").split("."))
+    if sys.version_info < minimum:
+        pytest.skip(f"needs Python {case['python']}")
     # When the Python tool suggests v2 for it.
     # Then it reports exactly what the case expects of both tools.
     assert reported(case) == expected(case)
