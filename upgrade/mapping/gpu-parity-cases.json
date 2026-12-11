@@ -1,5 +1,5 @@
 {
-  "description": "One 0.x statement per case, in Python and in TypeScript, and what both migration tools report for it under --suggest-v2. Both suites run every case (upgrade/python/tests/test_gpu_parity.py, upgrade/typescript/tests/gpu-parity.test.ts) and render the expected text with their own language's quoting and the mapping's notes. A create is {create: plain} or {create: gpu} with its type (a type name, a list of them, or {asWritten: text}), its count as written (one text, or {py, ts}) and its notes (unnamed:<member>:<value>, asWritten, countAsWritten, dockerfile); {comparison: <0.x name>} and {read: <member>} are the other GPU suggestions. sdk: false runs the case in a file that does not import the SDK.",
+  "description": "One 0.x statement per case, in Python and in TypeScript, and what both migration tools report for it under --suggest-v2. Both suites run every case (upgrade/python/tests/test_gpu_parity.py, upgrade/typescript/tests/gpu-parity.test.ts) and render the expected text with their own language's quoting and the mapping's notes. A create is {create: plain} or {create: gpu} with its type (a type name, a list of them, or {asWritten: text}), its count as written (one text, or {py, ts}) and its notes (asWritten, countAsWritten, dockerfile, or {unnamed: <member or type name>, value: <type name sent>}); {comparison: <0.x name>} and {read: <member>} are the other GPU suggestions. sdk: false runs the case in a file that does not import the SDK.",
   "cases": [
     {
       "name": "a v2-named type and a count",
@@ -11,7 +11,13 @@
       "name": "a list of types v2 does and does not name",
       "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=[sdk.GpuType.B200, \"RTX-4090\", \"h100\"])))",
       "ts": "await client.create({ image: 'img', resources: { gpuType: [sdk.GpuType.B200, 'RTX-4090', 'h100'] } });",
-      "expect": [{ "create": "gpu", "type": ["b200", "rtx-4090", "h100"], "notes": ["unnamed:B200:b200", "unnamed:RTX_4090:rtx-4090"] }]
+      "expect": [{ "create": "gpu", "type": ["b200", "rtx-4090", "h100"], "notes": [{ "unnamed": "B200", "value": "b200" }, { "unnamed": "RTX_4090", "value": "rtx-4090" }] }]
+    },
+    {
+      "name": "a type name holding a placeholder and a colon",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=\"X{value}:Y\")))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: 'X{value}:Y' } });",
+      "expect": [{ "create": "gpu", "type": "x{value}:y", "notes": [{ "unnamed": "X{value}:Y", "value": "x{value}:y" }] }]
     },
     {
       "name": "a type selected by name",

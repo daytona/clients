@@ -7,6 +7,7 @@ code: upgrade/mapping/gpu-parity-cases.json holds the cases both suites run."""
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 from typing import Any
 
@@ -26,6 +27,14 @@ HEADER = (
 )
 
 
+def fill(template: str, **values: str) -> str:
+    return re.sub(
+        r"\{(\w+)\}",
+        lambda match: values.get(match.group(1), match.group(0)),
+        template,
+    )
+
+
 def expected(case: dict[str, Any]) -> list[str]:
     mapping = load_mapping()
     gpu = mapping.gpu
@@ -36,8 +45,10 @@ def expected(case: dict[str, Any]) -> list[str]:
         if "comparison" in outcome:
             name = outcome["comparison"]
             found.append(
-                gpu.comparison.replace("{literal}", json.dumps(name)).replace(
-                    "{lower}", json.dumps(name.lower())
+                fill(
+                    gpu.comparison,
+                    literal=json.dumps(name),
+                    lower=json.dumps(name.lower()),
                 )
             )
         elif "read" in outcome:
@@ -45,9 +56,12 @@ def expected(case: dict[str, Any]) -> list[str]:
             v0 = gpu.v0_types[name]
             template = gpu.member_read if name in gpu.v2_types else gpu.unnamed_read
             found.append(
-                template.replace("{name}", name)
-                .replace("{v0}", json.dumps(v0))
-                .replace("{value}", json.dumps(gpu.v2_types.get(name, v0.lower())))
+                fill(
+                    template,
+                    name=name,
+                    v0=json.dumps(v0),
+                    value=json.dumps(gpu.v2_types.get(name, v0.lower())),
+                )
             )
         elif outcome["create"] == "plain":
             found.append("create: client.v2.create(image, region=region)")
@@ -72,17 +86,20 @@ def expected(case: dict[str, Any]) -> list[str]:
                 notes.extend(entry.gpu_dockerfile_notes or ())
             notes = [note.replace("{client}", "client") for note in notes]
             for note in outcome["notes"]:
-                if note.startswith("unnamed:"):
-                    _, name, value = note.split(":", 2)
+                if isinstance(note, dict):
                     notes.append(
-                        gpu.unnamed.replace("{name}", name).replace(
-                            "{value}", json.dumps(value)
+                        fill(
+                            gpu.unnamed,
+                            name=note["unnamed"],
+                            value=json.dumps(note["value"]),
                         )
                     )
                 elif note == "asWritten":
                     notes.append(gpu.as_written)
                 elif note == "countAsWritten":
                     notes.append(gpu.count_as_written)
+                elif note != "dockerfile":
+                    raise ValueError(f"{case['name']}: unknown note {note}")
             found.append(
                 f"create: client.v2.create_gpu(image, region=region{arguments}) "
                 + json.dumps(notes)

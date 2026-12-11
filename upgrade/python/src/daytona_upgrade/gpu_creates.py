@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import ast
 import json
+import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
@@ -96,7 +97,7 @@ def gpu_create(
         rendered = _GpuTypes(mapping, gpu, infer, segment)
         arguments[gpu.type] = rendered.expression(kind)
         notes.extend(
-            gpu.unnamed.replace("{name}", name).replace("{value}", _quoted(value))
+            _fill(gpu.unnamed, name=name, value=_quoted(value))
             for name, value in rendered.unnamed.items()
         )
         if rendered.as_written:
@@ -132,9 +133,11 @@ def gpu_type_comparisons(
                 ):
                     yield (
                         node,
-                        gpu.comparison.replace(
-                            "{literal}", _quoted(literal.value)
-                        ).replace("{lower}", _quoted(literal.value.lower())),
+                        _fill(
+                            gpu.comparison,
+                            literal=_quoted(literal.value),
+                            lower=_quoted(literal.value.lower()),
+                        ),
                     )
 
 
@@ -185,9 +188,12 @@ def gpu_type_reads(
         template = gpu.member_read if name in gpu.v2_types else gpu.unnamed_read
         yield (
             node,
-            template.replace("{name}", name)
-            .replace("{v0}", _quoted(v0))
-            .replace("{value}", _quoted(gpu.v2_types.get(name, v0.lower()))),
+            _fill(
+                template,
+                name=name,
+                v0=_quoted(v0),
+                value=_quoted(gpu.v2_types.get(name, v0.lower())),
+            ),
         )
 
 
@@ -302,6 +308,16 @@ def _number(node: ast.expr) -> int | float | None:
         if type(value) is int or type(value) is float:
             return value
     return None
+
+
+def _fill(template: str, **values: str) -> str:
+    """``template`` with each ``{name}`` of ``values`` replaced in one pass,
+    so a value that holds another placeholder stays as written."""
+    return re.sub(
+        r"\{(\w+)\}",
+        lambda match: values.get(match.group(1), match.group(0)),
+        template,
+    )
 
 
 def _quoted(value: str) -> str:

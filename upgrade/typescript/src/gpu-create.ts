@@ -64,9 +64,12 @@ function numberValue(node: Node): number | undefined {
   return undefined;
 }
 
-/** `template` with each placeholder replaced by its value as written (no `$` patterns). */
+/**
+ * `template` with each placeholder replaced by its value as written, in one
+ * pass: no `$` patterns, and a value that holds another placeholder stays.
+ */
 function fill(template: string, values: Readonly<Record<string, string>>): string {
-  return Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, () => value), template);
+  return template.replace(/\{(\w+)\}/g, (placeholder, name: string) => Object.hasOwn(values, name) ? values[name] ?? placeholder : placeholder);
 }
 
 class GpuTypes {

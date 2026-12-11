@@ -18,7 +18,8 @@ type Outcome =
   | { readonly comparison: string }
   | { readonly read: string }
   | { readonly create: 'plain' }
-  | { readonly create: 'gpu'; readonly type?: string | readonly string[] | { readonly asWritten: string }; readonly count?: Count; readonly notes: readonly string[] };
+  | { readonly create: 'gpu'; readonly type?: string | readonly string[] | { readonly asWritten: string }; readonly count?: Count; readonly notes: readonly Note[] };
+type Note = string | { readonly unnamed: string; readonly value: string };
 type Case = { readonly name: string; readonly sdk?: boolean; readonly py: string; readonly ts: string; readonly expect: readonly Outcome[] };
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -33,7 +34,7 @@ const client = new Daytona();
 `;
 const quoted = (value: string): string => `'${value}'`;
 const fill = (template: string, values: Readonly<Record<string, string>>): string =>
-  Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, () => value), template);
+  template.replace(/\{(\w+)\}/g, (placeholder, name: string) => values[name] ?? placeholder);
 
 function expected(found: Case): string[] {
   const mapping = loadMapping();
@@ -57,11 +58,10 @@ function expected(found: Case): string[] {
     const notes = [...entry.gpu?.notes.ts ?? [], ...outcome.notes.includes('dockerfile') ? entry.gpu?.dockerfileNotes?.ts ?? [] : []]
       .map((note) => note.replaceAll('{client}', 'client'));
     for (const note of outcome.notes) {
-      if (note.startsWith('unnamed:')) {
-        const [, name = '', value = ''] = note.split(':');
-        notes.push(fill(gpu.ts.unnamed, { name, value: quoted(value) }));
-      } else if (note === 'asWritten') notes.push(gpu.ts.asWritten);
+      if (typeof note !== 'string') notes.push(fill(gpu.ts.unnamed, { name: note.unnamed, value: quoted(note.value) }));
+      else if (note === 'asWritten') notes.push(gpu.ts.asWritten);
       else if (note === 'countAsWritten') notes.push(gpu.ts.countAsWritten);
+      else if (note !== 'dockerfile') throw new Error(`${found.name}: unknown note ${note}`);
     }
     return `create: client.v2.createGpu(image, { region${args} }) ${JSON.stringify(notes)}`;
   }).sort();
