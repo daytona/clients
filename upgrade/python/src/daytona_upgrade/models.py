@@ -109,6 +109,8 @@ class GpuResources:
     unnamed: str
     as_written: str
     count_as_written: str
+    count_invalid: str
+    type_invalid: str
     comparison: str
     member_read: str
     unnamed_read: str
@@ -290,6 +292,8 @@ def load_mapping(path: Path | None = None, tool_version: str | None = None) -> M
             gpu["py"]["unnamed"],
             gpu["py"]["asWritten"],
             gpu["py"]["countAsWritten"],
+            gpu["py"]["countInvalid"],
+            gpu["py"]["typeInvalid"],
             gpu["py"]["comparison"],
             gpu["py"]["memberRead"],
             gpu["py"]["unnamedRead"],

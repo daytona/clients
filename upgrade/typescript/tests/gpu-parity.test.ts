@@ -18,8 +18,10 @@ type Outcome =
   | { readonly comparison: string }
   | { readonly read: string }
   | { readonly create: 'plain' }
-  | { readonly create: 'gpu'; readonly type?: string | readonly string[] | { readonly asWritten: string }; readonly count?: Count; readonly notes: readonly Note[] };
-type Note = string | { readonly unnamed: string; readonly value: string };
+  | { readonly create: 'gpu'; readonly type?: string | readonly string[] | { readonly asWritten: Text }; readonly count?: Count; readonly notes: readonly Note[] };
+type Text = string | { readonly py: string; readonly ts: string };
+type Note = string | { readonly unnamed: string; readonly value: string } | { readonly countInvalid: Text } | { readonly typeInvalid: Text };
+const ts = (text: Text): string => typeof text === 'string' ? text : text.ts;
 type Case = { readonly name: string; readonly sdk?: boolean; readonly python?: string; readonly py: string; readonly ts: string; readonly expect: readonly Outcome[] };
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -52,13 +54,15 @@ function expected(found: Case): string[] {
     let args = '';
     const type = outcome.type;
     if (type !== undefined) {
-      args += `, gpuType: ${typeof type === 'string' ? quoted(type) : Array.isArray(type) ? `[${type.map(quoted).join(', ')}]` : (type as { readonly asWritten: string }).asWritten}`;
+      args += `, gpuType: ${typeof type === 'string' ? quoted(type) : Array.isArray(type) ? `[${type.map(quoted).join(', ')}]` : ts((type as { readonly asWritten: Text }).asWritten)}`;
     }
     if (outcome.count !== undefined) args += `, gpuCount: ${typeof outcome.count === 'string' ? outcome.count : outcome.count.ts}`;
     const notes = [...entry.gpu?.notes.ts ?? [], ...outcome.notes.includes('dockerfile') ? entry.gpu?.dockerfileNotes?.ts ?? [] : []]
       .map((note) => note.replaceAll('{client}', 'client'));
     for (const note of outcome.notes) {
-      if (typeof note !== 'string') notes.push(fill(gpu.ts.unnamed, { name: note.unnamed, value: quoted(note.value) }));
+      if (typeof note !== 'string' && 'countInvalid' in note) notes.push(fill(gpu.ts.countInvalid, { count: ts(note.countInvalid) }));
+      else if (typeof note !== 'string' && 'typeInvalid' in note) notes.push(fill(gpu.ts.typeInvalid, { value: ts(note.typeInvalid) }));
+      else if (typeof note !== 'string') notes.push(fill(gpu.ts.unnamed, { name: note.unnamed, value: quoted(note.value) }));
       else if (note === 'asWritten') notes.push(gpu.ts.asWritten);
       else if (note === 'countAsWritten') notes.push(gpu.ts.countAsWritten);
       else if (note !== 'dockerfile') throw new Error(`${found.name}: unknown note ${note}`);

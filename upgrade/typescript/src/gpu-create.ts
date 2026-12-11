@@ -77,6 +77,7 @@ function fill(template: string, values: Readonly<Record<string, string>>): strin
 
 class GpuTypes {
   readonly unnamed = new Map<string, string>();
+  readonly invalid: string[] = [];
   asWritten = false;
   constructor(private readonly gpu: Gpu, private readonly mapping: Mapping) {}
 
@@ -109,8 +110,15 @@ class GpuTypes {
       if (!this.unnamed.has(member ?? literal)) this.unnamed.set(member ?? literal, wire);
       return quoted(wire);
     }
+    const text = value.getText();
+    // A literal that is not a string (a number, a boolean, null, undefined) is no type name: v2 refuses it before sending.
+    if (numberValue(value) !== undefined || value.getKind() === SyntaxKind.TrueKeyword || value.getKind() === SyntaxKind.FalseKeyword ||
+      isAbsent(value)) {
+      if (!this.invalid.includes(text)) this.invalid.push(text);
+      return text;
+    }
     this.asWritten = true;
-    return value.getText();
+    return text;
   }
 }
 
@@ -149,8 +157,13 @@ export function gpuCreate(call: CallExpression, mapping: Mapping): GpuCreate | u
     rendered.set(gpu.ts.type, types.expression(kind));
     for (const [name, value] of types.unnamed) notes.push(fill(gpu.ts.unnamed, { name, value: quoted(value) }));
     if (types.asWritten) notes.push(gpu.ts.asWritten);
+    for (const value of types.invalid) notes.push(fill(gpu.ts.typeInvalid, { value }));
   }
   if (count !== undefined && number === undefined) notes.push(gpu.ts.countAsWritten);
+  // A literal count v2 refuses: not a whole number a double holds, or below 1.
+  else if (count !== undefined && number !== undefined && !(Number.isSafeInteger(number) && number >= 1)) {
+    notes.push(fill(gpu.ts.countInvalid, { count: count.getText() }));
+  }
   return { arguments: rendered, notes };
 }
 

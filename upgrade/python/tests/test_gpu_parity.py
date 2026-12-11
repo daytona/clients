@@ -10,7 +10,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -34,6 +34,13 @@ def fill(template: str, **values: str) -> str:
         lambda match: values.get(match.group(1), match.group(0)),
         template,
     )
+
+
+def py(text: object) -> str:
+    """A case text, or its Python side when it differs by language."""
+    if isinstance(text, dict):
+        return str(cast("dict[str, object]", text)["py"])
+    return str(text)
 
 
 def expected(case: dict[str, Any]) -> list[str]:
@@ -71,7 +78,7 @@ def expected(case: dict[str, Any]) -> list[str]:
             if "type" in outcome:
                 kind = outcome["type"]
                 arguments += ", gpu_type=" + (
-                    kind["asWritten"]
+                    py(kind["asWritten"])
                     if isinstance(kind, dict)
                     else "[" + ", ".join(json.dumps(item) for item in kind) + "]"
                     if isinstance(kind, list)
@@ -87,7 +94,13 @@ def expected(case: dict[str, Any]) -> list[str]:
                 notes.extend(entry.gpu_dockerfile_notes or ())
             notes = [note.replace("{client}", "client") for note in notes]
             for note in outcome["notes"]:
-                if isinstance(note, dict):
+                if isinstance(note, dict) and "countInvalid" in note:
+                    notes.append(
+                        fill(gpu.count_invalid, count=py(note["countInvalid"]))
+                    )
+                elif isinstance(note, dict) and "typeInvalid" in note:
+                    notes.append(fill(gpu.type_invalid, value=py(note["typeInvalid"])))
+                elif isinstance(note, dict):
                     notes.append(
                         fill(
                             gpu.unnamed,

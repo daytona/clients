@@ -42,6 +42,7 @@ function gpuResources(value: Record<string, unknown>): GpuResources {
   return { gpuType: string(value['gpuType']), resources: strings(value['resources']), parameter: string(value['parameter']),
     count: string(value['count']), type: string(value['type']),
     unnamed: string(value['unnamed']), asWritten: string(value['asWritten']), countAsWritten: string(value['countAsWritten']),
+    countInvalid: string(value['countInvalid']), typeInvalid: string(value['typeInvalid']),
     comparison: string(value['comparison']),
     memberRead: string(value['memberRead']), unnamedRead: string(value['unnamedRead']) };
 }

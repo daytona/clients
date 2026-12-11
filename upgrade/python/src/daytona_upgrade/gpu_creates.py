@@ -103,9 +103,18 @@ def gpu_create(
         )
         if rendered.as_written:
             notes.append(gpu.as_written)
+        notes.extend(_fill(gpu.type_invalid, value=value) for value in rendered.invalid)
     if count is not None and number is None:
         notes.append(gpu.count_as_written)
+    elif count is not None and number is not None and not _takes_count(number):
+        notes.append(_fill(gpu.count_invalid, count=segment(count) or gpu.count))
     return GpuCreate(arguments, tuple(notes))
+
+
+def _takes_count(number: int | float) -> bool:
+    """Whether v2 takes a literal count: a whole number of at least 1 that
+    a double holds exactly (TypeScript reads the literal as one)."""
+    return 1 <= number <= _MAX_SAFE_INTEGER and float(number).is_integer()
 
 
 def loads_sdk(
@@ -320,6 +329,7 @@ class _GpuTypes:
         self.infer = infer
         self.segment = segment
         self.unnamed: dict[str, str] = {}
+        self.invalid: list[str] = []
         self.as_written = False
 
     def expression(self, node: ast.expr) -> str:
@@ -355,8 +365,17 @@ class _GpuTypes:
             value = node.value if member is None else lower
             self.unnamed.setdefault(member or node.value, value)
             return _quoted(value)
+        text = self.segment(node) or self.gpu.type
+        if (isinstance(node, ast.Constant) and not isinstance(node.value, str)) or (
+            _number(node) is not None
+        ):
+            # A literal that is not a string (a number, a boolean, None) is
+            # no type name: v2 refuses it before sending.
+            if text not in self.invalid:
+                self.invalid.append(text)
+            return text
         self.as_written = True
-        return self.segment(node) or self.gpu.type
+        return text
 
     def member(self, node: ast.expr) -> str | None:
         """The 0.x GpuType member ``node`` provably is."""

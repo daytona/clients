@@ -204,7 +204,7 @@
       }
     },
     "gpu": {
-      "description": "How a 0.x create asks for GPUs, and the GPU type names of both majors. A suggestion with a gpu alternative uses it when the call's parameters provably pass a resources entry that asks for GPUs. The note texts take {name} / {value} (a 0.x member and its lowercase type name), {literal} / {lower} (a compared 0.x type name and its lowercase form), and {v0} (a read member's 0.x value), each value quoted as the language writes a string.",
+      "description": "How a 0.x create asks for GPUs, and the GPU type names of both majors. A suggestion with a gpu alternative uses it when the call's parameters provably pass a resources entry that asks for GPUs. The note texts take {name} / {value} (a 0.x member and its lowercase type name), {literal} / {lower} (a compared 0.x type name and its lowercase form), {v0} (a read member's 0.x value), and {count} (a count as written), each value quoted as the language writes a string.",
       "type": "object",
       "additionalProperties": false,
       "required": [
@@ -674,6 +674,8 @@
         "unnamed",
         "asWritten",
         "countAsWritten",
+        "countInvalid",
+        "typeInvalid",
         "comparison",
         "memberRead",
         "unnamedRead"
@@ -709,6 +711,14 @@
         },
         "countAsWritten": {
           "description": "The note for a GPU count that is not a numeric literal, which may be 0 at run time.",
+          "$ref": "#/$defs/text"
+        },
+        "countInvalid": {
+          "description": "The note for a numeric literal count v2 refuses (not a whole number, or below 1); {count} is the count as written.",
+          "$ref": "#/$defs/text"
+        },
+        "typeInvalid": {
+          "description": "The note for a type, or a list item, that is a literal other than a string (a number, a boolean, None / null); {value} is the item as written.",
           "$ref": "#/$defs/text"
         },
         "comparison": {
