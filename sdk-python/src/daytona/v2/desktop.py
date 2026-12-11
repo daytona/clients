@@ -1,7 +1,8 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""The desktop create option and the desktop settings a sandbox was created with."""
+"""The desktop create option, the desktop settings a sandbox was created with,
+and the computer-use resolution, which the create option also takes."""
 
 from __future__ import annotations
 
@@ -9,6 +10,20 @@ from dataclasses import dataclass
 from typing import Literal, Optional, TypedDict, Union
 
 DesktopEnvironment = Literal["xfce", "gnome", "unknown"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ComputerUseResolution:
+    """A desktop resolution in pixels: 1024x768, 1280x720 or 1920x1080.
+
+    The running desktop's size, which ``computer_use.start()`` / ``restart()``
+    take; the settings a sandbox is created with are :class:`DesktopConfig` /
+    :class:`DesktopResolution`. :class:`DesktopConfig` also takes it as its
+    ``resolution``.
+    """
+
+    width: int
+    height: int
 
 
 class DesktopResolutionConfig(TypedDict):
@@ -26,7 +41,8 @@ class DesktopConfig(TypedDict, total=False):
     1024x768, 1280x720 or 1920x1080; an omitted member uses the server's
     default (XFCE, 1280x720), so ``{}`` asks for XFCE at 1280x720. A ``None``
     member is omitted. ``resolution`` may also be the
-    :class:`DesktopResolution` a sandbox reports (``sandbox.desktop.resolution``),
+    :class:`DesktopResolution` a sandbox reports (``sandbox.desktop.resolution``)
+    or a :class:`ComputerUseResolution`,
     and any mapping with these keys is accepted. Unknown fields, wrong types,
     a blank environment and a resolution without both ``width`` and
     ``height`` raise :class:`BadRequestError` before any request.
@@ -44,12 +60,12 @@ class DesktopConfig(TypedDict, total=False):
     the running desktop: :class:`ComputerUseResolution` and
     ``ComputerUseDesktopEnvironment``, which ``computer_use.start()`` /
     ``restart()`` take and its status reports. The environments are the same
-    strings; a :class:`ComputerUseResolution` is not accepted as
-    ``resolution``, so pass ``{"width": r.width, "height": r.height}``.
+    strings, and a :class:`ComputerUseResolution` is accepted as
+    ``resolution``.
     """
 
     environment: Optional[Literal["xfce", "gnome"]]
-    resolution: Optional[Union[DesktopResolutionConfig, DesktopResolution]]
+    resolution: Optional[Union[DesktopResolutionConfig, DesktopResolution, ComputerUseResolution]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

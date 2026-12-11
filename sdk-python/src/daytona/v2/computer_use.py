@@ -27,10 +27,10 @@ from .computer_use_services import (
 )
 from .computer_use_types import (
     ComputerUseLifecycleResponse,
-    ComputerUseResolution,
     ComputerUseRestartResponse,
     ComputerUseStatusResponse,
 )
+from .desktop import ComputerUseResolution
 from .errors import UnsupportedOperationError, create_error
 from .types import JsonValue
 

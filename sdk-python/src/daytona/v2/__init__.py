@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 from . import codes
 from .desktop import (
+    ComputerUseResolution,
     DesktopConfig,
     DesktopEnvironment,
     DesktopResolution,
@@ -73,7 +74,6 @@ from .computer_use_types import (
     ComputerUseRecording,
     ComputerUseRecordingsResponse,
     ComputerUseRegion,
-    ComputerUseResolution,
     ComputerUseRestartResponse,
     ComputerUseScreenshotFormat,
     ComputerUseScreenshotResponse,

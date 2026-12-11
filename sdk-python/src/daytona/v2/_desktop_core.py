@@ -8,7 +8,7 @@ from typing import Final, Literal, TypeGuard, get_args
 
 from . import _gen
 from ._core import INT32_MAX, _expect_model_from_dict, has_surrogate, int32_field
-from .desktop import DesktopEnvironment, DesktopResolution, DesktopSettings
+from .desktop import ComputerUseResolution, DesktopEnvironment, DesktopResolution, DesktopSettings
 from .errors import create_error
 from .types import JsonObject, JsonValue
 
@@ -39,8 +39,8 @@ def _object_fields(value: object, name: str, known: frozenset[str]) -> dict[str,
 def desktop_config_body(value: object) -> JsonObject | None:
     """The create request's ``desktop`` object, or ``None`` to omit it.
 
-    Any mapping is accepted, and a :class:`DesktopResolution` as the
-    resolution. Unknown fields, wrong types, a blank environment and a
+    Any mapping is accepted, and a :class:`DesktopResolution` or a
+    :class:`ComputerUseResolution` as the resolution. Unknown fields, wrong types, a blank environment and a
     resolution without both axes are refused before any request; ``None``
     members are omitted, as every create option is. Supported environments and
     resolutions are the server's to decide, so values are sent as given.
@@ -64,11 +64,12 @@ def desktop_config_body(value: object) -> JsonObject | None:
         body["environment"] = environment
     resolution = fields.get("resolution")
     if resolution is not None:
-        # A read-back resolution is create input too (its fields are the same),
-        # here only: as the whole option it is refused like any non-mapping.
+        # A read-back or computer-use resolution is create input too (its
+        # fields are the same), here only: as the whole option it is refused
+        # like any non-mapping.
         axes = (
             {"width": resolution.width, "height": resolution.height}
-            if isinstance(resolution, DesktopResolution)
+            if isinstance(resolution, (DesktopResolution, ComputerUseResolution))
             else _object_fields(resolution, "desktop.resolution", _RESOLUTION_FIELDS)
         )
         wire: JsonObject = {}

@@ -19,6 +19,7 @@ from typing_extensions import assert_never
 from daytona import AsyncDaytona, Daytona, DaytonaConfig
 from daytona.v2 import (
     BadRequestError,
+    ComputerUseResolution,
     DesktopConfig,
     DesktopResolution,
     DesktopSettings,
@@ -467,6 +468,21 @@ async def test_create_accepts_a_read_back_resolution_and_any_mapping() -> None:
         "resolution": {"width": 1920, "height": 1080},
     }
     assert json.loads(route.calls[1].request.content)["desktop"] == {
+        "resolution": {"width": 1920, "height": 1080}
+    }
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_create_accepts_a_computer_use_resolution() -> None:
+    # Given a resolution typed with the computer-use vocabulary.
+    route = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
+    desktop: DesktopConfig = {"resolution": ComputerUseResolution(width=1920, height=1080)}
+    # When creating with it.
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.create(desktop=desktop, wait_seconds=0)
+    # Then it is sent as the desktop resolution.
+    assert json.loads(route.calls[0].request.content)["desktop"] == {
         "resolution": {"width": 1920, "height": 1080}
     }
 
