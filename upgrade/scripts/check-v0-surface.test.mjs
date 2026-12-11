@@ -101,6 +101,15 @@ test('reports a missing 0.x GpuType enum file', (context) => {
   assert.equal(result.stderr.trim(), 'gpu.v0Types: api-client/src/models/gpu-type.ts not found');
 });
 
+test('reports a missing 0.x Python GpuType enum file', (context) => {
+  // Given: a fixture without the Python API client's GpuType.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', () => {}, ['v0/api-client-python/daytona_api_client/models/gpu_type.py']);
+  // Then: the missing file is reported, and the TypeScript one is still checked.
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), 'gpu.v0Types: api-client-python/daytona_api_client/models/gpu_type.py not found');
+});
+
 for (const [name, mutate, expected] of [
   ['a direct row without a rewrite', (mapping) => { delete mapping.suggestions.find((row) => row.category === 'direct').rewrite; },
     /\$\.suggestions\[\d+\]: missing rewrite/],

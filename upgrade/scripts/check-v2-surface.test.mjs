@@ -287,6 +287,9 @@ test('compares the v2 GPU types as a set, and reports a missing or widened GpuTy
   put('sdk-typescript/src/v2/types.ts', typescript);
   // Then: the order does not matter, and a class that is the last block of its file is read.
   assert.deepEqual(gpuTypeProblems(mapping, root), []);
+  // And: a union written over several lines, with a leading bar, is read too.
+  put('sdk-typescript/src/v2/types.ts', `export type GpuType =\n${types.map(([, value]) => `  | '${value}'\n`).join('')}\nexport type Other = string\n`);
+  assert.deepEqual(gpuTypeProblems(mapping, root), []);
   // And: a TypeScript alias with an arm that is not a string literal is reported.
   put('sdk-typescript/src/v2/types.ts', `${typescript.trimEnd()} | number\n`);
   assert.deepEqual(gpuTypeProblems(mapping, root), [`gpu.v2Types: the TypeScript GpuType is not a union of string literals: ${typescript.trim().replace('export type GpuType = ', '')} | number`]);

@@ -55,7 +55,9 @@ export function gpuTypeProblems(mapping, root) {
     }
   }
   const typescript = readFileSync(resolve(root, 'sdk-typescript/src/v2/types.ts'), 'utf8');
-  const alias = /^export type GpuType = (.*)$/m.exec(typescript)?.[1];
+  // One line or several (`= | 'a' | 'b'`, as SandboxState is written): up to a blank line or the end.
+  const alias = /^export type GpuType =([\s\S]*?)(?=\n\s*\n|(?![\s\S]))/m.exec(typescript)?.[1]
+    .replace(/\s+/g, ' ').trim().replace(/^\|\s*/, '').replace(/;$/, '').trim();
   // The alias must be a union of string literals only: another arm (`| number`) would widen it.
   const arms = alias?.split('|').map((arm) => arm.trim());
   if (arms === undefined) problems.push('gpu.v2Types: no GpuType alias in sdk-typescript/src/v2/types.ts');
