@@ -191,3 +191,17 @@ console.log(results);
   expect(comments.filter((line) => line === '// daytona-v2:   differs: Optional arguments move into an options object').length).toBe(2);
   expect(comments.filter((line) => line.includes("use the type name 'h100'")).length).toBe(1);
 });
+
+it('flags a comparison in a file that imports the SDK with import = require', async () => {
+  // Given a CommonJS-style import of the 0.x SDK and a comparison of a gpuType field with an uppercase name.
+  const root = temporaryProject({
+    'package.json': '{"dependencies":{"@daytonaio/sdk":"^0.231.1"}}',
+    'tsconfig.json': '{"compilerOptions":{"strict":true,"module":"commonjs"}}',
+    'app.ts': "import sdk = require('@daytonaio/sdk');\nexport const isH100 = (s: { gpuType: string }) => s.gpuType === 'H100';\nexport const client = new sdk.Daytona();\n",
+  });
+  const result = await invoke(root, ['--suggest-v2', '--json']);
+  expect(result.code, result.errors).toBe(0);
+  // Then the comparison is flagged, as in a file with an import declaration.
+  const found = (JSON.parse(result.output) as Report).items.filter(item => item.kind === 'suggestion' && item.suggestion === undefined);
+  expect(found.map(item => item.message)).toEqual([COMPARISON("'H100'", "'h100'")]);
+});

@@ -149,6 +149,13 @@ export function gpuCreate(call: CallExpression, mapping: Mapping): GpuCreate | u
 function importsSdk(source: SourceFile, mapping: Mapping): boolean {
   const sdk = (module: string): boolean => mapping.v0Modules.ts.old.some((name) => module === name || module.startsWith(`${name}/`));
   if (source.getImportDeclarations().some((declaration) => sdk(declaration.getModuleSpecifierValue()))) return true;
+  // `import sdk = require('@daytonaio/sdk')`
+  if (source.getDescendantsOfKind(SyntaxKind.ImportEqualsDeclaration).some((declaration) => {
+    const reference = declaration.getModuleReference();
+    if (!Node.isExternalModuleReference(reference)) return false;
+    const expression = reference.getExpression();
+    return expression !== undefined && sdk(stringValue(expression) ?? '');
+  })) return true;
   return source.getDescendantsOfKind(SyntaxKind.CallExpression).some((call) => {
     const [argument] = call.getArguments();
     return call.getExpression().getText() === 'require' && argument !== undefined && stringValue(argument) !== undefined && sdk(stringValue(argument) ?? '');
