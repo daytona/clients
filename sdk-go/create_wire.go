@@ -37,6 +37,8 @@ type createBody struct {
 	Persistent  *bool              `json:"persistent,omitempty"`
 	Reservation string             `json:"reservation,omitempty"`
 	AutoRenew   *bool              `json:"auto_renew,omitempty"`
+	GPU         *int               `json:"gpu,omitempty"`
+	GPUType     any                `json:"gpu_type,omitempty"`
 }
 
 type createPort struct {
