@@ -59,6 +59,9 @@ func TestCreateGPU_postsTheGPURouteWithOneGPUByDefault(t *testing.T) {
 	require.Equal(t, SandboxClass(""), sandbox.Info().Class)
 	require.Empty(t, sandbox.Info().RawClass)
 	require.Nil(t, sandbox.Info().GPUCount)
+	// Never persistent, which the request fixes (its body has no such field).
+	require.NotNil(t, sandbox.Info().Persistent)
+	require.False(t, *sandbox.Info().Persistent)
 }
 
 func TestCreateGPU_sendsGPUCountAndType(t *testing.T) {

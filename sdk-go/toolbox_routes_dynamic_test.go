@@ -78,7 +78,7 @@ var routeAnchors = map[string][]sdkRoute{
 	"volume.go|artifactListReader{v.client, \"/volumes\", &v.client.volumeSearchFallback}":                                    nil,
 	"images_build.go|request.Method, request.Path, request.Result = http.MethodPost, \"/images\", &raw":                       apiRouteUses("POST", "/images"),
 	"macos_create.go|prepared.path, prepared.class = \"/sandboxes/macos\", SandboxClassMacOS":                                 nil,
-	"gpu_create.go|prepared.path = \"/sandboxes/gpu\"":                                                                        nil,
+	"gpu_create.go|prepared.path, prepared.ephemeral = \"/sandboxes/gpu\", true":                                              nil,
 	"sandbox_create.go|prepared.path, prepared.class = \"/sandboxes\", SandboxClassLinux":                                     nil,
 	"sandbox_create.go|prepared.path, prepared.class = \"/sandboxes/from-snapshot\", SandboxClassLinux":                       nil,
 	"sandbox_lifecycle.go|lifecycleTransition{action: \"stop\", target: SandboxStateStopped}":                                 nil,

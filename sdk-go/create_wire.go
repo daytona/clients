@@ -58,4 +58,7 @@ type preparedCreate struct {
 	body  createBody
 	class SandboxClass
 	wait  time.Duration
+	// ephemeral: the route creates a sandbox that is never persistent and
+	// whose body has no persistent field (GPU).
+	ephemeral bool
 }

@@ -7,6 +7,7 @@ import type * as api from './gen/api-types.js'
 import type { CreateGpuSandboxOptions, CreateMacosSandboxOptions, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, Resources } from './types.js'
 import { assertLifecycleClassSupport, lifecycleBody } from './http.js'
 import { assertKnownOptions, badRequest } from './options.js'
+import { hasLoneSurrogate } from './pyText.js'
 import { assertCreateNestedOptions, createEnv, withoutNullOptions, CREATE_KEYS, SNAPSHOT_CREATE_KEYS, MACOS_CREATE_KEYS, GPU_CREATE_KEYS } from './clientOptionKeys.js'
 import { createRegion, rejectV0Target, createWaitSeconds, wireWaitSeconds, createTimeoutSeconds, linuxMib, imageSourceString, linuxCreateArguments, macosCores, macosMib, resolveIdempotencyKey, snapshotSourceString } from './clientCreateOptions.js'
 import { labelsWithName } from './clientCreateNames.js'
@@ -178,9 +179,13 @@ function linuxSizing(resources: Resources | undefined): Pick<api.CreateSandboxRe
  */
 function gpuTypeWire(value: unknown): string | string[] | undefined {
   if (value === undefined) return undefined
-  if (typeof value === 'string') return value
-  if (Array.isArray(value) && value.every((item): item is string => typeof item === 'string')) return [...value]
-  throw badRequest('gpuType must be a string or a list of strings')
+  const names = typeof value === 'string' ? [value] : value
+  if (!Array.isArray(names) || !names.every((item): item is string => typeof item === 'string')) {
+    throw badRequest('gpuType must be a string or a list of strings')
+  }
+  // A lone surrogate has no UTF-8 form, as for every other text input.
+  if (names.some(hasLoneSurrogate)) throw badRequest('gpuType entries must not contain a lone surrogate')
+  return typeof value === 'string' ? value : [...names]
 }
 
 /** @internal */
@@ -217,6 +222,7 @@ export function gpuCreateRequest(image: string, options: CreateGpuSandboxOptions
     create_timeout_seconds: createTimeoutSeconds(options.createTimeoutSeconds),
     idempotency_key: resolveIdempotencyKey(options.idempotencyKey),
   }
-  // No class: it depends on the type the API picked, so the handle reads it.
-  return { path: '/sandboxes/gpu', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source } }
+  // No class: it can depend on the type the API picked, so the handle reads
+  // it. A GPU sandbox is never persistent.
+  return { path: '/sandboxes/gpu', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, persistent: false } }
 }

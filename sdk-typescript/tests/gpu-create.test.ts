@@ -6,7 +6,7 @@
 // GPU creation: POST /sandboxes/gpu, GpuType, and the gpuCount / gpuType
 // options. Mirrors sdk-python/tests/test_gpu_create.py.
 
-import { BadRequestError, FeatureNotEnabledError, ServiceUnavailableError } from '../src/v2/index'
+import { BadRequestError, FeatureNotEnabledError, Sandbox, ServiceUnavailableError } from '../src/v2/index'
 import type { CreateGpuSandboxOptions, GpuType } from '../src/v2/index'
 import { clientAt } from './helpers/client'
 import { startFakeApi } from './networkPolicyTestServer'
@@ -57,6 +57,8 @@ it('posts the GPU route with one GPU by default and leaves the class unknown', a
     expect(sandbox.sandboxClass).toBeUndefined()
     expect(sandbox.rawSandboxClass).toBeUndefined()
     expect(sandbox.gpuCount).toBeUndefined()
+    // Never persistent, which the request fixes (its body has no such field).
+    expect(sandbox.persistent).toBe(false)
   })
 })
 
@@ -134,6 +136,8 @@ it.each<[Record<string, unknown>, string | RegExp]>([
   [{ gpuCount: null }, 'gpuCount must be an integer'],
   [{ gpuType: 10 }, 'gpuType must be a string or a list of strings'],
   [{ gpuType: ['gb10', 10] }, 'gpuType must be a string or a list of strings'],
+  [{ gpuType: 'gb\ud80010' }, 'gpuType entries must not contain a lone surrogate'],
+  [{ gpuType: ['gb10', 'h\udc00100'] }, 'gpuType entries must not contain a lone surrogate'],
   [{ lifecyclePolicy: { onTimeout: 'stop' } }, 'lifecyclePolicy.onTimeout=stop'],
   [{ lifecyclePolicy: { onTimeout: 'pause' } }, 'lifecyclePolicy.onTimeout=pause'],
   [{ persistent: true }, /persistent/],
@@ -194,4 +198,20 @@ it.each([2 ** 31 - 1, -(2 ** 31)])('accepts a gpu_count at the int32 bound (%d)'
     const sandbox = await client.v2.get('sbx')
     expect(sandbox.gpuCount).toBe(count)
   })
+})
+
+it('learns the endpoint a GPU create answers from for the created id', async () => {
+  // Never for the route's last segment.
+  const learned: [string, string | undefined][] = []
+  const spy = jest.spyOn(Sandbox.prototype, 'learnEventDestination').mockImplementation(function (this: Sandbox, destination: string | undefined) {
+    learned.push([this.id, destination])
+  })
+  try {
+    await withApi([{ status: 202, body: CREATED, headers: { 'x-daytona-cell': 'endpoint-b' } }], async (_api, client) => {
+      await client.v2.createGpu('img_abc', { waitSeconds: 0 })
+    })
+  } finally {
+    spy.mockRestore()
+  }
+  expect(learned).toEqual([['sbx', 'endpoint-b']])
 })

@@ -308,8 +308,9 @@ export class Daytona {
    * other type name (sent unchanged, so a type newer than this SDK works
    * without an upgrade), or a list of them in order of preference. Omitted,
    * the platform's default type is used. `gpuCount` is the number of GPUs to
-   * attach (default 1). The API validates types and counts and answers `400`
-   * with the valid values; this method does not check them.
+   * attach (default 1). Only their shape is checked locally (an integer
+   * count; type names that are strings with no lone surrogate); the API
+   * validates the values and answers `400` with the valid ones.
    *
    * `'gb10'` takes a whole NVIDIA DGX Spark. The API currently refuses with
    * `400` (`BadRequestError`) a GB10 create whose `gpuCount` is not 1, whose
@@ -320,7 +321,7 @@ export class Daytona {
    * retryable.
    *
    * The handle's `sandboxClass` stays `undefined` until a read of the sandbox
-   * reports it (`refreshData()`, or a read the wait makes): the class
+   * reports it (`refreshData()`, or a read made by the wait): the class
    * can depend on the type the API picked (a GB10 sandbox is expected to
    * report `'linux'`).
    * A waiting `fork()` reads it first, as it does for any handle whose class

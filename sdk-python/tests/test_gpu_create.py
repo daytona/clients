@@ -4,7 +4,7 @@
 """GPU creation: POST /sandboxes/gpu, GpuType, and the gpu_count / gpu_type fields."""
 
 import json
-from typing import Any, Union
+from typing import Any, Optional, Union
 
 import httpx
 import pytest
@@ -63,6 +63,8 @@ async def test_create_gpu_posts_the_gpu_route_with_one_gpu_by_default() -> None:
     # The class depends on the type the API picked: unknown until a read reports it.
     assert (sandbox.sandbox_class, sandbox.raw_sandbox_class) == (None, None)
     assert sandbox.gpu_count is None
+    # Never persistent, which the request fixes (its body has no such field).
+    assert sandbox.persistent is False
 
 
 @pytest.mark.anyio
@@ -161,6 +163,8 @@ async def test_create_gpu_sends_linux_sizing_and_never_linux_only_fields() -> No
         ({"gpu_count": None}, "gpu_count must be an integer"),
         ({"gpu_type": 10}, "gpu_type must be a string or a list of strings"),
         ({"gpu_type": ["gb10", 10]}, "gpu_type must be a string or a list of strings"),
+        ({"gpu_type": "gb\ud80010"}, "gpu_type entries must not contain a lone surrogate"),
+        ({"gpu_type": ["gb10", "h\udc00100"]}, "gpu_type entries must not contain a lone surrogate"),
         ({"lifecycle_policy": {"on_timeout": "stop"}}, "lifecycle_policy.on_timeout=stop"),
         ({"lifecycle_policy": {"on_timeout": "pause"}}, "lifecycle_policy.on_timeout=pause"),
     ],
@@ -276,3 +280,22 @@ async def test_a_gpu_count_at_the_int32_bounds_is_accepted(count: int) -> None:
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         sandbox = await root.v2.get("sbx")
     assert sandbox.gpu_count == count
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_a_gpu_create_learns_its_endpoint_for_the_created_id(monkeypatch: pytest.MonkeyPatch) -> None:
+    # The regional endpoint a create answers from is learned for the new
+    # sandbox's id, never for the route's last segment.
+    from daytona.v2.sandbox import AsyncSandbox
+
+    learned: list[tuple[str, Optional[str]]] = []
+    monkeypatch.setattr(
+        AsyncSandbox, "_learn_endpoint", lambda self, endpoint: learned.append((self.id, endpoint))
+    )
+    respx.post(f"{BASE}/sandboxes/gpu").mock(
+        return_value=httpx.Response(202, json=CREATED, headers={"X-Daytona-Cell": "endpoint-b"})
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.create_gpu("img_abc", wait_seconds=0)
+    assert learned == [("sbx", "endpoint-b")]

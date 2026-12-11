@@ -198,7 +198,8 @@
         "region": "region-a",
         "image": {
           "id": "img_gpu"
-        }
+        },
+        "persistent": false
       }
     }
   ]

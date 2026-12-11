@@ -80,9 +80,10 @@ type CreateGPUOptions struct {
 }
 
 // CreateGPU creates a GPU sandbox (POST /sandboxes/gpu) from a registered
-// image name or img_ ID. Image cannot be blank or invalid UTF-8. The API
-// validates GPU types and counts and returns ErrBadRequest with the valid
-// values; CreateGPU does not check them.
+// image name or img_ ID. Image cannot be blank or invalid UTF-8. Only the
+// GPU type names' encoding is checked locally (valid UTF-8); the API
+// validates the GPU types and count and returns ErrBadRequest with the valid
+// values.
 //
 // GPUTypeGB10 takes a whole NVIDIA DGX Spark. The API currently refuses with
 // ErrBadRequest a GB10 create whose GPUCount is not 1, whose GPUType lists
@@ -92,7 +93,7 @@ type CreateGPUOptions struct {
 // create returns ErrServiceUnavailable, which is retryable.
 //
 // The returned handle's Info().Class stays empty until a read of the sandbox
-// reports it (Refresh, or a read the wait makes): the class can depend on the
+// reports it (Refresh, or a read made by the wait): the class can depend on the
 // type the API picked (a GB10 sandbox is expected to report
 // SandboxClassLinux). A
 // waiting Fork reads it first, as it does for any handle whose class is not
@@ -150,7 +151,7 @@ func (c *Client) CreateGPU(ctx context.Context, image string, opts *CreateGPUOpt
 		gpuCount = 1
 	}
 	// No class: it depends on the type the API picked, so the handle reads it.
-	prepared.path = "/sandboxes/gpu"
+	prepared.path, prepared.ephemeral = "/sandboxes/gpu", true
 	prepared.body.Image = createTrim(image)
 	prepared.body.User = options.User
 	prepared.body.GPU = &gpuCount

@@ -1269,7 +1269,7 @@ one, the create raises `ServiceUnavailableError` (503), which is retryable;
 retry after one is deleted.
 
 The handle a create returns has `sandbox_class` `None` until a read reports
-the class (`refresh_data()`, or a read its wait makes). The SDK does not guess
+the class (`refresh_data()`, or a read made by its wait). The SDK does not guess
 it, because it can depend on the type: `"gpu"` for passed-through cards, while
 a GB10 sandbox is expected to report `"linux"`, as the platform runs a DGX
 Spark sandbox as a Linux sandbox. One SDK check uses the class: a sandbox of

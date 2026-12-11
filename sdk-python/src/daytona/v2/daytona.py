@@ -61,6 +61,7 @@ from ._core import (
     expect_object,
     finite_number,
     gib_to_mib,
+    has_surrogate,
     header_text,
     idempotency_key_text,
     image_options_body,
@@ -696,8 +697,9 @@ class AsyncDaytona:
         a type newer than this SDK works without an upgrade), or a list of
         them in order of preference. Omitted, the platform's default type is
         used. ``gpu_count`` is the number of GPUs to attach (default 1).
-        The API validates types and counts and answers ``400`` with the valid
-        values; this method does not check them.
+        Only their shape is checked locally (an integer count; type names
+        that are strings with no lone surrogate); the API validates the
+        values and answers ``400`` with the valid ones.
 
         ``GpuType.GB10`` takes a whole NVIDIA DGX Spark. The API currently
         refuses with ``400`` (:class:`BadRequestError`) a GB10 create whose
@@ -708,7 +710,7 @@ class AsyncDaytona:
         create raises :class:`ServiceUnavailableError`, which is retryable.
 
         The handle's :attr:`~AsyncSandbox.sandbox_class` stays ``None`` until
-        a read of the sandbox reports it (``refresh_data()``, or a read the
+        a read of the sandbox reports it (``refresh_data()``, or a read made by the
         wait makes): the class can depend on the type the API picked (a GB10
         sandbox is expected to report ``"linux"``). A waiting ``fork()`` reads it
         first, as it does for any handle whose class is not known.
@@ -734,6 +736,8 @@ class AsyncDaytona:
             route="gpu",
             source_kind="image",
             source=resolved_image,
+            # Never persistent; the GPU route's body has no such field.
+            persistent=False,
             gpu_count=gpu_count,
             gpu_type=_gpu_type_wire(gpu_type),
             name=name,
@@ -1020,9 +1024,10 @@ class AsyncDaytona:
         status = data.get("status")
         raw_status = status if isinstance(status, str) else None
         # The handle holds what the response carries, falling back to requested
-        # persistence, plus an `img_` /
+        # persistence (always false for create_gpu), plus an `img_` /
         # `snap_` id the caller passed (a name is never an id), and the class
-        # the create route fixes (linux, or macos for create_macos); the rest
+        # the create route fixes (linux, or macos for create_macos; none for
+        # create_gpu, whose class can depend on the GPU type); the rest
         # is unknown until a detail read. The response's `image` is canonical when present.
         booted = artifact_ref_from_wire(data.get("image"))
         # The lifecycle policy as of the create response, checked as the policy
@@ -1049,7 +1054,7 @@ class AsyncDaytona:
             snapshot=snapshot_ref,
             region=target,
             # The create route fixes the class (linux or macos); a GPU create
-            # leaves it unknown until a read reports it.
+            # passes None, leaving it unknown until a read reports it.
             sandbox_class=sandbox_class,
             raw_sandbox_class=sandbox_class,
             persistent=persistent if isinstance(persistent, bool) else None,
@@ -2289,6 +2294,11 @@ def _gpu_type_wire(value: object) -> Optional[Union[str, list[str]]]:
         if isinstance(item, GpuType):
             return item.value
         if isinstance(item, str):
+            # A lone surrogate has no UTF-8 form, as for every other text input.
+            if has_surrogate(item):
+                raise create_error(
+                    "gpu_type entries must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK"
+                )
             return item
         raise create_error("gpu_type must be a string or a list of strings", 400, "BAD_REQUEST", "SDK")
 
