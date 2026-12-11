@@ -1,9 +1,10 @@
 **Migration tool: `create_gpu` / `createGpu` for 0.x GPU creates** — under
 `--suggest-v2`, both tools suggest `create_gpu()` / `createGpu()` for a 0.x
 `create()` whose inline resources (`Resources(gpu=..., gpu_type=...)` /
-`resources: { gpu, gpuType }`) set a GPU type, or a GPU count other than a
-literal zero. A literal zero (`0`, `0.0`, `-0`) asked for no GPUs, so that
-create keeps the plain `create()` suggestion. The count becomes `gpu_count` /
+`resources: { gpu, gpuType }`) ask for GPUs: a GPU count other than a literal
+zero, or a GPU type with no count. A literal zero count (`0`, `0.0`, `-0`)
+asks for no GPUs, so that create keeps the plain `create()` suggestion even
+when it also sets a type. The count becomes `gpu_count` /
 `gpuCount`, and 0.x type names become v2's lowercase names (`GpuType.H100`
 becomes `"h100"`). A 0.x type that v2 does not name (`GpuType.B200`, `"RTX-4090"`) is
 also lowercased (`"b200"`, `"rtx-4090"`), with a note that the API may not offer it; a type
