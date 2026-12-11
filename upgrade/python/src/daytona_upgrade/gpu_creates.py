@@ -160,7 +160,10 @@ def loads_sdk(
                 and node.id == "__import__"
                 and isinstance(node.ctx, ast.Store)
             )
-            or (isinstance(node, ast.alias) and (node.asname or node.name) == "__import__")
+            or (
+                isinstance(node, ast.alias)
+                and (node.asname or node.name) == "__import__"
+            )
             or (isinstance(node, ast.arg) and node.arg == "__import__")
         )
 
@@ -173,7 +176,9 @@ def loads_sdk(
         current = scope(call)
         first = True
         while True:
-            if current in binding_scopes and (first or not isinstance(current, ast.ClassDef)):
+            if current in binding_scopes and (
+                first or not isinstance(current, ast.ClassDef)
+            ):
                 return True
             if current is None:
                 return False

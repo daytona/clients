@@ -321,5 +321,5 @@ def test_an_import_binding_shadows_only_where_it_is_visible() -> None:
         'flag = box.gpu_type == "H100"\n'
     )
     # Then the parameter only shadows the builtin inside its own function.
-    assert any("compare with \"h100\"" in line for line in unrelated.splitlines())
+    assert any('compare with "h100"' in line for line in unrelated.splitlines())
     assert local == []
