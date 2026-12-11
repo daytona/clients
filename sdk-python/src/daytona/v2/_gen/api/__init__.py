@@ -69,6 +69,7 @@ from daytona.v2._gen.api.models.create_project_api_key_request import CreateProj
 from daytona.v2._gen.api.models.create_project_request import CreateProjectRequest as CreateProjectRequest
 from daytona.v2._gen.api.models.create_region_proxy_token_request import CreateRegionProxyTokenRequest as CreateRegionProxyTokenRequest
 from daytona.v2._gen.api.models.create_region_registration_token_request import CreateRegionRegistrationTokenRequest as CreateRegionRegistrationTokenRequest
+from daytona.v2._gen.api.models.create_reservation_renewal_request import CreateReservationRenewalRequest as CreateReservationRenewalRequest
 from daytona.v2._gen.api.models.create_reservation_request import CreateReservationRequest as CreateReservationRequest
 from daytona.v2._gen.api.models.create_reservations_bulk_request import CreateReservationsBulkRequest as CreateReservationsBulkRequest
 from daytona.v2._gen.api.models.create_sandbox_from_snapshot_request import CreateSandboxFromSnapshotRequest as CreateSandboxFromSnapshotRequest
@@ -88,6 +89,7 @@ from daytona.v2._gen.api.models.desktop_config import DesktopConfig as DesktopCo
 from daytona.v2._gen.api.models.desktop_environment import DesktopEnvironment as DesktopEnvironment
 from daytona.v2._gen.api.models.desktop_resolution import DesktopResolution as DesktopResolution
 from daytona.v2._gen.api.models.desktop_settings import DesktopSettings as DesktopSettings
+from daytona.v2._gen.api.models.effective_gpu_lifecycle_policies import EffectiveGpuLifecyclePolicies as EffectiveGpuLifecyclePolicies
 from daytona.v2._gen.api.models.effective_lifecycle_policies import EffectiveLifecyclePolicies as EffectiveLifecyclePolicies
 from daytona.v2._gen.api.models.effective_lifecycle_policy import EffectiveLifecyclePolicy as EffectiveLifecyclePolicy
 from daytona.v2._gen.api.models.effective_linux_lifecycle_policies import EffectiveLinuxLifecyclePolicies as EffectiveLinuxLifecyclePolicies
@@ -99,6 +101,7 @@ from daytona.v2._gen.api.models.exchange_token_request import ExchangeTokenReque
 from daytona.v2._gen.api.models.external_bucket_origin import ExternalBucketOrigin as ExternalBucketOrigin
 from daytona.v2._gen.api.models.fork_sandbox_operation import ForkSandboxOperation as ForkSandboxOperation
 from daytona.v2._gen.api.models.fork_sandbox_request import ForkSandboxRequest as ForkSandboxRequest
+from daytona.v2._gen.api.models.gpu_limits import GpuLimits as GpuLimits
 from daytona.v2._gen.api.models.gpu_type_selector import GpuTypeSelector as GpuTypeSelector
 from daytona.v2._gen.api.models.health import Health as Health
 from daytona.v2._gen.api.models.image import Image as Image

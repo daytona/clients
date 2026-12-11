@@ -17,7 +17,7 @@ import type { BuildLogFollowOptions, BuildLogFollowResult } from './BuildLogs.js
 import { FileSystemService } from './FileSystem.js'
 import type { SignedFileUrl } from './FileSystem.js'
 import { Image, Snapshot, imageOptionsBody } from './Image.js'
-import { strictUriEncode } from './http.js'
+import { randomIdempotencyKey, strictUriEncode } from './http.js'
 import { GitService } from './Git.js'
 import { InterpreterService } from './Interpreter.js'
 import { ComputerUseService } from './ComputerUse.js'
@@ -46,7 +46,7 @@ import {
 import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
 import { eventDestinationFromHeaders, refuseUnreadableId } from './events.js'
 import type { WaitHub } from './events.js'
-import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
+import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, idempotencyKeyText, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
 import type { IfMatchOptions } from './options.js'
 import { SANDBOX_ID_PLACEHOLDERS, assertPlaceholderInPath, hasSandboxIdPlaceholder } from './toolboxUrl.js'
 import { deepFrozen } from './frozen.js'
@@ -117,7 +117,7 @@ export interface UpdateEnvOptions {
 
 const LIFECYCLE_WAIT_KEYS = optionKeys<LifecycleWaitOptions>()({ timeoutSeconds: true })
 const WAIT_KEYS = optionKeys<WaitOptions>()({ until: true, timeoutSeconds: true })
-const FORK_KEYS = optionKeys<ForkOptions>()({ name: true, memory: true, waitSeconds: true, autoDelete: true })
+const FORK_KEYS = optionKeys<ForkOptions>()({ name: true, memory: true, waitSeconds: true, autoDelete: true, idempotencyKey: true })
 // Only the id: the fork exists once it came back, as for a create. A missing
 // or non-string status reads as `unknown`, `forked_from` falls back to the
 // source's id, and the toolbox URL comes from the fork's detail read.
@@ -1094,6 +1094,7 @@ export class Sandbox {
       body.memory = options.memory
     }
     if (options.autoDelete !== undefined && typeof options.autoDelete !== 'boolean') throw badRequest('autoDelete must be a boolean')
+    const key = options.idempotencyKey === undefined ? undefined : idempotencyKeyText(options.idempotencyKey)
     // The preflight of every lifecycle call: an id no request can carry, or a
     // well-formed id of another kind, is refused before the source is read.
     refuseUnreadableId(this.id)
@@ -1117,10 +1118,11 @@ export class Sandbox {
     let sourceState = this.state
     let attempts = 0
     const http = this.api
+    const config = { headers: { 'Idempotency-Key': key ?? randomIdempotencyKey() } }
     const response = await retrySandboxTransition(
       () => {
         attempts++
-        return http.post<api.ForkResponse>(`/sandboxes/${strictUriEncode(this.id)}/fork`, body)
+        return http.post<api.ForkResponse>(`/sandboxes/${strictUriEncode(this.id)}/fork`, body, config)
       },
       { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )

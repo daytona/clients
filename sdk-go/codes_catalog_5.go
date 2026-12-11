@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeImageNameTaken is IMAGE_NAME_TAKEN (API).
+const CodeImageNameTaken = "IMAGE_NAME_TAKEN"
+
+// ErrImageNameTaken matches code IMAGE_NAME_TAKEN, independently of its source.
+var ErrImageNameTaken = codeSentinel{"IMAGE_NAME_TAKEN", 409}
+
 // CodeImageNameReserved is IMAGE_NAME_RESERVED (API).
 const CodeImageNameReserved = "IMAGE_NAME_RESERVED"
 
@@ -118,14 +124,12 @@ const CodeSearchNotConfigured = "SEARCH_NOT_CONFIGURED"
 // ErrSearchNotConfigured matches code SEARCH_NOT_CONFIGURED, independently of its source.
 var ErrSearchNotConfigured = codeSentinel{"SEARCH_NOT_CONFIGURED", 501}
 
-// CodeSearchUnavailable is SEARCH_UNAVAILABLE (API).
-const CodeSearchUnavailable = "SEARCH_UNAVAILABLE"
-
-// ErrSearchUnavailable matches code SEARCH_UNAVAILABLE, independently of its source.
-var ErrSearchUnavailable = codeSentinel{"SEARCH_UNAVAILABLE", 503}
-
 func catalogStatus5(source, code string) int {
 	switch code {
+	case "IMAGE_NAME_TAKEN":
+		if source == "DAYTONA_API" {
+			return 409
+		}
 	case "IMAGE_NAME_RESERVED":
 		if source == "DAYTONA_API" {
 			return 400
@@ -201,10 +205,6 @@ func catalogStatus5(source, code string) int {
 	case "SEARCH_NOT_CONFIGURED":
 		if source == "DAYTONA_API" {
 			return 501
-		}
-	case "SEARCH_UNAVAILABLE":
-		if source == "DAYTONA_API" {
-			return 503
 		}
 	}
 	return 0

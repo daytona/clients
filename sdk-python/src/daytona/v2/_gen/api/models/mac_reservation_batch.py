@@ -36,7 +36,7 @@ class MacReservationBatch(BaseModel):
     The reservations one bulk purchase created.
     """ # noqa: E501
     requested: StrictInt = Field(description="The request's count.")
-    reservations: List[MacReservation] = Field(description="The created reservations, one per reserved Mac, each with its own ID, period and charge.")
+    reservations: List[MacReservation] = Field(description="The created reservations, one per reserved Mac, each with its own ID and charge.")
     reserved: StrictInt = Field(description="How many reservations this request created, from `min_count` to `count`. A reservation whose charge did not succeed counts here and shows status `failed` with end reason `charge_failed`.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["requested", "reservations", "reserved"]

@@ -36,7 +36,7 @@ class ForkSandboxOperation(BaseModel):
     """ # noqa: E501
     forked_from: StrictStr = Field(description="The ID of the source sandbox.")
     id: StrictStr = Field(description="The ID of the new fork.")
-    status: StrictStr = Field(description="Always `pending` at acceptance. A successful Windows fork goes directly to `running` with its own identity; a Windows child left `stopped` does not start automatically. On Linux and macOS, a child of a running source starts or resumes automatically; a child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.")
+    status: StrictStr = Field(description="On the first acceptance, `pending`. On an idempotent replay, the fork's current status. A successful Windows fork goes directly to `running` with its own identity; a Windows child left `stopped` does not start automatically. On Linux and macOS, a child of a running source starts or resumes automatically; a child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.")
     toolbox_proxy_url: StrictStr = Field(description="The fork’s toolbox base URL in its source region, also returned by `GET /sandboxes/{id}`.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["forked_from", "id", "status", "toolbox_proxy_url"]

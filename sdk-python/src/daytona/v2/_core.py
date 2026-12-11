@@ -2526,7 +2526,7 @@ MAX_IDEMPOTENCY_KEY_BYTES: Final = 256
 
 
 def idempotency_key_text(value: object, name: str = "idempotency_key") -> str:
-    """An explicit idempotency key (sandbox creates, reservations): a string
+    """An explicit idempotency key: a string
     that follows :func:`header_text`'s rule and is at most 256 bytes, else
     :class:`BadRequestError` naming ``name``, before any request. TypeScript
     and Go apply the same rule."""

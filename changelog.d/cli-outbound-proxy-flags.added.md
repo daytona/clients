@@ -1,6 +1,6 @@
-**CLI: `--outbound-proxy` flags** — on Linux sandboxes, `sandbox create` and
+**CLI: `--outbound-proxy` flags** — `sandbox create`, `sandbox create-macos`, and
 `sandbox network-policy set` take `--outbound-proxy URL` and
 `--outbound-proxy-credentials-secret NAME`, which send web egress through an
-HTTP or HTTPS forward proxy; `network-policy get` shows it. `create-macos` has
-no such flag. Because `set` replaces the whole policy, `--outbound-proxy` there
+HTTP or HTTPS forward proxy where support is enabled. `network-policy get`
+shows it. Because `set` replaces the whole policy, `--outbound-proxy` there
 needs `--allow-domain`, `--allow-cidr` or `--block-all` beside it.

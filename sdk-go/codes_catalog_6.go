@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeSearchUnavailable is SEARCH_UNAVAILABLE (API).
+const CodeSearchUnavailable = "SEARCH_UNAVAILABLE"
+
+// ErrSearchUnavailable matches code SEARCH_UNAVAILABLE, independently of its source.
+var ErrSearchUnavailable = codeSentinel{"SEARCH_UNAVAILABLE", 503}
+
 // CodeSignupNotInvited is SIGNUP_NOT_INVITED (API).
 const CodeSignupNotInvited = "SIGNUP_NOT_INVITED"
 
@@ -118,14 +124,12 @@ const CodeV0SandboxNotFound = "V0_SANDBOX_NOT_FOUND"
 // ErrV0SandboxNotFound matches code V0_SANDBOX_NOT_FOUND, independently of its source.
 var ErrV0SandboxNotFound = codeSentinel{"V0_SANDBOX_NOT_FOUND", 404}
 
-// CodeV0SandboxNotImportable is V0_SANDBOX_NOT_IMPORTABLE (API).
-const CodeV0SandboxNotImportable = "V0_SANDBOX_NOT_IMPORTABLE"
-
-// ErrV0SandboxNotImportable matches code V0_SANDBOX_NOT_IMPORTABLE, independently of its source.
-var ErrV0SandboxNotImportable = codeSentinel{"V0_SANDBOX_NOT_IMPORTABLE", 409}
-
 func catalogStatus6(source, code string) int {
 	switch code {
+	case "SEARCH_UNAVAILABLE":
+		if source == "DAYTONA_API" {
+			return 503
+		}
 	case "SIGNUP_NOT_INVITED":
 		if source == "DAYTONA_API" {
 			return 403
@@ -201,10 +205,6 @@ func catalogStatus6(source, code string) int {
 	case "V0_SANDBOX_NOT_FOUND":
 		if source == "DAYTONA_API" {
 			return 404
-		}
-	case "V0_SANDBOX_NOT_IMPORTABLE":
-		if source == "DAYTONA_API" {
-			return 409
 		}
 	}
 	return 0

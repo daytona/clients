@@ -16,6 +16,7 @@ func TestReservationsRejectMalformedFields(t *testing.T) {
 		"model": true, "capacity": true, "end_reason": true, "renewal_error": true,
 		"activated_at": true, "pending_mac_started_at": true, "period_started_at": true,
 		"period_end": true, "reissued_at": true, "ended_at": true, "future_field": true,
+		"auto_renew_when_empty": true,
 	}
 	for name := range reservationFixture() {
 		if name == "future_field" {
@@ -58,6 +59,7 @@ func TestReservationsOptionalFields(t *testing.T) {
 			for _, name := range []string{
 				"model", "capacity", "end_reason", "renewal_error", "activated_at",
 				"pending_mac_started_at", "period_started_at", "period_end", "reissued_at", "ended_at",
+				"auto_renew_when_empty",
 			} {
 				delete(fixture, name)
 				if null {
@@ -73,6 +75,7 @@ func TestReservationsOptionalFields(t *testing.T) {
 			expected := expectedReservation()
 			expected.Model, expected.RenewalError, expected.RawEndReason, expected.EndReason = "", "", "", ""
 			expected.Capacity = nil
+			expected.AutoRenewWhenEmpty = nil
 			expected.ActivatedAt, expected.PendingMacStartedAt, expected.PeriodStartedAt = time.Time{}, time.Time{}, time.Time{}
 			expected.PeriodEnd, expected.ReissuedAt, expected.EndedAt = time.Time{}, time.Time{}, time.Time{}
 			require.Equal(t, expected, *got)

@@ -64,6 +64,12 @@ const CodeNetworkPolicyTransitionInProgress = "NETWORK_POLICY_TRANSITION_IN_PROG
 // ErrNetworkPolicyTransitionInProgress matches code NETWORK_POLICY_TRANSITION_IN_PROGRESS, independently of its source.
 var ErrNetworkPolicyTransitionInProgress = codeSentinel{"NETWORK_POLICY_TRANSITION_IN_PROGRESS", 409}
 
+// CodeMacosOutboundProxyRemovalRequiresStop is MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP (API).
+const CodeMacosOutboundProxyRemovalRequiresStop = "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP"
+
+// ErrMacosOutboundProxyRemovalRequiresStop matches code MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP, independently of its source.
+var ErrMacosOutboundProxyRemovalRequiresStop = codeSentinel{"MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP", 409}
+
 // CodeSandboxTransitionInProgress is SANDBOX_TRANSITION_IN_PROGRESS (API).
 const CodeSandboxTransitionInProgress = "SANDBOX_TRANSITION_IN_PROGRESS"
 
@@ -118,12 +124,6 @@ const CodeImageClassMismatch = "IMAGE_CLASS_MISMATCH"
 // ErrImageClassMismatch matches code IMAGE_CLASS_MISMATCH, independently of its source.
 var ErrImageClassMismatch = codeSentinel{"IMAGE_CLASS_MISMATCH", 409}
 
-// CodeImageNameTaken is IMAGE_NAME_TAKEN (API).
-const CodeImageNameTaken = "IMAGE_NAME_TAKEN"
-
-// ErrImageNameTaken matches code IMAGE_NAME_TAKEN, independently of its source.
-var ErrImageNameTaken = codeSentinel{"IMAGE_NAME_TAKEN", 409}
-
 func catalogStatus4(source, code string) int {
 	switch code {
 	case "BAD_RANGE":
@@ -166,6 +166,10 @@ func catalogStatus4(source, code string) int {
 		if source == "DAYTONA_API" {
 			return 409
 		}
+	case "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP":
+		if source == "DAYTONA_API" {
+			return 409
+		}
 	case "SANDBOX_TRANSITION_IN_PROGRESS":
 		if source == "DAYTONA_API" {
 			return 409
@@ -199,10 +203,6 @@ func catalogStatus4(source, code string) int {
 			return 409
 		}
 	case "IMAGE_CLASS_MISMATCH":
-		if source == "DAYTONA_API" {
-			return 409
-		}
-	case "IMAGE_NAME_TAKEN":
 		if source == "DAYTONA_API" {
 			return 409
 		}

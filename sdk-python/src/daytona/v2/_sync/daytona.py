@@ -234,7 +234,7 @@ class Daytona:
         (``None`` sends an explicit "no policy"); change it later with
         :meth:`Sandbox.update_network_policy`. Its ``outbound_proxy``
         (:class:`OutboundProxyInput`) sends web egress through an HTTP or HTTPS
-        forward proxy; macOS sandboxes refuse it.
+        forward proxy where outbound proxy support is enabled.
 
         ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
         objects with ``name`` and an optional ``env`` alias.

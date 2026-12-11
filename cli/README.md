@@ -1131,19 +1131,22 @@ never prompts:
   `--allow-cidr` without `--block-all` or `--allow-domain` is a
   usage error, because the resulting policy would be open.
 - `sandbox create --outbound-proxy URL [--outbound-proxy-credentials-secret NAME]`
-  (and `sandbox network-policy set` with the same flags) sends the sandbox's
-  web egress through an HTTP or HTTPS forward proxy, alone or beside the allow
-  lists. The secret holds the proxy's `username:password`, is sent to the
-  proxy and never enters the sandbox, and needs an `https://` proxy URL.
+  (also on `sandbox create-macos` and `sandbox network-policy set`) sends the
+  sandbox's web egress through an HTTP or HTTPS forward proxy where support
+  is enabled. On create, set a proxy alone or beside the allow lists.
+  To send credentials, use an `https://` proxy URL and a secret that holds
+  the proxy's `username:password`. The credentials do not enter the sandbox.
   The secret's `allowed_domains` must include the proxy host (`["*"]` for an
   IP address host). `network-policy get` shows the proxy in the policy's
   `outbound_proxy`, with the URL normalized. `set` replaces the whole policy:
   without `--outbound-proxy` it leaves the sandbox unproxied, and
   `--outbound-proxy` needs `--allow-domain`, `--allow-cidr` or `--block-all`
   beside it (`--block-all=false` for open egress through the proxy), so that a
-  proxy change does not silently drop the current rules. Linux only: `create-macos` has no such flag, and the API refuses
-  a proxy for a macOS sandbox. The flag replaces any `outbound_proxy` in a
-  `--file` body.
+  proxy change does not silently drop the current rules. The flag replaces any
+  `outbound_proxy` in a `--file` body. If removal on macOS returns
+  `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop a persistent sandbox,
+  read its current policy and ETag, then retry the removal. An ephemeral
+  sandbox cannot stop; create a replacement without the proxy.
 
 ### Durations
 

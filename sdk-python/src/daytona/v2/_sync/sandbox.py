@@ -313,7 +313,12 @@ class Sandbox:
         )
 
     def fork(
-        self, *, name: Optional[str] = None, memory: Optional[bool] = None, wait_seconds: float = 60
+        self,
+        *,
+        name: Optional[str] = None,
+        memory: Optional[bool] = None,
+        wait_seconds: float = 60,
+        idempotency_key: Optional[str] = None,
     ) -> Sandbox:
         """Fork this sandbox and return the fork's handle.
 
@@ -323,6 +328,11 @@ class Sandbox:
         While the source is still starting, stopping or pausing, the API may report
         ``SANDBOX_TRANSITION_IN_PROGRESS``. This submission retries that code
         for up to 30 seconds; other conflicts are raised immediately.
+        Pass ``idempotency_key`` to retry the same source and fork options
+        across calls. Omitting it generates a fresh key per call, even for
+        named forks. Reusing a key for a different fork raises
+        :class:`ConflictError` (409); a fork that is no longer available
+        raises :class:`GoneError` (410). Deleting the fork releases its key.
         By default the fork continues from the source's memory (running
         processes included). ``memory=False`` copies only the disk, and the
         fork boots fresh. A macOS fork copies the disk only: omit ``memory``
@@ -350,7 +360,11 @@ class Sandbox:
         it returns the handle — check ``fork.state``.
         """
         return Sandbox(
-            self._bridge.call(lambda: self._impl.fork(name=name, memory=memory, wait_seconds=wait_seconds)),
+            self._bridge.call(
+                lambda: self._impl.fork(
+                    name=name, memory=memory, wait_seconds=wait_seconds, idempotency_key=idempotency_key
+                )
+            ),
             self._bridge,
         )
 

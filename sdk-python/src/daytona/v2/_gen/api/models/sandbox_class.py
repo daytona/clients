@@ -27,8 +27,8 @@ class SandboxClass(str, Enum):
     allowed enum values
     """
     LINUX = 'linux'
-    MACOS = 'macos'
     GPU = 'gpu'
+    MACOS = 'macos'
     UNKNOWN_DEFAULT_OPEN_API = 'unknown_default_open_api'
 
     @classmethod

@@ -10,7 +10,7 @@ from _handles import lazy_sandbox
 from network_policy_test_server import FakeApi, PlannedResponse, json_body
 from test_core import _sandbox_detail_payload
 
-from daytona.v2 import BadRequestError, OutboundProxy, ServiceUnavailableError
+from daytona.v2 import BadRequestError, ConflictError, OutboundProxy, ServiceUnavailableError
 from daytona.v2._sync import Daytona
 from daytona.v2.daytona import AsyncDaytona
 from daytona.v2.network_policy import serialize_network_policy_input
@@ -280,4 +280,19 @@ async def test_feature_unavailable_is_the_api_error() -> None:
                 )
         finally:
             await client.close()
+    assert len(api.requests) == 1
+
+
+@pytest.mark.parametrize("state", ["running", "paused"])
+async def test_macos_proxy_reset_can_require_stopping_the_sandbox(state: str) -> None:
+    code = "MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP"
+    message = f"The sandbox is {state}. Stop the sandbox, then remove the proxy."
+    with FakeApi([PlannedResponse(409, {"code": code, "message": message, "source": "DAYTONA_API"})]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(ConflictError) as raised:
+                await lazy_sandbox(client, "sbx").reset_network_policy(if_match='"np-1"')
+        finally:
+            await client.close()
+    assert (raised.value.code, raised.value.message, raised.value.status_code) == (code, message, 409)
     assert len(api.requests) == 1

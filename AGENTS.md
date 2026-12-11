@@ -765,7 +765,7 @@ TypeScript tool).
     `name` and `bucket.name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
     `allowedDomains` / `ifNotExists`, `registries.set()`'s `username` / `kind`, the
     reservations' `region`,
-    `createBulk()`'s `count`, `reservations.update()`'s `autoRenew`,
+    `createBulk()`'s `count`,
     `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;
   - the client configuration (root and v2 `DaytonaConfig`, nested
     `SandboxEventsConfig` included): `null` is unset for every optional
@@ -784,9 +784,11 @@ TypeScript tool).
     `volumes.create()` `sizeGib` and `type`, `ports.signedPreviewLink()`
     `expiresInSeconds`, `createAccessToken()` `ttlSeconds` / `operations` /
     `ports`, `followBuildLogs()` (client and sandbox) `cursor` /
-    `timeoutSeconds` / `onEvent`, `reservations.create()` / `createBulk()`
-    `model` / `autoRenew`, `createBulk()` `minCount`, and
-    `sandbox.volumes.pull()` `timeoutSeconds`, and `sandbox.mcp.endpoint()`
+    `timeoutSeconds` / `onEvent`; `reservations.create()` and `createBulk()`
+    `model`, `autoRenew`, `autoRenewWhenEmpty`, and `periods`; `createBulk()`
+    `minCount`; `reservations.renew()` `periods`; `reservations.update()`
+    `autoRenew` and `autoRenewWhenEmpty`; `sandbox.volumes.pull()`
+    `timeoutSeconds`; and `sandbox.mcp.endpoint()`
     `ttlSeconds`.
 - **Errors have one shape.** v2 category names are identical in both SDKs
   (`AuthenticationError` 401, `ForbiddenError` 403, `ClientTimeoutError` for
