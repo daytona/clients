@@ -60,7 +60,7 @@ const COLLECTION_STATIC_SEGMENTS: Readonly<Record<string, ReadonlySet<string>>> 
   'api-keys': new Set(['current']),
   invitations: new Set(['accept', 'decline', 'lookup']),
   reservations: new Set(['bulk']),
-  sandboxes: new Set(['batch-wait', 'from-snapshot', 'macos', 'search']),
+  sandboxes: new Set(['batch-wait', 'from-snapshot', 'gpu', 'macos', 'search']),
 }
 
 function staticSegmentsForCollection(collection: string): ReadonlySet<string> {

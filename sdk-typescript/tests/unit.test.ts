@@ -8327,6 +8327,30 @@ describe('toolbox service request shaping', () => {
     }
   })
 
+  it('names a GPU create span after its route, with no sandbox id', async () => {
+    jest.useRealTimers()
+    const exporter = new InMemorySpanExporter()
+    const provider = new SdkTracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] })
+    trace.setGlobalTracerProvider(provider)
+    try {
+      const client = new Daytona({ apiKey: 'key', otelEnabled: true, otelApi })
+      clientInstance(client).defaults.adapter = async (config) => ({
+        data: { id: 'sbx', status: 'pending' }, status: 202, statusText: 'Accepted', headers: {}, config,
+      })
+
+      await client.createGpu('img_abc', { waitSeconds: 0 })
+      await provider.forceFlush()
+
+      const spans = exporter.getFinishedSpans()
+      expect(spans).toHaveLength(1)
+      expect(spans[0]?.name).toBe('daytona.post /sandboxes/gpu')
+      expect(spans[0]?.attributes['url.template']).toBe('/sandboxes/gpu')
+      expect(spans[0]?.attributes['daytona.sandbox_id']).toBeUndefined()
+    } finally {
+      trace.disable()
+    }
+  })
+
   it('finishes a streamed fetch span OK once the body is fully read', async () => {
     jest.useRealTimers()
     const exporter = new InMemorySpanExporter()
@@ -8461,6 +8485,7 @@ describe('toolbox service request shaping', () => {
       ['/sandboxes/from-snapshot', '/sandboxes/from-snapshot'],
       ['/sandboxes/batch-wait', '/sandboxes/batch-wait'],
       ['/sandboxes/macos', '/sandboxes/macos'],
+      ['/sandboxes/gpu', '/sandboxes/gpu'],
       ['/reservations/bulk', '/reservations/bulk'],
       ['/invitations/accept', '/invitations/accept'],
       ['/invitations/decline', '/invitations/decline'],
