@@ -34,6 +34,7 @@ class PlanLimits(BaseModel):
     """
     PlanLimits
     """ # noqa: E501
+    max_concurrent_gpus: Optional[StrictInt] = Field(default=None, description="The concurrent GPU limit in GPU cards, or `null` when unlimited.")
     max_concurrent_sandboxes: Optional[StrictInt] = Field(default=None, description="The concurrent sandbox limit, or `null` when unlimited.")
     max_mac_reservations: Optional[StrictInt] = Field(default=None, description="The most Mac reservations the organization can hold at once.")
     max_members: Optional[StrictInt] = Field(default=None, description="The member limit, or `null` when unlimited.")
@@ -42,7 +43,7 @@ class PlanLimits(BaseModel):
     max_sandbox_memory_mib: Optional[StrictInt] = Field(default=None, description="The memory limit of one Linux sandbox in MiB, or `null` when only the platform maximum applies.")
     max_sandbox_timeout_seconds: Optional[StrictInt] = Field(default=None, description="The longest timeout a sandbox may have on this plan, in seconds, or `null` when the plan sets no maximum.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["max_concurrent_sandboxes", "max_mac_reservations", "max_members", "max_sandbox_cores", "max_sandbox_disk_mib", "max_sandbox_memory_mib", "max_sandbox_timeout_seconds"]
+    __properties: ClassVar[List[str]] = ["max_concurrent_gpus", "max_concurrent_sandboxes", "max_mac_reservations", "max_members", "max_sandbox_cores", "max_sandbox_disk_mib", "max_sandbox_memory_mib", "max_sandbox_timeout_seconds"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -92,6 +93,11 @@ class PlanLimits(BaseModel):
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
 
+        # set to None if max_concurrent_gpus (nullable) is None
+        # and model_fields_set contains the field
+        if self.max_concurrent_gpus is None and "max_concurrent_gpus" in self.model_fields_set:
+            _dict['max_concurrent_gpus'] = None
+
         # set to None if max_concurrent_sandboxes (nullable) is None
         # and model_fields_set contains the field
         if self.max_concurrent_sandboxes is None and "max_concurrent_sandboxes" in self.model_fields_set:
@@ -134,6 +140,7 @@ class PlanLimits(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            **({"max_concurrent_gpus": obj["max_concurrent_gpus"]} if "max_concurrent_gpus" in obj else {}),
             **({"max_concurrent_sandboxes": obj["max_concurrent_sandboxes"]} if "max_concurrent_sandboxes" in obj else {}),
             **({"max_mac_reservations": obj["max_mac_reservations"]} if "max_mac_reservations" in obj else {}),
             **({"max_members": obj["max_members"]} if "max_members" in obj else {}),

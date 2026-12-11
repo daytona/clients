@@ -15,9 +15,10 @@ func reservationFixture() map[string]any {
 	return map[string]any{
 		"id": "region-a:reservation-1", "org_id": "org", "project_id": "project", "region_id": "region-a",
 		"status": "released", "origin": "auto", "auto_renew": false, "slots_used": 2, "model": "m4-10c-16g",
-		"capacity":       map[string]any{"cores": 10, "memory_mib": 16384, "disk_mib": 235520},
-		"resources_used": map[string]any{"cores": 5, "memory_mib": 8192, "disk_mib": 117760},
-		"period_n":       3, "period_seconds": 86400, "created_at": "2026-10-20T00:00:00Z",
+		"auto_renew_when_empty": true,
+		"capacity":              map[string]any{"cores": 10, "memory_mib": 16384, "disk_mib": 235520},
+		"resources_used":        map[string]any{"cores": 5, "memory_mib": 8192, "disk_mib": 117760},
+		"period_n":              3, "period_seconds": 86400, "created_at": "2026-10-20T00:00:00Z",
 		"pending_mac_started_at": "2026-10-20T00:01:00Z", "activated_at": "2026-10-20T00:02:00Z",
 		"period_started_at": "2026-10-22T00:02:00Z", "period_end": "2026-10-23T00:02:00Z",
 		"reissued_at": "2026-10-21T00:00:00Z", "ended_at": "2026-10-23T00:02:01Z",
@@ -27,12 +28,14 @@ func reservationFixture() map[string]any {
 }
 
 func expectedReservation() MacReservation {
+	enabled := true
 	return MacReservation{
 		ID: "region-a:reservation-1", OrgID: "org", ProjectID: "project", Region: "region-a",
 		AutoRenew: false, SlotsUsed: 2, Model: "m4-10c-16g",
-		Capacity:      &MacResources{Cores: 10, MemoryMiB: 16384, DiskMiB: 235520},
-		ResourcesUsed: MacResources{Cores: 5, MemoryMiB: 8192, DiskMiB: 117760},
-		PeriodN:       3, Period: 24 * time.Hour,
+		AutoRenewWhenEmpty: &enabled,
+		Capacity:           &MacResources{Cores: 10, MemoryMiB: 16384, DiskMiB: 235520},
+		ResourcesUsed:      MacResources{Cores: 5, MemoryMiB: 8192, DiskMiB: 117760},
+		PeriodN:            3, Period: 24 * time.Hour,
 		CreatedAt:           time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC),
 		PendingMacStartedAt: time.Date(2026, 10, 20, 0, 1, 0, 0, time.UTC),
 		ActivatedAt:         time.Date(2026, 10, 20, 0, 2, 0, 0, time.UTC),
@@ -176,6 +179,53 @@ func TestReservationsMutatingRequests(t *testing.T) {
 			require.NotEmpty(t, request.Header.Get("Authorization"))
 			require.Equal(t, "sdk-go", request.Header.Get("X-Daytona-Source"))
 		})
+	}
+}
+
+func TestReservationsSendsPeriodCountsAndOnlySelectedSettings(t *testing.T) {
+	fixture := reservationFixture()
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /reservations":                   jsonHandler(t, fixture),
+		"POST /reservations/bulk":              jsonHandler(t, map[string]any{"requested": 2, "reserved": 1, "reservations": []any{fixture}}),
+		"POST /reservations/reservation/renew": jsonHandler(t, fixture),
+		"PATCH /reservations/reservation":      jsonHandler(t, fixture),
+	})
+	service := newTestClient(t, fake.Server).Reservations()
+	ctx := t.Context()
+	enabled, disabled := true, false
+	_, err := service.Create(ctx, "region-a", &CreateReservationOptions{
+		Periods: 3, AutoRenewWhenEmpty: &disabled, IdempotencyKey: "create",
+	})
+	require.NoError(t, err)
+	_, err = service.CreateBulk(ctx, "region-a", 2, &CreateReservationsBulkOptions{
+		Periods: 30, AutoRenewWhenEmpty: &enabled, IdempotencyKey: "bulk",
+	})
+	require.NoError(t, err)
+	for range 2 {
+		_, err = service.Renew(ctx, "reservation", &RenewReservationOptions{Periods: 2, IdempotencyKey: "renew"})
+		require.NoError(t, err)
+	}
+	_, err = service.UpdateWithOptions(ctx, "reservation", UpdateReservationOptions{AutoRenewWhenEmpty: &disabled})
+	require.NoError(t, err)
+	_, err = service.UpdateWithOptions(ctx, "reservation", UpdateReservationOptions{AutoRenew: &enabled, AutoRenewWhenEmpty: &disabled})
+	require.NoError(t, err)
+	_, err = service.Renew(ctx, "reservation", &RenewReservationOptions{Periods: 31})
+	require.ErrorIs(t, err, ErrBadRequest)
+	_, err = service.UpdateWithOptions(ctx, "reservation", UpdateReservationOptions{})
+	require.ErrorIs(t, err, ErrBadRequest)
+	requests := fake.requests()
+	want := []struct{ body, key string }{
+		{`{"region_id":"region-a","periods":3,"auto_renew_when_empty":false}`, "create"},
+		{`{"region_id":"region-a","count":2,"periods":30,"auto_renew_when_empty":true}`, "bulk"},
+		{`{"periods":2}`, "renew"},
+		{`{"periods":2}`, "renew"},
+		{`{"auto_renew_when_empty":false}`, ""},
+		{`{"auto_renew":true,"auto_renew_when_empty":false}`, ""},
+	}
+	require.Len(t, requests, len(want))
+	for i, expected := range want {
+		require.JSONEq(t, expected.body, string(requests[i].Body))
+		require.Equal(t, expected.key, requests[i].Header.Get("Idempotency-Key"))
 	}
 }
 

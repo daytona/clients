@@ -82,6 +82,20 @@ func discoverImageBuildLogs(ctx context.Context, client *api.Client, discoveryPa
 	return validatedBuildLogBaseURL(resolvedPath, payload.Url)
 }
 
+// buildLogClient is client aimed at a validated build-log URL. It does not
+// follow redirects, so every request goes to that URL only; a redirect answer
+// is an error, as in the SDKs.
+func buildLogClient(client *api.Client, baseURL string) *api.Client {
+	scoped := client.WithBaseURL(baseURL)
+	var httpClient http.Client
+	if scoped.HTTP != nil {
+		httpClient = *scoped.HTTP
+	}
+	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	scoped.HTTP = &httpClient
+	return scoped
+}
+
 func readDiscoveredBuildLogs(ctx context.Context, client *api.Client, discoveryPath string, follow bool) (string, error) {
 	baseURL, err := discoverImageBuildLogs(ctx, client, discoveryPath)
 	if err != nil {
@@ -91,7 +105,7 @@ func readDiscoveredBuildLogs(ctx context.Context, client *api.Client, discoveryP
 	if follow {
 		query.Set("follow", "true")
 	}
-	resp, err := client.WithBaseURL(baseURL).Stream(ctx, http.MethodGet, "", query, nil, "")
+	resp, err := buildLogClient(client, baseURL).Stream(ctx, http.MethodGet, "", query, nil, "")
 	if err != nil {
 		return "", err
 	}
@@ -116,7 +130,7 @@ func streamDiscoveredBuildLogs(ctx context.Context, client *api.Client, discover
 		return err
 	}
 	query := url.Values{"format": {"text"}, "follow": {"true"}}
-	resp, err := client.WithBaseURL(baseURL).StreamNoTimeout(ctx, http.MethodGet, "", query, nil, "")
+	resp, err := buildLogClient(client, baseURL).StreamNoTimeout(ctx, http.MethodGet, "", query, nil, "")
 	if err != nil {
 		return err
 	}

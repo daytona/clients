@@ -11,7 +11,7 @@ import (
 	"unicode/utf8"
 )
 
-// ForkOptions selects the fork's name, memory copying and observation budget.
+// ForkOptions selects the fork's name, memory copying, observation budget and retry key.
 type ForkOptions struct {
 	// Name is an optional non-blank name; empty uses the server's generated name.
 	Name string
@@ -22,6 +22,9 @@ type ForkOptions struct {
 	// Wait defaults to 60 seconds. NoWait performs only the POST; WaitForever
 	// has no SDK deadline. Positive fractional durations are supported.
 	Wait time.Duration
+	// IdempotencyKey replays the same fork when the source and options match.
+	// Empty generates a fresh key per call, even for named forks.
+	IdempotencyKey string
 }
 
 // Fork copies this sandbox and returns the fork's last observed handle. Fork
@@ -38,8 +41,10 @@ type ForkOptions struct {
 // in a terminal state; check State() or Info(). If the server accepted the request,
 // the returned *Sandbox is non-nil even when err is non-nil: delete it or keep it.
 // Caller cancellation or deadline expiry remains reachable through errors.Is.
-// If the POST itself is interrupted, the outcome is unknown. Fork has no
-// idempotency key: inspect existing forks before retrying to avoid duplicates.
+// If the POST itself is interrupted, reuse a caller-supplied IdempotencyKey
+// with the same source and options to get the original fork. Reusing a key
+// for a different fork returns ErrConflict. A fork that is no longer
+// available returns ErrGone. Deleting the fork releases its key.
 // The fork never inherits the source's toolbox override or access token.
 // Sources with attached volumes currently return ErrConflict.
 // A sandbox still starting, stopping or pausing is retried for up to 30 seconds on a
@@ -67,9 +72,14 @@ func (s *Sandbox) Fork(ctx context.Context, opts *ForkOptions) (*Sandbox, error)
 		Name   string `json:"name,omitempty"`
 		Memory *bool  `json:"memory,omitempty"`
 	}{options.Name, clonePointer(options.Memory)}
+	key := options.IdempotencyKey
+	if key == "" {
+		key = randomIdempotencyKey()
+	}
 	var raw JSONValue
 	retried, err := s.client.retrySandboxTransition(ctx, apiRequest{
 		Method: http.MethodPost, Path: "/sandboxes/" + segment + "/fork", Body: body, Result: &raw,
+		IdempotencyKey: key,
 	})
 	if err != nil {
 		return nil, err
@@ -130,6 +140,11 @@ func prepareForkOptions(opts *ForkOptions) (ForkOptions, error) {
 	if options.Name != "" && (createTrim(options.Name) == "" || !utf8.ValidString(options.Name)) {
 		return options, badRequest("fork name must be non-blank valid UTF-8 when given")
 	}
+	if options.IdempotencyKey != "" {
+		if keyErr := idempotencyKeyText(options.IdempotencyKey); keyErr != nil {
+			return options, keyErr
+		}
+	}
 	return options, nil
 }
 
@@ -138,7 +153,7 @@ func (s *Sandbox) forkSource(ctx context.Context, budget time.Duration) (Sandbox
 	if budget == NoWait {
 		return source, nil
 	}
-	if source.Class == SandboxClassUnknown && source.RawClass != "" {
+	if source.Class == SandboxClassGPU || (source.Class == SandboxClassUnknown && source.RawClass != "") {
 		return source, newSDKError(CodeUnsupportedOperation, 400, "unsupported sandbox class "+source.RawClass)
 	}
 	if err := s.Refresh(ctx); err != nil {
@@ -148,7 +163,7 @@ func (s *Sandbox) forkSource(ctx context.Context, budget time.Duration) (Sandbox
 	switch source.Class {
 	case SandboxClassLinux, SandboxClassMacOS:
 		return source, nil
-	case SandboxClassUnknown:
+	case SandboxClassGPU, SandboxClassUnknown:
 		return source, newSDKError(CodeUnsupportedOperation, 400, "unsupported sandbox class "+source.RawClass)
 	default:
 		return source, newSDKError(CodeUnsupportedOperation, 400, "unsupported sandbox class "+source.RawClass)

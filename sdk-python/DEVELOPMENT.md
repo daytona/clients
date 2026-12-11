@@ -435,9 +435,13 @@ until the artifact settles, and raise that error when the budget runs out
 first, never returning an unsettled observation; a budget above the timer
 maximum repeats them without a deadline (`services._get_artifact`).
 `ListResult` / `SearchResult` copy
-`items` into a tuple in their constructors. A sandbox-token mint answered
-with 405/501 disables minting for the handle; a 404 falls back to the API
-credential for that request only.
+`items` into a tuple in their constructors. The toolbox transport holds no
+API credential: a handle sends its sandbox token only. A failed mint fails
+the toolbox call when the handle holds no still-valid token (the next call
+mints again); a failed proactive refresh keeps using an unexpired one. A 401
+whose re-mint fails surfaces the 401, except a mint answered 403, which
+surfaces the 403. A mint answered with 405/501 only stops the handle from
+minting ports-scoped preview tokens.
 
 `list()` / `iter()` accept only `cursor` and `limit`. `search()` carries the
 filters, including public `states`, which map to the API's status vocabulary
@@ -573,7 +577,8 @@ the explicit exception to the one-page list rule.
   `follow_build_logs()` uses `follow=true&format=sse` and the processed cursor.
   State events carry status, optional error and deadline; availability is a
   separate `unavailable` event. Validate the destination before attaching the
-  project key and refuse redirects. Both modes preserve bounded reads and deadlines.
+  project key (`https` only, plain `http` for `localhost`, `127.0.0.1` and
+  `[::1]`) and refuse redirects. Both modes preserve bounded reads and deadlines.
   Match discovered resources by UUID identity, including sandbox base58 IDs and
   region tags, because discovery canonicalizes the caller's ID spelling.
 - Reserved sandbox `env` names: platform-reserved prefixes plus every

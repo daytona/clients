@@ -59,12 +59,12 @@ type Client struct {
 	exchanged        bool
 }
 
-// New builds a Client with sane timeouts.
+// New builds a Client with sane timeouts that follows no redirect.
 func New(baseURL, credential, version string) *Client {
 	return &Client{
 		BaseURL:    strings.TrimRight(baseURL, "/"),
 		Credential: credential,
-		HTTP:       &http.Client{Timeout: 60 * time.Second},
+		HTTP:       &http.Client{Timeout: 60 * time.Second, CheckRedirect: RefuseRedirect},
 		UserAgent:  Source + "/" + version,
 		Version:    version,
 	}
@@ -273,11 +273,10 @@ func (c *Client) raw(ctx context.Context, method, path string, query url.Values,
 	if c.Debug != nil {
 		c.Debug("> %s %s", method, u)
 	}
-	httpClient := c.HTTP
-	if noClientTimeout && httpClient != nil {
-		clone := *httpClient
-		clone.Timeout = 0
-		httpClient = &clone
+	// Enforced per request, whatever client a caller swapped in.
+	httpClient := NoRedirects(c.HTTP)
+	if noClientTimeout {
+		httpClient.Timeout = 0
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -296,6 +295,11 @@ func (c *Client) raw(ctx context.Context, method, path string, query url.Values,
 	}
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		return resp, nil
+	}
+	if IsRedirect(resp.StatusCode) {
+		resp.Body.Close()
+		return nil, RedirectError(method, path, resp.StatusCode).
+			WithHint("check the API URL (%s)", c.BaseURL)
 	}
 	rejected := resp.StatusCode == http.StatusUnauthorized || (c.RetryForbidden && resp.StatusCode == http.StatusForbidden)
 	if rejected && c.OnUnauthorized != nil && !c.exchanged && c.Credential != "" {

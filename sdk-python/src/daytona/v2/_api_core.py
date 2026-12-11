@@ -249,6 +249,7 @@ def expect_mac_catalog(value: TransportPayload) -> MacCatalog:
             MacCatalogRegion(
                 id=region.id,
                 default_model=region.default_model,
+                max_reservation_periods=region.max_reservation_periods,
                 models=tuple(
                     MacCatalogModel(
                         model=mac_model_from_wire(entry.model),
@@ -639,6 +640,18 @@ def expect_sandbox_detail(value: TransportPayload) -> Sandbox:
                         "BAD_REQUEST",
                         "SDK",
                     )
+        gpu_count = value.get("gpu_count")
+        if (
+            isinstance(gpu_count, int)
+            and not isinstance(gpu_count, bool)
+            and not -INT32_MAX - 1 <= gpu_count <= INT32_MAX
+        ):
+            raise create_error(
+                "sandbox detail response has a gpu_count that is not a 32-bit integer",
+                400,
+                "BAD_REQUEST",
+                "SDK",
+            )
     if isinstance(value, dict) and isinstance(value.get("lifecycle_policy"), dict):
         violation = _lifecycle_timestamp_violation(value["lifecycle_policy"])
         if violation is not None:

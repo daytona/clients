@@ -10,6 +10,7 @@ import enum
 import math
 import re
 import time
+import uuid
 from collections.abc import Mapping as MappingABC
 from collections.abc import Sequence as SequenceABC
 from datetime import datetime, timezone
@@ -43,7 +44,6 @@ from ._api_core import (
     expect_snapshot,
     sandbox_detail_wire,
 )
-from ._auth import ProjectTokenAuth
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES
 from ._core import (
     LIFECYCLE_ACTION_FIELDS,
@@ -61,6 +61,7 @@ from ._core import (
     finite_number,
     has_surrogate,
     header_text,
+    idempotency_key_text,
     image_options_body,
     lifecycle_body,
     mib_to_gib,
@@ -257,6 +258,7 @@ class AsyncSandbox:
             "desktop",
             "spot",
             "spot_evicted_at",
+            "gpu_count",
             "lifecycle_policy",
             "forked_from",
             "reservation_id",
@@ -311,15 +313,8 @@ class AsyncSandbox:
         if access_token_caller_supplied is None:
             access_token_caller_supplied = access_token is not None
         self._access_token_caller_supplied = access_token_caller_supplied
-        self._sandbox_token_key: Optional[str] = getattr(api, "token", None) if api is not None else None
-        # Use project authentication when token minting is unavailable.
-        # JWT-only clients resolve their project token instead of holding a static key.
-        _auth_obj = getattr(api, "_auth", None) if api is not None else None
-        self._project_auth: Optional[ProjectTokenAuth] = (
-            _auth_obj if isinstance(_auth_obj, ProjectTokenAuth) else None
-        )
         api_transport_has_credential = api is not None and (
-            bool(self._sandbox_token_key)
+            bool(getattr(api, "token", None))
             or getattr(api, "auth_provider", None) is not None
             or getattr(api, "_auth", None) is not None
         )
@@ -373,7 +368,7 @@ class AsyncSandbox:
         raw_state: Union[Optional[str], _Unset] = _UNSET,
         error: Union[Optional[str], _Unset] = _UNSET,
         labels: Union[Optional[Mapping[str, str]], _Unset] = _UNSET,
-        sandbox_class: Union[Optional[Literal["linux", "macos", "unknown"]], _Unset] = _UNSET,
+        sandbox_class: Union[Optional[Literal["linux", "macos", "gpu", "unknown"]], _Unset] = _UNSET,
         raw_sandbox_class: Union[Optional[str], _Unset] = _UNSET,
         persistent: Union[Optional[bool], _Unset] = _UNSET,
         lifecycle_policy: Union[Optional[SandboxLifecycle], _Unset] = _UNSET,
@@ -513,8 +508,8 @@ class AsyncSandbox:
         return self._info.disk_max
 
     @property
-    def sandbox_class(self) -> Optional[Literal["linux", "macos", "unknown"]]:
-        """``"linux"``, ``"macos"``, or ``"unknown"`` for a class this SDK does not know
+    def sandbox_class(self) -> Optional[Literal["linux", "macos", "gpu", "unknown"]]:
+        """``"linux"``, ``"macos"``, ``"gpu"``, or ``"unknown"`` for a class this SDK does not know
         (see :attr:`raw_sandbox_class`); ``None`` until the class is known."""
         return self._info.sandbox_class
 
@@ -556,6 +551,15 @@ class AsyncSandbox:
     @property
     def spot_evicted_at(self) -> Optional[datetime]:
         return self._info.spot_evicted_at
+
+    @property
+    def gpu_count(self) -> Optional[int]:
+        """The number of GPUs the API reports for the sandbox.
+
+        ``None`` when no read has reported it (a create response does not
+        carry it); ``0`` is a reported count, as a Linux or macOS sandbox may
+        report it."""
+        return self._info.gpu_count
 
     @property
     def lifecycle_policy(self) -> Optional[SandboxLifecycle]:
@@ -946,6 +950,8 @@ class AsyncSandbox:
             payload["spotEvictedAt"] = info.wire_timestamps.get("spotEvictedAt") or rfc3339(
                 info.spot_evicted_at
             )
+        if info.gpu_count is not None:
+            payload["gpuCount"] = info.gpu_count
         if info.lifecycle_policy is not None:
             payload["lifecyclePolicy"] = _sandbox_lifecycle_handle_json(
                 info.lifecycle_policy, info.wire_timestamps
@@ -1813,6 +1819,7 @@ class AsyncSandbox:
         name: Optional[str] = None,
         memory: Optional[bool] = None,
         wait_seconds: float = 60,
+        idempotency_key: Optional[str] = None,
     ) -> AsyncSandbox:
         """Fork this sandbox and return the fork's handle.
 
@@ -1822,6 +1829,11 @@ class AsyncSandbox:
         While the source is still starting, stopping or pausing, the API may report
         ``SANDBOX_TRANSITION_IN_PROGRESS``. This submission retries that code
         for up to 30 seconds; other conflicts are raised immediately.
+        Pass ``idempotency_key`` to retry the same source and fork options
+        across calls. Omitting it generates a fresh key per call, even for
+        named forks. Reusing a key for a different fork raises
+        :class:`ConflictError` (409); a fork that is no longer available
+        raises :class:`GoneError` (410). Deleting the fork releases its key.
         By default the fork continues from the source's memory (running
         processes included). ``memory=False`` copies only the disk, and the
         fork boots fresh. A macOS fork copies the disk only: omit ``memory``
@@ -1858,6 +1870,7 @@ class AsyncSandbox:
             raise create_error("fork name must not contain a lone surrogate", 400, "BAD_REQUEST", "SDK")
         if memory is not None and not isinstance(memory, bool):
             raise create_error("fork memory must be a boolean", 400, "BAD_REQUEST", "SDK")
+        key = None if idempotency_key is None else idempotency_key_text(idempotency_key)
         # The preflight of every lifecycle call: an id no request can carry,
         # or a well-formed id of another kind, is refused before the source
         # is read.
@@ -1892,12 +1905,12 @@ class AsyncSandbox:
                 "POST",
                 f"/sandboxes/{quote(self.id, safe='')}/fork",
                 json_body=body,
+                headers={"Idempotency-Key": key if key is not None else str(uuid.uuid4())},
                 on_headers=_capture_endpoint,
             ),
         )
         data = expect_fork_resp(payload)
         fork_id = data.id
-        api_token = getattr(self._api, "token", None) if self._api else None
         # The fork's detail read counts against the wait budget; with no
         # deadline it is an ordinary request, bounded by the request timeout.
         deadline = _clock.monotonic() + budget if budget is not None and budget > 0 else None
@@ -1946,7 +1959,6 @@ class AsyncSandbox:
             None,
             toolbox_owner=self._toolbox_owner,
             toolbox_base_url=data.toolbox_proxy_url or None,
-            toolbox_token=api_token,
             request_timeout=self._request_timeout,
             # The events hub IS inherited: it is per process and identity, not
             # per sandbox (unlike the toolbox override above).
@@ -2413,8 +2425,6 @@ class AsyncSandbox:
     async def _sandbox_token_bearer(self) -> Optional[str]:
         if self._sandbox_token_fresh():
             return self.access_token
-        if self._sandbox_token_mint_unsupported:
-            return await self._fallback_sandbox_bearer()
         if self._sandbox_token_refresh_held():
             return self.access_token
         try:
@@ -2427,9 +2437,8 @@ class AsyncSandbox:
             self._sandbox_token_refresh_after = _clock.monotonic() + SANDBOX_TOKEN_REFRESH_RETRY_SECONDS
             raise
         except Exception as exc:
-            if _mint_route_unavailable(exc):
-                self._sandbox_token_mint_unsupported = _mint_route_unsupported(exc)
-                return await self._fallback_sandbox_bearer()
+            # A failed mint fails the request: the toolbox is only ever sent a
+            # sandbox token, never the API credential.
             # A failed proactive refresh must not fail requests a still-valid
             # token would have served: inside the 60 s refresh lead but before
             # ``expires_at``, use the held token until expiry, and try the mint
@@ -2454,35 +2463,13 @@ class AsyncSandbox:
         expires = _rfc3339_epoch(self.access_token_expires_at)
         return bool(self.access_token) and expires is not None and expires > time.time()
 
-    async def _fallback_sandbox_bearer(self) -> Optional[str]:
-        """The bearer on a deployment without the mint routes: the held token
-        until it is known to have expired, then the API credential (the
-        API key, or the project token of a JWT client)."""
-        expires = _rfc3339_epoch(self.access_token_expires_at)
-        if self.access_token and (expires is None or expires > time.time()):
-            return self.access_token
-        return await self._api_credential() or self.access_token
-
-    async def _api_credential(self) -> Optional[str]:
-        return self._sandbox_token_key or await self._project_token()
-
-    async def _project_token(self) -> Optional[str]:
-        if self._project_auth is None:
-            return None
-        return await self._project_auth.get_token()
-
     async def _sandbox_token_remint(self, failed_token: Optional[str]) -> Optional[str]:
         """One re-mint after a sandbox service 401; ``None`` surfaces the 401."""
         if not self._sandbox_token_mintable:
             return None
-        if self._sandbox_token_mint_unsupported:
-            return await self._api_credential_retry(failed_token)
         try:
             return await self._refresh_sandbox_token(failed_token=failed_token)
         except Exception as exc:
-            if _mint_route_unavailable(exc):
-                self._sandbox_token_mint_unsupported = _mint_route_unsupported(exc)
-                return await self._api_credential_retry(failed_token)
             if getattr(exc, "status_code", None) == 403:
                 # A FORBIDDEN mint is the actionable error — this credential
                 # cannot mint for this sandbox — and surfacing the original
@@ -2491,22 +2478,6 @@ class AsyncSandbox:
             # The sandbox service 401 is the actionable error; a failed re-mint
             # must not mask it.
             return None
-
-    async def _api_credential_retry(self, failed_token: Optional[str]) -> Optional[str]:
-        """Without the mint routes a rejected sandbox token is retried once with
-        the API credential; the same credential failing again surfaces. A
-        rejected sandbox token is dropped, so later requests go straight to the
-        API credential instead of repeating the 401."""
-        fallback = await self._api_credential()
-        if fallback and fallback == failed_token and self._project_auth is not None:
-            # The rejected token IS the cached project token: re-exchange it.
-            fallback = await self._project_auth.on_unauthorized(failed_token)
-        if not fallback or fallback == failed_token:
-            return None
-        if failed_token is not None and failed_token == self.access_token:
-            self._access_token = None
-            self._access_token_expires_at = None
-        return fallback
 
     async def _refresh_sandbox_token(self, *, failed_token: Optional[str]) -> str:
         """Mint a full-grant token, single-flighted per handle.
@@ -2696,6 +2667,7 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "desktop": ("desktop",),
     "spot": ("spot",),
     "spot_evicted_at": ("spot_evicted_at",),
+    "gpu_count": ("gpu_count",),
     "lifecycle_policy": ("lifecycle_policy",),
     "forked_from": ("forked_from",),
     "reservation_id": ("reservation_id",),
@@ -2714,6 +2686,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
     lifecycle = data.get("lifecycle_policy")
     persistent = data.get("persistent")
     spot = data.get("spot")
+    gpu_count = data.get("gpu_count")
     ssh_host = _wire_text(data.get("ssh_gateway_host"))
     ssh_port = data.get("ssh_gateway_port")
     return _SandboxInfo(
@@ -2741,6 +2714,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         desktop=desktop_settings_from_wire(data.get("desktop")),
         spot=spot if isinstance(spot, bool) else None,
         spot_evicted_at=parse_timestamp(data.get("spot_evicted_at")),
+        gpu_count=gpu_count if isinstance(gpu_count, int) and not isinstance(gpu_count, bool) else None,
         lifecycle_policy=parse_lifecycle(lifecycle) if isinstance(lifecycle, dict) else None,
         forked_from=_wire_text(data.get("forked_from")),
         reservation_id=_wire_text(data.get("reservation_id")),
@@ -2817,8 +2791,8 @@ def _snapshot_ref(value: object) -> Optional[SnapshotRef]:
     return SnapshotRef(id=ref.id, name=ref.name) if ref is not None else None
 
 
-def _reported_class(raw: str) -> Literal["linux", "macos", "unknown"]:
-    if raw == "linux" or raw == "macos":
+def _reported_class(raw: str) -> Literal["linux", "macos", "gpu", "unknown"]:
+    if raw == "linux" or raw == "macos" or raw == "gpu":
         return raw
     return "unknown"
 
@@ -3335,20 +3309,15 @@ def _require_if_match(if_match: object) -> None:
 
 
 def _mint_route_unsupported(exc: Exception) -> bool:
-    """A mint failure proving the access-token route is absent (405/501).
-
-    The handle then keeps ``access_token or api key`` behavior for its
-    lifetime instead of failing every sandbox service call.
-    """
+    """A mint failure proving the access-token route is absent (405/501):
+    the handle stops asking for ports-scoped preview tokens."""
     return getattr(exc, "status_code", None) in (405, 501)
 
 
 def _mint_route_unavailable(exc: Exception) -> bool:
-    """A mint failure that falls back to the API credential for this request.
-
-    A 404 is not proof the route is absent (the sandbox may be missing), so it
-    falls back once without disabling minting; 405/501 also disable it.
-    """
+    """A preview-token mint failure after which the ports namespace uses the
+    route-returned preview token instead (a 404 may be a missing sandbox, so
+    it does not stop later preview mints)."""
     return _mint_route_unsupported(exc) or getattr(exc, "status_code", None) == 404
 
 

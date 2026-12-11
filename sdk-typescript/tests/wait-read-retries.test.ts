@@ -360,7 +360,7 @@ describe('image and snapshot readiness', () => {
 })
 
 describe('review follow-ups', () => {
-  it.each([undefined, 0, 60])('createFromBuild retries a transient readiness read with buildTimeoutSeconds %s', async (buildTimeoutSeconds) => {
+  it.each([undefined, null, 0, 60])('createFromBuild retries a transient readiness read with buildTimeoutSeconds %s', async (buildTimeoutSeconds) => {
     const api = await startFakeApi([
       { status: 202, body: { id: 'img-one', status: 'pending' } },
       { status: 200, body: imageWire({ status: 'pending' }) },
@@ -370,7 +370,7 @@ describe('review follow-ups', () => {
     ])
     const client = clientAt(api.url)
     try {
-      const sandbox = await client.v2.createFromBuild(ImageBuilder.fromRegistry('base'), { buildTimeoutSeconds, waitSeconds: 0 })
+      const sandbox = await client.v2.createFromBuild(ImageBuilder.fromRegistry('base'), { buildTimeoutSeconds: buildTimeoutSeconds as number | undefined, waitSeconds: 0 })
       expect(sandbox.id).toBe('sbx')
       expect(api.requests.map((request) => request.method)).toEqual(['POST', 'GET', 'GET', 'GET', 'POST'])
       // The default budget repeats holds without a deadline instead of one hold.

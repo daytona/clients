@@ -131,6 +131,14 @@ func parseMacCatalogRegion(raw JSONValue) (MacCatalogRegion, error) {
 	if err != nil {
 		return region, err
 	}
+	region.MaxReservationPeriods, err = integerField(object, "max_reservation_periods", false)
+	if err != nil {
+		return region, err
+	}
+	limit := region.MaxReservationPeriods
+	if present(object["max_reservation_periods"]) && (limit < 1 || limit > 30) {
+		return region, badRequest("response field max_reservation_periods must be between 1 and 30")
+	}
 	rows, err := field[[]JSONValue](object, "models", true)
 	if err != nil {
 		return region, err

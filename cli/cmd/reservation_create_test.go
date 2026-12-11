@@ -16,12 +16,13 @@ import (
 
 func TestReservationCreate_sendsModelRegionAndKey(t *testing.T) {
 	stdout, _, err := runCLIWithOutput(t, "table", []string{
-		"reservation", "create", "--yes", "--region", "region-a", "--model", "m4pro-12c-24g", "--auto-renew=false", "--idempotency-key", "nightly-mac",
+		"reservation", "create", "--yes", "--region", "region-a", "--model", "m4pro-12c-24g", "--auto-renew=false",
+		"--periods", "2", "--auto-renew-when-empty=false", "--idempotency-key", "nightly-mac",
 	}, []expectedRequest{{
 		method:   http.MethodPost,
 		path:     "/reservations",
 		status:   201,
-		bodyJSON: `{"region_id":"region-a","model":"m4pro-12c-24g","auto_renew":false}`,
+		bodyJSON: `{"region_id":"region-a","model":"m4pro-12c-24g","auto_renew":false,"periods":2,"auto_renew_when_empty":false}`,
 		response: macReservationFixture(`"m4pro-12c-24g"`, m4proCapacity),
 		check: func(t *testing.T, r *http.Request, _ []byte) {
 			require.Equal(t, "nightly-mac", r.Header.Get("Idempotency-Key"))
@@ -90,19 +91,20 @@ func TestReservationCreate_countBuysInBulk(t *testing.T) {
 		method:   http.MethodPost,
 		path:     "/reservations/bulk",
 		status:   201,
-		bodyJSON: `{"region_id":"region-a","model":"m4pro-12c-24g","count":3,"min_count":2}`,
+		bodyJSON: `{"region_id":"region-a","model":"m4pro-12c-24g","count":3,"min_count":2,"periods":30,"auto_renew_when_empty":true}`,
 		response: batch,
 		check: func(t *testing.T, r *http.Request, _ []byte) {
 			require.Equal(t, "nightly-macs", r.Header.Get("Idempotency-Key"))
 		},
 	}
-	args := []string{"reservation", "create", "--yes", "--region", "region-a", "--model", "m4pro-12c-24g", "--count", "3", "--min-count", "2", "--idempotency-key", "nightly-macs"}
+	args := []string{"reservation", "create", "--yes", "--region", "region-a", "--model", "m4pro-12c-24g", "--count", "3", "--min-count", "2",
+		"--periods", "30", "--auto-renew-when-empty", "--idempotency-key", "nightly-macs"}
 	stdout, stderr, err := runCLIWithOutput(t, "table", args, []expectedRequest{bulk})
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(stdout), "\n")
 	require.Len(t, lines, 3)
-	require.Equal(t, []string{"ID", "REGION", "MODEL", "STATUS", "CORES_USED", "CORES_TOTAL", "MEMORY_MIB_USED", "MEMORY_MIB_TOTAL", "DISK_MIB_USED", "DISK_MIB_TOTAL", "AUTO_RENEW", "PERIOD_END"}, strings.Fields(lines[0]))
-	require.Equal(t, []string{"region-a:res-1", "region-a", "m4pro-12c-24g", "active", "5", "12", "8192", "24576", "81920", "122880", "true", "2026-10-02T00:00:00Z"}, strings.Fields(lines[1]))
+	require.Equal(t, []string{"ID", "REGION", "MODEL", "STATUS", "CORES_USED", "CORES_TOTAL", "MEMORY_MIB_USED", "MEMORY_MIB_TOTAL", "DISK_MIB_USED", "DISK_MIB_TOTAL", "AUTO_RENEW", "AUTO_RENEW_WHEN_EMPTY", "PERIOD_END"}, strings.Fields(lines[0]))
+	require.Equal(t, []string{"region-a:res-1", "region-a", "m4pro-12c-24g", "active", "5", "12", "8192", "24576", "81920", "122880", "true", "-", "2026-10-02T00:00:00Z"}, strings.Fields(lines[1]))
 	require.Equal(t, "reserved 2 of 3 Macs\n", stderr)
 
 	stdout, _, err = runCLI(t, args, []expectedRequest{bulk})
@@ -134,6 +136,7 @@ func TestReservationCreate_refusesBadCounts(t *testing.T) {
 		{[]string{"--count", "101"}, "error: --count must be between 1 and 100; example: daytona reservation create --region '<region>' --count 3\n"},
 		{[]string{"--count", "5", "--min-count", "6"}, "error: --min-count must be between 1 and --count (5); example: daytona reservation create --region '<region>' --count 5 --min-count 2\n"},
 		{[]string{"--count", "5", "--min-count", "0"}, "error: --min-count must be between 1 and --count (5); example: daytona reservation create --region '<region>' --count 5 --min-count 2\n"},
+		{[]string{"--periods", "31"}, "error: periods must be an integer from 1 to 30\n"},
 	} {
 		args := append([]string{"reservation", "create", "--region", "region-a"}, tc.args...)
 		_, _, err := runCLI(t, args, nil)
@@ -160,6 +163,25 @@ func TestReservationCreate_dryRunPricesFromTheCatalog(t *testing.T) {
 	require.NoError(t, err)
 	require.JSONEq(t, `{"region":"region-b","model":"m4-10c-16g","count":3,"available":4,"period_cents":3243,"total_cents":9729}`, stdout)
 
+	fractional := catalog
+	fractional.response = strings.NewReplacer(`"cents_per_hour":135.12`, `"cents_per_hour":120.01`, `"period_cents":3243`, `"period_cents":2881`).Replace(catalog.response)
+	stdout, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--count", "3", "--periods", "2", "--dry-run"}, []expectedRequest{routing, fractional})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"region":"region-b","model":"m4-10c-16g","count":3,"available":4,"period_cents":2881,"total_cents":17283}`, stdout)
+
+	limited := catalog
+	limited.response = strings.Replace(catalog.response, `"max_reservation_periods":30`, `"max_reservation_periods":1`, 1)
+	_, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--periods", "2", "--dry-run"}, []expectedRequest{routing, limited})
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "supports at most 1 reservation period")
+
+	oldCatalog := catalog
+	oldCatalog.response = strings.Replace(catalog.response, `"max_reservation_periods":30,`, "", 1)
+	oldCatalog.skipResponseContract = true
+	_, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--periods", "2", "--dry-run"}, []expectedRequest{routing, oldCatalog})
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "supports at most 1 reservation period")
+
 	stdout, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--model", "m4pro-12c-24g", "--dry-run"}, []expectedRequest{routing, catalog})
 	require.NoError(t, err)
 	require.JSONEq(t, `{"region":"region-b","model":"m4pro-12c-24g","count":1,"available":0,"period_cents":null,"total_cents":null}`, stdout)
@@ -167,6 +189,28 @@ func TestReservationCreate_dryRunPricesFromTheCatalog(t *testing.T) {
 	_, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--model", "m9-1c-1g", "--dry-run"}, []expectedRequest{routing, catalog})
 	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
 	require.Equal(t, "error: unknown Mac model \"m9-1c-1g\" in region region-b (see `daytona mac-model list --region region-b`)\n", stderrOf(err))
+}
+
+func TestReservationCommands_rejectMalformedCatalogLimit(t *testing.T) {
+	routing := expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()}
+	for _, limit := range []string{"0", "31"} {
+		t.Run(limit, func(t *testing.T) {
+			catalog := expectedRequest{
+				method: http.MethodGet, path: "/mac-catalog", query: "region_ids=region-b", status: 200,
+				response:             strings.Replace(macCatalogFixture(), `"max_reservation_periods":30`, `"max_reservation_periods":`+limit, 1),
+				skipResponseContract: true,
+			}
+			for _, args := range [][]string{
+				{"reservation", "create", "--region", "region-b", "--periods", "2", "--dry-run"},
+				{"mac-model", "list", "--region", "region-b"},
+			} {
+				stdout, _, err := runCLI(t, args, []expectedRequest{routing, catalog})
+				require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
+				require.ErrorContains(t, err, "Mac catalog response max_reservation_periods must be between 1 and 30")
+				require.Empty(t, stdout)
+			}
+		})
+	}
 }
 
 func TestReservationCreate_help(t *testing.T) {
@@ -192,8 +236,8 @@ func TestReservationCreate_help(t *testing.T) {
 		"daytona reservation create --region '<region>' --count 3",
 		"daytona reservation renew RESERVATION_ID",
 		"daytona reservation update RESERVATION_ID --auto-renew=false",
-		"Charge and renew a Mac reservation for another period",
-		"Turn a Mac reservation's auto-renew on or off",
+		"Charge and renew a Mac reservation",
+		"Change a Mac reservation's renewal settings",
 	} {
 		require.Contains(t, parent, line)
 	}

@@ -49,11 +49,14 @@ func Discover(ctx context.Context, hc *http.Client, issuer string) (*Provider, e
 	if err != nil {
 		return nil, err
 	}
-	resp, err := hc.Do(req)
+	resp, err := api.NoRedirects(hc).Do(req)
 	if err != nil {
 		return nil, cerr.Wrap(cerr.ExitFailure, err, "OIDC discovery at %s failed", u)
 	}
 	defer resp.Body.Close()
+	if api.IsRedirect(resp.StatusCode) {
+		return nil, api.RedirectError(http.MethodGet, u, resp.StatusCode)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, cerr.New(cerr.ExitFailure, "OIDC discovery at %s: HTTP %d", u, resp.StatusCode)
 	}
@@ -160,11 +163,14 @@ func postForm(ctx context.Context, hc *http.Client, endpoint string, form url.Va
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	req.Header.Set("Accept", "application/json")
-	resp, err := noRedirects(hc).Do(req)
+	resp, err := api.NoRedirects(hc).Do(req)
 	if err != nil {
 		return nil, cerr.Wrap(cerr.ExitFailure, err, "POST %s failed", endpoint)
 	}
 	defer resp.Body.Close()
+	if api.IsRedirect(resp.StatusCode) {
+		return nil, api.RedirectError(http.MethodPost, endpoint, resp.StatusCode)
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
 		if err := json.Unmarshal(body, out); err != nil {
@@ -392,11 +398,4 @@ func FormatDevicePrompt(dc *DeviceCode) string {
 		return fmt.Sprintf("Open %s\nand confirm the code %s", dc.VerificationURIComplete, dc.UserCode)
 	}
 	return fmt.Sprintf("Open %s\nand enter the code %s", dc.VerificationURI, dc.UserCode)
-}
-
-// noRedirects returns a shallow copy of hc that refuses to follow redirects.
-func noRedirects(hc *http.Client) *http.Client {
-	cp := *hc
-	cp.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &cp
 }

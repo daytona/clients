@@ -27,7 +27,7 @@ func macPriceFixture() map[string]any {
 
 func macCatalogFixture() map[string]any {
 	return map[string]any{"regions": []any{
-		map[string]any{"id": "region-a", "default_model": "m4-10c-16g", "models": []any{
+		map[string]any{"id": "region-a", "default_model": "m4-10c-16g", "max_reservation_periods": 30, "models": []any{
 			map[string]any{"model": macModelFixture(), "available": 3, "price": macPriceFixture()},
 			map[string]any{"model": macModelFixture(), "available": 0, "price": nil},
 		}},
@@ -69,7 +69,7 @@ func TestMacModelsCatalog(t *testing.T) {
 			// Then
 			require.NoError(t, err)
 			require.Equal(t, &MacCatalog{Regions: []MacCatalogRegion{{
-				ID: "region-a", DefaultModel: "m4-10c-16g", Models: []MacCatalogModel{
+				ID: "region-a", DefaultModel: "m4-10c-16g", MaxReservationPeriods: 30, Models: []MacCatalogModel{
 					{Model: expectedMacModel(), Available: 3, Price: &MacPrice{
 						CentsPerHour: 12.5, PeriodCents: 300, Period: 24 * time.Hour, Currency: "USD",
 					}},

@@ -7,6 +7,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 )
 
@@ -313,6 +316,43 @@ func TestTokenPostDoesNotFollowRedirects(t *testing.T) {
 	}
 	if atomic.LoadInt32(&leaked) != 0 {
 		t.Fatal("refresh token was re-posted to the redirect target")
+	}
+	requireRedirectError(t, err, http.StatusTemporaryRedirect)
+}
+
+func TestDiscoverDoesNotFollowRedirects(t *testing.T) {
+	// Given an issuer whose discovery document answers with a redirect.
+	var reached int32
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&reached, 1)
+		base := "http://" + r.Host
+		_ = json.NewEncoder(w).Encode(map[string]string{"issuer": base, "authorization_endpoint": base + "/a", "token_endpoint": base + "/t"})
+	}))
+	defer elsewhere.Close()
+	issuer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, elsewhere.URL+r.URL.Path, http.StatusFound)
+	}))
+	defer issuer.Close()
+	// When discovery runs with a client that has Go's default redirect policy.
+	_, err := Discover(context.Background(), issuer.Client(), issuer.URL)
+	// Then the redirect is an error carrying its status, and is not followed.
+	requireRedirectError(t, err, http.StatusFound)
+	if atomic.LoadInt32(&reached) != 0 {
+		t.Fatal("discovery followed the redirect")
+	}
+}
+
+func requireRedirectError(t *testing.T, err error, status int) {
+	t.Helper()
+	var ae *api.APIError
+	if !errors.As(err, &ae) || ae.Status != status {
+		t.Fatalf("want an *api.APIError with status %d, got %T: %v", status, err, err)
+	}
+	if !strings.Contains(err.Error(), fmt.Sprintf("HTTP %d: unexpected redirect (the CLI does not follow redirects)", status)) {
+		t.Fatalf("message: %v", err)
+	}
+	if got := cerr.DetailsOf(err).Source; got != cerr.SourceCLI {
+		t.Fatalf("source %q", got)
 	}
 }
 

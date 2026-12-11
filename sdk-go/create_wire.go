@@ -38,6 +38,8 @@ type createBody struct {
 	Desktop     *desktopWire       `json:"desktop,omitempty"`
 	Reservation string             `json:"reservation,omitempty"`
 	AutoRenew   *bool              `json:"auto_renew,omitempty"`
+	GPU         *int               `json:"gpu,omitempty"`
+	GPUType     any                `json:"gpu_type,omitempty"`
 }
 
 type createPort struct {
@@ -57,4 +59,7 @@ type preparedCreate struct {
 	body  createBody
 	class SandboxClass
 	wait  time.Duration
+	// ephemeral: the route creates a sandbox that is never persistent and
+	// whose body has no persistent field (GPU).
+	ephemeral bool
 }

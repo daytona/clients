@@ -18,6 +18,7 @@ const wire = {
   status: 'released',
   origin: 'auto',
   auto_renew: false,
+  auto_renew_when_empty: true,
   slots_used: 2,
   model: 'm4-10c-16g',
   capacity: { cores: 10, memory_mib: 16384, disk_mib: 235520 },
@@ -39,7 +40,7 @@ const wire = {
 const expected = {
   id: wire.id, orgId: wire.org_id, projectId: wire.project_id, region: wire.region_id,
   status: 'released', rawStatus: 'released', origin: 'auto', rawOrigin: 'auto',
-  autoRenew: false, slotsUsed: 2, model: wire.model,
+  autoRenew: false, autoRenewWhenEmpty: true, slotsUsed: 2, model: wire.model,
   capacity: { cores: 10, memoryMib: 16384, diskMib: 235520 },
   resourcesUsed: { cores: 5, memoryMib: 8192, diskMib: 117760 },
   periodN: 3, periodSeconds: 86400, createdAt: wire.created_at,
@@ -110,6 +111,51 @@ describe('reservation wire-to-public fields', () => {
     expect(result).toEqual({ requested: 2, reserved: 1, reservations: [expected] })
   })
 
+  it('omits unset purchase fields and sends selected periods and renewal settings', async () => {
+    const requests: unknown[] = []
+    const http = axios.create({ adapter: async (config) => {
+      requests.push({ body: config.data === undefined ? undefined : JSON.parse(config.data), key: config.headers.get('Idempotency-Key') })
+      const data = config.url === '/reservations/bulk' ? { requested: 2, reserved: 1, reservations: [wire] } : wire
+      return { config, status: 200, statusText: 'OK', headers: {}, data }
+    } })
+    const service = new ReservationsService(INTERNAL, http)
+    await service.create({ region: wire.region_id, idempotencyKey: 'one' })
+    await service.create({ region: wire.region_id, periods: 3, autoRenewWhenEmpty: false, idempotencyKey: 'multi' })
+    await service.createBulk({ region: wire.region_id, count: 2, idempotencyKey: 'bulk-default' })
+    await service.createBulk({ region: wire.region_id, count: 2, periods: 30, autoRenewWhenEmpty: true, idempotencyKey: 'bulk' })
+    await service.renew(wire.id, { idempotencyKey: 'renew-default' })
+    for (let i = 0; i < 2; i++) await service.renew(wire.id, { periods: 2, idempotencyKey: 'renew' })
+    await service.update(wire.id, { autoRenew: false })
+    await service.update(wire.id, { autoRenewWhenEmpty: false })
+    await service.update(wire.id, { autoRenew: true, autoRenewWhenEmpty: false })
+    expect(requests).toEqual([
+      { body: { region_id: wire.region_id }, key: 'one' },
+      { body: { region_id: wire.region_id, periods: 3, auto_renew_when_empty: false }, key: 'multi' },
+      { body: { region_id: wire.region_id, count: 2 }, key: 'bulk-default' },
+      { body: { region_id: wire.region_id, count: 2, periods: 30, auto_renew_when_empty: true }, key: 'bulk' },
+      { body: undefined, key: 'renew-default' },
+      { body: { periods: 2 }, key: 'renew' },
+      { body: { periods: 2 }, key: 'renew' },
+      { body: { auto_renew: false }, key: undefined },
+      { body: { auto_renew_when_empty: false }, key: undefined },
+      { body: { auto_renew: true, auto_renew_when_empty: false }, key: undefined },
+    ])
+  })
+
+  it('validates and sends the same period count from an options getter', async () => {
+    // An accessor's value can change between reads. Send the value validated for purchase.
+    let reads = 0
+    const http = axios.create({ adapter: async (config) => {
+      expect(JSON.parse(config.data)).toEqual({ region_id: wire.region_id, periods: 2 })
+      return { config, status: 200, statusText: 'OK', headers: {}, data: wire }
+    } })
+    const service = new ReservationsService(INTERNAL, http)
+    await service.create({
+      region: wire.region_id,
+      get periods() { return reads++ === 0 ? 2 : 3 },
+    })
+  })
+
   it('preserves raw values when reservation enums are unknown', async () => {
     // Given
     const http = axios.create({ adapter: async (config) => ({
@@ -127,7 +173,7 @@ describe('reservation wire-to-public fields', () => {
     // Given: a reservation that has not acquired a Mac or started its period.
     const http = axios.create({ adapter: async (config) => ({
       config, status: 200, statusText: 'OK', headers: {},
-      data: JSON.stringify({ ...wire, auto_renew: true, slots_used: 0,
+      data: JSON.stringify({ ...wire, auto_renew: true, auto_renew_when_empty: value, slots_used: 0,
         activated_at: value, capacity: value, model: value, end_reason: value,
         ended_at: value, pending_mac_started_at: value, period_end: value,
         period_started_at: value, reissued_at: value, renewal_error: value }),
@@ -135,7 +181,7 @@ describe('reservation wire-to-public fields', () => {
     // When
     const result = await new ReservationsService(INTERNAL, http).get(wire.id)
     // Then
-    expect(result).toEqual({ ...expected, autoRenew: true, slotsUsed: 0,
+    expect(result).toEqual({ ...expected, autoRenew: true, autoRenewWhenEmpty: undefined, slotsUsed: 0,
       activatedAt: undefined, capacity: undefined, model: undefined, endReason: undefined, rawEndReason: undefined,
       endedAt: undefined, pendingMacStartedAt: undefined, periodEnd: undefined,
       periodStartedAt: undefined, reissuedAt: undefined, renewalError: undefined })

@@ -59,14 +59,23 @@ func printCreatedSandbox(cmd *cobra.Command, a *app.App, home *api.Client, cache
 	return a.Printer().Object(detail, sandboxDetailKV(detail.V))
 }
 
-// withRetryKeyHint names the idempotency key when a create may have reached
-// the server without an answer (a network error, a 5xx, a timeout or interruption), so a retry
-// with the same key replays it instead of creating a second sandbox.
+// withRetryKeyHint names the idempotency key when a create or fork may have
+// reached the server without a definitive answer, so a retry can replay it.
 func withRetryKeyHint(err error, key string) error {
-	if code := cerr.ExitCode(err); key == "" || (code != cerr.ExitFailure && code != cerr.ExitTimeout && code != cerr.ExitInterrupted) {
+	code := cerr.ExitCode(err)
+	if key == "" || (code != cerr.ExitFailure && code != cerr.ExitTimeout && code != cerr.ExitInterrupted) {
 		return err
 	}
-	out := &cerr.Error{Code: cerr.ExitCode(err), Err: err}
+	var response *api.APIError
+	if code == cerr.ExitFailure && errors.As(err, &response) && response.Status < 500 {
+		return err
+	}
+	if strings.ContainsFunc(key, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._:/", r))
+	}) {
+		key = "'" + strings.ReplaceAll(key, "'", `'"'"'`) + "'"
+	}
+	out := &cerr.Error{Code: code, Err: err}
 	var ce *cerr.Error
 	out.Hint = fmt.Sprintf("the sandbox may have been created; retry with --idempotency-key %s to get the same sandbox instead of a second one", key)
 	if errors.As(err, &ce) {

@@ -209,3 +209,41 @@ func TestEventsLearnDestinationForAnIDWithoutARegionTag(t *testing.T) {
 	// An id with no tag and no known region learns nothing.
 	require.Equal(t, "region:_", client.sandboxEndpoint("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70", ""))
 }
+
+func TestEventsLearnDestinationFromEachClientCreateRoute(t *testing.T) {
+	create := map[string]func(*Client) error{
+		"/sandboxes": func(c *Client) error {
+			_, err := c.Create(t.Context(), "img_abc", &CreateOptions{Wait: NoWait})
+			return err
+		},
+		"/sandboxes/from-snapshot": func(c *Client) error {
+			_, err := c.CreateFromSnapshot(t.Context(), "snap", &CreateFromSnapshotOptions{Wait: NoWait})
+			return err
+		},
+		"/sandboxes/macos": func(c *Client) error {
+			_, err := c.CreateMacOS(t.Context(), "base-macos", &CreateMacOSOptions{Wait: NoWait})
+			return err
+		},
+		"/sandboxes/gpu": func(c *Client) error {
+			_, err := c.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{Wait: NoWait})
+			return err
+		},
+	}
+	for path, run := range create {
+		t.Run(path, func(t *testing.T) {
+			// Given: a create answered by a regional endpoint.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST " + path: func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("X-Daytona-Cell", "endpoint-b")
+					writeJSON(t, w, map[string]string{"id": "sbx-region-a", "status": "pending"})
+				},
+			})
+			client := newEventsTestClient(t, fake.Server)
+			// When
+			require.NoError(t, run(client))
+			// Then: the created sandbox's region rides that endpoint, never
+			// the route's last segment.
+			require.Equal(t, "endpoint:endpoint-b", client.sandboxEndpoint("sbx-region-a", ""))
+		})
+	}
+}

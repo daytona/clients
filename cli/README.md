@@ -837,6 +837,13 @@ the sandbox's toolbox URL plus `/mcp`, with a sandbox access token as the
 bearer. Route that one path from the toolbox host's front to the server; the
 proxy keeps every other path.
 
+Each CLI release that carries the MCP server (v2.10.0 and later) is also
+published as a container image, `ghcr.io/daytona/mcp:vX.Y.Z` (linux/amd64
+and linux/arm64): the same binary, running `daytona mcp serve` as a non-root
+user. Its arguments are the flags below; without any it listens on
+`0.0.0.0:8098`, with metrics off (enable them with `--metrics-listen`, on an
+address that is not reachable publicly).
+
 ```bash
 daytona mcp serve --listen 0.0.0.0:8099 \
   --sandbox-token-issuer https://api.example.com \
@@ -1124,19 +1131,22 @@ never prompts:
   `--allow-cidr` without `--block-all` or `--allow-domain` is a
   usage error, because the resulting policy would be open.
 - `sandbox create --outbound-proxy URL [--outbound-proxy-credentials-secret NAME]`
-  (and `sandbox network-policy set` with the same flags) sends the sandbox's
-  web egress through an HTTP or HTTPS forward proxy, alone or beside the allow
-  lists. The secret holds the proxy's `username:password`, is sent to the
-  proxy and never enters the sandbox, and needs an `https://` proxy URL.
+  (also on `sandbox create-macos` and `sandbox network-policy set`) sends the
+  sandbox's web egress through an HTTP or HTTPS forward proxy where support
+  is enabled. On create, set a proxy alone or beside the allow lists.
+  To send credentials, use an `https://` proxy URL and a secret that holds
+  the proxy's `username:password`. The credentials do not enter the sandbox.
   The secret's `allowed_domains` must include the proxy host (`["*"]` for an
   IP address host). `network-policy get` shows the proxy in the policy's
   `outbound_proxy`, with the URL normalized. `set` replaces the whole policy:
   without `--outbound-proxy` it leaves the sandbox unproxied, and
   `--outbound-proxy` needs `--allow-domain`, `--allow-cidr` or `--block-all`
   beside it (`--block-all=false` for open egress through the proxy), so that a
-  proxy change does not silently drop the current rules. Linux only: `create-macos` has no such flag, and the API refuses
-  a proxy for a macOS sandbox. The flag replaces any `outbound_proxy` in a
-  `--file` body.
+  proxy change does not silently drop the current rules. The flag replaces any
+  `outbound_proxy` in a `--file` body. If removal on macOS returns
+  `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop a persistent sandbox,
+  read its current policy and ETag, then retry the removal. An ephemeral
+  sandbox cannot stop; create a replacement without the proxy.
 
 ### Durations
 
@@ -1450,7 +1460,9 @@ deleted profile.
 
 Cached platform tokens and minted keys are sent only to the API that issued
 them, and to the build-log endpoints that API names for an image, which can be
-on other (regional) hosts.
+on other (regional) hosts. A build-log endpoint must use HTTPS; plain HTTP is
+accepted only for `localhost`, `127.0.0.1` and `[::1]`. A redirect from a
+build-log endpoint is not followed; it fails the command.
 
 `daytona whoami` reports `org_id` and `project_id` only when they are resolved
 IDs; a selection given by name appears in `org_ref` / `project_ref`, and

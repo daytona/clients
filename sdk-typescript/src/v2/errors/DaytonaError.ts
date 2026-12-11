@@ -123,12 +123,14 @@ export function nonOptionsDescription(value: unknown): string | undefined {
 /**
  * A plain copy of `options`, refused with `BadRequestError` when it is not an
  * options object: `new NotFoundError('x', 404)` (a positional status from
- * plain JavaScript) would otherwise lose the status silently. The copy holds
- * every enumerable key, own or inherited (`for...in`), as the client
- * configuration reads them, so a prototype-based options object keeps its
- * fields through the spreads the constructors do; an enumerable symbol key
- * is refused. Internal: every error constructor that reads options runs it
- * first.
+ * plain JavaScript) would otherwise lose the status silently. Every
+ * enumerable key, own or inherited (`for...in`), must be a known one (an
+ * enumerable symbol key is refused); the copy then holds every known key,
+ * each read once through the object (prototypes and getters included), as
+ * the client configuration reads them, so a class instance or a
+ * prototype-based options object keeps its fields through the spreads the
+ * constructors do. Internal: every error constructor that reads options runs
+ * it first.
  */
 export function errorOptions<T extends object>(options: T | undefined, extraKeys: readonly string[] = []): T | undefined {
   if (options === undefined) return undefined
@@ -149,12 +151,18 @@ export function errorOptions<T extends object>(options: T | undefined, extraKeys
   if (symbol !== undefined) {
     throw new TypeError(`ErrorOptions has no option \`${String(symbol)}\``)
   }
-  const copy: Record<string, unknown> = {}
   for (const key in options) {
     if (!definedBelowObjectPrototype(keyed, key)) continue
     const known = Object.prototype.hasOwnProperty.call(ERROR_OPTION_KEYS, key) || extraKeys.includes(key)
     if (!known) throw new TypeError(`ErrorOptions has no option \`${key}\``)
-    copy[key] = options[key]
+  }
+  // Each known key read once, through prototypes and getters (a class
+  // instance's accessors are not enumerable), as the SDK reads every options object.
+  const copy: Record<string, unknown> = {}
+  for (const key of [...Object.keys(ERROR_OPTION_KEYS), ...extraKeys]) {
+    if (!definedBelowObjectPrototype(keyed, key)) continue
+    const value: unknown = Reflect.get(options, key)
+    if (value !== undefined) copy[key] = value
   }
   if (copy.statusCode !== undefined && (typeof copy.statusCode !== 'number' || !Number.isInteger(copy.statusCode))) {
     throw new TypeError('statusCode must be an integer or undefined')
@@ -750,6 +758,7 @@ export const API_ERROR_CLASS: Record<ApiErrorCode, typeof DaytonaError> = {
   MANAGEMENT_PLANE_ELSEWHERE: NotSupportedError,
   NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL: BadRequestError,
   NETWORK_POLICY_TRANSITION_IN_PROGRESS: ConflictError,
+  MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP: ConflictError,
   SANDBOX_TRANSITION_IN_PROGRESS: ConflictError,
   STALE_NETWORK_POLICY_REVISION: PreconditionFailedError,
   NOT_SUPPORTED_FOR_CLASS: NotSupportedForClassError,

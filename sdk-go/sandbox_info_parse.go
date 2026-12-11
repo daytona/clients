@@ -47,6 +47,8 @@ func parseSandbox(data json.RawMessage) (sandboxObservation, error) {
 		result.info.Class = SandboxClassLinux
 	case "macos":
 		result.info.Class = SandboxClassMacOS
+	case "gpu":
+		result.info.Class = SandboxClassGPU
 	default:
 		result.info.Class = SandboxClassUnknown
 	}
@@ -109,6 +111,18 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 		return badRequest("response field ssh_gateway_port is not a non-negative 32-bit integer")
 	}
 	result.info.SSHGatewayPort = int(port)
+	if present(object["gpu_count"]) {
+		count, countErr := integerField(object, "gpu_count", false)
+		if countErr != nil {
+			return countErr
+		}
+		// The contract's int32: wider values would wrap where int is 32 bits.
+		if count < math.MinInt32 || count > math.MaxInt32 {
+			return badRequest("response field gpu_count is not a 32-bit integer")
+		}
+		gpuCount := int(count)
+		result.info.GPUCount = &gpuCount
+	}
 	known := &result.info.jsonKnown
 	known.name = true
 	known.error = present(object["error"])

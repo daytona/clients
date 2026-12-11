@@ -21,7 +21,7 @@ type NetworkPolicySpec struct {
 	// A non-null domain list cannot be combined with BlockAll=false.
 	AllowDomains *[]string
 	// OutboundProxy sends web egress through an HTTP or HTTPS forward proxy;
-	// nil leaves egress unproxied. Linux only: macOS sandboxes refuse it.
+	// nil leaves egress unproxied.
 	OutboundProxy *OutboundProxySpec
 }
 

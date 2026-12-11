@@ -23,6 +23,7 @@ from ..image import ImageBuilder
 from ..types import (
     AuditActionList,
     DaytonaConfig,
+    GpuType,
     LifecyclePolicyOptions,
     ListResult,
     MacosResources,
@@ -242,7 +243,7 @@ class Daytona:
         (``None`` sends an explicit "no policy"); change it later with
         :meth:`Sandbox.update_network_policy`. Its ``outbound_proxy``
         (:class:`OutboundProxyInput`) sends web egress through an HTTP or HTTPS
-        forward proxy; macOS sandboxes refuse it.
+        forward proxy where outbound proxy support is enabled.
 
         ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
         objects with ``name`` and an optional ``env`` alias.
@@ -409,6 +410,93 @@ class Daytona:
                     labels=labels,
                     lifecycle_policy=lifecycle_policy,
                     ports=ports,
+                    region=region,
+                    idempotency_key=idempotency_key,
+                    wait_seconds=wait_seconds,
+                    create_timeout_seconds=create_timeout_seconds,
+                )
+            ),
+            self._bridge,
+        )
+
+    def create_gpu(
+        self,
+        image: str,
+        /,
+        *,
+        gpu_type: Optional[Union[GpuType, str, Sequence[Union[GpuType, str]]]] = None,
+        gpu_count: int = 1,
+        name: Optional[str] = None,
+        env: Optional[Mapping[str, str]] = None,
+        labels: Optional[Mapping[str, str]] = None,
+        resources: Optional[Resources] = None,
+        ports: Optional[Sequence[PortMapping]] = None,
+        volumes: Optional[Sequence[VolumeMount]] = None,
+        secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
+        user: Optional[str] = None,
+        lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
+        network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
+        region: Optional[str] = None,
+        idempotency_key: Optional[str] = None,
+        wait_seconds: int = 60,
+        create_timeout_seconds: Optional[int] = None,
+    ) -> Sandbox:
+        """Create a GPU sandbox from a registered image name or ``img_…`` id.
+
+        ``gpu_type`` picks the accelerator: a :class:`GpuType` such as
+        ``GpuType.GB10``, any other type name as a string (sent unchanged, so
+        a type newer than this SDK works without an upgrade), or a list of
+        them in order of preference. Omitted, the platform's default type is
+        used. ``gpu_count`` is the number of GPUs to attach (default 1).
+        Only their shape is checked locally (an integer count; type names
+        that are strings with no lone surrogate); the API validates the
+        values and answers ``400`` with the valid ones.
+
+        ``GpuType.GB10`` takes a whole NVIDIA DGX Spark. The API currently
+        refuses with ``400`` (:class:`BadRequestError`) a GB10 create whose
+        ``gpu_count`` is not 1, whose ``gpu_type`` lists GB10 beside another
+        type, whose image was not imported from a registry, or that sets
+        ``env``, ``secrets``, ``user``, ``ports`` or ``volumes``. A Spark runs
+        one sandbox at a time: when every Spark in the region holds one, the
+        create raises :class:`ServiceUnavailableError`, which is retryable.
+
+        The handle's :attr:`~Sandbox.sandbox_class` stays ``None`` until
+        a read of the sandbox reports it (``refresh_data()``, or a read made by the
+        wait makes): the class can depend on the type the API picked (a GB10
+        sandbox is expected to report ``"linux"``). A waiting ``fork()`` reads it
+        first, as it does for any handle whose class is not known.
+
+        GPU sandboxes are never persistent and run on fixed hardware, so this
+        method has no ``persistent``, ``spot``, ``cpu_arch`` or ``cpu_type``;
+        ``stop()``, ``start()`` and ``pause()`` do not apply to the sandbox,
+        and a lifecycle policy with ``on_timeout="stop"`` or ``"pause"`` is
+        refused. Every other option, the wait, and the returned handle behave
+        as on :meth:`create`.
+
+        Creating GPU sandboxes requires GPU access enabled for the
+        organization; otherwise the API answers ``403``
+        ``FEATURE_NOT_ENABLED`` (raised as :class:`FeatureNotEnabledError`).
+        While its GPU access is under review the API answers ``403``
+        ``GPU_ACCESS_UNDER_REVIEW`` (:class:`ForbiddenError`), and without a
+        paid balance that covers GPU usage ``402`` ``INSUFFICIENT_BALANCE``
+        (a :class:`DaytonaError` with that ``code``).
+        """
+        return Sandbox(
+            self._bridge.call(
+                lambda: self._impl.create_gpu(
+                    image,
+                    gpu_type=gpu_type,
+                    gpu_count=gpu_count,
+                    name=name,
+                    env=env,
+                    labels=labels,
+                    resources=resources,
+                    ports=ports,
+                    volumes=volumes,
+                    secrets=secrets,
+                    user=user,
+                    lifecycle_policy=lifecycle_policy,
+                    network_policy=network_policy,
                     region=region,
                     idempotency_key=idempotency_key,
                     wait_seconds=wait_seconds,

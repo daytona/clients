@@ -68,12 +68,25 @@ func parseBuildLogURL(raw string) (*url.URL, error) {
 		(target.Scheme != "http" && target.Scheme != "https") {
 		return nil, buildLogProtocol("invalid build log URL")
 	}
+	if target.Scheme == "http" && !buildLogLoopbackHost(target.Hostname()) {
+		return nil, buildLogProtocol("invalid build log URL")
+	}
 	if port := target.Port(); port != "" {
 		if _, portErr := strconv.ParseUint(port, 10, 16); portErr != nil {
 			return nil, buildLogProtocol("invalid build log URL port")
 		}
 	}
 	return target, nil
+}
+
+// buildLogLoopbackHost reports whether host (brackets removed) may be named by
+// a plain http build-log URL; every other host needs https.
+func buildLogLoopbackHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
 }
 
 func sameBuildLogResource(collection, requested, actual string) bool {

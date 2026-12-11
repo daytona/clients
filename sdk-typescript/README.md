@@ -509,9 +509,13 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   egress through the proxy, and one without `outboundProxy` (or with `null`)
   removes the proxy. The policy reads it back as `outboundProxy`
   (`OutboundProxy`, with the normalized URL; absent when egress is not
-  proxied). Linux only: macOS sandboxes refuse it on create and update
-  (`BadRequestError`), and where the
-  feature is not available the API answers `ServiceUnavailableError` (503).
+  proxied). The proxy works on Linux and macOS where support is enabled. If
+  removal on macOS throws `ConflictError` with code
+  `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop a persistent sandbox,
+  read its current policy and ETag, then retry the removal. An ephemeral
+  sandbox cannot stop; create a replacement without the proxy. Adding a proxy
+  throws `BadRequestError` (400) when macOS proxy support is disabled, or
+  `ServiceUnavailableError` (503) when the outbound proxy feature is disabled.
   Unsupported sandbox configurations return `UNSUPPORTED_OPERATION`.
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)
   — `sandbox.getSecrets()` and `sandbox.replaceSecrets([...], { ifMatch })` over
@@ -544,6 +548,9 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   The read-only `sandbox.accessToken` getter is the sandbox-scoped bearer the
   handle currently authenticates with: from create, a caller override, or a
   minted token. It is `undefined` until known and is never serialized.
+  Toolbox calls (files, processes, git, ...) are sent this token only, never
+  your API key or project token: when the handle holds no valid token and
+  cannot mint one, the call rejects with the mint's error.
   To hand one sandbox to an agent framework, use
   [`sandbox.mcp.endpoint()`](#sandbox-mcp-for-agent-frameworks).
   Sandbox metadata is read-only: use methods such as `setLabels()` to update it
@@ -1000,6 +1007,62 @@ or stopped source. If the budget expires first, it returns the handle even
 though the fork has not reached that state; check `fork.state`. For a running
 source, `fork.wait()` keeps waiting for `started`; for a paused or stopped
 source, use `fork.wait({ until: 'stopped' })`.
+
+### GPU sandboxes
+
+`daytona.v2.createGpu(image, options)` (`POST /sandboxes/gpu`) creates a
+sandbox with GPUs passed through, from a registered image name or `img_…` id.
+`gpuType` picks the type: a `GpuType` (`import type { GpuType } from
+'@daytona/sdk/v2'`; `'gb10'`, `'h100'`), any other type name as a string (sent
+unchanged), or a list of them in order of preference; omitted, the platform's
+default type is used. `gpuCount` is the number of GPUs (default 1). The API
+checks types and counts and answers `BadRequestError` naming the valid
+values. `resources`, `env`, `labels`, `ports`, `volumes`, `secrets`, `user`,
+`lifecyclePolicy`, `networkPolicy`, `region`, `name`, `idempotencyKey`,
+`waitSeconds` and `createTimeoutSeconds` work as on `create()`.
+
+GPU sandboxes are never persistent: `stop()`, `start()` and `pause()` do not
+apply to them, a lifecycle policy that stops or pauses is refused, and there
+is no `persistent`, `spot`, `cpuArch` or `cpuType`. Delete a GPU sandbox when
+you are done with it.
+
+```ts
+import { Daytona } from '@daytona/sdk'
+
+const daytona = new Daytona()
+const sandbox = await daytona.v2.createGpu('img_abc', { gpuType: 'gb10', region: '<region>' })
+console.log((await sandbox.exec('nvidia-smi')).stdout)
+await sandbox.refreshData()
+console.log(sandbox.sandboxClass, sandbox.gpuCount)
+await sandbox.delete()
+```
+
+`'gb10'` is a whole NVIDIA DGX Spark. The API currently refuses a GB10 create
+whose `gpuCount` is not 1, whose `gpuType` lists GB10 beside another type, or
+whose image was not imported from a registry (`daytona.v2.images.pull(...)`),
+and a GB10 sandbox takes no `env`, `secrets`, `user`, `ports` or `volumes`
+yet. A Spark runs one sandbox at a time: when every Spark in the region holds
+one, the create throws `ServiceUnavailableError` (503), which is retryable;
+retry after one is deleted.
+
+The handle a create returns has `sandboxClass` `undefined` until a read
+reports the class (`refreshData()`, or a read made by its wait). The SDK does
+not guess it, because it can depend on the type: `'gpu'` for passed-through
+cards, while a GB10 sandbox is expected to report `'linux'`, as the platform
+runs a DGX Spark sandbox as a Linux sandbox. One SDK check uses the class: a
+sandbox of class `'gpu'` cannot be forked, so a waiting `fork()` reads the
+class first when it is not known and refuses `'gpu'`, while
+`fork({ waitSeconds: 0 })` sends the request unchecked and the API decides.
+`gpuCount` is `undefined` until a read reports it, and `0` is a reported
+count, which Linux and macOS sandboxes may report. Search filters by class
+with `sandboxClass: 'gpu'`.
+
+GPU sandboxes must be enabled for the organization; otherwise the API answers
+`403` `FEATURE_NOT_ENABLED` (`FeatureNotEnabledError`). While the
+organization's GPU access is under review it answers `403`
+`GPU_ACCESS_UNDER_REVIEW` (`ForbiddenError`), and without a paid balance that
+covers GPU usage `402` `INSUFFICIENT_BALANCE` (a `DaytonaError` with that
+`code`).
 
 ### Processes
 

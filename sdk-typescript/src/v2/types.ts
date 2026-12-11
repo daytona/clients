@@ -196,6 +196,8 @@ export interface SandboxHandleJSON {
   readonly desktop?: DesktopSettings
   readonly spot?: boolean
   readonly spotEvictedAt?: string
+  /** The number of GPUs the API reports; absent when no read has reported it, while `0` is a reported count. */
+  readonly gpuCount?: number
   readonly lifecyclePolicy?: SandboxLifecycleJSON
   readonly forkedFrom?: string
   readonly reservationId?: string
@@ -277,7 +279,15 @@ export type SnapshotClass = 'linux' | 'unknown'
 export type ImageOrigin = 'registry' | 'dockerfile' | 'capture' | (string & {})
 export type SnapshotKind = (typeof API_SNAPSHOT_KINDS)[number] | 'unknown'
 
-export type SandboxClass = 'linux' | 'macos'
+export type SandboxClass = 'linux' | 'macos' | 'gpu'
+
+/**
+ * GPU types the platform offers, for `createGpu()`: `'gb10'` (a
+ * whole NVIDIA DGX Spark, one GPU) and `'h100'` (NVIDIA H100). Open:
+ * `createGpu` also takes any other type name, sent unchanged, so a type the
+ * platform adds later works before this SDK lists it.
+ */
+export type GpuType = 'gb10' | 'h100'
 
 export interface ImageRef {
   readonly id: string
@@ -332,7 +342,7 @@ export interface PortMapping {
  * `username:password`, sent to the proxy as basic proxy authorization; it
  * needs an `https` URL, and the secret's `allowedDomains` must include the
  * proxy host (`['*']` for an IP address host). Omitted, `null` or `''` uses
- * the proxy without credentials. macOS sandboxes refuse an outbound proxy.
+ * the proxy without credentials.
  */
 export interface OutboundProxyInput {
   readonly url: string
@@ -343,7 +353,7 @@ export interface NetworkPolicyInput {
   readonly blockAll?: boolean | null
   readonly allowCidrs?: readonly string[]
   readonly allowDomains?: readonly string[] | null
-  /** Sends web egress through a forward proxy; macOS sandboxes refuse it. `null` sends an explicit "not proxied". */
+  /** Sends web egress through a forward proxy. `null` sends an explicit "not proxied". */
   readonly outboundProxy?: OutboundProxyInput | null
 }
 
@@ -565,6 +575,14 @@ export interface ForkOptions {
   /** Wait budget in seconds; default 60; `0` returns immediately after acceptance; a value above about 24.8 days (the timer maximum) waits with no deadline. */
   readonly waitSeconds?: number
   readonly autoDelete?: boolean
+  /**
+   * Reuse the key with the same source and fork options to get the same sandbox.
+   * Omitting it generates a fresh key per call, even for named forks.
+   * A different fork with the same key throws `ConflictError`. If the original
+   * fork is no longer available, the API throws `GoneError`. Deleting the fork
+   * releases its key.
+   */
+  readonly idempotencyKey?: string
 }
 
 export interface CreateRequestBaseOptions {
@@ -703,6 +721,32 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   readonly networkPolicy?: NetworkPolicyInput | null
 }
 
+/**
+ * Options for a GPU create. Every option shared with {@link CreateSandboxOptions}
+ * behaves as it does there. GPU sandboxes are never persistent and run on fixed
+ * hardware, so there is no `persistent`, `spot`, `cpuArch` or `cpuType`.
+ */
+export interface CreateGpuSandboxOptions extends CreateRequestBaseOptions {
+  /**
+   * The GPU type: a {@link GpuType}, any other type name (sent unchanged), or
+   * several in order of preference. Omitted or null uses the platform's
+   * default type. The API checks the names and answers `400` with the valid
+   * ones.
+   */
+  readonly gpuType?: GpuType | (string & {}) | readonly (GpuType | (string & {}))[]
+  /**
+   * The number of GPUs to attach (default 1). Only its type is checked
+   * locally (an integer); the API owns the range.
+   */
+  readonly gpuCount?: number
+  readonly volumes?: readonly VolumeMount[]
+  readonly env?: Readonly<Record<string, string>>
+  readonly resources?: Resources
+  readonly secrets?: readonly (string | SandboxSecretAttachment)[]
+  readonly user?: string
+  readonly networkPolicy?: NetworkPolicyInput | null
+}
+
 export interface BuildImageOptions {
   /**
    * Makes the image named and permanent. It may not start with a resource id
@@ -790,6 +834,7 @@ export interface SandboxDto {
   labels?: unknown
   spot?: boolean | null
   spot_evicted_at?: string | null
+  gpu_count?: number | null
   toolboxProxyUrl?: string
   toolbox_proxy_url?: string | null
   region_id?: string

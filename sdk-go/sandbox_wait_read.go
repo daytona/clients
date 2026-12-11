@@ -179,6 +179,7 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	// Batch-wait items omit it (the contract): an omitted one keeps the handle's.
 	take("desktop", func() { out.Desktop = clonePointer(fresh.Desktop) })
 	take("spot", func() { out.Spot = clonePointer(fresh.Spot) })
+	take("gpu_count", func() { out.GPUCount = clonePointer(fresh.GPUCount) })
 	take("lifecycle_policy", func() { out.LifecyclePolicy = clonePointer(fresh.LifecyclePolicy) })
 	// A present labels object replaces the handle's, an empty one included.
 	// Batch items carry no labels today, so this only matters if they do.

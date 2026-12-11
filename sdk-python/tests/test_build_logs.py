@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import quote
+from urllib.parse import quote, urlsplit
 
 import anyio
 import anyio.lowlevel
@@ -1264,6 +1264,64 @@ async def test_noncanonical_destination_refused_without_forwarding_credentials(f
     assert [(request.url.host, request.url.path) for request in requests] == [
         ("api.example", path) for path in expected
     ]
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://logs.example/build-logs/images/image",
+        "HTTPS://LOGS.EXAMPLE:8443/build-logs/images/image",
+        "http://localhost/build-logs/images/image",
+        "http://LocalHost:8080/build-logs/images/image",
+        "HTTP://127.0.0.1:9000/build-logs/images/image",
+        "http://[::1]/build-logs/images/image",
+        "http://[::1]:8080/build-logs/images/image",
+    ],
+)
+@pytest.mark.parametrize("follow", [False, True])
+async def test_https_or_loopback_http_build_log_url_is_accepted(follow, url):
+    api, requests, _ = setup([done() if follow else httpx.Response(200, text="state: ready\n")], url=url)
+    if follow:
+        assert (await follow_build_logs(api, DISCOVERY, on_logs=lambda _: None)).status == "ready"
+    else:
+        assert await read_build_logs(api, DISCOVERY) == "state: ready\n"
+    # The log request goes to the discovered URL.
+    assert len(requests) == 2
+    target = urlsplit(url)
+    sent = requests[1].url
+    assert (sent.scheme, sent.host, sent.port, sent.path) == (
+        target.scheme.lower(),
+        target.hostname,
+        target.port,
+        target.path,
+    )
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "http://logs.example/build-logs/images/image",
+        "HTTP://LOGS.EXAMPLE:8080/build-logs/images/image",
+        "http://localhost.example/build-logs/images/image",
+        "http://localhost./build-logs/images/image",
+        "http://127.0.0.2/build-logs/images/image",
+        "http://127.1/build-logs/images/image",
+        "http://10.0.0.1:80/build-logs/images/image",
+        "http://[::2]/build-logs/images/image",
+        "http://[0:0:0:0:0:0:0:1]/build-logs/images/image",
+        "http://[::ffff:127.0.0.1]/build-logs/images/image",
+    ],
+)
+@pytest.mark.parametrize("follow", [False, True])
+async def test_plain_http_build_log_url_to_a_non_loopback_host_is_refused(follow, url):
+    api, requests, _ = setup([], url=url)
+    with pytest.raises(DaytonaError) as failure:
+        if follow:
+            await follow_build_logs(api, DISCOVERY, on_logs=lambda _: None)
+        else:
+            await read_build_logs(api, DISCOVERY)
+    assert failure.value.code == "BUILD_LOG_PROTOCOL_ERROR"
+    assert [request.url.path for request in requests] == [DISCOVERY]
 
 
 async def test_redirects_do_not_forward_credentials_even_with_redirect_enabled_client():

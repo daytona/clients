@@ -6008,7 +6008,7 @@ describe('toolbox service request shaping', () => {
     }
   })
 
-  it('uses the exchanged platform token in websocket attach URLs under jwt auth', async () => {
+  it('uses the minted sandbox token in websocket attach URLs under jwt auth', async () => {
     const originalFetch = globalThis.fetch
     const originalWebSocket = Reflect.get(globalThis, 'WebSocket') as unknown
     const urls: string[] = []
@@ -6043,9 +6043,8 @@ describe('toolbox service request shaping', () => {
 
     try {
       const client = new Daytona({ jwtToken: 'jwt-token', projectId: 'project-1' })
-      // A JWT handle mints its own sandbox token; on a deployment without the
-      // mint route (405) it falls back to the exchanged platform token.
-      jest.spyOn(clientInstance(client), 'post').mockRejectedValue(createDaytonaError('method not allowed', 405, 'METHOD_NOT_ALLOWED', 'DAYTONA_API'))
+      // A JWT handle mints its own sandbox token.
+      jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: { access_token: 'minted-1', token_type: 'Bearer', expires_at: '2040-01-01T00:00:00Z', operations: [] } })
       const duplex = await lazySandbox(client, 'sbx', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/sbx' }).process.connect('proc').attach()
       duplex.close()
     } finally {
@@ -6054,7 +6053,7 @@ describe('toolbox service request shaping', () => {
       globalThis.fetch = originalFetch
     }
 
-    expect(urls).toEqual(['ws://toolbox.invalid/sandbox-api/sbx/processes/proc/attach?daytona_token=platform-1'])
+    expect(urls).toEqual(['ws://toolbox.invalid/sandbox-api/sbx/processes/proc/attach?daytona_token=minted-1'])
   })
 
   it('refuses keepLogs none for process.run, which reads its output back from the log', async () => {
@@ -7142,14 +7141,13 @@ describe('toolbox service request shaping', () => {
     const client = new Daytona({ apiKey: 'key' })
     const sandbox = lazySandbox(client, { sandboxId: 'sbx', sandboxClass: 'linux' }, { toolboxUrl: 'http://10.0.0.7:2280' })
     const api = clientInstance(client)
-    const post = jest.spyOn(api, 'post').mockResolvedValueOnce({ data: { id: 'forked', class: 'linux', toolbox_proxy_url: 'https://proxy.example', name: 'forked', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [], forked_from: 'source', status: 'pending' } })
+    jest.spyOn(api, 'post').mockResolvedValueOnce({ data: { id: 'forked', class: 'linux', toolbox_proxy_url: 'https://proxy.example', name: 'forked', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [], forked_from: 'source', status: 'pending' } })
     jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { id: 'forked', class: 'linux', status: 'pending', name: 'forked', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
 
     const forked = await sandbox.fork({ waitSeconds: 0 })
 
     expect(forked.toolboxProxyUrl).toBe('https://proxy.example/forked')
     expect(forked.toolboxProxyUrl).not.toBe(sandbox.toolboxProxyUrl)
-    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/fork', {})
   })
 
   it('sends memory on fork only when given', async () => {
@@ -7167,8 +7165,10 @@ describe('toolbox service request shaping', () => {
 
     expect((await sandbox.fork({ name: 'disk', memory: false, waitSeconds: 0 })).id).toBe('a')
     expect((await sandbox.fork({ waitSeconds: 0 })).id).toBe('b')
-    expect(post).toHaveBeenNthCalledWith(1, '/sandboxes/sbx/fork', { name: 'disk', memory: false })
-    expect(post).toHaveBeenNthCalledWith(2, '/sandboxes/sbx/fork', {})
+    expect(post.mock.calls.map(([path, body]) => [path, body])).toEqual([
+      ['/sandboxes/sbx/fork', { name: 'disk', memory: false }],
+      ['/sandboxes/sbx/fork', {}],
+    ])
   })
 
   it('fork({ waitSeconds }) waits for the state the fork settles in, by source state', async () => {
@@ -7284,15 +7284,14 @@ describe('toolbox service request shaping', () => {
     const api = clientInstance(client)
     jest.spyOn(api, 'post')
       .mockResolvedValueOnce({ data: { id: 'forked', class: 'linux', toolbox_proxy_url: 'https://proxy.example/sandbox-api', name: 'forked', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [], forked_from: 'source', status: 'pending' } })
-      // The fork's handle mints its own sandbox token; without the mint route
-      // (405) it falls back to the exchanged platform token.
-      .mockRejectedValueOnce(createDaytonaError('method not allowed', 405, 'METHOD_NOT_ALLOWED', 'DAYTONA_API'))
+      // The fork's handle mints its own sandbox token.
+      .mockResolvedValueOnce({ data: { access_token: 'minted-1', token_type: 'Bearer', expires_at: '2040-01-01T00:00:00Z', operations: [] } })
     jest.spyOn(api, 'get').mockResolvedValueOnce({ data: { id: 'forked', class: 'linux', status: 'running', name: 'forked', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
 
     try {
       const forked = await sandbox.fork({ waitSeconds: 0 })
       await (Reflect.get(forked, 'toolboxTransport') as HttpTransport).fetch('/version')
-      expect(seen[0]?.headers).toMatchObject({ Authorization: 'Bearer platform-1' })
+      expect(seen[0]?.headers).toMatchObject({ Authorization: 'Bearer minted-1' })
     } finally {
       globalThis.fetch = originalFetch
     }
@@ -7616,8 +7615,8 @@ describe('toolbox service request shaping', () => {
     const toolboxAuth: string[] = []
     clientInstance(client).defaults.adapter = async (config) => {
       apiAuth.push(responseHeaders(config).get('authorization') ?? '')
-      // The handle's mint, answered 405 (no mint route): it falls back to the platform token.
-      if (config.url?.endsWith('/access-token')) throw createDaytonaError('method not allowed', 405, 'METHOD_NOT_ALLOWED', 'DAYTONA_API')
+      // The handle's mint.
+      if (config.url?.endsWith('/access-token')) return { data: { access_token: 'minted-1', token_type: 'Bearer', expires_at: '2040-01-01T00:00:00Z', operations: [] }, status: 200, statusText: 'OK', headers: {}, config }
       return { data: CURRENT_KEY_WIRE, status: 200, statusText: 'OK', headers: {}, config }
     }
     toolboxInstance(sandbox).defaults.adapter = async (config) => {
@@ -7640,9 +7639,9 @@ describe('toolbox service request shaping', () => {
     }))
 
     await expect(pending).resolves.toEqual([CURRENT_KEY, gitStatusWire()])
-    // The key read and the mint attempt share the one exchange.
+    // The key read and the mint share the one exchange.
     expect(apiAuth).toEqual(['Bearer platform-1', 'Bearer platform-1'])
-    expect(toolboxAuth).toEqual(['Bearer platform-1'])
+    expect(toolboxAuth).toEqual(['Bearer minted-1'])
   })
 
   it('refreshes jwt exchanges when fewer than 30 seconds remain', async () => {
@@ -8326,6 +8325,30 @@ describe('toolbox service request shaping', () => {
     }
   })
 
+  it('names a GPU create span after its route, with no sandbox id', async () => {
+    jest.useRealTimers()
+    const exporter = new InMemorySpanExporter()
+    const provider = new SdkTracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] })
+    trace.setGlobalTracerProvider(provider)
+    try {
+      const client = new Daytona({ apiKey: 'key', otelEnabled: true, otelApi })
+      clientInstance(client).defaults.adapter = async (config) => ({
+        data: { id: 'sbx', status: 'pending' }, status: 202, statusText: 'Accepted', headers: {}, config,
+      })
+
+      await client.createGpu('img_abc', { waitSeconds: 0 })
+      await provider.forceFlush()
+
+      const spans = exporter.getFinishedSpans()
+      expect(spans).toHaveLength(1)
+      expect(spans[0]?.name).toBe('daytona.post /sandboxes/gpu')
+      expect(spans[0]?.attributes['url.template']).toBe('/sandboxes/gpu')
+      expect(spans[0]?.attributes['daytona.sandbox_id']).toBeUndefined()
+    } finally {
+      trace.disable()
+    }
+  })
+
   it('finishes a streamed fetch span OK once the body is fully read', async () => {
     jest.useRealTimers()
     const exporter = new InMemorySpanExporter()
@@ -8460,6 +8483,7 @@ describe('toolbox service request shaping', () => {
       ['/sandboxes/from-snapshot', '/sandboxes/from-snapshot'],
       ['/sandboxes/batch-wait', '/sandboxes/batch-wait'],
       ['/sandboxes/macos', '/sandboxes/macos'],
+      ['/sandboxes/gpu', '/sandboxes/gpu'],
       ['/reservations/bulk', '/reservations/bulk'],
       ['/invitations/accept', '/invitations/accept'],
       ['/invitations/decline', '/invitations/decline'],
@@ -8568,6 +8592,8 @@ describe('toolbox service request shaping', () => {
       concurrent: { limit: 100, usage: 3 },
       total: { limit: 400, usage: 11 },
     },
+    // Not exposed by the SDK: an unread field it tolerates.
+    gpus: { concurrent: { limit: 2, usage: 0 } },
     sandbox_resources: { max_cores: 4, max_memory_mib: 8192 },
     sandbox_timeout: { max_seconds: 3600, ceiling_seconds: 86400 },
     mac_reservations: { limit: 10, usage: 4 },
@@ -10167,6 +10193,7 @@ describe('sandbox search', () => {
 
     // (a) a single value is one entry — accepted by the types, not only at runtime.
     expect(searchQueryParams({ states: 'started', sandboxClass: 'linux', region: 'local' })).toEqual({ status: 'running', class: 'linux', region_ids: 'local' })
+    expect(searchQueryParams({ sandboxClass: ['linux', 'macos', 'gpu'] })).toEqual({ class: 'linux,macos,gpu' })
     expect(searchQueryParams({ region: ['region-a', 'region-b'] })).toEqual({ region_ids: 'region-a,region-b' })
 
     // (b) client-side rejections, none of them reach the transport.
@@ -10557,7 +10584,7 @@ describe('macOS sandboxes and reservations', () => {
     const fork = await sandbox.fork({ name: 'copy' })
 
     expect(fork.id).toBe('mac-fork')
-    expect(post.mock.calls).toEqual([['/sandboxes/mac/fork', { name: 'copy' }]])
+    expect(post.mock.calls.map(([path, body]) => [path, body])).toEqual([['/sandboxes/mac/fork', { name: 'copy' }]])
     expect(get.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac', '/sandboxes/mac-fork'])
   })
 
@@ -10755,6 +10782,33 @@ describe('macOS sandboxes and reservations', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
+  it('reads a GPU sandbox as class gpu and refuses a waiting fork of it, as Python and Go do', async () => {
+    const client = macClient()
+    const api = clientInstance(client)
+    const get = jest.spyOn(api, 'get')
+    const post = jest.spyOn(api, 'post')
+    const gpu = createSandbox({ id: 'gpu', status: 'running', class: 'gpu', name: 'gpu', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
+    expect(gpu.sandboxClass).toBe('gpu')
+    expect(gpu.rawSandboxClass).toBe('gpu')
+    await expect(gpu.fork()).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', message: 'unsupported sandbox class gpu' })
+    // A known class is refused before any request: no source read, no fork.
+    expect(get).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('refuses a waiting fork once the source read shows a GPU sandbox', async () => {
+    const client = macClient()
+    const api = clientInstance(client)
+    const gpu = { id: 'gpu', status: 'running', class: 'gpu', name: 'gpu', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] }
+    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: gpu })
+    const post = jest.spyOn(api, 'post')
+    const sandbox = lazySandbox(client, 'gpu', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/gpu' })
+    expect(sandbox.sandboxClass).toBeUndefined()
+    await expect(sandbox.fork()).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', message: 'unsupported sandbox class gpu' })
+    expect(get).toHaveBeenCalledTimes(1)
+    expect(post).not.toHaveBeenCalled()
+  })
+
   it('allows class-independent calls for a sandbox class it does not know', async () => {
     const client = macClient()
     const api = clientInstance(client)
@@ -10937,6 +10991,7 @@ describe('macOS sandboxes and reservations', () => {
       regions: [{
         id: 'mac-region',
         default_model: 'm4-10c-16g',
+        max_reservation_periods: 30,
         models: [{
           model: { id: 'm4-10c-16g', name: 'Apple M4', cores: 10, memory_mib: 16384, disk_mib: 244198, sandbox_disk_mib: 235520, max_sandboxes: 2, default_size: { cores: 5, memory_mib: 8192, disk_mib: 117760 } },
           available: 3,
@@ -10946,7 +11001,7 @@ describe('macOS sandboxes and reservations', () => {
     }
     const get = jest.spyOn(clientInstance(client), 'get').mockResolvedValue({ data: catalog })
     await expect(client.macModels.catalog({ region: 'mac-region' })).resolves.toEqual({ regions: [{
-      id: 'mac-region', defaultModel: 'm4-10c-16g', models: [{
+      id: 'mac-region', defaultModel: 'm4-10c-16g', maxReservationPeriods: 30, models: [{
         model: { id: 'm4-10c-16g', name: 'Apple M4', cores: 10, memoryMib: 16384, diskMib: 244198,
           sandboxDiskMib: 235520, maxSandboxes: 2, defaultSize: { cores: 5, memoryMib: 8192, diskMib: 117760 } },
         available: 3, price: { centsPerHour: 135.12, periodCents: 3243, currency: 'usd', periodSeconds: 86400 },
@@ -10954,6 +11009,14 @@ describe('macOS sandboxes and reservations', () => {
     }] })
     await client.macModels.catalog()
     expect(get.mock.calls).toEqual([['/mac-catalog', { params: { region_ids: 'mac-region' } }], ['/mac-catalog', undefined]])
+  })
+
+  it.each([0, 31])('rejects a catalog with a regional limit of %s periods', async (limit) => {
+    const client = macClient()
+    jest.spyOn(clientInstance(client), 'get').mockResolvedValue({
+      data: { regions: [{ id: 'mac-region', default_model: 'm4-10c-16g', max_reservation_periods: limit, models: [] }] },
+    })
+    await expect(client.macModels.catalog()).rejects.toThrow('max_reservation_periods must be between 1 and 30')
   })
 
   it('lists the Mac model registry from GET /mac-models', async () => {
@@ -11284,7 +11347,7 @@ describe('sandbox access tokens', () => {
     const api = clientInstance(client)
     // The mint is FORBIDDEN (the credential cannot mint for this sandbox):
     // that is the actionable error, not the toolbox 401 the retry started
-    // from. The unsupported-route fallback (404/405/501) is a kept, different path.
+    // from.
     const post = jest.spyOn(api, 'post').mockRejectedValue(new DaytonaError('forbidden', { statusCode: 403 }))
     const transport = toolboxTransportOf(sandbox)
     const get = jest.spyOn(transport.http, 'get').mockRejectedValue(new DaytonaError('unauthorized', { statusCode: 401 }))
@@ -11364,20 +11427,22 @@ describe('sandbox access tokens', () => {
     expect(get.mock.calls.map(authorizationOf)).toEqual(['Bearer dtnv_x'])
   })
 
-  it('falls back to the project key when the deployment has no mint routes', async () => {
+  it.each([404, 405, 501])('fails the toolbox call, never sending the API key, when the mint answers %i', async (status) => {
     const client = new Daytona({ apiKey: 'key' })
     const sandbox = lazySandbox(client, { sandboxId: 'sbx', sandboxClass: 'linux' }, { toolboxUrl: TOOLBOX })
     const api = clientInstance(client)
-    const post = jest.spyOn(api, 'post').mockRejectedValue(new DaytonaError('method not allowed', { statusCode: 405 }))
+    const post = jest.spyOn(api, 'post')
+      .mockRejectedValueOnce(new DaytonaError('mint refused', { statusCode: status }))
+      .mockResolvedValueOnce({ data: mintPayload('minted') })
     const transport = toolboxTransportOf(sandbox)
     const get = jest.spyOn(transport.http, 'get').mockResolvedValue({ data: { ports: [] } })
 
-    await sandbox.ports.list()
+    await expect(sandbox.ports.list()).rejects.toMatchObject({ statusCode: status })
+    // The next call mints again.
     await sandbox.ports.list()
 
-    // After one unsupported mint attempt, subsequent calls use the project key.
-    expect(post).toHaveBeenCalledTimes(1)
-    expect(get.mock.calls.map(authorizationOf)).toEqual(['Bearer key', 'Bearer key'])
+    expect(post).toHaveBeenCalledTimes(2)
+    expect(get.mock.calls.map(authorizationOf)).toEqual(['Bearer minted'])
   })
 
   it('wires the create-response token and expiry into the handle as refreshable', async () => {
@@ -11420,7 +11485,7 @@ describe('sandbox access tokens', () => {
     expect(sandbox.accessToken).toBe('fresh-sandbox-tok')
   })
 
-  it('jwt client without mint routes: an expired creation token falls back to the project token, and a 401 retries with it', async () => {
+  it.each([404, 405, 501])('jwt client whose mint answers %i: the toolbox is never sent the project token', async (status) => {
     const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input: string | URL | Request) => {
       if (String(input).endsWith('/auth/token')) {
         return new Response(JSON.stringify({ access_token: 'project-tok', expires_in: 300, token_type: 'Bearer', issued_token_type: 'urn:ietf:params:oauth:token-type:access_token' }), { headers: { 'content-type': 'application/json' } })
@@ -11430,8 +11495,9 @@ describe('sandbox access tokens', () => {
     try {
       const client = new Daytona({ jwtToken: 'jwt-token', projectId: 'project-1' })
       const api = clientInstance(client)
-      const mint = jest.spyOn(api, 'post').mockRejectedValue(new DaytonaError('method not allowed', { statusCode: 405 }))
+      const mint = jest.spyOn(api, 'post').mockRejectedValue(new DaytonaError('mint refused', { statusCode: status }))
 
+      // An expired creation token is not replaced by the project token.
       const expired = lazySandbox(client, 'sbx', {
         toolboxUrl: TOOLBOX,
         accessToken: 'creation-tok',
@@ -11439,53 +11505,20 @@ describe('sandbox access tokens', () => {
         accessTokenExpiresAt: new Date(Date.now() - 1_000).toISOString(),
       } as SandboxConnectOptionsFromCreate)
       const expiredGet = jest.spyOn(toolboxTransportOf(expired).http, 'get').mockResolvedValue({ data: { ports: [] } })
-      await expired.ports.list()
-      expect(expiredGet.mock.calls.map(authorizationOf)).toEqual(['Bearer project-tok'])
+      await expect(expired.ports.list()).rejects.toMatchObject({ statusCode: status })
+      expect(expiredGet).not.toHaveBeenCalled()
 
+      // A rejected token surfaces its 401 instead of a retry with the project token.
       const rejected = lazySandbox(client, 'sbx2', {
         toolboxUrl: TOOLBOX,
         accessToken: 'opaque-creation-tok',
         accessTokenFromCreate: true,
       } as SandboxConnectOptionsFromCreate)
       const rejectedGet = jest.spyOn(toolboxTransportOf(rejected).http, 'get')
-        .mockRejectedValueOnce(new DaytonaError('unauthorized', { statusCode: 401 }))
-        .mockResolvedValue({ data: { ports: [] } })
-      await rejected.ports.list()
-      await rejected.ports.list()
-      // The rejected token is dropped: the next call does not repeat the 401.
-      expect(rejectedGet.mock.calls.map(authorizationOf)).toEqual(['Bearer opaque-creation-tok', 'Bearer project-tok', 'Bearer project-tok'])
+        .mockRejectedValue(new DaytonaError('unauthorized', { statusCode: 401 }))
+      await expect(rejected.ports.list()).rejects.toMatchObject({ statusCode: 401 })
+      expect(rejectedGet.mock.calls.map(authorizationOf)).toEqual(['Bearer opaque-creation-tok'])
       expect(mint).toHaveBeenCalledTimes(2)
-    } finally {
-      fetch.mockRestore()
-    }
-  })
-
-  it('jwt client without mint routes: a 401 on the cached project token re-exchanges it', async () => {
-    let exchanges = 0
-    const fetch = jest.spyOn(globalThis, 'fetch').mockImplementation(async (input: string | URL | Request) => {
-      if (String(input).endsWith('/auth/token')) {
-        exchanges += 1
-        return new Response(JSON.stringify({ access_token: `P${exchanges}`, expires_in: 300, token_type: 'Bearer', issued_token_type: 'urn:ietf:params:oauth:token-type:access_token' }), { headers: { 'content-type': 'application/json' } })
-      }
-      throw new Error(`unexpected fetch ${String(input)}`)
-    })
-    try {
-      const client = new Daytona({ jwtToken: 'jwt-token', projectId: 'project-1' })
-      jest.spyOn(clientInstance(client), 'post').mockRejectedValue(new DaytonaError('not found', { statusCode: 404 }))
-      const sandbox = lazySandbox(client, 'sbx', {
-        toolboxUrl: TOOLBOX,
-        accessToken: 'expired-creation-tok',
-        accessTokenFromCreate: true,
-        accessTokenExpiresAt: new Date(Date.now() - 1_000).toISOString(),
-      } as SandboxConnectOptionsFromCreate)
-      const get = jest.spyOn(toolboxTransportOf(sandbox).http, 'get')
-        .mockRejectedValueOnce(new DaytonaError('unauthorized', { statusCode: 401 }))
-        .mockResolvedValueOnce({ data: { ports: [] } })
-
-      await sandbox.ports.list()
-
-      expect(get.mock.calls.map(authorizationOf)).toEqual(['Bearer P1', 'Bearer P2'])
-      expect(exchanges).toBe(2)
     } finally {
       fetch.mockRestore()
     }

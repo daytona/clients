@@ -17,7 +17,7 @@ import type { BuildLogFollowOptions, BuildLogFollowResult } from './BuildLogs.js
 import { FileSystemService } from './FileSystem.js'
 import type { SignedFileUrl } from './FileSystem.js'
 import { Image, Snapshot, imageOptionsBody } from './Image.js'
-import { strictUriEncode } from './http.js'
+import { randomIdempotencyKey, strictUriEncode } from './http.js'
 import { GitService } from './Git.js'
 import { InterpreterService } from './Interpreter.js'
 import { ComputerUseService } from './ComputerUse.js'
@@ -46,7 +46,7 @@ import {
 import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
 import { eventDestinationFromHeaders, refuseUnreadableId } from './events.js'
 import type { WaitHub } from './events.js'
-import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
+import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, idempotencyKeyText, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
 import type { IfMatchOptions } from './options.js'
 import { SANDBOX_ID_PLACEHOLDERS, assertPlaceholderInPath, hasSandboxIdPlaceholder } from './toolboxUrl.js'
 import { deepFrozen } from './frozen.js'
@@ -117,7 +117,7 @@ export interface UpdateEnvOptions {
 
 const LIFECYCLE_WAIT_KEYS = optionKeys<LifecycleWaitOptions>()({ timeoutSeconds: true })
 const WAIT_KEYS = optionKeys<WaitOptions>()({ until: true, timeoutSeconds: true })
-const FORK_KEYS = optionKeys<ForkOptions>()({ name: true, memory: true, waitSeconds: true, autoDelete: true })
+const FORK_KEYS = optionKeys<ForkOptions>()({ name: true, memory: true, waitSeconds: true, autoDelete: true, idempotencyKey: true })
 // Only the id: the fork exists once it came back, as for a create. A missing
 // or non-string status reads as `unknown`, `forked_from` falls back to the
 // source's id, and the toolbox URL comes from the fork's detail read.
@@ -187,6 +187,21 @@ function isScopedProxyToolboxUrl(toolboxUrl: string, sandboxId: string): boolean
     return true
   }
   return false
+}
+
+/**
+ * The sandbox classes `fork()` supports. Every class the API reports is known
+ * (`SandboxClass`), but only these can be forked: a waiting fork (`waitSeconds`
+ * above 0) of a GPU sandbox, or of a class this SDK does not know, is refused
+ * before the fork request (a handle that does not know its class reads it
+ * first). `waitSeconds: 0` sends the fork request unchecked and the API decides,
+ * as in Python and Go.
+ */
+const FORKABLE_CLASSES = ['linux', 'macos'] as const
+type ForkableClass = (typeof FORKABLE_CLASSES)[number]
+
+function isForkableClass(value: string | undefined): value is ForkableClass {
+  return FORKABLE_CLASSES.some((forkable) => forkable === value)
 }
 
 /**
@@ -365,6 +380,12 @@ export class Sandbox {
   public get desktop(): SandboxHandleJSON['desktop'] { return this.observed.desktop }
   public get spot(): boolean | undefined { return this.observed.spot }
   public get spotEvictedAt(): string | undefined { return this.observed.spotEvictedAt }
+  /**
+   * The number of GPUs the API reports for the sandbox. `undefined` when no
+   * read has reported it (a create response does not carry it); `0` is a
+   * reported count, as a Linux or macOS sandbox may report it.
+   */
+  public get gpuCount(): number | undefined { return this.observed.gpuCount }
   public get lifecyclePolicy(): SandboxLifecycle | undefined { return this.observed.lifecyclePolicy }
   public get forkedFrom(): string | undefined { return this.observed.forkedFrom }
   /**
@@ -473,9 +494,10 @@ export class Sandbox {
   }
 
   private createToolboxTransport(toolboxUrl: string): HttpTransport {
-    const transportOptions = this.accessToken === undefined ? this.httpOptions : { ...this.httpOptions, authProvider: undefined }
-    return new HttpTransport(toolboxUrl, this.accessToken ?? this.apiKey, this.requestTimeout, {
-      ...transportOptions,
+    // The toolbox is sent a sandbox token only, never the API credential.
+    return new HttpTransport(toolboxUrl, this.accessToken, this.requestTimeout, {
+      ...this.httpOptions,
+      authProvider: undefined,
       auth: this.auth.transportAuth,
       sandboxId: this.id,
     })
@@ -780,10 +802,10 @@ export class Sandbox {
     return this.sandboxClass
   }
 
-  /** The class for a call that depends on it; refuses a class this SDK does not know rather than guess `linux`. */
-  private async requireSandboxClass(): Promise<SandboxClass> {
+  /** The class `fork()` needs: one of {@link FORKABLE_CLASSES}, else refused rather than guessed as `linux`. */
+  private async requireSandboxClass(): Promise<ForkableClass> {
     const sandboxClass = await this.loadSandboxClass()
-    if (sandboxClass !== undefined && sandboxClass !== 'unknown') return sandboxClass
+    if (isForkableClass(sandboxClass)) return sandboxClass
     throw unsupportedOperationError(`unsupported sandbox class ${this.rawSandboxClass ?? '(none)'}`)
   }
 
@@ -1070,10 +1092,10 @@ export class Sandbox {
    */
   public async fork(options: ForkOptions = {}): Promise<Sandbox> {
     assertKnownOptions('ForkOptions', options, FORK_KEYS, { ...RENAMED_OPTIONS, timeout: 'waitSeconds' })
-    // A null waitSeconds is refused, as Python refuses None: checked on the
-    // caller's value, before `null` name / memory are read as omitted.
-    const waitSeconds = optionalSeconds('waitSeconds', Reflect.get(options, 'waitSeconds') as number | undefined) ?? 60
-    options = withoutNullOptions(options)
+    // Each option is read once, into a copy (a null waitSeconds stays in it).
+    options = withoutNullOptions(options, FORK_KEYS)
+    // A null waitSeconds is refused, as Python refuses None.
+    const waitSeconds = optionalSeconds('waitSeconds', options.waitSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     // Every argument is checked before any request (the class read included), as in Python.
     const body: api.ForkRequest = {}
@@ -1087,6 +1109,7 @@ export class Sandbox {
       body.memory = options.memory
     }
     if (options.autoDelete !== undefined && typeof options.autoDelete !== 'boolean') throw badRequest('autoDelete must be a boolean')
+    const key = options.idempotencyKey === undefined ? undefined : idempotencyKeyText(options.idempotencyKey)
     // The preflight of every lifecycle call: an id no request can carry, or a
     // well-formed id of another kind, is refused before the source is read.
     refuseUnreadableId(this.id)
@@ -1100,7 +1123,7 @@ export class Sandbox {
       // Loading an unknown class already fetched the source state; a known
       // source needs exactly one fresh observation before the POST.
       if (classWasKnown) await this.refreshData()
-      if (this.sandboxClass === undefined || this.sandboxClass === 'unknown') {
+      if (!isForkableClass(this.sandboxClass)) {
         throw unsupportedOperationError(`unsupported sandbox class ${this.rawSandboxClass ?? '(none)'}`)
       }
     }
@@ -1110,10 +1133,11 @@ export class Sandbox {
     let sourceState = this.state
     let attempts = 0
     const http = this.api
+    const config = { headers: { 'Idempotency-Key': key ?? randomIdempotencyKey() } }
     const response = await retrySandboxTransition(
       () => {
         attempts++
-        return http.post<api.ForkResponse>(`/sandboxes/${strictUriEncode(this.id)}/fork`, body)
+        return http.post<api.ForkResponse>(`/sandboxes/${strictUriEncode(this.id)}/fork`, body, config)
       },
       { ensureOpen: this.httpOptions?.ensureOpen, closed: this.httpOptions?.closed },
     )

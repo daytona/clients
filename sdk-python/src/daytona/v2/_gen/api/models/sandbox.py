@@ -56,11 +56,13 @@ class Sandbox(BaseModel):
     disk_mib: StrictInt = Field(description="Writable disk size in MiB.")
     error: Optional[StrictStr] = Field(default=None, description="Failure detail, or null when no failure is recorded.")
     forked_from: Optional[StrictStr] = Field(default=None, description="Source sandbox ID when this sandbox is a fork.")
+    gpu_count: Optional[StrictInt] = Field(default=None, description="Number of attached GPUs.")
     id: StrictStr = Field(description="The sandbox ID.")
     image: Optional[ImageReference] = Field(default=None, description="The image the sandbox was created from; absent when it was created from a snapshot.")
     image_build_id: Optional[StrictStr] = Field(default=None, description="Build ID associated with the sandbox image.")
     image_ref: Optional[StrictStr] = Field(default=None, description="The original image reference when no image resource is associated.")
     imported_from: Optional[ImportedFrom] = None
+    kvm: Optional[StrictBool] = Field(default=None, description="Whether the sandbox was created with nested virtualization (`kvm`), so it has `/dev/kvm`.")
     labels: Optional[Dict[str, StrictStr]] = Field(default=None, description="User-defined sandbox labels.")
     last_activity_at: Optional[datetime] = Field(default=None, description="When activity was last observed.")
     lifecycle_policy: Optional[LifecyclePolicy] = Field(default=None, description="Automatic timeout and idle-expiry behavior.")
@@ -84,7 +86,7 @@ class Sandbox(BaseModel):
     updated_at: Optional[datetime] = Field(default=None, description="When the sandbox was last updated.")
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "id", "image", "image_build_id", "image_ref", "imported_from", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user"]
+    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -181,6 +183,11 @@ class Sandbox(BaseModel):
         if self.forked_from is None and "forked_from" in self.model_fields_set:
             _dict['forked_from'] = None
 
+        # set to None if gpu_count (nullable) is None
+        # and model_fields_set contains the field
+        if self.gpu_count is None and "gpu_count" in self.model_fields_set:
+            _dict['gpu_count'] = None
+
         # set to None if image (nullable) is None
         # and model_fields_set contains the field
         if self.image is None and "image" in self.model_fields_set:
@@ -195,6 +202,11 @@ class Sandbox(BaseModel):
         # and model_fields_set contains the field
         if self.image_ref is None and "image_ref" in self.model_fields_set:
             _dict['image_ref'] = None
+
+        # set to None if kvm (nullable) is None
+        # and model_fields_set contains the field
+        if self.kvm is None and "kvm" in self.model_fields_set:
+            _dict['kvm'] = None
 
         # set to None if labels (nullable) is None
         # and model_fields_set contains the field
@@ -305,11 +317,13 @@ class Sandbox(BaseModel):
             "disk_mib": obj.get("disk_mib"),
             **({"error": obj["error"]} if "error" in obj else {}),
             **({"forked_from": obj["forked_from"]} if "forked_from" in obj else {}),
+            **({"gpu_count": obj["gpu_count"]} if "gpu_count" in obj else {}),
             "id": obj.get("id"),
             **({"image": ImageReference.from_dict(obj["image"]) if obj["image"] is not None else None} if "image" in obj else {}),
             **({"image_build_id": obj["image_build_id"]} if "image_build_id" in obj else {}),
             **({"image_ref": obj["image_ref"]} if "image_ref" in obj else {}),
             **({"imported_from": ImportedFrom.from_dict(obj["imported_from"]) if obj["imported_from"] is not None else None} if "imported_from" in obj else {}),
+            **({"kvm": obj["kvm"]} if "kvm" in obj else {}),
             **({"labels": obj["labels"]} if "labels" in obj else {}),
             **({"last_activity_at": obj["last_activity_at"]} if "last_activity_at" in obj else {}),
             **({"lifecycle_policy": LifecyclePolicy.from_dict(obj["lifecycle_policy"]) if obj["lifecycle_policy"] is not None else None} if "lifecycle_policy" in obj else {}),

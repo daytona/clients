@@ -123,8 +123,7 @@ func TestCreatePreservesKey_whenCallerEndsPOST(t *testing.T) {
 func TestForkPreservesContext_whenCallerEndsPOST(t *testing.T) {
 	for _, deadline := range []bool{false, true} {
 		t.Run(contextEndName(deadline), func(t *testing.T) {
-			// Given: fork has no idempotency contract, so its unknown outcome
-			// must not promise safe replay with a fabricated recovery key.
+			// Given: the API receives the fork but the caller ends the request before it responds.
 			arrived := make(chan struct{}, 1)
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"POST /sandboxes/source/fork": func(_ http.ResponseWriter, r *http.Request) {
@@ -145,11 +144,11 @@ func TestForkPreservesContext_whenCallerEndsPOST(t *testing.T) {
 					}
 				}()
 				// When
-				fork, err := source.Fork(ctx, &ForkOptions{Wait: NoWait})
+				fork, err := source.Fork(ctx, &ForkOptions{Wait: NoWait, IdempotencyKey: "retry-fork"})
 				// Then
 				require.Nil(t, fork)
 				require.ErrorIs(t, err, contextEndError(deadline))
-				require.Empty(t, fake.requests()[0].Header.Get("Idempotency-Key"))
+				require.Equal(t, "retry-fork", fake.requests()[0].Header.Get("Idempotency-Key"))
 			})
 		})
 	}

@@ -97,6 +97,11 @@ func TestBuildLogsDiscoveryRejectsUnsafeRoutes(t *testing.T) {
 		"https://logs.invalid/build-logs/./image",
 		"https://logs.invalid/build-logs/%2e%2E/image",
 		"https://logs.invalid:99999/build-logs/images/image",
+		"http://logs.invalid/build-logs/images/image",
+		"HTTP://LOGS.INVALID:8080/build-logs/images/image",
+		"http://localhost.invalid/build-logs/images/image",
+		"http://127.0.0.2/build-logs/images/image",
+		"http://[::2]/build-logs/images/image",
 	}
 	for _, target := range targets {
 		t.Run(target, func(t *testing.T) {
@@ -286,4 +291,43 @@ func TestBuildLogsFollowImageNamedSearchIsRefused(t *testing.T) {
 	// Then it is refused before any request, as Get refuses it.
 	require.ErrorIs(t, err, ErrBadRequest)
 	require.Empty(t, fake.requests())
+}
+
+func TestParseBuildLogURL_whenPlainHTTPAllowsOnlyLoopbackHosts(t *testing.T) {
+	for _, test := range []struct {
+		url      string
+		accepted bool
+	}{
+		{"https://logs.example/build-logs/images/image", true},
+		{"HTTPS://LOGS.EXAMPLE:8443/build-logs/images/image", true},
+		{"http://localhost/build-logs/images/image", true},
+		{"http://LocalHost:8080/build-logs/images/image", true},
+		{"HTTP://127.0.0.1:9000/build-logs/images/image", true},
+		{"http://[::1]/build-logs/images/image", true},
+		{"http://[::1]:8080/build-logs/images/image", true},
+		{"http://logs.example/build-logs/images/image", false},
+		{"HTTP://LOGS.EXAMPLE:8080/build-logs/images/image", false},
+		{"http://localhost.example/build-logs/images/image", false},
+		{"http://localhost./build-logs/images/image", false},
+		{"http://127.0.0.2/build-logs/images/image", false},
+		{"http://127.1/build-logs/images/image", false},
+		{"http://10.0.0.1:80/build-logs/images/image", false},
+		{"http://[::2]/build-logs/images/image", false},
+		{"http://[0:0:0:0:0:0:0:1]/build-logs/images/image", false},
+		{"http://[::ffff:127.0.0.1]/build-logs/images/image", false},
+	} {
+		t.Run(test.url, func(t *testing.T) {
+			// Given a discovered build-log URL.
+			// When it is parsed.
+			_, err := parseBuildLogURL(test.url)
+			// Then plain http is accepted only for a loopback host.
+			if test.accepted {
+				require.NoError(t, err)
+				return
+			}
+			var sdkError *Error
+			require.ErrorAs(t, err, &sdkError)
+			require.Equal(t, "BUILD_LOG_PROTOCOL_ERROR", sdkError.Code)
+		})
+	}
 }

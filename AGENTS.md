@@ -244,6 +244,13 @@ the profile's saved URL, then `app.DefaultAPIURL` (equal to the SDKs'
 `DEFAULT_V2_API_URL`). The CLI never reads `DAYTONA_API_URL` or
 `DAYTONA_REGION` (regions come from `--region` only).
 
+Like the SDKs, the CLI never follows an HTTP redirect: every HTTP client it
+uses refuses them (`api.RefuseRedirect` / `api.NoRedirects`), and no 3xx body
+or `Location` is read. A 3xx answer to an API, toolbox, signed-transfer or
+OIDC request is `api.RedirectError` (its status as `APIError.Status`, source
+`CLI`, exit 1); a redirected build-context part upload is a plain CLI error
+naming the part and the status (exit 1).
+
 The `daytona` CLI (Go) shares the SDKs' version line but is not part of the
 Python↔TS parity contract. Its wire types (`cli/gen/`) are generated from
 `contract/*.json` by `cli/hack/gen.sh`; its README is public-facing. Verify:
@@ -759,13 +766,13 @@ TypeScript tool).
   - refused in both (`BadRequestError` before any request): every lifecycle
     and Docker wait budget (`start`, `stop`, `pause`, `resume`, `delete` by
     handle and by id, `wait()`, `docker.waitUntilReady()`), the create and
-    fork `waitSeconds`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
+    fork `waitSeconds`, `createGpu()`'s `gpuCount`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
     `onLogs`, `images.pull()`'s `wait`, `images.list()` / `iter()`'s
     `anonymous`, `volumes.get()`'s `create` / `idOnly`, `volumes.create()`'s
     `name` and `bucket.name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
     `allowedDomains` / `ifNotExists`, `registries.set()`'s `username` / `kind`, the
     reservations' `region`,
-    `createBulk()`'s `count`, `reservations.update()`'s `autoRenew`,
+    `createBulk()`'s `count`,
     `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;
   - the client configuration (root and v2 `DaytonaConfig`, nested
     `SandboxEventsConfig` included): `null` is unset for every optional
@@ -784,9 +791,11 @@ TypeScript tool).
     `volumes.create()` `sizeGib` and `type`, `ports.signedPreviewLink()`
     `expiresInSeconds`, `createAccessToken()` `ttlSeconds` / `operations` /
     `ports`, `followBuildLogs()` (client and sandbox) `cursor` /
-    `timeoutSeconds` / `onEvent`, `reservations.create()` / `createBulk()`
-    `model` / `autoRenew`, `createBulk()` `minCount`, and
-    `sandbox.volumes.pull()` `timeoutSeconds`, and `sandbox.mcp.endpoint()`
+    `timeoutSeconds` / `onEvent`; `reservations.create()` and `createBulk()`
+    `model`, `autoRenew`, `autoRenewWhenEmpty`, and `periods`; `createBulk()`
+    `minCount`; `reservations.renew()` `periods`; `reservations.update()`
+    `autoRenew` and `autoRenewWhenEmpty`; `sandbox.volumes.pull()`
+    `timeoutSeconds`; and `sandbox.mcp.endpoint()`
     `ttlSeconds`.
 - **Errors have one shape.** v2 category names are identical in both SDKs
   (`AuthenticationError` 401, `ForbiddenError` 403, `ClientTimeoutError` for
@@ -1071,7 +1080,10 @@ TypeScript tool).
   no sizing (the snapshot carries it); `create_from_build` / `createFromBuild`
   builds an `ImageBuilder`, bounded by its own `build_timeout` /
   `buildTimeoutSeconds`, then creates from the image with the full create
-  wait; `create_macos` / `createMacos` creates a macOS sandbox. Sizing is one
+  wait; `create_macos` / `createMacos` creates a macOS sandbox;
+  `create_gpu` / `createGpu` / `CreateGPU` creates a GPU sandbox from a
+  registered image and leaves the handle's class unset until a read reports
+  it (a GB10 sandbox is expected to report `linux`). Sizing is one
   `resources` entry (`Resources`, `MacosResources`) whose GiB values must be
   whole MiB. `sandbox.fork()` is the only fork entrypoint.
 - **Lifecycle methods wait; create and fork hand back what they observed.**

@@ -181,11 +181,9 @@ func (c *Client) send(ctx context.Context, credential, method, path string, quer
 	if c.inner.Debug != nil {
 		c.inner.Debug("> %s %s", method, reqURL)
 	}
-	httpClient := c.inner.HTTP
-	if noClientTimeout && httpClient != nil {
-		clone := *httpClient
-		clone.Timeout = 0
-		httpClient = &clone
+	httpClient := api.NoRedirects(c.inner.HTTP)
+	if noClientTimeout {
+		httpClient.Timeout = 0
 	}
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -216,6 +214,9 @@ func decodeJSON(r io.Reader, out any) error {
 }
 
 func mapError(method, path string, resp *http.Response) error {
+	if api.IsRedirect(resp.StatusCode) {
+		return api.RedirectError(method, path, resp.StatusCode)
+	}
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	var env daemonErrorEnvelope
 	_ = json.Unmarshal(body, &env)

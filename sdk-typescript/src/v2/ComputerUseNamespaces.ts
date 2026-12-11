@@ -26,7 +26,7 @@ import {
 import { UnsupportedOperationError } from './errors/DaytonaError.js'
 import { assertInternal } from './internal.js'
 import type { Internal } from './internal.js'
-import { assertKnownOptions, badRequest, optionKeys } from './options.js'
+import { assertKnownOptions, badRequest, optionKeys, snapshotOptions } from './options.js'
 import { exactMs } from './ProcessWire.js'
 import type * as toolbox from './gen/toolbox-types.js'
 import { dropUndefined } from './http.js'
@@ -220,22 +220,22 @@ export class MouseService {
   }
 
   public async move(request: ComputerUseMouseMoveRequest): Promise<ComputerUsePoint> {
-    assertKnownOptions('ComputerUseMouseMoveRequest', request, MOUSE_MOVE_KEYS)
+    request = snapshotOptions('ComputerUseMouseMoveRequest', request, MOUSE_MOVE_KEYS) ?? request
     return mapComputerUsePoint(await this.transport.post<toolbox.ComputerUsePoint>('/computeruse/mouse/move', request satisfies toolbox.ComputerUseMouseMoveRequest))
   }
 
   public async click(request: ComputerUseMouseClickRequest): Promise<ComputerUsePoint> {
-    assertKnownOptions('ComputerUseMouseClickRequest', request, MOUSE_CLICK_KEYS)
+    request = snapshotOptions('ComputerUseMouseClickRequest', request, MOUSE_CLICK_KEYS) ?? request
     return mapComputerUsePoint(await this.transport.post<toolbox.ComputerUsePoint>('/computeruse/mouse/click', request satisfies toolbox.ComputerUseMouseClickRequest))
   }
 
   public async drag(request: ComputerUseMouseDragRequest): Promise<ComputerUsePoint> {
-    assertKnownOptions('ComputerUseMouseDragRequest', request, MOUSE_DRAG_KEYS)
+    request = snapshotOptions('ComputerUseMouseDragRequest', request, MOUSE_DRAG_KEYS) ?? request
     return mapComputerUsePoint(await this.transport.post<toolbox.ComputerUsePoint>('/computeruse/mouse/drag', request satisfies toolbox.ComputerUseMouseDragRequest))
   }
 
   public async scroll(request: ComputerUseMouseScrollRequest): Promise<ComputerUseScrollResponse> {
-    assertKnownOptions('ComputerUseMouseScrollRequest', request, MOUSE_SCROLL_KEYS)
+    request = snapshotOptions('ComputerUseMouseScrollRequest', request, MOUSE_SCROLL_KEYS) ?? request
     return mapComputerUseScrollResponse(await this.transport.post<toolbox.ComputerUseScrollResponse>('/computeruse/mouse/scroll', request satisfies toolbox.ComputerUseMouseScrollRequest))
   }
 }
@@ -260,12 +260,12 @@ export class KeyboardService {
   }
 
   public async key(request: ComputerUseKeyboardKeyRequest): Promise<void> {
-    assertKnownOptions('ComputerUseKeyboardKeyRequest', request, KEYBOARD_KEY_KEYS)
+    request = snapshotOptions('ComputerUseKeyboardKeyRequest', request, KEYBOARD_KEY_KEYS) ?? request
     await this.transport.post<void>('/computeruse/keyboard/key', request satisfies toolbox.ComputerUseKeyboardKeyRequest)
   }
 
   public async hotkey(request: ComputerUseKeyboardHotkeyRequest): Promise<void> {
-    assertKnownOptions('ComputerUseKeyboardHotkeyRequest', request, KEYBOARD_HOTKEY_KEYS)
+    request = snapshotOptions('ComputerUseKeyboardHotkeyRequest', request, KEYBOARD_HOTKEY_KEYS) ?? request
     await this.transport.post<void>('/computeruse/keyboard/hotkey', request satisfies toolbox.ComputerUseKeyboardHotkeyRequest)
   }
 }
@@ -374,23 +374,23 @@ export class A11yService {
   }
 
   public async find(request: ComputerUseA11yFindRequest): Promise<ComputerUseA11yFindResponse> {
-    assertKnownOptions('ComputerUseA11yFindRequest', request, A11Y_FIND_KEYS)
+    request = snapshotOptions('ComputerUseA11yFindRequest', request, A11Y_FIND_KEYS) ?? request
     const response = await this.transport.post<toolbox.ComputerUseA11yFindResponse>('/computeruse/a11y/find', request satisfies toolbox.ComputerUseA11yFindRequest)
     return mapComputerUseA11yFind(response)
   }
 
   public async focus(request: ComputerUseA11yFocusRequest): Promise<void> {
-    assertKnownOptions('ComputerUseA11yFocusRequest', request, A11Y_FOCUS_KEYS)
+    request = snapshotOptions('ComputerUseA11yFocusRequest', request, A11Y_FOCUS_KEYS) ?? request
     await this.transport.post<void>('/computeruse/a11y/node/focus', request satisfies toolbox.ComputerUseA11yNodeRequest)
   }
 
   public async invoke(request: ComputerUseA11yInvokeRequest): Promise<void> {
-    assertKnownOptions('ComputerUseA11yInvokeRequest', request, A11Y_INVOKE_KEYS)
+    request = snapshotOptions('ComputerUseA11yInvokeRequest', request, A11Y_INVOKE_KEYS) ?? request
     await this.transport.post<void>('/computeruse/a11y/node/invoke', request satisfies toolbox.ComputerUseA11yNodeRequest)
   }
 
   public async setValue(request: ComputerUseA11ySetValueRequest): Promise<void> {
-    assertKnownOptions('ComputerUseA11ySetValueRequest', request, A11Y_SET_VALUE_KEYS)
+    request = snapshotOptions('ComputerUseA11ySetValueRequest', request, A11Y_SET_VALUE_KEYS) ?? request
     await this.transport.post<void>('/computeruse/a11y/node/value', request satisfies toolbox.ComputerUseA11yNodeRequest)
   }
 }
@@ -417,7 +417,7 @@ export class RecordingService {
    * `stop()`, `get()` and `list()`.
    */
   public async start(request: ComputerUseRecordingStartRequest = {}): Promise<ComputerUseRecording> {
-    assertKnownOptions('ComputerUseRecordingStartRequest', request, RECORDING_START_KEYS)
+    request = snapshotOptions('ComputerUseRecordingStartRequest', request, RECORDING_START_KEYS) ?? request
     return mapComputerUseRecording(
       await this.transport.post<toolbox.ComputerUseRecording>('/computeruse/recordings/start', request satisfies toolbox.ComputerUseRecordingStartRequest),
     )
@@ -444,7 +444,7 @@ export class RecordingService {
    * }
    */
   public async stop(request: ComputerUseRecordingStopRequest): Promise<ComputerUseRecording> {
-    assertKnownOptions('ComputerUseRecordingStopRequest', request, RECORDING_STOP_KEYS)
+    request = snapshotOptions('ComputerUseRecordingStopRequest', request, RECORDING_STOP_KEYS) ?? request
     return mapComputerUseRecording(
       await this.transport.post<toolbox.ComputerUseRecording>('/computeruse/recordings/stop', request satisfies toolbox.ComputerUseRecordingStopRequest),
     )

@@ -11,8 +11,9 @@ import { startFakeApi } from './networkPolicyTestServer'
 // One SandboxHandleJSON for both SDKs, byte for byte: the fixture is shared
 // with the Python suite (sdk-python/tests/test_handle_json_fixture.py).
 interface CreateCase {
-  readonly call: 'create' | 'createFromSnapshot' | 'createMacos'
+  readonly call: 'create' | 'createFromSnapshot' | 'createMacos' | 'createGpu'
   readonly source: string
+  readonly gpuType?: string
   readonly region?: string
   readonly response: Record<string, unknown>
   readonly handleJson: Record<string, unknown>
@@ -21,6 +22,8 @@ interface CreateCase {
 const fixture = JSON.parse(readFileSync(join(__dirname, '..', '..', 'sdk-python', 'tests', 'fixtures', 'sandbox-handle-json.json'), 'utf8')) as {
   readonly detail: Record<string, unknown>
   readonly handleJson: Record<string, unknown>
+  readonly gpuDetail: Record<string, unknown>
+  readonly gpuHandleJson: Record<string, unknown>
   readonly createResponses: readonly CreateCase[]
 }
 
@@ -47,8 +50,24 @@ it('get and fork serialize the shared fixture byte for byte, timestamps verbatim
   try {
     const sandbox = await client.v2.get('sbx-ts')
     const forked = await sandbox.fork({ waitSeconds: 5 })
+    // A reported zero is a count, not an absent one.
+    expect(sandbox.gpuCount).toBe(0)
     expect(canonical(sandbox.toJSON())).toBe(canonical(fixture.handleJson))
     expect(canonical(forked.toJSON())).toBe(canonical(fixture.handleJson))
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it('serializes a GPU sandbox to the shared fixture with its gpuCount', async () => {
+  const api = await startFakeApi([{ status: 200, body: fixture.gpuDetail }])
+  const client = clientAt(api.url)
+  try {
+    const sandbox = await client.v2.get('sbx-gpu')
+    expect(sandbox.sandboxClass).toBe('gpu')
+    expect(sandbox.gpuCount).toBe(1)
+    expect(canonical(sandbox.toJSON())).toBe(canonical(fixture.gpuHandleJson))
   } finally {
     await client.close()
     await api.close()
@@ -72,7 +91,8 @@ it('keeps the handle id and artifact references read-only at run time', async ()
 })
 
 // Only what the response carries, an img_ / snap_ id the caller passed, and the
-// class the call fixes (macOS): never a name as an id, never a guessed class.
+// class the call fixes (Linux, macOS; none for a GPU create): never a name as an
+// id, never a guessed class.
 it.each(fixture.createResponses.map((testCase) => [`${testCase.call}-${testCase.source}`, testCase] as const))(
   'a handle from a create response serializes the shared fixture: %s',
   async (_name, testCase) => {
@@ -82,7 +102,8 @@ it.each(fixture.createResponses.map((testCase) => [`${testCase.call}-${testCase.
       const options = { waitSeconds: 0, ...(testCase.region === undefined ? {} : { region: testCase.region }) }
       const sandbox = testCase.call === 'create' ? await client.v2.create(testCase.source, options)
         : testCase.call === 'createFromSnapshot' ? await client.v2.createFromSnapshot(testCase.source, options)
-          : await client.v2.createMacos(testCase.source, options)
+          : testCase.call === 'createMacos' ? await client.v2.createMacos(testCase.source, options)
+            : await client.v2.createGpu(testCase.source, { ...options, gpuType: testCase.gpuType })
       expect(canonical(sandbox.toJSON())).toBe(canonical(testCase.handleJson))
       expect(api.requests).toHaveLength(1)
     } finally {

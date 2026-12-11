@@ -105,6 +105,7 @@ and rejects anything that is not a release version:
 | Go `go.daytona.com/sdk/v2` | `v2.0.0-alpha.3`, tag `sdk-go/v2.0.0-alpha.3` | tag the source commit, then request the version from `proxy.golang.org`; no upload or version stamp |
 | CLI GitHub Release (and tag) | `v2.0.0-alpha.3` | `VERSION=2.0.0-alpha.3 hack/build.sh` (ldflags) |
 | MCP shared Go module `github.com/daytona/clients/mcp/v2` | tag `mcp/v2.0.0-alpha.3` | tag the CLI's source commit when `publish_cli` is on and the source contains `mcp/go.mod` |
+| MCP image `ghcr.io/daytona/mcp` | tags `v2.0.0-alpha.3` and the source commit | the `mcp-image` job (`mcp_image.yaml`) after the CLI release, from its Linux binaries |
 | PyPI `daytona` | `2.0.0a3` — PEP 440: `-alpha.N` → `aN`, `-rc.N` → `rcN`; stable unchanged | `sed` on `pyproject.toml` in the runner's checkout |
 
 | Version | Channel | npm dist-tag | CLI GitHub Release | Homebrew formula (tap workflow) |
@@ -323,6 +324,18 @@ without its source tag. There is no separate `publish_mcp` input.
 - Resume accepts an existing tag only at the same source commit. A tag at
   another commit is refused even with `force_republish=true`; never move a
   published module tag.
+- After the CLI release, the `mcp-image` job publishes `ghcr.io/daytona/mcp`
+  (`.github/workflows/mcp_image.yaml`): the release's `daytona-linux-amd64`
+  and `-arm64`, checked against its `SHA256SUMS`, on a distroless base
+  (`cli/mcp-image/Dockerfile`), tagged `vX.Y.Z[-pre.N]` and with the source
+  commit. Tags are never moved: a re-run with both tags on one digest does
+  nothing. To publish the image of an existing release, or retry a job that
+  failed before pushing, run `gh workflow run mcp_image.yaml -f version=vX.Y.Z`
+  from `main`. If exactly one of the two tags exists, the workflow refuses:
+  inspect the package and decide by hand before anything is re-pushed. The package is
+  public; an organization owner sets that once, after its first push.
+  Deployments pin the commit tag. The job runs in the `release` environment,
+  so its reviewers approve it as they approve `publish`.
 - Check that `mcp/<version>` and the CLI's `<version>` tag identify the
   same commit. Module consumers pin that exact version; the Go API has no
   compatibility promise, while the

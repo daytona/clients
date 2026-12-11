@@ -148,7 +148,26 @@ ProcessKeepLogs = Literal["until_cleanup", "on_exit_ttl", "none", "unknown"]
 ProcessStdinMode = Literal["closed", "open", "unknown"]
 ProcessReason = Literal["exited", "signaled", "timed_out", "lost", "failed", "unknown"]
 ProcessSignal = Literal["TERM", "KILL", "INT", "HUP", "QUIT", "USR1", "USR2"]
-SandboxClass = Literal["linux", "macos"]
+SandboxClass = Literal["linux", "macos", "gpu"]
+
+
+class GpuType(str, Enum):
+    """GPU types the platform offers, for :meth:`AsyncDaytona.create_gpu`.
+
+    Open: a ``str`` enum, so ``GpuType.GB10 == "gb10"``, and ``create_gpu``
+    also takes any other type name as a plain string, sent unchanged. A type
+    the platform adds later works before this SDK lists it.
+    """
+
+    GB10 = "gb10"
+    """NVIDIA DGX Spark (GB10): a whole Spark, one GPU."""
+    H100 = "h100"
+    """NVIDIA H100."""
+
+    def __str__(self) -> str:
+        return self.value
+
+
 SnapshotClass = Literal["linux", "unknown"]
 ArtifactRetention = Literal["permanent", "idle", "unknown"]
 SnapshotKind = Literal["full", "unknown"]
@@ -523,8 +542,7 @@ class OutboundProxyInput(TypedDict):
     ``username:password``, sent to the proxy as basic proxy authorization; it
     needs an ``https`` URL, and the secret's ``allowed_domains`` must include
     the proxy host (``["*"]`` for an IP address host). Omitting it, or passing
-    ``None`` or ``""``, uses the proxy without credentials. macOS sandboxes
-    refuse an outbound proxy.
+    ``None`` or ``""``, uses the proxy without credentials.
     """
 
     url: str
@@ -627,13 +645,14 @@ class _SandboxInfo:
     memory_max: Optional[float] = None
     disk: Optional[float] = None
     disk_max: Optional[float] = None
-    sandbox_class: Optional[Literal["linux", "macos", "unknown"]] = None
+    sandbox_class: Optional[Literal["linux", "macos", "gpu", "unknown"]] = None
     raw_sandbox_class: Optional[str] = None
     mac_boot_mode: Optional[MacBootMode] = None
     persistent: Optional[bool] = None
     desktop: DesktopSettings | None = None
     spot: Optional[bool] = None
     spot_evicted_at: Optional[datetime] = None
+    gpu_count: Optional[int] = None
     lifecycle_policy: Optional[SandboxLifecycle] = None
     forked_from: Optional[str] = None
     reservation_id: Optional[str] = None
@@ -697,12 +716,13 @@ class SandboxHandleJSON(TypedDict, total=False):
     memoryMax: float
     disk: float
     diskMax: float
-    sandboxClass: Literal["linux", "macos", "unknown"]
+    sandboxClass: Literal["linux", "macos", "gpu", "unknown"]
     rawSandboxClass: str
     persistent: bool
     desktop: DesktopSettingsJSON
     spot: bool
     spotEvictedAt: str
+    gpuCount: int
     lifecyclePolicy: SandboxLifecycleJSON
     forkedFrom: str
     reservationId: str
@@ -861,6 +881,8 @@ class MacCatalogRegion:
     #: The model a reservation that names none buys.
     default_model: str
     models: tuple[MacCatalogModel, ...]
+    #: Most periods one request can buy or add. None if the API does not report it.
+    max_reservation_periods: Optional[int] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -900,6 +922,8 @@ class MacReservation:
     period_started_at: Optional[datetime] = None
     reissued_at: Optional[datetime] = None
     renewal_error: Optional[str] = None
+    #: Whether automatic renewal also applies when no sandbox uses the Mac.
+    auto_renew_when_empty: Optional[bool] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1850,6 +1874,8 @@ class CreateReservationRequest(TypedDict):
     region_id: str
     model: NotRequired[Optional[str]]
     auto_renew: NotRequired[Optional[bool]]
+    auto_renew_when_empty: NotRequired[bool]
+    periods: NotRequired[Optional[int]]
 
 
 class CreateReservationsBulkRequest(TypedDict):
@@ -1860,9 +1886,18 @@ class CreateReservationsBulkRequest(TypedDict):
     min_count: NotRequired[Optional[int]]
     model: NotRequired[Optional[str]]
     auto_renew: NotRequired[Optional[bool]]
+    auto_renew_when_empty: NotRequired[bool]
+    periods: NotRequired[Optional[int]]
+
+
+class CreateReservationRenewalRequest(TypedDict):
+    """Wire body of ``POST /reservations/{id}/renew``."""
+
+    periods: NotRequired[Optional[int]]
 
 
 class UpdateReservationRequest(TypedDict):
     """Wire body of ``PATCH /reservations/{id}`` (API schema ``UpdateReservationRequest``)."""
 
-    auto_renew: bool
+    auto_renew: NotRequired[Optional[bool]]
+    auto_renew_when_empty: NotRequired[Optional[bool]]

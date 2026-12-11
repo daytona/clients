@@ -411,6 +411,20 @@ class Observer {
 /** The destination names another resource than the one discovery asked about. */
 class IdentityMismatch extends ProtocolError {}
 
+/** Hosts a plain `http:` build-log URL may name; every other host needs `https:`. */
+const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
+
+/**
+ * Whether the host of an absolute `http://` URL, as written (case aside), is a
+ * loopback host. The WHATWG parser rewrites hosts (`127.1` to `127.0.0.1`), so
+ * the raw authority is read, as Python and Go read it.
+ */
+function loopbackHost(raw: string): boolean {
+  const authority = raw.slice(raw.indexOf('//') + 2).split('/', 1)[0]!.toLowerCase()
+  const host = authority.startsWith('[') ? authority.slice(0, authority.indexOf(']') + 1) : authority.split(':', 1)[0]!
+  return LOOPBACK_HOSTS.has(host)
+}
+
 /**
  * The validated destination of `payload`'s URL. Its resource id must be the
  * one `discoveryPath` names, or `canonicalId` when the caller resolved that
@@ -425,6 +439,7 @@ function destination(api: HttpTransport, payload: api.BuildLogsUrl, discoveryPat
     if (!/^https?:\/\//i.test(raw) || /^https?:\/\/[^/]*@/i.test(raw)) throw new ProtocolError('build log URL must be absolute without userinfo')
     url = new URL(raw)
     if (!['http:', 'https:'].includes(url.protocol) || !url.hostname || url.username || url.password || url.search || url.hash) throw new ProtocolError('invalid build log URL')
+    if (url.protocol === 'http:' && !loopbackHost(raw)) throw new ProtocolError('invalid build log URL')
     // The destination's collection is opaque; validate the resource id using
     // the discovery request's resource type, not the URL's collection name.
     const requested = /^\/(images|sandboxes)\/([^/]+)\/build-logs-url$/.exec(discoveryPath)
