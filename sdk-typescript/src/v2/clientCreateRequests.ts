@@ -4,10 +4,10 @@
  */
 
 import type * as api from './gen/api-types.js'
-import type { CreateMacosSandboxOptions, CreateSandboxFromSnapshotOptions, CreateSandboxOptions } from './types.js'
+import type { CreateGpuSandboxOptions, CreateMacosSandboxOptions, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, Resources } from './types.js'
 import { assertLifecycleClassSupport, lifecycleBody } from './http.js'
 import { assertKnownOptions, badRequest } from './options.js'
-import { assertCreateNestedOptions, createEnv, withoutNullOptions, CREATE_KEYS, SNAPSHOT_CREATE_KEYS, MACOS_CREATE_KEYS } from './clientOptionKeys.js'
+import { assertCreateNestedOptions, createEnv, withoutNullOptions, CREATE_KEYS, SNAPSHOT_CREATE_KEYS, MACOS_CREATE_KEYS, GPU_CREATE_KEYS } from './clientOptionKeys.js'
 import { createRegion, rejectV0Target, createWaitSeconds, wireWaitSeconds, createTimeoutSeconds, linuxMib, imageSourceString, linuxCreateArguments, macosCores, macosMib, resolveIdempotencyKey, snapshotSourceString } from './clientCreateOptions.js'
 import { labelsWithName } from './clientCreateNames.js'
 import { createNetworkPolicyCreateField } from './NetworkPolicy.js'
@@ -36,8 +36,11 @@ export interface PreparedSandboxCreate {
     readonly waitSeconds: number
     readonly image?: string
     readonly snapshot?: string
-    /** The class the create route fixes. */
-    readonly sandboxClass: 'linux' | 'macos'
+    /**
+     * The class the create route fixes; absent for a GPU create, whose class
+     * depends on the type the API picked (a GB10 sandbox is reported as linux).
+     */
+    readonly sandboxClass?: 'linux' | 'macos'
     /** Unknown for a snapshot restore, which inherits it from the snapshot. */
     readonly persistent?: boolean
   }
@@ -50,16 +53,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
   assertKnownOptions('CreateSandboxOptions', given, CREATE_KEYS)
   const options = withoutNullOptions(given, CREATE_KEYS, 'Resources')
   assertCreateNestedOptions(options)
-  for (const axis of ['cpu', 'cpuMax'] as const) {
-    const cores: unknown = options.resources?.[axis]
-    if (cores !== undefined && (typeof cores !== 'number' || !Number.isFinite(cores) || cores <= 0)) {
-      throw badRequest(`resources.${axis} must be a positive number of cores`)
-    }
-    // The contract's cores_max is a positive multiple of 0.5.
-    if (axis === 'cpuMax' && cores !== undefined && !Number.isInteger((cores as number) * 2)) {
-      throw badRequest('resources.cpuMax must be a positive multiple of 0.5 cores')
-    }
-  }
+  assertLinuxCores(options.resources)
   const route = 'linux'
   const lifecyclePolicy = lifecycleBody(options.lifecyclePolicy, { creating: true }) as api.CreateSandboxRequest['lifecycle_policy']
   assertLifecycleClassSupport(options.lifecyclePolicy ?? undefined, { sandboxClass: route, persistent: options.persistent === true })
@@ -68,12 +62,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
     ...(source !== undefined ? { image: source } : {}),
     env: createEnv(options.env),
     region_id: createRegion(options),
-    cpu: options.resources?.cpu,
-    cores_max: options.resources?.cpuMax,
-    memory_mib: options.resources?.memory !== undefined ? linuxMib(options.resources.memory, 'resources.memory') : undefined,
-    memory_max_mib: options.resources?.memoryMax !== undefined ? linuxMib(options.resources.memoryMax, 'resources.memoryMax') : undefined,
-    disk_mib: options.resources?.disk !== undefined ? linuxMib(options.resources.disk, 'resources.disk') : undefined,
-    disk_max_mib: options.resources?.diskMax !== undefined ? linuxMib(options.resources.diskMax, 'resources.diskMax') : undefined,
+    ...linuxSizing(options.resources),
     ports: options.ports?.map((port) => ({ port: port.port, proto: port.proto ?? 'tcp' })),
     volumes: options.volumes?.map((volume) => ({ volume: volume.volumeId, mount_path: volume.mountPath, subpath: volume.subpath, read_only: volume.readOnly === true ? true : undefined })),
     secrets: options.secrets === undefined ? undefined : serializeSandboxSecretsInput(options.secrets, { creating: true }).secrets,
@@ -154,4 +143,79 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     network_policy: createNetworkPolicyCreateField(options),
   }
   return { path: '/sandboxes/macos', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: 'macos', persistent: options.persistent } }
+}
+
+/** The Linux CPU checks, shared by `create` and `createGpu`. */
+function assertLinuxCores(resources: Resources | undefined): void {
+  for (const axis of ['cpu', 'cpuMax'] as const) {
+    const cores: unknown = resources?.[axis]
+    if (cores !== undefined && (typeof cores !== 'number' || !Number.isFinite(cores) || cores <= 0)) {
+      throw badRequest(`resources.${axis} must be a positive number of cores`)
+    }
+    // The contract's cores_max is a positive multiple of 0.5.
+    if (axis === 'cpuMax' && cores !== undefined && !Number.isInteger((cores as number) * 2)) {
+      throw badRequest('resources.cpuMax must be a positive multiple of 0.5 cores')
+    }
+  }
+}
+
+/** The Linux sizing fields, shared by `create` and `createGpu`. */
+function linuxSizing(resources: Resources | undefined): Pick<api.CreateSandboxRequest, 'cpu' | 'cores_max' | 'memory_mib' | 'memory_max_mib' | 'disk_mib' | 'disk_max_mib'> {
+  return {
+    cpu: resources?.cpu,
+    cores_max: resources?.cpuMax,
+    memory_mib: resources?.memory !== undefined ? linuxMib(resources.memory, 'resources.memory') : undefined,
+    memory_max_mib: resources?.memoryMax !== undefined ? linuxMib(resources.memoryMax, 'resources.memoryMax') : undefined,
+    disk_mib: resources?.disk !== undefined ? linuxMib(resources.disk, 'resources.disk') : undefined,
+    disk_max_mib: resources?.diskMax !== undefined ? linuxMib(resources.diskMax, 'resources.diskMax') : undefined,
+  }
+}
+
+/**
+ * The contract's `GpuTypeSelector`: one type name, or several in preference
+ * order. Open: any string is sent unchanged and the API checks it.
+ */
+function gpuTypeWire(value: unknown): string | string[] | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && value.every((item): item is string => typeof item === 'string')) return [...value]
+  throw badRequest('gpuType must be a string or a list of strings')
+}
+
+/** @internal */
+export function gpuCreateRequest(image: string, options: CreateGpuSandboxOptions): PreparedSandboxCreate {
+  rejectV0Target(options)
+  assertKnownOptions('CreateGpuSandboxOptions', options, GPU_CREATE_KEYS)
+  options = withoutNullOptions(options, GPU_CREATE_KEYS, 'Resources')
+  assertCreateNestedOptions(options)
+  const source = imageSourceString(image, 'createGpu')
+  // Only the count's type is checked; the API owns its range.
+  const gpuCount: unknown = options.gpuCount === undefined ? 1 : options.gpuCount
+  if (typeof gpuCount !== 'number' || !Number.isInteger(gpuCount)) throw badRequest('gpuCount must be an integer')
+  const gpuType = gpuTypeWire(options.gpuType)
+  assertLinuxCores(options.resources)
+  // SAFETY: lifecycleBody validates and serializes the shared lifecycle fields.
+  const lifecyclePolicy = lifecycleBody(options.lifecyclePolicy, { creating: true }) as api.CreateGpuSandboxRequest['lifecycle_policy']
+  assertLifecycleClassSupport(options.lifecyclePolicy ?? undefined, { sandboxClass: 'gpu', persistent: false })
+  const body: Omit<api.CreateGpuSandboxRequest, 'network_policy'> & { readonly network_policy?: Record<string, unknown> | null } = {
+    name: options.name,
+    image: source,
+    gpu: gpuCount,
+    gpu_type: gpuType,
+    env: createEnv(options.env),
+    region_id: createRegion(options),
+    ...linuxSizing(options.resources),
+    ports: options.ports?.map((port) => ({ port: port.port, proto: port.proto ?? 'tcp' })),
+    volumes: options.volumes?.map((volume) => ({ volume: volume.volumeId, mount_path: volume.mountPath, subpath: volume.subpath, read_only: volume.readOnly === true ? true : undefined })),
+    secrets: options.secrets === undefined ? undefined : serializeSandboxSecretsInput(options.secrets, { creating: true }).secrets,
+    labels: labelsWithName(options.name, options.labels),
+    lifecycle_policy: lifecyclePolicy,
+    network_policy: createNetworkPolicyCreateField(options),
+    user: options.user,
+    wait_seconds: wireWaitSeconds(createWaitSeconds(options.waitSeconds)),
+    create_timeout_seconds: createTimeoutSeconds(options.createTimeoutSeconds),
+    idempotency_key: resolveIdempotencyKey(options.idempotencyKey),
+  }
+  // No class: it depends on the type the API picked, so the handle reads it.
+  return { path: '/sandboxes/gpu', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source } }
 }

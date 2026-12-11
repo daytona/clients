@@ -25,14 +25,14 @@ import { auditActionList, projectApiKey, projectBudget, organizationLimits } fro
 import { LIMITS_KEYS, LIST_KEYS } from './clientOptionKeys.js'
 import { clientConnectionConfig } from './clientConfig.js'
 import { buildSandboxImage, createSandbox } from './clientCreate.js'
-import { linuxCreateRequest, snapshotCreateRequest, macosCreateRequest } from './clientCreateRequests.js'
+import { linuxCreateRequest, snapshotCreateRequest, macosCreateRequest, gpuCreateRequest } from './clientCreateRequests.js'
 import { getSandbox, listSandboxes, searchSandboxes, searchSandboxesIter, findSandboxesByName } from './clientSandboxes.js'
 import { SearchProbe } from './searchFirst.js'
 import type { SandboxClientContext } from './clientSandboxes.js'
 import type * as api from './gen/api-types.js'
 import { attachHub, detachHub, eventsHubConfig } from './events.js'
 import type { EventsHubConfig, WaitHub } from './events.js'
-import type { AuditActionList, ProjectApiKey, CreateFromBuildOptions, FindByNameOptions, LifecycleWaitOptions, CreateMacosSandboxOptions, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, DaytonaConfig, GetLimitsOptions, ListResult, ListSandboxesOptions, OrganizationLimits, ProjectBudget, SandboxConnectOptions, SandboxInfo, SearchResult, SearchSandboxesOptions, SandboxDto } from './types.js'
+import type { AuditActionList, ProjectApiKey, CreateFromBuildOptions, FindByNameOptions, LifecycleWaitOptions, CreateMacosSandboxOptions, CreateGpuSandboxOptions, GpuType, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, DaytonaConfig, GetLimitsOptions, ListResult, ListSandboxesOptions, OrganizationLimits, ProjectBudget, SandboxConnectOptions, SandboxInfo, SearchResult, SearchSandboxesOptions, SandboxDto } from './types.js'
 import { isBlank } from './pyText.js'
 import { iterPages } from './pages.js'
 
@@ -298,6 +298,44 @@ export class Daytona {
    */
   public async createMacos(image: string, options: CreateMacosSandboxOptions = {}): Promise<Sandbox> {
     return createSandbox(this.sandboxContext, macosCreateRequest(image, options))
+  }
+
+  /**
+   * Create a GPU sandbox (`POST /sandboxes/gpu`) from a registered image name
+   * or `img_…` id.
+   *
+   * `gpuType` picks the accelerator: a {@link GpuType} such as `'gb10'`, any
+   * other type name (sent unchanged, so a type newer than this SDK works
+   * without an upgrade), or a list of them in order of preference. Omitted,
+   * the platform's default type is used. `gpuCount` is the number of GPUs to
+   * attach (default 1). The API validates types and counts and answers `400`
+   * with the valid values; this method does not check them.
+   *
+   * `'gb10'` takes a whole NVIDIA DGX Spark. The API currently refuses with
+   * `400` (`BadRequestError`) a GB10 create whose `gpuCount` is not 1, whose
+   * `gpuType` lists GB10 beside another type, whose image was not imported
+   * from a registry, or that sets `env`, `secrets`, `user`, `ports` or
+   * `volumes`. A Spark runs one sandbox at a time: when every Spark in the
+   * region holds one, the create throws `ServiceUnavailableError`, which is
+   * retryable.
+   *
+   * The handle's `sandboxClass` stays `undefined` until a read of the sandbox
+   * reports it (`refreshData()`, or a read the wait makes): the class depends
+   * on the type the API picked (a GB10 sandbox is reported as `'linux'`).
+   * `fork()` reads it first, as it does for any handle whose class is not
+   * known.
+   *
+   * GPU sandboxes are never persistent and run on fixed hardware, so there is
+   * no `persistent`, `spot`, `cpuArch` or `cpuType`; a lifecycle policy with
+   * `onTimeout: 'stop'` or `'pause'` is refused. Every other option, the wait,
+   * and the returned handle behave as on {@link create}.
+   *
+   * Creating GPU sandboxes requires GPU access enabled for the organization;
+   * otherwise the API answers `403` `FEATURE_NOT_ENABLED` (thrown as
+   * `FeatureNotEnabledError`).
+   */
+  public async createGpu(image: string, options: CreateGpuSandboxOptions = {}): Promise<Sandbox> {
+    return createSandbox(this.sandboxContext, gpuCreateRequest(image, options))
   }
 
   /**

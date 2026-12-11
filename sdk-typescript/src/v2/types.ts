@@ -192,7 +192,7 @@ export interface SandboxHandleJSON {
   readonly persistent?: boolean
   readonly spot?: boolean
   readonly spotEvictedAt?: string
-  /** GPUs attached to the sandbox; absent for a non-GPU sandbox or until a read reports it. */
+  /** The number of GPUs the API reports; absent when no read has reported it, while `0` is a reported count. */
   readonly gpuCount?: number
   readonly lifecyclePolicy?: SandboxLifecycleJSON
   readonly forkedFrom?: string
@@ -276,6 +276,14 @@ export type ImageOrigin = 'registry' | 'dockerfile' | 'capture' | (string & {})
 export type SnapshotKind = (typeof API_SNAPSHOT_KINDS)[number] | 'unknown'
 
 export type SandboxClass = 'linux' | 'macos' | 'gpu'
+
+/**
+ * GPU types the platform offers, for `createGpu()`: `'gb10'` (a
+ * whole NVIDIA DGX Spark, one GPU) and `'h100'` (NVIDIA H100). Open:
+ * `createGpu` also takes any other type name, sent unchanged, so a type the
+ * platform adds later works before this SDK lists it.
+ */
+export type GpuType = 'gb10' | 'h100'
 
 export interface ImageRef {
   readonly id: string
@@ -699,6 +707,32 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
    * Network policy, as on `create`, effective from the sandbox's first boot.
    * Change it later with `sandbox.updateNetworkPolicy`.
    */
+  readonly networkPolicy?: NetworkPolicyInput | null
+}
+
+/**
+ * Options for a GPU create. Every option shared with {@link CreateSandboxOptions}
+ * behaves as it does there. GPU sandboxes are never persistent and run on fixed
+ * hardware, so there is no `persistent`, `spot`, `cpuArch` or `cpuType`.
+ */
+export interface CreateGpuSandboxOptions extends CreateRequestBaseOptions {
+  /**
+   * The GPU type: a {@link GpuType}, any other type name (sent unchanged), or
+   * several in order of preference. Omitted or null uses the platform's
+   * default type. The API checks the names and answers `400` with the valid
+   * ones.
+   */
+  readonly gpuType?: GpuType | (string & {}) | readonly (GpuType | (string & {}))[]
+  /**
+   * The number of GPUs to attach (default 1). Only its type is checked
+   * locally (an integer); the API owns the range.
+   */
+  readonly gpuCount?: number
+  readonly volumes?: readonly VolumeMount[]
+  readonly env?: Readonly<Record<string, string>>
+  readonly resources?: Resources
+  readonly secrets?: readonly (string | SandboxSecretAttachment)[]
+  readonly user?: string
   readonly networkPolicy?: NetworkPolicyInput | null
 }
 
