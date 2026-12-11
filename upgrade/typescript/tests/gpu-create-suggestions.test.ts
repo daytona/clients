@@ -205,3 +205,23 @@ it('flags a comparison in a file that imports the SDK with import = require', as
   const found = (JSON.parse(result.output) as Report).items.filter(item => item.kind === 'suggestion' && item.suggestion === undefined);
   expect(found.map(item => item.message)).toEqual([COMPARISON("'H100'", "'h100'")]);
 });
+
+it('reads a local binding named undefined as a count, not as an absent one', async () => {
+  // Given a GPU create inside a function whose count parameter is named undefined.
+  const found = await creates("export async function run(undefined: number) { await client.create({ image: 'img', resources: { gpu: undefined } }); }\n");
+  // Then the GPU create is suggested with that count, as written.
+  expect(found.map(({ v2 }) => v2)).toEqual(['client.v2.createGpu(image, { region, gpuCount: undefined })']);
+});
+
+it('does not count a local function named require as an SDK import', async () => {
+  // Given a file with no SDK import whose own require function names the SDK.
+  const root = temporaryProject({
+    'package.json': '{"dependencies":{"@daytonaio/sdk":"^0.231.1"}}',
+    'tsconfig.json': '{"compilerOptions":{"strict":true,"module":"commonjs"}}',
+    'app.ts': "function require(name: string): string { return name; }\nrequire('@daytonaio/sdk');\nexport const isH100 = (s: { gpuType: string }) => s.gpuType === 'H100';\n",
+  });
+  const result = await invoke(root, ['--suggest-v2', '--json']);
+  expect(result.code, result.errors).toBe(0);
+  // Then the comparison is not flagged.
+  expect((JSON.parse(result.output) as Report).items.filter(item => item.message.includes('lowercase'))).toEqual([]);
+});

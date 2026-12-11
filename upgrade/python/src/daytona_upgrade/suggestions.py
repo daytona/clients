@@ -76,7 +76,11 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
         )
 
     if flow.found:
-        for node, message in gpu_type_comparisons(index.scopes.nodes, mapping):
+        for node, message in gpu_type_comparisons(
+            index.scopes.nodes,
+            mapping,
+            lambda node: flow.kinds.get(_span(node), ""),
+        ):
             gpu_note(node, message)
     gpu_calls: list[ast.Call] = []
     for call in index.suggestion_calls():

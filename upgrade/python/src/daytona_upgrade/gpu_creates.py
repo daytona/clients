@@ -108,7 +108,7 @@ def gpu_create(
 
 
 def gpu_type_comparisons(
-    nodes: Iterable[ast.AST], mapping: Mapping
+    nodes: Iterable[ast.AST], mapping: Mapping, infer: Callable[[ast.expr], str]
 ) -> Iterator[tuple[ast.Compare, str]]:
     """Each ``==`` / ``!=`` comparison among ``nodes`` (a module's, already
     walked) of an uppercase 0.x GPU type name with a read of a ``gpu_type``
@@ -129,7 +129,7 @@ def gpu_type_comparisons(
                     isinstance(literal, ast.Constant)
                     and isinstance(literal.value, str)
                     and literal.value in names
-                    and _reads_type_field(other, gpu.type)
+                    and _reads_type_field(other, gpu.type, infer)
                 ):
                     yield (
                         node,
@@ -141,9 +141,11 @@ def gpu_type_comparisons(
                     )
 
 
-def _reads_type_field(node: ast.expr, field: str) -> bool:
+def _reads_type_field(
+    node: ast.expr, field: str, infer: Callable[[ast.expr], str]
+) -> bool:
     """Whether ``node`` reads the ``field`` attribute (or its ``.value``), by
-    name or through ``getattr`` with a literal name, as TypeScript reads a
+    name or through the builtin ``getattr`` with a literal name, as TypeScript reads a
     property or an element by a literal key. A subscript is a mapping's item,
     not a 0.x sandbox's field, so it is not counted."""
     if isinstance(node, ast.Attribute) and node.attr == "value":
@@ -152,8 +154,7 @@ def _reads_type_field(node: ast.expr, field: str) -> bool:
         return node.attr == field
     return (
         isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "getattr"
+        and infer(node.func) == "call:builtins.getattr"
         and len(node.args) == 2
         and not node.keywords
         and isinstance(node.args[1], ast.Constant)

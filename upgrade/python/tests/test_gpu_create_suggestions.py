@@ -268,3 +268,14 @@ def test_a_mapping_item_named_gpu_type_is_not_a_type_field() -> None:
     _, items = run(HEADER + 'flag = row["gpu_type"] == "H100"\n')
     # Then nothing is suggested.
     assert [item for item in items if "suggestion" not in item] == []
+
+
+def test_a_local_function_named_getattr_is_not_a_field_read() -> None:
+    # Given a comparison through a module's own getattr function.
+    _, items = run(
+        HEADER + "def getattr(row, name):\n"
+        "    return row[name]\n"
+        'flag = getattr(row, "gpu_type") == "H100"\n'
+    )
+    # Then nothing is flagged: it is not the builtin.
+    assert [item for item in items if "suggestion" not in item] == []

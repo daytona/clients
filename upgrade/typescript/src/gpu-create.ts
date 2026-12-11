@@ -9,6 +9,7 @@ import type { Mapping } from './model.js';
 import { unwrap } from './edits.js';
 import { isV0Class } from './dockerfile-image.js';
 import { isMemberAccess, memberName } from './member-access.js';
+import { declarations } from './bindings.js';
 
 type Gpu = NonNullable<Mapping['gpu']>;
 
@@ -30,7 +31,9 @@ function stringValue(node: Node): string | undefined {
 
 function isAbsent(node: Node | undefined): boolean {
   const value = node === undefined ? undefined : unwrap(node);
-  return value === undefined || value.getKind() === SyntaxKind.NullKeyword || Node.isIdentifier(value) && value.getText() === 'undefined';
+  // A local binding named `undefined` is not the global value.
+  return value === undefined || value.getKind() === SyntaxKind.NullKeyword ||
+    Node.isIdentifier(value) && value.getText() === 'undefined' && declarations(value).length === 0;
 }
 
 /**
@@ -162,7 +165,11 @@ function importsSdk(source: SourceFile, mapping: Mapping): boolean {
   })) return true;
   return source.getDescendantsOfKind(SyntaxKind.CallExpression).some((call) => {
     const [argument] = call.getArguments();
-    return call.getExpression().getText() === 'require' && argument !== undefined && stringValue(argument) !== undefined && sdk(stringValue(argument) ?? '');
+    const callee = call.getExpression();
+    // The global require only: a local function of that name loads nothing.
+    return Node.isIdentifier(callee) && callee.getText() === 'require' &&
+      declarations(callee).every((declaration) => declaration.getSourceFile().isDeclarationFile()) &&
+      argument !== undefined && sdk(stringValue(argument) ?? '');
   });
 }
 
