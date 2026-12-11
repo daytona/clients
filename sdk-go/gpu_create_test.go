@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"encoding/json"
+	"math"
 	"net/http"
 	"strconv"
 	"testing"
@@ -264,6 +265,24 @@ func TestGet_whenGPUCountIsOutsideInt32_isAMalformedResponse(t *testing.T) {
 			// Then
 			require.ErrorIs(t, err, ErrBadRequest)
 			require.ErrorContains(t, err, "gpu_count")
+		})
+	}
+}
+
+func TestGet_whenGPUCountIsAtTheInt32Bounds_acceptsIt(t *testing.T) {
+	for _, count := range []int64{math.MaxInt32, math.MinInt32} {
+		t.Run(strconv.FormatInt(count, 10), func(t *testing.T) {
+			// Given
+			detail := sparkDetail("sbx")
+			detail["gpu_count"] = count
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, detail)})
+			client := newTestClient(t, fake.Server)
+			// When
+			sandbox, err := client.Get(t.Context(), "sbx", nil)
+			// Then
+			require.NoError(t, err)
+			require.NotNil(t, sandbox.Info().GPUCount)
+			require.Equal(t, int(count), *sandbox.Info().GPUCount)
 		})
 	}
 }

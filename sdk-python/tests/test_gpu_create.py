@@ -24,7 +24,7 @@ BASE = "https://api.invalid"
 CREATED = {"id": "sbx", "status": "running", "wait_cap_seconds": 3}
 
 
-# A DGX Spark (GB10) sandbox as the API reports it: class linux, no
+# A DGX Spark (GB10) sandbox as the API is expected to report it: class linux, no
 # passed-through cards.
 SPARK_DETAIL = {
     "id": "sbx",
@@ -264,3 +264,15 @@ async def test_a_gpu_count_outside_int32_is_a_malformed_response(count: int) -> 
         with pytest.raises(BadRequestError, match="gpu_count") as raised:
             await root.v2.get("sbx")
     assert (raised.value.code, raised.value.source) == ("BAD_REQUEST", "SDK")
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize("count", [2**31 - 1, -(2**31)])
+async def test_a_gpu_count_at_the_int32_bounds_is_accepted(count: int) -> None:
+    respx.get(f"{BASE}/sandboxes/sbx").mock(
+        return_value=httpx.Response(200, json={**SPARK_DETAIL, "gpu_count": count})
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = await root.v2.get("sbx")
+    assert sandbox.gpu_count == count

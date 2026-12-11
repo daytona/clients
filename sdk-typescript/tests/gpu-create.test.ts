@@ -14,7 +14,7 @@ import type { FakeApi, PlannedResponse } from './networkPolicyTestServer'
 
 const CREATED = { id: 'sbx', status: 'running', wait_cap_seconds: 3 }
 
-// A DGX Spark (GB10) sandbox as the API reports it: class linux, no
+// A DGX Spark (GB10) sandbox as the API is expected to report it: class linux, no
 // passed-through cards.
 const SPARK_DETAIL = {
   id: 'sbx',
@@ -186,5 +186,12 @@ it.each([2 ** 31, -(2 ** 31) - 1, 2 ** 32 + 1])('refuses a gpu_count outside int
     await expect(client.v2.get('sbx')).rejects.toMatchObject({
       statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringMatching(/gpu_count/),
     })
+  })
+})
+
+it.each([2 ** 31 - 1, -(2 ** 31)])('accepts a gpu_count at the int32 bound (%d)', async (count) => {
+  await withApi([{ status: 200, body: { ...SPARK_DETAIL, gpu_count: count } }], async (_api, client) => {
+    const sandbox = await client.v2.get('sbx')
+    expect(sandbox.gpuCount).toBe(count)
   })
 })
