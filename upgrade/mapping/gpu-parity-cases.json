@@ -80,6 +80,12 @@
       "expect": [{ "comparison": "H100" }]
     },
     {
+      "name": "a comparison of the type field read by name with an uppercase name",
+      "py": "same = getattr(box, \"gpu_type\") == \"H100\"",
+      "ts": "const same = box['gpuType'] === 'H100';",
+      "expect": [{ "comparison": "H100" }]
+    },
+    {
       "name": "a comparison of another GPU name with an uppercase name",
       "py": "same = gpu_name == \"H100\"",
       "ts": "const same = gpuName === 'H100';",

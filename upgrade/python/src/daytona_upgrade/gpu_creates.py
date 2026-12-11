@@ -127,9 +127,23 @@ def gpu_type_comparisons(
 
 
 def _reads_type_field(node: ast.expr, field: str) -> bool:
+    """Whether ``node`` reads the ``field`` attribute (or its ``.value``), by
+    name or through ``getattr`` with a literal name, as TypeScript reads a
+    property or an element by a literal key. A subscript is a mapping's item,
+    not a 0.x sandbox's field, so it is not counted."""
     if isinstance(node, ast.Attribute) and node.attr == "value":
         node = node.value
-    return isinstance(node, ast.Attribute) and node.attr == field
+    if isinstance(node, ast.Attribute):
+        return node.attr == field
+    return (
+        isinstance(node, ast.Call)
+        and isinstance(node.func, ast.Name)
+        and node.func.id == "getattr"
+        and len(node.args) == 2
+        and not node.keywords
+        and isinstance(node.args[1], ast.Constant)
+        and node.args[1].value == field
+    )
 
 
 def gpu_type_reads(

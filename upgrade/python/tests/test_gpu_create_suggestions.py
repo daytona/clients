@@ -260,3 +260,11 @@ def test_a_gpu_type_read_keeps_every_line_of_other_suggestions_on_its_statement(
     # written once, as in TypeScript.
     assert sum(line.startswith("# daytona-v2:   docs:") for line in comments) == 2
     assert sum('use "h100"' in line for line in comments) == 1
+
+
+def test_a_mapping_item_named_gpu_type_is_not_a_type_field() -> None:
+    # Given a comparison of a mapping's "gpu_type" item with an uppercase name
+    # (a 0.x sandbox is not subscriptable, so this is other data).
+    _, items = run(HEADER + 'flag = row["gpu_type"] == "H100"\n')
+    # Then nothing is suggested.
+    assert [item for item in items if "suggestion" not in item] == []
