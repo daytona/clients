@@ -1,0 +1,21 @@
+upgrade/scripts/check-v2-surface.mjs
+  s_60f09fdc50f530::t_93ed55117db2ff 46-55
+upgrade/scripts/check-v2-surface.test.mjs
+  s_60f09fdc50f530::t_93ed55117db2ff 293-302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1819aac2e6ae3cd5f95a5a8b4084c55315778c7c",
+  "prompts": {},
+  "sessions": {
+    "s_60f09fdc50f530": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99c8aa00ffezshLDdx2Q4D4fO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
