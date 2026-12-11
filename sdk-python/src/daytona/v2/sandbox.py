@@ -545,7 +545,11 @@ class AsyncSandbox:
 
     @property
     def gpu_count(self) -> Optional[int]:
-        """GPUs attached to the sandbox; ``None`` for non-GPU sandboxes or until read."""
+        """The number of GPUs the API reports for the sandbox.
+
+        ``None`` when no read has reported it (a create response does not
+        carry it); ``0`` is a reported count, as a Linux or macOS sandbox may
+        report it."""
         return self._info.gpu_count
 
     @property

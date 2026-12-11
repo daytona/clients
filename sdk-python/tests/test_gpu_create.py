@@ -24,9 +24,28 @@ BASE = "https://api.invalid"
 CREATED = {"id": "sbx", "status": "running", "wait_cap_seconds": 3}
 
 
+# A DGX Spark (GB10) sandbox as the API reports it: class linux, no
+# passed-through cards.
+SPARK_DETAIL = {
+    "id": "sbx",
+    "name": "sbx",
+    "class": "linux",
+    "status": "running",
+    "region_id": "spark-region",
+    "cpu": 4,
+    "cores_max": 8,
+    "memory_mib": 16384,
+    "disk_mib": 51200,
+    "port_map": [],
+    "gpu_count": 0,
+    "toolbox_proxy_url": "https://proxy.invalid/sandboxes",
+}
+
+
 @pytest.fixture(autouse=True)
 def _api_url(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("DAYTONA_V2_API_URL", BASE)
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
 
 
 def _body(route: respx.Route) -> dict[str, Any]:
@@ -41,8 +60,9 @@ async def test_create_gpu_posts_the_gpu_route_with_one_gpu_by_default() -> None:
         sandbox = await root.v2.create_gpu("img_abc", region="gpu-region")
     assert _body(route) == {"image": "img_abc", "region_id": "gpu-region", "gpu": 1, "wait_seconds": 60}
     assert route.calls[0].request.headers["x-daytona-region"] == "gpu-region"
-    # The route fixes the class until a detail read says otherwise.
-    assert (sandbox.sandbox_class, sandbox.raw_sandbox_class) == ("gpu", "gpu")
+    # The class depends on the type the API picked: unknown until a read reports it.
+    assert (sandbox.sandbox_class, sandbox.raw_sandbox_class) == (None, None)
+    assert sandbox.gpu_count is None
 
 
 @pytest.mark.anyio
@@ -138,6 +158,7 @@ async def test_create_gpu_sends_linux_sizing_and_never_linux_only_fields() -> No
     [
         ({"gpu_count": True}, "gpu_count must be an integer"),
         ({"gpu_count": 1.0}, "gpu_count must be an integer"),
+        ({"gpu_count": None}, "gpu_count must be an integer"),
         ({"gpu_type": 10}, "gpu_type must be a string or a list of strings"),
         ({"gpu_type": ["gb10", 10]}, "gpu_type must be a string or a list of strings"),
         ({"lifecycle_policy": {"on_timeout": "stop"}}, "lifecycle_policy.on_timeout=stop"),
@@ -195,4 +216,33 @@ def test_sync_create_gpu_forwards_to_the_async_client() -> None:
     with Daytona(DaytonaConfig(api_key="key")) as root:
         sandbox = root.v2.create_gpu("img_abc", gpu_type=GpuType.GB10, gpu_count=1)
     assert _body(route)["gpu_type"] == "gb10"
-    assert sandbox.sandbox_class == "gpu"
+    assert sandbox.sandbox_class is None
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize("refresh_first", [False, True])
+async def test_a_gb10_create_takes_its_class_from_the_first_read(refresh_first: bool) -> None:
+    # No class is assumed at create: fork() reads the source first, so it
+    # behaves the same before and after refresh_data().
+    respx.post(f"{BASE}/sandboxes/gpu").mock(return_value=httpx.Response(202, json=CREATED))
+    respx.get(f"{BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=SPARK_DETAIL))
+    fork_route = respx.post(f"{BASE}/sandboxes/sbx/fork").mock(
+        return_value=httpx.Response(
+            202,
+            json={"id": "sbx-fork", "status": "running", "forked_from": "sbx", "toolbox_proxy_url": "https://proxy.invalid/sandboxes"},
+        )
+    )
+    respx.get(f"{BASE}/sandboxes/sbx-fork").mock(
+        return_value=httpx.Response(200, json={**SPARK_DETAIL, "id": "sbx-fork", "forked_from": "sbx"})
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = await root.v2.create_gpu("img_abc", gpu_type=GpuType.GB10, wait_seconds=0)
+        assert sandbox.sandbox_class is None
+        if refresh_first:
+            await sandbox.refresh_data()
+            assert (sandbox.sandbox_class, sandbox.gpu_count) == ("linux", 0)
+        forked = await sandbox.fork(wait_seconds=5)
+    assert fork_route.call_count == 1
+    assert (sandbox.sandbox_class, sandbox.gpu_count) == ("linux", 0)
+    assert forked.id == "sbx-fork"

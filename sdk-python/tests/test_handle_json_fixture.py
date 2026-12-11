@@ -55,6 +55,8 @@ async def test_async_get_and_fork_serialize_the_shared_fixture_byte_for_byte(api
         # A positive budget reads the fork's detail (wait_seconds=0 does not).
         forked = await sandbox.fork(wait_seconds=5)
     expected = _canonical(_FIXTURE["handleJson"])
+    # A reported zero is a count, not an absent one.
+    assert sandbox.gpu_count == 0
     assert _canonical(sandbox.to_json()) == expected
     assert _canonical(forked.to_json()) == expected
     # Lifecycle actions are plain strings, never the generated enum.
@@ -77,6 +79,7 @@ _CREATE_PATHS = {
     "create": "/sandboxes",
     "createFromSnapshot": "/sandboxes/from-snapshot",
     "createMacos": "/sandboxes/macos",
+    "createGpu": "/sandboxes/gpu",
 }
 
 
@@ -88,7 +91,8 @@ async def test_a_handle_from_a_create_response_serializes_the_shared_fixture(
     monkeypatch: pytest.MonkeyPatch, case: dict[str, object]
 ) -> None:
     # Only what the response carries, an img_ / snap_ id the caller passed, and
-    # the class the call fixes (macOS): never a name as an id, never a guessed class.
+    # the class the call fixes (Linux, macOS; none for a GPU create): never a
+    # name as an id, never a guessed class.
     monkeypatch.setenv("DAYTONA_V2_API_URL", _API)
     monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
     call, source, region = str(case["call"]), str(case["source"]), case.get("region")
@@ -104,8 +108,11 @@ async def test_a_handle_from_a_create_response_serializes_the_shared_fixture(
                 sandbox = await root.v2.create(source, **options)  # type: ignore[arg-type]
             elif call == "createFromSnapshot":
                 sandbox = await root.v2.create_from_snapshot(source, **options)  # type: ignore[arg-type]
-            else:
+            elif call == "createMacos":
                 sandbox = await root.v2.create_macos(source, **options)  # type: ignore[arg-type]
+            else:
+                assert call == "createGpu"
+                sandbox = await root.v2.create_gpu(source, gpu_type=str(case["gpuType"]), **options)  # type: ignore[arg-type]
     assert _canonical(sandbox.to_json()) == _canonical(case["handleJson"])
 
 

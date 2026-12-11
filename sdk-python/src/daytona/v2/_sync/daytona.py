@@ -439,11 +439,19 @@ class Daytona:
         The API validates types and counts and answers ``400`` with the valid
         values; this method does not check them.
 
-        ``GpuType.GB10`` takes a whole DGX Spark: ``gpu_count`` must be 1, the
-        image must be imported from a registry, and ``env``, ``secrets``,
-        ``user``, ``ports`` and ``volumes`` are refused for now. When every
-        Spark in the region is busy the create raises
-        :class:`ServiceUnavailableError`, which is retryable.
+        ``GpuType.GB10`` takes a whole NVIDIA DGX Spark. The API currently
+        refuses with ``400`` (:class:`BadRequestError`) a GB10 create whose
+        ``gpu_count`` is not 1, whose ``gpu_type`` lists GB10 beside another
+        type, whose image was not imported from a registry, or that sets
+        ``env``, ``secrets``, ``user``, ``ports`` or ``volumes``. A Spark runs
+        one sandbox at a time: when every Spark in the region holds one, the
+        create raises :class:`ServiceUnavailableError`, which is retryable.
+
+        The handle's :attr:`~Sandbox.sandbox_class` stays ``None`` until
+        a read of the sandbox reports it (``refresh_data()``, or a read the
+        wait makes): the class depends on the type the API picked (a GB10
+        sandbox is reported as ``"linux"``). ``fork()`` reads it first, as it
+        does for any handle whose class is not known.
 
         GPU sandboxes are never persistent and run on fixed hardware, so this
         method has no ``persistent``, ``spot``, ``cpu_arch`` or ``cpu_type``;
