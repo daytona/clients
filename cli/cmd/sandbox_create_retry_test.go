@@ -91,6 +91,7 @@ func TestSandboxCreate_fileServerWaitRejectsNoWait(t *testing.T) {
 		{"sandbox", "create"},
 		{"sandbox", "create-from-snapshot", "snap_review"},
 		{"sandbox", "create-macos", "--image", "base-macos"},
+		{"sandbox", "create-gpu", "cuda"},
 	} {
 		for _, seconds := range []string{"0", "3"} {
 			t.Run(args[1]+"/"+seconds, func(t *testing.T) {

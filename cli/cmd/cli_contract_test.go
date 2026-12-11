@@ -372,7 +372,7 @@ func TestRegionFlagIsScoped(t *testing.T) {
 		require.Contains(t, errorObject(t, stderr)["message"], "unknown flag: --region")
 	}
 	for _, path := range [][]string{
-		{"sandbox", "create"}, {"sandbox", "create-from-snapshot"}, {"sandbox", "create-macos"},
+		{"sandbox", "create"}, {"sandbox", "create-from-snapshot"}, {"sandbox", "create-macos"}, {"sandbox", "create-gpu"},
 		{"sandbox", "list"}, {"sandbox", "search"}, {"image", "list"}, {"image", "create"},
 		{"image", "build"}, {"reservation", "create"}, {"cpu-type", "list"}, {"mac-model", "list"},
 	} {
@@ -536,6 +536,7 @@ func TestFileKeysAreExactOnEveryCommand(t *testing.T) {
 		{`{"Model":"m"}`, []string{"reservation", "create", "--region", "r", "--yes"}},
 		// The key check runs before the lifecycle check reads `persistent`.
 		{`{"Persistent":true,"lifecycle_policy":{"on_timeout":"stop"}}`, []string{"sandbox", "create-macos", "--image", "m", "--no-wait", "--yes"}},
+		{`{"Gpu_Type":"h100"}`, []string{"sandbox", "create-gpu", "cuda", "--no-wait"}},
 	} {
 		path := filepath.Join(dir, "body.json")
 		require.NoError(t, os.WriteFile(path, []byte(tc.body), 0o600))
@@ -889,6 +890,7 @@ func TestOldLifecycleTimeoutNamesItsReplacement(t *testing.T) {
 		{"sandbox", "create", "--timeout", "3600"},
 		{"sandbox", "create", "--timeout", "+3600"},
 		{"sandbox", "create-macos", "--timeout", "60"},
+		{"sandbox", "create-gpu", "cuda", "--timeout", "60"},
 		{"sandbox", "update", "s", "--timeout", "3600"},
 	} {
 		_, stderr, code := runReported(t, cfgDir(t), nil, args...)

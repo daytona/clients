@@ -16,10 +16,11 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// imageOptional: the surface boots the platform default image when the body
-// names none (Linux `sandbox create`); a present but
-// blank image stays a usage error.
-func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateFlags, fromSnapshot, imageOptional bool) (input.Body, error) {
+// sf.imageOptional: the surface boots the platform default image when the
+// body names none (Linux `sandbox create`); a present but blank image stays a
+// usage error. sf.gpu: the image is the positional argument, which wins over
+// the body's.
+func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateFlags, sf createSurface) (input.Body, error) {
 	body, err := input.Load(a.Globals.File, os.Stdin, false)
 	if err != nil {
 		return nil, err
@@ -103,7 +104,13 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 		workload.NestedBody(body, "lifecycle_policy").Set("on_idle_timeout", flags.onIdleTimeout)
 	}
 	workload.SetNestedIfChanged(body, cmd.Flags(), "wake-on-request", "lifecycle_policy", "wake_on_request", flags.wakeOnRequest)
-	if fromSnapshot {
+	if sf.gpu {
+		if err := setGpuCreateFields(cmd, body, flags); err != nil {
+			return nil, err
+		}
+		return body, nil
+	}
+	if sf.snapshot {
 		if _, ok := body["image"]; ok {
 			return nil, cerr.Usage("a from-snapshot create has no `image`; remove it from --file")
 		}
@@ -113,7 +120,7 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	if cmd.Flags().Changed("image") {
 		body.Set("image", flags.image)
 	}
-	if imageOptional {
+	if sf.imageOptional {
 		if image, ok := body["image"]; ok && image == nil {
 			delete(body, "image")
 		}
