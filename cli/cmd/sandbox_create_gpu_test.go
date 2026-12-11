@@ -245,7 +245,7 @@ func TestSandboxGet_displaysGpuCount_whenReported(t *testing.T) {
 	}
 }
 
-// A GPU sandbox cannot be forked: refused before any request, by name.
+// A GPU sandbox cannot be forked: refused before the fork request, by name.
 func TestSandboxFork_refusesAGpuSandbox(t *testing.T) {
 	_, _, err := runCLI(t, []string{"sandbox", "fork", gpuSandboxID, "--no-wait"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + gpuSandboxID, status: 200, response: gpuDetail("gpu", "1")},
