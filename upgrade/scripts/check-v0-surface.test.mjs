@@ -59,6 +59,16 @@ test('reports v0 GPU types that are not the pinned GpuType', (context) => {
   assert.match(result.stderr, /gpu\.v0Types: .* is not the pinned GpuType in api-client\/src\/models\/gpu-type\.ts/);
 });
 
+test('reports a v0 GPU type whose value is not the pinned value', (context) => {
+  // Given: a fully covered fixture whose mapping keeps every pinned member but changes one value.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', (mapping) => { mapping.gpu.v0Types.H100 = 'H-100'; });
+  // Then: both 0.x API clients' enums are reported.
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /gpu\.v0Types: .*"H100":"H-100".* is not the pinned GpuType in api-client-python\/daytona_api_client\/models\/gpu_type\.py/);
+  assert.match(result.stderr, /gpu\.v0Types: .*"H100":"H-100".* is not the pinned GpuType in api-client\/src\/models\/gpu-type\.ts/);
+});
+
 test('reports v0 GPU types in another order as current', (context) => {
   // Given: a fully covered fixture whose mapping lists the pinned GPU types in reverse order.
   // When: the CLI checks it.
@@ -129,6 +139,8 @@ function checkFixture(context, language, declaration, mutate = () => {}, omit = 
   };
   const mapping = JSON.parse(readFileSync(new URL('../mapping/mapping.json', import.meta.url), 'utf8'));
   for (const lang of ['py', 'ts']) mapping.movedClientMembers[lang] = mapping.receivers.client[lang].members.filter((name) => name !== 'close');
+  // Snapshot before mutate: the 0.x enum fixtures keep the shipped values, so the
+  // tests that change mapping.gpu.v0Types see a mismatch.
   const gpuTypes = Object.entries(mapping.gpu.v0Types);
   mutate(mapping);
   put('upgrade/mapping/mapping.json', JSON.stringify(mapping));
