@@ -1750,6 +1750,7 @@ func (e RegistryKind) Valid() bool {
 
 // Defines values for SandboxClass.
 const (
+	SandboxClassGpu   SandboxClass = "gpu"
 	SandboxClassLinux SandboxClass = "linux"
 	SandboxClassMacos SandboxClass = "macos"
 )
@@ -1757,6 +1758,8 @@ const (
 // Valid indicates whether the value is a known member of the SandboxClass enum.
 func (e SandboxClass) Valid() bool {
 	switch e {
+	case SandboxClassGpu:
+		return true
 	case SandboxClassLinux:
 		return true
 	case SandboxClassMacos:
@@ -3047,6 +3050,96 @@ type CreateBuildContextUploadRequest struct {
 	TreeHash *string `json:"tree_hash,omitempty"`
 }
 
+// CreateGpuSandboxRequest Settings for creating a GPU sandbox from an image.
+type CreateGpuSandboxRequest struct {
+	// CoresMax Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots
+	// at. A positive multiple of 0.5, at most the per-card bound (8 cores by
+	// default) times `gpu`; absent => that maximum. With `gpu_type` `gb10`,
+	// the CPU sandbox cap instead. Set equal to `cpu` for a fixed shape.
+	CoresMax *float64 `json:"cores_max,omitempty"`
+
+	// Cpu Reserved CPU, in cores (1 core = 2 vCPUs). Absent => 8 (16 vCPUs);
+	// with `gpu_type` `gb10`, the CPU sandbox default.
+	Cpu *float64 `json:"cpu,omitempty"`
+
+	// CreateTimeoutSeconds Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
+
+	// DiskMaxMib Disk limit in MiB: the writable layer's size, at most the per-card
+	// bound (1048576, 1 TiB, by default) times `gpu`; absent => that maximum.
+	// With `gpu_type` `gb10`, the CPU sandbox cap instead. When the image is a
+	// disk capture, it must equal the captured disk size or be absent.
+	DiskMaxMib *int32 `json:"disk_max_mib,omitempty"`
+
+	// DiskMib Reserved disk in MiB. Absent => 524288 (512 GiB); with `gpu_type`
+	// `gb10`, the CPU sandbox default.
+	DiskMib *int32 `json:"disk_mib,omitempty"`
+
+	// Env Environment variables defined when the sandbox is created.
+	Env *map[string]string `json:"env,omitempty"`
+
+	// Gpu Number of GPUs passed through to the sandbox's virtual machine. Each
+	// one is a whole card that no other sandbox uses. Must be 1 with
+	// `gpu_type` `gb10`, which takes a whole DGX Spark.
+	Gpu int32 `json:"gpu"`
+
+	// GpuType The GPU type to run on, or several in order of preference. Absent means
+	// any type the platform offers by default. An unknown type is a 400 that
+	// lists the valid ones. `gb10` takes a whole DGX Spark (one container
+	// with its one GPU) and cannot be listed with other types.
+	GpuType *GpuTypeSelector `json:"gpu_type,omitempty"`
+
+	// IdempotencyKey Key used to replay the same create operation safely.
+	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+
+	// Image Image ID or name.
+	Image string `json:"image"`
+
+	// Labels User-defined labels.
+	Labels *map[string]string `json:"labels,omitempty"`
+
+	// LifecyclePolicy Automatic timeout and idle-expiry behavior.
+	LifecyclePolicy *UpdateSandboxLifecyclePolicyRequest `json:"lifecycle_policy,omitempty"`
+
+	// MemoryMaxMib Memory limit in MiB. The guest holds all of its memory from boot, so its
+	// limit is `memory_mib`: when given, it must equal an explicit
+	// `memory_mib`.
+	MemoryMaxMib *int32 `json:"memory_max_mib,omitempty"`
+
+	// MemoryMib Reserved memory in MiB: the guest's size, at least 2048 per GPU card by
+	// default. Absent => 196608 (192 GiB); with `gpu_type` `gb10`, the CPU
+	// sandbox default and no per-card minimum.
+	MemoryMib *int32 `json:"memory_mib,omitempty"`
+
+	// Name Sandbox name. A name is generated when omitted.
+	Name *string `json:"name,omitempty"`
+
+	// NetworkPolicy Outbound network rules applied to the sandbox.
+	NetworkPolicy *SetSandboxNetworkPolicyRequest `json:"network_policy,omitempty"`
+
+	// Ports Ports exposed when the sandbox starts.
+	Ports *[]PortMapping `json:"ports,omitempty"`
+
+	// RegionId The region to create the sandbox in. Any listed region, including
+	// `earth` (anywhere). When omitted: the project's default region, then
+	// the organization's, then `earth`.
+	RegionId *string `json:"region_id,omitempty"`
+
+	// Secrets Project secrets to attach. Each is a secret name, injected under an
+	// environment variable of the same name, or an object that names the
+	// variable: `{"name": "tenant-a-openai", "env": "OPENAI_API_KEY"}`.
+	Secrets *[]SandboxSecretAttachment `json:"secrets,omitempty"`
+
+	// User Default operating-system user.
+	User *string `json:"user,omitempty"`
+
+	// Volumes Bucket volumes to mount before the sandbox's entrypoint starts. A disk volume is a 400.
+	Volumes *[]VolumeMount `json:"volumes,omitempty"`
+
+	// WaitSeconds Seconds to wait before returning. Defaults to 3; `0` returns immediately.
+	WaitSeconds *int64 `json:"wait_seconds,omitempty"`
+}
+
 // CreateImageMultipartRequest The `multipart/form-data` variant of `POST /images`: a Dockerfile build
 // with an uploaded build context.
 type CreateImageMultipartRequest struct {
@@ -3633,8 +3726,17 @@ type DesktopSettings struct {
 	Resolution DesktopResolution `json:"resolution"`
 }
 
+// EffectiveGpuLifecyclePolicies defines model for EffectiveGpuLifecyclePolicies.
+type EffectiveGpuLifecyclePolicies struct {
+	// Ephemeral The effective ephemeral policy.
+	Ephemeral EffectiveLifecyclePolicy `json:"ephemeral"`
+}
+
 // EffectiveLifecyclePolicies defines model for EffectiveLifecyclePolicies.
 type EffectiveLifecyclePolicies struct {
+	// Gpu Effective GPU sandbox policies.
+	Gpu EffectiveGpuLifecyclePolicies `json:"gpu"`
+
 	// Linux Effective Linux sandbox policies.
 	Linux EffectiveLinuxLifecyclePolicies `json:"linux"`
 
@@ -3815,6 +3917,23 @@ type ForkSandboxRequest struct {
 	// Name Name for the new sandbox. Defaults to `<source>-fork` if that is a valid name, otherwise a generated name.
 	Name *string `json:"name,omitempty"`
 }
+
+// GpuLimits defines model for GpuLimits.
+type GpuLimits struct {
+	// Concurrent The concurrent GPU limit and current usage, counted in GPU cards: every running GPU sandbox counts its GPU count.
+	Concurrent UsageLimit `json:"concurrent"`
+}
+
+// GpuTypeSelector A GPU type slug, or several slugs in order of preference.
+type GpuTypeSelector struct {
+	union json.RawMessage
+}
+
+// GpuTypeSelector0 One GPU type slug, for example `h100`.
+type GpuTypeSelector0 = string
+
+// GpuTypeSelector1 GPU type slugs in order of preference.
+type GpuTypeSelector1 = []string
 
 // Health API health and build identity.
 type Health struct {
@@ -5036,6 +5155,9 @@ type OrganizationLimits struct {
 	// ApiKeysPerProject The maximum number of live API keys in any one project and the highest current usage.
 	ApiKeysPerProject UsageLimit `json:"api_keys_per_project"`
 
+	// Gpus GPU limits.
+	Gpus GpuLimits `json:"gpus"`
+
 	// ImageBuilds Concurrent image-build limits.
 	ImageBuilds ImageBuildLimits `json:"image_builds"`
 
@@ -5541,6 +5663,9 @@ type Plan struct {
 
 // PlanLimits defines model for PlanLimits.
 type PlanLimits struct {
+	// MaxConcurrentGpus The concurrent GPU limit in GPU cards, or `null` when unlimited.
+	MaxConcurrentGpus *int64 `json:"max_concurrent_gpus,omitempty"`
+
 	// MaxConcurrentSandboxes The concurrent sandbox limit, or `null` when unlimited.
 	MaxConcurrentSandboxes *int64 `json:"max_concurrent_sandboxes,omitempty"`
 
@@ -6496,6 +6621,9 @@ type Sandbox struct {
 	// ForkedFrom Source sandbox ID when this sandbox is a fork.
 	ForkedFrom *string `json:"forked_from,omitempty"`
 
+	// GpuCount Number of attached GPUs.
+	GpuCount *int32 `json:"gpu_count,omitempty"`
+
 	// Id The sandbox ID.
 	Id string `json:"id"`
 
@@ -6754,6 +6882,9 @@ type SandboxListItem struct {
 
 	// ForkedFrom Source sandbox ID when this sandbox is a fork.
 	ForkedFrom *string `json:"forked_from,omitempty"`
+
+	// GpuCount Number of attached GPUs.
+	GpuCount *int32 `json:"gpu_count,omitempty"`
 
 	// Id The sandbox ID.
 	Id string `json:"id"`
@@ -9592,6 +9723,9 @@ type CreateSandboxJSONRequestBody = CreateSandboxRequest
 // CreateSandboxFromSnapshotJSONRequestBody defines body for CreateSandboxFromSnapshot for application/json ContentType.
 type CreateSandboxFromSnapshotJSONRequestBody = CreateSandboxFromSnapshotRequest
 
+// CreateGpuSandboxJSONRequestBody defines body for CreateGpuSandbox for application/json ContentType.
+type CreateGpuSandboxJSONRequestBody = CreateGpuSandboxRequest
+
 // CreateMacosSandboxJSONRequestBody defines body for CreateMacosSandbox for application/json ContentType.
 type CreateMacosSandboxJSONRequestBody = CreateMacosSandboxRequest
 
@@ -9741,6 +9875,68 @@ func (t DesktopConfig_Resolution) MarshalJSON() ([]byte, error) {
 }
 
 func (t *DesktopConfig_Resolution) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGpuTypeSelector0 returns the union data inside the GpuTypeSelector as a GpuTypeSelector0
+func (t GpuTypeSelector) AsGpuTypeSelector0() (GpuTypeSelector0, error) {
+	var body GpuTypeSelector0
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuTypeSelector0 overwrites any union data inside the GpuTypeSelector as the provided GpuTypeSelector0
+func (t *GpuTypeSelector) FromGpuTypeSelector0(v GpuTypeSelector0) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuTypeSelector0 performs a merge with any union data inside the GpuTypeSelector, using the provided GpuTypeSelector0
+func (t *GpuTypeSelector) MergeGpuTypeSelector0(v GpuTypeSelector0) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGpuTypeSelector1 returns the union data inside the GpuTypeSelector as a GpuTypeSelector1
+func (t GpuTypeSelector) AsGpuTypeSelector1() (GpuTypeSelector1, error) {
+	var body GpuTypeSelector1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuTypeSelector1 overwrites any union data inside the GpuTypeSelector as the provided GpuTypeSelector1
+func (t *GpuTypeSelector) FromGpuTypeSelector1(v GpuTypeSelector1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuTypeSelector1 performs a merge with any union data inside the GpuTypeSelector, using the provided GpuTypeSelector1
+func (t *GpuTypeSelector) MergeGpuTypeSelector1(v GpuTypeSelector1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GpuTypeSelector) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GpuTypeSelector) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

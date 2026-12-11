@@ -168,6 +168,7 @@ func cloneSandboxInfo(info SandboxInfo) SandboxInfo {
 	out.Snapshot = clonePointer(info.Snapshot)
 	out.Persistent = clonePointer(info.Persistent)
 	out.Spot = clonePointer(info.Spot)
+	out.GPUCount = clonePointer(info.GPUCount)
 	out.Resources.CPUMax = clonePointer(info.Resources.CPUMax)
 	out.Resources.MemoryMaxGiB = clonePointer(info.Resources.MemoryMaxGiB)
 	out.Resources.DiskMaxGiB = clonePointer(info.Resources.DiskMaxGiB)

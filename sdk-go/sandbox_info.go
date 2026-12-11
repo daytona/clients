@@ -43,6 +43,10 @@ type SandboxInfo struct {
 	// SpotEvictedAt is zero until an eviction is reported.
 	SpotEvictedAt     time.Time
 	spotEvictedAtWire string
+	// GPUCount is the number of GPUs the API reports for the sandbox. Nil when
+	// no read has reported it (a create response does not carry it); 0 is a
+	// reported count, as a Linux or macOS sandbox may report it.
+	GPUCount *int
 	// LifecyclePolicy is the observed automatic expiry policy.
 	LifecyclePolicy *LifecyclePolicy
 	// ForkedFrom identifies the source sandbox of a fork.
@@ -191,4 +195,6 @@ const (
 	SandboxClassLinux SandboxClass = "linux"
 	// SandboxClassMacOS identifies macOS sandboxes.
 	SandboxClassMacOS SandboxClass = "macos"
+	// SandboxClassGPU identifies GPU sandboxes.
+	SandboxClassGPU SandboxClass = "gpu"
 )

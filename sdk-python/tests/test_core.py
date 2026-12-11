@@ -5540,6 +5540,7 @@ _ORGANIZATION_LIMITS_PAYLOAD = {
         "concurrent": {"limit": 100, "usage": 3},
         "total": {"limit": 400, "usage": 11},
     },
+    "gpus": {"concurrent": {"limit": 2, "usage": 0}},
     "sandbox_resources": {"max_cores": 4, "max_memory_mib": 8192},
     "sandbox_timeout": {"max_seconds": 3600, "ceiling_seconds": 86400},
     "mac_reservations": {"limit": 10, "usage": 4},
@@ -10819,6 +10820,9 @@ async def test_search_input_boundary_matches_typescript():
     assert search_params(SearchSandboxesOptions(region=["region-a", "region-b"])) == {
         "region_ids": "region-a,region-b"
     }
+    assert search_params(SearchSandboxesOptions(sandbox_class=["linux", "macos", "gpu"])) == {
+        "class": "linux,macos,gpu"
+    }
 
     client = _search_client()
     try:
@@ -12132,6 +12136,7 @@ def test_load_opentelemetry_support_keeps_opentelemetry_status_module_intact() -
 
 def test_route_template_keeps_static_segments_and_templates_resource_ids() -> None:
     assert _route_template(["sandboxes", "macos"]) == "/sandboxes/macos"
+    assert _route_template(["sandboxes", "gpu"]) == "/sandboxes/gpu"
     assert (
         _route_template(["sandboxes", "sbx", "ports", "8080", "preview-url"])
         == "/sandboxes/{id}/ports/{port}/preview-url"
@@ -12169,6 +12174,8 @@ def test_route_template_keeps_static_segments_and_templates_resource_ids() -> No
 def test_sandbox_id_from_segments_scans_past_api_prefixes() -> None:
     assert _sandbox_id_from_segments(["api", "v2", "sandboxes", "sbx", "labels"]) == "sbx"
     assert _sandbox_id_from_segments(["prefix", "sandboxes", "sbx", "logs"]) == "sbx"
+    # A create route, not a sandbox id.
+    assert _sandbox_id_from_segments(["sandboxes", "gpu"]) is None
 
 
 @pytest.mark.anyio

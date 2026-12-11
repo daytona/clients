@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared by sdk-python/tests/test_handle_json_fixture.py and sdk-typescript/tests/handle-json-fixture.test.ts: both SDKs must serialize this sandbox detail, and these create responses (wait 0), to exactly this SandboxHandleJSON (timestamp strings verbatim).",
+  "_comment": "Shared by the Python, TypeScript and Go suites (sdk-python/tests/test_handle_json_fixture.py, sdk-typescript/tests/handle-json-fixture.test.ts, sdk-go/sandbox_json_test.go): every SDK must serialize this sandbox detail and the GPU sandbox detail, and these create responses (wait 0), to exactly their SandboxHandleJSON (timestamp strings verbatim). A reported gpu_count of 0 (the Linux detail) is kept as 0; an absent one stays absent. A GPU create leaves the class unset until a read reports it.",
   "detail": {
     "id": "sbx-ts",
     "class": "linux",
@@ -16,6 +16,7 @@
     },
     "spot": true,
     "spot_evicted_at": "2026-01-02T03:04:05.5Z",
+    "gpu_count": 0,
     "forked_from": "src",
     "user": "daytona",
     "created_at": "2026-01-01T00:00:00.000000001Z",
@@ -52,6 +53,7 @@
     "rawSandboxClass": "linux",
     "spot": true,
     "spotEvictedAt": "2026-01-02T03:04:05.5Z",
+    "gpuCount": 0,
     "lifecyclePolicy": {
       "timeoutSeconds": 3600,
       "onTimeout": "delete",
@@ -68,6 +70,38 @@
     "createdAt": "2026-01-01T00:00:00.000000001Z",
     "updatedAt": "2026-01-02T05:04:05+02:00",
     "startedAt": "2026-01-02T03:00:00Z"
+  },
+  "gpuDetail": {
+    "id": "sbx-gpu",
+    "class": "gpu",
+    "status": "running",
+    "name": "gpu",
+    "cpu": 8,
+    "cores_max": 8,
+    "memory_mib": 65536,
+    "disk_mib": 102400,
+    "port_map": [],
+    "region_id": "region-a",
+    "labels": {},
+    "persistent": false,
+    "gpu_count": 1,
+    "toolbox_proxy_url": "https://proxy.example/sandboxes"
+  },
+  "gpuHandleJson": {
+    "sandboxId": "sbx-gpu",
+    "name": "gpu",
+    "state": "started",
+    "rawState": "running",
+    "region": "region-a",
+    "labels": {},
+    "cpu": 8,
+    "cpuMax": 8,
+    "memory": 64,
+    "disk": 100,
+    "sandboxClass": "gpu",
+    "rawSandboxClass": "gpu",
+    "persistent": false,
+    "gpuCount": 1
   },
   "createResponses": [
     {
@@ -145,6 +179,27 @@
         },
         "sandboxClass": "macos",
         "rawSandboxClass": "macos"
+      }
+    },
+    {
+      "call": "createGpu",
+      "source": "img_gpu",
+      "gpuType": "gb10",
+      "region": "region-a",
+      "response": {
+        "id": "sbxcreate5",
+        "status": "pending",
+        "toolbox_proxy_url": "https://proxy.example/sandboxes"
+      },
+      "handleJson": {
+        "sandboxId": "sbxcreate5",
+        "state": "creating",
+        "rawState": "pending",
+        "region": "region-a",
+        "image": {
+          "id": "img_gpu"
+        },
+        "persistent": false
       }
     }
   ]

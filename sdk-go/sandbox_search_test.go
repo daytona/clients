@@ -212,3 +212,18 @@ func TestFindByName_whenAPageKeepsFailing_returnsTheErrorAfterThreeReads(t *test
 	require.Len(t, fake.requests(), 3)
 	require.Len(t, *pauses, 2)
 }
+
+func TestSearch_whenFilteringByGPUClass(t *testing.T) {
+	// Given
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/search": jsonHandler(t, map[string]any{
+		"sandboxes": []any{}, "total": 0, "total_relation": "eq",
+	})})
+	client := newTestClient(t, fake.Server)
+	// When
+	_, err := client.Search(t.Context(), &SearchSandboxesOptions{
+		Classes: []SandboxClass{SandboxClassLinux, SandboxClassMacOS, SandboxClassGPU},
+	})
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, "linux,macos,gpu", fake.requests()[0].Query.Get("class"))
+}

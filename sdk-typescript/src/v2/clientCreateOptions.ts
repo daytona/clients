@@ -17,11 +17,13 @@ export function hasText(value: unknown): value is string {
 }
 
 /** @internal */
-export function imageSourceString(image: unknown, method: 'create' | 'createMacos' = 'create'): string {
+export function imageSourceString(image: unknown, method: 'create' | 'createMacos' | 'createGpu' = 'create'): string {
   if (isImageBuilder(image)) {
     throw badRequest(method === 'createMacos'
       ? 'daytona.createMacos() only accepts an image name or img_… id; macOS sandboxes do not build images'
-      : 'daytona.create() only accepts an image name or img_… id; use daytona.createFromBuild(builder, options) for ImageBuilder sources')
+      : method === 'createGpu'
+        ? 'daytona.createGpu() only accepts an image name or img_… id; GPU sandboxes boot registered images, so register the build first'
+        : 'daytona.create() only accepts an image name or img_… id; use daytona.createFromBuild(builder, options) for ImageBuilder sources')
   }
   // A blank string has its own message, as in Python; any other non-string is the wrong type.
   if (typeof image === 'string' && isBlank(image)) throw badRequest('image must be a non-empty string')

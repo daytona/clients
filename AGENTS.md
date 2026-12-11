@@ -759,7 +759,7 @@ TypeScript tool).
   - refused in both (`BadRequestError` before any request): every lifecycle
     and Docker wait budget (`start`, `stop`, `pause`, `resume`, `delete` by
     handle and by id, `wait()`, `docker.waitUntilReady()`), the create and
-    fork `waitSeconds`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
+    fork `waitSeconds`, `createGpu()`'s `gpuCount`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
     `onLogs`, `images.pull()`'s `wait`, `images.list()` / `iter()`'s
     `anonymous`, `volumes.get()`'s `create` / `idOnly`, `volumes.create()`'s
     `name` and `bucket.name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
@@ -1073,7 +1073,10 @@ TypeScript tool).
   no sizing (the snapshot carries it); `create_from_build` / `createFromBuild`
   builds an `ImageBuilder`, bounded by its own `build_timeout` /
   `buildTimeoutSeconds`, then creates from the image with the full create
-  wait; `create_macos` / `createMacos` creates a macOS sandbox. Sizing is one
+  wait; `create_macos` / `createMacos` creates a macOS sandbox;
+  `create_gpu` / `createGpu` / `CreateGPU` creates a GPU sandbox from a
+  registered image and leaves the handle's class unset until a read reports
+  it (a GB10 sandbox is expected to report `linux`). Sizing is one
   `resources` entry (`Resources`, `MacosResources`) whose GiB values must be
   whole MiB. `sandbox.fork()` is the only fork entrypoint.
 - **Lifecycle methods wait; create and fork hand back what they observed.**

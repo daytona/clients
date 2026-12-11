@@ -256,6 +256,7 @@ class AsyncSandbox:
             "persistent",
             "spot",
             "spot_evicted_at",
+            "gpu_count",
             "lifecycle_policy",
             "forked_from",
             "reservation_id",
@@ -372,7 +373,7 @@ class AsyncSandbox:
         raw_state: Union[Optional[str], _Unset] = _UNSET,
         error: Union[Optional[str], _Unset] = _UNSET,
         labels: Union[Optional[Mapping[str, str]], _Unset] = _UNSET,
-        sandbox_class: Union[Optional[Literal["linux", "macos", "unknown"]], _Unset] = _UNSET,
+        sandbox_class: Union[Optional[Literal["linux", "macos", "gpu", "unknown"]], _Unset] = _UNSET,
         raw_sandbox_class: Union[Optional[str], _Unset] = _UNSET,
         persistent: Union[Optional[bool], _Unset] = _UNSET,
         lifecycle_policy: Union[Optional[SandboxLifecycle], _Unset] = _UNSET,
@@ -512,8 +513,8 @@ class AsyncSandbox:
         return self._info.disk_max
 
     @property
-    def sandbox_class(self) -> Optional[Literal["linux", "macos", "unknown"]]:
-        """``"linux"``, ``"macos"``, or ``"unknown"`` for a class this SDK does not know
+    def sandbox_class(self) -> Optional[Literal["linux", "macos", "gpu", "unknown"]]:
+        """``"linux"``, ``"macos"``, ``"gpu"``, or ``"unknown"`` for a class this SDK does not know
         (see :attr:`raw_sandbox_class`); ``None`` until the class is known."""
         return self._info.sandbox_class
 
@@ -541,6 +542,15 @@ class AsyncSandbox:
     @property
     def spot_evicted_at(self) -> Optional[datetime]:
         return self._info.spot_evicted_at
+
+    @property
+    def gpu_count(self) -> Optional[int]:
+        """The number of GPUs the API reports for the sandbox.
+
+        ``None`` when no read has reported it (a create response does not
+        carry it); ``0`` is a reported count, as a Linux or macOS sandbox may
+        report it."""
+        return self._info.gpu_count
 
     @property
     def lifecycle_policy(self) -> Optional[SandboxLifecycle]:
@@ -922,6 +932,8 @@ class AsyncSandbox:
             payload["spotEvictedAt"] = info.wire_timestamps.get("spotEvictedAt") or rfc3339(
                 info.spot_evicted_at
             )
+        if info.gpu_count is not None:
+            payload["gpuCount"] = info.gpu_count
         if info.lifecycle_policy is not None:
             payload["lifecyclePolicy"] = _sandbox_lifecycle_handle_json(
                 info.lifecycle_policy, info.wire_timestamps
@@ -2677,6 +2689,7 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "persistent": ("persistent",),
     "spot": ("spot",),
     "spot_evicted_at": ("spot_evicted_at",),
+    "gpu_count": ("gpu_count",),
     "lifecycle_policy": ("lifecycle_policy",),
     "forked_from": ("forked_from",),
     "reservation_id": ("reservation_id",),
@@ -2695,6 +2708,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
     lifecycle = data.get("lifecycle_policy")
     persistent = data.get("persistent")
     spot = data.get("spot")
+    gpu_count = data.get("gpu_count")
     ssh_host = _wire_text(data.get("ssh_gateway_host"))
     ssh_port = data.get("ssh_gateway_port")
     return _SandboxInfo(
@@ -2721,6 +2735,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         persistent=persistent if isinstance(persistent, bool) else None,
         spot=spot if isinstance(spot, bool) else None,
         spot_evicted_at=parse_timestamp(data.get("spot_evicted_at")),
+        gpu_count=gpu_count if isinstance(gpu_count, int) and not isinstance(gpu_count, bool) else None,
         lifecycle_policy=parse_lifecycle(lifecycle) if isinstance(lifecycle, dict) else None,
         forked_from=_wire_text(data.get("forked_from")),
         reservation_id=_wire_text(data.get("reservation_id")),
@@ -2797,8 +2812,8 @@ def _snapshot_ref(value: object) -> Optional[SnapshotRef]:
     return SnapshotRef(id=ref.id, name=ref.name) if ref is not None else None
 
 
-def _reported_class(raw: str) -> Literal["linux", "macos", "unknown"]:
-    if raw == "linux" or raw == "macos":
+def _reported_class(raw: str) -> Literal["linux", "macos", "gpu", "unknown"]:
+    if raw == "linux" or raw == "macos" or raw == "gpu":
         return raw
     return "unknown"
 

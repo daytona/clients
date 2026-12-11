@@ -8,7 +8,7 @@ import { assertKnownOptions, assertLabels, assertOptionsObject, badRequest, envK
 import type { OptionKeys } from './options.js'
 import type {
   CreateRequestBaseOptions, CreateSandboxOptions, CreateSandboxFromSnapshotOptions,
-  CreateMacosSandboxOptions, CreateFromBuildOptions, FindByNameOptions, GetLimitsOptions,
+  CreateMacosSandboxOptions, CreateGpuSandboxOptions, CreateFromBuildOptions, FindByNameOptions, GetLimitsOptions,
   ListSandboxesOptions, SearchSandboxesOptions, SandboxConnectOptions, Resources,
   MacosResources, PortMapping, VolumeMount, LifecyclePolicyOptions, SandboxSecretAttachment,
 } from './types.js'
@@ -25,6 +25,10 @@ export const SNAPSHOT_CREATE_KEYS = optionKeys<CreateSandboxFromSnapshotOptions>
 export const MACOS_CREATE_KEYS = optionKeys<CreateMacosSandboxOptions>()({
   ...BASE_KEYS, volumes: true, env: true, secrets: true, resources: true, persistent: true,
   reservation: true, autoRenew: true, networkPolicy: true,
+})
+export const GPU_CREATE_KEYS = optionKeys<CreateGpuSandboxOptions>()({
+  ...BASE_KEYS, gpuType: true, gpuCount: true, volumes: true, env: true, resources: true,
+  secrets: true, user: true, networkPolicy: true,
 })
 export const BUILD_CREATE_KEYS = optionKeys<CreateFromBuildOptions>()({
   ...CREATE_KEYS, idleExpirySeconds: true, buildTimeoutSeconds: true,
@@ -57,7 +61,7 @@ export const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ time
 export const NULL_MEANS_OMITTED: ReadonlySet<string> = new Set([
   'name', 'labels', 'ports', 'lifecyclePolicy', 'region', 'createTimeoutSeconds', 'idempotencyKey',
   'volumes', 'env', 'resources', 'secrets', 'spot', 'user', 'cpuArch', 'cpuType', 'persistent',
-  'reservation', 'autoRenew', 'idleExpirySeconds', 'buildTimeoutSeconds', 'memory',
+  'reservation', 'autoRenew', 'idleExpirySeconds', 'buildTimeoutSeconds', 'memory', 'gpuType',
 ])
 
 /**

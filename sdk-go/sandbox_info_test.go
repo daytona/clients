@@ -155,3 +155,17 @@ func TestRefresh_whenReadersRunConcurrently(t *testing.T) {
 	require.Equal(t, "sbx", sandbox.ID())
 	require.Equal(t, SandboxStateStarted, sandbox.State())
 }
+
+func TestGet_whenTheSandboxIsAGPUSandbox(t *testing.T) {
+	// Given
+	fixture := sandboxFixture("sbx")
+	fixture["class"] = "gpu"
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, fixture)})
+	client := newTestClient(t, fake.Server)
+	// When
+	sandbox, err := client.Get(t.Context(), "sbx", nil)
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, SandboxClassGPU, sandbox.Info().Class)
+	require.Equal(t, "gpu", sandbox.Info().RawClass)
+}

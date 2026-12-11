@@ -19,6 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict
 from typing import Any, ClassVar, Dict, List
+from daytona.v2._gen.api.models.effective_gpu_lifecycle_policies import EffectiveGpuLifecyclePolicies
 from daytona.v2._gen.api.models.effective_linux_lifecycle_policies import EffectiveLinuxLifecyclePolicies
 from daytona.v2._gen.api.models.effective_macos_lifecycle_policies import EffectiveMacosLifecyclePolicies
 from typing import Optional, Set
@@ -36,10 +37,11 @@ class EffectiveLifecyclePolicies(BaseModel):
     """
     EffectiveLifecyclePolicies
     """ # noqa: E501
+    gpu: EffectiveGpuLifecyclePolicies
     linux: EffectiveLinuxLifecyclePolicies
     macos: EffectiveMacosLifecyclePolicies
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["linux", "macos"]
+    __properties: ClassVar[List[str]] = ["gpu", "linux", "macos"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -84,6 +86,9 @@ class EffectiveLifecyclePolicies(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of gpu
+        if self.gpu:
+            _dict['gpu'] = self.gpu.to_dict()
         # override the default output from pydantic by calling `to_dict()` of linux
         if self.linux:
             _dict['linux'] = self.linux.to_dict()
@@ -107,6 +112,7 @@ class EffectiveLifecyclePolicies(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            "gpu": EffectiveGpuLifecyclePolicies.from_dict(obj["gpu"]) if obj.get("gpu") is not None else None,
             "linux": EffectiveLinuxLifecyclePolicies.from_dict(obj["linux"]) if obj.get("linux") is not None else None,
             "macos": EffectiveMacosLifecyclePolicies.from_dict(obj["macos"]) if obj.get("macos") is not None else None
         })

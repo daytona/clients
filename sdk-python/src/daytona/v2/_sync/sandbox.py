@@ -817,6 +817,16 @@ class Sandbox:
         return GitService(self._bridge.call_sync(lambda: self._impl.git), self._bridge)
 
     @property
+    def gpu_count(self) -> Optional[int]:
+        """The number of GPUs the API reports for the sandbox.
+
+        ``None`` when no read has reported it (a create response does not
+        carry it); ``0`` is a reported count, as a Linux or macOS sandbox may
+        report it.
+        """
+        return self._impl.gpu_count
+
+    @property
     def id(self) -> str:
         return self._impl.id
 
@@ -921,8 +931,8 @@ class Sandbox:
         return self._impl.reservation_id
 
     @property
-    def sandbox_class(self) -> Optional[Literal["linux", "macos", "unknown"]]:
-        """``"linux"``, ``"macos"``, or ``"unknown"`` for a class this SDK does not know
+    def sandbox_class(self) -> Optional[Literal["linux", "macos", "gpu", "unknown"]]:
+        """``"linux"``, ``"macos"``, ``"gpu"``, or ``"unknown"`` for a class this SDK does not know
         (see :attr:`raw_sandbox_class`); ``None`` until the class is known.
         """
         return self._impl.sandbox_class

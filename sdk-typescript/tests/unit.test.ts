@@ -8327,6 +8327,30 @@ describe('toolbox service request shaping', () => {
     }
   })
 
+  it('names a GPU create span after its route, with no sandbox id', async () => {
+    jest.useRealTimers()
+    const exporter = new InMemorySpanExporter()
+    const provider = new SdkTracerProvider({ spanProcessors: [new SimpleSpanProcessor({ exporter })] })
+    trace.setGlobalTracerProvider(provider)
+    try {
+      const client = new Daytona({ apiKey: 'key', otelEnabled: true, otelApi })
+      clientInstance(client).defaults.adapter = async (config) => ({
+        data: { id: 'sbx', status: 'pending' }, status: 202, statusText: 'Accepted', headers: {}, config,
+      })
+
+      await client.createGpu('img_abc', { waitSeconds: 0 })
+      await provider.forceFlush()
+
+      const spans = exporter.getFinishedSpans()
+      expect(spans).toHaveLength(1)
+      expect(spans[0]?.name).toBe('daytona.post /sandboxes/gpu')
+      expect(spans[0]?.attributes['url.template']).toBe('/sandboxes/gpu')
+      expect(spans[0]?.attributes['daytona.sandbox_id']).toBeUndefined()
+    } finally {
+      trace.disable()
+    }
+  })
+
   it('finishes a streamed fetch span OK once the body is fully read', async () => {
     jest.useRealTimers()
     const exporter = new InMemorySpanExporter()
@@ -8461,6 +8485,7 @@ describe('toolbox service request shaping', () => {
       ['/sandboxes/from-snapshot', '/sandboxes/from-snapshot'],
       ['/sandboxes/batch-wait', '/sandboxes/batch-wait'],
       ['/sandboxes/macos', '/sandboxes/macos'],
+      ['/sandboxes/gpu', '/sandboxes/gpu'],
       ['/reservations/bulk', '/reservations/bulk'],
       ['/invitations/accept', '/invitations/accept'],
       ['/invitations/decline', '/invitations/decline'],
@@ -8569,6 +8594,8 @@ describe('toolbox service request shaping', () => {
       concurrent: { limit: 100, usage: 3 },
       total: { limit: 400, usage: 11 },
     },
+    // Not exposed by the SDK: an unread field it tolerates.
+    gpus: { concurrent: { limit: 2, usage: 0 } },
     sandbox_resources: { max_cores: 4, max_memory_mib: 8192 },
     sandbox_timeout: { max_seconds: 3600, ceiling_seconds: 86400 },
     mac_reservations: { limit: 10, usage: 4 },
@@ -10168,6 +10195,7 @@ describe('sandbox search', () => {
 
     // (a) a single value is one entry — accepted by the types, not only at runtime.
     expect(searchQueryParams({ states: 'started', sandboxClass: 'linux', region: 'local' })).toEqual({ status: 'running', class: 'linux', region_ids: 'local' })
+    expect(searchQueryParams({ sandboxClass: ['linux', 'macos', 'gpu'] })).toEqual({ class: 'linux,macos,gpu' })
     expect(searchQueryParams({ region: ['region-a', 'region-b'] })).toEqual({ region_ids: 'region-a,region-b' })
 
     // (b) client-side rejections, none of them reach the transport.
@@ -10753,6 +10781,33 @@ describe('macOS sandboxes and reservations', () => {
     expect(unknown.sandboxClass).toBe('unknown')
     expect(unknown.rawSandboxClass).toBe('future-class')
     await expect(unknown.fork()).rejects.toThrow('unsupported sandbox class future-class')
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('reads a GPU sandbox as class gpu and refuses a waiting fork of it, as Python and Go do', async () => {
+    const client = macClient()
+    const api = clientInstance(client)
+    const get = jest.spyOn(api, 'get')
+    const post = jest.spyOn(api, 'post')
+    const gpu = createSandbox({ id: 'gpu', status: 'running', class: 'gpu', name: 'gpu', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024 }, api, undefined, 'key')
+    expect(gpu.sandboxClass).toBe('gpu')
+    expect(gpu.rawSandboxClass).toBe('gpu')
+    await expect(gpu.fork()).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', message: 'unsupported sandbox class gpu' })
+    // A known class is refused before any request: no source read, no fork.
+    expect(get).not.toHaveBeenCalled()
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('refuses a waiting fork once the source read shows a GPU sandbox', async () => {
+    const client = macClient()
+    const api = clientInstance(client)
+    const gpu = { id: 'gpu', status: 'running', class: 'gpu', name: 'gpu', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] }
+    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: gpu })
+    const post = jest.spyOn(api, 'post')
+    const sandbox = lazySandbox(client, 'gpu', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/gpu' })
+    expect(sandbox.sandboxClass).toBeUndefined()
+    await expect(sandbox.fork()).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', message: 'unsupported sandbox class gpu' })
+    expect(get).toHaveBeenCalledTimes(1)
     expect(post).not.toHaveBeenCalled()
   })
 

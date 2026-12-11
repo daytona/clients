@@ -46,6 +46,390 @@
       }
     },
     {
+      "operation": "create_gpu_sandbox",
+      "method": "POST",
+      "path": "/sandboxes/gpu",
+      "summary": "Create a GPU sandbox",
+      "description": "Creates a GPU sandbox when GPU sandboxes are available to the organization.",
+      "tags": [
+        "sandboxes"
+      ],
+      "security": [
+        "api_key",
+        "platform_token"
+      ],
+      "class": "write",
+      "policy": "create",
+      "request_body": {
+        "type": "object",
+        "description": "Settings for creating a GPU sandbox from an image.",
+        "properties": {
+          "cores_max": {
+            "type": "number",
+            "format": "double",
+            "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat. A positive multiple of 0.5, at most the per-card bound (8 cores by\ndefault) times `gpu`",
+            "nullable": true
+          },
+          "cpu": {
+            "type": "number",
+            "format": "double",
+            "description": "Reserved CPU, in cores (1 core = 2 vCPUs). Absent =\u003e 8 (16 vCPUs);\nwith `gpu_type` `gb10`, the CPU sandbox default.",
+            "nullable": true
+          },
+          "create_timeout_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.",
+            "nullable": true
+          },
+          "disk_max_mib": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Disk limit in MiB: the writable layer's size, at most the per-card\nbound (1048576, 1 TiB, by default) times `gpu`; absent =\u003e that maximum.\nWith `gpu_type` `gb10",
+            "nullable": true
+          },
+          "disk_mib": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Reserved disk in MiB. Absent =\u003e 524288 (512 GiB); with `gpu_type`\n`gb10`, the CPU sandbox default.",
+            "nullable": true
+          },
+          "env": {
+            "type": "object",
+            "description": "Environment variables defined when the sandbox is created.",
+            "additional_properties": {
+              "type": "string"
+            },
+            "open": true
+          },
+          "gpu": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of GPUs passed through to the sandbox's virtual machine. Each\none is a whole card that no other sandbox uses. Must be 1 with\n`gpu_type` `gb10`, which tak",
+            "minimum": 1,
+            "maximum": 8
+          },
+          "gpu_type": {
+            "description": "The GPU type to run on, or several in order of preference. Absent means\nany type the platform offers by default. An unknown type is a 400 that\nlists the valid o",
+            "one_of": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "A GPU type slug, or several slugs in order of preference.",
+                "one_of": [
+                  {
+                    "type": "string",
+                    "description": "One GPU type slug, for example `h100`.",
+                    "max_length": 32
+                  },
+                  {
+                    "type": "array",
+                    "description": "GPU type slugs in order of preference.",
+                    "items": {
+                      "type": "string",
+                      "max_length": 32
+                    },
+                    "max_items": 8
+                  }
+                ]
+              }
+            ]
+          },
+          "idempotency_key": {
+            "type": "string",
+            "description": "Key used to replay the same create operation safely.",
+            "nullable": true
+          },
+          "image": {
+            "type": "string",
+            "description": "Image ID or name."
+          },
+          "labels": {
+            "type": "object",
+            "description": "User-defined labels.",
+            "additional_properties": {
+              "type": "string"
+            },
+            "open": true
+          },
+          "lifecycle_policy": {
+            "description": "Automatic timeout and idle-expiry behavior.",
+            "one_of": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "description": "Sandbox lifecycle settings accepted during creation and lifecycle updates.\nUnknown fields return 400 instead of being ignored.",
+                "properties": {
+                  "idle_expiry_seconds": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Idle seconds before the idle action runs. A value below 60 is raised to 60; use `-1` to clear the idle expiry.",
+                    "nullable": true,
+                    "minimum": -1,
+                    "maximum": 2147483647,
+                    "default": null
+                  },
+                  "on_idle_timeout": {
+                    "description": "Action to run when the idle expiry elapses.",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                        "enum": [
+                          "stop",
+                          "pause",
+                          "delete"
+                        ],
+                        "open_enum": true
+                      }
+                    ],
+                    "default": null
+                  },
+                  "on_timeout": {
+                    "description": "Action to run when the timeout expires.",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                        "enum": [
+                          "stop",
+                          "pause",
+                          "delete"
+                        ],
+                        "open_enum": true
+                      }
+                    ],
+                    "default": null
+                  },
+                  "timeout_seconds": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "Seconds before the timeout action runs. Supplying a value restarts the countdown.",
+                    "nullable": true,
+                    "minimum": 1,
+                    "maximum": 2147483647,
+                    "default": null
+                  },
+                  "wake_on_request": {
+                    "type": "boolean",
+                    "description": "Whether incoming traffic resumes a stopped persistent Linux sandbox.",
+                    "nullable": true,
+                    "default": null
+                  }
+                }
+              }
+            ]
+          },
+          "memory_max_mib": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Memory limit in MiB. The guest holds all of its memory from boot, so its\nlimit is `memory_mib`: when given, it must equal an explicit\n`memory_mib`.",
+            "nullable": true
+          },
+          "memory_mib": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Reserved memory in MiB: the guest's size, at least 2048 per GPU card by\ndefault. Absent =\u003e 196608 (192 GiB); with `gpu_type` `gb10`, the CPU\nsandbox default and",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "description": "Sandbox name. A name is generated when omitted.",
+            "nullable": true
+          },
+          "network_policy": {
+            "description": "Outbound network rules applied to the sandbox.",
+            "one_of": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "allow_cidrs": {
+                    "type": "array",
+                    "description": "IPv4 addresses and network-aligned CIDR ranges allowed by the policy.\nHost bits in a CIDR are rejected; bare IPv4 addresses are accepted.\nDuplicates are removed",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "allow_domains": {
+                    "type": "array",
+                    "description": "ASCII hostnames (at least two LDH labels) or leading `*.` wildcards,\nlowercased, with one trailing dot removed and duplicates removed in input\norder. Null means",
+                    "items": {
+                      "type": "string"
+                    },
+                    "nullable": true
+                  },
+                  "block_all": {
+                    "type": "boolean",
+                    "description": "Default-deny toggle. With a non-null `allow_domains`, omitted or null\nnormalizes to `true`, and an explicit `false` is rejected with\n`400 NETWORK_POLICY_DOMAINS",
+                    "nullable": true
+                  },
+                  "outbound_proxy": {
+                    "description": "Sends the sandbox's web egress through this HTTP or HTTPS forward\nproxy. Omitted or null means egress is not proxied. Combines with every\nother rule in the poli",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "description": "The forward proxy a network policy sends egress through, as requested.",
+                        "properties": {
+                          "credentials_secret": {
+                            "type": "string",
+                            "description": "Name of a project secret whose value is `username:password`, sent to\nthe proxy as HTTP basic proxy authorization. The value never enters\nthe sandbox. The secret",
+                            "nullable": true
+                          },
+                          "url": {
+                            "type": "string",
+                            "description": "The proxy URL: `http://` or `https://`, a host, and an optional port\n(default 80 for `http`, 443 for `https`). It must not contain\ncredentials, a path other tha"
+                          }
+                        },
+                        "required": [
+                          "url"
+                        ]
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          "ports": {
+            "type": "array",
+            "description": "Ports exposed when the sandbox starts.",
+            "items": {
+              "type": "object",
+              "description": "One port exposed when the sandbox is created.",
+              "properties": {
+                "port": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "The sandbox TCP or UDP port.",
+                  "minimum": 0
+                },
+                "proto": {
+                  "type": "string",
+                  "description": "The transport protocol. Defaults to `tcp`.",
+                  "default": "tcp"
+                }
+              },
+              "required": [
+                "port"
+              ]
+            }
+          },
+          "region_id": {
+            "type": "string",
+            "description": "The region to create the sandbox in. Any listed region, including\n`earth` (anywhere). When omitted: the project's default region, then\nthe organization's, then ",
+            "nullable": true
+          },
+          "secrets": {
+            "type": "array",
+            "description": "Project secrets to attach. Each is a secret name, injected under an\nenvironment variable of the same name, or an object that names the\nvariable: `{\"name\": \"tena",
+            "items": {
+              "description": "One secret to attach: a secret name, injected under that name, or an\nobject that names the variable separately.",
+              "one_of": [
+                {
+                  "type": "string",
+                  "description": "The secret name. The secret is injected under an environment variable\nof the same name."
+                },
+                {
+                  "type": "object",
+                  "description": "A secret and the environment variable it is injected under.",
+                  "properties": {
+                    "env": {
+                      "type": "string",
+                      "description": "The environment variable the secret is injected under. Defaults to the\nsecret name.",
+                      "nullable": true
+                    },
+                    "name": {
+                      "type": "string",
+                      "description": "The secret name."
+                    }
+                  },
+                  "required": [
+                    "name"
+                  ]
+                }
+              ]
+            }
+          },
+          "user": {
+            "type": "string",
+            "description": "Default operating-system user.",
+            "nullable": true
+          },
+          "volumes": {
+            "type": "array",
+            "description": "Bucket volumes to mount before the sandbox's entrypoint starts. A disk volume is a 400.",
+            "items": {
+              "type": "object",
+              "description": "A volume attachment as requested on `POST /sandboxes`.",
+              "properties": {
+                "mount_path": {
+                  "type": "string",
+                  "description": "The absolute path inside the sandbox, with no `..`. It is normalized\n(repeated slashes, `.` components and a trailing slash removed) and\nmay not be `/` or be on"
+                },
+                "read_only": {
+                  "type": "boolean",
+                  "description": "Mount without write access. Supported only for bucket volumes.",
+                  "nullable": true
+                },
+                "subpath": {
+                  "type": "string",
+                  "description": "Mount only this subtree: a subdirectory for a disk volume, a key prefix\nunder the volume's own prefix for a bucket volume. A relative path with\nno empty or `..`",
+                  "nullable": true
+                },
+                "volume": {
+                  "type": "string",
+                  "description": "The volume name or a `vol_` id. A sandbox can mount a volume once."
+                }
+              },
+              "required": [
+                "volume",
+                "mount_path"
+              ]
+            }
+          },
+          "wait_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds to wait before returning. Defaults to 3; `0` returns immediately.",
+            "nullable": true
+          }
+        },
+        "required": [
+          "image",
+          "gpu"
+        ]
+      },
+      "request_body_required": true,
+      "responses": {
+        "202": "0d0176457c319560",
+        "400": "2561c76f891a7341",
+        "401": "2561c76f891a7341",
+        "402": "2561c76f891a7341",
+        "403": "2561c76f891a7341",
+        "404": "2561c76f891a7341",
+        "409": "2561c76f891a7341",
+        "413": "2561c76f891a7341",
+        "429": "2561c76f891a7341",
+        "502": "2561c76f891a7341",
+        "503": "2561c76f891a7341"
+      }
+    },
+    {
       "operation": "create_image",
       "method": "POST",
       "path": "/images",
@@ -1955,7 +2339,7 @@
         }
       ],
       "responses": {
-        "200": "cc5084555a77fb6c",
+        "200": "1583d5ee3bfa68f4",
         "401": "2561c76f891a7341",
         "403": "2561c76f891a7341",
         "404": "2561c76f891a7341",
@@ -2086,7 +2470,7 @@
         }
       ],
       "responses": {
-        "200": "3e0a1dbb08869f94",
+        "200": "5f579f3d592a17a1",
         "400": "2561c76f891a7341",
         "401": "2561c76f891a7341",
         "403": "2561c76f891a7341",
@@ -4840,7 +5224,7 @@
         }
       ],
       "responses": {
-        "200": "a0b50cea537bad78",
+        "200": "345ff7f8a7a3a103",
         "400": "2561c76f891a7341",
         "401": "2561c76f891a7341",
         "403": "2561c76f891a7341",
@@ -5237,6 +5621,376 @@
       },
       "required": [
         "desired_revision"
+      ]
+    },
+    "1583d5ee3bfa68f4": {
+      "type": "object",
+      "description": "An organization's limits and current usage. Some organization limits are not returned. Daytona determines them for each organization to keep the platform available for everyone. A create that reaches one is refused with `LIMIT_EXCEEDED`; contact support to request a higher limit.",
+      "properties": {
+        "api_keys_per_organization": {
+          "type": "object",
+          "description": "The organization's live API-key limit and current usage.",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+              "nullable": true
+            },
+            "usage": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The current usage counted against the limit."
+            }
+          },
+          "required": [
+            "limit",
+            "usage"
+          ]
+        },
+        "api_keys_per_project": {
+          "type": "object",
+          "description": "The maximum number of live API keys in any one project and the highest current usage.",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+              "nullable": true
+            },
+            "usage": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The current usage counted against the limit."
+            }
+          },
+          "required": [
+            "limit",
+            "usage"
+          ]
+        },
+        "gpus": {
+          "type": "object",
+          "description": "GPU limits.",
+          "properties": {
+            "concurrent": {
+              "type": "object",
+              "description": "The concurrent GPU limit and current usage, counted in GPU cards: every running GPU sandbox counts its GPU count.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            }
+          },
+          "required": [
+            "concurrent"
+          ]
+        },
+        "image_builds": {
+          "type": "object",
+          "description": "Concurrent image-build limits.",
+          "properties": {
+            "concurrent": {
+              "type": "object",
+              "description": "The concurrent image-build limit and current usage.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            }
+          },
+          "required": [
+            "concurrent"
+          ]
+        },
+        "mac_reservations": {
+          "type": "object",
+          "description": "Mac reservations the organization holds: pending, active or ending. Renewals do not count again.",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+              "nullable": true
+            },
+            "usage": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The current usage counted against the limit."
+            }
+          },
+          "required": [
+            "limit",
+            "usage"
+          ]
+        },
+        "members": {
+          "description": "Organization member limits. Omitted for project-scoped callers.",
+          "all_of": [
+            {
+              "type": "object",
+              "description": "The member usage limit.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            },
+            {
+              "type": "object",
+              "properties": {
+                "pending_invitations": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Invitations that reserve a member slot until accepted or declined."
+                }
+              },
+              "required": [
+                "pending_invitations"
+              ]
+            }
+          ]
+        },
+        "sandbox_resources": {
+          "type": "object",
+          "description": "Per-sandbox resource maximums for Linux sandboxes.",
+          "properties": {
+            "max_cores": {
+              "type": "number",
+              "format": "double",
+              "description": "The maximum `cores_max` of one sandbox, in cores (1 core = 2 vCPUs)."
+            },
+            "max_disk_mib": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The maximum `disk_max_mib` of one sandbox, in MiB."
+            },
+            "max_memory_mib": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The maximum `memory_max_mib` of one sandbox, in MiB."
+            }
+          },
+          "required": [
+            "max_cores",
+            "max_memory_mib"
+          ]
+        },
+        "sandbox_timeout": {
+          "type": "object",
+          "description": "Sandbox timeout maximums.",
+          "properties": {
+            "ceiling_seconds": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The highest value the organization's own cap may be set to, in seconds: the plan maximum, or the platform maximum when there is no plan maximum."
+            },
+            "max_seconds": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The longest `timeout_seconds` a sandbox may have now, in seconds: the organization's own cap, bounded by the plan maximum."
+            }
+          },
+          "required": [
+            "max_seconds",
+            "ceiling_seconds"
+          ]
+        },
+        "sandboxes": {
+          "type": "object",
+          "description": "Sandbox count limits.",
+          "properties": {
+            "concurrent": {
+              "type": "object",
+              "description": "The concurrent sandbox limit and current usage.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            },
+            "total": {
+              "type": "object",
+              "description": "The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            }
+          },
+          "required": [
+            "concurrent",
+            "total"
+          ]
+        },
+        "secrets_per_project": {
+          "type": "object",
+          "description": "Always `{\"limit\": null, \"usage\": 0}`. The secrets-per-project limit is not returned, and its usage is not counted.",
+          "properties": {
+            "limit": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+              "nullable": true
+            },
+            "usage": {
+              "type": "integer",
+              "format": "int64",
+              "description": "The current usage counted against the limit."
+            }
+          },
+          "required": [
+            "limit",
+            "usage"
+          ]
+        },
+        "storage": {
+          "type": "object",
+          "description": "Volume, image, and snapshot counts. Their organization limits are not returned.",
+          "properties": {
+            "images": {
+              "type": "object",
+              "description": "The image count. Captured, built, and imported images count; failed images do not. Its organization limit is not returned, so `limit` is always `null`.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            },
+            "snapshots": {
+              "type": "object",
+              "description": "The snapshot count. Failed snapshots do not count. Its organization limit is not returned, so `limit` is always `null`.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            },
+            "volumes": {
+              "type": "object",
+              "description": "The volume count. Deleted volumes do not count. Its organization limit is not returned, so `limit` is always `null`.",
+              "properties": {
+                "limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
+                  "nullable": true
+                },
+                "usage": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The current usage counted against the limit."
+                }
+              },
+              "required": [
+                "limit",
+                "usage"
+              ]
+            }
+          },
+          "required": [
+            "volumes",
+            "images",
+            "snapshots"
+          ]
+        }
+      },
+      "required": [
+        "sandboxes",
+        "gpus",
+        "sandbox_timeout",
+        "image_builds",
+        "storage",
+        "secrets_per_project",
+        "api_keys_per_project",
+        "api_keys_per_organization"
       ]
     },
     "1aad1ae0b172eae2": {
@@ -6243,6 +6997,475 @@
         "registries"
       ]
     },
+    "345ff7f8a7a3a103": {
+      "type": "object",
+      "description": "The requested sandboxes, after the optional wait.",
+      "properties": {
+        "sandboxes": {
+          "type": "array",
+          "description": "The requested sandboxes.",
+          "items": {
+            "type": "object",
+            "description": "A sandbox and its current configuration.",
+            "properties": {
+              "class": {
+                "type": "string",
+                "description": "Sandbox class.",
+                "enum": [
+                  "linux",
+                  "gpu",
+                  "macos"
+                ],
+                "open_enum": true
+              },
+              "cores_max": {
+                "type": "number",
+                "format": "double",
+                "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
+              },
+              "cpu": {
+                "type": "number",
+                "format": "double",
+                "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
+              },
+              "create_timeout_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "Create deadline; absent after the sandbox reaches its target status.",
+                "nullable": true
+              },
+              "created_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox was created.",
+                "nullable": true
+              },
+              "data_policy": {
+                "type": "string",
+                "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
+                "enum": [
+                  "standard",
+                  "zdr"
+                ],
+                "open_enum": true
+              },
+              "deleted_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
+              },
+              "desktop": {
+                "type": "object",
+                "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, and\nfrom batch-wait (`GET /sandboxes/batch-wait`) snapshots.",
+                "properties": {
+                  "environment": {
+                    "type": "string",
+                    "description": "Desktop session the sandbox was created with.",
+                    "enum": [
+                      "xfce",
+                      "gnome"
+                    ],
+                    "open_enum": true
+                  },
+                  "resolution": {
+                    "type": "object",
+                    "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
+                    "properties": {
+                      "height": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Height in pixels.",
+                        "minimum": 0
+                      },
+                      "width": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Width in pixels.",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "width",
+                      "height"
+                    ]
+                  }
+                },
+                "required": [
+                  "environment",
+                  "resolution"
+                ]
+              },
+              "disk_max_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Maximum writable disk size in MiB.",
+                "nullable": true
+              },
+              "disk_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Writable disk size in MiB."
+              },
+              "error": {
+                "type": "string",
+                "description": "Failure detail, or null when no failure is recorded.",
+                "nullable": true
+              },
+              "forked_from": {
+                "type": "string",
+                "description": "Source sandbox ID when this sandbox is a fork.",
+                "nullable": true
+              },
+              "gpu_count": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Number of attached GPUs.",
+                "nullable": true
+              },
+              "id": {
+                "type": "string",
+                "description": "The sandbox ID."
+              },
+              "image": {
+                "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Image used to create a sandbox.",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The image ID."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The image name, when one is assigned.",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "image_build_id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Build ID associated with the sandbox image.",
+                "nullable": true
+              },
+              "image_ref": {
+                "type": "string",
+                "description": "The original image reference when no image resource is associated.",
+                "nullable": true
+              },
+              "imported_from": {
+                "type": "object",
+                "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "The resource's ID on the source platform."
+                  },
+                  "platform": {
+                    "type": "string",
+                    "description": "The source platform. `v0` (Daytona v0) is the only value."
+                  }
+                },
+                "required": [
+                  "platform",
+                  "id"
+                ]
+              },
+              "kvm": {
+                "type": "boolean",
+                "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
+                "nullable": true
+              },
+              "labels": {
+                "type": "object",
+                "description": "User-defined sandbox labels.",
+                "additional_properties": {
+                  "type": "string"
+                },
+                "open": true,
+                "nullable": true
+              },
+              "last_activity_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When activity was last observed.",
+                "nullable": true
+              },
+              "lifecycle_policy": {
+                "description": "Automatic timeout and idle-expiry behavior.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
+                    "properties": {
+                      "idle_expiry_seconds": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Configured idle expiry in seconds.",
+                        "nullable": true
+                      },
+                      "idle_timeout_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
+                        "nullable": true
+                      },
+                      "last_activity_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When activity was last observed, or null when no activity is recorded.",
+                        "nullable": true
+                      },
+                      "last_activity_source": {
+                        "type": "string",
+                        "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
+                        "nullable": true
+                      },
+                      "on_idle_timeout": {
+                        "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
+                        "one_of": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                            "enum": [
+                              "stop",
+                              "pause",
+                              "delete"
+                            ],
+                            "open_enum": true
+                          }
+                        ]
+                      },
+                      "on_timeout": {
+                        "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
+                        "one_of": [
+                          {
+                            "type": "null"
+                          },
+                          {
+                            "type": "string",
+                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                            "enum": [
+                              "stop",
+                              "pause",
+                              "delete"
+                            ],
+                            "open_enum": true
+                          }
+                        ]
+                      },
+                      "timeout_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Absolute timeout deadline, or null when no timeout is armed.",
+                        "nullable": true
+                      },
+                      "timeout_seconds": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Configured timeout in seconds.",
+                        "nullable": true
+                      },
+                      "wake_on_request": {
+                        "type": "boolean",
+                        "description": "Whether incoming traffic resumes the sandbox."
+                      }
+                    },
+                    "required": [
+                      "wake_on_request"
+                    ]
+                  }
+                ]
+              },
+              "mac_boot_mode": {
+                "type": "string",
+                "description": "How a macOS sandbox resumed; absent when it has not resumed.",
+                "nullable": true
+              },
+              "memory_max_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Maximum memory in MiB.",
+                "nullable": true
+              },
+              "memory_mib": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Reserved memory in MiB."
+              },
+              "name": {
+                "type": "string",
+                "description": "The sandbox name."
+              },
+              "persistent": {
+                "type": "boolean",
+                "description": "Whether the sandbox keeps its disk across stop and start.",
+                "nullable": true
+              },
+              "port_map": {
+                "type": "array",
+                "description": "Port assignments reported for the sandbox.",
+                "items": {
+                  "type": "object",
+                  "description": "A port the platform exposes for a sandbox.",
+                  "properties": {
+                    "host_port": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "The port exposed on the platform side.",
+                      "minimum": 1,
+                      "maximum": 65535
+                    },
+                    "proto": {
+                      "type": "string",
+                      "description": "The transport protocol.",
+                      "enum": [
+                        "tcp",
+                        "udp"
+                      ],
+                      "open_enum": true
+                    },
+                    "vm_port": {
+                      "type": "integer",
+                      "format": "int32",
+                      "description": "The port inside the sandbox.",
+                      "minimum": 1,
+                      "maximum": 65535
+                    }
+                  },
+                  "required": [
+                    "host_port",
+                    "vm_port",
+                    "proto"
+                  ]
+                }
+              },
+              "region_id": {
+                "type": "string",
+                "description": "The region the sandbox runs in."
+              },
+              "reservation_id": {
+                "type": "string",
+                "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
+                "nullable": true
+              },
+              "snapshot": {
+                "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "Snapshot used to create a sandbox.",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "description": "The snapshot ID."
+                      },
+                      "name": {
+                        "type": "string",
+                        "description": "The snapshot name, when one is assigned.",
+                        "nullable": true
+                      }
+                    },
+                    "required": [
+                      "id"
+                    ]
+                  }
+                ]
+              },
+              "spot": {
+                "type": "boolean",
+                "description": "Whether discounted interruptible capacity was requested.",
+                "nullable": true
+              },
+              "spot_evicted_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
+                "nullable": true
+              },
+              "ssh_gateway_host": {
+                "type": "string",
+                "description": "SSH gateway host for the sandbox region.",
+                "nullable": true
+              },
+              "ssh_gateway_port": {
+                "type": "integer",
+                "format": "int32",
+                "description": "SSH gateway port for the sandbox region.",
+                "nullable": true,
+                "minimum": 0
+              },
+              "started_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox most recently started.",
+                "nullable": true
+              },
+              "status": {
+                "type": "string",
+                "description": "Current lifecycle status."
+              },
+              "stopped_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox most recently stopped.",
+                "nullable": true
+              },
+              "toolbox_proxy_url": {
+                "type": "string",
+                "description": "Base URL for sandbox tools.",
+                "nullable": true
+              },
+              "updated_at": {
+                "type": "string",
+                "format": "date-time",
+                "description": "When the sandbox was last updated.",
+                "nullable": true
+              },
+              "user": {
+                "type": "string",
+                "description": "Default operating-system user.",
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "status",
+              "cpu",
+              "memory_mib",
+              "disk_mib",
+              "cores_max",
+              "port_map",
+              "region_id",
+              "class"
+            ]
+          }
+        }
+      },
+      "required": [
+        "sandboxes"
+      ]
+    },
     "3a4e9f93f3d771c7": {
       "type": "object",
       "description": "The result of importing a Daytona v0 sandbox.",
@@ -6290,455 +7513,6 @@
         "v0_labeled",
         "warnings",
         "secret_env_vars"
-      ]
-    },
-    "3e0a1dbb08869f94": {
-      "type": "object",
-      "description": "A sandbox and its current configuration.",
-      "properties": {
-        "class": {
-          "type": "string",
-          "description": "Sandbox class.",
-          "enum": [
-            "linux",
-            "macos"
-          ],
-          "open_enum": true
-        },
-        "cores_max": {
-          "type": "number",
-          "format": "double",
-          "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
-        },
-        "cpu": {
-          "type": "number",
-          "format": "double",
-          "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
-        },
-        "create_timeout_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "Create deadline; absent after the sandbox reaches its target status.",
-          "nullable": true
-        },
-        "created_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox was created.",
-          "nullable": true
-        },
-        "data_policy": {
-          "type": "string",
-          "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
-          "enum": [
-            "standard",
-            "zdr"
-          ],
-          "open_enum": true
-        },
-        "deleted_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
-        },
-        "desktop": {
-          "type": "object",
-          "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, and\nfrom batch-wait (`GET /sandboxes/batch-wait`) snapshots.",
-          "properties": {
-            "environment": {
-              "type": "string",
-              "description": "Desktop session the sandbox was created with.",
-              "enum": [
-                "xfce",
-                "gnome"
-              ],
-              "open_enum": true
-            },
-            "resolution": {
-              "type": "object",
-              "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
-              "properties": {
-                "height": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Height in pixels.",
-                  "minimum": 0
-                },
-                "width": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Width in pixels.",
-                  "minimum": 0
-                }
-              },
-              "required": [
-                "width",
-                "height"
-              ]
-            }
-          },
-          "required": [
-            "environment",
-            "resolution"
-          ]
-        },
-        "disk_max_mib": {
-          "type": "integer",
-          "format": "int32",
-          "description": "Maximum writable disk size in MiB.",
-          "nullable": true
-        },
-        "disk_mib": {
-          "type": "integer",
-          "format": "int32",
-          "description": "Writable disk size in MiB."
-        },
-        "error": {
-          "type": "string",
-          "description": "Failure detail, or null when no failure is recorded.",
-          "nullable": true
-        },
-        "forked_from": {
-          "type": "string",
-          "description": "Source sandbox ID when this sandbox is a fork.",
-          "nullable": true
-        },
-        "id": {
-          "type": "string",
-          "description": "The sandbox ID."
-        },
-        "image": {
-          "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "Image used to create a sandbox.",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "description": "The image ID."
-                },
-                "name": {
-                  "type": "string",
-                  "description": "The image name, when one is assigned.",
-                  "nullable": true
-                }
-              },
-              "required": [
-                "id"
-              ]
-            }
-          ]
-        },
-        "image_build_id": {
-          "type": "string",
-          "format": "uuid",
-          "description": "Build ID associated with the sandbox image.",
-          "nullable": true
-        },
-        "image_ref": {
-          "type": "string",
-          "description": "The original image reference when no image resource is associated.",
-          "nullable": true
-        },
-        "imported_from": {
-          "type": "object",
-          "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
-          "properties": {
-            "id": {
-              "type": "string",
-              "description": "The resource's ID on the source platform."
-            },
-            "platform": {
-              "type": "string",
-              "description": "The source platform. `v0` (Daytona v0) is the only value."
-            }
-          },
-          "required": [
-            "platform",
-            "id"
-          ]
-        },
-        "kvm": {
-          "type": "boolean",
-          "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
-          "nullable": true
-        },
-        "labels": {
-          "type": "object",
-          "description": "User-defined sandbox labels.",
-          "additional_properties": {
-            "type": "string"
-          },
-          "open": true,
-          "nullable": true
-        },
-        "last_activity_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When activity was last observed.",
-          "nullable": true
-        },
-        "lifecycle_policy": {
-          "description": "Automatic timeout and idle-expiry behavior.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
-              "properties": {
-                "idle_expiry_seconds": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Configured idle expiry in seconds.",
-                  "nullable": true
-                },
-                "idle_timeout_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
-                  "nullable": true
-                },
-                "last_activity_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "When activity was last observed, or null when no activity is recorded.",
-                  "nullable": true
-                },
-                "last_activity_source": {
-                  "type": "string",
-                  "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
-                  "nullable": true
-                },
-                "on_idle_timeout": {
-                  "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
-                  "one_of": [
-                    {
-                      "type": "null"
-                    },
-                    {
-                      "type": "string",
-                      "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                      "enum": [
-                        "stop",
-                        "pause",
-                        "delete"
-                      ],
-                      "open_enum": true
-                    }
-                  ]
-                },
-                "on_timeout": {
-                  "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
-                  "one_of": [
-                    {
-                      "type": "null"
-                    },
-                    {
-                      "type": "string",
-                      "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                      "enum": [
-                        "stop",
-                        "pause",
-                        "delete"
-                      ],
-                      "open_enum": true
-                    }
-                  ]
-                },
-                "timeout_at": {
-                  "type": "string",
-                  "format": "date-time",
-                  "description": "Absolute timeout deadline, or null when no timeout is armed.",
-                  "nullable": true
-                },
-                "timeout_seconds": {
-                  "type": "integer",
-                  "format": "int32",
-                  "description": "Configured timeout in seconds.",
-                  "nullable": true
-                },
-                "wake_on_request": {
-                  "type": "boolean",
-                  "description": "Whether incoming traffic resumes the sandbox."
-                }
-              },
-              "required": [
-                "wake_on_request"
-              ]
-            }
-          ]
-        },
-        "mac_boot_mode": {
-          "type": "string",
-          "description": "How a macOS sandbox resumed; absent when it has not resumed.",
-          "nullable": true
-        },
-        "memory_max_mib": {
-          "type": "integer",
-          "format": "int32",
-          "description": "Maximum memory in MiB.",
-          "nullable": true
-        },
-        "memory_mib": {
-          "type": "integer",
-          "format": "int32",
-          "description": "Reserved memory in MiB."
-        },
-        "name": {
-          "type": "string",
-          "description": "The sandbox name."
-        },
-        "persistent": {
-          "type": "boolean",
-          "description": "Whether the sandbox keeps its disk across stop and start.",
-          "nullable": true
-        },
-        "port_map": {
-          "type": "array",
-          "description": "Port assignments reported for the sandbox.",
-          "items": {
-            "type": "object",
-            "description": "A port the platform exposes for a sandbox.",
-            "properties": {
-              "host_port": {
-                "type": "integer",
-                "format": "int32",
-                "description": "The port exposed on the platform side.",
-                "minimum": 1,
-                "maximum": 65535
-              },
-              "proto": {
-                "type": "string",
-                "description": "The transport protocol.",
-                "enum": [
-                  "tcp",
-                  "udp"
-                ],
-                "open_enum": true
-              },
-              "vm_port": {
-                "type": "integer",
-                "format": "int32",
-                "description": "The port inside the sandbox.",
-                "minimum": 1,
-                "maximum": 65535
-              }
-            },
-            "required": [
-              "host_port",
-              "vm_port",
-              "proto"
-            ]
-          }
-        },
-        "region_id": {
-          "type": "string",
-          "description": "The region the sandbox runs in."
-        },
-        "reservation_id": {
-          "type": "string",
-          "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
-          "nullable": true
-        },
-        "snapshot": {
-          "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "Snapshot used to create a sandbox.",
-              "properties": {
-                "id": {
-                  "type": "string",
-                  "description": "The snapshot ID."
-                },
-                "name": {
-                  "type": "string",
-                  "description": "The snapshot name, when one is assigned.",
-                  "nullable": true
-                }
-              },
-              "required": [
-                "id"
-              ]
-            }
-          ]
-        },
-        "spot": {
-          "type": "boolean",
-          "description": "Whether discounted interruptible capacity was requested.",
-          "nullable": true
-        },
-        "spot_evicted_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
-          "nullable": true
-        },
-        "ssh_gateway_host": {
-          "type": "string",
-          "description": "SSH gateway host for the sandbox region.",
-          "nullable": true
-        },
-        "ssh_gateway_port": {
-          "type": "integer",
-          "format": "int32",
-          "description": "SSH gateway port for the sandbox region.",
-          "nullable": true,
-          "minimum": 0
-        },
-        "started_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox most recently started.",
-          "nullable": true
-        },
-        "status": {
-          "type": "string",
-          "description": "Current lifecycle status."
-        },
-        "stopped_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox most recently stopped.",
-          "nullable": true
-        },
-        "toolbox_proxy_url": {
-          "type": "string",
-          "description": "Base URL for sandbox tools.",
-          "nullable": true
-        },
-        "updated_at": {
-          "type": "string",
-          "format": "date-time",
-          "description": "When the sandbox was last updated.",
-          "nullable": true
-        },
-        "user": {
-          "type": "string",
-          "description": "Default operating-system user.",
-          "nullable": true
-        }
-      },
-      "required": [
-        "id",
-        "name",
-        "status",
-        "cpu",
-        "memory_mib",
-        "disk_mib",
-        "cores_max",
-        "port_map",
-        "region_id",
-        "class"
       ]
     },
     "3fb738dd17ef1f35": {
@@ -7523,6 +8297,462 @@
       "required": [
         "sandbox_id",
         "usage"
+      ]
+    },
+    "5f579f3d592a17a1": {
+      "type": "object",
+      "description": "A sandbox and its current configuration.",
+      "properties": {
+        "class": {
+          "type": "string",
+          "description": "Sandbox class.",
+          "enum": [
+            "linux",
+            "gpu",
+            "macos"
+          ],
+          "open_enum": true
+        },
+        "cores_max": {
+          "type": "number",
+          "format": "double",
+          "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
+        },
+        "cpu": {
+          "type": "number",
+          "format": "double",
+          "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
+        },
+        "create_timeout_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Create deadline; absent after the sandbox reaches its target status.",
+          "nullable": true
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox was created.",
+          "nullable": true
+        },
+        "data_policy": {
+          "type": "string",
+          "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
+          "enum": [
+            "standard",
+            "zdr"
+          ],
+          "open_enum": true
+        },
+        "deleted_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
+        },
+        "desktop": {
+          "type": "object",
+          "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, and\nfrom batch-wait (`GET /sandboxes/batch-wait`) snapshots.",
+          "properties": {
+            "environment": {
+              "type": "string",
+              "description": "Desktop session the sandbox was created with.",
+              "enum": [
+                "xfce",
+                "gnome"
+              ],
+              "open_enum": true
+            },
+            "resolution": {
+              "type": "object",
+              "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
+              "properties": {
+                "height": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Height in pixels.",
+                  "minimum": 0
+                },
+                "width": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Width in pixels.",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "width",
+                "height"
+              ]
+            }
+          },
+          "required": [
+            "environment",
+            "resolution"
+          ]
+        },
+        "disk_max_mib": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Maximum writable disk size in MiB.",
+          "nullable": true
+        },
+        "disk_mib": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Writable disk size in MiB."
+        },
+        "error": {
+          "type": "string",
+          "description": "Failure detail, or null when no failure is recorded.",
+          "nullable": true
+        },
+        "forked_from": {
+          "type": "string",
+          "description": "Source sandbox ID when this sandbox is a fork.",
+          "nullable": true
+        },
+        "gpu_count": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Number of attached GPUs.",
+          "nullable": true
+        },
+        "id": {
+          "type": "string",
+          "description": "The sandbox ID."
+        },
+        "image": {
+          "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "Image used to create a sandbox.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The image ID."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The image name, when one is assigned.",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        "image_build_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Build ID associated with the sandbox image.",
+          "nullable": true
+        },
+        "image_ref": {
+          "type": "string",
+          "description": "The original image reference when no image resource is associated.",
+          "nullable": true
+        },
+        "imported_from": {
+          "type": "object",
+          "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "The resource's ID on the source platform."
+            },
+            "platform": {
+              "type": "string",
+              "description": "The source platform. `v0` (Daytona v0) is the only value."
+            }
+          },
+          "required": [
+            "platform",
+            "id"
+          ]
+        },
+        "kvm": {
+          "type": "boolean",
+          "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
+          "nullable": true
+        },
+        "labels": {
+          "type": "object",
+          "description": "User-defined sandbox labels.",
+          "additional_properties": {
+            "type": "string"
+          },
+          "open": true,
+          "nullable": true
+        },
+        "last_activity_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When activity was last observed.",
+          "nullable": true
+        },
+        "lifecycle_policy": {
+          "description": "Automatic timeout and idle-expiry behavior.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
+              "properties": {
+                "idle_expiry_seconds": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Configured idle expiry in seconds.",
+                  "nullable": true
+                },
+                "idle_timeout_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
+                  "nullable": true
+                },
+                "last_activity_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "When activity was last observed, or null when no activity is recorded.",
+                  "nullable": true
+                },
+                "last_activity_source": {
+                  "type": "string",
+                  "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
+                  "nullable": true
+                },
+                "on_idle_timeout": {
+                  "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
+                  "one_of": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                      "enum": [
+                        "stop",
+                        "pause",
+                        "delete"
+                      ],
+                      "open_enum": true
+                    }
+                  ]
+                },
+                "on_timeout": {
+                  "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
+                  "one_of": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "string",
+                      "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
+                      "enum": [
+                        "stop",
+                        "pause",
+                        "delete"
+                      ],
+                      "open_enum": true
+                    }
+                  ]
+                },
+                "timeout_at": {
+                  "type": "string",
+                  "format": "date-time",
+                  "description": "Absolute timeout deadline, or null when no timeout is armed.",
+                  "nullable": true
+                },
+                "timeout_seconds": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Configured timeout in seconds.",
+                  "nullable": true
+                },
+                "wake_on_request": {
+                  "type": "boolean",
+                  "description": "Whether incoming traffic resumes the sandbox."
+                }
+              },
+              "required": [
+                "wake_on_request"
+              ]
+            }
+          ]
+        },
+        "mac_boot_mode": {
+          "type": "string",
+          "description": "How a macOS sandbox resumed; absent when it has not resumed.",
+          "nullable": true
+        },
+        "memory_max_mib": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Maximum memory in MiB.",
+          "nullable": true
+        },
+        "memory_mib": {
+          "type": "integer",
+          "format": "int32",
+          "description": "Reserved memory in MiB."
+        },
+        "name": {
+          "type": "string",
+          "description": "The sandbox name."
+        },
+        "persistent": {
+          "type": "boolean",
+          "description": "Whether the sandbox keeps its disk across stop and start.",
+          "nullable": true
+        },
+        "port_map": {
+          "type": "array",
+          "description": "Port assignments reported for the sandbox.",
+          "items": {
+            "type": "object",
+            "description": "A port the platform exposes for a sandbox.",
+            "properties": {
+              "host_port": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The port exposed on the platform side.",
+                "minimum": 1,
+                "maximum": 65535
+              },
+              "proto": {
+                "type": "string",
+                "description": "The transport protocol.",
+                "enum": [
+                  "tcp",
+                  "udp"
+                ],
+                "open_enum": true
+              },
+              "vm_port": {
+                "type": "integer",
+                "format": "int32",
+                "description": "The port inside the sandbox.",
+                "minimum": 1,
+                "maximum": 65535
+              }
+            },
+            "required": [
+              "host_port",
+              "vm_port",
+              "proto"
+            ]
+          }
+        },
+        "region_id": {
+          "type": "string",
+          "description": "The region the sandbox runs in."
+        },
+        "reservation_id": {
+          "type": "string",
+          "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
+          "nullable": true
+        },
+        "snapshot": {
+          "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "Snapshot used to create a sandbox.",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The snapshot ID."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The snapshot name, when one is assigned.",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id"
+              ]
+            }
+          ]
+        },
+        "spot": {
+          "type": "boolean",
+          "description": "Whether discounted interruptible capacity was requested.",
+          "nullable": true
+        },
+        "spot_evicted_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
+          "nullable": true
+        },
+        "ssh_gateway_host": {
+          "type": "string",
+          "description": "SSH gateway host for the sandbox region.",
+          "nullable": true
+        },
+        "ssh_gateway_port": {
+          "type": "integer",
+          "format": "int32",
+          "description": "SSH gateway port for the sandbox region.",
+          "nullable": true,
+          "minimum": 0
+        },
+        "started_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox most recently started.",
+          "nullable": true
+        },
+        "status": {
+          "type": "string",
+          "description": "Current lifecycle status."
+        },
+        "stopped_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox most recently stopped.",
+          "nullable": true
+        },
+        "toolbox_proxy_url": {
+          "type": "string",
+          "description": "Base URL for sandbox tools.",
+          "nullable": true
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "description": "When the sandbox was last updated.",
+          "nullable": true
+        },
+        "user": {
+          "type": "string",
+          "description": "Default operating-system user.",
+          "nullable": true
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "status",
+        "cpu",
+        "memory_mib",
+        "disk_mib",
+        "cores_max",
+        "port_map",
+        "region_id",
+        "class"
       ]
     },
     "6b33f15c17e10051": {
@@ -8391,468 +9621,6 @@
       },
       "required": [
         "targets"
-      ]
-    },
-    "a0b50cea537bad78": {
-      "type": "object",
-      "description": "The requested sandboxes, after the optional wait.",
-      "properties": {
-        "sandboxes": {
-          "type": "array",
-          "description": "The requested sandboxes.",
-          "items": {
-            "type": "object",
-            "description": "A sandbox and its current configuration.",
-            "properties": {
-              "class": {
-                "type": "string",
-                "description": "Sandbox class.",
-                "enum": [
-                  "linux",
-                  "macos"
-                ],
-                "open_enum": true
-              },
-              "cores_max": {
-                "type": "number",
-                "format": "double",
-                "description": "Maximum CPU, in cores (1 core = 2 vCPUs): the size the sandbox boots\nat, a multiple of 0.5."
-              },
-              "cpu": {
-                "type": "number",
-                "format": "double",
-                "description": "Reserved CPU, in cores (1 core = 2 vCPUs)."
-              },
-              "create_timeout_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Create deadline; absent after the sandbox reaches its target status.",
-                "nullable": true
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox was created.",
-                "nullable": true
-              },
-              "data_policy": {
-                "type": "string",
-                "description": "The data policy the sandbox was created under. It never changes: a\nlater change to the project's or organization's policy applies only to\nsandboxes created after it.",
-                "enum": [
-                  "standard",
-                  "zdr"
-                ],
-                "open_enum": true
-              },
-              "deleted_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox was deleted. Present only on `GET /sandboxes/{id}`,\nand only when the status is `deleted`; omitted from batch-wait\n(`GET /sandboxes/batch-wait`) snapshots. A deleted sandbox stays\nreadable for a while after its deletion; after that, reading it\nreturns 404."
-              },
-              "desktop": {
-                "type": "object",
-                "description": "Desktop settings this sandbox was created with: the create request, or for\na restored or forked sandbox the settings captured from its source. Not\nlive state: a desktop restart can change them. GET /computeruse/display/info\nreports the live display size. Omitted when the sandbox has no desktop, and\nfrom batch-wait (`GET /sandboxes/batch-wait`) snapshots.",
-                "properties": {
-                  "environment": {
-                    "type": "string",
-                    "description": "Desktop session the sandbox was created with.",
-                    "enum": [
-                      "xfce",
-                      "gnome"
-                    ],
-                    "open_enum": true
-                  },
-                  "resolution": {
-                    "type": "object",
-                    "description": "Exactly 1024×768, 1280×720, or 1920×1080.",
-                    "properties": {
-                      "height": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Height in pixels.",
-                        "minimum": 0
-                      },
-                      "width": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Width in pixels.",
-                        "minimum": 0
-                      }
-                    },
-                    "required": [
-                      "width",
-                      "height"
-                    ]
-                  }
-                },
-                "required": [
-                  "environment",
-                  "resolution"
-                ]
-              },
-              "disk_max_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Maximum writable disk size in MiB.",
-                "nullable": true
-              },
-              "disk_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Writable disk size in MiB."
-              },
-              "error": {
-                "type": "string",
-                "description": "Failure detail, or null when no failure is recorded.",
-                "nullable": true
-              },
-              "forked_from": {
-                "type": "string",
-                "description": "Source sandbox ID when this sandbox is a fork.",
-                "nullable": true
-              },
-              "id": {
-                "type": "string",
-                "description": "The sandbox ID."
-              },
-              "image": {
-                "description": "The image the sandbox was created from; absent when it was created\nfrom a snapshot.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "Image used to create a sandbox.",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "description": "The image ID."
-                      },
-                      "name": {
-                        "type": "string",
-                        "description": "The image name, when one is assigned.",
-                        "nullable": true
-                      }
-                    },
-                    "required": [
-                      "id"
-                    ]
-                  }
-                ]
-              },
-              "image_build_id": {
-                "type": "string",
-                "format": "uuid",
-                "description": "Build ID associated with the sandbox image.",
-                "nullable": true
-              },
-              "image_ref": {
-                "type": "string",
-                "description": "The original image reference when no image resource is associated.",
-                "nullable": true
-              },
-              "imported_from": {
-                "type": "object",
-                "description": "The platform and sandbox ID this sandbox was imported from; absent for\na sandbox created here.",
-                "properties": {
-                  "id": {
-                    "type": "string",
-                    "description": "The resource's ID on the source platform."
-                  },
-                  "platform": {
-                    "type": "string",
-                    "description": "The source platform. `v0` (Daytona v0) is the only value."
-                  }
-                },
-                "required": [
-                  "platform",
-                  "id"
-                ]
-              },
-              "kvm": {
-                "type": "boolean",
-                "description": "Whether the sandbox was created with nested virtualization (`kvm`), so\nit has `/dev/kvm`.",
-                "nullable": true
-              },
-              "labels": {
-                "type": "object",
-                "description": "User-defined sandbox labels.",
-                "additional_properties": {
-                  "type": "string"
-                },
-                "open": true,
-                "nullable": true
-              },
-              "last_activity_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When activity was last observed.",
-                "nullable": true
-              },
-              "lifecycle_policy": {
-                "description": "Automatic timeout and idle-expiry behavior.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "The sandbox's lifecycle policy: the configured timeout and idle expiry,\nthe deadlines derived from them, and the activity clock.",
-                    "properties": {
-                      "idle_expiry_seconds": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Configured idle expiry in seconds.",
-                        "nullable": true
-                      },
-                      "idle_timeout_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "Absolute idle-expiry deadline, or null when idle expiry is not armed.",
-                        "nullable": true
-                      },
-                      "last_activity_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "When activity was last observed, or null when no activity is recorded.",
-                        "nullable": true
-                      },
-                      "last_activity_source": {
-                        "type": "string",
-                        "description": "The kind of activity most recently observed, such as an explicit idle-timer reset (`api`), a running command, or sandbox traffic. Open vocabulary: treat an unrecognized value as sandbox activity.",
-                        "nullable": true
-                      },
-                      "on_idle_timeout": {
-                        "description": "The action run when the idle expiry elapses, or null when idle expiry\nis not armed.",
-                        "one_of": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "string",
-                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                            "enum": [
-                              "stop",
-                              "pause",
-                              "delete"
-                            ],
-                            "open_enum": true
-                          }
-                        ]
-                      },
-                      "on_timeout": {
-                        "description": "The action run when the timeout expires, or null when no timeout is\narmed.",
-                        "one_of": [
-                          {
-                            "type": "null"
-                          },
-                          {
-                            "type": "string",
-                            "description": "The action a lifecycle trigger fires: `stop`, `pause`, or `delete`.",
-                            "enum": [
-                              "stop",
-                              "pause",
-                              "delete"
-                            ],
-                            "open_enum": true
-                          }
-                        ]
-                      },
-                      "timeout_at": {
-                        "type": "string",
-                        "format": "date-time",
-                        "description": "Absolute timeout deadline, or null when no timeout is armed.",
-                        "nullable": true
-                      },
-                      "timeout_seconds": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Configured timeout in seconds.",
-                        "nullable": true
-                      },
-                      "wake_on_request": {
-                        "type": "boolean",
-                        "description": "Whether incoming traffic resumes the sandbox."
-                      }
-                    },
-                    "required": [
-                      "wake_on_request"
-                    ]
-                  }
-                ]
-              },
-              "mac_boot_mode": {
-                "type": "string",
-                "description": "How a macOS sandbox resumed; absent when it has not resumed.",
-                "nullable": true
-              },
-              "memory_max_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Maximum memory in MiB.",
-                "nullable": true
-              },
-              "memory_mib": {
-                "type": "integer",
-                "format": "int32",
-                "description": "Reserved memory in MiB."
-              },
-              "name": {
-                "type": "string",
-                "description": "The sandbox name."
-              },
-              "persistent": {
-                "type": "boolean",
-                "description": "Whether the sandbox keeps its disk across stop and start.",
-                "nullable": true
-              },
-              "port_map": {
-                "type": "array",
-                "description": "Port assignments reported for the sandbox.",
-                "items": {
-                  "type": "object",
-                  "description": "A port the platform exposes for a sandbox.",
-                  "properties": {
-                    "host_port": {
-                      "type": "integer",
-                      "format": "int32",
-                      "description": "The port exposed on the platform side.",
-                      "minimum": 1,
-                      "maximum": 65535
-                    },
-                    "proto": {
-                      "type": "string",
-                      "description": "The transport protocol.",
-                      "enum": [
-                        "tcp",
-                        "udp"
-                      ],
-                      "open_enum": true
-                    },
-                    "vm_port": {
-                      "type": "integer",
-                      "format": "int32",
-                      "description": "The port inside the sandbox.",
-                      "minimum": 1,
-                      "maximum": 65535
-                    }
-                  },
-                  "required": [
-                    "host_port",
-                    "vm_port",
-                    "proto"
-                  ]
-                }
-              },
-              "region_id": {
-                "type": "string",
-                "description": "The region the sandbox runs in."
-              },
-              "reservation_id": {
-                "type": "string",
-                "description": "The Mac reservation that the macOS sandbox runs on, or ran on last.\nNull before the sandbox first reaches a Mac; absent for other sandbox\nclasses.",
-                "nullable": true
-              },
-              "snapshot": {
-                "description": "The snapshot the sandbox was created from; absent when it was\ncreated from an image.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "Snapshot used to create a sandbox.",
-                    "properties": {
-                      "id": {
-                        "type": "string",
-                        "description": "The snapshot ID."
-                      },
-                      "name": {
-                        "type": "string",
-                        "description": "The snapshot name, when one is assigned.",
-                        "nullable": true
-                      }
-                    },
-                    "required": [
-                      "id"
-                    ]
-                  }
-                ]
-              },
-              "spot": {
-                "type": "boolean",
-                "description": "Whether discounted interruptible capacity was requested.",
-                "nullable": true
-              },
-              "spot_evicted_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When discounted capacity reclaimed the sandbox; absent when it has\nnot been reclaimed.",
-                "nullable": true
-              },
-              "ssh_gateway_host": {
-                "type": "string",
-                "description": "SSH gateway host for the sandbox region.",
-                "nullable": true
-              },
-              "ssh_gateway_port": {
-                "type": "integer",
-                "format": "int32",
-                "description": "SSH gateway port for the sandbox region.",
-                "nullable": true,
-                "minimum": 0
-              },
-              "started_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox most recently started.",
-                "nullable": true
-              },
-              "status": {
-                "type": "string",
-                "description": "Current lifecycle status."
-              },
-              "stopped_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox most recently stopped.",
-                "nullable": true
-              },
-              "toolbox_proxy_url": {
-                "type": "string",
-                "description": "Base URL for sandbox tools.",
-                "nullable": true
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the sandbox was last updated.",
-                "nullable": true
-              },
-              "user": {
-                "type": "string",
-                "description": "Default operating-system user.",
-                "nullable": true
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "status",
-              "cpu",
-              "memory_mib",
-              "disk_mib",
-              "cores_max",
-              "port_map",
-              "region_id",
-              "class"
-            ]
-          }
-        }
-      },
-      "required": [
-        "sandboxes"
       ]
     },
     "a4e4fb1ee6d5f4bb": {
@@ -10038,345 +10806,6 @@
       },
       "required": [
         "volumes"
-      ]
-    },
-    "cc5084555a77fb6c": {
-      "type": "object",
-      "description": "An organization's limits and current usage. Some organization limits are not returned. Daytona determines them for each organization to keep the platform available for everyone. A create that reaches one is refused with `LIMIT_EXCEEDED`; contact support to request a higher limit.",
-      "properties": {
-        "api_keys_per_organization": {
-          "type": "object",
-          "description": "The organization's live API-key limit and current usage.",
-          "properties": {
-            "limit": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-              "nullable": true
-            },
-            "usage": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The current usage counted against the limit."
-            }
-          },
-          "required": [
-            "limit",
-            "usage"
-          ]
-        },
-        "api_keys_per_project": {
-          "type": "object",
-          "description": "The maximum number of live API keys in any one project and the highest current usage.",
-          "properties": {
-            "limit": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-              "nullable": true
-            },
-            "usage": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The current usage counted against the limit."
-            }
-          },
-          "required": [
-            "limit",
-            "usage"
-          ]
-        },
-        "image_builds": {
-          "type": "object",
-          "description": "Concurrent image-build limits.",
-          "properties": {
-            "concurrent": {
-              "type": "object",
-              "description": "The concurrent image-build limit and current usage.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            }
-          },
-          "required": [
-            "concurrent"
-          ]
-        },
-        "mac_reservations": {
-          "type": "object",
-          "description": "Mac reservations the organization holds: pending, active or ending. Renewals do not count again.",
-          "properties": {
-            "limit": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-              "nullable": true
-            },
-            "usage": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The current usage counted against the limit."
-            }
-          },
-          "required": [
-            "limit",
-            "usage"
-          ]
-        },
-        "members": {
-          "description": "Organization member limits. Omitted for project-scoped callers.",
-          "all_of": [
-            {
-              "type": "object",
-              "description": "The member usage limit.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            },
-            {
-              "type": "object",
-              "properties": {
-                "pending_invitations": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "Invitations that reserve a member slot until accepted or declined."
-                }
-              },
-              "required": [
-                "pending_invitations"
-              ]
-            }
-          ]
-        },
-        "sandbox_resources": {
-          "type": "object",
-          "description": "Per-sandbox resource maximums for Linux sandboxes.",
-          "properties": {
-            "max_cores": {
-              "type": "number",
-              "format": "double",
-              "description": "The maximum `cores_max` of one sandbox, in cores (1 core = 2 vCPUs)."
-            },
-            "max_disk_mib": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The maximum `disk_max_mib` of one sandbox, in MiB."
-            },
-            "max_memory_mib": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The maximum `memory_max_mib` of one sandbox, in MiB."
-            }
-          },
-          "required": [
-            "max_cores",
-            "max_memory_mib"
-          ]
-        },
-        "sandbox_timeout": {
-          "type": "object",
-          "description": "Sandbox timeout maximums.",
-          "properties": {
-            "ceiling_seconds": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The highest value the organization's own cap may be set to, in seconds: the plan maximum, or the platform maximum when there is no plan maximum."
-            },
-            "max_seconds": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The longest `timeout_seconds` a sandbox may have now, in seconds: the organization's own cap, bounded by the plan maximum."
-            }
-          },
-          "required": [
-            "max_seconds",
-            "ceiling_seconds"
-          ]
-        },
-        "sandboxes": {
-          "type": "object",
-          "description": "Sandbox count limits.",
-          "properties": {
-            "concurrent": {
-              "type": "object",
-              "description": "The concurrent sandbox limit and current usage.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            },
-            "total": {
-              "type": "object",
-              "description": "The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            }
-          },
-          "required": [
-            "concurrent",
-            "total"
-          ]
-        },
-        "secrets_per_project": {
-          "type": "object",
-          "description": "Always `{\"limit\": null, \"usage\": 0}`. The secrets-per-project limit is not returned, and its usage is not counted.",
-          "properties": {
-            "limit": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-              "nullable": true
-            },
-            "usage": {
-              "type": "integer",
-              "format": "int64",
-              "description": "The current usage counted against the limit."
-            }
-          },
-          "required": [
-            "limit",
-            "usage"
-          ]
-        },
-        "storage": {
-          "type": "object",
-          "description": "Volume, image, and snapshot counts. Their organization limits are not returned.",
-          "properties": {
-            "images": {
-              "type": "object",
-              "description": "The image count. Captured, built, and imported images count; failed images do not. Its organization limit is not returned, so `limit` is always `null`.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            },
-            "snapshots": {
-              "type": "object",
-              "description": "The snapshot count. Failed snapshots do not count. Its organization limit is not returned, so `limit` is always `null`.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            },
-            "volumes": {
-              "type": "object",
-              "description": "The volume count. Deleted volumes do not count. Its organization limit is not returned, so `limit` is always `null`.",
-              "properties": {
-                "limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The effective cap; `null` means no limit, except on a count whose\nlimit is not returned. A ceiling, not a reservation: reaching it\nrefuses new work, but nothing is set aside.",
-                  "nullable": true
-                },
-                "usage": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The current usage counted against the limit."
-                }
-              },
-              "required": [
-                "limit",
-                "usage"
-              ]
-            }
-          },
-          "required": [
-            "volumes",
-            "images",
-            "snapshots"
-          ]
-        }
-      },
-      "required": [
-        "sandboxes",
-        "sandbox_timeout",
-        "image_builds",
-        "storage",
-        "secrets_per_project",
-        "api_keys_per_project",
-        "api_keys_per_organization"
       ]
     },
     "debcc8dc2618c55b": {

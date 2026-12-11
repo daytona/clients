@@ -19,6 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict
 from typing import Any, ClassVar, Dict, List, Optional
+from daytona.v2._gen.api.models.gpu_limits import GpuLimits
 from daytona.v2._gen.api.models.image_build_limits import ImageBuildLimits
 from daytona.v2._gen.api.models.member_limits import MemberLimits
 from daytona.v2._gen.api.models.sandbox_limits import SandboxLimits
@@ -43,6 +44,7 @@ class OrganizationLimits(BaseModel):
     """ # noqa: E501
     api_keys_per_organization: UsageLimit
     api_keys_per_project: UsageLimit
+    gpus: GpuLimits
     image_builds: ImageBuildLimits
     mac_reservations: Optional[UsageLimit] = None
     members: Optional[MemberLimits] = None
@@ -52,7 +54,7 @@ class OrganizationLimits(BaseModel):
     secrets_per_project: UsageLimit
     storage: StorageLimits
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["api_keys_per_organization", "api_keys_per_project", "image_builds", "mac_reservations", "members", "sandbox_resources", "sandbox_timeout", "sandboxes", "secrets_per_project", "storage"]
+    __properties: ClassVar[List[str]] = ["api_keys_per_organization", "api_keys_per_project", "gpus", "image_builds", "mac_reservations", "members", "sandbox_resources", "sandbox_timeout", "sandboxes", "secrets_per_project", "storage"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -103,6 +105,9 @@ class OrganizationLimits(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of api_keys_per_project
         if self.api_keys_per_project:
             _dict['api_keys_per_project'] = self.api_keys_per_project.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of gpus
+        if self.gpus:
+            _dict['gpus'] = self.gpus.to_dict()
         # override the default output from pydantic by calling `to_dict()` of image_builds
         if self.image_builds:
             _dict['image_builds'] = self.image_builds.to_dict()
@@ -146,6 +151,7 @@ class OrganizationLimits(BaseModel):
         _obj = cls.model_validate({
             "api_keys_per_organization": UsageLimit.from_dict(obj["api_keys_per_organization"]) if obj.get("api_keys_per_organization") is not None else None,
             "api_keys_per_project": UsageLimit.from_dict(obj["api_keys_per_project"]) if obj.get("api_keys_per_project") is not None else None,
+            "gpus": GpuLimits.from_dict(obj["gpus"]) if obj.get("gpus") is not None else None,
             "image_builds": ImageBuildLimits.from_dict(obj["image_builds"]) if obj.get("image_builds") is not None else None,
             **({"mac_reservations": UsageLimit.from_dict(obj["mac_reservations"]) if obj["mac_reservations"] is not None else None} if "mac_reservations" in obj else {}),
             **({"members": MemberLimits.from_dict(obj["members"]) if obj["members"] is not None else None} if "members" in obj else {}),

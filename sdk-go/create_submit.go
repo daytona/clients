@@ -135,6 +135,9 @@ func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox,
 	}
 	if persistent, parseErr := field[bool](object, "persistent", true); parseErr == nil {
 		init.Info.Persistent = &persistent
+	} else if prepared.ephemeral {
+		ephemeral := false
+		init.Info.Persistent = &ephemeral
 	}
 	if init.Info.Region == "" {
 		init.Info.Region = regionOf(id)

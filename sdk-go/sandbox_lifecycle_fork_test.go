@@ -202,3 +202,29 @@ func TestForkRefusesUnknownClassesBeforeSubmission(t *testing.T) {
 		})
 	}
 }
+
+func TestForkRefusesGPUSandboxesBeforeSubmission(t *testing.T) {
+	for _, known := range []bool{false, true} {
+		t.Run(map[bool]string{false: "read as gpu", true: "known gpu"}[known], func(t *testing.T) {
+			// Given
+			detail := sandboxFixture("source")
+			detail["class"] = "gpu"
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/source": jsonHandler(t, detail)})
+			sandbox := newForkTestSource(t, fake)
+			if known {
+				sandbox.info.Class, sandbox.info.RawClass = SandboxClassGPU, "gpu"
+			}
+			// When
+			_, err := sandbox.Fork(t.Context(), nil)
+			// Then
+			require.ErrorIs(t, err, ErrUnsupportedOperation)
+			require.ErrorContains(t, err, "unsupported sandbox class gpu")
+			if known {
+				require.Empty(t, fake.requests())
+			} else {
+				require.Len(t, fake.requests(), 1)
+				require.Equal(t, http.MethodGet, fake.requests()[0].Method)
+			}
+		})
+	}
+}

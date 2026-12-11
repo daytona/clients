@@ -23,6 +23,7 @@ func limitsFixture() map[string]any {
 			Concurrent: gen.UsageLimit{Usage: 4, Limit: &concurrent},
 			Total:      gen.UsageLimit{Usage: 9, Limit: &total},
 		},
+		"gpus":              gen.GpuLimits{Concurrent: gen.UsageLimit{Usage: 0}},
 		"sandbox_resources": map[string]any{"max_cores": 2.5, "max_memory_mib": 8192},
 		"sandbox_timeout":   map[string]any{"max_seconds": 3600, "ceiling_seconds": 86400},
 		"image_builds":      map[string]any{"concurrent": usageLimit(1, nil)},
