@@ -43,7 +43,11 @@ type SandboxInfo struct {
 	// Refresh, and List and Search items. Nil for a sandbox without a desktop,
 	// and on a Create or Fork handle until a read (Refresh), since those
 	// responses have no such field. A wait's batched read, whose items omit
-	// it, keeps the value the handle has.
+	// it, keeps the value the handle has. A List or Search item also keeps
+	// its own value when the detail read for its toolbox omits the field,
+	// while Refresh takes the detail as it is: one that omits the field
+	// clears the value. A detail of a sandbox with a desktop always carries
+	// it.
 	Desktop *DesktopSettings
 	// Spot reports interruptible capacity; nil means not reported.
 	Spot *bool
