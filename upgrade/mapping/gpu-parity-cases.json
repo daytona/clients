@@ -56,6 +56,12 @@
       "expect": [{ "create": "plain" }, { "read": "H100" }]
     },
     {
+      "name": "a negative count, which 0.x refused as v2 does",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=-1, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: -1, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "gpu", "type": "h100", "count": "-1", "notes": [] }]
+    },
+    {
       "name": "a Dockerfile image",
       "py": "client.create(CreateSandboxFromImageParams(image=Image.from_dockerfile(\"Dockerfile\"), resources=Resources(gpu=1)))",
       "ts": "await client.create({ image: Image.fromDockerfile('Dockerfile'), resources: { gpu: 1 } });",
