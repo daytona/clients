@@ -205,7 +205,7 @@ func TestSandboxCreateGpu_helpIsPublicAndComplete(t *testing.T) {
 		"--gpu-count N number of GPUs, each a whole card no other sandbox uses (gb10 takes 1) (default 1)",
 		"--on-lifecycle-timeout ACTION action when --lifecycle-timeout elapses: delete (a GPU sandbox is never persistent)",
 		"--on-idle-timeout ACTION action when --idle-timeout elapses: delete (a GPU sandbox is never persistent)",
-		"GPU sandboxes must be enabled for the organization.",
+		"GPU sandboxes must be enabled for the organization (otherwise the API answers 403 FEATURE_NOT_ENABLED, exit 4).",
 		"The sandbox detail shows the class the platform reports (gpu, or linux for a DGX Spark sandbox) and gpu_count.",
 		"daytona sandbox create-gpu cuda-image --gpu-type h100 --gpu-count 2",
 		"daytona sandbox create-gpu cuda-image --gpu-type gb10",

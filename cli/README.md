@@ -455,7 +455,8 @@ intermediate `stopped` state. A fork of a paused or stopped source waits for
 
 `sandbox create-gpu <image>` (`POST /sandboxes/gpu`) creates a sandbox with
 GPUs passed through, from a registered image name or `img_` ID. GPU sandboxes
-must be enabled for the organization.
+must be enabled for the organization; otherwise the API answers 403
+`FEATURE_NOT_ENABLED` (exit 4).
 
 ```sh
 daytona sandbox create-gpu cuda-image --gpu-type h100 --gpu-count 2
@@ -480,7 +481,8 @@ network-policy flags, the lifecycle flags, `--server-wait`, `--create-ttl`,
 `--idempotency-key`, `--region` and `--file`. GPU sandboxes are never
 persistent: `stop`, `start`, `pause` and `resume` do not apply,
 `--on-lifecycle-timeout` and `--on-idle-timeout` take only `delete`, and
-`sandbox fork` refuses a GPU sandbox (exit 6). `sandbox logs` and `sandbox cp`
+`sandbox fork` refuses a sandbox of class `gpu` (exit 6); a DGX Spark sandbox
+reports `linux`, and the API refuses its fork. `sandbox logs` and `sandbox cp`
 work as on a Linux sandbox. Delete a GPU sandbox when you are done with it.
 
 A `gb10` create takes `--gpu-count 1`, an image imported from a registry and
@@ -489,10 +491,12 @@ no other type beside `gb10`, and takes no `--env`, `--secret`, `--user`,
 Spark in the region holds one, the create is refused with 503
 `SERVICE_UNAVAILABLE`; retry after one is deleted.
 
-`sandbox get` and the other commands that print a sandbox show the class the
-platform reports (`gpu` for passed-through cards; a DGX Spark sandbox is
+The detail view of one sandbox (`sandbox get`, and `create`, `wait` and the
+lifecycle actions when they print the sandbox) shows the class the platform
+reports (`gpu` for passed-through cards; a DGX Spark sandbox is
 expected to report `linux`) and `gpu_count` whenever the API reports a GPU
-count, `0` included. The JSON output is the API's, with `gpu_count` as sent.
+count, `0` included; the MCP server's sandbox summaries carry it too. The
+JSON output is the API's, with `gpu_count` as sent.
 
 ### Custom roles
 

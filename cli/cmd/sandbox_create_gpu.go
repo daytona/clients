@@ -21,7 +21,7 @@ func newSandboxCreateGpuCommand() *cobra.Command {
 	return newCreateSurfaceCommand(createSurface{
 		use: "create-gpu <image>", short: "Create a GPU sandbox from an image",
 		long: "Create a sandbox with GPUs passed through, from a registered image name or img_… id (POST /sandboxes/gpu). The SDK twin is create_gpu(image, …).\n" +
-			"GPU sandboxes must be enabled for the organization. They are never persistent: stop, start, pause and resume do not apply, the only lifecycle action is delete, and a GPU sandbox cannot be forked. Delete it when you are done with it.\n" +
+			"GPU sandboxes must be enabled for the organization (otherwise the API answers 403 FEATURE_NOT_ENABLED, exit 4). They are never persistent: stop, start, pause and resume do not apply, the only lifecycle action is delete, and a GPU sandbox cannot be forked. Delete it when you are done with it.\n" +
 			"--gpu-type lists the GPU types in order of preference: gb10 (a whole NVIDIA DGX Spark), h100, or any other type name, sent as given; without it the platform picks its default type. The API validates the types and the count, and names the valid values when it refuses one.\n" +
 			"A gb10 create takes --gpu-count 1, an image imported from a registry, and no other type beside gb10, and takes no --env, --secret, --user, --port or --volume yet. A DGX Spark runs one sandbox at a time: when every Spark in the region holds one, the create is refused with 503 SERVICE_UNAVAILABLE; retry after one is deleted.\n" +
 			"The sandbox detail shows the class the platform reports (gpu, or linux for a DGX Spark sandbox) and gpu_count.\n" +
