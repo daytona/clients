@@ -140,6 +140,8 @@ test('the GPU create forms carry the GPU arguments and the guide shows them', ()
     assert.ok(entry.gpu.notes[language].some((note) => note.includes('lowercase')), language);
     const row = guide.split('\n').find((line) => line.startsWith(`| \`client.${entry.v0[language]}(...)\` with \``) && line.includes(language === 'py' ? '.v2.create_gpu(' : '.v2.createGpu('));
     assert.ok(row, `${language}: no guide row`);
+    // And: the condition names the zero forms that keep the plain create, not only a literal 0.
+    assert.match(row, /numeric literal zero such as 0, 0\.0 or -0/, language);
     // And: the row carries the note for a count that is not a literal and the Dockerfile-image build step.
     assert.ok(row.includes(mapping.gpu[language].countAsWritten), `${language}: no count note`);
     assert.ok(row.includes(language === 'py' ? '.v2.images.build_from_context(' : '.v2.images.buildFromContext('), `${language}: no Dockerfile build step`);
