@@ -6,6 +6,7 @@ package daytona
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -248,4 +249,21 @@ func TestCreateGPU_whenClientIsClosed(t *testing.T) {
 	require.NoError(t, client.Close())
 	_, err := client.CreateGPU(t.Context(), "img_abc", nil)
 	require.ErrorIs(t, err, ErrClientClosed)
+}
+
+func TestGet_whenGPUCountIsOutsideInt32_isAMalformedResponse(t *testing.T) {
+	for _, count := range []int64{1 << 31, -(1 << 31) - 1, 1<<32 + 1} {
+		t.Run(strconv.FormatInt(count, 10), func(t *testing.T) {
+			// Given
+			detail := sparkDetail("sbx")
+			detail["gpu_count"] = count
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, detail)})
+			client := newTestClient(t, fake.Server)
+			// When
+			_, err := client.Get(t.Context(), "sbx", nil)
+			// Then
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.ErrorContains(t, err, "gpu_count")
+		})
+	}
 }

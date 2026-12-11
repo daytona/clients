@@ -116,6 +116,10 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 		if countErr != nil {
 			return countErr
 		}
+		// The contract's int32: wider values would wrap where int is 32 bits.
+		if count < math.MinInt32 || count > math.MaxInt32 {
+			return badRequest("response field gpu_count is not a 32-bit integer")
+		}
 		gpuCount := int(count)
 		result.info.GPUCount = &gpuCount
 	}

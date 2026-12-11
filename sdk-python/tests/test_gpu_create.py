@@ -230,7 +230,12 @@ async def test_a_gb10_create_takes_its_class_from_the_first_read(refresh_first: 
     fork_route = respx.post(f"{BASE}/sandboxes/sbx/fork").mock(
         return_value=httpx.Response(
             202,
-            json={"id": "sbx-fork", "status": "running", "forked_from": "sbx", "toolbox_proxy_url": "https://proxy.invalid/sandboxes"},
+            json={
+                "id": "sbx-fork",
+                "status": "running",
+                "forked_from": "sbx",
+                "toolbox_proxy_url": "https://proxy.invalid/sandboxes",
+            },
         )
     )
     respx.get(f"{BASE}/sandboxes/sbx-fork").mock(
@@ -246,3 +251,16 @@ async def test_a_gb10_create_takes_its_class_from_the_first_read(refresh_first: 
     assert fork_route.call_count == 1
     assert (sandbox.sandbox_class, sandbox.gpu_count) == ("linux", 0)
     assert forked.id == "sbx-fork"
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize("count", [2**31, -(2**31) - 1, 2**32 + 1])
+async def test_a_gpu_count_outside_int32_is_a_malformed_response(count: int) -> None:
+    respx.get(f"{BASE}/sandboxes/sbx").mock(
+        return_value=httpx.Response(200, json={**SPARK_DETAIL, "gpu_count": count})
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(BadRequestError, match="gpu_count") as raised:
+            await root.v2.get("sbx")
+    assert (raised.value.code, raised.value.source) == ("BAD_REQUEST", "SDK")

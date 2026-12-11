@@ -180,3 +180,11 @@ it.each([false, true])('a GB10 create takes its class from the first read (refre
     expect([sandbox.sandboxClass, sandbox.gpuCount]).toEqual(['linux', 0])
   })
 })
+
+it.each([2 ** 31, -(2 ** 31) - 1, 2 ** 32 + 1])('refuses a gpu_count outside int32 (%d) as a malformed response', async (count) => {
+  await withApi([{ status: 200, body: { ...SPARK_DETAIL, gpu_count: count } }], async (_api, client) => {
+    await expect(client.v2.get('sbx')).rejects.toMatchObject({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringMatching(/gpu_count/),
+    })
+  })
+})
