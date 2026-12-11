@@ -304,3 +304,22 @@ def test_a_run_time_load_of_the_sdk_counts_as_an_import_as_in_typescript() -> No
         in loaded.splitlines()
     )
     assert shadowed == []
+
+
+def test_an_import_binding_shadows_only_where_it_is_visible() -> None:
+    # Given a module-level __import__ load next to a function whose parameter
+    # is named __import__, and a function that binds __import__ locally.
+    unrelated, _ = run(
+        "def wrap(__import__):\n"
+        "    return __import__\n"
+        'box = __import__("daytona").Daytona().get("id")\n'
+        'flag = box.gpu_type == "H100"\n'
+    )
+    _, local = run(
+        "def load(__import__):\n"
+        '    return __import__("daytona")\n'
+        'flag = box.gpu_type == "H100"\n'
+    )
+    # Then the parameter only shadows the builtin inside its own function.
+    assert any("compare with \"h100\"" in line for line in unrelated.splitlines())
+    assert local == []

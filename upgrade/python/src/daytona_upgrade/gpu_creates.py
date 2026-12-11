@@ -135,27 +135,57 @@ def loads_sdk(
     if found:
         return True
     walked = list(nodes)
-    shadowed = any(
-        (
-            isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
-            and node.name == "__import__"
+    parents: dict[ast.AST, ast.AST] = {}
+    for node in walked:
+        for child in ast.iter_child_nodes(node):
+            parents[child] = node
+    scoped = (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)
+
+    def scope(node: ast.AST) -> ast.AST | None:
+        """The function, lambda or class whose scope ``node`` is in (``None``
+        for the module)."""
+        parent = parents.get(node)
+        while parent is not None and not isinstance(parent, scoped):
+            parent = parents.get(parent)
+        return parent
+
+    def binds(node: ast.AST) -> bool:
+        return (
+            (
+                isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and node.name == "__import__"
+            )
+            or (
+                isinstance(node, ast.Name)
+                and node.id == "__import__"
+                and isinstance(node.ctx, ast.Store)
+            )
+            or (isinstance(node, ast.alias) and (node.asname or node.name) == "__import__")
+            or (isinstance(node, ast.arg) and node.arg == "__import__")
         )
-        or (
-            isinstance(node, ast.Name)
-            and node.id == "__import__"
-            and isinstance(node.ctx, ast.Store)
-        )
-        or (isinstance(node, ast.alias) and (node.asname or node.name) == "__import__")
-        or (isinstance(node, ast.arg) and node.arg == "__import__")
-        for node in walked
-    )
+
+    binding_scopes = {scope(node) for node in walked if binds(node)}
+
+    def shadowed(call: ast.AST) -> bool:
+        """Whether a binding of ``__import__`` is visible where ``call`` is:
+        in its own scope, an enclosing function's or the module's (a class
+        body's names are not visible inside its methods)."""
+        current = scope(call)
+        first = True
+        while True:
+            if current in binding_scopes and (first or not isinstance(current, ast.ClassDef)):
+                return True
+            if current is None:
+                return False
+            current, first = scope(current), False
+
     for node in walked:
         if not isinstance(node, ast.Call) or not node.args:
             continue
         loader = infer(node.func) == "call:importlib.import_module" or (
             isinstance(node.func, ast.Name)
             and node.func.id == "__import__"
-            and not shadowed
+            and not shadowed(node)
         )
         module = node.args[0]
         if (
