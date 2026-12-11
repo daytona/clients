@@ -57,7 +57,8 @@ function gpuRow(receiver, entry, language) {
     `differs; when the resources ask for GPUs (a ${gpu.count} other than a literal 0, or a ${gpu.type} and no ${gpu.count}; a literal ${gpu.count} of 0 keeps the create above)`,
     ...entry.gpu.notes[language],
     `a ${gpu.count} that is not a numeric literal also gets this note: ${gpu.countAsWritten}`,
-    ...entry.gpu.dockerfileNotes?.[language] ?? [],
+    ...(entry.gpu.dockerfileNotes?.[language] ?? []).map((note) =>
+      `when ${mapping.dockerfileImage[language].parameter} is also ${mapping.dockerfileImage[language].type}.${mapping.dockerfileImage[language].method}(...): ${note}`),
     `${gpu.type}: a 0.x type is passed as its lowercase name (${gpu.gpuType}.${named} becomes ${quote(wire)}); one v2 ${gpu.gpuType} does not name (${gpu.gpuType}.${unnamed} becomes ${quote(unnamedWire.toLowerCase())}) also gets a note`,
     `${language === 'py' ? 'an == or !=' : 'an ===, !==, == or !='} comparison of an uppercase 0.x type name (${quote(mapping.gpu.v0Types[named])}) with a read of a ${gpu.type} field${language === 'py' ? ' (by name or getattr, or its .value)' : ' (by name or a literal key)'} in a file that imports the SDK gets a suggestion to compare with the lowercase name`,
     `any other read of a 0.x ${gpu.gpuType} member (${gpu.gpuType}.${named}) gets a suggestion to use its lowercase type name when the value moves to v2`,

@@ -143,6 +143,11 @@ test('the GPU create forms carry the GPU arguments and the guide shows them', ()
     // And: the row carries the note for a count that is not a literal and the Dockerfile-image build step.
     assert.ok(row.includes(mapping.gpu[language].countAsWritten), `${language}: no count note`);
     assert.ok(row.includes(language === 'py' ? '.v2.images.build_from_context(' : '.v2.images.buildFromContext('), `${language}: no Dockerfile build step`);
+    // And: each Dockerfile-only note names its condition, since the row also covers creates without one.
+    const dockerfile = mapping.dockerfileImage[language];
+    for (const note of entry.gpu.dockerfileNotes[language]) {
+      assert.ok(row.includes(`when ${dockerfile.parameter} is also ${dockerfile.type}.${dockerfile.method}(...): ${note.replaceAll('|', '\\|')}`), `${language}: unconditional ${note}`);
+    }
   }
   // And: the 2.x types are lowercase and the 0.x ones uppercase, keyed by the same member names.
   for (const [name, value] of Object.entries(mapping.gpu.v2Types)) assert.equal(value, value.toLowerCase(), name);
