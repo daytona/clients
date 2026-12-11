@@ -7,15 +7,12 @@ from __future__ import annotations
 
 import ast
 import json
-import re
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 
 from .dockerfile_images import parameters_argument, v0_member
 from .models import GpuResources, Mapping
 from .optional_arguments import marker_positions
-
-_GPU = re.compile("gpu", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -37,10 +34,11 @@ def gpu_create(
 ) -> GpuCreate | None:
     """The GPU arguments of a create whose parameters are an inline
     construction of the 0.x ``parameters`` class with an inline 0.x resources
-    construction that asks for GPUs, or ``None``: a count other than 0, or
-    a type with no count (an explicit count of 0 asks for none, as in 0.x).
-    A ``**`` or ``*`` argument could replace a field, so either defeats the
-    proof."""
+    construction that sets a GPU count or type, or ``None``. A numeric
+    literal count of 0 (``0``, ``0.0``, ``-0``) asks for none, as in 0.x, and
+    keeps the ordinary form; a count that is not a numeric literal may be 0
+    at run time, so it is passed as written with a note. A ``**`` or ``*``
+    argument could replace a field, so either defeats the proof."""
     gpu = mapping.gpu
     if gpu is None or parameters is None or form is None:
         return None
@@ -69,18 +67,20 @@ def gpu_create(
     positions = marker_positions(form)
     count = _argument(resources, gpu.count, positions)
     kind = _argument(resources, gpu.type, positions)
-    asks = (
-        not _is_zero(count)
-        if count is not None and not _is_none(count)
-        else kind is not None and not _is_none(kind)
-    )
-    if not asks:
+    if count is not None and _is_none(count):
+        count = None
+    if kind is not None and _is_none(kind):
+        kind = None
+    # A numeric literal count decides (0 asks for none, as in 0.x); any other
+    # count may be 0 at run time, so the GPU form gets a note saying so.
+    number = None if count is None else _number(count)
+    if (count is None and kind is None) or number == 0:
         return None
     arguments: dict[str, str] = {}
     notes: list[str] = []
-    if count is not None and not _is_none(count):
+    if count is not None:
         arguments[gpu.count] = segment(count) or gpu.count
-    if kind is not None and not _is_none(kind):
+    if kind is not None:
         rendered = _GpuTypes(mapping, gpu, infer, segment)
         arguments[gpu.type] = rendered.expression(kind)
         notes.extend(
@@ -89,17 +89,17 @@ def gpu_create(
         )
         if rendered.as_written:
             notes.append(gpu.as_written)
+    if count is not None and number is None:
+        notes.append(gpu.count_as_written)
     return GpuCreate(arguments, tuple(notes))
 
 
 def gpu_type_comparisons(
-    nodes: Iterable[ast.AST],
-    mapping: Mapping,
-    segment: Callable[[ast.expr], str | None],
+    nodes: Iterable[ast.AST], mapping: Mapping
 ) -> Iterator[tuple[ast.Compare, str]]:
     """Each ``==`` / ``!=`` comparison among ``nodes`` (a module's, already
-    walked) of an uppercase 0.x GPU type name with an operand that names a
-    GPU, and the message for it."""
+    walked) of an uppercase 0.x GPU type name with a read of a ``gpu_type``
+    field (``sandbox.gpu_type``, or its ``.value``), and the message for it."""
     gpu = mapping.gpu
     if gpu is None:
         return
@@ -116,7 +116,7 @@ def gpu_type_comparisons(
                     isinstance(literal, ast.Constant)
                     and isinstance(literal.value, str)
                     and literal.value in names
-                    and _GPU.search(segment(other) or "")
+                    and _reads_type_field(other, gpu.type)
                 ):
                     yield (
                         node,
@@ -126,12 +126,18 @@ def gpu_type_comparisons(
                     )
 
 
+def _reads_type_field(node: ast.expr, field: str) -> bool:
+    if isinstance(node, ast.Attribute) and node.attr == "value":
+        node = node.value
+    return isinstance(node, ast.Attribute) and node.attr == field
+
+
 def gpu_type_reads(
     nodes: Iterable[ast.AST],
     mapping: Mapping,
     infer: Callable[[ast.expr], str],
     converted: Callable[[ast.expr], bool],
-) -> Iterator[tuple[ast.Attribute, str]]:
+) -> Iterator[tuple[ast.Attribute | ast.Subscript, str]]:
     """Each read of a 0.x ``GpuType`` member among ``nodes`` that is not part
     of a create the tool converted, and the message for it: its value is the
     uppercase 0.x name, which v2 does not take."""
@@ -139,25 +145,49 @@ def gpu_type_reads(
     if gpu is None:
         return
     reads = (
-        node
+        (node, name)
         for node in nodes
-        if isinstance(node, ast.Attribute)
-        and isinstance(node.ctx, ast.Load)
-        and node.attr in gpu.v0_types
+        if isinstance(node, (ast.Attribute, ast.Subscript))
+        and (name := v0_gpu_member(node, gpu, mapping, infer)) is not None
     )
-    for node in sorted(reads, key=lambda node: (node.lineno, node.col_offset)):
-        if converted(node) or not v0_member(
-            infer(node), gpu.gpu_type + "." + node.attr, mapping
-        ):
+    for node, name in sorted(
+        reads, key=lambda read: (read[0].lineno, read[0].col_offset)
+    ):
+        if converted(node):
             continue
-        v0 = gpu.v0_types[node.attr]
-        template = gpu.member_read if node.attr in gpu.v2_types else gpu.unnamed_read
+        v0 = gpu.v0_types[name]
+        template = gpu.member_read if name in gpu.v2_types else gpu.unnamed_read
         yield (
             node,
-            template.replace("{name}", node.attr)
+            template.replace("{name}", name)
             .replace("{v0}", _quoted(v0))
-            .replace("{value}", _quoted(gpu.v2_types.get(node.attr, v0.lower()))),
+            .replace("{value}", _quoted(gpu.v2_types.get(name, v0.lower()))),
         )
+
+
+def v0_gpu_member(
+    node: ast.expr,
+    gpu: GpuResources,
+    mapping: Mapping,
+    infer: Callable[[ast.expr], str],
+) -> str | None:
+    """The 0.x ``GpuType`` member ``node`` reads, by attribute
+    (``GpuType.H100``) or by name (``GpuType["H100"]``), or ``None``."""
+    if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load):
+        name, kind = node.attr, infer(node)
+    elif (
+        isinstance(node, ast.Subscript)
+        and isinstance(node.ctx, ast.Load)
+        and isinstance(node.slice, ast.Constant)
+        and isinstance(node.slice.value, str)
+    ):
+        name = node.slice.value
+        kind = infer(node.value) + "." + name
+    else:
+        return None
+    if name in gpu.v0_types and v0_member(kind, gpu.gpu_type + "." + name, mapping):
+        return name
+    return None
 
 
 class _GpuTypes:
@@ -212,13 +242,7 @@ class _GpuTypes:
 
     def member(self, node: ast.expr) -> str | None:
         """The 0.x GpuType member ``node`` provably is."""
-        kind = self.infer(node)
-        member = kind.rsplit(".", 1)[-1]
-        if member in self.gpu.v0_types and v0_member(
-            kind, self.gpu.gpu_type + "." + member, self.mapping
-        ):
-            return member
-        return None
+        return v0_gpu_member(node, self.gpu, self.mapping, self.infer)
 
 
 def _argument(call: ast.Call, name: str, positions: dict[str, int]) -> ast.expr | None:
@@ -235,10 +259,23 @@ def _is_none(node: ast.expr) -> bool:
     return isinstance(node, ast.Constant) and node.value is None
 
 
-def _is_zero(node: ast.expr) -> bool:
-    return (
-        isinstance(node, ast.Constant) and type(node.value) is int and node.value == 0
-    )
+def _number(node: ast.expr) -> int | float | None:
+    """The value of a numeric literal, signed or not, as TypeScript reads
+    one: ``0``, ``0.0``, ``-0`` and ``+0`` are all 0."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+        value = _number(node.operand)
+        return (
+            None
+            if value is None
+            else -value
+            if isinstance(node.op, ast.USub)
+            else value
+        )
+    if isinstance(node, ast.Constant):
+        value = node.value
+        if type(value) is int or type(value) is float:
+            return value
+    return None
 
 
 def _quoted(value: str) -> str:

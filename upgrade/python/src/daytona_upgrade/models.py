@@ -83,6 +83,8 @@ class Suggestion:
     gpu_form: str | None = None
     gpu_notes: tuple[str, ...] | None = None
     gpu_parameters: str | None = None
+    # The notes added to the GPU form when the image is a 0.x Dockerfile image.
+    gpu_dockerfile_notes: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -106,6 +108,7 @@ class GpuResources:
     type: str
     unnamed: str
     as_written: str
+    count_as_written: str
     comparison: str
     member_read: str
     unnamed_read: str
@@ -235,6 +238,9 @@ def load_mapping(path: Path | None = None, tool_version: str | None = None) -> M
             entry["gpu"]["v2"]["py"] if "gpu" in entry else None,
             tuple(entry["gpu"]["notes"]["py"]) if "gpu" in entry else None,
             entry["gpu"]["parameters"]["py"] if "gpu" in entry else None,
+            tuple(entry["gpu"]["dockerfileNotes"]["py"])
+            if "dockerfileNotes" in entry.get("gpu", {})
+            else None,
         )
         for entry in raw["suggestions"]
     )
@@ -283,6 +289,7 @@ def load_mapping(path: Path | None = None, tool_version: str | None = None) -> M
             gpu["py"]["type"],
             gpu["py"]["unnamed"],
             gpu["py"]["asWritten"],
+            gpu["py"]["countAsWritten"],
             gpu["py"]["comparison"],
             gpu["py"]["memberRead"],
             gpu["py"]["unnamedRead"],

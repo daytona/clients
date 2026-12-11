@@ -49,7 +49,9 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
   const gpuNote = (node: Node, message: string): void => {
     items.push({ ...location(node, root), kind: 'suggestion', message });
     const owner = statement(node);
-    blocks.set(owner, [...new Set([...(blocks.get(owner) ?? []), `daytona-v2: ${message}`])]);
+    const block = blocks.get(owner) ?? [];
+    // Only this message is deduplicated: other suggestions' blocks may repeat lines.
+    if (!block.includes(`daytona-v2: ${message}`)) blocks.set(owner, [...block, `daytona-v2: ${message}`]);
   };
   for (const [node, message] of gpuTypeComparisons(source, mapping)) gpuNote(node, message);
   const gpuCalls = new Set<Node>();
@@ -208,9 +210,13 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
       const serviceForm = !ownerSandbox && servicePath.length ? filled.replaceAll(`{sandbox}.${servicePath.join('.')}`, receiver) : filled;
       return displayText(serviceForm.replaceAll('{client}', client).replaceAll('{sandbox}', sandbox));
     };
-    const variant = gpu !== undefined ? entry.gpu
-      : entry.dockerfileImage !== undefined && passesDockerfileImage(call, mapping) ? entry.dockerfileImage : undefined;
+    const dockerfile = entry.dockerfileImage !== undefined && passesDockerfileImage(call, mapping);
+    const variant = gpu !== undefined && entry.gpu !== undefined
+      // A Dockerfile image needs its build step before createGpu too.
+      ? { v2: entry.gpu.v2, notes: { ts: [...entry.gpu.notes.ts, ...dockerfile ? entry.gpu.dockerfileNotes?.ts ?? [] : []] } }
+      : dockerfile ? entry.dockerfileImage : undefined;
     const form = variant?.v2.ts ?? entry.v2.ts;
+    // The notes on how the GPU arguments were rendered quote source text, so no placeholder in them is filled.
     const suggestion: SuggestionReport = { id: entry.id, receiver: entry.receiver, v0: displayText(access.getText()),
       v2: form === null ? null : substitute(form), category: variant === undefined ? entry.category : 'differs',
       notes: [...(variant?.notes.ts ?? entry.notes.ts).map(substitute), ...(gpu?.notes ?? []).map(displayText)],

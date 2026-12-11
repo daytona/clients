@@ -550,6 +550,10 @@ TypeScript tool).
   to the method the row's `v2` form calls, and each of those classes to the
   SDK's v2 exports. Today only
   `ptyHandle.sendInput` is direct.
+- **Shared GPU cases.** `upgrade/mapping/gpu-parity-cases.json` holds 0.x
+  GPU statements in both languages and what both tools report for them;
+  both suites run every case. A change to the GPU suggestions adds or
+  updates a case there.
 - **The `--json` report is public.** `upgrade/mapping/report.schema.json`
   stays open so reports from later 2.x releases still validate: no
   `additionalProperties: false`, and each vocabulary lists its values under

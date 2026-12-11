@@ -59,6 +59,38 @@ test('reports v0 GPU types that are not the pinned GpuType', (context) => {
   assert.match(result.stderr, /gpu\.v0Types: .* is not the pinned GpuType in api-client\/src\/models\/gpu-type\.ts/);
 });
 
+test('reports v0 GPU types in another order as current', (context) => {
+  // Given: a fully covered fixture whose mapping lists the pinned GPU types in reverse order.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', (mapping) => {
+    mapping.gpu.v0Types = Object.fromEntries(Object.entries(mapping.gpu.v0Types).reverse());
+  });
+  // Then: nothing is reported.
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('reports GPU classes that are not v0 exports', (context) => {
+  // Given: a fixture whose 0.x roots no longer export a resources class (Python) and GpuType (TypeScript).
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', (mapping) => {
+    mapping.v0Exports.py = mapping.v0Exports.py.filter((name) => name !== 'CreateSandboxResources');
+    mapping.v0Exports.ts = mapping.v0Exports.ts.filter((name) => name !== 'GpuType');
+  });
+  // Then: each missing class is named for its language.
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^gpu\.py: CreateSandboxResources is not a v0 export$/m);
+  assert.match(result.stderr, /^gpu\.ts: GpuType is not a v0 export$/m);
+});
+
+test('reports a missing 0.x GpuType enum file', (context) => {
+  // Given: a fixture without the TypeScript API client's GpuType.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', () => {}, ['v0/api-client/src/models/gpu-type.ts']);
+  // Then: the missing file is reported, and the Python one is still checked.
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), 'gpu.v0Types: api-client/src/models/gpu-type.ts not found');
+});
+
 for (const [name, mutate, expected] of [
   ['a direct row without a rewrite', (mapping) => { delete mapping.suggestions.find((row) => row.category === 'direct').rewrite; },
     /\$\.suggestions\[\d+\]: missing rewrite/],
@@ -87,10 +119,11 @@ for (const [name, mutate, expected] of [
   });
 }
 
-function checkFixture(context, language, declaration, mutate = () => {}) {
+function checkFixture(context, language, declaration, mutate = () => {}, omit = []) {
   const root = mkdtempSync(join(tmpdir(), 'v0-surface-'));
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const put = (name, text) => {
+    if (omit.includes(name)) return;
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), text);
   };

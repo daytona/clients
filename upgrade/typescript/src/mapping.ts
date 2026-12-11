@@ -41,7 +41,8 @@ function action(value: unknown): ConfigAction {
 function gpuResources(value: Record<string, unknown>): GpuResources {
   return { gpuType: string(value['gpuType']), resources: strings(value['resources']), parameter: string(value['parameter']),
     count: string(value['count']), type: string(value['type']),
-    unnamed: string(value['unnamed']), asWritten: string(value['asWritten']), comparison: string(value['comparison']),
+    unnamed: string(value['unnamed']), asWritten: string(value['asWritten']), countAsWritten: string(value['countAsWritten']),
+    comparison: string(value['comparison']),
     memberRead: string(value['memberRead']), unnamedRead: string(value['unnamedRead']) };
 }
 export function parseMapping(value: unknown): Mapping {
@@ -73,7 +74,9 @@ export function parseMapping(value: unknown): Mapping {
         notes: { ts: strings(object(object(entry['dockerfileImage'])['notes'])['ts']) } } }),
       ...(entry['gpu'] === undefined ? {} : { gpu: {
         v2: { ts: tsName(object(entry['gpu'])['v2']) },
-        notes: { ts: strings(object(object(entry['gpu'])['notes'])['ts']) } } }) };
+        notes: { ts: strings(object(object(entry['gpu'])['notes'])['ts']) },
+        ...(object(entry['gpu'])['dockerfileNotes'] === undefined ? {} : {
+          dockerfileNotes: { ts: strings(object(object(entry['gpu'])['dockerfileNotes'])['ts']) } }) } }) };
   });
   const dockerfileImage = data['dockerfileImage'] === undefined ? undefined : ts(data['dockerfileImage']);
   const gpu = data['gpu'] === undefined ? undefined : object(data['gpu']);

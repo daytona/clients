@@ -300,7 +300,9 @@ if (mapping.gpu) {
     ['api-client/src/models/gpu-type.ts', /^ {4}([A-Z][A-Z0-9_]*): '([^']*)',?$/gm],
   ]) {
     const members = enumMembers(path, pattern);
-    if (members !== undefined && JSON.stringify(members) !== JSON.stringify(mapping.gpu.v0Types)) {
+    // Members are compared as a set of name and value pairs: declaration order is not part of the type.
+    const sorted = (types) => JSON.stringify(Object.entries(types).sort(([left], [right]) => left.localeCompare(right)));
+    if (members !== undefined && sorted(members) !== sorted(mapping.gpu.v0Types)) {
       problems.push(`gpu.v0Types: ${JSON.stringify(mapping.gpu.v0Types)} is not the pinned GpuType in ${path} ${JSON.stringify(members)}`);
     }
   }

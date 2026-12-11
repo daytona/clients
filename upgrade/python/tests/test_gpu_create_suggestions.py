@@ -24,6 +24,10 @@ UNNAMED = (
     "which create_gpu sends unchanged; the API answers 400 naming the valid types "
     "if it does not offer it"
 )
+COUNT_AS_WRITTEN = (
+    "gpu_count is passed as written: if it can be 0, that create asked for no GPUs "
+    "in 0.x, so keep create() for that case (the API refuses a gpu_count below 1)"
+)
 AS_WRITTEN = (
     'gpu_type is passed as written, but v2 GPU type names are lowercase ("h100", not "H100"): '
     "lower-case a 0.x GpuType or an uppercase type name (gpu_type.lower(), or each item of a list)"
@@ -81,11 +85,12 @@ def test_a_type_the_tool_cannot_read_is_passed_as_written_with_a_note() -> None:
     found = creates(
         'client.create(CreateSandboxFromImageParams(image="img", resources=Resources(gpu=count, gpu_type=kind)))\n'
     )
-    # Then both are passed as written, and the note asks for lowercase names.
+    # Then both are passed as written, and the notes ask for lowercase names
+    # and say a count of 0 keeps create().
     assert found[0][0] == (
         "client.v2.create_gpu(image, region=region, gpu_type=kind, gpu_count=count)"
     )
-    assert found[0][1][-1] == AS_WRITTEN
+    assert found[0][1][-2:] == [AS_WRITTEN, COUNT_AS_WRITTEN]
 
 
 def test_the_gpu_create_is_proven_after_the_default_pass_moved_it_to_v0() -> None:
@@ -141,17 +146,18 @@ def test_resources_that_do_not_provably_ask_for_gpus_keep_the_ordinary_form(
 def test_a_comparison_with_an_uppercase_gpu_type_name_gets_a_suggestion_as_in_typescript() -> (
     None
 ):
-    # Given comparisons with 0.x type names, of operands that name a GPU or do not.
+    # Given comparisons with 0.x type names, of gpu_type field reads (or
+    # their .value) and of other operands.
     source, items = run(
         HEADER + "sandbox = client.create()\n"
-        'if sandbox.gpu_type == "H100" or "RTX-4090" != sdk.GpuType.RTX_4090:\n'
+        'if sandbox.gpu_type == "H100" or "RTX-4090" != sandbox.gpu_type.value or sdk.GpuType.RTX_4090:\n'
         "    pass\n"
         'same = sandbox.gpu_type == "H100"\n'
-        'other = name == "H100" or sandbox.gpu_type == "h100" or sandbox.gpu_type < "H100"\n'
+        'other = gpu_name == "H100" or sandbox.gpu_type == "h100" or sandbox.gpu_type < "H100" or "B200" == sdk.GpuType.B200\n'
     )
-    # When / Then the two comparisons of a GPU with an uppercase name get one
-    # comment line each on their statement, the 0.x member read gets its own,
-    # and nothing else is flagged.
+    # When / Then the two comparisons of a type field with an uppercase name
+    # get one comment line each on their statement, the 0.x member reads get
+    # their own, and nothing else is flagged.
     messages = [item["message"] for item in items if "suggestion" not in item]
     expected = (
         'v2 GPU type names are lowercase (GpuType.H100 == "h100"): this comparison '
@@ -163,10 +169,12 @@ def test_a_comparison_with_an_uppercase_gpu_type_name_gets_a_suggestion_as_in_ty
         expected.format(literal='"H100"', lower='"h100"'),
         "v2 GpuType does not name RTX_4090: when this value moves to v2, use the "
         'type name "rtx-4090", which create_gpu sends unchanged',
+        "v2 GpuType does not name B200: when this value moves to v2, use the "
+        'type name "b200", which create_gpu sends unchanged',
     ]
     lines = source.splitlines()
     flagged = lines.index(
-        'if sandbox.gpu_type == "H100" or "RTX-4090" != sdk.GpuType.RTX_4090:'
+        'if sandbox.gpu_type == "H100" or "RTX-4090" != sandbox.gpu_type.value or sdk.GpuType.RTX_4090:'
     )
     assert lines[flagged - 3 : flagged] == [
         "# daytona-v2: " + messages[0],
@@ -218,3 +226,37 @@ def test_the_default_pass_adds_no_gpu_guidance() -> None:
     # Then nothing mentions v2 GPU types; the code stays on v0.
     assert "create_gpu" not in source and "lowercase" not in source
     assert not any("lowercase" in item["message"] for item in items)
+
+
+def test_a_comparison_in_a_file_that_does_not_import_the_sdk_gets_no_suggestion() -> (
+    None
+):
+    # Given a file that names Daytona only in a comment and compares a
+    # gpu_type field with an uppercase name.
+    _, items = run('# Runs on a Daytona node.\nflag = node.gpu_type == "H100"\n')
+    # Then nothing is suggested, as in TypeScript.
+    assert items == []
+
+
+def test_a_gpu_type_read_keeps_every_line_of_other_suggestions_on_its_statement() -> (
+    None
+):
+    # Given one statement with two git calls (whose suggestions share lines)
+    # and a 0.x GpuType read.
+    source, _ = run(
+        HEADER + 'sandbox = client.get("id")\n'
+        'results = [sandbox.git.pull("/repo"), sandbox.git.push("/repo"), GpuType.H100]\n'
+    )
+    lines = source.splitlines()
+    statement = next(
+        index for index, line in enumerate(lines) if line.startswith("results = ")
+    )
+    comments: list[str] = []
+    for line in reversed(lines[:statement]):
+        if not line.startswith("# daytona-v2:"):
+            break
+        comments.insert(0, line)
+    # Then both git suggestions keep their docs line, and the GpuType note is
+    # written once, as in TypeScript.
+    assert sum(line.startswith("# daytona-v2:   docs:") for line in comments) == 2
+    assert sum('use "h100"' in line for line in comments) == 1

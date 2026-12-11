@@ -1,0 +1,94 @@
+/*
+ * Copyright Daytona Platforms Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+// Both migration tools report the same GPU suggestions for the same 0.x code:
+// upgrade/mapping/gpu-parity-cases.json holds the cases both suites run.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { expect, it } from 'vitest';
+import type { Report } from '../src/model.js';
+import { loadMapping } from '../src/mapping.js';
+import { invoke, temporaryProject } from './helpers.js';
+
+type Count = string | { readonly py: string; readonly ts: string };
+type Outcome =
+  | { readonly comparison: string }
+  | { readonly read: string }
+  | { readonly create: 'plain' }
+  | { readonly create: 'gpu'; readonly type?: string | readonly string[] | { readonly asWritten: string }; readonly count?: Count; readonly notes: readonly string[] };
+type Case = { readonly name: string; readonly sdk?: boolean; readonly py: string; readonly ts: string; readonly expect: readonly Outcome[] };
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const cases = (JSON.parse(readFileSync(join(here, '../../mapping/gpu-parity-cases.json'), 'utf8')) as { readonly cases: readonly Case[] }).cases;
+const HEADER = `import { Daytona, GpuType, Image } from '@daytonaio/sdk';
+import * as sdk from '@daytonaio/sdk';
+declare const count: number;
+declare const kind: GpuType;
+declare const big: boolean;
+declare const gpuName: string;
+const client = new Daytona();
+`;
+const quoted = (value: string): string => `'${value}'`;
+const fill = (template: string, values: Readonly<Record<string, string>>): string =>
+  Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, () => value), template);
+
+function expected(found: Case): string[] {
+  const mapping = loadMapping();
+  const gpu = mapping.gpu;
+  const entry = mapping.suggestions.find(({ id }) => id === 'client.create');
+  if (gpu === undefined || entry?.gpu === undefined) throw new Error('no GPU mapping');
+  return found.expect.map((outcome) => {
+    if ('comparison' in outcome) return fill(gpu.ts.comparison, { literal: quoted(outcome.comparison), lower: quoted(outcome.comparison.toLowerCase()) });
+    if ('read' in outcome) {
+      const v0 = gpu.v0Types[outcome.read] ?? outcome.read;
+      const v2 = gpu.v2Types[outcome.read];
+      return fill(v2 === undefined ? gpu.ts.unnamedRead : gpu.ts.memberRead, { name: outcome.read, v0: quoted(v0), value: quoted(v2 ?? v0.toLowerCase()) });
+    }
+    if (outcome.create === 'plain') return 'create: client.v2.create(image, { region })';
+    let args = '';
+    const type = outcome.type;
+    if (type !== undefined) {
+      args += `, gpuType: ${typeof type === 'string' ? quoted(type) : Array.isArray(type) ? `[${type.map(quoted).join(', ')}]` : (type as { readonly asWritten: string }).asWritten}`;
+    }
+    if (outcome.count !== undefined) args += `, gpuCount: ${typeof outcome.count === 'string' ? outcome.count : outcome.count.ts}`;
+    const notes = [...entry.gpu?.notes.ts ?? [], ...outcome.notes.includes('dockerfile') ? entry.gpu?.dockerfileNotes?.ts ?? [] : []]
+      .map((note) => note.replaceAll('{client}', 'client'));
+    for (const note of outcome.notes) {
+      if (note.startsWith('unnamed:')) {
+        const [, name = '', value = ''] = note.split(':');
+        notes.push(fill(gpu.ts.unnamed, { name, value: quoted(value) }));
+      } else if (note === 'asWritten') notes.push(gpu.ts.asWritten);
+      else if (note === 'countAsWritten') notes.push(gpu.ts.countAsWritten);
+    }
+    return `create: client.v2.createGpu(image, { region${args} }) ${JSON.stringify(notes)}`;
+  }).sort();
+}
+
+async function reported(found: Case): Promise<string[]> {
+  const header = found.sdk === false ? '' : HEADER;
+  const root = temporaryProject({
+    'package.json': '{"type":"module","dependencies":{"@daytonaio/sdk":"^0.231.1"}}',
+    'tsconfig.json': '{"compilerOptions":{"strict":true,"module":"NodeNext","moduleResolution":"NodeNext"}}',
+    'app.ts': `${header}declare const box: { gpuType: string };\n${found.ts}\n`,
+  });
+  const result = await invoke(root, ['--suggest-v2', '--json']);
+  expect(result.code, result.errors).toBe(0);
+  const report = JSON.parse(result.output) as Report;
+  return report.items.flatMap((item) => {
+    if (item.kind !== 'suggestion') return [];
+    if (item.suggestion === undefined) return [item.message];
+    if (item.suggestion.id !== 'client.create') return [];
+    const text = `create: ${String(item.suggestion.v2)}`;
+    return [text.includes('createGpu') ? `${text} ${JSON.stringify(item.suggestion.notes)}` : text];
+  }).sort();
+}
+
+it.each(cases.map((found) => [found.name, found] as const))('reports %s as the Python tool does', async (_name, found) => {
+  // Given one 0.x statement of the shared cases.
+  // When the TypeScript tool suggests v2 for it.
+  // Then it reports exactly what the case expects of both tools.
+  expect(await reported(found)).toEqual(expected(found));
+});

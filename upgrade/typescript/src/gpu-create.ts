@@ -15,7 +15,6 @@ type Gpu = NonNullable<Mapping['gpu']>;
 /** A create's GPU arguments as v2 takes them, by their 0.x resources names, and the notes on what the rendering changed. */
 export type GpuCreate = { readonly arguments: ReadonlyMap<string, string>; readonly notes: readonly string[] };
 
-const GPU = /gpu/i;
 const EQUALITY = new Set([SyntaxKind.EqualsEqualsEqualsToken, SyntaxKind.ExclamationEqualsEqualsToken,
   SyntaxKind.EqualsEqualsToken, SyntaxKind.ExclamationEqualsToken]);
 
@@ -35,18 +34,39 @@ function isAbsent(node: Node | undefined): boolean {
 }
 
 /**
- * The value of each plain property of an object literal by name, or
- * undefined when a spread, a computed or quoted key, an accessor or a method
- * could replace one (as in passesDockerfileImage).
+ * The value of each plain property of an object literal by name (an
+ * identifier or a quoted key; a later one replaces an earlier one, as at run
+ * time), or undefined when a spread, a computed key, an accessor or a method
+ * could replace one.
  */
 function plainProperties(node: ObjectLiteralExpression): ReadonlyMap<string, Node> | undefined {
   const values = new Map<string, Node>();
   for (const property of node.getProperties()) {
     if (Node.isShorthandPropertyAssignment(property)) values.set(property.getName(), property.getNameNode());
-    else if (Node.isPropertyAssignment(property) && Node.isIdentifier(property.getNameNode())) values.set(property.getName(), property.getInitializerOrThrow());
-    else return undefined;
+    else if (Node.isPropertyAssignment(property)) {
+      const name = property.getNameNode();
+      if (Node.isIdentifier(name)) values.set(name.getText(), property.getInitializerOrThrow());
+      else if (Node.isStringLiteral(name) || Node.isNoSubstitutionTemplateLiteral(name)) values.set(name.getLiteralValue(), property.getInitializerOrThrow());
+      else return undefined;
+    } else return undefined;
   }
-  return values.size === node.getProperties().length ? values : undefined;
+  return values;
+}
+
+/** The value of a numeric literal, signed or not: `0`, `0.0`, `-0` and `+0` are all 0. */
+function numberValue(node: Node): number | undefined {
+  const value = unwrap(node);
+  if (Node.isNumericLiteral(value)) return value.getLiteralValue();
+  if (Node.isPrefixUnaryExpression(value) && (value.getOperatorToken() === SyntaxKind.MinusToken || value.getOperatorToken() === SyntaxKind.PlusToken)) {
+    const operand = numberValue(value.getOperand());
+    return operand === undefined ? undefined : value.getOperatorToken() === SyntaxKind.MinusToken ? -operand : operand;
+  }
+  return undefined;
+}
+
+/** `template` with each placeholder replaced by its value as written (no `$` patterns). */
+function fill(template: string, values: Readonly<Record<string, string>>): string {
+  return Object.entries(values).reduce((text, [name, value]) => text.replaceAll(`{${name}}`, () => value), template);
 }
 
 class GpuTypes {
@@ -88,9 +108,11 @@ class GpuTypes {
 
 /**
  * The GPU arguments of a create whose parameters object is an inline object
- * literal with an inline resources object literal that asks for GPUs (a
- * count other than 0, or a type with no count; an explicit count of 0 asks
- * for none, as in 0.x), as the Python tool's gpu_create proves.
+ * literal with an inline resources object literal that sets a GPU count or
+ * type, as the Python tool's gpu_create proves. A numeric literal count of 0
+ * (`0`, `0.0`, `-0`) asks for none, as in 0.x, and keeps the ordinary form;
+ * a count that is not a numeric literal may be 0 at run time, so it is
+ * passed as written with a note.
  */
 export function gpuCreate(call: CallExpression, mapping: Mapping): GpuCreate | undefined {
   const gpu = mapping.gpu;
@@ -103,38 +125,55 @@ export function gpuCreate(call: CallExpression, mapping: Mapping): GpuCreate | u
   if (literal === undefined || !Node.isObjectLiteralExpression(literal)) return undefined;
   const fields = plainProperties(literal);
   if (fields === undefined) return undefined;
-  const count = fields.get(gpu.ts.count);
-  const kind = fields.get(gpu.ts.type);
-  const zero = (node: Node): boolean => {
-    const value = unwrap(node);
-    return Node.isNumericLiteral(value) && value.getLiteralValue() === 0;
-  };
-  const asks = count !== undefined && !isAbsent(count) ? !zero(count) : kind !== undefined && !isAbsent(kind);
-  if (!asks) return undefined;
+  const given = (node: Node | undefined): Node | undefined => node === undefined || isAbsent(node) ? undefined : node;
+  const count = given(fields.get(gpu.ts.count));
+  const kind = given(fields.get(gpu.ts.type));
+  // A numeric literal count decides (0 asks for none, as in 0.x); any other
+  // count may be 0 at run time, so the GPU form gets a note saying so.
+  const number = count === undefined ? undefined : numberValue(count);
+  if (count === undefined && kind === undefined || number === 0) return undefined;
   const rendered = new Map<string, string>();
   const notes: string[] = [];
-  if (count !== undefined && !isAbsent(count)) rendered.set(gpu.ts.count, count.getText());
-  if (kind !== undefined && !isAbsent(kind)) {
+  if (count !== undefined) rendered.set(gpu.ts.count, count.getText());
+  if (kind !== undefined) {
     const types = new GpuTypes(gpu, mapping);
     rendered.set(gpu.ts.type, types.expression(kind));
-    for (const [name, value] of types.unnamed) notes.push(gpu.ts.unnamed.replaceAll('{name}', name).replaceAll('{value}', quoted(value)));
+    for (const [name, value] of types.unnamed) notes.push(fill(gpu.ts.unnamed, { name, value: quoted(value) }));
     if (types.asWritten) notes.push(gpu.ts.asWritten);
   }
+  if (count !== undefined && number === undefined) notes.push(gpu.ts.countAsWritten);
   return { arguments: rendered, notes };
 }
 
-/** Each equality comparison of an uppercase 0.x GPU type name with an operand that names a GPU, and the message for it. */
+/** Whether the file imports (or requires) an SDK module, as the Python tool's import proof. */
+function importsSdk(source: SourceFile, mapping: Mapping): boolean {
+  const sdk = (module: string): boolean => mapping.v0Modules.ts.old.some((name) => module === name || module.startsWith(`${name}/`));
+  if (source.getImportDeclarations().some((declaration) => sdk(declaration.getModuleSpecifierValue()))) return true;
+  return source.getDescendantsOfKind(SyntaxKind.CallExpression).some((call) => {
+    const [argument] = call.getArguments();
+    return call.getExpression().getText() === 'require' && argument !== undefined && stringValue(argument) !== undefined && sdk(stringValue(argument) ?? '');
+  });
+}
+
+/**
+ * Each equality comparison, in a file that imports the SDK, of an uppercase
+ * 0.x GPU type name with a read of a `gpuType` field, and the message for it.
+ */
 export function gpuTypeComparisons(source: SourceFile, mapping: Mapping): readonly (readonly [BinaryExpression, string])[] {
   const gpu = mapping.gpu;
-  if (gpu === undefined) return [];
+  if (gpu === undefined || !importsSdk(source, mapping)) return [];
   const names = new Set(Object.values(gpu.v0Types));
+  const readsTypeField = (node: Node): boolean => {
+    const value = unwrap(node);
+    return isMemberAccess(value) && memberName(value) === gpu.ts.type;
+  };
   const found: (readonly [BinaryExpression, string])[] = [];
   for (const node of source.getDescendantsOfKind(SyntaxKind.BinaryExpression)) {
     if (!EQUALITY.has(node.getOperatorToken().getKind())) continue;
     for (const [literal, other] of [[node.getLeft(), node.getRight()], [node.getRight(), node.getLeft()]] as const) {
       const value = stringValue(literal);
-      if (value === undefined || !names.has(value) || !GPU.test(other.getText())) continue;
-      found.push([node, gpu.ts.comparison.replaceAll('{literal}', quoted(value)).replaceAll('{lower}', quoted(value.toLowerCase()))]);
+      if (value === undefined || !names.has(value) || !readsTypeField(other)) continue;
+      found.push([node, fill(gpu.ts.comparison, { literal: quoted(value), lower: quoted(value.toLowerCase()) })]);
     }
   }
   return found;
@@ -155,8 +194,7 @@ export function gpuTypeReads(source: SourceFile, mapping: Mapping, converted: (n
     if (name === undefined || !Object.hasOwn(gpu.v0Types, name) || !isV0Class(node.getExpression(), gpu.ts.gpuType, mapping) || converted(node)) continue;
     const v0 = gpu.v0Types[name] ?? name;
     const v2 = gpu.v2Types[name];
-    found.push([node, (v2 === undefined ? gpu.ts.unnamedRead : gpu.ts.memberRead).replaceAll('{name}', name)
-      .replaceAll('{v0}', quoted(v0)).replaceAll('{value}', quoted(v2 ?? v0.toLowerCase()))]);
+    found.push([node, fill(v2 === undefined ? gpu.ts.unnamedRead : gpu.ts.memberRead, { name, v0: quoted(v0), value: quoted(v2 ?? v0.toLowerCase()) })]);
   }
   return found;
 }

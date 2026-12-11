@@ -33,18 +33,30 @@ function noteForms(entry, language) {
   return [...forms];
 }
 
-// The mapping's v2 GPU types are the members and values of each SDK's GpuType.
+// The mapping's v2 GPU types are the members and values of each SDK's GpuType,
+// compared as sets: declaration order is not part of the type.
 export function gpuTypeProblems(mapping, root) {
   if (mapping.gpu === undefined) return [];
-  const expected = Object.entries(mapping.gpu.v2Types);
-  const python = readFileSync(resolve(root, 'sdk-python/src/daytona/v2/types.py'), 'utf8');
-  const body = /^class GpuType\(str, Enum\):\n([\s\S]*?)(?=^\S)/m.exec(python)?.[1] ?? '';
-  const py = [...body.matchAll(/^ {4}([A-Z][A-Z0-9_]*) = "([^"]*)"$/gm)].map(([, name, value]) => [name, value]);
-  const typescript = readFileSync(resolve(root, 'sdk-typescript/src/v2/types.ts'), 'utf8');
-  const ts = [.../^export type GpuType = (.*)$/m.exec(typescript)?.[1].matchAll(/'([^']*)'/g) ?? []].map(([, value]) => value);
+  const expected = Object.entries(mapping.gpu.v2Types).sort(([left], [right]) => left.localeCompare(right));
   const problems = [];
-  if (JSON.stringify(py) !== JSON.stringify(expected)) problems.push(`gpu.v2Types: ${JSON.stringify(Object.fromEntries(expected))} is not the Python GpuType ${JSON.stringify(Object.fromEntries(py))}`);
-  if (JSON.stringify(ts) !== JSON.stringify(expected.map(([, value]) => value))) problems.push(`gpu.v2Types: ${JSON.stringify(expected.map(([, value]) => value))} is not the TypeScript GpuType ${JSON.stringify(ts)}`);
+  const python = readFileSync(resolve(root, 'sdk-python/src/daytona/v2/types.py'), 'utf8');
+  const body = /^class GpuType\(str, Enum\):\n([\s\S]*?)(?=^\S|(?![\s\S]))/m.exec(python)?.[1];
+  if (body === undefined) problems.push('gpu.v2Types: no GpuType class in sdk-python/src/daytona/v2/types.py');
+  else {
+    const py = [...body.matchAll(/^ {4}([A-Z][A-Z0-9_]*) = "([^"]*)"$/gm)].map(([, name, value]) => [name, value]).sort(([left], [right]) => left.localeCompare(right));
+    if (JSON.stringify(py) !== JSON.stringify(expected)) problems.push(`gpu.v2Types: ${JSON.stringify(Object.fromEntries(expected))} is not the Python GpuType ${JSON.stringify(Object.fromEntries(py))}`);
+  }
+  const typescript = readFileSync(resolve(root, 'sdk-typescript/src/v2/types.ts'), 'utf8');
+  const alias = /^export type GpuType = (.*)$/m.exec(typescript)?.[1];
+  // The alias must be a union of string literals only: another arm (`| number`) would widen it.
+  const arms = alias?.split('|').map((arm) => arm.trim());
+  if (arms === undefined) problems.push('gpu.v2Types: no GpuType alias in sdk-typescript/src/v2/types.ts');
+  else if (!arms.every((arm) => /^'[^']*'$/.test(arm))) problems.push(`gpu.v2Types: the TypeScript GpuType is not a union of string literals: ${alias}`);
+  else {
+    const ts = arms.map((arm) => arm.slice(1, -1)).sort();
+    const values = expected.map(([, value]) => value).sort();
+    if (JSON.stringify(ts) !== JSON.stringify(values)) problems.push(`gpu.v2Types: ${JSON.stringify(values)} is not the TypeScript GpuType ${JSON.stringify(ts)}`);
+  }
   return problems;
 }
 
@@ -73,7 +85,8 @@ async function main() {
     ...entry.dockerfileImage === undefined ? [] : [{
       ...entry, id: `${entry.id} (dockerfile image)`, v2: entry.dockerfileImage.v2, notes: entry.dockerfileImage.notes,
     }],
-    ...entry.gpu === undefined ? [] : [{ ...entry, id: `${entry.id} (gpu)`, v2: entry.gpu.v2, notes: entry.gpu.notes }],
+    ...entry.gpu === undefined ? [] : [{ ...entry, id: `${entry.id} (gpu)`, v2: entry.gpu.v2, notes: Object.fromEntries(['py', 'ts'].map((language) =>
+      [language, [...entry.gpu.notes[language], ...entry.gpu.dockerfileNotes?.[language] ?? []]])) }],
   ]);
   const notes = rows.flatMap((entry) => ['py', 'ts'].flatMap((language) =>
     noteForms(entry, language).map((form, index) => ({

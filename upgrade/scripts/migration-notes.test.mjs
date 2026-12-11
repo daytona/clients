@@ -138,8 +138,11 @@ test('the GPU create forms carry the GPU arguments and the guide shows them', ()
     assert.match(entry.gpu.v2[language], new RegExp(`\\[\\[${type}@\\d+\\|`));
     // And: the notes say v2 type names are lowercase, and the guide's row shows the form.
     assert.ok(entry.gpu.notes[language].some((note) => note.includes('lowercase')), language);
-    const row = guide.split('\n').find((line) => line.startsWith(`| \`client.${entry.v0[language]}(...)\` with \``) && line.includes(language === 'py' ? 'create_gpu' : 'createGpu'));
+    const row = guide.split('\n').find((line) => line.startsWith(`| \`client.${entry.v0[language]}(...)\` with \``) && line.includes(language === 'py' ? '.v2.create_gpu(' : '.v2.createGpu('));
     assert.ok(row, `${language}: no guide row`);
+    // And: the row carries the note for a count that is not a literal and the Dockerfile-image build step.
+    assert.ok(row.includes(mapping.gpu[language].countAsWritten), `${language}: no count note`);
+    assert.ok(row.includes(language === 'py' ? '.v2.images.build_from_context(' : '.v2.images.buildFromContext('), `${language}: no Dockerfile build step`);
   }
   // And: the 2.x types are lowercase and the 0.x ones uppercase, keyed by the same member names.
   for (const [name, value] of Object.entries(mapping.gpu.v2Types)) assert.equal(value, value.toLowerCase(), name);

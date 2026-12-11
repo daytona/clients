@@ -22,12 +22,16 @@ export type Suggestion = {
   /** The form and notes for a call whose image parameter provably is a 0.x Dockerfile image. */
   readonly dockerfileImage?: { readonly v2: { readonly ts: string | null }; readonly notes: { readonly ts: readonly string[] } };
   /** The form and notes for a call whose resources provably ask for GPUs. */
-  readonly gpu?: { readonly v2: { readonly ts: string | null }; readonly notes: { readonly ts: readonly string[] } };
+  readonly gpu?: {
+    readonly v2: { readonly ts: string | null }; readonly notes: { readonly ts: readonly string[] };
+    /** The notes added when the call's image is also a 0.x Dockerfile image. */
+    readonly dockerfileNotes?: { readonly ts: readonly string[] };
+  };
 };
 export type GpuResources = {
   readonly gpuType: string; readonly resources: readonly string[]; readonly parameter: string;
   readonly count: string; readonly type: string;
-  readonly unnamed: string; readonly asWritten: string; readonly comparison: string;
+  readonly unnamed: string; readonly asWritten: string; readonly countAsWritten: string; readonly comparison: string;
   readonly memberRead: string; readonly unnamedRead: string;
 };
 export type Mapping = {

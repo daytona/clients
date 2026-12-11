@@ -72,9 +72,12 @@ it('escapes a type name that needs escaping in a string literal', async () => {
 it('passes a type it cannot read as written, with a note', async () => {
   // Given a GPU create whose count and type are variables, one in shorthand.
   const found = await creates("await client.create({ image: 'img', resources: { gpu: count, gpuType: kind } });\n");
-  // Then both are passed as written, and the note asks for lowercase names.
+  // Then both are passed as written, and the notes ask for lowercase names and say a count of 0 keeps create().
   expect(found.map(({ v2 }) => v2)).toEqual(['client.v2.createGpu(image, { region, gpuType: kind, gpuCount: count })']);
-  expect(found[0]?.notes.at(-1)).toBe("gpuType is passed as written, but v2 GPU type names are lowercase ('h100', not 'H100'): lower-case a 0.x GpuType or an uppercase type name (gpuType.toLowerCase(), or each item of an array)");
+  expect(found[0]?.notes.slice(-2)).toEqual([
+    "gpuType is passed as written, but v2 GPU type names are lowercase ('h100', not 'H100'): lower-case a 0.x GpuType or an uppercase type name (gpuType.toLowerCase(), or each item of an array)",
+    'gpuCount is passed as written: if it can be 0, that create asked for no GPUs in 0.x, so keep create() for that case (the API refuses a gpuCount below 1)',
+  ]);
 });
 
 it('proves the GPU create after the default pass moved it to the v0 module', async () => {
@@ -96,7 +99,7 @@ it.each([
   ['a spread that may replace a field', "await client.create({ image: 'img', resources: { gpu: 1, ...rest } });"],
   ['a spread on the parameters', "await client.create({ image: 'img', resources: { gpu: 1 }, ...rest });"],
   ['resources bound to a name', "await client.create({ image: 'img', resources });"],
-  ['a quoted resources key', "await client.create({ image: 'img', 'resources': { gpu: 1 } });"],
+  ['a computed resources key', "await client.create({ image: 'img', ['resources']: { gpu: 1 } });"],
 ])('keeps the ordinary form for %s', async (_name, call) => {
   // Given a create whose resources do not provably ask for GPUs.
   const found = await creates(`${call}\n`);
@@ -105,23 +108,24 @@ it.each([
 });
 
 it('suggests the lowercase name for a comparison with an uppercase GPU type name (as the Python tool)', async () => {
-  // Given comparisons with 0.x type names, of operands that name a GPU or do not.
-  const { report: found, root } = await report(`${HEADER}declare const name: string;
+  // Given comparisons with 0.x type names, of gpuType field reads and of other operands.
+  const { report: found, root } = await report(`${HEADER}declare const gpuName: string;
 const sandbox = await client.create();
-if (sandbox.gpuType === 'H100' || 'RTX-4090' !== sdk.GpuType.RTX_4090) console.log(name);
+if (sandbox.gpuType === 'H100' || 'RTX-4090' !== (sandbox.gpuType as string) || sdk.GpuType.RTX_4090) console.log(gpuName);
 const same = sandbox.gpuType == 'H100';
-const other = name === 'H100' || String(sandbox.gpuType) === 'h100' || String(sandbox.gpuType) < 'H100';
+const other = gpuName === 'H100' || sandbox.gpuType === 'h100' || String(sandbox.gpuType) < 'H100' || 'B200' === sdk.GpuType.B200;
 console.log(same, other);
 `);
-  // When / Then the two comparisons of a GPU with an uppercase name get one comment line each on their statement,
-  // and the 0.x member read gets its own.
+  // When / Then the two comparisons of a type field with an uppercase name get one comment line each on their
+  // statement, the 0.x member reads get their own, and nothing else is flagged.
   const messages = found.items.filter(item => item.kind === 'suggestion' && item.suggestion === undefined).map(item => item.message);
   expect(messages).toEqual([COMPARISON("'H100'", "'h100'"), COMPARISON("'RTX-4090'", "'rtx-4090'"), COMPARISON("'H100'", "'h100'"),
-    "v2 GpuType does not name RTX_4090: when this value moves to v2, use the type name 'rtx-4090', which createGpu sends unchanged"]);
+    "v2 GpuType does not name RTX_4090: when this value moves to v2, use the type name 'rtx-4090', which createGpu sends unchanged",
+    "v2 GpuType does not name B200: when this value moves to v2, use the type name 'b200', which createGpu sends unchanged"]);
   // (--suggest-v2 --json only reports; a run without --json writes the comments.)
   expect((await invoke(root, ['--suggest-v2'])).code).toBe(0);
   const lines = readFileSync(join(root, 'app.ts'), 'utf8').split('\n');
-  const flagged = lines.indexOf("if (sandbox.gpuType === 'H100' || 'RTX-4090' !== sdk.GpuType.RTX_4090) console.log(name);");
+  const flagged = lines.indexOf("if (sandbox.gpuType === 'H100' || 'RTX-4090' !== (sandbox.gpuType as string) || sdk.GpuType.RTX_4090) console.log(gpuName);");
   expect(lines.slice(flagged - 3, flagged)).toEqual([`// daytona-v2: ${messages[0]}`, `// daytona-v2: ${messages[1]}`, `// daytona-v2: ${messages[3]}`]);
   expect(lines[lines.indexOf("const same = sandbox.gpuType == 'H100';") - 1]).toBe(`// daytona-v2: ${messages[0]}`);
 });
@@ -153,4 +157,37 @@ console.log(box.gpuType === 'H100');
   expect(text).not.toContain('createGpu');
   expect(text).not.toContain('lowercase');
   expect(found.items.some(item => item.message.includes('lowercase'))).toBe(false);
+});
+
+it('reads quoted keys of the parameters and the resources as their names', async () => {
+  // Given a GPU create whose parameters and resources use quoted keys, a later one replacing an earlier one.
+  const found = await creates("await client.create({ image: 'img', 'resources': { gpu: 0, 'gpu': 2, \"gpuType\": GpuType.H100 } });\n");
+  // Then the GPU create is suggested with the values the object holds at run time.
+  expect(found.map(({ v2 }) => v2)).toEqual(["client.v2.createGpu(image, { region, gpuType: 'h100', gpuCount: 2 })"]);
+});
+
+it('keeps $ patterns of a type name in its note as written', async () => {
+  // Given a GPU create whose type string holds replacement patterns.
+  const found = await creates("await client.create({ image: 'img', resources: { gpuType: \"$&-$'-$$\" } });\n");
+  // Then the note quotes the lowercase name unchanged.
+  expect(found[0]?.notes.at(-1)).toBe(UNNAMED("$&-$'-$$", "'$&-$\\'-$$'"));
+});
+
+it('keeps every line of other suggestions on a statement that also reads a 0.x GpuType member', async () => {
+  // Given one statement with two git calls (whose suggestions share lines) and a GpuType read.
+  const { root } = await report(`${HEADER}const sandbox = await client.get('id');
+const results = await Promise.all([sandbox.git.pull('/repo'), sandbox.git.push('/repo'), Promise.resolve(GpuType.H100)]);
+console.log(results);
+`);
+  // When the comments are written.
+  expect((await invoke(root, ['--suggest-v2'])).code).toBe(0);
+  const text = readFileSync(join(root, 'app.ts'), 'utf8');
+  const lines = text.split('\n');
+  const statement = lines.findIndex((line) => line.startsWith('const results = '));
+  const block = lines.slice(0, statement).reverse();
+  const comments = block.slice(0, block.findIndex((line) => !line.startsWith('// daytona-v2:'))).reverse();
+  // Then both git suggestions keep their notes and docs lines, and the GpuType note is written once.
+  expect(comments.filter((line) => line.startsWith('// daytona-v2:   docs:')).length).toBe(2);
+  expect(comments.filter((line) => line === '// daytona-v2:   differs: Optional arguments move into an options object').length).toBe(2);
+  expect(comments.filter((line) => line.includes("use the type name 'h100'")).length).toBe(1);
 });

@@ -473,7 +473,7 @@
           }
         },
         "gpu": {
-          "description": "The v2 form and notes for a call whose parameters provably ask for GPUs (the gpu entry). parameters names the 0.x class whose instance the call takes as its first argument and whose keyword carries the resources (null where the language passes a plain object). The form may mark the count and the type as optional arguments by their 0.x resources names; their positions are those of the resources class.",
+          "description": "The v2 form and notes for a call whose parameters provably ask for GPUs (the gpu entry). parameters names the 0.x class whose instance the call takes as its first argument and whose keyword carries the resources (null where the language passes a plain object). The form may mark the count and the type as optional arguments by their 0.x resources names; their positions are those of the resources class. dockerfileNotes are added to the notes when the call's image is also a 0.x Dockerfile image (the dockerfileImage proof).",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -489,6 +489,9 @@
               "$ref": "#/$defs/languageText"
             },
             "notes": {
+              "$ref": "#/$defs/languageStrings"
+            },
+            "dockerfileNotes": {
               "$ref": "#/$defs/languageStrings"
             }
           }
@@ -670,6 +673,7 @@
         "type",
         "unnamed",
         "asWritten",
+        "countAsWritten",
         "comparison",
         "memberRead",
         "unnamedRead"
@@ -701,6 +705,10 @@
         },
         "asWritten": {
           "description": "The note for a GPU type the tool cannot read.",
+          "$ref": "#/$defs/text"
+        },
+        "countAsWritten": {
+          "description": "The note for a GPU count that is not a numeric literal, which may be 0 at run time.",
           "$ref": "#/$defs/text"
         },
         "comparison": {

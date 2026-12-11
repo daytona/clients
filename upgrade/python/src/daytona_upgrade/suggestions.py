@@ -75,10 +75,9 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
             )
         )
 
-    for node, message in gpu_type_comparisons(
-        index.scopes.nodes, mapping, flow.text.segment
-    ):
-        gpu_note(node, message)
+    if flow.found:
+        for node, message in gpu_type_comparisons(index.scopes.nodes, mapping):
+            gpu_note(node, message)
     gpu_calls: list[ast.Call] = []
     for call in index.suggestion_calls():
         if call.kind == "unproven:client" and call.method in mapping.moved:
@@ -121,8 +120,12 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
             gpu_calls.append(call.node)
         dockerfile = call.dockerfile_image and entry.dockerfile_form is not None
         if gpu is not None:
+            # A Dockerfile image needs its build step before create_gpu too.
             entry_form = entry.gpu_form
-            entry_notes = (*(entry.gpu_notes or ()), *gpu.notes)
+            entry_notes = (
+                *(entry.gpu_notes or ()),
+                *((entry.gpu_dockerfile_notes or ()) if call.dockerfile_image else ()),
+            )
         elif dockerfile:
             entry_form = entry.dockerfile_form
             entry_notes = entry.dockerfile_notes or ()
@@ -157,6 +160,10 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
             .replace("{sandbox}", sandbox)
             for note in entry_notes
         ]
+        # The notes on how the GPU arguments were rendered quote source text,
+        # so no placeholder in them is filled.
+        if gpu is not None:
+            notes.extend(gpu.notes)
         docs = mapping.docs + "#" + entry.anchor
         manual_client = (
             call.kind.startswith("client.")
