@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 from ._workflow_index import WorkflowIndex
 from .flow import Call, Flow
+from .gpu_creates import gpu_type_comparisons
 from .lexical import single_line
 from .models import Item, Mapping, SuggestionReport
 from .optional_arguments import call_argument, render_optional_arguments
@@ -57,6 +58,23 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
                 message=message,
             )
         )
+    compared: set[tuple[int, str]] = set()
+    for node, message in gpu_type_comparisons(
+        index.scopes.nodes, mapping, flow.text.segment
+    ):
+        statement = flow.statements.get((node.lineno, node.col_offset), node.lineno)
+        if (statement, message) not in compared:
+            compared.add((statement, message))
+            comments.setdefault(statement, []).append("daytona-v2: " + message)
+        items.append(
+            Item(
+                file=flow.context.file,
+                line=node.lineno,
+                column=node.col_offset + 1,
+                kind="suggestion",
+                message=message,
+            )
+        )
     for call in index.suggestion_calls():
         if call.kind == "unproven:client" and call.method in mapping.moved:
             receiver = single_line(call.receiver)
@@ -91,16 +109,31 @@ def guidance(flow: Flow, mapping: Mapping) -> Guidance:
             continue
         emitted.add(key)
         client, sandbox = (single_line(value) for value in receivers(call, owners))
-        # A 0.x Dockerfile image needs its build context: the row's own form for it.
+        # A create that asks for GPUs is create_gpu, and a 0.x Dockerfile
+        # image needs its build context: the row's own form for each.
+        gpu = call.gpu if entry.gpu_form is not None else None
         dockerfile = call.dockerfile_image and entry.dockerfile_form is not None
-        entry_form = entry.dockerfile_form if dockerfile else entry.form
-        entry_notes = (entry.dockerfile_notes or ()) if dockerfile else entry.notes
-        category = "differs" if dockerfile else entry.category
+        if gpu is not None:
+            entry_form = entry.gpu_form
+            entry_notes = (*(entry.gpu_notes or ()), *gpu.notes)
+        elif dockerfile:
+            entry_form = entry.dockerfile_form
+            entry_notes = entry.dockerfile_notes or ()
+        else:
+            entry_form = entry.form
+            entry_notes = entry.notes
+        category = "differs" if gpu is not None or dockerfile else entry.category
         form = (
             owners.render(
                 render_optional_arguments(
                     entry_form,
-                    lambda name, position, node=call.node: _single(
+                    (
+                        lambda name, _position, arguments=gpu.arguments: _single(
+                            arguments.get(name)
+                        )
+                    )
+                    if gpu is not None
+                    else lambda name, position, node=call.node: _single(
                         call_argument(node, name, position, flow.text.segment)
                     ),
                 ),

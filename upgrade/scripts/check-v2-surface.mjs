@@ -33,6 +33,21 @@ function noteForms(entry, language) {
   return [...forms];
 }
 
+// The mapping's v2 GPU types are the members and values of each SDK's GpuType.
+export function gpuTypeProblems(mapping, root) {
+  if (mapping.gpu === undefined) return [];
+  const expected = Object.entries(mapping.gpu.v2Types);
+  const python = readFileSync(resolve(root, 'sdk-python/src/daytona/v2/types.py'), 'utf8');
+  const body = /^class GpuType\(str, Enum\):\n([\s\S]*?)(?=^\S)/m.exec(python)?.[1] ?? '';
+  const py = [...body.matchAll(/^ {4}([A-Z][A-Z0-9_]*) = "([^"]*)"$/gm)].map(([, name, value]) => [name, value]);
+  const typescript = readFileSync(resolve(root, 'sdk-typescript/src/v2/types.ts'), 'utf8');
+  const ts = [.../^export type GpuType = (.*)$/m.exec(typescript)?.[1].matchAll(/'([^']*)'/g) ?? []].map(([, value]) => value);
+  const problems = [];
+  if (JSON.stringify(py) !== JSON.stringify(expected)) problems.push(`gpu.v2Types: ${JSON.stringify(Object.fromEntries(expected))} is not the Python GpuType ${JSON.stringify(Object.fromEntries(py))}`);
+  if (JSON.stringify(ts) !== JSON.stringify(expected.map(([, value]) => value))) problems.push(`gpu.v2Types: ${JSON.stringify(expected.map(([, value]) => value))} is not the TypeScript GpuType ${JSON.stringify(ts)}`);
+  return problems;
+}
+
 async function main() {
   const { values } = parseArgs({ options: { mapping: { type: 'string' } } });
   const mapping = JSON.parse(readFileSync(values.mapping ?? new URL('../mapping/mapping.json', import.meta.url), 'utf8'));
@@ -53,10 +68,13 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  // A row's form for a 0.x Dockerfile image is checked like any other form.
-  const rows = mapping.suggestions.flatMap((entry) => entry.dockerfileImage === undefined ? [entry] : [entry, {
-    ...entry, id: `${entry.id} (dockerfile image)`, v2: entry.dockerfileImage.v2, notes: entry.dockerfileImage.notes,
-  }]);
+  // A row's forms for a 0.x Dockerfile image and for GPU resources are checked like any other form.
+  const rows = mapping.suggestions.flatMap((entry) => [entry,
+    ...entry.dockerfileImage === undefined ? [] : [{
+      ...entry, id: `${entry.id} (dockerfile image)`, v2: entry.dockerfileImage.v2, notes: entry.dockerfileImage.notes,
+    }],
+    ...entry.gpu === undefined ? [] : [{ ...entry, id: `${entry.id} (gpu)`, v2: entry.gpu.v2, notes: entry.gpu.notes }],
+  ]);
   const notes = rows.flatMap((entry) => ['py', 'ts'].flatMap((language) =>
     noteForms(entry, language).map((form, index) => ({
       ...entry, id: `${entry.id} notes.${language}[${index}]`,
@@ -98,7 +116,7 @@ async function main() {
   const ts = checkTsForms(expanded, sdkRoot);
   // Direct rows' v2 forms (rewrite) and the v2 receivers they are made on.
   const rewrites = checkTsRewrites(mapping, sdkRoot);
-  const problems = [...py.problems, ...ts.problems, ...rewrites.problems];
+  const problems = [...py.problems, ...ts.problems, ...rewrites.problems, ...gpuTypeProblems(mapping, sdkRoot)];
   if (problems.length) {
     console.error(problems.join('\n'));
     process.exitCode = 1;

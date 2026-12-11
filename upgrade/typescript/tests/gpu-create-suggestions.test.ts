@@ -1,0 +1,137 @@
+/*
+ * Copyright Daytona Platforms Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { expect, it } from 'vitest';
+import type { Report } from '../src/model.js';
+import { loadMapping } from '../src/mapping.js';
+import { invoke, temporaryProject } from './helpers.js';
+
+const HEADER = `import { Daytona, GpuType } from '@daytonaio/sdk';
+import * as sdk from '@daytonaio/sdk';
+declare const count: number;
+declare const kind: GpuType;
+declare const rest: { gpu: number };
+declare const resources: { gpu: number };
+const client = new Daytona();
+`;
+const UNNAMED = (name: string, value: string): string =>
+  `v2 GpuType does not name ${name}: the suggestion passes the type name ${value}, which createGpu sends unchanged; the API answers 400 naming the valid types if it does not offer it`;
+const COMPARISON = (literal: string, lower: string): string =>
+  `v2 GPU type names are lowercase ('h100'; GpuType is a type in v2, not a value): this comparison with ${literal} does not match a v2 GPU type; compare with ${lower}`;
+
+function project(source: string, dependency = '"@daytonaio/sdk":"^0.231.1"'): string {
+  return temporaryProject({
+    'package.json': `{"type":"module","dependencies":{${dependency}}}`,
+    'tsconfig.json': '{"compilerOptions":{"strict":true,"module":"NodeNext","moduleResolution":"NodeNext"}}',
+    'app.ts': source,
+  });
+}
+
+async function report(source: string, dependency?: string, mode = '--suggest-v2'): Promise<{ readonly report: Report; readonly root: string }> {
+  const root = project(source, dependency);
+  const result = await invoke(root, [mode, '--json']);
+  expect(result.code, result.errors).toBe(0);
+  return { report: JSON.parse(result.output), root };
+}
+
+async function creates(source: string): Promise<readonly { readonly v2: string | null; readonly notes: readonly string[] }[]> {
+  const { report: found } = await report(HEADER + source);
+  return found.items.flatMap(item => item.suggestion?.id === 'client.create' ? [item.suggestion] : []);
+}
+
+it('suggests createGpu with the count and the type when a create asks for GPUs (as the Python tool)', async () => {
+  // Given 0.x creates whose resources ask for GPUs: a v2-named type, an array
+  // mixing an unnamed member, an uppercase string and a v2 string, and an unnamed member.
+  const found = await creates(`await client.create({ image: 'img', resources: { cpu: 4, gpu: 2, gpuType: GpuType.H100 } });
+await client.create({ image: 'img', resources: { gpuType: [sdk.GpuType.B200, 'RTX-4090', 'h100'] } });
+await client.create({ image: 'img', resources: { gpu: 8, gpuType: GpuType.MI355X } }, { timeout: 0 });
+`);
+  // When / Then each gets the GPU create, and an unnamed type is passed as its lowercase name with a note.
+  expect(found.map(({ v2 }) => v2)).toEqual([
+    "client.v2.createGpu(image, { region, gpuType: 'h100', gpuCount: 2 })",
+    "client.v2.createGpu(image, { region, gpuType: ['b200', 'rtx-4090', 'h100'] })",
+    "client.v2.createGpu(image, { region, gpuType: 'mi355x', gpuCount: 8 })",
+  ]);
+  const entry = loadMapping().suggestions.find(({ id }) => id === 'client.create');
+  expect(found[0]?.notes).toEqual(entry?.gpu?.notes.ts);
+  expect(found[1]?.notes.slice(-2)).toEqual([UNNAMED('B200', "'b200'"), UNNAMED('RTX_4090', "'rtx-4090'")]);
+  expect(found[2]?.notes.at(-1)).toBe(UNNAMED('MI355X', "'mi355x'"));
+});
+
+it('escapes a type name that needs escaping in a string literal', async () => {
+  // Given a GPU create whose type string holds a quote, a backslash and a newline.
+  const found = await creates("await client.create({ image: 'img', resources: { gpuType: 'A\\'B\\\\C\\nD\"E' } });\n");
+  // Then the suggested type is a valid literal of the lowercase name.
+  expect(found.map(({ v2 }) => v2)).toEqual(["client.v2.createGpu(image, { region, gpuType: 'a\\'b\\\\c\\nd\"e' })"]);
+});
+
+it('passes a type it cannot read as written, with a note', async () => {
+  // Given a GPU create whose count and type are variables, one in shorthand.
+  const found = await creates("await client.create({ image: 'img', resources: { gpu: count, gpuType: kind } });\n");
+  // Then both are passed as written, and the note asks for lowercase names.
+  expect(found.map(({ v2 }) => v2)).toEqual(['client.v2.createGpu(image, { region, gpuType: kind, gpuCount: count })']);
+  expect(found[0]?.notes.at(-1)).toBe("gpuType is passed as written, but v2 GPU type names are lowercase ('h100', not 'H100'): lower-case a 0.x GpuType or an uppercase type name (gpuType.toLowerCase(), or each item of an array)");
+});
+
+it('proves the GPU create after the default pass moved it to the v0 module', async () => {
+  // Given upgraded source: the root client and the v0 GpuType.
+  const { report: found } = await report(`import { Daytona } from '@daytona/sdk';
+import { GpuType } from '@daytona/sdk/v0';
+const client = new Daytona();
+await client.v0.create({ image: 'img', resources: { gpuType: GpuType.H200 } });
+`, '"@daytona/sdk":"^2.0.0"');
+  // Then the GPU create is suggested.
+  expect(found.items.flatMap(item => item.kind === 'suggestion' && item.suggestion ? [item.suggestion.v2] : []))
+    .toEqual(["client.v2.createGpu(image, { region, gpuType: 'h200' })"]);
+});
+
+it.each([
+  ['a count of 0', "await client.create({ image: 'img', resources: { cpu: 2, gpu: 0, gpuType: GpuType.H100 } });"],
+  ['no count and no type', "await client.create({ image: 'img', resources: { cpu: 2, gpu: undefined } });"],
+  ['no type', "await client.create({ image: 'img', resources: { gpuType: undefined } });"],
+  ['a spread that may replace a field', "await client.create({ image: 'img', resources: { gpu: 1, ...rest } });"],
+  ['a spread on the parameters', "await client.create({ image: 'img', resources: { gpu: 1 }, ...rest });"],
+  ['resources bound to a name', "await client.create({ image: 'img', resources });"],
+  ['a quoted resources key', "await client.create({ image: 'img', 'resources': { gpu: 1 } });"],
+])('keeps the ordinary form for %s', async (_name, call) => {
+  // Given a create whose resources do not provably ask for GPUs.
+  const found = await creates(`${call}\n`);
+  // Then its row keeps the ordinary form.
+  expect(found.map(({ v2 }) => v2)).toEqual(['client.v2.create(image, { region })']);
+});
+
+it('suggests the lowercase name for a comparison with an uppercase GPU type name (as the Python tool)', async () => {
+  // Given comparisons with 0.x type names, of operands that name a GPU or do not.
+  const { report: found, root } = await report(`${HEADER}declare const name: string;
+const sandbox = await client.create();
+if (sandbox.gpuType === 'H100' || 'RTX-4090' !== sdk.GpuType.RTX_4090) console.log(name);
+const same = sandbox.gpuType == 'H100';
+const other = name === 'H100' || String(sandbox.gpuType) === 'h100' || String(sandbox.gpuType) < 'H100';
+console.log(same, other);
+`);
+  // When / Then the two comparisons of a GPU with an uppercase name get one comment line each on their statement.
+  const messages = found.items.filter(item => item.kind === 'suggestion' && item.suggestion === undefined).map(item => item.message);
+  expect(messages).toEqual([COMPARISON("'H100'", "'h100'"), COMPARISON("'RTX-4090'", "'rtx-4090'"), COMPARISON("'H100'", "'h100'")]);
+  // (--suggest-v2 --json only reports; a run without --json writes the comments.)
+  expect((await invoke(root, ['--suggest-v2'])).code).toBe(0);
+  const lines = readFileSync(join(root, 'app.ts'), 'utf8').split('\n');
+  const flagged = lines.indexOf("if (sandbox.gpuType === 'H100' || 'RTX-4090' !== sdk.GpuType.RTX_4090) console.log(name);");
+  expect(lines.slice(flagged - 2, flagged)).toEqual([`// daytona-v2: ${messages[0]}`, `// daytona-v2: ${messages[1]}`]);
+  expect(lines[lines.indexOf("const same = sandbox.gpuType == 'H100';") - 1]).toBe(`// daytona-v2: ${messages[0]}`);
+});
+
+it('adds no GPU guidance in the default pass', async () => {
+  // Given a GPU create and a comparison, upgraded without --suggest-v2.
+  const { report: found, root } = await report(`${HEADER}const box = await client.create({ image: 'img', resources: { gpu: 1 } });
+console.log(box.gpuType === 'H100');
+`, undefined, '--yes');
+  // Then nothing mentions v2 GPU types; the code stays on v0.
+  const text = readFileSync(join(root, 'app.ts'), 'utf8');
+  expect(text).not.toContain('createGpu');
+  expect(text).not.toContain('lowercase');
+  expect(found.items.some(item => item.message.includes('lowercase'))).toBe(false);
+});

@@ -19,6 +19,7 @@ import { suggestionCommentEdits } from './comment-tokens.js';
 import { errorImportSuggestions } from './error-import-suggestions.js';
 import { renderOptionalArguments, withNamedArguments } from './optional-arguments.js';
 import { passesDockerfileImage } from './dockerfile-image.js';
+import { gpuCreate, gpuTypeComparisons } from './gpu-create.js';
 
 function referencesBinding(node: Node, binding: Node, seen: Set<Node> = new Set()): boolean {
   const value = unwrap(node);
@@ -44,6 +45,11 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
     items.push({ ...location(node, root), kind: 'suggestion', message });
     const owner = statement(node);
     blocks.set(owner, [...(blocks.get(owner) ?? []), `daytona-v2: ${message}`]);
+  }
+  for (const [node, message] of gpuTypeComparisons(source, mapping)) {
+    items.push({ ...location(node, root), kind: 'suggestion', message });
+    const owner = statement(node);
+    blocks.set(owner, [...new Set([...(blocks.get(owner) ?? []), `daytona-v2: ${message}`])]);
   }
   const blockIds = new Map<Node, Set<string>>();
   const headers = new Map<Node, string[]>();
@@ -191,17 +197,21 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
       if (argument === undefined || (Node.isIdentifier(argument) && argument.getText() === 'undefined')) return undefined;
       return displayText(argument.getText());
     };
+    // A create that asks for GPUs is createGpu, and a 0.x Dockerfile image
+    // needs its build context: the row's own form for each.
+    const gpu = entry.gpu === undefined ? undefined : gpuCreate(call, mapping);
     const substitute = (text: string): string => {
-      const filled = renderOptionalArguments(text, passed);
+      const filled = renderOptionalArguments(text, gpu === undefined ? passed : (name) => gpu.arguments.get(name));
       const serviceForm = !ownerSandbox && servicePath.length ? filled.replaceAll(`{sandbox}.${servicePath.join('.')}`, receiver) : filled;
       return displayText(serviceForm.replaceAll('{client}', client).replaceAll('{sandbox}', sandbox));
     };
-    // A 0.x Dockerfile image needs its build context: the row's own form for it.
-    const variant = entry.dockerfileImage !== undefined && passesDockerfileImage(call, mapping) ? entry.dockerfileImage : undefined;
+    const variant = gpu !== undefined ? entry.gpu
+      : entry.dockerfileImage !== undefined && passesDockerfileImage(call, mapping) ? entry.dockerfileImage : undefined;
     const form = variant?.v2.ts ?? entry.v2.ts;
     const suggestion: SuggestionReport = { id: entry.id, receiver: entry.receiver, v0: displayText(access.getText()),
       v2: form === null ? null : substitute(form), category: variant === undefined ? entry.category : 'differs',
-      notes: (variant?.notes.ts ?? entry.notes.ts).map(substitute), docs: `${mapping.docs.base}#${entry.anchor}` };
+      notes: [...(variant?.notes.ts ?? entry.notes.ts).map(substitute), ...(gpu?.notes ?? []).map(displayText)],
+      docs: `${mapping.docs.base}#${entry.anchor}` };
     found.push({ call, suggestion, startsWorkflow: entry.startsWorkflow });
     const owner = statement(call);
     const ids = blockIds.get(owner) ?? new Set<string>();

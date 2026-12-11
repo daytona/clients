@@ -14,7 +14,7 @@ from .models import Mapping
 DOCKERFILE_IMAGE = "v0-dockerfile-image"
 
 
-def _v0_member(function: str, member: str, mapping: Mapping) -> bool:
+def v0_member(function: str, member: str, mapping: Mapping) -> bool:
     """Whether ``function`` (an inferred kind) is ``member`` of a 0.x module:
     a 0.x root, or its ``.v0`` namespace after the default pass, never
     ``daytona.v2``."""
@@ -25,10 +25,20 @@ def _v0_member(function: str, member: str, mapping: Mapping) -> bool:
     return any(module in (root, root + ".v0") for root in mapping.modules)
 
 
+def parameters_argument(node: ast.Call) -> ast.expr | None:
+    """The create's parameters: its first argument, or ``params=``."""
+    if node.args:
+        return node.args[0]
+    return next(
+        (keyword.value for keyword in node.keywords if keyword.arg == "params"),
+        None,
+    )
+
+
 def is_dockerfile_image_call(function: str, mapping: Mapping) -> bool:
     """Whether ``function`` (an inferred callee) is the 0.x ``Image.from_dockerfile``."""
     proof = mapping.dockerfile_image
-    return proof is not None and _v0_member(
+    return proof is not None and v0_member(
         function, proof.type + "." + proof.method, mapping
     )
 
@@ -48,17 +58,10 @@ def passes_dockerfile_image(
     proof = mapping.dockerfile_image
     if proof is None or parameters is None:
         return False
-    params = (
-        node.args[0]
-        if node.args
-        else next(
-            (keyword.value for keyword in node.keywords if keyword.arg == "params"),
-            None,
-        )
-    )
+    params = parameters_argument(node)
     if (
         not isinstance(params, ast.Call)
-        or not _v0_member(infer(params.func), parameters, mapping)
+        or not v0_member(infer(params.func), parameters, mapping)
         or any(keyword.arg is None for keyword in params.keywords)
     ):
         return False

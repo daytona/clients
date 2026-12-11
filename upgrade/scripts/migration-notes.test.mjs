@@ -124,3 +124,25 @@ test('the Dockerfile-image forms name the 0.x call they replace', () => {
     }
   }
 });
+
+test('the GPU create forms carry the GPU arguments and the guide shows them', () => {
+  // Given: the one row with a form for a create whose resources ask for GPUs.
+  const rows = mapping.suggestions.filter((entry) => entry.gpu !== undefined);
+  assert.deepEqual(rows.map((entry) => entry.id), ['client.create']);
+  const [entry] = rows;
+  for (const language of ['py', 'ts']) {
+    const { count, type } = mapping.gpu[language];
+    // Then: the form is the GPU create, with the count and the type as optional arguments by their 0.x names.
+    assert.match(entry.gpu.v2[language], language === 'py' ? /\.create_gpu\(/ : /\.createGpu\(/);
+    assert.match(entry.gpu.v2[language], new RegExp(`\\[\\[${count}@\\d+\\|`));
+    assert.match(entry.gpu.v2[language], new RegExp(`\\[\\[${type}@\\d+\\|`));
+    // And: the notes say v2 type names are lowercase, and the guide's row shows the form.
+    assert.ok(entry.gpu.notes[language].some((note) => note.includes('lowercase')), language);
+    const row = guide.split('\n').find((line) => line.startsWith(`| \`client.${entry.v0[language]}(...)\` with \``) && line.includes(language === 'py' ? 'create_gpu' : 'createGpu'));
+    assert.ok(row, `${language}: no guide row`);
+  }
+  // And: the 2.x types are lowercase and the 0.x ones uppercase, keyed by the same member names.
+  for (const [name, value] of Object.entries(mapping.gpu.v2Types)) assert.equal(value, value.toLowerCase(), name);
+  for (const [name, value] of Object.entries(mapping.gpu.v0Types)) assert.equal(value, value.toUpperCase(), name);
+  assert.ok(Object.keys(mapping.gpu.v2Types).some((name) => Object.hasOwn(mapping.gpu.v0Types, name)));
+});

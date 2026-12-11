@@ -49,6 +49,16 @@ test('reports a v0Version that is not the pinned release', (context) => {
   assert.equal(result.stderr.trim(), `v0Version: 0.1.0 is not the pinned ${pinned} (scripts/v0-sdk-version)`);
 });
 
+test('reports v0 GPU types that are not the pinned GpuType', (context) => {
+  // Given: a fully covered fixture whose mapping lists a GPU type the pinned 0.x enum lacks.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', (mapping) => { mapping.gpu.v0Types.Z9 = 'Z9'; });
+  // Then: both 0.x API clients' enums are reported.
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /gpu\.v0Types: .* is not the pinned GpuType in api-client-python\/daytona_api_client\/models\/gpu_type\.py/);
+  assert.match(result.stderr, /gpu\.v0Types: .* is not the pinned GpuType in api-client\/src\/models\/gpu-type\.ts/);
+});
+
 for (const [name, mutate, expected] of [
   ['a direct row without a rewrite', (mapping) => { delete mapping.suggestions.find((row) => row.category === 'direct').rewrite; },
     /\$\.suggestions\[\d+\]: missing rewrite/],
@@ -86,6 +96,7 @@ function checkFixture(context, language, declaration, mutate = () => {}) {
   };
   const mapping = JSON.parse(readFileSync(new URL('../mapping/mapping.json', import.meta.url), 'utf8'));
   for (const lang of ['py', 'ts']) mapping.movedClientMembers[lang] = mapping.receivers.client[lang].members.filter((name) => name !== 'close');
+  const gpuTypes = Object.entries(mapping.gpu.v0Types);
   mutate(mapping);
   put('upgrade/mapping/mapping.json', JSON.stringify(mapping));
   copyFileSync(new URL('../mapping/mapping.schema.json', import.meta.url), join(root, 'upgrade/mapping/mapping.schema.json'));
@@ -112,6 +123,8 @@ function checkFixture(context, language, declaration, mutate = () => {}) {
   put('v0/sdk-python/src/daytona/__init__.py', `__all__ = ${JSON.stringify(mapping.v0Exports.py)}`);
   put('v0/sdk-typescript/src/index.ts', `export { ${mapping.v0Exports.ts.join(', ')} } from './exports'`);
   put('v0/sdk-typescript/src/exports.ts', mapping.v0Exports.ts.map((name) => `export const ${name} = {};`).join('\n'));
+  put('v0/api-client-python/daytona_api_client/models/gpu_type.py', `class GpuType(str, Enum):\n${gpuTypes.map(([name, value]) => `    ${name} = '${value}'\n`).join('')}    UNKNOWN_DEFAULT_OPEN_API = 'unknown_default_open_api'\n`);
+  put('v0/api-client/src/models/gpu-type.ts', `export const GpuType = {\n${gpuTypes.map(([name, value]) => `    ${name}: '${value}',\n`).join('')}    UNKNOWN_DEFAULT_OPEN_API: '11184809'\n} as const;\n`);
   for (const component of ['sdk-python', 'sdk-typescript', 'scripts']) {
     symlinkSync(fileURLToPath(new URL(`../../${component}`, import.meta.url)), join(root, component));
   }

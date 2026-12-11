@@ -21,6 +21,7 @@ from .classflow import class_bindings
 from .dockerfile_images import passes_dockerfile_image
 from .field_effects import apply_effects, escape_fields, precise_write_arguments
 from .field_safety import class_mutations
+from .gpu_creates import gpu_create
 from .importflow import ImportVisitor
 from .member_mutations import receiver_kind, remember_receiver
 from .mock_inference import MockInference
@@ -52,6 +53,16 @@ class Flow(ImportVisitor):
             for suggestion in resolver.mapping.suggestions
             if suggestion.dockerfile_parameters is not None
             and suggestion.method is not None
+        }
+        # The calls that may ask for GPUs, with their GPU form and the 0.x
+        # parameters class that carries the resources.
+        self.gpu_parameters = {
+            (suggestion.receiver, suggestion.method): (
+                suggestion.gpu_parameters,
+                suggestion.gpu_form,
+            )
+            for suggestion in resolver.mapping.suggestions
+            if suggestion.gpu_parameters is not None and suggestion.method is not None
         }
         self.env: dict[str, str] = {
             key: value
@@ -217,6 +228,9 @@ class Flow(ImportVisitor):
             parameters = self.dockerfile_parameters.get(
                 (kind.removesuffix(".v0"), node.func.attr)
             )
+            gpu_parameters, gpu_form = self.gpu_parameters.get(
+                (kind.removesuffix(".v0"), node.func.attr), (None, None)
+            )
             self.calls.append(
                 Call(
                     node,
@@ -232,6 +246,14 @@ class Flow(ImportVisitor):
                         parameters,
                         self.resolver.mapping,
                         lambda value: self.resolver.infer(value, self.env),
+                    ),
+                    gpu_create(
+                        node,
+                        gpu_parameters,
+                        gpu_form,
+                        self.resolver.mapping,
+                        lambda value: self.resolver.infer(value, self.env),
+                        self.text.segment,
                     ),
                 )
             )

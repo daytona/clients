@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gpuTypeProblems } from './check-v2-surface.mjs';
 
 const script = fileURLToPath(new URL('./check-v2-surface.mjs', import.meta.url));
 const receivers = {
@@ -253,4 +254,20 @@ test('rejects an unused v2 receiver with an empty type list in either language',
   assert.equal(result.status, 1, result.stdout);
   assert.match(result.stderr, /v2Receivers\.noTs ts: no class/);
   assert.match(result.stderr, /v2Receivers\.noPy py: no class/);
+});
+
+test('holds the mapping\'s v2 GPU types to both SDKs\' GpuType', () => {
+  // Given: the SDK checkout and the shipped mapping.
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  // Then: the shipped types match, and an extra or a renamed one is reported for both SDKs.
+  assert.deepEqual(gpuTypeProblems(mapping, root), []);
+  const extra = structuredClone(mapping);
+  extra.gpu.v2Types.B200 = 'b200';
+  const problems = gpuTypeProblems(extra, root);
+  assert.equal(problems.length, 2, problems.join('\n'));
+  assert.match(problems[0], /Python GpuType/);
+  assert.match(problems[1], /TypeScript GpuType/);
+  const renamed = structuredClone(mapping);
+  renamed.gpu.v2Types = Object.fromEntries(Object.entries(mapping.gpu.v2Types).map(([name, value]) => [name, value.toUpperCase()]));
+  assert.equal(gpuTypeProblems(renamed, root).length, 2);
 });

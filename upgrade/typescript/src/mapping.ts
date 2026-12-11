@@ -4,7 +4,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import type { Category, ConfigAction, Mapping, Receiver, Suggestion } from './model.js';
+import type { Category, ConfigAction, GpuResources, Mapping, Receiver, Suggestion } from './model.js';
 import { UpgradeError } from './model.js';
 import { version, withTarget } from './sdk-target.js';
 
@@ -38,6 +38,11 @@ function action(value: unknown): ConfigAction {
   if (value === 'keep' || value === 'deprecated' || value === 'url' || value === 'fixme') return value;
   throw new UpgradeError('Invalid config action');
 }
+function gpuResources(value: Record<string, unknown>): GpuResources {
+  return { gpuType: string(value['gpuType']), resources: strings(value['resources']), parameter: string(value['parameter']),
+    count: string(value['count']), type: string(value['type']),
+    unnamed: string(value['unnamed']), asWritten: string(value['asWritten']), comparison: string(value['comparison']) };
+}
 export function parseMapping(value: unknown): Mapping {
   const data = object(value);
   const packages = ts(data['packages']);
@@ -64,9 +69,15 @@ export function parseMapping(value: unknown): Mapping {
       anchor: string(entry['anchor']), startsWorkflow: entry['startsWorkflow'] === true,
       ...(entry['dockerfileImage'] === undefined ? {} : { dockerfileImage: {
         v2: { ts: tsName(object(entry['dockerfileImage'])['v2']) },
-        notes: { ts: strings(object(object(entry['dockerfileImage'])['notes'])['ts']) } } }) };
+        notes: { ts: strings(object(object(entry['dockerfileImage'])['notes'])['ts']) } } }),
+      ...(entry['gpu'] === undefined ? {} : { gpu: {
+        v2: { ts: tsName(object(entry['gpu'])['v2']) },
+        notes: { ts: strings(object(object(entry['gpu'])['notes'])['ts']) } } }) };
   });
   const dockerfileImage = data['dockerfileImage'] === undefined ? undefined : ts(data['dockerfileImage']);
+  const gpu = data['gpu'] === undefined ? undefined : object(data['gpu']);
+  const gpuTypes = (value: unknown): Record<string, string> =>
+    Object.fromEntries(Object.entries(object(value)).map(([name, wire]) => [name, string(wire)]));
   return {
     docs: { base: string(docs['base']), placeholder: docs['placeholder'] === true },
     v0Version: string(data['v0Version']),
@@ -86,6 +97,7 @@ export function parseMapping(value: unknown): Mapping {
     }),
     ...(dockerfileImage === undefined ? {} : { dockerfileImage: { ts: {
       type: string(dockerfileImage['type']), method: string(dockerfileImage['method']), parameter: string(dockerfileImage['parameter']) } } }),
+    ...(gpu === undefined ? {} : { gpu: { ts: gpuResources(ts(gpu)), v0Types: gpuTypes(gpu['v0Types']), v2Types: gpuTypes(gpu['v2Types']) } }),
   };
 }
 export function loadMapping(): Mapping {
