@@ -488,6 +488,50 @@ info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
 }, &daytona.IfMatchOptions{IfMatch: current.ETag})
 ```
 
+## GPU sandboxes
+
+`client.CreateGPU(ctx, image, opts)` (`POST /sandboxes/gpu`) creates a sandbox
+with GPUs passed through, from a registered image name or `img_` ID.
+`CreateGPUOptions.GpuType` lists the types in order of preference
+(`GpuTypeGB10`, `GpuTypeH100`, or any other name as a `GpuType`, sent
+unchanged); nil uses the platform's default type. `GpuCount` is the number of
+GPUs (zero sends the default 1). The API checks types and counts and returns
+`ErrBadRequest` naming the valid values. The other options work as on
+`Create`; GPU sandboxes are never persistent, so a lifecycle policy that stops
+or pauses is refused, and there is no `Persistent`, `Spot`, `CPUArch` or
+`CPUType`.
+
+```go
+sandbox, err := client.CreateGPU(ctx, "img_abc", &daytona.CreateGPUOptions{
+	GpuType: []daytona.GpuType{daytona.GpuTypeGB10},
+	Region:  "<region>",
+})
+if err != nil {
+	return err
+}
+defer sandbox.Delete(ctx, nil)
+res, err := sandbox.Exec(ctx, "nvidia-smi", nil)
+```
+
+`GpuTypeGB10` is a whole NVIDIA DGX Spark. The API currently refuses a GB10
+create whose `GpuCount` is not 1, whose `GpuType` lists GB10 beside another
+type, whose image was not imported from a registry (`client.Images().Pull`),
+or that sets `Env`, `Secrets`, `SecretAttachments`, `User`, `Ports` or
+`Volumes`. A Spark runs one sandbox at a time: when every Spark in the region
+holds one, the create returns `ErrServiceUnavailable`; retry after one is
+deleted.
+
+The class a GPU sandbox reports depends on the type: `SandboxClassGPU` for
+passed-through cards, `SandboxClassLinux` for a GB10. So the handle a create
+returns has an empty `Info().Class` until a read reports it (`Refresh`, or a
+read its wait makes). `Info().GpuCount` is nil until a read reports it, and 0
+is a reported count, which Linux and macOS sandboxes may report. A sandbox of
+class `SandboxClassGPU` cannot be forked; `Fork` reads the class first when it
+is not known.
+
+Creating GPU sandboxes must be enabled for the organization; otherwise the
+API returns `ErrFeatureNotEnabled`.
+
 ## Errors
 
 Every error an SDK call returns is, or wraps, a `*daytona.Error`. Match a

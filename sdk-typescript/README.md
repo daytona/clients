@@ -978,6 +978,50 @@ though the fork has not reached that state; check `fork.state`. For a running
 source, `fork.wait()` keeps waiting for `started`; for a paused or stopped
 source, use `fork.wait({ until: 'stopped' })`.
 
+### GPU sandboxes
+
+`daytona.v2.createGpu(image, options)` (`POST /sandboxes/gpu`) creates a sandbox with
+GPUs passed through, from a registered image name or `img_…` id. `gpuType`
+picks the type: a `GpuType` (`'gb10'`, `'h100'`), any other type
+name as a string (sent unchanged), or a list of them in order of preference;
+omitted, the platform's default type is used. `gpuCount` is the number of
+GPUs (default 1). The API checks types and counts and answers
+`BadRequestError` naming the valid values. `resources`, `env`, `labels`,
+`ports`, `volumes`, `secrets`, `user`, `lifecyclePolicy`, `networkPolicy`,
+`region`, `name`, `idempotencyKey`, `waitSeconds` and
+`createTimeoutSeconds` work as on `create()`. GPU sandboxes are never
+persistent, so a lifecycle policy that stops or pauses is refused, and there
+is no `persistent`, `spot`, `cpuArch` or `cpuType`.
+
+```ts
+import { Daytona } from '@daytona/sdk'
+
+const daytona = new Daytona()
+const sandbox = await daytona.v2.createGpu('img_abc', { gpuType: 'gb10', region: '<region>' })
+console.log((await sandbox.exec('nvidia-smi')).stdout)
+await sandbox.refreshData()
+console.log(sandbox.sandboxClass, sandbox.gpuCount)
+await sandbox.delete()
+```
+
+`'gb10'` is a whole NVIDIA DGX Spark. The API currently refuses a GB10
+create whose `gpuCount` is not 1, whose `gpuType` lists GB10 beside another
+type, whose image was not imported from a registry (`daytona.v2.images.pull(...)`),
+or that sets `env`, `secrets`, `user`, `ports` or `volumes`. A Spark runs one
+sandbox at a time: when every Spark in the region holds one, the create throws
+`ServiceUnavailableError`; retry after one is deleted.
+
+The class a GPU sandbox reports depends on the type: `'gpu'` for
+passed-through cards, `'linux'` for a GB10. So the handle a create returns
+has `sandboxClass` `undefined` until a read reports it (`refreshData()`, or a
+read its wait makes). `gpuCount` is `undefined` until a read reports it, and `0`
+is a reported count, which Linux and macOS sandboxes may report. A sandbox of
+class `'gpu'` cannot be forked; `fork()` reads the class first when it is not
+known. Search filters by class with `sandboxClass: 'gpu'`.
+
+Creating GPU sandboxes must be enabled for the organization; otherwise the
+API answers `403` `FEATURE_NOT_ENABLED` (`FeatureNotEnabledError`).
+
 ### Processes
 
 `sandbox.exec()` is the root alias of `process.run()`. `process.run()` awaits a

@@ -759,7 +759,7 @@ TypeScript tool).
   - refused in both (`BadRequestError` before any request): every lifecycle
     and Docker wait budget (`start`, `stop`, `pause`, `resume`, `delete` by
     handle and by id, `wait()`, `docker.waitUntilReady()`), the create and
-    fork `waitSeconds`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
+    fork `waitSeconds`, `createGpu()`'s `gpuCount`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
     `onLogs`, `images.pull()`'s `wait`, `images.list()` / `iter()`'s
     `anonymous`, `volumes.get()`'s `create` / `idOnly`, `volumes.create()`'s
     `name` and `bucket.name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
