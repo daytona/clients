@@ -28,6 +28,7 @@ export type GpuResources = {
   readonly gpuType: string; readonly resources: readonly string[]; readonly parameter: string;
   readonly count: string; readonly type: string;
   readonly unnamed: string; readonly asWritten: string; readonly comparison: string;
+  readonly memberRead: string; readonly unnamedRead: string;
 };
 export type Mapping = {
   readonly docs: { readonly base: string; readonly placeholder: boolean };

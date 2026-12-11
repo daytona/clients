@@ -41,7 +41,8 @@ function action(value: unknown): ConfigAction {
 function gpuResources(value: Record<string, unknown>): GpuResources {
   return { gpuType: string(value['gpuType']), resources: strings(value['resources']), parameter: string(value['parameter']),
     count: string(value['count']), type: string(value['type']),
-    unnamed: string(value['unnamed']), asWritten: string(value['asWritten']), comparison: string(value['comparison']) };
+    unnamed: string(value['unnamed']), asWritten: string(value['asWritten']), comparison: string(value['comparison']),
+    memberRead: string(value['memberRead']), unnamedRead: string(value['unnamedRead']) };
 }
 export function parseMapping(value: unknown): Mapping {
   const data = object(value);

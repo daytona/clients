@@ -19,7 +19,7 @@ import { suggestionCommentEdits } from './comment-tokens.js';
 import { errorImportSuggestions } from './error-import-suggestions.js';
 import { renderOptionalArguments, withNamedArguments } from './optional-arguments.js';
 import { passesDockerfileImage } from './dockerfile-image.js';
-import { gpuCreate, gpuTypeComparisons } from './gpu-create.js';
+import { gpuCreate, gpuTypeComparisons, gpuTypeReads } from './gpu-create.js';
 
 function referencesBinding(node: Node, binding: Node, seen: Set<Node> = new Set()): boolean {
   const value = unwrap(node);
@@ -46,11 +46,13 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
     const owner = statement(node);
     blocks.set(owner, [...(blocks.get(owner) ?? []), `daytona-v2: ${message}`]);
   }
-  for (const [node, message] of gpuTypeComparisons(source, mapping)) {
+  const gpuNote = (node: Node, message: string): void => {
     items.push({ ...location(node, root), kind: 'suggestion', message });
     const owner = statement(node);
     blocks.set(owner, [...new Set([...(blocks.get(owner) ?? []), `daytona-v2: ${message}`])]);
-  }
+  };
+  for (const [node, message] of gpuTypeComparisons(source, mapping)) gpuNote(node, message);
+  const gpuCalls = new Set<Node>();
   const blockIds = new Map<Node, Set<string>>();
   const headers = new Map<Node, string[]>();
   const traps = mapping.dataTraps.filter(trap => trap.id !== 'same-platform').map(trap => displayText(trap.short ?? trap.text));
@@ -200,6 +202,7 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
     // A create that asks for GPUs is createGpu, and a 0.x Dockerfile image
     // needs its build context: the row's own form for each.
     const gpu = entry.gpu === undefined ? undefined : gpuCreate(call, mapping);
+    if (gpu !== undefined) gpuCalls.add(call);
     const substitute = (text: string): string => {
       const filled = renderOptionalArguments(text, gpu === undefined ? passed : (name) => gpu.arguments.get(name));
       const serviceForm = !ownerSandbox && servicePath.length ? filled.replaceAll(`{sandbox}.${servicePath.join('.')}`, receiver) : filled;
@@ -230,6 +233,7 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
     lines.push(`daytona-v2:   docs: ${suggestion.docs}`);
     blocks.set(owner, [...(blocks.get(owner) ?? []), ...lines]);
   }
+  for (const [node, message] of gpuTypeReads(source, mapping, (node) => node.getAncestors().some((ancestor) => gpuCalls.has(ancestor)))) gpuNote(node, message);
   for (const producer of found.filter(entry => entry.startsWorkflow)) {
     const variable = producer.call.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
     if (!variable || !bindingIsStable(variable) || unwrap(variable.getInitializerOrThrow()) !== producer.call) continue;

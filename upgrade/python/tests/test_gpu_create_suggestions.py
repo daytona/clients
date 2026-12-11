@@ -150,7 +150,8 @@ def test_a_comparison_with_an_uppercase_gpu_type_name_gets_a_suggestion_as_in_ty
         'other = name == "H100" or sandbox.gpu_type == "h100" or sandbox.gpu_type < "H100"\n'
     )
     # When / Then the two comparisons of a GPU with an uppercase name get one
-    # comment line each on their statement, and nothing else is flagged.
+    # comment line each on their statement, the 0.x member read gets its own,
+    # and nothing else is flagged.
     messages = [item["message"] for item in items if "suggestion" not in item]
     expected = (
         'v2 GPU type names are lowercase (GpuType.H100 == "h100"): this comparison '
@@ -160,19 +161,50 @@ def test_a_comparison_with_an_uppercase_gpu_type_name_gets_a_suggestion_as_in_ty
         expected.format(literal='"H100"', lower='"h100"'),
         expected.format(literal='"RTX-4090"', lower='"rtx-4090"'),
         expected.format(literal='"H100"', lower='"h100"'),
+        "v2 GpuType does not name RTX_4090: when this value moves to v2, use the "
+        'type name "rtx-4090", which create_gpu sends unchanged',
     ]
     lines = source.splitlines()
     flagged = lines.index(
         'if sandbox.gpu_type == "H100" or "RTX-4090" != sdk.GpuType.RTX_4090:'
     )
-    assert lines[flagged - 2 : flagged] == [
+    assert lines[flagged - 3 : flagged] == [
         "# daytona-v2: " + messages[0],
         "# daytona-v2: " + messages[1],
+        "# daytona-v2: " + messages[3],
     ]
     assert (
         lines[lines.index('same = sandbox.gpu_type == "H100"') - 1]
         == "# daytona-v2: " + messages[0]
     )
+
+
+def test_a_read_of_a_v0_gpu_type_member_gets_a_suggestion_as_in_typescript() -> None:
+    # Given 0.x GpuType reads outside a converted create: a list, a
+    # comparison with a member, and a create that keeps the ordinary form.
+    _, items = run(
+        HEADER + "preferred = [GpuType.H100, sdk.GpuType.B200]\n"
+        "box = client.create()\n"
+        "same = box.gpu_type == GpuType.H100\n"
+        'cpu = client.create(CreateSandboxFromImageParams(image="img", resources=Resources(gpu=0, gpu_type=GpuType.H100)))\n'
+        'gpu = client.create(CreateSandboxFromImageParams(image="img", resources=Resources(gpu_type=GpuType.B200)))\n'
+        "other = Other.H100\n"
+    )
+    # Then each read outside the converted create gets the lowercase name.
+    named = (
+        'the 0.x GpuType.H100 is "H100" and v2 GPU type names are lowercase: when '
+        'this value moves to v2, use "h100" (or GpuType.H100 from daytona.v2)'
+    )
+    unnamed = (
+        "v2 GpuType does not name B200: when this value moves to v2, use the type "
+        'name "b200", which create_gpu sends unchanged'
+    )
+    reads = [
+        (item["line"], item["message"])
+        for item in items
+        if "suggestion" not in item and "GpuType" in item["message"]
+    ]
+    assert reads == [(5, named), (5, unnamed), (7, named), (8, named)]
 
 
 def test_the_default_pass_adds_no_gpu_guidance() -> None:

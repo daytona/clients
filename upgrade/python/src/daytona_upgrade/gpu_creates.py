@@ -126,6 +126,40 @@ def gpu_type_comparisons(
                     )
 
 
+def gpu_type_reads(
+    nodes: Iterable[ast.AST],
+    mapping: Mapping,
+    infer: Callable[[ast.expr], str],
+    converted: Callable[[ast.expr], bool],
+) -> Iterator[tuple[ast.Attribute, str]]:
+    """Each read of a 0.x ``GpuType`` member among ``nodes`` that is not part
+    of a create the tool converted, and the message for it: its value is the
+    uppercase 0.x name, which v2 does not take."""
+    gpu = mapping.gpu
+    if gpu is None:
+        return
+    reads = (
+        node
+        for node in nodes
+        if isinstance(node, ast.Attribute)
+        and isinstance(node.ctx, ast.Load)
+        and node.attr in gpu.v0_types
+    )
+    for node in sorted(reads, key=lambda node: (node.lineno, node.col_offset)):
+        if converted(node) or not v0_member(
+            infer(node), gpu.gpu_type + "." + node.attr, mapping
+        ):
+            continue
+        v0 = gpu.v0_types[node.attr]
+        template = gpu.member_read if node.attr in gpu.v2_types else gpu.unnamed_read
+        yield (
+            node,
+            template.replace("{name}", node.attr)
+            .replace("{v0}", _quoted(v0))
+            .replace("{value}", _quoted(gpu.v2_types.get(node.attr, v0.lower()))),
+        )
+
+
 class _GpuTypes:
     """Renders a 0.x GPU type expression as v2 takes it: the lowercase type
     name, whatever ``GpuType`` the file imports (a 0.x member's value is

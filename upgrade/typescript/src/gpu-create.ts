@@ -139,3 +139,24 @@ export function gpuTypeComparisons(source: SourceFile, mapping: Mapping): readon
   }
   return found;
 }
+
+/**
+ * Each read of a 0.x `GpuType` member that is not part of a create the tool
+ * converted (`converted`), and the message for it: v2 `GpuType` is a type,
+ * and its names are lowercase.
+ */
+export function gpuTypeReads(source: SourceFile, mapping: Mapping, converted: (node: Node) => boolean): readonly (readonly [Node, string])[] {
+  const gpu = mapping.gpu;
+  if (gpu === undefined) return [];
+  const found: (readonly [Node, string])[] = [];
+  for (const node of source.getDescendants()) {
+    if (!isMemberAccess(node)) continue;
+    const name = memberName(node);
+    if (name === undefined || !Object.hasOwn(gpu.v0Types, name) || !isV0Class(node.getExpression(), gpu.ts.gpuType, mapping) || converted(node)) continue;
+    const v0 = gpu.v0Types[name] ?? name;
+    const v2 = gpu.v2Types[name];
+    found.push([node, (v2 === undefined ? gpu.ts.unnamedRead : gpu.ts.memberRead).replaceAll('{name}', name)
+      .replaceAll('{v0}', quoted(v0)).replaceAll('{value}', quoted(v2 ?? v0.toLowerCase()))]);
+  }
+  return found;
+}

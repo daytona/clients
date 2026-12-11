@@ -113,15 +113,34 @@ const same = sandbox.gpuType == 'H100';
 const other = name === 'H100' || String(sandbox.gpuType) === 'h100' || String(sandbox.gpuType) < 'H100';
 console.log(same, other);
 `);
-  // When / Then the two comparisons of a GPU with an uppercase name get one comment line each on their statement.
+  // When / Then the two comparisons of a GPU with an uppercase name get one comment line each on their statement,
+  // and the 0.x member read gets its own.
   const messages = found.items.filter(item => item.kind === 'suggestion' && item.suggestion === undefined).map(item => item.message);
-  expect(messages).toEqual([COMPARISON("'H100'", "'h100'"), COMPARISON("'RTX-4090'", "'rtx-4090'"), COMPARISON("'H100'", "'h100'")]);
+  expect(messages).toEqual([COMPARISON("'H100'", "'h100'"), COMPARISON("'RTX-4090'", "'rtx-4090'"), COMPARISON("'H100'", "'h100'"),
+    "v2 GpuType does not name RTX_4090: when this value moves to v2, use the type name 'rtx-4090', which createGpu sends unchanged"]);
   // (--suggest-v2 --json only reports; a run without --json writes the comments.)
   expect((await invoke(root, ['--suggest-v2'])).code).toBe(0);
   const lines = readFileSync(join(root, 'app.ts'), 'utf8').split('\n');
   const flagged = lines.indexOf("if (sandbox.gpuType === 'H100' || 'RTX-4090' !== sdk.GpuType.RTX_4090) console.log(name);");
-  expect(lines.slice(flagged - 2, flagged)).toEqual([`// daytona-v2: ${messages[0]}`, `// daytona-v2: ${messages[1]}`]);
+  expect(lines.slice(flagged - 3, flagged)).toEqual([`// daytona-v2: ${messages[0]}`, `// daytona-v2: ${messages[1]}`, `// daytona-v2: ${messages[3]}`]);
   expect(lines[lines.indexOf("const same = sandbox.gpuType == 'H100';") - 1]).toBe(`// daytona-v2: ${messages[0]}`);
+});
+
+it('suggests the lowercase name for a read of a 0.x GpuType member (as the Python tool)', async () => {
+  // Given 0.x GpuType reads outside a converted create: an array, a
+  // comparison with a member, and a create that keeps the ordinary form.
+  const { report: found } = await report(`${HEADER}const preferred = [GpuType.H100, sdk.GpuType.B200];
+const box = await client.create();
+const same = box.gpuType === GpuType.H100;
+await client.create({ image: 'img', resources: { gpu: 0, gpuType: GpuType.H100 } });
+await client.create({ image: 'img', resources: { gpuType: GpuType.B200 } });
+console.log(preferred, same);
+`);
+  // Then each read outside the converted create gets the lowercase name.
+  const named = "v2 GpuType is a type, not a value, and its names are lowercase: when this value moves to v2, use the type name 'h100'";
+  const unnamed = "v2 GpuType does not name B200: when this value moves to v2, use the type name 'b200', which createGpu sends unchanged";
+  expect(found.items.filter(item => item.kind === 'suggestion' && item.suggestion === undefined).map(item => [item.line, item.message]))
+    .toEqual([[8, named], [8, unnamed], [10, named], [11, named]]);
 });
 
 it('adds no GPU guidance in the default pass', async () => {

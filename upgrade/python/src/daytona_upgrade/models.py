@@ -107,6 +107,8 @@ class GpuResources:
     unnamed: str
     as_written: str
     comparison: str
+    member_read: str
+    unnamed_read: str
     # Member name -> value: uppercase in 0.x, lowercase in 2.x.
     v0_types: dict[str, str]
     v2_types: dict[str, str]
@@ -282,6 +284,8 @@ def load_mapping(path: Path | None = None, tool_version: str | None = None) -> M
             gpu["py"]["unnamed"],
             gpu["py"]["asWritten"],
             gpu["py"]["comparison"],
+            gpu["py"]["memberRead"],
+            gpu["py"]["unnamedRead"],
             dict(gpu["v0Types"]),
             dict(gpu["v2Types"]),
         )

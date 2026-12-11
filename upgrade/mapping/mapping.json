@@ -215,7 +215,9 @@
       "type": "gpu_type",
       "unnamed": "v2 GpuType does not name {name}: the suggestion passes the type name {value}, which create_gpu sends unchanged; the API answers 400 naming the valid types if it does not offer it",
       "asWritten": "gpu_type is passed as written, but v2 GPU type names are lowercase (\"h100\", not \"H100\"): lower-case a 0.x GpuType or an uppercase type name (gpu_type.lower(), or each item of a list)",
-      "comparison": "v2 GPU type names are lowercase (GpuType.H100 == \"h100\"): this comparison with {literal} does not match a v2 GPU type; compare with {lower}"
+      "comparison": "v2 GPU type names are lowercase (GpuType.H100 == \"h100\"): this comparison with {literal} does not match a v2 GPU type; compare with {lower}",
+      "memberRead": "the 0.x GpuType.{name} is {v0} and v2 GPU type names are lowercase: when this value moves to v2, use {value} (or GpuType.{name} from daytona.v2)",
+      "unnamedRead": "v2 GpuType does not name {name}: when this value moves to v2, use the type name {value}, which create_gpu sends unchanged"
     },
     "ts": {
       "gpuType": "GpuType",
@@ -225,7 +227,9 @@
       "type": "gpuType",
       "unnamed": "v2 GpuType does not name {name}: the suggestion passes the type name {value}, which createGpu sends unchanged; the API answers 400 naming the valid types if it does not offer it",
       "asWritten": "gpuType is passed as written, but v2 GPU type names are lowercase ('h100', not 'H100'): lower-case a 0.x GpuType or an uppercase type name (gpuType.toLowerCase(), or each item of an array)",
-      "comparison": "v2 GPU type names are lowercase ('h100'; GpuType is a type in v2, not a value): this comparison with {literal} does not match a v2 GPU type; compare with {lower}"
+      "comparison": "v2 GPU type names are lowercase ('h100'; GpuType is a type in v2, not a value): this comparison with {literal} does not match a v2 GPU type; compare with {lower}",
+      "memberRead": "v2 GpuType is a type, not a value, and its names are lowercase: when this value moves to v2, use the type name {value}",
+      "unnamedRead": "v2 GpuType does not name {name}: when this value moves to v2, use the type name {value}, which createGpu sends unchanged"
     },
     "v0Types": {
       "H100": "H100",
