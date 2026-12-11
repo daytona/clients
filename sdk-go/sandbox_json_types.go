@@ -42,7 +42,9 @@ type SandboxHandleJSON struct {
 	RawSandboxClass string `json:"rawSandboxClass,omitempty"`
 	// Persistent reports disk persistence.
 	Persistent *bool `json:"persistent,omitempty"`
-	// Desktop is the desktop the sandbox was created with, when a read reported it.
+	// Desktop is the stored desktop settings (DesktopSettings), when a read
+	// reported them: those of the create, or for a sandbox restored from a
+	// snapshot or forked, those captured from its source. Not live display state.
 	Desktop *SandboxDesktopJSON `json:"desktop,omitempty"`
 	// Spot reports interruptible capacity.
 	Spot *bool `json:"spot,omitempty"`
