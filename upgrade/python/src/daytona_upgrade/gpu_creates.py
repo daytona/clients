@@ -14,6 +14,10 @@ from .dockerfile_images import parameters_argument, v0_member
 from .models import GpuResources, Mapping
 from .optional_arguments import marker_positions
 
+# The largest integer a JavaScript number holds exactly, so both tools
+# normalise the same literals.
+_MAX_SAFE_INTEGER = 2**53 - 1
+
 
 @dataclass(frozen=True)
 class GpuCreate:
@@ -79,7 +83,15 @@ def gpu_create(
     arguments: dict[str, str] = {}
     notes: list[str] = []
     if count is not None:
-        arguments[gpu.count] = segment(count) or gpu.count
+        # An integral literal is written as the integer v2 takes (1.0 and
+        # 1e0 are 1), as TypeScript writes it.
+        arguments[gpu.count] = (
+            str(int(number))
+            if number is not None
+            and float(number).is_integer()
+            and abs(number) <= _MAX_SAFE_INTEGER
+            else segment(count) or gpu.count
+        )
     if kind is not None:
         rendered = _GpuTypes(mapping, gpu, infer, segment)
         arguments[gpu.type] = rendered.expression(kind)

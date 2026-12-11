@@ -134,7 +134,8 @@ export function gpuCreate(call: CallExpression, mapping: Mapping): GpuCreate | u
   if (count === undefined && kind === undefined || number === 0) return undefined;
   const rendered = new Map<string, string>();
   const notes: string[] = [];
-  if (count !== undefined) rendered.set(gpu.ts.count, count.getText());
+  // An integral literal is written as the integer v2 takes (1.0 and 1e0 are 1), as the Python tool writes it.
+  if (count !== undefined) rendered.set(gpu.ts.count, number !== undefined && Number.isSafeInteger(number) ? String(number) : count.getText());
   if (kind !== undefined) {
     const types = new GpuTypes(gpu, mapping);
     rendered.set(gpu.ts.type, types.expression(kind));

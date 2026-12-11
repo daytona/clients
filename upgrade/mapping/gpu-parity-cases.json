@@ -62,6 +62,24 @@
       "expect": [{ "create": "gpu", "type": "h100", "count": "-1", "notes": [] }]
     },
     {
+      "name": "an integral count written as a float",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=2.0, gpu_type=GpuType.H100)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 2.0, gpuType: GpuType.H100 } });",
+      "expect": [{ "create": "gpu", "type": "h100", "count": "2", "notes": [] }]
+    },
+    {
+      "name": "an integral count written with an exponent",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1e0)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 1e0 } });",
+      "expect": [{ "create": "gpu", "count": "1", "notes": [] }]
+    },
+    {
+      "name": "a count that is not a whole number",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=1.5)))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: 1.5 } });",
+      "expect": [{ "create": "gpu", "count": "1.5", "notes": [] }]
+    },
+    {
       "name": "a Dockerfile image",
       "py": "client.create(CreateSandboxFromImageParams(image=Image.from_dockerfile(\"Dockerfile\"), resources=Resources(gpu=1)))",
       "ts": "await client.create({ image: Image.fromDockerfile('Dockerfile'), resources: { gpu: 1 } });",

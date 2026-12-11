@@ -59,7 +59,7 @@ function gpuRow(receiver, entry, language) {
     `a ${gpu.count} that is not a numeric literal also gets this note: ${gpu.countAsWritten}`,
     ...entry.gpu.dockerfileNotes?.[language] ?? [],
     `${gpu.type}: a 0.x type is passed as its lowercase name (${gpu.gpuType}.${named} becomes ${quote(wire)}); one v2 ${gpu.gpuType} does not name (${gpu.gpuType}.${unnamed} becomes ${quote(unnamedWire.toLowerCase())}) also gets a note`,
-    `${language === 'py' ? 'an == or !=' : 'an ===, !==, == or !='} comparison of an uppercase 0.x type name (${quote(mapping.gpu.v0Types[named])}) with a read of a ${gpu.type} field${language === 'py' ? ' (or its .value)' : ''} in a file that imports the SDK gets a suggestion to compare with the lowercase name`,
+    `${language === 'py' ? 'an == or !=' : 'an ===, !==, == or !='} comparison of an uppercase 0.x type name (${quote(mapping.gpu.v0Types[named])}) with a read of a ${gpu.type} field${language === 'py' ? ' (by name or getattr, or its .value)' : ' (by name or a literal key)'} in a file that imports the SDK gets a suggestion to compare with the lowercase name`,
     `any other read of a 0.x ${gpu.gpuType} member (${gpu.gpuType}.${named}) gets a suggestion to use its lowercase type name when the value moves to v2`,
   ].map(cell).join('; ');
   return `| ${code(`${receiverName(receiver, language)}.${entry.v0[language]}(...)`)} with ${code(asks)} | ${code(withNamedArguments(entry.gpu.v2[language]))} | ${notes} |`;
