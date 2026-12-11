@@ -1,0 +1,27 @@
+sdk-typescript/tests/unit.test.ts
+  s_1440d40b492e34::t_1a6cdb9b9b0f1a 8572-8573
+sdk-python/tests/test_core.py
+  s_1440d40b492e34::t_8c584a6e77c0af 5543
+cli/cmd/org_limits_test.go
+  s_1440d40b492e34::t_e0fdb29915916d 26
+sdk-python/tests/test_malformed_responses.py
+  s_1440d40b492e34::t_f39ad338302144 184
+sdk-python/tests/test_model_serialization.py
+  s_1440d40b492e34::t_a2a6e219c42613 141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a8a4698d09097085d2e97ca643451b48fc392efa",
+  "prompts": {},
+  "sessions": {
+    "s_1440d40b492e34": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9ace88b4ffeALfBK52apeet43",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
