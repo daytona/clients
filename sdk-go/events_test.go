@@ -210,7 +210,7 @@ func TestEventsLearnDestinationForAnIDWithoutARegionTag(t *testing.T) {
 	require.Equal(t, "region:_", client.sandboxEndpoint("0b8e4a8e-5d0c-4c8a-9f3e-2d1c0b9a8e70", ""))
 }
 
-func TestEventsLearnDestinationFromEveryCreateRoute(t *testing.T) {
+func TestEventsLearnDestinationFromEachClientCreateRoute(t *testing.T) {
 	create := map[string]func(*Client) error{
 		"/sandboxes": func(c *Client) error {
 			_, err := c.Create(t.Context(), "img_abc", &CreateOptions{Wait: NoWait})
