@@ -322,8 +322,8 @@ export class Daytona {
    * The handle's `sandboxClass` stays `undefined` until a read of the sandbox
    * reports it (`refreshData()`, or a read the wait makes): the class depends
    * on the type the API picked (a GB10 sandbox is reported as `'linux'`).
-   * `fork()` reads it first, as it does for any handle whose class is not
-   * known.
+   * A waiting `fork()` reads it first, as it does for any handle whose class
+   * is not known.
    *
    * GPU sandboxes are never persistent and run on fixed hardware, so there is
    * no `persistent`, `spot`, `cpuArch` or `cpuType`; a lifecycle policy with
@@ -332,7 +332,10 @@ export class Daytona {
    *
    * Creating GPU sandboxes requires GPU access enabled for the organization;
    * otherwise the API answers `403` `FEATURE_NOT_ENABLED` (thrown as
-   * `FeatureNotEnabledError`).
+   * `FeatureNotEnabledError`). While its GPU access is under review the API
+   * answers `403` `GPU_ACCESS_UNDER_REVIEW` (`ForbiddenError`), and without a
+   * paid balance that covers GPU usage `402` `INSUFFICIENT_BALANCE` (a
+   * `DaytonaError` with that `code`).
    */
   public async createGpu(image: string, options: CreateGpuSandboxOptions = {}): Promise<Sandbox> {
     return createSandbox(this.sandboxContext, gpuCreateRequest(image, options))

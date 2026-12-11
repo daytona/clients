@@ -710,8 +710,8 @@ class AsyncDaytona:
         The handle's :attr:`~AsyncSandbox.sandbox_class` stays ``None`` until
         a read of the sandbox reports it (``refresh_data()``, or a read the
         wait makes): the class depends on the type the API picked (a GB10
-        sandbox is reported as ``"linux"``). ``fork()`` reads it first, as it
-        does for any handle whose class is not known.
+        sandbox is reported as ``"linux"``). A waiting ``fork()`` reads it
+        first, as it does for any handle whose class is not known.
 
         GPU sandboxes are never persistent and run on fixed hardware, so this
         method has no ``persistent``, ``spot``, ``cpu_arch`` or ``cpu_type``;
@@ -722,6 +722,10 @@ class AsyncDaytona:
         Creating GPU sandboxes requires GPU access enabled for the
         organization; otherwise the API answers ``403``
         ``FEATURE_NOT_ENABLED`` (raised as :class:`FeatureNotEnabledError`).
+        While its GPU access is under review the API answers ``403``
+        ``GPU_ACCESS_UNDER_REVIEW`` (:class:`ForbiddenError`), and without a
+        paid balance that covers GPU usage ``402`` ``INSUFFICIENT_BALANCE``
+        (a :class:`DaytonaError` with that ``code``).
         """
         resolved_image = _require_image_source(image, "create_gpu")
         _validate_wait(wait_seconds)  # None is refused, not the default

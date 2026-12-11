@@ -89,11 +89,14 @@ type CreateGPUOptions struct {
 //
 // The returned handle's Info().Class stays empty until a read of the sandbox
 // reports it (Refresh, or a read the wait makes): the class depends on the
-// type the API picked (a GB10 sandbox is reported as SandboxClassLinux). Fork
-// reads it first, as it does for any handle whose class is not known.
+// type the API picked (a GB10 sandbox is reported as SandboxClassLinux). A
+// waiting Fork reads it first, as it does for any handle whose class is not
+// known.
 //
 // Creating GPU sandboxes requires GPU access enabled for the organization;
-// otherwise the API returns ErrFeatureNotEnabled. The wait, the returned
+// otherwise the API returns ErrFeatureNotEnabled. While its GPU access is
+// under review the API returns ErrGPUAccessUnderReview, and without a paid
+// balance that covers GPU usage ErrInsufficientBalance. The wait, the returned
 // handle and uncertain-request errors behave as on Create.
 func (c *Client) CreateGPU(ctx context.Context, image string, opts *CreateGPUOptions) (*Sandbox, error) {
 	if err := c.ensureOpen(); err != nil {

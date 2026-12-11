@@ -190,16 +190,6 @@ function isScopedProxyToolboxUrl(toolboxUrl: string, sandboxId: string): boolean
 }
 
 /**
- * The states a fork's wait ends on, from its source's last read state. The
- * API forks a source that is `started`, `paused` or `stopped`, and one still
- * moving toward them from the state it moves to, so a read taken during that
- * move (or one that lags it) names the state the fork follows. A fork of a
- * running source lands resting and is then started; a memory fork of a paused
- * Linux source rests `paused`; every other fork rests `stopped`. A source
- * state that names none of them waits for the first resting state the fork
- * reaches.
- */
-/**
  * The sandbox classes `fork()` supports. Every class the API reports is known
  * (`SandboxClass`), but only these can be forked: a waiting fork (`waitSeconds`
  * above 0) of a GPU sandbox, or of a class this SDK does not know, is refused
@@ -214,6 +204,16 @@ function isForkableClass(value: string | undefined): value is ForkableClass {
   return FORKABLE_CLASSES.some((forkable) => forkable === value)
 }
 
+/**
+ * The states a fork's wait ends on, from its source's last read state. The
+ * API forks a source that is `started`, `paused` or `stopped`, and one still
+ * moving toward them from the state it moves to, so a read taken during that
+ * move (or one that lags it) names the state the fork follows. A fork of a
+ * running source lands resting and is then started; a memory fork of a paused
+ * Linux source rests `paused`; every other fork rests `stopped`. A source
+ * state that names none of them waits for the first resting state the fork
+ * reaches.
+ */
 export function forkWaitStates(sourceState: SandboxState, sandboxClass: SandboxClass | 'unknown' | undefined, memory: boolean | undefined): readonly SandboxWaitState[] {
   switch (sourceState) {
     case 'started':

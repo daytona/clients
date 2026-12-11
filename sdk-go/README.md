@@ -506,10 +506,13 @@ sandbox, err := client.CreateGPU(ctx, "img_abc", &daytona.CreateGPUOptions{
 	GPUType: []daytona.GPUType{daytona.GPUTypeGB10},
 	Region:  "<region>",
 })
+if sandbox != nil {
+	// An accepted create returns the handle even when its wait fails.
+	defer sandbox.Delete(context.WithoutCancel(ctx), nil)
+}
 if err != nil {
 	return err
 }
-defer sandbox.Delete(ctx, nil)
 res, err := sandbox.Exec(ctx, "nvidia-smi", nil)
 ```
 
@@ -526,11 +529,14 @@ passed-through cards, `SandboxClassLinux` for a GB10. So the handle a create
 returns has an empty `Info().Class` until a read reports it (`Refresh`, or a
 read its wait makes). `Info().GPUCount` is nil until a read reports it, and 0
 is a reported count, which Linux and macOS sandboxes may report. A sandbox of
-class `SandboxClassGPU` cannot be forked; `Fork` reads the class first when it
-is not known.
+class `SandboxClassGPU` cannot be forked: a waiting `Fork` reads the class
+first when it is not known and refuses a GPU one, while `Wait: NoWait` sends
+the request unchecked and the API decides.
 
 Creating GPU sandboxes must be enabled for the organization; otherwise the
-API returns `ErrFeatureNotEnabled`.
+API returns `ErrFeatureNotEnabled`. While the organization's GPU access is
+under review it returns `ErrGPUAccessUnderReview` (an `ErrForbidden`), and
+without a paid balance that covers GPU usage `ErrInsufficientBalance` (402).
 
 ## Errors
 

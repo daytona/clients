@@ -1016,11 +1016,16 @@ passed-through cards, `'linux'` for a GB10. So the handle a create returns
 has `sandboxClass` `undefined` until a read reports it (`refreshData()`, or a
 read its wait makes). `gpuCount` is `undefined` until a read reports it, and `0`
 is a reported count, which Linux and macOS sandboxes may report. A sandbox of
-class `'gpu'` cannot be forked; `fork()` reads the class first when it is not
-known. Search filters by class with `sandboxClass: 'gpu'`.
+class `'gpu'` cannot be forked: a waiting `fork()` reads the class first when
+it is not known and refuses a `'gpu'` one, while `fork({ waitSeconds: 0 })`
+sends the request unchecked and the API decides. Search filters by class with `sandboxClass: 'gpu'`.
 
 Creating GPU sandboxes must be enabled for the organization; otherwise the
-API answers `403` `FEATURE_NOT_ENABLED` (`FeatureNotEnabledError`).
+API answers `403` `FEATURE_NOT_ENABLED` (`FeatureNotEnabledError`). While the
+organization's GPU access is under review it answers `403`
+`GPU_ACCESS_UNDER_REVIEW` (`ForbiddenError`), and without a paid balance that
+covers GPU usage `402` `INSUFFICIENT_BALANCE` (a `DaytonaError` with that
+`code`).
 
 ### Processes
 
