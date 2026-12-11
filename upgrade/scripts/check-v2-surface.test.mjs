@@ -288,7 +288,7 @@ test('compares the v2 GPU types as a set, and reports a missing or widened GpuTy
   // Then: the order does not matter, and a class that is the last block of its file is read.
   assert.deepEqual(gpuTypeProblems(mapping, root), []);
   // And: a TypeScript alias with an arm that is not a string literal is reported.
-  put('sdk-typescript/src/v2/types.ts', typescript.replace('\n', ' | number\n'));
+  put('sdk-typescript/src/v2/types.ts', `${typescript.trimEnd()} | number\n`);
   assert.deepEqual(gpuTypeProblems(mapping, root), [`gpu.v2Types: the TypeScript GpuType is not a union of string literals: ${typescript.trim().replace('export type GpuType = ', '')} | number`]);
   // And: a missing class or alias is named as missing.
   put('sdk-python/src/daytona/v2/types.py', 'class Other(str, Enum):\n    A = "a"\n');
