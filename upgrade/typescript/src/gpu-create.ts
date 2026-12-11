@@ -159,11 +159,13 @@ export function gpuCreate(call: CallExpression, mapping: Mapping): GpuCreate | u
     if (types.asWritten) notes.push(gpu.ts.asWritten);
     for (const value of types.invalid) notes.push(fill(gpu.ts.typeInvalid, { value }));
   }
-  if (count !== undefined && number === undefined) notes.push(gpu.ts.countAsWritten);
-  // A literal count v2 refuses: not a whole number a double holds, or below 1.
-  else if (count !== undefined && number !== undefined && !(Number.isSafeInteger(number) && number >= 1)) {
-    notes.push(fill(gpu.ts.countInvalid, { count: count.getText() }));
-  }
+  // A literal other than a number (true, '2') is no count v2 takes, as is a numeric literal v2 refuses
+  // (not a whole number a double holds, or below 1); any other expression may be 0 at run time.
+  const literalCount = count !== undefined && number === undefined && (stringValue(count) !== undefined ||
+    [SyntaxKind.TrueKeyword, SyntaxKind.FalseKeyword].includes(unwrap(count).getKind()));
+  const refused = number !== undefined && !(Number.isSafeInteger(number) && number >= 1);
+  if (count !== undefined && (literalCount || refused)) notes.push(fill(gpu.ts.countInvalid, { count: count.getText() }));
+  else if (count !== undefined && number === undefined) notes.push(gpu.ts.countAsWritten);
   return { arguments: rendered, notes };
 }
 

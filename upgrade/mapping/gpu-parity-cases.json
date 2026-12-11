@@ -119,7 +119,13 @@
       "name": "a boolean count",
       "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=True)))",
       "ts": "await client.create({ image: 'img', resources: { gpu: true } });",
-      "expect": [{ "create": "gpu", "count": { "py": "True", "ts": "true" }, "notes": ["countAsWritten"] }]
+      "expect": [{ "create": "gpu", "count": { "py": "True", "ts": "true" }, "notes": [{ "countInvalid": { "py": "True", "ts": "true" } }] }]
+    },
+    {
+      "name": "a string count",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu=\"2\")))",
+      "ts": "await client.create({ image: 'img', resources: { gpu: '2' } });",
+      "expect": [{ "create": "gpu", "count": { "py": "\"2\"", "ts": "'2'" }, "notes": [{ "countInvalid": { "py": "\"2\"", "ts": "'2'" } }] }]
     },
     {
       "name": "a type that is a number, not a name",

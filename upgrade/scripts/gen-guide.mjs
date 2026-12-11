@@ -57,8 +57,8 @@ function gpuRow(receiver, entry, language) {
   const notes = [
     `differs; when the resources ask for GPUs (a ${gpu.count} that is not a numeric literal zero such as 0, 0.0 or -0, or a ${gpu.type} and no ${gpu.count}; a numeric literal ${gpu.count} of zero keeps the create above)`,
     ...entry.gpu.notes[language],
-    `a ${gpu.count} that is not a numeric literal also gets this note: ${gpu.countAsWritten}`,
-    `a whole-number literal ${gpu.count} is written as an integer (2.0 and 2e0 become 2); a numeric literal v2 refuses (a fraction, a negative number, or one beyond the integers a double holds exactly) is passed as written with a note`,
+    `a ${gpu.count} that is not a literal also gets this note: ${gpu.countAsWritten}`,
+    `a whole-number literal ${gpu.count} is written as an integer (2.0 and 2e0 become 2); a literal count v2 refuses (a fraction, a negative number, one beyond the integers a double holds exactly, or a literal that is not a number, such as ${language === 'py' ? 'True or "2"' : "true or '2'"}) is passed as written with a note`,
     ...(entry.gpu.dockerfileNotes?.[language] ?? []).map((note) =>
       `when ${mapping.dockerfileImage[language].parameter} is also ${mapping.dockerfileImage[language].type}.${mapping.dockerfileImage[language].method}(...): ${note}`),
     `${gpu.type}: a 0.x ${gpu.gpuType} member is passed as its lowercase name (${gpu.gpuType}.${named} becomes ${quote(wire)}), and so is a type name string either version knows, in any case (${quote(mapping.gpu.v0Types[named])} becomes ${quote(wire)}, ${quote(v2Only.toUpperCase())} becomes ${quote(v2Only)}); a type v2 ${gpu.gpuType} does not name (${gpu.gpuType}.${unnamed} becomes ${quote(unnamedWire.toLowerCase())}) also gets a note; a type name string neither version knows is passed as written, with the same note; a literal that is not a string (a number, a boolean, ${language === 'py' ? 'None' : 'null'}) is passed as written with a note that v2 refuses it`,

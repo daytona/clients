@@ -104,10 +104,15 @@ def gpu_create(
         if rendered.as_written:
             notes.append(gpu.as_written)
         notes.extend(_fill(gpu.type_invalid, value=value) for value in rendered.invalid)
-    if count is not None and number is None:
-        notes.append(gpu.count_as_written)
-    elif count is not None and number is not None and not _takes_count(number):
+    # A literal other than a number (True, "2") is no count v2 takes, as is a
+    # numeric literal v2 refuses; any other expression may be 0 at run time.
+    if count is not None and (
+        (number is None and isinstance(count, ast.Constant))
+        or (number is not None and not _takes_count(number))
+    ):
         notes.append(_fill(gpu.count_invalid, count=segment(count) or gpu.count))
+    elif count is not None and number is None:
+        notes.append(gpu.count_as_written)
     return GpuCreate(arguments, tuple(notes))
 
 

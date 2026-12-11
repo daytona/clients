@@ -710,15 +710,15 @@
           "$ref": "#/$defs/text"
         },
         "countAsWritten": {
-          "description": "The note for a GPU count that is not a numeric literal, which may be 0 at run time.",
+          "description": "The note for a GPU count that is not a literal, which may be 0 at run time.",
           "$ref": "#/$defs/text"
         },
         "countInvalid": {
-          "description": "The note for a numeric literal count v2 refuses (not a whole number, or below 1); {count} is the count as written.",
+          "description": "The note for a literal count v2 refuses: a number that is not a whole number, is below 1, or is beyond the integers a double holds exactly, or a literal that is not a number (a string, a boolean); {count} is the count as written.",
           "$ref": "#/$defs/text"
         },
         "typeInvalid": {
-          "description": "The note for a type, or a list item, that is a literal other than a string (a number, a boolean, None / null); {value} is the item as written.",
+          "description": "The note for a type, or a list item, that is a literal other than a string (a number, a boolean, None / null); {value} is the value as written.",
           "$ref": "#/$defs/text"
         },
         "comparison": {
