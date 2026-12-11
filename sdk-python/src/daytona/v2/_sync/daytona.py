@@ -455,7 +455,8 @@ class Daytona:
 
         GPU sandboxes are never persistent and run on fixed hardware, so this
         method has no ``persistent``, ``spot``, ``cpu_arch`` or ``cpu_type``;
-        a lifecycle policy with ``on_timeout="stop"`` or ``"pause"`` is
+        ``stop()``, ``start()`` and ``pause()`` do not apply to the sandbox,
+        and a lifecycle policy with ``on_timeout="stop"`` or ``"pause"`` is
         refused. Every other option, the wait, and the returned handle behave
         as on :meth:`create`.
 

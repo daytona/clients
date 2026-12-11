@@ -24,7 +24,8 @@ const (
 // CreateGPUOptions configures a GPU sandbox. Zero fields use platform
 // defaults, and every field shared with CreateOptions behaves as it does
 // there. GPU sandboxes are never persistent and run on fixed hardware, so
-// there is no Persistent, Spot, CPUArch or CPUType. An option CreateGPU
+// there is no Persistent, Spot, CPUArch or CPUType, and Stop, Start and Pause
+// do not apply to the sandbox. An option CreateGPU
 // validates locally (the image, the wait, the lifecycle policy, resources,
 // env, volumes, secrets, the network policy, GPU type names that are not
 // valid UTF-8) returns ErrBadRequest before any request; the GPU types and

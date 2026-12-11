@@ -497,9 +497,12 @@ with GPUs passed through, from a registered image name or `img_` ID.
 unchanged); nil uses the platform's default type. `GPUCount` is the number of
 GPUs (zero sends the default 1). The API checks types and counts and returns
 `ErrBadRequest` naming the valid values. The other options work as on
-`Create`; GPU sandboxes are never persistent, so a lifecycle policy that stops
-or pauses is refused, and there is no `Persistent`, `Spot`, `CPUArch` or
-`CPUType`.
+`Create`.
+
+GPU sandboxes are never persistent: `Stop`, `Start` and `Pause` do not apply
+to them, a lifecycle policy that stops or pauses is refused, and there is no
+`Persistent`, `Spot`, `CPUArch` or `CPUType`. Delete a GPU sandbox when you
+are done with it.
 
 ```go
 func runOnGPU(ctx context.Context, client *daytona.Client) error {
@@ -525,26 +528,28 @@ func runOnGPU(ctx context.Context, client *daytona.Client) error {
 
 `GPUTypeGB10` is a whole NVIDIA DGX Spark. The API currently refuses a GB10
 create whose `GPUCount` is not 1, whose `GPUType` lists GB10 beside another
-type, whose image was not imported from a registry (`client.Images().Pull`),
-or that sets `Env`, `Secrets`, `SecretAttachments`, `User`, `Ports` or
-`Volumes`. A Spark runs one sandbox at a time: when every Spark in the region
-holds one, the create returns `ErrServiceUnavailable`; retry after one is
+type, or whose image was not imported from a registry
+(`client.Images().Pull`), and a GB10 sandbox takes no `Env`, `Secrets`,
+`SecretAttachments`, `User`, `Ports` or `Volumes` yet. A Spark runs one
+sandbox at a time: when every Spark in the region holds one, the create
+returns `ErrServiceUnavailable` (503), which is retryable; retry after one is
 deleted.
 
-The class a GPU sandbox reports can depend on the type: `SandboxClassGPU` for
-passed-through cards, while a GB10 sandbox is expected to report
-`SandboxClassLinux`, as the platform runs a DGX Spark sandbox as a Linux
-sandbox. The SDK does not rely on either: the handle a create returns has an empty `Info().Class` until a read reports it (`Refresh`, or a
-read its wait makes). `Info().GPUCount` is nil until a read reports it, and 0
-is a reported count, which Linux and macOS sandboxes may report. A sandbox of
-class `SandboxClassGPU` cannot be forked: a waiting `Fork` reads the class
-first when it is not known and refuses a GPU one, while `Wait: NoWait` sends
-the request unchecked and the API decides.
+The handle a create returns has an empty `Info().Class` until a read reports
+the class (`Refresh`, or a read its wait makes). The SDK does not guess it,
+because it can depend on the type: `SandboxClassGPU` for passed-through
+cards, while a GB10 sandbox is expected to report `SandboxClassLinux`, as the
+platform runs a DGX Spark sandbox as a Linux sandbox. One SDK check uses the
+class: a sandbox of class `SandboxClassGPU` cannot be forked, so a waiting
+`Fork` reads the class first when it is not known and refuses a GPU one,
+while `Wait: NoWait` sends the request unchecked and the API decides.
+`Info().GPUCount` is nil until a read reports it, and 0 is a reported count,
+which Linux and macOS sandboxes may report.
 
-Creating GPU sandboxes must be enabled for the organization; otherwise the
-API returns `ErrFeatureNotEnabled`. While the organization's GPU access is
-under review it returns `ErrGPUAccessUnderReview` (an `ErrForbidden`), and
-without a paid balance that covers GPU usage `ErrInsufficientBalance` (402).
+GPU sandboxes must be enabled for the organization; otherwise the API returns
+`ErrFeatureNotEnabled`. While the organization's GPU access is under review
+it returns `ErrGPUAccessUnderReview` (an `ErrForbidden`), and without a paid
+balance that covers GPU usage `ErrInsufficientBalance` (402).
 
 ## Errors
 

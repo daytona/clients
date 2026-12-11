@@ -327,7 +327,8 @@ export class Daytona {
    * is not known.
    *
    * GPU sandboxes are never persistent and run on fixed hardware, so there is
-   * no `persistent`, `spot`, `cpuArch` or `cpuType`; a lifecycle policy with
+   * no `persistent`, `spot`, `cpuArch` or `cpuType`; `stop()`, `start()` and
+   * `pause()` do not apply to the sandbox, and a lifecycle policy with
    * `onTimeout: 'stop'` or `'pause'` is refused. Every other option, the wait,
    * and the returned handle behave as on {@link create}.
    *
