@@ -43,8 +43,16 @@ export function gpuTypeProblems(mapping, root) {
   const body = /^class GpuType\(str, Enum\):\n([\s\S]*?)(?=^\S|(?![\s\S]))/m.exec(python)?.[1];
   if (body === undefined) problems.push('gpu.v2Types: no GpuType class in sdk-python/src/daytona/v2/types.py');
   else {
-    const py = [...body.matchAll(/^ {4}([A-Z][A-Z0-9_]*) = "([^"]*)"$/gm)].map(([, name, value]) => [name, value]).sort(([left], [right]) => left.localeCompare(right));
-    if (JSON.stringify(py) !== JSON.stringify(expected)) problems.push(`gpu.v2Types: ${JSON.stringify(Object.fromEntries(expected))} is not the Python GpuType ${JSON.stringify(Object.fromEntries(py))}`);
+    // Every member: any name assigned in the class body, whatever its case; a
+    // value that is not a string literal widens the enum, as a non-string arm
+    // widens the TypeScript alias.
+    const members = [...body.matchAll(/^ {4}([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/gm)];
+    const widened = members.filter(([, , value]) => !/^(["'])[^"'\\]*\1$/.test(value));
+    if (widened.length) problems.push(`gpu.v2Types: the Python GpuType has members that are not string literals: ${widened.map(([, name, value]) => `${name} = ${value}`).join(', ')}`);
+    else {
+      const py = members.map(([, name, value]) => [name, value.slice(1, -1)]).sort(([left], [right]) => left.localeCompare(right));
+      if (JSON.stringify(py) !== JSON.stringify(expected)) problems.push(`gpu.v2Types: ${JSON.stringify(Object.fromEntries(expected))} is not the Python GpuType ${JSON.stringify(Object.fromEntries(py))}`);
+    }
   }
   const typescript = readFileSync(resolve(root, 'sdk-typescript/src/v2/types.ts'), 'utf8');
   const alias = /^export type GpuType = (.*)$/m.exec(typescript)?.[1];

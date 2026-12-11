@@ -290,6 +290,16 @@ test('compares the v2 GPU types as a set, and reports a missing or widened GpuTy
   // And: a TypeScript alias with an arm that is not a string literal is reported.
   put('sdk-typescript/src/v2/types.ts', `${typescript.trimEnd()} | number\n`);
   assert.deepEqual(gpuTypeProblems(mapping, root), [`gpu.v2Types: the TypeScript GpuType is not a union of string literals: ${typescript.trim().replace('export type GpuType = ', '')} | number`]);
+  // And: a Python GpuType with an extra member, a lowercase one included, is reported.
+  put('sdk-typescript/src/v2/types.ts', typescript);
+  put('sdk-python/src/daytona/v2/types.py', `${python}    b200 = "b200"\n`);
+  assert.deepEqual(gpuTypeProblems(mapping, root), [
+    `gpu.v2Types: ${JSON.stringify(Object.fromEntries(Object.entries(mapping.gpu.v2Types).sort(([left], [right]) => left.localeCompare(right))))} is not the Python GpuType ${JSON.stringify(Object.fromEntries([...Object.entries(mapping.gpu.v2Types), ['b200', 'b200']].sort(([left], [right]) => left.localeCompare(right))))}`,
+  ]);
+  // And: a Python member that is not a string literal is reported, as a widened TypeScript alias is.
+  put('sdk-python/src/daytona/v2/types.py', `${python}    OTHER = object()\n`);
+  assert.deepEqual(gpuTypeProblems(mapping, root), ['gpu.v2Types: the Python GpuType has members that are not string literals: OTHER = object()']);
+  put('sdk-python/src/daytona/v2/types.py', python);
   // And: a missing class or alias is named as missing.
   put('sdk-python/src/daytona/v2/types.py', 'class Other(str, Enum):\n    A = "a"\n');
   put('sdk-typescript/src/v2/types.ts', 'export type Other = string\n');
