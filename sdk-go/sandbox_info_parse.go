@@ -117,7 +117,7 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 			return countErr
 		}
 		gpuCount := int(count)
-		result.info.GpuCount = &gpuCount
+		result.info.GPUCount = &gpuCount
 	}
 	known := &result.info.jsonKnown
 	known.name = true

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// GPU creation: POST /sandboxes/gpu, GpuType, and the GpuCount / GpuType
+// GPU creation: POST /sandboxes/gpu, GPUType, and the GPUCount / GPUType
 // options. Mirrors sdk-python/tests/test_gpu_create.py.
 
 var gpuCreated = map[string]any{"id": "sbx", "status": "running", "wait_cap_seconds": 3}
@@ -56,27 +56,27 @@ func TestCreateGPU_postsTheGPURouteWithOneGPUByDefault(t *testing.T) {
 	// The class depends on the type the API picked: unknown until a read reports it.
 	require.Equal(t, SandboxClass(""), sandbox.Info().Class)
 	require.Empty(t, sandbox.Info().RawClass)
-	require.Nil(t, sandbox.Info().GpuCount)
+	require.Nil(t, sandbox.Info().GPUCount)
 }
 
-func TestCreateGPU_sendsGpuCountAndType(t *testing.T) {
+func TestCreateGPU_sendsGPUCountAndType(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
-		types []GpuType
+		types []GPUType
 		wire  string
 	}{
-		{"constant", []GpuType{GpuTypeGB10}, `"gb10"`},
+		{"constant", []GPUType{GPUTypeGB10}, `"gb10"`},
 		// Open: a type this SDK does not list is sent unchanged.
-		{"open", []GpuType{"future-gpu"}, `"future-gpu"`},
-		{"preference", []GpuType{GpuTypeGB10, "h100"}, `["gb10","h100"]`},
-		{"reversed", []GpuType{GpuTypeH100, GpuTypeGB10}, `["h100","gb10"]`},
+		{"open", []GPUType{"future-gpu"}, `"future-gpu"`},
+		{"preference", []GPUType{GPUTypeGB10, "h100"}, `["gb10","h100"]`},
+		{"reversed", []GPUType{GPUTypeH100, GPUTypeGB10}, `["h100","gb10"]`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given
 			fake := newFakeServer(t, map[string]http.HandlerFunc{"POST /sandboxes/gpu": jsonHandler(t, gpuCreated)})
 			client := newTestClient(t, fake.Server)
 			// When
-			_, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{GpuType: tc.types, GpuCount: 2})
+			_, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{GPUType: tc.types, GPUCount: 2})
 			// Then
 			require.NoError(t, err)
 			var body map[string]json.RawMessage
@@ -89,10 +89,10 @@ func TestCreateGPU_sendsGpuCountAndType(t *testing.T) {
 
 func TestCreateGPU_leavesCountsAndTypesToTheAPI(t *testing.T) {
 	for name, options := range map[string]CreateGPUOptions{
-		"negative count": {GpuCount: -1},
-		"count above":    {GpuCount: 9},
-		"empty list":     {GpuType: []GpuType{}},
-		"empty name":     {GpuType: []GpuType{""}},
+		"negative count": {GPUCount: -1},
+		"count above":    {GPUCount: 9},
+		"empty list":     {GPUType: []GPUType{}},
+		"empty name":     {GPUType: []GPUType{""}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given: no client-side GPU rules; the API owns them and its 400 explains them.
@@ -117,7 +117,7 @@ func TestCreateGPU_sendsAnEmptyTypeListAsAList(t *testing.T) {
 	fake := newFakeServer(t, map[string]http.HandlerFunc{"POST /sandboxes/gpu": jsonHandler(t, gpuCreated)})
 	client := newTestClient(t, fake.Server)
 	// When
-	_, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{GpuType: []GpuType{}, Wait: NoWait})
+	_, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{GPUType: []GPUType{}, Wait: NoWait})
 	// Then
 	require.NoError(t, err)
 	var body map[string]json.RawMessage
@@ -143,16 +143,16 @@ func TestCreateGPU_returnsTheTypedAPIErrors(t *testing.T) {
 			})
 			client := newTestClient(t, fake.Server)
 			// When
-			_, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{GpuType: []GpuType{GpuTypeGB10}})
+			_, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{GPUType: []GPUType{GPUTypeGB10}})
 			// Then
 			require.ErrorIs(t, err, tc.sentinel)
 		})
 	}
 }
 
-func TestGpuType_isAnOpenString(t *testing.T) {
-	require.Equal(t, "gb10", string(GpuTypeGB10))
-	require.Equal(t, "h100", string(GpuTypeH100))
+func TestGPUType_isAnOpenString(t *testing.T) {
+	require.Equal(t, "gb10", string(GPUTypeGB10))
+	require.Equal(t, "h100", string(GPUTypeH100))
 }
 
 func TestCreateGPU_sendsLinuxSizingAndNeverLinuxOnlyFields(t *testing.T) {
@@ -186,7 +186,7 @@ func TestCreateGPU_refusesInvalidInputBeforeAnyRequest(t *testing.T) {
 		message string
 	}{
 		"blank image":      {" ", CreateGPUOptions{}, "image must be a non-empty string"},
-		"invalid type":     {"img_abc", CreateGPUOptions{GpuType: []GpuType{"\xff"}}, "GpuType entries must be valid UTF-8"},
+		"invalid type":     {"img_abc", CreateGPUOptions{GPUType: []GPUType{"\xff"}}, "GPUType entries must be valid UTF-8"},
 		"stop on timeout":  {"img_abc", CreateGPUOptions{LifecyclePolicy: &LifecyclePolicyOptions{OnTimeout: LifecycleActionStop}}, "stop requires a persistent, non-GPU sandbox"},
 		"pause on timeout": {"img_abc", CreateGPUOptions{LifecyclePolicy: &LifecyclePolicyOptions{OnTimeout: LifecycleActionPause}}, "pause requires a persistent Linux sandbox"},
 	} {
@@ -216,14 +216,14 @@ func TestCreateGPU_gb10TakesItsClassFromTheFirstRead(t *testing.T) {
 				"GET /sandboxes/sbx-fork":  jsonHandler(t, sparkDetail("sbx-fork")),
 			})
 			client := newTestClient(t, fake.Server)
-			sandbox, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{GpuType: []GpuType{GpuTypeGB10}, Wait: NoWait})
+			sandbox, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{GPUType: []GPUType{GPUTypeGB10}, Wait: NoWait})
 			require.NoError(t, err)
 			require.Equal(t, SandboxClass(""), sandbox.Info().Class)
 			if refreshFirst {
 				require.NoError(t, sandbox.Refresh(t.Context()))
 				require.Equal(t, SandboxClassLinux, sandbox.Info().Class)
-				require.NotNil(t, sandbox.Info().GpuCount)
-				require.Equal(t, 0, *sandbox.Info().GpuCount)
+				require.NotNil(t, sandbox.Info().GPUCount)
+				require.Equal(t, 0, *sandbox.Info().GPUCount)
 			}
 			// When
 			fork, err := sandbox.Fork(t.Context(), &ForkOptions{Wait: 5 * time.Second})

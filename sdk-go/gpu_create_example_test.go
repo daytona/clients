@@ -24,7 +24,7 @@ func ExampleClient_CreateGPU() {
 	ctx := context.Background()
 	// A whole DGX Spark, from an image imported from a registry.
 	sandbox, err := client.CreateGPU(ctx, "img_abc", &daytona.CreateGPUOptions{
-		GpuType: []daytona.GpuType{daytona.GpuTypeGB10},
+		GPUType: []daytona.GPUType{daytona.GPUTypeGB10},
 	})
 	if sandbox != nil {
 		defer deleteSandbox(ctx, sandbox)

@@ -16,12 +16,12 @@ import (
 type sandboxJSONFixture struct {
 	Detail          json.RawMessage `json:"detail"`
 	HandleJSON      json.RawMessage `json:"handleJson"`
-	GpuDetail       json.RawMessage `json:"gpuDetail"`
-	GpuHandleJSON   json.RawMessage `json:"gpuHandleJson"`
+	GPUDetail       json.RawMessage `json:"gpuDetail"`
+	GPUHandleJSON   json.RawMessage `json:"gpuHandleJson"`
 	CreateResponses []struct {
 		Call       string          `json:"call"`
 		Source     string          `json:"source"`
-		GpuType    string          `json:"gpuType"`
+		GPUType    string          `json:"gpuType"`
 		Region     string          `json:"region"`
 		Response   json.RawMessage `json:"response"`
 		HandleJSON json.RawMessage `json:"handleJson"`
@@ -54,8 +54,8 @@ func TestSandboxToJSON_whenDetailRead_matchesSharedFixtureByteForByte(t *testing
 	// Then: canonical bytes preserve every timestamp digit and omission, and a
 	// reported zero GPU count stays a count.
 	require.NoError(t, err)
-	require.NotNil(t, sandbox.Info().GpuCount)
-	require.Equal(t, 0, *sandbox.Info().GpuCount)
+	require.NotNil(t, sandbox.Info().GPUCount)
+	require.Equal(t, 0, *sandbox.Info().GPUCount)
 	require.Equal(t, canonicalSandboxJSON(t, fixture.HandleJSON), canonicalSandboxJSON(t, encoded))
 	var restored SandboxHandleJSON
 	require.NoError(t, json.Unmarshal(encoded, &restored))
@@ -68,7 +68,7 @@ func TestSandboxToJSON_whenGPUSandboxRead_matchesSharedFixtureByteForByte(t *tes
 	// Given
 	fixture := readSandboxJSONFixture(t)
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
-		"GET /sandboxes/sbx-gpu": jsonHandler(t, fixture.GpuDetail),
+		"GET /sandboxes/sbx-gpu": jsonHandler(t, fixture.GPUDetail),
 	})
 	client := newTestClient(t, fake.Server)
 	sandbox, err := client.Get(t.Context(), "sbx-gpu", nil)
@@ -78,9 +78,9 @@ func TestSandboxToJSON_whenGPUSandboxRead_matchesSharedFixtureByteForByte(t *tes
 	// Then
 	require.NoError(t, err)
 	require.Equal(t, SandboxClassGPU, sandbox.Info().Class)
-	require.NotNil(t, sandbox.Info().GpuCount)
-	require.Equal(t, 1, *sandbox.Info().GpuCount)
-	require.Equal(t, canonicalSandboxJSON(t, fixture.GpuHandleJSON), canonicalSandboxJSON(t, encoded))
+	require.NotNil(t, sandbox.Info().GPUCount)
+	require.Equal(t, 1, *sandbox.Info().GPUCount)
+	require.Equal(t, canonicalSandboxJSON(t, fixture.GPUHandleJSON), canonicalSandboxJSON(t, encoded))
 }
 
 func TestSandboxToJSON_whenCreateDoesNotWait_matchesSharedFixture(t *testing.T) {
@@ -106,7 +106,7 @@ func TestSandboxToJSON_whenCreateDoesNotWait_matchesSharedFixture(t *testing.T) 
 				sandbox, err = client.CreateMacOS(t.Context(), test.Source, &CreateMacOSOptions{Wait: NoWait})
 			case "createGpu":
 				sandbox, err = client.CreateGPU(t.Context(), test.Source, &CreateGPUOptions{
-					Wait: NoWait, Region: test.Region, GpuType: []GpuType{GpuType(test.GpuType)},
+					Wait: NoWait, Region: test.Region, GPUType: []GPUType{GPUType(test.GPUType)},
 				})
 			default:
 				t.Fatalf("unknown fixture operation %q", test.Call)

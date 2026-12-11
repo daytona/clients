@@ -9,16 +9,16 @@ import (
 	"unicode/utf8"
 )
 
-// GpuType names a GPU type for CreateGPU. The type is open: any other type
-// name converts to GpuType and is sent unchanged, so a type the platform adds
+// GPUType names a GPU type for CreateGPU. The type is open: any other type
+// name converts to GPUType and is sent unchanged, so a type the platform adds
 // later works before this SDK lists it.
-type GpuType string
+type GPUType string
 
 const (
-	// GpuTypeGB10 is a whole NVIDIA DGX Spark (GB10), one GPU.
-	GpuTypeGB10 GpuType = "gb10"
-	// GpuTypeH100 is an NVIDIA H100.
-	GpuTypeH100 GpuType = "h100"
+	// GPUTypeGB10 is a whole NVIDIA DGX Spark (GB10), one GPU.
+	GPUTypeGB10 GPUType = "gb10"
+	// GPUTypeH100 is an NVIDIA H100.
+	GPUTypeH100 GPUType = "h100"
 )
 
 // CreateGPUOptions configures a GPU sandbox. Zero fields use platform
@@ -27,14 +27,14 @@ const (
 // there is no Persistent, Spot, CPUArch or CPUType. Invalid options return
 // ErrBadRequest before any request.
 type CreateGPUOptions struct {
-	// GpuType lists the GPU types to run on in order of preference: nil uses
+	// GPUType lists the GPU types to run on in order of preference: nil uses
 	// the platform's default type, one entry is sent as a single type name,
 	// and an empty non-nil slice is sent as []. The API checks the names and
 	// answers ErrBadRequest with the valid ones.
-	GpuType []GpuType
-	// GpuCount is the number of GPUs to attach; zero sends the default 1. The
+	GPUType []GPUType
+	// GPUCount is the number of GPUs to attach; zero sends the default 1. The
 	// API owns the range.
-	GpuCount int
+	GPUCount int
 	// Name stamps labels["name"] and derives a stable idempotency key; empty omits it.
 	Name string
 	// Labels attaches metadata; a conflicting "name" label is rejected.
@@ -80,8 +80,8 @@ type CreateGPUOptions struct {
 // validates GPU types and counts and returns ErrBadRequest with the valid
 // values; CreateGPU does not check them.
 //
-// GpuTypeGB10 takes a whole NVIDIA DGX Spark. The API currently refuses with
-// ErrBadRequest a GB10 create whose GpuCount is not 1, whose GpuType lists
+// GPUTypeGB10 takes a whole NVIDIA DGX Spark. The API currently refuses with
+// ErrBadRequest a GB10 create whose GPUCount is not 1, whose GPUType lists
 // GB10 beside another type, whose image was not imported from a registry, or
 // that sets Env, Secrets, SecretAttachments, User, Ports or Volumes. A Spark
 // runs one sandbox at a time: when every Spark in the region holds one, the
@@ -123,7 +123,7 @@ func (c *Client) CreateGPU(ctx context.Context, image string, opts *CreateGPUOpt
 	}); err != nil {
 		return nil, err
 	}
-	gpuType, err := gpuTypeWire(options.GpuType)
+	gpuType, err := gpuTypeWire(options.GPUType)
 	if err != nil {
 		return nil, err
 	}
@@ -137,7 +137,7 @@ func (c *Client) CreateGPU(ctx context.Context, image string, opts *CreateGPUOpt
 	if err = prepareLinuxResources(&prepared.body, options.Resources); err != nil {
 		return nil, err
 	}
-	gpuCount := options.GpuCount
+	gpuCount := options.GPUCount
 	if gpuCount == 0 {
 		gpuCount = 1
 	}
@@ -153,14 +153,14 @@ func (c *Client) CreateGPU(ctx context.Context, image string, opts *CreateGPUOpt
 // gpuTypeWire is the contract's GpuTypeSelector: one type name, or several in
 // preference order. Open: any name is sent unchanged.
 // A nil list omits the field (a nil result).
-func gpuTypeWire(types []GpuType) (selector any, err error) {
+func gpuTypeWire(types []GPUType) (selector any, err error) {
 	if types == nil {
 		return selector, err
 	}
 	names := make([]string, len(types))
 	for index, name := range types {
 		if !utf8.ValidString(string(name)) {
-			return nil, badRequest("GpuType entries must be valid UTF-8")
+			return nil, badRequest("GPUType entries must be valid UTF-8")
 		}
 		names[index] = string(name)
 	}
