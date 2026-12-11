@@ -36,8 +36,8 @@ func newSandboxCreateGpuCommand() *cobra.Command {
 }
 
 // setGpuCreateFields sets the image (the positional argument wins over the
-// body's), the GPU types and the GPU count. Only blank type names are refused
-// locally; the API owns the type names and the count.
+// body's), the GPU types and the GPU count. Only blank type names and a null
+// count are refused locally; the API owns the type names and the count.
 func setGpuCreateFields(cmd *cobra.Command, body input.Body, flags sandboxCreateFlags) error {
 	body.Set("image", flags.image)
 	if value, ok := body["gpu_type"]; ok && value == nil {
@@ -58,11 +58,15 @@ func setGpuCreateFields(cmd *cobra.Command, body input.Body, flags sandboxCreate
 			body.Set("gpu_type", flags.gpuTypes)
 		}
 	}
+	count, present := body["gpu"]
 	switch {
 	case cmd.Flags().Changed("gpu-count"):
 		body.Set("gpu", flags.gpuCount)
-	case body["gpu"] == nil:
+	case !present:
 		body.Set("gpu", int32(1))
+	case count == nil:
+		// The request's gpu is a required integer: null would decode as 0.
+		return cerr.Usage(`invalid request body: "gpu" must be an integer, not null`).WithHint("omit it for 1 GPU, or pass --gpu-count")
 	}
 	return nil
 }

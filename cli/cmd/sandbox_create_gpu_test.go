@@ -130,6 +130,12 @@ func TestSandboxCreateGpu_fileBody(t *testing.T) {
 		gpuCreateRequests(`{"image":"cuda","gpu":2,"gpu_type":"h100","memory_mib":2048}`))
 	require.NoError(t, err)
 
+	// --gpu-count replaces a null count in the file.
+	require.NoError(t, os.WriteFile(path, []byte(`{"gpu":null}`), 0o600))
+	_, _, err = runCLI(t, []string{"sandbox", "create-gpu", "cuda", "--file", path, "--gpu-count", "2", "--no-wait"},
+		gpuCreateRequests(`{"image":"cuda","gpu":2}`))
+	require.NoError(t, err)
+
 	require.NoError(t, os.WriteFile(path, []byte(`{"gpu_type":["h100","a100"]}`), 0o600))
 	_, _, err = runCLI(t, []string{"sandbox", "create-gpu", "cuda", "--file", path, "--no-wait"},
 		gpuCreateRequests(`{"image":"cuda","gpu":1,"gpu_type":["h100","a100"]}`))
@@ -141,6 +147,7 @@ func TestSandboxCreateGpu_fileBody(t *testing.T) {
 		{`{"cpu_arch":"arm64"}`, `unknown field "cpu_arch"`},
 		{`{"gpu_type":7}`, `"gpu_type" must be a string or an array of strings, not an integer`},
 		{`{"gpu_type":["h100",""]}`, `"gpu_type.1" must not be blank`},
+		{`{"gpu":null}`, `"gpu" must be an integer, not null`},
 		{`{"lifecycle_policy":{"wake_on_request":true}}`, "--wake-on-request (wake_on_request) requires a persistent Linux sandbox"},
 	} {
 		require.NoError(t, os.WriteFile(path, []byte(tc.body), 0o600))
