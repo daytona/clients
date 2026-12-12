@@ -129,6 +129,7 @@ const (
 	SNAPSHOTTOOLARGE                      ApiErrorCode = "SNAPSHOT_TOO_LARGE"
 	SOURCEAMBIGUOUS                       ApiErrorCode = "SOURCE_AMBIGUOUS"
 	STALENETWORKPOLICYREVISION            ApiErrorCode = "STALE_NETWORK_POLICY_REVISION"
+	STALEPROCESSEXITACTION                ApiErrorCode = "STALE_PROCESS_EXIT_ACTION"
 	STALESECRETSREVISION                  ApiErrorCode = "STALE_SECRETS_REVISION"
 	TOOMANYREQUESTS                       ApiErrorCode = "TOO_MANY_REQUESTS"
 	UNAUTHORIZED                          ApiErrorCode = "UNAUTHORIZED"
@@ -384,6 +385,8 @@ func (e ApiErrorCode) Valid() bool {
 	case SOURCEAMBIGUOUS:
 		return true
 	case STALENETWORKPOLICYREVISION:
+		return true
+	case STALEPROCESSEXITACTION:
 		return true
 	case STALESECRETSREVISION:
 		return true
@@ -1336,19 +1339,19 @@ func (e InvoiceType) Valid() bool {
 
 // Defines values for LifecycleAction.
 const (
-	Delete LifecycleAction = "delete"
-	Pause  LifecycleAction = "pause"
-	Stop   LifecycleAction = "stop"
+	LifecycleActionDelete LifecycleAction = "delete"
+	LifecycleActionPause  LifecycleAction = "pause"
+	LifecycleActionStop   LifecycleAction = "stop"
 )
 
 // Valid indicates whether the value is a known member of the LifecycleAction enum.
 func (e LifecycleAction) Valid() bool {
 	switch e {
-	case Delete:
+	case LifecycleActionDelete:
 		return true
-	case Pause:
+	case LifecycleActionPause:
 		return true
-	case Stop:
+	case LifecycleActionStop:
 		return true
 	default:
 		return false
@@ -1667,6 +1670,48 @@ func (e PortalIntent) Valid() bool {
 	case Dsync:
 		return true
 	case Sso:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProcessExitActionKind.
+const (
+	ProcessExitActionKindDelete ProcessExitActionKind = "delete"
+	ProcessExitActionKindPause  ProcessExitActionKind = "pause"
+	ProcessExitActionKindStop   ProcessExitActionKind = "stop"
+)
+
+// Valid indicates whether the value is a known member of the ProcessExitActionKind enum.
+func (e ProcessExitActionKind) Valid() bool {
+	switch e {
+	case ProcessExitActionKindDelete:
+		return true
+	case ProcessExitActionKindPause:
+		return true
+	case ProcessExitActionKindStop:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ProcessExitActionStatus.
+const (
+	Armed ProcessExitActionStatus = "armed"
+	Fired ProcessExitActionStatus = "fired"
+	Unset ProcessExitActionStatus = "unset"
+)
+
+// Valid indicates whether the value is a known member of the ProcessExitActionStatus enum.
+func (e ProcessExitActionStatus) Valid() bool {
+	switch e {
+	case Armed:
+		return true
+	case Fired:
+		return true
+	case Unset:
 		return true
 	default:
 		return false
@@ -3504,6 +3549,18 @@ type CreateSandboxImageRequest struct {
 
 	// Name The project-unique image name, or `null` for an anonymous image.
 	Name *string `json:"name,omitempty"`
+}
+
+// CreateSandboxProcessExitActionRequest The process to watch, and what to do with the sandbox when it exits.
+type CreateSandboxProcessExitActionRequest struct {
+	// Action What to do with the sandbox once the process exits.
+	Action ProcessExitActionKind `json:"action"`
+
+	// DelaySeconds Seconds to wait after the process exits before the action runs.
+	DelaySeconds *int64 `json:"delay_seconds,omitempty"`
+
+	// Pid The process to watch, by its id inside the sandbox. It must be running.
+	Pid int32 `json:"pid"`
 }
 
 // CreateSandboxRequest Settings for creating a Linux sandbox from an image.
@@ -5794,6 +5851,14 @@ type PrivacyPolicyStatus struct {
 	Version *string `json:"version,omitempty"`
 }
 
+// ProcessExitActionKind The lifecycle action a process exit runs.
+type ProcessExitActionKind string
+
+// ProcessExitActionStatus `unset`: nothing is armed. `armed`: the process runs, or it has exited and
+// the delay has not elapsed yet. `fired`: the process exited and the delay
+// elapsed; the action is being requested.
+type ProcessExitActionStatus string
+
 // Project defines model for Project.
 type Project struct {
 	// CreatedAt When the project was created.
@@ -6790,10 +6855,12 @@ type SandboxEventTicket struct {
 	// ExpiresInMs Milliseconds until the ticket expires unused.
 	ExpiresInMs int64 `json:"expires_in_ms"`
 
-	// Subprotocol Protocol negotiated for the event stream.
+	// Subprotocol Subprotocol of the event stream. Request it together with the ticket:
+	// `Sec-WebSocket-Protocol: daytona.events.v1, daytona.ticket.<ticket>`.
 	Subprotocol string `json:"subprotocol"`
 
-	// Ticket One-time value presented when opening the event stream.
+	// Ticket Single-use value that opens the event stream. Present it as the
+	// subprotocol `daytona.ticket.<ticket>`, next to `subprotocol`.
 	Ticket string `json:"ticket"`
 }
 
@@ -7009,6 +7076,31 @@ type SandboxPortPage struct {
 
 	// Ports Exposed sandbox ports in this page.
 	Ports []SandboxPort `json:"ports"`
+}
+
+// SandboxProcessExitAction A sandbox's process-exit action. Every field but `status` is `null` when
+// `status` is `unset`.
+type SandboxProcessExitAction struct {
+	// Action What happens to the sandbox once the process exits.
+	Action *ProcessExitActionKind `json:"action,omitempty"`
+
+	// CreatedAt When the action was armed. `null` for an action armed in another
+	// sandbox whose memory this sandbox was restored from.
+	CreatedAt *time.Time `json:"created_at,omitempty"`
+
+	// DelaySeconds Seconds between the process's exit and the action.
+	DelaySeconds *int64 `json:"delay_seconds,omitempty"`
+
+	// Id The action's id. Send it in `If-Match` to cancel the action.
+	Id *string `json:"id,omitempty"`
+
+	// Pid The watched process's id inside the sandbox.
+	Pid *int32 `json:"pid,omitempty"`
+
+	// Status `unset` when no process exit action is armed. `armed` until the watched
+	// process has exited and the delay has elapsed, so also during the delay.
+	// `fired` once both have happened.
+	Status ProcessExitActionStatus `json:"status"`
 }
 
 // SandboxResourceLimits The largest resources one Linux sandbox may be created with: the
@@ -9330,6 +9422,12 @@ type ListSandboxPortsParams struct {
 // CreateSandboxSignedPreviewUrlJSONBody defines parameters for CreateSandboxSignedPreviewUrl.
 type CreateSandboxSignedPreviewUrlJSONBody = CreateSandboxSignedPreviewUrlRequest
 
+// DeleteSandboxProcessExitActionParams defines parameters for DeleteSandboxProcessExitAction.
+type DeleteSandboxProcessExitActionParams struct {
+	// IfMatch The `id` of the process exit action to cancel
+	IfMatch string `json:"If-Match"`
+}
+
 // SetSandboxSecretsParams defines parameters for SetSandboxSecrets.
 type SetSandboxSecretsParams struct {
 	// IfMatch The `ETag` from the last read or update of these secrets
@@ -9755,6 +9853,9 @@ type SetSandboxPortJSONRequestBody = SetSandboxPortRequest
 
 // CreateSandboxSignedPreviewUrlJSONRequestBody defines body for CreateSandboxSignedPreviewUrl for application/json ContentType.
 type CreateSandboxSignedPreviewUrlJSONRequestBody = CreateSandboxSignedPreviewUrlJSONBody
+
+// CreateSandboxProcessExitActionJSONRequestBody defines body for CreateSandboxProcessExitAction for application/json ContentType.
+type CreateSandboxProcessExitActionJSONRequestBody = CreateSandboxProcessExitActionRequest
 
 // SetSandboxSecretsJSONRequestBody defines body for SetSandboxSecrets for application/json ContentType.
 type SetSandboxSecretsJSONRequestBody = SetSandboxSecretsRequest

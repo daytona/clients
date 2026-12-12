@@ -126,7 +126,7 @@
         }
       },
       "RegionTag": {
-        "description": "The event stream region tag, or `_` when sandbox IDs carry no region tag",
+        "description": "The region ID of the sandboxes to stream, as listed by `GET /regions` (a region-tagged sandbox ID ends with it), or `_` when sandbox IDs carry no region",
         "in": "path",
         "name": "region",
         "required": true,
@@ -427,6 +427,7 @@
           "STALE_SECRETS_REVISION",
           "SECRETS_TRANSITION_IN_PROGRESS",
           "STALE_NETWORK_POLICY_REVISION",
+          "STALE_PROCESS_EXIT_ACTION",
           "SECRET_ALREADY_EXISTS",
           "NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL",
           "NETWORK_POLICY_TRANSITION_IN_PROGRESS",
@@ -3164,6 +3165,34 @@
             ]
           }
         },
+        "type": "object"
+      },
+      "CreateSandboxProcessExitActionRequest": {
+        "additionalProperties": false,
+        "description": "The process to watch, and what to do with the sandbox when it exits.",
+        "properties": {
+          "action": {
+            "$ref": "#/components/schemas/ProcessExitActionKind",
+            "description": "What to do with the sandbox once the process exits."
+          },
+          "delay_seconds": {
+            "default": 0,
+            "description": "Seconds to wait after the process exits before the action runs.",
+            "format": "int64",
+            "maximum": 86400,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "pid": {
+            "description": "The process to watch, by its id inside the sandbox. It must be running.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "pid",
+          "action"
+        ],
         "type": "object"
       },
       "CreateSandboxRequest": {
@@ -7812,6 +7841,26 @@
         ],
         "type": "object"
       },
+      "ProcessExitActionKind": {
+        "description": "The lifecycle action a process exit runs.",
+        "enum": [
+          "delete",
+          "stop",
+          "pause"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
+      "ProcessExitActionStatus": {
+        "description": "`unset`: nothing is armed. `armed`: the process runs, or it has exited and\nthe delay has not elapsed yet. `fired`: the process exited and the delay\nelapsed; the action is being requested.",
+        "enum": [
+          "unset",
+          "armed",
+          "fired"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
       "Project": {
         "properties": {
           "created_at": {
@@ -9583,11 +9632,11 @@
             "type": "integer"
           },
           "subprotocol": {
-            "description": "Protocol negotiated for the event stream.",
+            "description": "Subprotocol of the event stream. Request it together with the ticket:\n`Sec-WebSocket-Protocol: daytona.events.v1, daytona.ticket.<ticket>`.",
             "type": "string"
           },
           "ticket": {
-            "description": "One-time value presented when opening the event stream.",
+            "description": "Single-use value that opens the event stream. Present it as the\nsubprotocol `daytona.ticket.<ticket>`, next to `subprotocol`.",
             "type": "string"
           }
         },
@@ -9767,6 +9816,62 @@
         },
         "required": [
           "ports"
+        ],
+        "type": "object"
+      },
+      "SandboxProcessExitAction": {
+        "description": "A sandbox's process-exit action. Every field but `status` is `null` when\n`status` is `unset`.",
+        "properties": {
+          "action": {
+            "description": "What happens to the sandbox once the process exits.",
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProcessExitActionKind"
+              }
+            ]
+          },
+          "created_at": {
+            "description": "When the action was armed. `null` for an action armed in another\nsandbox whose memory this sandbox was restored from.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delay_seconds": {
+            "description": "Seconds between the process's exit and the action.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The action's id. Send it in `If-Match` to cancel the action.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pid": {
+            "description": "The watched process's id inside the sandbox.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProcessExitActionStatus",
+            "description": "`unset` when no process exit action is armed. `armed` until the watched\nprocess has exited and the delay has elapsed, so also during the delay.\n`fired` once both have happened."
+          }
+        },
+        "required": [
+          "status"
         ],
         "type": "object"
       },
@@ -13615,6 +13720,7 @@
     },
     "/events/{region}": {
       "get": {
+        "description": "Opens a WebSocket that streams sandbox state changes. Mint a ticket with `POST /events/{region}/ticket` at the same base URL and request the subprotocols `daytona.events.v1, daytona.ticket.<ticket>` in the `Sec-WebSocket-Protocol` header; the server answers 101 with `daytona.events.v1`, and a missing, expired or already used ticket answers 401. Then send `{\"type\":\"subscribe\",\"ids\":[{\"id\":\"<sandbox ID>\"}]}` text frames: each ID is answered with a `snapshot` frame carrying its current `status` and `version`, or an `error` frame, and then with an `event` frame for each change.",
         "operationId": "get_sandbox_event_stream",
         "parameters": [
           {
@@ -13681,6 +13787,7 @@
     },
     "/events/{region}/ticket": {
       "post": {
+        "description": "Returns a single-use ticket that opens the sandbox event stream at `GET /events/{region}`, valid for `expires_in_ms` after it is minted. Send both requests to the same base URL: the `api_base_url` that `GET /regions` lists for the region. Present the ticket in the `Sec-WebSocket-Protocol` header as `daytona.events.v1, daytona.ticket.<ticket>`; it is not accepted as a bearer token or a query parameter.",
         "operationId": "mint_sandbox_event_ticket",
         "parameters": [
           {
@@ -13812,7 +13919,8 @@
     },
     "/images": {
       "get": {
-        "description": "Images are returned newest first.",
+        "deprecated": true,
+        "description": "Images are returned newest first. Deprecated: use `GET /images/search` to list the project's images.",
         "operationId": "list_images",
         "parameters": [
           {
@@ -29147,6 +29255,8 @@
     },
     "/sandboxes": {
       "get": {
+        "deprecated": true,
+        "description": "Deprecated: use `GET /sandboxes/search` to list the project's sandboxes.",
         "operationId": "list_sandboxes",
         "parameters": [
           {
@@ -32563,6 +32673,415 @@
         ]
       }
     },
+    "/sandboxes/{sandbox_id}/process-exit-action": {
+      "delete": {
+        "description": "Cancels the process exit action named by `If-Match`, unless it has already fired. Cancelling a `delete` action, or one whose `created_at` is `null`, also needs the permission to delete the sandbox.",
+        "operationId": "delete_sandbox_process_exit_action",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          },
+          {
+            "description": "The `id` of the process exit action to cancel",
+            "in": "header",
+            "name": "If-Match",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Process exit action deleted",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The If-Match header is not a process exit action ID, or the sandbox ID names another kind of resource (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sandbox or process exit action not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The action has already fired, the sandbox is not running, or it does not support process exit actions yet (`CONFLICT`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "412": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Another process exit action is armed, and stays armed (`STALE_PROCESS_EXIT_ACTION`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "428": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The If-Match header is missing (`IF_MATCH_REQUIRED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox did not answer; retry shortly (`SERVICE_UNAVAILABLE`)",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "write:sandboxes"
+            ]
+          },
+          {
+            "platform_token": [
+              "write:sandboxes"
+            ]
+          }
+        ],
+        "summary": "Delete the sandbox process exit action",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "get": {
+        "operationId": "get_sandbox_process_exit_action",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxProcessExitAction"
+                }
+              }
+            },
+            "description": "The process exit action",
+            "headers": {
+              "ETag": {
+                "description": "The process exit action's id, for `If-Match` on cancel; absent when none is armed",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox ID names another kind of resource (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sandbox not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, or does not support process exit actions yet (`CONFLICT`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox did not answer; retry shortly (`SERVICE_UNAVAILABLE`)",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "read:sandboxes"
+            ]
+          },
+          {
+            "platform_token": [
+              "read:sandboxes"
+            ]
+          }
+        ],
+        "summary": "Get the sandbox process exit action",
+        "tags": [
+          "sandboxes"
+        ]
+      },
+      "post": {
+        "description": "Deletes, stops or pauses the sandbox when a process inside it exits. The sandbox must be running, and it holds one process exit action at a time. A `delete` action also needs the permission to delete the sandbox.",
+        "operationId": "create_sandbox_process_exit_action",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateSandboxProcessExitActionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SandboxProcessExitAction"
+                }
+              }
+            },
+            "description": "The created process exit action",
+            "headers": {
+              "ETag": {
+                "description": "The process exit action's id, for `If-Match` on cancel",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The body is invalid, the process is not running in the sandbox, or the sandbox ID names another kind of resource (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The required permission is missing (`FORBIDDEN`). The sandbox has zero data retention, which allows no stop or pause action (`FEATURE_NOT_ENABLED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sandbox not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox class does not support process exit actions, or the action (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, cannot take the action, already has a process exit action, or does not support process exit actions yet (`CONFLICT`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox did not answer; retry shortly (`SERVICE_UNAVAILABLE`)",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "write:sandboxes"
+            ]
+          },
+          {
+            "platform_token": [
+              "write:sandboxes"
+            ]
+          }
+        ],
+        "summary": "Create a sandbox process exit action",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/sandboxes/{sandbox_id}/reset-idle-timer": {
       "post": {
         "operationId": "reset_sandbox_idle_timer",
@@ -32647,7 +33166,7 @@
     },
     "/sandboxes/{sandbox_id}/restart": {
       "post": {
-        "description": "Restarts a running persistent sandbox: it stops and keeps its disk, then\nstarts again. Running processes and memory are not kept. Linux and Windows\nsandboxes only.",
+        "description": "Restarts a running sandbox: a persistent Linux or Windows sandbox stops and\nstarts again, and a GPU sandbox that runs in a virtual machine reboots in\nplace, keeping its GPUs and address. The disk is kept; running processes and\nmemory are not. Other GPU sandboxes, such as a DGX Spark one (`gpu_type`\n`gb10`), cannot be restarted.",
         "operationId": "restart_sandbox",
         "parameters": [
           {
@@ -32663,7 +33182,7 @@
                 }
               }
             },
-            "description": "Accepted: the sandbox restart. The sandbox stops, then starts again; `status` is the sandbox's status at acceptance, `stopping`",
+            "description": "Accepted: the sandbox restart. `status` is the sandbox's status at acceptance: `stopping` for a sandbox that stops and starts again, `running` for a GPU sandbox that reboots in place: its guest has gone down when this answers, and its toolbox answers again once the rebooted guest is up",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -32714,7 +33233,7 @@
                 }
               }
             },
-            "description": "The sandbox class does not support restarting (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not persistent or not running (`CONFLICT`)",
+            "description": "The sandbox class does not support restarting (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not persistent, not running, already restarting, or cannot reboot in place (`CONFLICT`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -32723,6 +33242,24 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The restart could not be started; try again. Or a GPU sandbox's restart is still under way (`SERVICE_UNAVAILABLE`)",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
           }
         },
         "security": [
@@ -33692,6 +34229,8 @@
     },
     "/secrets": {
       "get": {
+        "deprecated": true,
+        "description": "Deprecated: use `GET /secrets/search` to list the project's secrets.",
         "operationId": "list_secrets",
         "parameters": [
           {
@@ -34520,6 +35059,8 @@
     },
     "/snapshots": {
       "get": {
+        "deprecated": true,
+        "description": "Deprecated: use `GET /snapshots/search` to list the project's snapshots.",
         "operationId": "list_snapshots",
         "parameters": [
           {
@@ -35120,6 +35661,8 @@
     },
     "/volumes": {
       "get": {
+        "deprecated": true,
+        "description": "Deprecated: use `GET /volumes/search` to list the project's volumes.",
         "operationId": "list_volumes",
         "parameters": [
           {
@@ -36696,6 +37239,11 @@
       "status": 409
     },
     "STALE_NETWORK_POLICY_REVISION": {
+      "extras": [],
+      "source": "DAYTONA_API",
+      "status": 412
+    },
+    "STALE_PROCESS_EXIT_ACTION": {
       "extras": [],
       "source": "DAYTONA_API",
       "status": 412
