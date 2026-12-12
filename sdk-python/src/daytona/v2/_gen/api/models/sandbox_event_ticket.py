@@ -36,8 +36,8 @@ class SandboxEventTicket(BaseModel):
     SandboxEventTicket
     """ # noqa: E501
     expires_in_ms: Annotated[int, Field(strict=True, ge=0)] = Field(description="Milliseconds until the ticket expires unused.")
-    subprotocol: StrictStr = Field(description="Protocol negotiated for the event stream.")
-    ticket: StrictStr = Field(description="One-time value presented when opening the event stream.")
+    subprotocol: StrictStr = Field(description="Subprotocol of the event stream. Request it together with the ticket: `Sec-WebSocket-Protocol: daytona.events.v1, daytona.ticket.<ticket>`.")
+    ticket: StrictStr = Field(description="Single-use value that opens the event stream. Present it as the subprotocol `daytona.ticket.<ticket>`, next to `subprotocol`.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["expires_in_ms", "subprotocol", "ticket"]
 
