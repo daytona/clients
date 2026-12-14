@@ -124,3 +124,43 @@ test('the Dockerfile-image forms name the 0.x call they replace', () => {
     }
   }
 });
+
+test('the GPU create forms carry the GPU arguments and the guide shows them', () => {
+  // Given: the one row with a form for a create whose resources ask for GPUs.
+  const rows = mapping.suggestions.filter((entry) => entry.gpu !== undefined);
+  assert.deepEqual(rows.map((entry) => entry.id), ['client.create']);
+  const [entry] = rows;
+  for (const language of ['py', 'ts']) {
+    const { count, type } = mapping.gpu[language];
+    // Then: the form is the GPU create, with the count and the type as optional arguments by their 0.x names.
+    assert.match(entry.gpu.v2[language], language === 'py' ? /\.create_gpu\(/ : /\.createGpu\(/);
+    assert.match(entry.gpu.v2[language], new RegExp(`\\[\\[${count}@\\d+\\|`));
+    assert.match(entry.gpu.v2[language], new RegExp(`\\[\\[${type}@\\d+\\|`));
+    // And: the notes say v2 type names are lowercase, and the guide's row shows the form.
+    assert.ok(entry.gpu.notes[language].some((note) => note.includes('lowercase')), language);
+    const row = guide.split('\n').find((line) => line.startsWith(`| \`client.${entry.v0[language]}(...)\` with \``) && line.includes(language === 'py' ? '.v2.create_gpu(' : '.v2.createGpu('));
+    assert.ok(row, `${language}: no guide row`);
+    // And: the row says string type names either version knows are lowercased and unknown ones kept.
+    const quote = (text) => (language === 'py' ? JSON.stringify(text) : `'${text}'`);
+    assert.ok(row.includes(`${quote('GB10')} becomes ${quote('gb10')}`), `${language}: no string-name rule`);
+    assert.ok(row.includes('a type name string neither version knows is passed as written'), language);
+    // And: the condition names the zero forms that keep the plain create, not only a literal 0.
+    assert.match(row, /numeric literal zero such as 0, 0\.0 or -0/, language);
+    // And: the row carries the note for a count that is not a literal and the Dockerfile-image build step.
+    assert.ok(row.includes(mapping.gpu[language].countAsWritten), `${language}: no count note`);
+    assert.ok(row.includes(language === 'py' ? '.v2.images.build_from_context(' : '.v2.images.buildFromContext('), `${language}: no Dockerfile build step`);
+    // And: each Dockerfile-only note names its condition, since the row also covers creates without one.
+    const dockerfile = mapping.dockerfileImage[language];
+    for (const note of entry.gpu.dockerfileNotes[language]) {
+      assert.ok(row.includes(`when ${dockerfile.parameter} is also ${dockerfile.type}.${dockerfile.method}(...): ${note.replaceAll('|', '\\|')}`), `${language}: unconditional ${note}`);
+    }
+  }
+  // And: the 2.x types are lowercase and the 0.x ones uppercase, keyed by the same member names.
+  for (const [name, value] of Object.entries(mapping.gpu.v2Types)) assert.equal(value, value.toLowerCase(), name);
+  for (const [name, value] of Object.entries(mapping.gpu.v0Types)) assert.equal(value, value.toUpperCase(), name);
+  assert.ok(Object.keys(mapping.gpu.v2Types).some((name) => Object.hasOwn(mapping.gpu.v0Types, name)));
+  // And: a member both majors name has the same value, uppercase in 0.x and lowercase in 2.x.
+  for (const [name, value] of Object.entries(mapping.gpu.v2Types)) {
+    if (Object.hasOwn(mapping.gpu.v0Types, name)) assert.equal(value, mapping.gpu.v0Types[name].toLowerCase(), name);
+  }
+});

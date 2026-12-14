@@ -206,7 +206,7 @@ func parsePortArg(raw string) (int, error) {
 
 func sandboxLogsPath(detail gen.Sandbox, entrypoint bool) (string, error) {
 	switch detail.Class {
-	case workload.ClassLinux, workload.ClassMacOS:
+	case workload.ClassLinux, workload.ClassMacOS, workload.ClassGPU:
 		if entrypoint {
 			return fmt.Sprintf("/sandboxes/%s/logs", url.PathEscape(detail.Id)), nil
 		}

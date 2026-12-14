@@ -29,20 +29,23 @@ type Fields struct {
 	Choice *Choice
 }
 
-// Choice is an untagged oneOf of scalars and at most one object, such as a
-// sandbox secret: a name, or {name, env}. The generated Go type keeps such a
-// value as raw JSON, so nothing but this check judges it. A value must be a
-// scalar of one of the Scalars JSON kinds, or, when Object is set, an object
-// whose keys are exactly Object's, with every Required key present and each
-// key's value of one of its Kinds. null is refused unless a kind allows it.
-// A string the value must carry (a scalar member, a required key) must not
-// be blank (empty or whitespace-only): these strings name things, and the
+// Choice is an untagged oneOf of scalars and at most one object or one array
+// of scalars, such as a sandbox secret (a name, or {name, env}) or a GPU type
+// selector (a name, or several). The generated Go type keeps such a value as
+// raw JSON, so nothing but this check judges it. A value must be a scalar of
+// one of the Scalars JSON kinds; when Object is set, an object whose keys are
+// exactly Object's, with every Required key present and each key's value of
+// one of its Kinds; when Items is set, an array whose items are scalars of one
+// of the Items JSON kinds. null is refused unless a kind allows it. A string
+// the value must carry (a scalar member, a required key, an item) must not be
+// blank (empty or whitespace-only): these strings name things, and the
 // platform takes no blank name.
 type Choice struct {
 	Scalars  []string
 	Object   map[string]*Fields
 	Required []string
 	Kinds    map[string][]string
+	Items    []string
 }
 
 // Union is a oneOf object: the value of its Key field names the member,
@@ -165,11 +168,24 @@ func checkUnion(u *Union, v any, path *[]string) error {
 // object (Choice).
 func checkChoice(c *Choice, v any, path *[]string) error {
 	at := strings.Join(*path, ".")
+	if items, isList := asItems(v); isList && c.Items != nil {
+		for i, item := range items {
+			itemAt := fmt.Sprintf("%s.%d", at, i)
+			kind := schemaKindOf(item)
+			if !slices.Contains(c.Items, kind) && !(kind == "integer" && slices.Contains(c.Items, "number")) {
+				return cerr.Usage("invalid request body: %q must be %s, not %s", itemAt, kindsText(c.Items, false), kindArticle(kind))
+			}
+			if s, ok := item.(string); ok && strings.TrimSpace(s) == "" {
+				return cerr.Usage("invalid request body: %q must not be blank", itemAt)
+			}
+		}
+		return nil
+	}
 	kind := schemaKindOf(v)
 	object, isObject := asObject(v)
 	if !isObject || c.Object == nil {
 		if !slices.Contains(c.Scalars, kind) && !(kind == "integer" && slices.Contains(c.Scalars, "number")) {
-			return cerr.Usage("invalid request body: %q must be %s, not %s", at, kindsText(c.Scalars, c.Object != nil), kindArticle(kind))
+			return cerr.Usage("invalid request body: %q must be %s, not %s", at, choiceText(c), kindArticle(kind))
 		}
 		if s, ok := v.(string); ok && strings.TrimSpace(s) == "" {
 			return cerr.Usage("invalid request body: %q must not be blank", at)
@@ -277,6 +293,36 @@ func unknownKey(f *Fields, key string, path []string) error {
 		}
 	}
 	return e
+}
+
+// choiceText names what a Choice accepts: "a string or an object", "a string
+// or an array of strings".
+func choiceText(c *Choice) string {
+	text := kindsText(c.Scalars, c.Object != nil)
+	if c.Items != nil {
+		plural := make([]string, len(c.Items))
+		for i, kind := range c.Items {
+			plural[i] = kind + "s"
+		}
+		text += " or an array of " + strings.Join(plural, " or ")
+	}
+	return text
+}
+
+// asItems reads a JSON array, or a repeatable flag's values (Body.Set from a
+// []string flag).
+func asItems(v any) ([]any, bool) {
+	switch node := v.(type) {
+	case []any:
+		return node, true
+	case []string:
+		items := make([]any, len(node))
+		for i, value := range node {
+			items[i] = value
+		}
+		return items, true
+	}
+	return nil, false
 }
 
 func asObject(v any) (map[string]any, bool) {

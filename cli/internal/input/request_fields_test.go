@@ -25,6 +25,7 @@ var updateFields = flag.Bool("update", false, "rewrite request_fields_gen.go")
 // (input.Decode / workload.DecodeBody); a missing one fails Decode at run
 // time and every --file command's tests with it.
 var decodedRequests = []any{
+	gen.CreateGpuSandboxRequest{},
 	gen.CreateImageRequest{},
 	gen.CreateMacosSandboxRequest{},
 	gen.CreateReservationRequest{},
@@ -180,9 +181,10 @@ func unionMember(t reflect.Type, i int, raw any, depth int) (*Fields, bool) {
 }
 
 // scalarOrObjectFields describes an untagged oneOf whose members are scalars
-// and at most one object (a name, or an object that spells it out) as a
-// Choice: the scalar members' JSON types, and the object's exact keys, its
-// required keys and each key's JSON types, all read from the contract. The
+// and at most one object (a name, or an object that spells it out) or one
+// array of scalars (a name, or several) as a Choice: the scalar members' JSON
+// types, the object's exact keys, its required keys and each key's JSON
+// types, and the array items' JSON types, all read from the contract. The
 // generated Go type keeps such a value as raw JSON, so CheckKeys is what
 // judges it. ok is false for any other oneOf.
 func scalarOrObjectFields(t reflect.Type, oneOf []any, depth int) (*Fields, bool) {
@@ -218,11 +220,25 @@ func scalarOrObjectFields(t reflect.Type, oneOf []any, depth int) (*Fields, bool
 				c.Required = append(c.Required, fmt.Sprint(name))
 			}
 			sort.Strings(c.Required)
+		case "array":
+			items := resolveSchema(memberSchema["items"])
+			kinds := schemaKinds(items)
+			if c.Items != nil || len(kinds) == 0 {
+				return nil, false
+			}
+			for _, kind := range kinds {
+				switch kind {
+				case "string", "integer", "number", "boolean":
+				default:
+					return nil, false
+				}
+			}
+			c.Items = kinds
 		default:
 			return nil, false
 		}
 	}
-	if len(c.Scalars) == 0 || c.Object == nil {
+	if len(c.Scalars) == 0 || (c.Object == nil) == (c.Items == nil) {
 		return nil, false
 	}
 	sort.Strings(c.Scalars)
@@ -352,6 +368,10 @@ func fieldsLiteral(f *Fields) string {
 		}
 		sort.Strings(names)
 		var b strings.Builder
+		if f.Choice.Object == nil {
+			fmt.Fprintf(&b, "&Fields{Choice: &Choice{Scalars: %#v, Items: %#v}}", f.Choice.Scalars, f.Choice.Items)
+			return b.String()
+		}
 		fmt.Fprintf(&b, "&Fields{Choice: &Choice{Scalars: %#v, Object: map[string]*Fields{\n", f.Choice.Scalars)
 		for _, name := range names {
 			fmt.Fprintf(&b, "%q: %s,\n", name, fieldsLiteral(f.Choice.Object[name]))
@@ -542,5 +562,50 @@ func TestDecode_secretAttachmentsFromAFlagAreChecked(t *testing.T) {
 	}
 	if raw, err := json.Marshal(req.Secrets); err != nil || string(raw) != `["A","B"]` {
 		t.Fatalf("secrets %s, %v", raw, err)
+	}
+}
+
+// A GPU type selector is one type name or several in order of preference:
+// names and arrays of names decode and are sent as given; any other shape,
+// and a blank name, is refused before any request.
+func TestDecode_gpuTypeSelector(t *testing.T) {
+	for _, tc := range []struct {
+		value any
+		want  string
+	}{
+		{"h100", `"h100"`},
+		{[]any{"h100", "a100"}, `["h100","a100"]`},
+		{[]string{"h100", "a100"}, `["h100","a100"]`},
+		{[]any{}, `[]`},
+	} {
+		req, err := Decode[gen.CreateGpuSandboxRequest](Body{"image": "cuda", "gpu": 1, "gpu_type": tc.value})
+		if err != nil {
+			t.Fatalf("%v: %v", tc.value, err)
+		}
+		raw, err := json.Marshal(req.GpuType)
+		if err != nil || string(raw) != tc.want {
+			t.Fatalf("%v: %s, %v", tc.value, raw, err)
+		}
+	}
+	for _, tc := range []struct {
+		name  string
+		value any
+		want  string
+	}{
+		{"number", json.Number("1"), `"gpu_type" must be a string or an array of strings, not an integer`},
+		{"boolean", true, `"gpu_type" must be a string or an array of strings, not a boolean`},
+		{"object", map[string]any{"name": "h100"}, `"gpu_type" must be a string or an array of strings, not an object`},
+		{"blank", " ", `"gpu_type" must not be blank`},
+		{"numeric item", []any{"h100", json.Number("2")}, `"gpu_type.1" must be a string, not an integer`},
+		{"nested item", []any{[]any{"h100"}}, `"gpu_type.0" must be a string, not an array`},
+		{"blank item", []any{"h100", ""}, `"gpu_type.1" must not be blank`},
+		{"blank flag item", []string{"", "h100"}, `"gpu_type.0" must not be blank`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, err := Decode[gen.CreateGpuSandboxRequest](Body{"image": "cuda", "gpu": 1, "gpu_type": tc.value})
+			if err == nil || !strings.Contains(err.Error(), "invalid request body: "+tc.want) {
+				t.Fatalf("%v, want %q", err, tc.want)
+			}
+		})
 	}
 }

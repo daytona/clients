@@ -51,6 +51,8 @@ type sandboxCreateFlags struct {
 	createTTL      secondsFlag
 	reservation    string
 	autoRenew      bool
+	gpuTypes       []string
+	gpuCount       int32
 }
 
 // One create command per API create surface, mirroring the SDKs 1:1.
@@ -59,10 +61,14 @@ type sandboxCreateFlags struct {
 //	sandbox create                       POST /sandboxes                   CreateSandboxRequest
 //	sandbox create-from-snapshot         POST /sandboxes/from-snapshot     CreateSandboxFromSnapshotRequest
 //	sandbox create-macos                 POST /sandboxes/macos             CreateMacosSandboxRequest
+//	sandbox create-gpu                   POST /sandboxes/gpu               CreateGpuSandboxRequest
 type createSurface struct {
 	use, short, long, path string
 	// snapshot: the positional argument is a memory snapshot (no --image).
 	snapshot bool
+	// gpu: the GPU create; the positional argument is the image (no
+	// --image), with --gpu-type and --gpu-count.
+	gpu bool
 	// imageOptional: --image may be omitted; the server boots the platform
 	// default image (Linux only).
 	imageOptional bool
@@ -73,6 +79,18 @@ type createSurface struct {
 	// keys checks the body's keys against the request type, before the
 	// lifecycle check reads them.
 	keys func(input.Body) error
+}
+
+// positionalArg names the surface's one positional argument, or "" when it
+// takes none.
+func (sf createSurface) positionalArg() string {
+	switch {
+	case sf.snapshot:
+		return "<snapshot-name-or-snap_id>"
+	case sf.gpu:
+		return "<image>"
+	}
+	return ""
 }
 
 func newSandboxCreateCommand() *cobra.Command {
@@ -118,14 +136,15 @@ func postCreate(cmd *cobra.Command, a *app.App, req any, headers http.Header) er
 
 func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	flags := &sandboxCreateFlags{}
-	// Snapshot surfaces take the snapshot as their one positional argument;
-	// image surfaces take none (the image is --image). Cobra enforces the
-	// count before RunE, so args[0] below is always present.
+	// Snapshot surfaces take the snapshot as their one positional argument
+	// and the GPU surface the image; the other image surfaces take none (the
+	// image is --image). Cobra enforces the count before RunE, so args[0]
+	// below is always present.
 	args := cobra.NoArgs
-	if sf.snapshot {
+	if positional := sf.positionalArg(); positional != "" {
 		args = func(_ *cobra.Command, args []string) error {
 			if len(args) != 1 {
-				return cerr.Usage("expected exactly one <snapshot-name-or-snap_id> argument, got %d", len(args))
+				return cerr.Usage("expected exactly one %s argument, got %d", positional, len(args))
 			}
 			return nil
 		}
@@ -138,10 +157,13 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 		Annotations: map[string]string{"path": sf.path},
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
-			if sf.snapshot {
+			switch {
+			case sf.snapshot:
 				flags.snapshot = args[0]
+			case sf.gpu:
+				flags.image = args[0]
 			}
-			body, err := buildSandboxCreateBody(cmd, a, *flags, sf.snapshot, sf.imageOptional)
+			body, err := buildSandboxCreateBody(cmd, a, *flags, sf)
 			if err != nil {
 				return err
 			}
@@ -160,11 +182,14 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	}
 	if sf.imageOptional {
 		cmd.Flags().StringVar(&flags.image, "image", "", "image name or img_… id (default: the platform default image, where the deployment has one)")
-	} else if !sf.snapshot {
+	} else if !sf.snapshot && !sf.gpu {
 		cmd.Flags().StringVar(&flags.image, "image", "", "image name or img_… id (required)")
 	}
 	f := cmd.Flags()
-	if !sf.macos {
+	if sf.gpu {
+		gpuCreateFlags(f, flags)
+	}
+	if !sf.macos && !sf.gpu {
 		f.BoolVar(&flags.wakeOnRequest, "wake-on-request", false, "start or resume on authenticated toolbox, SSH and private-preview requests (persistent Linux only; snapshots inherit persistence)")
 	}
 	f.StringVar(&flags.name, "name", "", "sandbox name")
@@ -174,9 +199,12 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	addSecondsFlag(f, &flags.lifecycleTTL, "lifecycle-timeout", "", "wall-clock lifetime (Go duration, e.g. 2h) until --on-lifecycle-timeout fires; re-arms on every start")
 	flags.idleTimeout.min = minIdleSeconds
 	addSecondsFlag(f, &flags.idleTimeout, "idle-timeout", "", "idle time (Go duration, at least 1m) until --on-idle-timeout fires")
-	if sf.macos {
+	switch {
+	case sf.macos:
 		macosCreateLifecycleFlags(f, flags)
-	} else {
+	case sf.gpu:
+		gpuCreateLifecycleFlags(f, flags)
+	default:
 		f.StringVar(&flags.onLifecycleTTL, "on-lifecycle-timeout", "", "action when --lifecycle-timeout elapses: delete, or stop/pause on persistent Linux")
 		f.StringVar(&flags.onIdleTimeout, "on-idle-timeout", "", "action when --idle-timeout elapses: delete, or stop/pause on persistent Linux")
 		flagPlaceholder(f, "on-lifecycle-timeout", "ACTION")
@@ -188,7 +216,7 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	addSecondsFlag(f, &flags.createTTL, "create-ttl", "", "deadline (Go duration) for the sandbox to reach running, queued or booting, before the server deletes it; max = the server's maximum (server default 1h)")
 	if sf.macos {
 		macosCreateFlags(f, flags)
-	} else if !sf.snapshot {
+	} else if !sf.snapshot && !sf.gpu {
 		f.BoolVar(&flags.persistent, "persistent", false, "keep disk across stop/start and memory/processes across pause/resume; required for Linux stop/start, pause/resume and fork; volumes prevent pause and fork; platform lifecycle pauses after 300s unless a per-create policy or project lifecycle default overrides it")
 	}
 	if sf.resources {
@@ -209,9 +237,12 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	if sf.user {
 		f.StringVar(&flags.user, "user", "", "default sandbox OS user")
 	}
-	if sf.volumes && sf.macos {
+	switch {
+	case sf.volumes && sf.gpu:
+		f.StringArrayVar(&flags.volumes, "volume", nil, "bucket volume mount VOLUME:MOUNT_PATH[:SUBPATH][:ro] (repeatable; a GPU sandbox mounts bucket volumes only). A third segment ro is always read as the read-only flag, never a subpath")
+	case sf.volumes && sf.macos:
 		f.StringArrayVar(&flags.volumes, "volume", nil, "disk volume mount VOLUME:MOUNT_PATH[:SUBPATH] (repeatable; read-write, a macOS sandbox cannot mount a volume read-only)")
-	} else if sf.volumes {
+	case sf.volumes:
 		f.StringArrayVar(&flags.volumes, "volume", nil, "volume mount VOLUME:MOUNT_PATH[:SUBPATH][:ro] (repeatable; a trailing :ro asks for a read-only mount, which only bucket volumes support). A third segment ro is always read as the read-only flag, never a subpath; a subpath named ro needs VOLUME:MOUNT_PATH:ro:ro, or --file for read-write. There is no :rw")
 	}
 	if sf.secrets {

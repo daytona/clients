@@ -19,6 +19,10 @@ import (
 // OAuthConfig is the hosted operator configuration, not a local CLI sign-in.
 type OAuthConfig struct {
 	Issuer, ClientID, ClientSecret, APIResource string
+	// AdvertiseScope lists SandboxAccessScope in the protected resource
+	// metadata. Turn it on only once the authorization server grants that
+	// scope: clients request the scopes listed there.
+	AdvertiseScope bool
 }
 
 // Config describes one server process. No local user credential belongs here.

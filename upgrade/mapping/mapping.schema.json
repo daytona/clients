@@ -16,6 +16,7 @@
     "cloudApiUrls",
     "dataTraps",
     "dockerfileImage",
+    "gpu",
     "receivers",
     "v2Receivers",
     "suggestions",
@@ -199,6 +200,33 @@
         },
         "ts": {
           "$ref": "#/$defs/dockerfileImageCall"
+        }
+      }
+    },
+    "gpu": {
+      "description": "How a 0.x create asks for GPUs, and the GPU type names of both majors. A suggestion with a gpu alternative uses it when the call's parameters provably pass a resources entry that asks for GPUs. The note texts take {name} / {value} (a 0.x member and its lowercase type name), {literal} / {lower} (a compared 0.x type name and its lowercase form), {v0} (a read member's 0.x value), and {count} (a count as written), each value quoted as the language writes a string.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "py",
+        "ts",
+        "v0Types",
+        "v2Types"
+      ],
+      "properties": {
+        "py": {
+          "$ref": "#/$defs/gpuResources"
+        },
+        "ts": {
+          "$ref": "#/$defs/gpuResources"
+        },
+        "v0Types": {
+          "description": "The 0.x GpuType members and their values.",
+          "$ref": "#/$defs/gpuTypes"
+        },
+        "v2Types": {
+          "description": "The 2.x GpuType members and their values.",
+          "$ref": "#/$defs/gpuTypes"
         }
       }
     },
@@ -443,6 +471,30 @@
               "$ref": "#/$defs/languageStrings"
             }
           }
+        },
+        "gpu": {
+          "description": "The v2 form and notes for a call whose parameters provably ask for GPUs (the gpu entry). parameters names the 0.x class whose instance the call takes as its first argument and whose keyword carries the resources (null where the language passes a plain object). The form may mark the count and the type as optional arguments by their 0.x resources names; their positions are those of the resources class. dockerfileNotes are added to the notes when the call's image is also a 0.x Dockerfile image (the dockerfileImage proof).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "parameters",
+            "v2",
+            "notes"
+          ],
+          "properties": {
+            "parameters": {
+              "$ref": "#/$defs/languageText"
+            },
+            "v2": {
+              "$ref": "#/$defs/languageText"
+            },
+            "notes": {
+              "$ref": "#/$defs/languageStrings"
+            },
+            "dockerfileNotes": {
+              "$ref": "#/$defs/languageStrings"
+            }
+          }
         }
       },
       "allOf": [
@@ -607,6 +659,88 @@
         "ts": {
           "type": "string",
           "pattern": "^\\{receiver\\}\\."
+        }
+      }
+    },
+    "gpuResources": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gpuType",
+        "resources",
+        "parameter",
+        "count",
+        "type",
+        "unnamed",
+        "asWritten",
+        "countAsWritten",
+        "countInvalid",
+        "typeInvalid",
+        "comparison",
+        "memberRead",
+        "unnamedRead"
+      ],
+      "properties": {
+        "gpuType": {
+          "description": "The 0.x GPU type class.",
+          "$ref": "#/$defs/text"
+        },
+        "resources": {
+          "description": "The 0.x resources classes (empty where the language passes a plain object).",
+          "$ref": "#/$defs/strings"
+        },
+        "parameter": {
+          "description": "The create parameter that carries the resources.",
+          "$ref": "#/$defs/text"
+        },
+        "count": {
+          "description": "The resources field holding the GPU count.",
+          "$ref": "#/$defs/text"
+        },
+        "type": {
+          "description": "The resources field holding the GPU type or types.",
+          "$ref": "#/$defs/text"
+        },
+        "unnamed": {
+          "description": "The note for a 0.x type v2 does not name.",
+          "$ref": "#/$defs/text"
+        },
+        "asWritten": {
+          "description": "The note for a GPU type the tool cannot read.",
+          "$ref": "#/$defs/text"
+        },
+        "countAsWritten": {
+          "description": "The note for a GPU count that is not a literal, which may be 0 at run time.",
+          "$ref": "#/$defs/text"
+        },
+        "countInvalid": {
+          "description": "The note for a literal count v2 refuses: a number that is not a whole number, is below 1, or is beyond the integers a double holds exactly, or a literal that is not a number (a string, a boolean); {count} is the count as written.",
+          "$ref": "#/$defs/text"
+        },
+        "typeInvalid": {
+          "description": "The note for a type, or a list item, that is a literal other than a string (a number, a boolean, None / null); {value} is the value as written.",
+          "$ref": "#/$defs/text"
+        },
+        "comparison": {
+          "description": "The suggestion for a comparison with an uppercase 0.x type name.",
+          "$ref": "#/$defs/text"
+        },
+        "memberRead": {
+          "description": "The suggestion for a read of a 0.x GpuType member v2 names, outside a create the tool converts.",
+          "$ref": "#/$defs/text"
+        },
+        "unnamedRead": {
+          "description": "The suggestion for a read of a 0.x GpuType member v2 does not name, outside a create the tool converts.",
+          "$ref": "#/$defs/text"
+        }
+      }
+    },
+    "gpuTypes": {
+      "type": "object",
+      "additionalProperties": false,
+      "patternProperties": {
+        "^[A-Z][A-Z0-9_]*$": {
+          "$ref": "#/$defs/text"
         }
       }
     }

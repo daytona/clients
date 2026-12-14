@@ -42,6 +42,8 @@ var flagValueCompletions = []flagValueCompletion{
 	{paths: []string{"daytona sandbox create", "daytona sandbox create-from-snapshot", "daytona sandbox update"}, flag: "on-lifecycle-timeout", values: linuxTimeoutActions},
 	{paths: []string{"daytona sandbox create-macos"}, flag: "on-idle-timeout", values: []string{"delete", "stop"}},
 	{paths: []string{"daytona sandbox create-macos"}, flag: "on-lifecycle-timeout", values: []string{"delete", "stop"}},
+	{paths: []string{"daytona sandbox create-gpu"}, flag: "on-idle-timeout", values: []string{"delete"}},
+	{paths: []string{"daytona sandbox create-gpu"}, flag: "on-lifecycle-timeout", values: []string{"delete"}},
 	{paths: []string{"daytona sandbox search"}, flag: "status", values: sandboxSearchStatus},
 	{paths: []string{"daytona sandbox search"}, flag: "class", values: []string{"linux", "macos", "gpu"}},
 	{paths: []string{"daytona sandbox process list"}, flag: "state", values: []string{"running", "terminal", "all"}},
@@ -82,6 +84,9 @@ func installCompletions(root *cobra.Command) {
 		}
 	}
 	_ = root.RegisterFlagCompletionFunc("profile", completeProfileNames)
+	if cmd := findCommandPath(root, "daytona sandbox create-gpu"); cmd != nil {
+		_ = cmd.RegisterFlagCompletionFunc("gpu-type", completeGpuTypes)
+	}
 	walkLeaves(root, func(c *cobra.Command) {
 		if c.ValidArgsFunction != nil || len(c.ValidArgs) > 0 || slices.Contains(fileArgumentPaths, c.CommandPath()) {
 			return

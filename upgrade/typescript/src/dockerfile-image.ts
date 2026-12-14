@@ -34,12 +34,16 @@ function isDockerfileImageCall(node: Node, proof: Proof, mapping: Mapping): bool
   const call = settled(node);
   if (!Node.isCallExpression(call)) return false;
   const callee = unwrap(call.getExpression());
-  if (!isMemberAccess(callee) || memberName(callee) !== proof.method) return false;
-  const owner = unwrap(callee.getExpression());
+  return isMemberAccess(callee) && memberName(callee) === proof.method && isV0Class(callee.getExpression(), proof.type, mapping);
+}
+
+/** `Image`, `sdk.Image`: the 0.x class `type`, proven by its import. */
+export function isV0Class(node: Node, type: string, mapping: Mapping): boolean {
+  const owner = unwrap(node);
   const direct = importedReceiver(owner);
-  if (direct !== undefined) return direct.property === undefined ? direct.name === proof.type && v0Module(mapping, direct.module)
-    : direct.property === proof.type && (direct.name === '*' || direct.name === 'default') && v0Module(mapping, direct.module);
-  if (!isMemberAccess(owner) || memberName(owner) !== proof.type) return false;
+  if (direct !== undefined) return direct.property === undefined ? direct.name === type && v0Module(mapping, direct.module)
+    : direct.property === type && (direct.name === '*' || direct.name === 'default') && v0Module(mapping, direct.module);
+  if (!isMemberAccess(owner) || memberName(owner) !== type) return false;
   const namespace = importedReceiver(owner.getExpression());
   return namespace !== undefined && namespace.property === undefined && (namespace.name === '*' || namespace.name === 'default') &&
     v0Module(mapping, namespace.module);

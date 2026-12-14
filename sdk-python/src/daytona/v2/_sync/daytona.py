@@ -449,8 +449,8 @@ class Daytona:
         create raises :class:`ServiceUnavailableError`, which is retryable.
 
         The handle's :attr:`~Sandbox.sandbox_class` stays ``None`` until
-        a read of the sandbox reports it (``refresh_data()``, or a read made by the
-        wait makes): the class can depend on the type the API picked (a GB10
+        a read of the sandbox reports it (``refresh_data()``, or a read made by
+        the wait): the class can depend on the type the API picked (a GB10
         sandbox is expected to report ``"linux"``). A waiting ``fork()`` reads it
         first, as it does for any handle whose class is not known.
 
