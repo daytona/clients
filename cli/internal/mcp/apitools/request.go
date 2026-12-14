@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -29,6 +30,10 @@ type apiRequest struct {
 	defaultTTL     bool
 	defaultAction  bool
 	idempotencyKey string
+	// createKey: idempotencyKey is this call's own key for a sandbox create
+	// or fork, which the caller can send back as the body's idempotency_key.
+	createKey bool
+	sent      bool
 }
 
 func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
@@ -75,11 +80,8 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 				return nil, &toolError{Code: "IF_MATCH_REQUIRED", Message: "pass if_match"}
 			}
 		case "idempotency-key":
-			if parameter.Required {
-				if call.idempotencyKey == "" {
-					call.idempotencyKey = uuid.NewString()
-				}
-				req.Header.Set("Idempotency-Key", call.idempotencyKey)
+			if parameter.Required && call.idempotencyKey == "" {
+				call.idempotencyKey = uuid.NewString()
 			}
 		default:
 			if parameter.Required {
@@ -87,10 +89,14 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 			}
 		}
 	}
+	if call.idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", call.idempotencyKey)
+	}
 	// The underlying transport retains authentication/relay behavior, but the
 	// HTTP wrapper follows no redirect and performs no implicit write replay.
 	client := *call.client.HTTP
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	call.sent = true
 	response, err := client.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
@@ -99,6 +105,35 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 		return nil, &toolError{Code: "CONNECTION_ERROR", Message: "API request failed; check connectivity. A write may have taken effect; read the resource before trying again."}
 	}
 	return response, nil
+}
+
+// assignCreateKey gives a sandbox create or fork a fresh Idempotency-Key, as
+// the CLI does per invocation, unless the body brings its own
+// idempotency_key: a region group refuses a create without a key, and a
+// resend of the same request reaches the same operation.
+func (call *apiRequest) assignCreateKey() error {
+	if call.op.Policy != "create" && call.op.Policy != "fork" {
+		return nil
+	}
+	body, err := objectBody(call.body)
+	if err != nil {
+		return err
+	}
+	if raw, exists := body["idempotency_key"]; exists && string(raw) != "null" {
+		return nil
+	}
+	call.idempotencyKey, call.createKey = uuid.NewString(), true
+	return nil
+}
+
+// retryKeyHint names the call's own create key when the operation may have
+// taken effect: anything but a 4xx refusal (a 408 included) once sent.
+func (call *apiRequest) retryKeyHint(err error) string {
+	var ae *api.APIError
+	if !call.createKey || !call.sent || (errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500 && ae.Status != http.StatusRequestTimeout) {
+		return ""
+	}
+	return "; the sandbox may have been created: repeat the call with the same request and body idempotency_key \"" + call.idempotencyKey + "\" to get it instead of a second one"
 }
 
 func (call *apiRequest) clampWaits(ctx context.Context) error {

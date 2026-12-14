@@ -12,6 +12,7 @@ import (
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
@@ -88,19 +89,26 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		body.Secrets = &secrets
 	}
 	var created gen.SandboxCreateOperation
+	// A fresh key per tool call: a region group refuses creates without one,
+	// and a resend of the same request reaches the same create. Unlike the
+	// CLI, never derived from the name, so a later call never hands back an
+	// earlier sandbox.
+	headers := http.Header{"Idempotency-Key": {uuid.NewString()}}
 	send := func() error {
 		if in.Snapshot != nil {
 			restore := gen.CreateSandboxFromSnapshotRequest{Snapshot: *in.Snapshot, Name: in.Name,
 				Labels: &labels, LifecyclePolicy: policy, RegionId: in.Region, WaitSeconds: &wait}
-			return c.Do(ctx, http.MethodPost, "/sandboxes/from-snapshot", nil, restore, &created)
+			return c.DoWithHeaders(ctx, http.MethodPost, "/sandboxes/from-snapshot", nil, headers, restore, &created)
 		}
-		return c.Do(ctx, http.MethodPost, "/sandboxes", nil, body, &created)
+		return c.DoWithHeaders(ctx, http.MethodPost, "/sandboxes", nil, headers, body, &created)
 	}
 	err = send()
 	policyNote := ""
 	var ae *api.APIError
 	if in.LifetimeSeconds == nil && errors.As(err, &ae) && ae.Status == 400 && strings.Contains(ae.Message, "timeout_seconds") {
 		policy.TimeoutSeconds, policy.OnTimeout = nil, nil
+		// A key belongs to one request body; the refused one created nothing.
+		headers.Set("Idempotency-Key", uuid.NewString())
 		err = send()
 		policyNote = "The organization refused the default lifetime; project lifetime defaults apply."
 	}

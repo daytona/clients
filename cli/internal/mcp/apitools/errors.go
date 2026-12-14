@@ -27,6 +27,15 @@ func (e *toolError) Error() string     { return e.Message }
 func (e *toolError) ErrorCode() string { return e.Code }
 func invalid(message string) error     { return &toolError{Code: "BAD_REQUEST", Message: message} }
 
+// hintedError appends hint to the message the wrapped error renders as.
+type hintedError struct {
+	err  error
+	hint string
+}
+
+func (e *hintedError) Error() string { return e.err.Error() + e.hint }
+func (e *hintedError) Unwrap() error { return e.err }
+
 type upstreamFailure struct {
 	apiError   *api.APIError
 	retryAfter string
@@ -148,6 +157,10 @@ func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResu
 		}
 	case errors.As(err, &coded):
 		code, message = coded.ErrorCode(), err.Error()
+	}
+	var hinted *hintedError
+	if errors.As(err, &hinted) {
+		message += hinted.hint
 	}
 	if code == "" {
 		code = "INTERNAL_SERVER_ERROR" // The shared tool contract's code for a call the server could not complete.

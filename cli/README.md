@@ -707,6 +707,14 @@ setting lets `sandbox_create` attach a secret that permits any host, or
 keep one a snapshot restores, which it otherwise refuses. Ordinary sandbox
 writes, including execution and deletion, are available either way.
 
+Every sandbox create and fork, through `sandbox_create` or
+`daytona_api_write`, sends an `Idempotency-Key`, as `daytona sandbox create`
+does: a fresh one per tool call, never derived from the name, so creates in a
+region group are accepted. A `daytona_api_write` body may carry its own
+`idempotency_key` instead; when a call fails after the sandbox may have been
+created, its error names the key to send back that way to get that sandbox
+instead of a second one.
+
 ### Client setup
 
 | Client | Setup |
