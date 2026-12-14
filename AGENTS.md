@@ -315,12 +315,16 @@ major version; Go uses its module path's `/v2` suffix instead:
   restored all of `os.environ` with no lock, which concurrent image builds
   turned into a permanently empty environment, so `bundle_v0_python.py`
   (`_scope_object_store_env`) installs `scripts/bundle_v0_python_environment.py`
-  as `_utils/environment.py` and builds the store under its
-  `object_store_env()`: it hides only the `AWS_*` variables that could change
-  a store built with explicit credentials, under one process-wide lock, and
-  writes nothing when none is set (the proxy variables stay visible, so the
-  build-context upload uses the process's proxy, as v0's API requests do;
-  `isolated_env()` connected directly). The step fails on a release whose
+  as `_utils/environment.py` and builds the store through its
+  `object_store_env()`: every `AWS_*` setting the installed obstore reads is
+  replaced by an explicit argument (the build's credentials, or the setting's
+  default value), so `os.environ` is only read; the few with no default to
+  pass (`AWS_SERVER_SIDE_ENCRYPTION`, `AWS_CHECKSUM_ALGORITHM`, settings a
+  later obstore adds) are removed for the constructor alone, under one
+  process-wide lock, and put back (code outside the bundle that writes those
+  same variables meanwhile is not coordinated). The proxy variables stay
+  visible, so the build-context upload uses the process's proxy, as v0's API
+  requests do (`isolated_env()` connected directly). The step fails on a release whose
   construction no longer matches; drop it once the pinned release has the
   fix. With that pin, config
   `target` is deprecated in 2.x only (Python `DeprecationWarning`, TS

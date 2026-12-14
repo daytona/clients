@@ -14,6 +14,7 @@ import importlib.util
 import os
 import sys
 import threading
+import time
 from collections.abc import Iterator
 from pathlib import Path
 from types import ModuleType
@@ -63,6 +64,7 @@ def _bundler() -> ModuleType:
 
 @pytest.fixture
 def environment() -> ModuleType:
+    pytest.importorskip("obstore", reason="the v0 object store's dependency comes with the v0-sdk extra")
     path = _repo_scripts() / "bundle_v0_python_environment.py"
     spec = importlib.util.spec_from_file_location("_v0_object_store_env_probe", path)
     assert spec is not None and spec.loader is not None
@@ -89,7 +91,10 @@ def test_the_bundle_builds_the_object_store_under_object_store_env(tmp_path: Pat
     for flavour in ("_sync", "_async"):
         text = (tmp_path / flavour / "object_storage.py").read_text()
         assert "from .._utils.environment import object_store_env\n" in text
-        assert "        with object_store_env():\n            self.store: S3Store = S3Store(\n" in text
+        assert (
+            "        with object_store_env() as build_store:\n            self.store: S3Store = build_store(\n"
+            in text
+        )
         assert "isolated_env" not in text
     installed = (tmp_path / "_utils" / "environment.py").read_text()
     assert installed == bundler.ENVIRONMENT_MODULE.read_text()
@@ -151,124 +156,224 @@ def _clear_aws(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv(name)
 
 
-def test_object_store_env_changes_nothing_without_store_settings(
-    environment: ModuleType, monkeypatch: pytest.MonkeyPatch, environ_writes: list[str]
+class _Recorder:
+    """Stands in for ``S3Store``: records its arguments and the environment."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[dict[str, object], dict[str, str]]] = []
+
+    def __call__(self, *args: object, **kwargs: object) -> object:
+        if args == ("probe",):
+            raise AssertionError("probes go to the real store")
+        self.calls.append((kwargs, dict(os.environ)))
+        return object()
+
+
+@pytest.fixture
+def recorder(environment: ModuleType, monkeypatch: pytest.MonkeyPatch) -> _Recorder:
+    real = environment.S3Store
+    record = _Recorder()
+
+    def store(*args: object, **kwargs: object) -> object:
+        return real(*args, **kwargs) if args == ("probe",) else record(**kwargs)
+
+    monkeypatch.setattr(environment, "S3Store", store)
+    return record
+
+
+def _build(environment: ModuleType) -> object:
+    with environment.object_store_env() as build_store:
+        return build_store(bucket="builds", endpoint="https://storage.example", region="us-east-1")
+
+
+def test_object_store_env_never_writes_the_environment_for_settings_it_can_replace(
+    environment: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    environ_writes: list[str],
+    recorder: _Recorder,
 ) -> None:
     _clear_aws(monkeypatch)
-    for name in environment._HARMLESS:
+    for name in environment._HARMLESS | set(environment._NEUTRAL_VALUES):
         monkeypatch.setenv(name, "x")
     monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "x")
-    monkeypatch.setenv("AWS_XRAY_DAEMON_ADDRESS", "x")
+    monkeypatch.setenv("AWS_USE_FIPS_ENDPOINT", "true")  # an AWS SDK setting obstore does not read
     before = dict(os.environ)
     environ_writes.clear()
-    with environment.object_store_env():
-        inside = dict(os.environ)
+    _build(environment)
     assert environ_writes == []
-    assert inside == before == dict(os.environ)
+    ((kwargs, during),) = recorder.calls
+    assert during == before == dict(os.environ)
+    known = {name for name in environment._NEUTRAL_VALUES if environment._is_store_setting(name)}
+    assert "AWS_SKIP_SIGNATURE" in known
+    expected = {
+        name.lower(): "https://storage.example" if name == "AWS_ENDPOINT_URL_S3" else "false"
+        for name in known
+    }
+    assert kwargs == {
+        "bucket": "builds",
+        "endpoint": "https://storage.example",
+        "region": "us-east-1",
+        **expected,
+    }
 
 
-def test_object_store_env_hides_only_the_store_settings(
-    environment: ModuleType, monkeypatch: pytest.MonkeyPatch
+def test_object_store_env_hides_only_the_settings_it_cannot_replace(
+    environment: ModuleType, monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
 ) -> None:
     _clear_aws(monkeypatch)
+    monkeypatch.setenv("AWS_SERVER_SIDE_ENCRYPTION", "AES256")
+    monkeypatch.setenv("AWS_CHECKSUM_ALGORITHM", "sha256")
     monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
-    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://elsewhere")
-    monkeypatch.setenv("AWS_FUTURE_SETTING", "1")
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "env-key")
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy")
     before = dict(os.environ)
-    with environment.object_store_env():
-        inside = dict(os.environ)
-    hidden = {"AWS_SKIP_SIGNATURE", "AWS_ENDPOINT_URL_S3", "AWS_FUTURE_SETTING"}
-    assert inside == {k: v for k, v in before.items() if k not in hidden}
+    _build(environment)
+    ((kwargs, during),) = recorder.calls
+    hidden = {"AWS_SERVER_SIDE_ENCRYPTION", "AWS_CHECKSUM_ALGORITHM"}
+    assert during == {k: v for k, v in before.items() if k not in hidden}
+    assert kwargs["aws_skip_signature"] == "false"
     assert dict(os.environ) == before
+
+
+def test_object_store_env_hides_a_store_setting_it_does_not_know(
+    environment: ModuleType, monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
+) -> None:
+    """A variable the installed obstore reads but this module has no entry for
+    (one a later release adds) is hidden: here, one of the known names with
+    its entry taken away."""
+    _clear_aws(monkeypatch)
+    monkeypatch.setattr(environment, "_HARMLESS", environment._HARMLESS - {"AWS_ALLOW_HTTP"})
+    monkeypatch.setenv("AWS_ALLOW_HTTP", "true")
+    _build(environment)
+    ((_, during),) = recorder.calls
+    assert "AWS_ALLOW_HTTP" not in during
+    assert os.environ["AWS_ALLOW_HTTP"] == "true"
 
 
 def test_object_store_env_puts_the_settings_back_after_an_error(
     environment: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
+    monkeypatch.setenv("AWS_SERVER_SIDE_ENCRYPTION", "AES256")
     before = dict(os.environ)
-    with pytest.raises(RuntimeError, match="boom"), environment.object_store_env():
-        assert "AWS_SKIP_SIGNATURE" not in os.environ
+
+    def failing(*args: object, **kwargs: object) -> object:
+        assert "AWS_SERVER_SIDE_ENCRYPTION" not in os.environ
         raise RuntimeError("boom")
+
+    monkeypatch.setattr(environment, "S3Store", failing)
+    monkeypatch.setattr(environment, "_is_store_setting", lambda _name: True)
+    with pytest.raises(RuntimeError, match="boom"):
+        _build(environment)
     assert dict(os.environ) == before
 
 
 def test_object_store_env_keeps_a_value_set_meanwhile(
     environment: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
-    with environment.object_store_env():
-        os.environ["AWS_SKIP_SIGNATURE"] = "false"
-    assert os.environ["AWS_SKIP_SIGNATURE"] == "false"
+    monkeypatch.setenv("AWS_SERVER_SIDE_ENCRYPTION", "AES256")
+
+    def store(*args: object, **kwargs: object) -> object:
+        os.environ["AWS_SERVER_SIDE_ENCRYPTION"] = "aws:kms"
+        return object()
+
+    monkeypatch.setattr(environment, "S3Store", store)
+    monkeypatch.setattr(environment, "_is_store_setting", lambda _name: True)
+    _build(environment)
+    assert os.environ["AWS_SERVER_SIDE_ENCRYPTION"] == "aws:kms"
 
 
-def test_a_second_entry_waits_until_the_first_has_put_the_settings_back(
+class _ObservedLock:
+    """Wraps the module's lock and reports a caller that has to wait for it."""
+
+    def __init__(self, inner: threading.Lock) -> None:
+        self.inner = inner
+        self.waiting = threading.Event()
+
+    def __enter__(self) -> None:
+        if not self.inner.acquire(blocking=False):
+            self.waiting.set()
+            self.inner.acquire()
+
+    def __exit__(self, *_exc: object) -> None:
+        self.inner.release()
+
+
+def test_a_second_build_waits_until_the_first_has_put_the_settings_back(
     environment: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """While one thread is inside, another cannot enter: it would find nothing
-    to hide and then see the first thread put the settings back mid-build."""
-    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
-    before = dict(os.environ)
+    """While one build is inside the store constructor, another build waits
+    for the lock before it reads the environment: started meanwhile, it would
+    find nothing to hide and could see the first put the setting back."""
+    monkeypatch.setenv("AWS_SERVER_SIDE_ENCRYPTION", "AES256")
+    monkeypatch.setattr(environment, "_is_store_setting", lambda _name: True)
+    lock = _ObservedLock(environment._LOCK)
+    monkeypatch.setattr(environment, "_LOCK", lock)
     first_inside, release_first, second_inside = threading.Event(), threading.Event(), threading.Event()
-    seen_by_second: list[str | None] = []
+    seen: list[str | None] = []
     errors: list[BaseException] = []
 
-    def first() -> None:
+    def store(*args: object, **kwargs: object) -> object:
+        seen.append(os.environ.get("AWS_SERVER_SIDE_ENCRYPTION"))
+        if len(seen) == 1:
+            first_inside.set()
+            assert release_first.wait(10)
+        else:
+            second_inside.set()
+        return object()
+
+    monkeypatch.setattr(environment, "S3Store", store)
+
+    def build() -> None:
         try:
-            with environment.object_store_env():
-                first_inside.set()
-                release_first.wait(10)
+            _build(environment)
         except BaseException as error:
             errors.append(error)
 
-    def second() -> None:
-        try:
-            first_inside.wait(10)
-            with environment.object_store_env():
-                second_inside.set()
-                seen_by_second.append(os.environ.get("AWS_SKIP_SIGNATURE"))
-                release_first.wait(10)
-                seen_by_second.append(os.environ.get("AWS_SKIP_SIGNATURE"))
-        except BaseException as error:
-            errors.append(error)
-
-    threads = [threading.Thread(target=first), threading.Thread(target=second)]
-    for thread in threads:
-        thread.start()
+    first, second = threading.Thread(target=build), threading.Thread(target=build)
+    first.start()
     try:
         assert first_inside.wait(10)
-        entered_early = second_inside.wait(0.3)
+        second.start()
+        deadline = time.monotonic() + 10
+        while not (lock.waiting.is_set() or second_inside.is_set()) and time.monotonic() < deadline:
+            time.sleep(0.001)
+        waited_for_the_lock = lock.waiting.is_set()
+        entered_meanwhile = second_inside.is_set()
     finally:
         release_first.set()
-        for thread in threads:
-            thread.join(10)
+        first.join(10)
+        second.join(10)
     assert errors == []
-    assert not entered_early, "a second thread entered object_store_env() while the first was inside"
-    assert seen_by_second == [None, None]
-    assert dict(os.environ) == before
+    assert (waited_for_the_lock, entered_meanwhile) == (True, False)
+    assert seen == [None, None]
+    assert os.environ["AWS_SERVER_SIDE_ENCRYPTION"] == "AES256"
 
 
-def test_concurrent_entries_never_hide_another_variable(
+def test_concurrent_builds_never_hide_another_variable(
     environment: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Many threads entering at once lose no variable, and a thread that is
-    not building keeps seeing every variable that is not a store setting."""
-    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
+    """Many builds at once lose no variable, and a thread that is not building
+    keeps seeing every variable that is not a hidden setting."""
+    monkeypatch.setenv("AWS_SERVER_SIDE_ENCRYPTION", "AES256")
     monkeypatch.setenv("DAYTONA_BUNDLE_CANARY", "1")
+    monkeypatch.setattr(environment, "_is_store_setting", lambda _name: True)
     before = dict(os.environ)
-    missing = 0
     leaked: list[str] = []
+
+    def store(*args: object, **kwargs: object) -> object:
+        if "AWS_SERVER_SIDE_ENCRYPTION" in os.environ:
+            leaked.append(threading.current_thread().name)
+        return object()
+
+    monkeypatch.setattr(environment, "S3Store", store)
+    missing = 0
     done = threading.Event()
     barrier = threading.Barrier(4)
 
     def build() -> None:
         barrier.wait()
         for _ in range(200):
-            with environment.object_store_env():
-                if "AWS_SKIP_SIGNATURE" in os.environ:
-                    leaked.append(threading.current_thread().name)
+            _build(environment)
 
     def watch() -> None:
         nonlocal missing
@@ -286,3 +391,11 @@ def test_concurrent_entries_never_hide_another_variable(
     watcher.join()
     assert (missing, leaked) == (0, [])
     assert dict(os.environ) == before
+
+
+def test_store_settings_are_recognised_by_the_installed_obstore(environment: ModuleType) -> None:
+    assert environment._is_store_setting("AWS_SKIP_SIGNATURE")
+    assert environment._is_store_setting("AWS_SERVER_SIDE_ENCRYPTION")
+    assert not environment._is_store_setting("AWS_USE_FIPS_ENDPOINT")
+    for variable in [*environment._NOT_STORE_SETTINGS, "AWS_LAMBDA_FUNCTION_NAME", "AWS_XRAY_DAEMON_ADDRESS"]:
+        assert not environment._is_store_setting(variable), variable

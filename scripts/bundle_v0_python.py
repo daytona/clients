@@ -455,8 +455,9 @@ def clean() -> None:
 # all of os.environ with no lock (concurrent image builds can leave the process
 # with an empty environment). The module is replaced with
 # bundle_v0_python_environment.py and both call sites use its
-# `object_store_env()`, which hides only the AWS_* settings that could change
-# the store, under a process-wide lock.
+# `object_store_env()`, which builds the store with the process's AWS settings
+# replaced by explicit values (hiding, under a process-wide lock, only the few
+# that have none).
 ENVIRONMENT_MODULE = Path(__file__).resolve().with_name("bundle_v0_python_environment.py")
 _OBJECT_STORE_MODULES = (Path("_sync") / "object_storage.py", Path("_async") / "object_storage.py")
 _ISOLATED_ENV_REWRITES = (
@@ -466,7 +467,7 @@ _ISOLATED_ENV_REWRITES = (
     ),
     (
         "        with isolated_env():\n            self.store: S3Store = S3Store(\n",
-        "        with object_store_env():\n            self.store: S3Store = S3Store(\n",
+        "        with object_store_env() as build_store:\n            self.store: S3Store = build_store(\n",
     ),
 )
 
