@@ -1543,6 +1543,77 @@
       }
     },
     {
+      "operation": "create_sandbox_process_exit_action",
+      "method": "POST",
+      "path": "/sandboxes/{sandbox_id}/process-exit-action",
+      "summary": "Create a sandbox process exit action",
+      "description": "Deletes, stops or pauses the sandbox when a process inside it exits. The sandbox must be running, and it holds one process exit action at a time. A `delete` action also needs the permission to delete the sandbox.",
+      "tags": [
+        "sandboxes"
+      ],
+      "security": [
+        "api_key",
+        "platform_token"
+      ],
+      "class": "write",
+      "policy": "write",
+      "parameters": [
+        {
+          "name": "sandbox_id",
+          "in": "path",
+          "description": "The sandbox ID",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request_body": {
+        "type": "object",
+        "description": "The process to watch, and what to do with the sandbox when it exits.",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "What to do with the sandbox once the process exits.",
+            "enum": [
+              "delete",
+              "stop",
+              "pause"
+            ],
+            "open_enum": true
+          },
+          "delay_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds to wait after the process exits before the action runs.",
+            "minimum": 0,
+            "maximum": 86400,
+            "default": 0
+          },
+          "pid": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The process to watch, by its id inside the sandbox. It must be running."
+          }
+        },
+        "required": [
+          "pid",
+          "action"
+        ]
+      },
+      "request_body_required": true,
+      "responses": {
+        "201": "d6d026222d804ee0",
+        "400": "a86fe1c6be5c39fb",
+        "401": "a86fe1c6be5c39fb",
+        "403": "a86fe1c6be5c39fb",
+        "404": "a86fe1c6be5c39fb",
+        "409": "a86fe1c6be5c39fb",
+        "429": "a86fe1c6be5c39fb",
+        "503": "a86fe1c6be5c39fb"
+      }
+    },
+    {
       "operation": "create_sandbox_snapshot",
       "method": "POST",
       "path": "/sandboxes/{sandbox_id}/snapshots",
@@ -1908,6 +1979,53 @@
         "403": "a86fe1c6be5c39fb",
         "404": "a86fe1c6be5c39fb",
         "429": "a86fe1c6be5c39fb"
+      }
+    },
+    {
+      "operation": "delete_sandbox_process_exit_action",
+      "method": "DELETE",
+      "path": "/sandboxes/{sandbox_id}/process-exit-action",
+      "summary": "Delete the sandbox process exit action",
+      "description": "Cancels the process exit action named by `If-Match`, unless it has already fired. Cancelling a `delete` action, or one whose `created_at` is `null`, also needs the permission to delete the sandbox.",
+      "tags": [
+        "sandboxes"
+      ],
+      "security": [
+        "api_key",
+        "platform_token"
+      ],
+      "class": "write",
+      "policy": "write",
+      "parameters": [
+        {
+          "name": "If-Match",
+          "in": "header",
+          "description": "Pass if_match with the etag from an earlier daytona_api_read of this resource.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "sandbox_id",
+          "in": "path",
+          "description": "The sandbox ID",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "responses": {
+        "400": "a86fe1c6be5c39fb",
+        "401": "a86fe1c6be5c39fb",
+        "403": "a86fe1c6be5c39fb",
+        "404": "a86fe1c6be5c39fb",
+        "409": "a86fe1c6be5c39fb",
+        "412": "a86fe1c6be5c39fb",
+        "428": "a86fe1c6be5c39fb",
+        "429": "a86fe1c6be5c39fb",
+        "503": "a86fe1c6be5c39fb"
       }
     },
     {

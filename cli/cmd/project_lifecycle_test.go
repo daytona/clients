@@ -16,7 +16,7 @@ import (
 
 func projectLifecycleFixture() gen.ProjectLifecyclePolicy {
 	seconds := int64(7200)
-	pause := gen.Pause
+	pause := gen.LifecycleActionPause
 	p := gen.EffectiveLifecyclePolicy{TimeoutSeconds: &seconds, OnTimeout: &pause, TimeoutSource: "project", WakeOnRequest: true}
 	return gen.ProjectLifecyclePolicy{
 		Policy: gen.ProjectLifecycleDefaults{Persistent: gen.PersistentLifecycleDefaults{TimeoutSeconds: &seconds, OnTimeout: &pause, WakeOnRequest: true}},
