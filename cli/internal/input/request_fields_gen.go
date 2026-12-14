@@ -51,6 +51,7 @@ var requestFields = map[string]*Fields{
 			"env":  []string{"null", "string"},
 			"name": []string{"string"},
 		}}}},
+		"spot": nil,
 		"user": nil,
 		"volumes": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 			"mount_path": nil,
