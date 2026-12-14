@@ -129,7 +129,7 @@ jobs:
           # The pinned bundle: per-call target / region_id reach the request
           # body (local mock API), and the bundle is the pinned release.
           python -m pytest -q -p no:cacheprovider -o addopts="" tests/test_v0_bundle.py
-          # The object store settings the bundle hides are checked against
+          # How the bundle handles the object store settings is checked against
           # obstore's floor in the v0-sdk extra too.
           python -m pip install "obstore==$(python -c 'import re, tomllib; print(re.search(r"obstore>=([\d.]+)", " ".join(tomllib.load(open("pyproject.toml", "rb"))["project"]["optional-dependencies"]["v0-sdk"]))[1])')"
           python -m pytest -q -p no:cacheprovider -o addopts="" tests/test_v0_bundle.py tests/test_v0_bundle_environment.py

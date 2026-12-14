@@ -457,7 +457,7 @@ def clean() -> None:
 # bundle_v0_python_environment.py and both call sites use its
 # `object_store_env()`, which builds the store with the process's AWS settings
 # replaced by explicit values (hiding, under a process-wide lock, only the few
-# that have none).
+# that have no value to pass).
 ENVIRONMENT_MODULE = Path(__file__).resolve().with_name("bundle_v0_python_environment.py")
 _OBJECT_STORE_MODULES = (Path("_sync") / "object_storage.py", Path("_async") / "object_storage.py")
 _ISOLATED_ENV_REWRITES = (

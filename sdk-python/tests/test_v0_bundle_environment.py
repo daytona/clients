@@ -206,8 +206,7 @@ def test_object_store_env_never_writes_the_environment_for_settings_it_can_repla
     known = {name for name in environment._NEUTRAL_VALUES if environment._is_store_setting(name)}
     assert "AWS_SKIP_SIGNATURE" in known
     expected = {
-        name.lower(): "https://storage.example" if name == "AWS_ENDPOINT_URL_S3" else "false"
-        for name in known
+        name.lower(): environment._NEUTRAL_VALUES[name] or "https://storage.example" for name in known
     }
     assert kwargs == {
         "bucket": "builds",
@@ -223,16 +222,130 @@ def test_object_store_env_hides_only_the_settings_it_cannot_replace(
     _clear_aws(monkeypatch)
     monkeypatch.setenv("AWS_SERVER_SIDE_ENCRYPTION", "AES256")
     monkeypatch.setenv("AWS_CHECKSUM_ALGORITHM", "sha256")
+    monkeypatch.setenv("AWS_COPY_IF_NOT_EXISTS", "header:x-amz-copy:true")
     monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
     monkeypatch.setenv("AWS_ACCESS_KEY_ID", "env-key")
     monkeypatch.setenv("HTTPS_PROXY", "http://proxy")
     before = dict(os.environ)
     _build(environment)
     ((kwargs, during),) = recorder.calls
-    hidden = {"AWS_SERVER_SIDE_ENCRYPTION", "AWS_CHECKSUM_ALGORITHM"}
+    hidden = environment._NO_DEFAULT
+    assert hidden == {"AWS_SERVER_SIDE_ENCRYPTION", "AWS_CHECKSUM_ALGORITHM", "AWS_COPY_IF_NOT_EXISTS"}
     assert during == {k: v for k, v in before.items() if k not in hidden}
     assert kwargs["aws_skip_signature"] == "false"
     assert dict(os.environ) == before
+
+
+def test_a_setting_the_caller_passes_is_neither_defaulted_nor_hidden(
+    environment: ModuleType, monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
+) -> None:
+    """The caller's own argument replaces the variable already: adding the
+    default as well would pass the setting twice."""
+    _clear_aws(monkeypatch)
+    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "false")
+    monkeypatch.setenv("AWS_SERVER_SIDE_ENCRYPTION", "AES256")
+    with environment.object_store_env() as build_store:
+        build_store(bucket="builds", skip_signature=True, config={"aws_server_side_encryption": "aws:kms"})
+    ((kwargs, during),) = recorder.calls
+    assert kwargs == {
+        "bucket": "builds",
+        "skip_signature": True,
+        "config": {"aws_server_side_encryption": "aws:kms"},
+    }
+    assert during["AWS_SERVER_SIDE_ENCRYPTION"] == "AES256"
+
+
+def test_a_setting_the_caller_passes_builds_a_real_store(
+    environment: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _clear_aws(monkeypatch)
+    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "false")
+    with environment.object_store_env() as build_store:
+        store = build_store(bucket="builds", region="us-east-1", skip_signature=True)
+    assert store.config["skip_signature"] in (True, "true")
+
+
+def test_object_store_env_hides_the_s3_endpoint_of_a_build_without_an_endpoint(
+    environment: ModuleType, monkeypatch: pytest.MonkeyPatch, recorder: _Recorder
+) -> None:
+    if not environment._is_store_setting("AWS_ENDPOINT_URL_S3"):
+        pytest.skip("this obstore release does not read AWS_ENDPOINT_URL_S3")
+    _clear_aws(monkeypatch)
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", "http://elsewhere")
+    with environment.object_store_env() as build_store:
+        build_store(bucket="builds", region="us-east-1")
+    ((kwargs, during),) = recorder.calls
+    assert "aws_endpoint_url_s3" not in kwargs
+    assert "AWS_ENDPOINT_URL_S3" not in during
+    assert os.environ["AWS_ENDPOINT_URL_S3"] == "http://elsewhere"
+
+
+# Every S3 setting name the object store's parser accepts (obstore 0.12).
+S3_SETTINGS = [
+    "AWS_ACCESS_KEY_ID",
+    "AWS_ALLOW_HTTP",
+    "AWS_ALLOW_INVALID_CERTIFICATES",
+    "AWS_BUCKET",
+    "AWS_BUCKET_NAME",
+    "AWS_CHECKSUM_ALGORITHM",
+    "AWS_CONDITIONAL_PUT",
+    "AWS_CONNECT_TIMEOUT",
+    "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    "AWS_COPY_IF_NOT_EXISTS",
+    "AWS_DEFAULT_CONTENT_TYPE",
+    "AWS_DEFAULT_REGION",
+    "AWS_DISABLE_BULK_DELETE",
+    "AWS_DISABLE_SYSTEM_CERTIFICATES",
+    "AWS_DISABLE_TAGGING",
+    "AWS_ENDPOINT",
+    "AWS_ENDPOINT_URL",
+    "AWS_ENDPOINT_URL_S3",
+    "AWS_ENDPOINT_URL_STS",
+    "AWS_HTTP1_ONLY",
+    "AWS_HTTP2_KEEP_ALIVE_INTERVAL",
+    "AWS_HTTP2_KEEP_ALIVE_TIMEOUT",
+    "AWS_HTTP2_KEEP_ALIVE_WHILE_IDLE",
+    "AWS_HTTP2_MAX_FRAME_SIZE",
+    "AWS_HTTP2_ONLY",
+    "AWS_IMDSV1_FALLBACK",
+    "AWS_METADATA_ENDPOINT",
+    "AWS_POOL_IDLE_TIMEOUT",
+    "AWS_POOL_MAX_IDLE_PER_HOST",
+    "AWS_PROXY_CA_CERTIFICATE",
+    "AWS_PROXY_EXCLUDES",
+    "AWS_PROXY_URL",
+    "AWS_RANDOMIZE_ADDRESSES",
+    "AWS_READ_TIMEOUT",
+    "AWS_REGION",
+    "AWS_REQUEST_PAYER",
+    "AWS_ROLE_ARN",
+    "AWS_ROLE_SESSION_NAME",
+    "AWS_S3_EXPRESS",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SERVER_SIDE_ENCRYPTION",
+    "AWS_SESSION_TOKEN",
+    "AWS_SKIP_SIGNATURE",
+    "AWS_SSE_BUCKET_KEY_ENABLED",
+    "AWS_SSE_CUSTOMER_KEY_BASE64",
+    "AWS_SSE_KMS_KEY_ID",
+    "AWS_TIMEOUT",
+    "AWS_TOKEN",
+    "AWS_UNSIGNED_PAYLOAD",
+    "AWS_USE_DUALSTACK_ENDPOINT",
+    "AWS_USER_AGENT",
+    "AWS_VIRTUAL_HOSTED_STYLE_REQUEST",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+]
+
+
+def test_every_store_setting_is_replaced_ignored_or_hidden_by_name(environment: ModuleType) -> None:
+    """Each S3 setting is in exactly one group, so a setting the code reads is
+    never left to the environment by accident."""
+    groups = [environment._HARMLESS, set(environment._NEUTRAL_VALUES), environment._NO_DEFAULT]
+    assert [name for name in S3_SETTINGS if sum(name in group for group in groups) != 1] == []
+    assert not environment._NO_DEFAULT & (environment._HARMLESS | set(environment._NEUTRAL_VALUES))
 
 
 def test_object_store_env_hides_a_store_setting_it_does_not_know(

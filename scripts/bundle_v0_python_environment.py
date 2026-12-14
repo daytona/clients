@@ -11,16 +11,23 @@ thread saw an empty one while a build held it.
 
 The object store (``obstore.store.S3Store``) starts from every ``AWS_*``
 variable of the process environment that names one of its settings, then
-applies the arguments it is given. The bundled v0 SDK builds it with an
-explicit bucket, endpoint, region, static credentials, client options and
-retry settings, which replace the matching variables. Most other settings are
-given their default value as an explicit argument, which replaces the
-variable too, so ``os.environ`` is only read.
+applies the arguments it is given. Each such variable is handled without
+writing ``os.environ``:
 
-Two settings have no default value that can be passed (``AWS_SERVER_SIDE_ENCRYPTION``
-and ``AWS_CHECKSUM_ALGORITHM``), and a setting this module does not know (one a
-later obstore adds) cannot be given one either. Only when one of those is set,
-it is removed from ``os.environ`` while the store is built and put back
+- the bucket, endpoint, region, static credentials, client options and retry
+  settings the bundled v0 SDK passes replace the matching variables, and so
+  does any other setting the caller passes;
+- the credential-discovery variables are ignored with static credentials, and
+  the encryption details only apply with ``AWS_SERVER_SIDE_ENCRYPTION``;
+- every other setting with a default value (``AWS_SKIP_SIGNATURE``,
+  ``AWS_ENDPOINT_URL_S3``, ``AWS_CONDITIONAL_PUT``, ...) is passed that value
+  explicitly, which replaces the variable, also one whose value would not parse.
+
+Three settings have no default value that can be passed
+(``AWS_SERVER_SIDE_ENCRYPTION``, ``AWS_CHECKSUM_ALGORITHM`` and
+``AWS_COPY_IF_NOT_EXISTS``), and a setting this module does not know (one a
+later obstore adds) cannot be given one either. Only when one of those is set
+is it removed from ``os.environ`` while the store is built, and put back
 afterwards. The guarantee then:
 
 - only those variables are removed, only for the store's constructor, and
@@ -31,8 +38,10 @@ afterwards. The guarantee then:
   a value it sets is kept, and a variable it deletes is put back.
 
 Variables other than ``AWS_*`` stay visible, so the store's HTTP client uses
-the process's proxy settings (``HTTP_PROXY`` / ``HTTPS_PROXY`` / ``NO_PROXY``),
-as the 0.x client's API requests already do.
+the process's proxy settings, as the 0.x client's API requests already do: an
+HTTPS endpoint goes through ``HTTPS_PROXY`` (or ``ALL_PROXY``), an HTTP one
+through ``HTTP_PROXY``, and a host in ``NO_PROXY`` is reached directly; the
+lowercase names work too.
 """
 
 from __future__ import annotations
@@ -102,13 +111,10 @@ _CLIENT_OPTIONS = frozenset(
         "AWS_USER_AGENT",
     }
 )
-# ...the upload never reads them (conditional and copy requests, bulk delete,
-# and encryption details that apply only with AWS_SERVER_SIDE_ENCRYPTION)...
+# ...they are encryption details read only with AWS_SERVER_SIDE_ENCRYPTION,
+# which is hidden...
 _UNUSED = frozenset(
     {
-        "AWS_CONDITIONAL_PUT",
-        "AWS_COPY_IF_NOT_EXISTS",
-        "AWS_DISABLE_BULK_DELETE",
         "AWS_SSE_KMS_KEY_ID",
         "AWS_SSE_BUCKET_KEY_ENABLED",
         "AWS_SSE_CUSTOMER_KEY_BASE64",
@@ -135,7 +141,8 @@ _NOT_STORE_SETTING_PREFIXES = ("AWS_LAMBDA_", "AWS_XRAY_")
 _HARMLESS = _OVERRIDDEN | _CREDENTIAL_DISCOVERY | _CLIENT_OPTIONS | _UNUSED | _NOT_STORE_SETTINGS
 
 # Settings given their default value explicitly when the variable is set. The
-# S3 endpoint is given the explicit endpoint, which it would otherwise replace.
+# S3 endpoint is given the explicit endpoint, which it would otherwise replace
+# (and is hidden when a build has none).
 _NEUTRAL_VALUES: dict[str, str | None] = {
     "AWS_SKIP_SIGNATURE": "false",
     "AWS_UNSIGNED_PAYLOAD": "false",
@@ -144,15 +151,22 @@ _NEUTRAL_VALUES: dict[str, str | None] = {
     "AWS_S3_EXPRESS": "false",
     "AWS_DISABLE_TAGGING": "false",
     "AWS_REQUEST_PAYER": "false",
+    "AWS_CONDITIONAL_PUT": "etag",
+    "AWS_DISABLE_BULK_DELETE": "false",
     "AWS_ENDPOINT_URL_S3": None,
 }
+
+# Settings with no default value to pass: hidden while the store is built.
+# Any store setting in none of these groups (one a later obstore adds) is
+# hidden too.
+_NO_DEFAULT = frozenset({"AWS_SERVER_SIDE_ENCRYPTION", "AWS_CHECKSUM_ALGORITHM", "AWS_COPY_IF_NOT_EXISTS"})
 
 # One lock for the process: every store build of the sync and the async object
 # storage takes it.
 _LOCK = threading.Lock()
 
 
-@lru_cache(maxsize=None)
+@lru_cache(maxsize=256)
 def _is_store_setting(variable: str) -> bool:
     """Whether the installed obstore reads ``variable`` from the environment."""
     try:
@@ -165,9 +179,20 @@ def _is_store_setting(variable: str) -> bool:
     return True
 
 
-def _plan(endpoint: object) -> tuple[dict[str, str], list[str]]:
+def _setting(key: str) -> str:
+    """``AWS_SKIP_SIGNATURE``, ``aws_skip_signature`` and ``skip_signature``
+    all name one setting."""
+    key = key.lower()
+    return key[len("aws_") :] if key.startswith("aws_") else key
+
+
+def _plan(arguments: dict[str, object]) -> tuple[dict[str, str], list[str]]:
     """The explicit defaults to pass, and the variables to hide, for the
-    environment as it is now."""
+    environment as it is now. A setting the caller passes itself replaces
+    the variable already, so it gets neither."""
+    endpoint = arguments.get("endpoint")
+    config = arguments.get("config")
+    given = {_setting(key) for key in [*arguments, *(config if isinstance(config, dict) else ())]}
     neutral: dict[str, str] = {}
     hide: list[str] = []
     # list(os.environ) copies the keys in one step, safe against other threads.
@@ -176,20 +201,23 @@ def _plan(endpoint: object) -> tuple[dict[str, str], list[str]]:
             not name.startswith("AWS_")
             or name in _HARMLESS
             or name.startswith(_NOT_STORE_SETTING_PREFIXES)
+            or _setting(name) in given
             or not _is_store_setting(name)
         ):
             continue
-        if name in _NEUTRAL_VALUES:
-            value = _NEUTRAL_VALUES[name]
-            neutral[name.lower()] = value if value is not None else str(endpoint)
-        else:
+        value = _NEUTRAL_VALUES.get(name)
+        if value is None and name == "AWS_ENDPOINT_URL_S3" and isinstance(endpoint, str):
+            value = endpoint
+        if value is None:
             hide.append(name)
+        else:
+            neutral[name.lower()] = value
     return neutral, hide
 
 
 def _build_store(**kwargs: object) -> S3Store:
     with _LOCK:
-        neutral, hide = _plan(kwargs.get("endpoint"))
+        neutral, hide = _plan(kwargs)
         hidden: dict[str, str] = {}
         for name in hide:
             value = os.environ.pop(name, None)
