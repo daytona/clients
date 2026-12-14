@@ -167,49 +167,36 @@ func TestRuntimeCreateLifetimeFallbackSendsNewIdempotencyKey(t *testing.T) {
 	require.Equal(t, first+":project-lifetime", requests[1].request.Header.Get("Idempotency-Key"))
 }
 
-func TestRuntimeCreateLifetimeFallbackDerivesFromBodyKey(t *testing.T) {
+func TestRuntimeCreateRepeatWithNamedKeyReturnsTheSandbox(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		body string
+		name, body string
 	}{
 		{"generated", `{}`},
 		{"body", `{"idempotency_key":"mine"}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			// Given: the default lifetime is refused, then the changed
-			// create fails with no answer about the sandbox.
-			calls := 0
-			upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
-				calls++
-				if calls%2 == 1 {
-					return runtimeReply{status: 400, body: `{"code":"BAD_REQUEST","message":"timeout_seconds exceeds organization maximum","source":"DAYTONA_API"}`}
-				}
-				return runtimeReply{status: 503, body: `{"code":"SERVICE_UNAVAILABLE","message":"unavailable","source":"DAYTONA_API"}`}
-			})
+			// Given: the platform refuses the default lifetime, then creates
+			// the sandbox for the resent create but loses its answer.
+			platform := &idempotentPlatform{refuseDefaultLifetime: true, loseFirstAnswer: true}
+			upstream := newRuntimeAPI(t, platform.reply)
 			session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true})
-			// When
 			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
 				Arguments: map[string]any{"operation": "create_sandbox", "body": json.RawMessage(tc.body)}})
-			requests := upstream.requests()
-			require.Len(t, requests, 2)
-			key := requests[0].request.Header.Get("Idempotency-Key")
+			key := hintedKey(t, runtimeError(t, result, "SERVICE_UNAVAILABLE"))
 			if tc.name == "body" {
-				key = "mine"
-				require.Empty(t, requests[1].request.Header.Values("Idempotency-Key"))
-				body := runtimeDecode[map[string]json.RawMessage](t, json.RawMessage(requests[1].body))
-				require.JSONEq(t, `"mine:project-lifetime"`, string(body["idempotency_key"]))
-			} else {
-				require.Equal(t, key+":project-lifetime", requests[1].request.Header.Get("Idempotency-Key"))
+				require.Equal(t, "mine", key)
 			}
-			// Then: the hint names the key the call started with. Repeating
-			// the call with it is refused again and falls back to the same
-			// derived key, so it reaches the same sandbox.
-			text := runtimeError(t, result, "SERVICE_UNAVAILABLE")
-			require.Contains(t, text, `body idempotency_key "`+key+`"`)
+			created := platform.created(t)
+			require.Len(t, created, 1)
+			// When: the call is repeated with the key the failure named.
 			repeat := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
 				Arguments: map[string]any{"operation": "create_sandbox", "body": map[string]any{"idempotency_key": key}}})
-			require.True(t, repeat.IsError)
-			requests = upstream.requests()
+			// Then: the same sandbox comes back, and no second one exists.
+			require.False(t, repeat.IsError, "%v", repeat.Content)
+			out := runtimeDecode[Response](t, repeat.StructuredContent)
+			require.Equal(t, created[0], runtimeDecode[map[string]any](t, out.Body)["id"])
+			require.Equal(t, created, platform.created(t))
+			requests := upstream.requests()
 			require.Len(t, requests, 4)
 			body := runtimeDecode[map[string]json.RawMessage](t, json.RawMessage(requests[3].body))
 			require.JSONEq(t, strconv.Quote(key+":project-lifetime"), string(body["idempotency_key"]))
@@ -247,19 +234,40 @@ func TestRuntimeCreateRefusesInvalidBodyKey(t *testing.T) {
 	}
 }
 
-func TestRuntimeCreateFailureNamesBodyKey(t *testing.T) {
-	// Given
-	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
-		return runtimeReply{status: 500, body: `{"code":"INTERNAL_SERVER_ERROR","message":"failed","source":"DAYTONA_API"}`}
-	})
-	session := runtimeSession(t, &runtimeDeps{home: upstream.client(), regional: upstream.client(), kind: "api_key", writes: true})
-	// When
-	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
-		Arguments: map[string]any{"operation": "fork_sandbox", "path_params": map[string]string{"sandbox_id": "sbx_source"},
-			"body": map[string]any{"idempotency_key": "mine"}}})
-	// Then
-	text := runtimeError(t, result, "INTERNAL_SERVER_ERROR")
-	require.Contains(t, text, `body idempotency_key "mine" to get it`)
+func TestRuntimeForkRepeatWithNamedKeyReturnsTheFork(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body map[string]any
+	}{
+		{"generated", map[string]any{"memory": false}},
+		{"body", map[string]any{"memory": false, "idempotency_key": "mine"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given: the platform creates the fork but loses its answer.
+			platform := &idempotentPlatform{loseFirstAnswer: true}
+			upstream := newRuntimeAPI(t, platform.reply)
+			session := runtimeSession(t, &runtimeDeps{home: upstream.client(), regional: upstream.client(), kind: "api_key", writes: true})
+			fork := func(body map[string]any) *mcp.CallToolResult {
+				return runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+					Arguments: map[string]any{"operation": "fork_sandbox",
+						"path_params": map[string]string{"sandbox_id": "sbx_source"}, "body": body}})
+			}
+			key := hintedKey(t, runtimeError(t, fork(tc.body), "SERVICE_UNAVAILABLE"))
+			if tc.name == "body" {
+				require.Equal(t, "mine", key)
+			}
+			created := platform.created(t)
+			require.Len(t, created, 1)
+			// When: the same fork is repeated with the key the failure named.
+			repeat := fork(map[string]any{"memory": false, "idempotency_key": key})
+			// Then: the original fork comes back, and no second one exists.
+			require.False(t, repeat.IsError, "%v", repeat.Content)
+			out := runtimeDecode[map[string]any](t, runtimeDecode[Response](t, repeat.StructuredContent).Body)
+			require.Equal(t, created[0], out["id"])
+			require.Equal(t, "sbx_source", out["forked_from"])
+			require.Equal(t, created, platform.created(t))
+		})
+	}
 }
 
 func TestRuntimeCreateHintSurvivesLongUpstreamMessage(t *testing.T) {
