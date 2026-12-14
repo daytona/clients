@@ -102,7 +102,7 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, &toolError{Code: "CONNECTION_ERROR", Message: "API request failed; check connectivity. A write may have taken effect; read the resource before trying again."}
+		return nil, &toolError{Code: "CONNECTION_ERROR", Message: "API request failed; check connectivity; " + mayHaveWritten}
 	}
 	return response, nil
 }
@@ -133,7 +133,7 @@ func (call *apiRequest) retryKeyHint(err error) string {
 	if !call.createKey || !call.sent || (errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500 && ae.Status != http.StatusRequestTimeout) {
 		return ""
 	}
-	return "; the sandbox may have been created: repeat the call with the same request and body idempotency_key \"" + call.idempotencyKey + "\" to get it instead of a second one"
+	return "the sandbox may have been created: repeat the call with the same request and body idempotency_key \"" + call.idempotencyKey + "\" to get it instead of a second one"
 }
 
 func (call *apiRequest) clampWaits(ctx context.Context) error {

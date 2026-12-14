@@ -27,8 +27,12 @@ func (e *toolError) Error() string     { return e.Message }
 func (e *toolError) ErrorCode() string { return e.Code }
 func invalid(message string) error     { return &toolError{Code: "BAD_REQUEST", Message: message} }
 
-// hintedError carries a hint the tool result appends to the wrapped error's
-// message.
+// mayHaveWritten is the advice of a failure after which a write may have
+// taken effect; a create's retry hint replaces it.
+const mayHaveWritten = "a write may have taken effect, so read the resource before trying again"
+
+// hintedError carries a hint the tool result gives in place of the wrapped
+// error's mayHaveWritten advice, or after its message.
 type hintedError struct {
 	err  error
 	hint string
@@ -107,9 +111,9 @@ func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResu
 	var coded interface{ ErrorCode() string }
 	switch {
 	case errors.Is(err, context.Canceled):
-		code, message = "REQUEST_CANCELLED", "the call was cancelled; a write may have taken effect, so read the resource before trying again"
+		code, message = "REQUEST_CANCELLED", "the call was cancelled; "+mayHaveWritten
 	case errors.Is(err, context.DeadlineExceeded):
-		code, message = "REQUEST_TIMEOUT", "the call timed out; a write may have taken effect, so read the resource before trying again"
+		code, message = "REQUEST_TIMEOUT", "the call timed out; "+mayHaveWritten
 	case errors.As(err, &ae):
 		code, message, trace = ae.Code, ae.Message, ae.TraceID
 		if code == "" {
@@ -161,7 +165,11 @@ func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResu
 	}
 	var hinted *hintedError
 	if errors.As(err, &hinted) {
-		message += hinted.hint
+		if strings.Contains(message, mayHaveWritten) {
+			message = strings.Replace(message, mayHaveWritten, hinted.hint, 1)
+		} else {
+			message += "; " + hinted.hint
+		}
 	}
 	if code == "" {
 		code = "INTERNAL_SERVER_ERROR" // The shared tool contract's code for a call the server could not complete.

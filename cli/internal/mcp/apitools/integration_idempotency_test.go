@@ -4,11 +4,13 @@
 package apitools
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
+	"github.com/daytona/clients/cli/internal/api"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -74,17 +76,45 @@ func TestRuntimeCreateNullBodyIdempotencyKeyGetsHeader(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestHintedToolErrorNamesKeyOnce(t *testing.T) {
-	// Given: a transport failure after the create was sent.
-	call := apiRequest{createKey: true, sent: true, idempotencyKey: "fixture-key"}
-	cause := &toolError{Code: "CONNECTION_ERROR", Message: "API request failed"}
-	// When
-	result := errorResult(&hintedError{err: cause, hint: call.retryKeyHint(cause)})
-	// Then
-	text, ok := result.Content[0].(*mcp.TextContent)
-	require.True(t, ok)
-	require.Equal(t, "CONNECTION_ERROR", result.Meta["com.daytona/error_code"])
-	require.Equal(t, 1, strings.Count(text.Text, `"fixture-key"`), text.Text)
+func TestCreateHintReplacesGenericWriteAdvice(t *testing.T) {
+	hint := `the sandbox may have been created: repeat the call with the same request and body idempotency_key "fixture-key" to get it instead of a second one`
+	for _, tc := range []struct {
+		name, want string
+		cause      error
+	}{
+		{"connection", "CONNECTION_ERROR: API request failed; check connectivity; " + hint,
+			&toolError{Code: "CONNECTION_ERROR", Message: "API request failed; check connectivity; " + mayHaveWritten}},
+		{"timeout", "REQUEST_TIMEOUT: the call timed out; " + hint, context.DeadlineExceeded},
+		{"cancelled", "REQUEST_CANCELLED: the call was cancelled; " + hint, context.Canceled},
+		{"server_error", "INTERNAL_SERVER_ERROR: failed; " + hint,
+			&api.APIError{Status: 500, Code: "INTERNAL_SERVER_ERROR", Message: "failed"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given: the failure of a create that was sent.
+			call := apiRequest{createKey: true, sent: true, idempotencyKey: "fixture-key"}
+			// When
+			result := errorResult(&hintedError{err: tc.cause, hint: call.retryKeyHint(tc.cause)})
+			// Then: one instruction, the key's, named once.
+			text, ok := result.Content[0].(*mcp.TextContent)
+			require.True(t, ok)
+			require.Equal(t, tc.want, text.Text)
+		})
+	}
+}
+
+func TestRuntimeCreateRefusedBeforeSendingNamesNoKey(t *testing.T) {
+	// Given
+	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+		return runtimeReply{status: 202, body: runtimeCreated}
+	})
+	session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true})
+	// When: the body is refused locally, after the key was assigned.
+	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+		Arguments: map[string]any{"operation": "create_sandbox", "body": json.RawMessage(`{"wait_seconds":"x"}`)}})
+	// Then: nothing was sent, so nothing may have been created.
+	text := runtimeError(t, result, "BAD_REQUEST")
+	require.Empty(t, upstream.requests())
+	require.Equal(t, "BAD_REQUEST: wait_seconds must be an integer", text)
 }
 
 func TestRuntimeCreateKeepsBodyIdempotencyKey(t *testing.T) {
