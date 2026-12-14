@@ -18,9 +18,23 @@ import (
 
 var errMetadata = errors.New("authorization metadata is unavailable")
 
+// SandboxAccessScope is the OAuth scope that grants an MCP client access to
+// the user's Daytona sandboxes. The platform refuses hosted OAuth tokens
+// without it once the deployment requires it.
+const SandboxAccessScope = "sandboxes-access"
+
+// advertisedScopes are the scopes a client requests for the hosted MCP.
+// offline_access keeps a refresh token: clients request exactly the listed
+// scopes, and the authorization server grants a standard scope only when it
+// is requested.
+var advertisedScopes = []string{SandboxAccessScope, "offline_access"}
+
+const resourceDocumentation = "https://www.daytona.com/docs/mcp"
+
 type protectedResource struct {
 	Resource             string   `json:"resource"`
 	AuthorizationServers []string `json:"authorization_servers"`
+	ScopesSupported      []string `json:"scopes_supported,omitempty"`
 	BearerMethods        []string `json:"bearer_methods_supported"`
 	Name                 string   `json:"resource_name"`
 	Documentation        string   `json:"resource_documentation"`

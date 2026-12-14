@@ -727,9 +727,24 @@ accessible listener behind TLS; a public URL is not authentication.
 
 Hosted OAuth uses operator settings `DAYTONA_MCP_OAUTH_ISSUER`,
 `DAYTONA_MCP_OAUTH_CLIENT_ID`, `DAYTONA_MCP_OAUTH_CLIENT_SECRET`,
-`DAYTONA_MCP_API_RESOURCE` and `DAYTONA_MCP_RELAY_SECRET`. These are
+`DAYTONA_MCP_API_RESOURCE`, `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE` and
+`DAYTONA_MCP_RELAY_SECRET`. These are
 deployment settings, not ordinary client configuration or part of the
 2.x stability promise. Never put their secret values in client setup.
+`DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` (exactly `true` or `false`) lists the
+sandbox access scope, `sandboxes-access`, with `offline_access` in the
+protected resource metadata's `scopes_supported` and in the `401` challenge's
+`scope`; MCP clients then request both, and `offline_access` keeps their
+refresh tokens. Only when the platform answers with its sandbox access scope
+refusal (code `FORBIDDEN`, "This connection was not granted access to Daytona
+sandboxes. …"), and the client's own token does not carry the scope, does the
+request get `403` with `WWW-Authenticate: Bearer error="insufficient_scope"`;
+the message is in `error_description` and the response body. Clients that
+support step-up authorization then ask the user to authorize again; a client
+that does not act on the challenge fails to connect. Every other refusal,
+including a reworded one, stays a tool error with the platform's own message. Set it only once the authorization server grants that scope to MCP
+clients, or their authorization requests fail. Clients and caches may keep the
+metadata for up to an hour after the setting changes.
 Signing keys are refreshed after one hour with an independent ten-second
 request timeout. After a failed refresh, an already-known key can verify tokens
 for at most five extra minutes; a successful refresh replaces the key set
@@ -861,7 +876,12 @@ daytona mcp serve --listen 0.0.0.0:8099 \
   proxy's ordinary toolbox routes, which check it again for every request;
   the server holds no credential of its own and needs no API URL.
   `--public-url`, `--allowed-origin` and `--api-url` are refused in this
-  mode.
+  mode, and so is every hosted Daytona MCP setting
+  (`DAYTONA_MCP_OAUTH_ISSUER`, `DAYTONA_MCP_OAUTH_CLIENT_ID`,
+  `DAYTONA_MCP_OAUTH_CLIENT_SECRET`, `DAYTONA_MCP_API_RESOURCE`,
+  `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE`, `DAYTONA_MCP_RELAY_SECRET`): the
+  server exits at startup with an error that names the variable, so an
+  environment shared with a hosted Daytona MCP needs those unset here.
 - `--toolbox-upstream HOST=URL` sends a toolbox host's requests to its own
   proxy, so one server can serve several proxies; a value without a host is
   the default. A host with neither gets 404. The upstream URL has no path.
