@@ -190,3 +190,38 @@ func TestMCPServeRefusesMisplacedSandboxMCPSettings(t *testing.T) {
 		})
 	}
 }
+
+func TestMCPServeRefusesANonBooleanScopeSwitch(t *testing.T) {
+	for _, value := range []string{"1", "yes", "TRUE", "on"} {
+		t.Run(value, func(t *testing.T) {
+			// Given: a spelling that would otherwise be read as off.
+			t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
+			t.Setenv("DAYTONA_PROFILE", "")
+			t.Setenv("DAYTONA_V2_API_URL", "https://api.example")
+			t.Setenv("DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", value)
+			root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
+			root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0", "--public-url", "https://mcp.example/mcp"})
+			// When.
+			err := root.ExecuteContext(t.Context())
+			// Then.
+			require.ErrorContains(t, err, "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE must be true or false")
+		})
+	}
+}
+
+func TestMCPServeRefusesTheScopeSwitchWithoutHostedOAuth(t *testing.T) {
+	// Given: the switch on with no authorization server configured.
+	t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
+	for _, variable := range []string{"DAYTONA_PROFILE", "DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_RELAY_SECRET"} {
+		t.Setenv(variable, "")
+	}
+	t.Setenv("DAYTONA_V2_API_URL", "https://api.example")
+	t.Setenv("DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "true")
+	root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0", "--public-url", "https://mcp.example/mcp"})
+	// When.
+	err := root.ExecuteContext(t.Context())
+	// Then.
+	require.ErrorIs(t, err, httpserve.ErrConfiguration)
+	require.ErrorContains(t, err, "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE")
+}

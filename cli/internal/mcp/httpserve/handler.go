@@ -72,6 +72,9 @@ func New(ctx context.Context, config Config) (*Handler, error) {
 	if config.Logger == nil {
 		config.Logger = slog.New(slog.NewJSONHandler(io.Discard, nil))
 	}
+	if config.OAuth.AdvertiseScope && config.OAuth.Issuer == "" {
+		return nil, fmt.Errorf("%w: DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE requires hosted OAuth", ErrConfiguration)
+	}
 	if config.OAuth.Issuer != "" && config.RelaySecret == "" {
 		return nil, fmt.Errorf("%w: hosted OAuth requires DAYTONA_MCP_RELAY_SECRET", ErrConfiguration)
 	}
@@ -144,7 +147,10 @@ func (h *Handler) mount(resource string) {
 	}
 	document := protectedResource{
 		Resource: resource, AuthorizationServers: issuers,
-		BearerMethods: []string{"header"}, Name: "Daytona", Documentation: "https://www.daytona.io/docs/en/mcp/",
+		BearerMethods: []string{"header"}, Name: "Daytona", Documentation: resourceDocumentation,
+	}
+	if h.config.OAuth.AdvertiseScope {
+		document.ScopesSupported = []string{SandboxAccessScope}
 	}
 	metadata := h.policy.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -727,9 +727,14 @@ accessible listener behind TLS; a public URL is not authentication.
 
 Hosted OAuth uses operator settings `DAYTONA_MCP_OAUTH_ISSUER`,
 `DAYTONA_MCP_OAUTH_CLIENT_ID`, `DAYTONA_MCP_OAUTH_CLIENT_SECRET`,
-`DAYTONA_MCP_API_RESOURCE` and `DAYTONA_MCP_RELAY_SECRET`. These are
+`DAYTONA_MCP_API_RESOURCE`, `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE` and
+`DAYTONA_MCP_RELAY_SECRET`. These are
 deployment settings, not ordinary client configuration or part of the
 2.x stability promise. Never put their secret values in client setup.
+`DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` lists the sandbox access scope,
+`sandboxes-access`, in the protected resource metadata's `scopes_supported`;
+MCP clients then request it. Set it only once the authorization server grants
+that scope to MCP clients, or their authorization requests fail.
 Signing keys are refreshed after one hour with an independent ten-second
 request timeout. After a failed refresh, an already-known key can verify tokens
 for at most five extra minutes; a successful refresh replaces the key set
