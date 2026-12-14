@@ -121,8 +121,10 @@ def test_the_object_store_rewrite_refuses_another_use_of_isolated_env(tmp_path: 
     bundler = _bundler()
     _v0_tree(tmp_path)
     (tmp_path / "_sync" / "volume.py").write_text("from .._utils.environment import isolated_env\n")
+    before = {p: p.read_text() for p in tmp_path.rglob("*.py")}
     with pytest.raises(SystemExit, match=r"isolated_env is still used in \['_sync/volume.py'\]"):
         bundler._scope_object_store_env(tmp_path)
+    assert {p: p.read_text() for p in tmp_path.rglob("*.py")} == before
 
 
 @pytest.fixture

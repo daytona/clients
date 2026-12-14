@@ -475,8 +475,8 @@ def _scope_object_store_env(root: Path) -> list[str]:
     """Replace v0's `isolated_env()` with the scoped `object_store_env()`.
 
     Anchored: each rewrite must match exactly once per object storage module,
-    v0's `_utils/environment.py` must define `isolated_env`, and no reference
-    to it may remain anywhere in the bundle afterwards.
+    v0's `_utils/environment.py` must define `isolated_env`, and no other
+    reference to it may remain in the bundle; nothing is written otherwise.
     """
     environment = root / "_utils" / "environment.py"
     problems: list[str] = []
@@ -500,16 +500,16 @@ def _scope_object_store_env(root: Path) -> list[str]:
             f"bundle-v0: v0's object store construction changed: {'; '.join(problems)}; "
             "update _scope_object_store_env for this v0 release"
         )
-    for path, text in rewritten.items():
-        path.write_text(text)
-    environment.write_text(ENVIRONMENT_MODULE.read_text())
     leftovers = [
         str(path.relative_to(root))
-        for path in root.rglob("*.py")
-        if re.search(r"\bisolated_env\b", path.read_text())
+        for path in sorted(root.rglob("*.py"))
+        if path != environment and re.search(r"\bisolated_env\b", rewritten.get(path) or path.read_text())
     ]
     if leftovers:
         raise SystemExit(f"bundle-v0: isolated_env is still used in {leftovers}")
+    for path, text in rewritten.items():
+        path.write_text(text)
+    environment.write_text(ENVIRONMENT_MODULE.read_text())
     return [str(relative) for relative in _OBJECT_STORE_MODULES]
 
 
