@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -91,7 +92,7 @@ func TestCreateHintReplacesGenericWriteAdvice(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given: the failure of a create that was sent.
-			call := apiRequest{createKey: true, sent: true, idempotencyKey: "fixture-key"}
+			call := apiRequest{sent: true, retryKey: "fixture-key"}
 			// When
 			result := errorResult(&hintedError{err: tc.cause, hint: call.retryKeyHint(tc.cause)})
 			// Then: one instruction, the key's, named once.
@@ -153,15 +154,126 @@ func TestRuntimeCreateLifetimeFallbackSendsNewIdempotencyKey(t *testing.T) {
 	require.False(t, result.IsError)
 	requests := upstream.requests()
 	require.Len(t, requests, 2)
-	// The changed request gets its own key: the refused one created nothing,
-	// and the platform binds a key to one request.
+	// The changed request gets its own key, derived from the first: the
+	// platform binds a key to one request.
 	first := requests[0].request.Header.Get("Idempotency-Key")
-	second := requests[1].request.Header.Get("Idempotency-Key")
 	_, err := uuid.Parse(first)
 	require.NoError(t, err, "key %q", first)
-	_, err = uuid.Parse(second)
-	require.NoError(t, err, "key %q", second)
-	require.NotEqual(t, first, second)
+	require.Equal(t, first+":project-lifetime", requests[1].request.Header.Get("Idempotency-Key"))
+}
+
+func TestRuntimeCreateLifetimeFallbackDerivesFromBodyKey(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		body string
+	}{
+		{"generated", `{}`},
+		{"body", `{"idempotency_key":"mine"}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given: the default lifetime is refused, then the changed
+			// create fails with no answer about the sandbox.
+			calls := 0
+			upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+				calls++
+				if calls%2 == 1 {
+					return runtimeReply{status: 400, body: `{"code":"BAD_REQUEST","message":"timeout_seconds exceeds organization maximum","source":"DAYTONA_API"}`}
+				}
+				return runtimeReply{status: 503, body: `{"code":"SERVICE_UNAVAILABLE","message":"unavailable","source":"DAYTONA_API"}`}
+			})
+			session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true})
+			// When
+			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+				Arguments: map[string]any{"operation": "create_sandbox", "body": json.RawMessage(tc.body)}})
+			requests := upstream.requests()
+			require.Len(t, requests, 2)
+			key := requests[0].request.Header.Get("Idempotency-Key")
+			if tc.name == "body" {
+				key = "mine"
+				require.Empty(t, requests[1].request.Header.Values("Idempotency-Key"))
+				body := runtimeDecode[map[string]json.RawMessage](t, json.RawMessage(requests[1].body))
+				require.JSONEq(t, `"mine:project-lifetime"`, string(body["idempotency_key"]))
+			} else {
+				require.Equal(t, key+":project-lifetime", requests[1].request.Header.Get("Idempotency-Key"))
+			}
+			// Then: the hint names the key the call started with. Repeating
+			// the call with it is refused again and falls back to the same
+			// derived key, so it reaches the same sandbox.
+			text := runtimeError(t, result, "SERVICE_UNAVAILABLE")
+			require.Contains(t, text, `body idempotency_key "`+key+`"`)
+			repeat := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+				Arguments: map[string]any{"operation": "create_sandbox", "body": map[string]any{"idempotency_key": key}}})
+			require.True(t, repeat.IsError)
+			requests = upstream.requests()
+			require.Len(t, requests, 4)
+			body := runtimeDecode[map[string]json.RawMessage](t, json.RawMessage(requests[3].body))
+			require.JSONEq(t, strconv.Quote(key+":project-lifetime"), string(body["idempotency_key"]))
+		})
+	}
+}
+
+func TestFallbackKeyStaysWithinKeyLimit(t *testing.T) {
+	long := strings.Repeat("k", 256)
+	key := fallbackKey(long)
+	require.LessOrEqual(t, len(key), 256)
+	require.True(t, strings.HasPrefix(key, "project-lifetime:sha256:"), key)
+	require.Equal(t, key, fallbackKey(long))
+	require.NotEqual(t, key, fallbackKey(long[1:]))
+}
+
+func TestRuntimeCreateRefusesBlankOrNonStringBodyKey(t *testing.T) {
+	for _, raw := range []string{`""`, `"  "`, `5`, `{}`} {
+		t.Run(raw, func(t *testing.T) {
+			// Given
+			upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+				return runtimeReply{status: 202, body: runtimeCreated}
+			})
+			session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true})
+			// When
+			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+				Arguments: map[string]any{"operation": "create_sandbox", "body": json.RawMessage(`{"idempotency_key":` + raw + `}`)}})
+			// Then: refused before anything is sent.
+			text := runtimeError(t, result, "BAD_REQUEST")
+			require.Contains(t, text, "idempotency_key must")
+			require.Empty(t, upstream.requests())
+		})
+	}
+}
+
+func TestRuntimeCreateFailureNamesBodyKey(t *testing.T) {
+	// Given
+	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+		return runtimeReply{status: 500, body: `{"code":"INTERNAL_SERVER_ERROR","message":"failed","source":"DAYTONA_API"}`}
+	})
+	session := runtimeSession(t, &runtimeDeps{home: upstream.client(), regional: upstream.client(), kind: "api_key", writes: true})
+	// When
+	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+		Arguments: map[string]any{"operation": "fork_sandbox", "path_params": map[string]string{"sandbox_id": "sbx_source"},
+			"body": map[string]any{"idempotency_key": "mine"}}})
+	// Then
+	text := runtimeError(t, result, "INTERNAL_SERVER_ERROR")
+	require.Contains(t, text, `body idempotency_key "mine" to get it`)
+}
+
+func TestRuntimeCreateHintSurvivesLongUpstreamMessage(t *testing.T) {
+	// Given: an error message longer than a tool result may carry.
+	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+		raw, err := json.Marshal(map[string]string{"code": "INTERNAL_SERVER_ERROR",
+			"message": strings.Repeat("x", 20000), "source": "DAYTONA_API"})
+		if err != nil {
+			t.Error(err)
+		}
+		return runtimeReply{status: 500, body: string(raw)}
+	})
+	session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true})
+	// When
+	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+		Arguments: map[string]any{"operation": "create_sandbox", "body": map[string]any{}}})
+	// Then: the message is shortened, never the key.
+	key := upstream.requests()[0].request.Header.Get("Idempotency-Key")
+	text := runtimeError(t, result, "INTERNAL_SERVER_ERROR")
+	require.LessOrEqual(t, len([]rune(text)), 10000)
+	require.True(t, strings.HasSuffix(text, `body idempotency_key "`+key+`" to get it instead of a second one`), text[len(text)-200:])
 }
 
 func TestRuntimeCreateFailureNamesKeyOnlyWhenCreateMayExist(t *testing.T) {

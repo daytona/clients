@@ -6,6 +6,8 @@ package apitools
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -30,10 +32,12 @@ type apiRequest struct {
 	defaultTTL     bool
 	defaultAction  bool
 	idempotencyKey string
-	// createKey: idempotencyKey is this call's own key for a sandbox create
-	// or fork, which the caller can send back as the body's idempotency_key.
-	createKey bool
-	sent      bool
+	// retryKey is the key of a sandbox create or fork as the caller would
+	// send it back: the body's idempotency_key, else the generated header
+	// key. bodyKey says which.
+	retryKey string
+	bodyKey  bool
+	sent     bool
 }
 
 func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
@@ -107,10 +111,10 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 	return response, nil
 }
 
-// assignCreateKey gives a sandbox create or fork a fresh Idempotency-Key, as
-// the CLI does per invocation, unless the body brings its own
-// idempotency_key: a region group refuses a create without a key, and a
-// resend of the same request reaches the same operation.
+// assignCreateKey gives a sandbox create or fork a fresh Idempotency-Key, not
+// derived from the name, unless the body brings its own idempotency_key: a
+// region group refuses a create without a key, and a resend of the same
+// request reaches the same operation.
 func (call *apiRequest) assignCreateKey() error {
 	if call.op.Policy != "create" && call.op.Policy != "fork" {
 		return nil
@@ -120,20 +124,43 @@ func (call *apiRequest) assignCreateKey() error {
 		return err
 	}
 	if raw, exists := body["idempotency_key"]; exists && string(raw) != "null" {
+		var key string
+		if json.Unmarshal(raw, &key) != nil {
+			return invalid("idempotency_key must be a string")
+		}
+		if strings.TrimSpace(key) == "" {
+			return invalid("idempotency_key must not be blank; omit it to use a generated key")
+		}
+		call.retryKey, call.bodyKey = key, true
 		return nil
 	}
-	call.idempotencyKey, call.createKey = uuid.NewString(), true
+	call.idempotencyKey = uuid.NewString()
+	call.retryKey = call.idempotencyKey
 	return nil
 }
 
-// retryKeyHint names the call's own create key when the operation may have
-// taken effect: anything but a 4xx refusal (a 408 included) once sent.
+// fallbackKey is the key of the create resent without the default lifetime.
+// The platform binds a key to one request, so the changed request needs
+// another key; deriving it from the first keeps a repeat of the whole call,
+// which is refused and falls back again, on the same sandbox.
+func fallbackKey(key string) string {
+	derived := key + ":project-lifetime"
+	if len(derived) <= 256 {
+		return derived
+	}
+	sum := sha256.Sum256([]byte(key))
+	return "project-lifetime:sha256:" + hex.EncodeToString(sum[:])
+}
+
+// retryKeyHint names the key to repeat a sandbox create or fork with when it
+// may have taken effect: anything but a 4xx refusal (a 408 included) once
+// sent.
 func (call *apiRequest) retryKeyHint(err error) string {
 	var ae *api.APIError
-	if !call.createKey || !call.sent || (errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500 && ae.Status != http.StatusRequestTimeout) {
+	if call.retryKey == "" || !call.sent || (errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500 && ae.Status != http.StatusRequestTimeout) {
 		return ""
 	}
-	return "the sandbox may have been created: repeat the call with the same request and body idempotency_key \"" + call.idempotencyKey + "\" to get it instead of a second one"
+	return "the sandbox may have been created: repeat the call with the same request and body idempotency_key " + strconv.Quote(call.retryKey) + " to get it instead of a second one"
 }
 
 func (call *apiRequest) clampWaits(ctx context.Context) error {

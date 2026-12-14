@@ -32,7 +32,8 @@ func invalid(message string) error     { return &toolError{Code: "BAD_REQUEST", 
 const mayHaveWritten = "a write may have taken effect, so read the resource before trying again"
 
 // hintedError carries a hint the tool result gives in place of the wrapped
-// error's mayHaveWritten advice, or after its message.
+// error's mayHaveWritten advice, or after its message, which is shortened
+// first so the hint is never cut.
 type hintedError struct {
 	err  error
 	hint string
@@ -163,20 +164,27 @@ func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResu
 	case errors.As(err, &coded):
 		code, message = coded.ErrorCode(), err.Error()
 	}
+	hint := ""
 	var hinted *hintedError
 	if errors.As(err, &hinted) {
 		if strings.Contains(message, mayHaveWritten) {
 			message = strings.Replace(message, mayHaveWritten, hinted.hint, 1)
 		} else {
-			message += "; " + hinted.hint
+			hint = hinted.hint
 		}
 	}
 	if code == "" {
 		code = "INTERNAL_SERVER_ERROR" // The shared tool contract's code for a call the server could not complete.
 	}
-	code, message, trace = scrub(code), scrub(message), scrub(trace)
+	code, message, trace, hint = scrub(code), scrub(message), scrub(trace), scrub(hint)
 	code, trace = clip(code, 128), clip(trace, 256)
-	message = clip(message, 10000-utf8.RuneCountInString(code)-utf8.RuneCountInString(trace)-20)
+	budget := 10000 - utf8.RuneCountInString(code) - utf8.RuneCountInString(trace) - 20
+	if hint != "" {
+		// Clip the upstream message, never the hint: it carries the key.
+		message = clip(message, budget-utf8.RuneCountInString(hint)-2) + "; " + hint
+	} else {
+		message = clip(message, budget)
+	}
 	if trace != "" {
 		message += " (trace " + trace + ")"
 	}

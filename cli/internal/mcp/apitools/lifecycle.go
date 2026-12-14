@@ -7,8 +7,6 @@ import (
 	"context"
 	"encoding/json"
 	"strconv"
-
-	"github.com/google/uuid"
 )
 
 func (e executor) defaults(ctx context.Context, call *apiRequest) error {
@@ -96,12 +94,18 @@ func (call *apiRequest) removeDefaultLifetime() error {
 	if err != nil {
 		return err
 	}
+	if call.retryKey != "" {
+		key := fallbackKey(call.retryKey)
+		if call.bodyKey {
+			if body["idempotency_key"], err = json.Marshal(key); err != nil {
+				return err
+			}
+		} else {
+			call.idempotencyKey = key
+		}
+	}
 	call.body, err = json.Marshal(body)
 	call.defaultTTL = false
-	if call.createKey {
-		// A key belongs to one request body; the refused one created nothing.
-		call.idempotencyKey = uuid.NewString()
-	}
 	call.notes = append(call.notes, "the API refused the default timeout_seconds; retried without the default lifetime so project defaults apply")
 	return err
 }
