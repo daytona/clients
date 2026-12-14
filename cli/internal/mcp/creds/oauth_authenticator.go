@@ -26,11 +26,16 @@ type AuthenticatorOptions struct {
 	OAuthClientSecret string
 	APIResource       string
 	MCPAudience       string
-	APITransport      func(base string) http.RoundTripper
-	OAuthTransport    http.RoundTripper
-	Now               func() time.Time
-	ObserveCache      func(name string, hit bool)
-	ObserveAuth       func(kind Kind, outcome string)
+	// RequiredScope, when set, is the scope the platform requires on hosted
+	// OAuth tokens. A token without it whose exchange the platform refuses
+	// is answered with insufficient_scope, so the client asks the user to
+	// authorize it again.
+	RequiredScope  string
+	APITransport   func(base string) http.RoundTripper
+	OAuthTransport http.RoundTripper
+	Now            func() time.Time
+	ObserveCache   func(name string, hit bool)
+	ObserveAuth    func(kind Kind, outcome string)
 }
 
 // LogIdentity contains only identifiers obtained from verified credentials.
@@ -51,10 +56,11 @@ type AuthenticationRequest struct {
 
 // AuthenticationError describes HTTP admission failure without disclosing tokens.
 type AuthenticationError struct {
-	Status        int
-	RetryAfter    string
-	message       string
-	callerUnknown bool
+	Status            int
+	RetryAfter        string
+	message           string
+	callerUnknown     bool
+	insufficientScope bool
 }
 
 func (e *AuthenticationError) Error() string { return e.message }
@@ -63,6 +69,18 @@ func (e *AuthenticationError) Error() string { return e.message }
 // named no usable caller address, such as a trusted proxy's request without a
 // forwarded hop.
 func (e *AuthenticationError) CallerUnknown() bool { return e.callerUnknown }
+
+// InsufficientScope reports a 403 whose remedy is authorizing the client
+// again for the required scope.
+func (e *AuthenticationError) InsufficientScope() bool { return e.insufficientScope }
+
+// InsufficientScopeMessage is the text a client shows when its connection
+// lacks the required scope.
+const InsufficientScopeMessage = "This connection was not granted access to Daytona sandboxes. Reconnect it in your MCP client and approve the requested access."
+
+func insufficientScope() *AuthenticationError {
+	return &AuthenticationError{Status: http.StatusForbidden, message: InsufficientScopeMessage, insufficientScope: true}
+}
 
 func callerUnknown() *AuthenticationError {
 	return &AuthenticationError{Status: http.StatusServiceUnavailable, message: "the caller's address is unknown", callerUnknown: true}
@@ -77,6 +95,8 @@ func (e *AuthenticationError) Unwrap() error {
 		code = "UNAUTHORIZED"
 	case http.StatusTooManyRequests:
 		code = "RATE_LIMITED"
+	case http.StatusForbidden:
+		code = "FORBIDDEN"
 	}
 	return &api.APIError{Status: e.Status, Code: code, Message: e.message, RetryAfter: e.RetryAfter}
 }
@@ -201,6 +221,8 @@ func (a *Authenticator) Authenticate(ctx context.Context, request Authentication
 					outcome = "invalid"
 				case http.StatusTooManyRequests:
 					outcome = "limited"
+				case http.StatusForbidden:
+					outcome = "insufficient_scope"
 				}
 			}
 		}

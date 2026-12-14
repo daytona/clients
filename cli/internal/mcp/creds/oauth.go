@@ -38,9 +38,14 @@ func (a *Authenticator) authenticateOAuth(ctx context.Context, bearer, project s
 	if err != nil {
 		switch statusOf(err) {
 		case http.StatusForbidden, http.StatusNotFound:
+			if statusOf(err) == http.StatusForbidden && a.options.RequiredScope != "" && !claims.grants(a.options.RequiredScope) {
+				// Authorizing again is the remedy: say so in the form
+				// clients act on, rather than as a tool error.
+				return nil, LogIdentity{}, insufficientScope()
+			}
 			// The bearer is authentic. Surface project admission errors through
 			// tools/call rather than prompting an unrelated OAuth login loop.
-			provider.refusal = err
+			provider.refusal = &ExchangeRefusal{Err: err}
 		case http.StatusUnauthorized:
 			return nil, LogIdentity{}, invalidBearer()
 		case http.StatusTooManyRequests:
@@ -131,3 +136,11 @@ func (o *OAuth) InvalidateSandbox(id, rejected string) {
 }
 
 func (o *OAuth) ForgetSandbox(id string) { o.auth.sandboxes.forget(id) }
+
+// ExchangeRefusal is the platform's refusal of a connection's credential
+// exchange. It wraps the API's error, which it reports as its own.
+type ExchangeRefusal struct{ Err error }
+
+func (e *ExchangeRefusal) Error() string { return e.Err.Error() }
+
+func (e *ExchangeRefusal) Unwrap() error { return e.Err }

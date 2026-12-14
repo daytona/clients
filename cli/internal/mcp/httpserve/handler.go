@@ -40,10 +40,13 @@ type Handler struct {
 	catalogs  *creds.Cache[string, *workload.CatalogCache]
 	workdirs  *creds.Cache[string, tools.WorkingDirectory]
 	challenge string
-	dispatch  chan struct{}
-	receipts  callerReceipts
-	requests  requestSlots
-	close     sync.Once
+	// stepUp is the 403 challenge for a connection without the required
+	// scope; empty when the scope is not advertised.
+	stepUp   string
+	dispatch chan struct{}
+	receipts callerReceipts
+	requests requestSlots
+	close    sync.Once
 }
 
 func New(ctx context.Context, config Config) (*Handler, error) {
@@ -94,7 +97,7 @@ func New(ctx context.Context, config Config) (*Handler, error) {
 	auth, err := creds.NewAuthenticator(creds.AuthenticatorOptions{
 		APIBase: config.APIURL, OAuthIssuer: config.OAuth.Issuer, OAuthClientID: config.OAuth.ClientID,
 		OAuthClientSecret: config.OAuth.ClientSecret, APIResource: config.OAuth.APIResource,
-		MCPAudience: resource, APITransport: factory.forBase, OAuthTransport: transport, Now: config.Now,
+		MCPAudience: resource, RequiredScope: requiredScope(config.OAuth), APITransport: factory.forBase, OAuthTransport: transport, Now: config.Now,
 		ObserveCache: metrics.cache,
 		ObserveAuth: func(kind creds.Kind, outcome string) {
 			label := string(kind)
@@ -125,7 +128,13 @@ func New(ctx context.Context, config Config) (*Handler, error) {
 	h.observer = &callObserver{active: make(map[[32]byte]int), metrics: metrics, logger: config.Logger, now: config.Now}
 	h.challenge = "Bearer"
 	if config.OAuth.Issuer != "" {
-		h.challenge = fmt.Sprintf(`Bearer resource_metadata="%s/.well-known/oauth-protected-resource/mcp"`, strings.TrimSuffix(resource, "/mcp"))
+		metadataURL := strings.TrimSuffix(resource, "/mcp") + "/.well-known/oauth-protected-resource/mcp"
+		h.challenge = fmt.Sprintf(`Bearer resource_metadata="%s"`, metadataURL)
+		if config.OAuth.AdvertiseScope {
+			scope := strings.Join(advertisedScopes, " ")
+			h.challenge += fmt.Sprintf(`, scope="%s"`, scope)
+			h.stepUp = fmt.Sprintf(`Bearer error="insufficient_scope", scope="%s", resource_metadata="%s"`, scope, metadataURL)
+		}
 	}
 	h.mount(resource)
 	return h, nil
@@ -150,7 +159,7 @@ func (h *Handler) mount(resource string) {
 		BearerMethods: []string{"header"}, Name: "Daytona", Documentation: resourceDocumentation,
 	}
 	if h.config.OAuth.AdvertiseScope {
-		document.ScopesSupported = []string{SandboxAccessScope}
+		document.ScopesSupported = advertisedScopes
 	}
 	metadata := h.policy.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -209,4 +218,13 @@ func (h *Handler) warmup(ctx context.Context) {
 		case <-timer.C:
 		}
 	}
+}
+
+// requiredScope is the scope hosted OAuth connections are asked to authorize
+// again for, once it is advertised.
+func requiredScope(oauth OAuthConfig) string {
+	if oauth.AdvertiseScope {
+		return SandboxAccessScope
+	}
+	return ""
 }

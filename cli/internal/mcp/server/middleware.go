@@ -55,11 +55,13 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 				if err != nil {
 					// Only the API's answer about the sandbox (not found, or not
 					// readable here) points at the project; any other failure,
-					// such as a rejected credential or an unreachable API, is
-					// reported as it is.
+					// such as a rejected credential, a refused credential
+					// exchange or an unreachable API, is reported as it is.
 					message := fmt.Sprintf("sandbox %s could not be resolved: %v", opts.Sandbox, err)
 					var apiErr *api.APIError
-					if errors.As(err, &apiErr) && (apiErr.Status == http.StatusNotFound || apiErr.Status == http.StatusForbidden) {
+					var refused *creds.ExchangeRefusal
+					if errors.As(err, &apiErr) && !errors.As(err, &refused) &&
+						(apiErr.Status == http.StatusNotFound || apiErr.Status == http.StatusForbidden) {
 						project := opts.Project
 						if project.ID == "" {
 							project = opts.Credentials.Project()

@@ -731,10 +731,16 @@ Hosted OAuth uses operator settings `DAYTONA_MCP_OAUTH_ISSUER`,
 `DAYTONA_MCP_RELAY_SECRET`. These are
 deployment settings, not ordinary client configuration or part of the
 2.x stability promise. Never put their secret values in client setup.
-`DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` lists the sandbox access scope,
-`sandboxes-access`, in the protected resource metadata's `scopes_supported`;
-MCP clients then request it. Set it only once the authorization server grants
-that scope to MCP clients, or their authorization requests fail.
+`DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` (exactly `true` or `false`) lists the
+sandbox access scope, `sandboxes-access`, with `offline_access` in the
+protected resource metadata's `scopes_supported` and in the `401` challenge's
+`scope`; MCP clients then request both, and `offline_access` keeps their
+refresh tokens. A connection authorized without the scope that the platform
+refuses then gets `403` with `WWW-Authenticate: Bearer
+error="insufficient_scope"`, so its client asks the user to authorize it
+again. Set it only once the authorization server grants that scope to MCP
+clients, or their authorization requests fail. Clients and caches may keep the
+metadata for up to an hour after the setting changes.
 Signing keys are refreshed after one hour with an independent ten-second
 request timeout. After a failed refresh, an already-known key can verify tokens
 for at most five extra minutes; a successful refresh replaces the key set

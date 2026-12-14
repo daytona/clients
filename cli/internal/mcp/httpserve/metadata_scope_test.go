@@ -44,8 +44,8 @@ func TestResourceMetadataListsTheSandboxAccessScopeWhenAdvertised(t *testing.T) 
 	config := oauthTestConfig(true)
 	// When.
 	document := resourceMetadata(t, config)
-	// Then: clients discover the one scope the platform requires.
-	require.JSONEq(t, `["sandboxes-access"]`, string(document["scopes_supported"]))
+	// Then: clients discover the scope the platform requires, and keep refresh tokens.
+	require.JSONEq(t, `["sandboxes-access","offline_access"]`, string(document["scopes_supported"]))
 	require.JSONEq(t, `["https://auth.example"]`, string(document["authorization_servers"]))
 }
 

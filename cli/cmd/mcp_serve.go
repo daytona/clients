@@ -253,10 +253,11 @@ func mcpPrefixes(raw []string) ([]netip.Prefix, error) {
 	return result, nil
 }
 
-// mcpBoolSetting reads an operator switch: unset or "false" is off, "true"
-// is on, and anything else is refused rather than read as off.
+// mcpBoolSetting reads an operator switch exactly: unset or "false" is off,
+// "true" is on, and anything else, padded values included, is refused
+// rather than read as off.
 func mcpBoolSetting(name string) (bool, error) {
-	switch value := strings.TrimSpace(os.Getenv(name)); value {
+	switch value := os.Getenv(name); value {
 	case "", "false":
 		return false, nil
 	case "true":

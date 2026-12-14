@@ -5,9 +5,12 @@ package cmd
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -192,7 +195,7 @@ func TestMCPServeRefusesMisplacedSandboxMCPSettings(t *testing.T) {
 }
 
 func TestMCPServeRefusesANonBooleanScopeSwitch(t *testing.T) {
-	for _, value := range []string{"1", "yes", "TRUE", "on"} {
+	for _, value := range []string{"1", "yes", "TRUE", "on", " true", "true ", " "} {
 		t.Run(value, func(t *testing.T) {
 			// Given: a spelling that would otherwise be read as off.
 			t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
@@ -201,8 +204,10 @@ func TestMCPServeRefusesANonBooleanScopeSwitch(t *testing.T) {
 			t.Setenv("DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", value)
 			root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
 			root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0", "--public-url", "https://mcp.example/mcp"})
-			// When.
-			err := root.ExecuteContext(t.Context())
+			// When: a server that wrongly starts stops after the bound and fails the assertion.
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			defer cancel()
+			err := root.ExecuteContext(ctx)
 			// Then.
 			require.ErrorContains(t, err, "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE must be true or false")
 		})
@@ -219,9 +224,44 @@ func TestMCPServeRefusesTheScopeSwitchWithoutHostedOAuth(t *testing.T) {
 	t.Setenv("DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "true")
 	root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
 	root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0", "--public-url", "https://mcp.example/mcp"})
-	// When.
-	err := root.ExecuteContext(t.Context())
+	// When: a server that wrongly starts stops after the bound and fails the assertion.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err := root.ExecuteContext(ctx)
 	// Then.
 	require.ErrorIs(t, err, httpserve.ErrConfiguration)
 	require.ErrorContains(t, err, "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE")
+}
+
+func TestMCPServeRefusesHostedSettingsInTheSandboxMCP(t *testing.T) {
+	for _, name := range []string{"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET"} {
+		values := []string{"true", "false"}
+		if name == "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE" {
+			// The switch is read exactly; the other settings are trimmed.
+			values = append(values, " ")
+		}
+		for _, value := range values {
+			t.Run(name+"="+value, func(t *testing.T) {
+				// Given: a hosted Daytona MCP setting beside the Sandbox MCP's flags.
+				t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
+				for _, variable := range []string{"DAYTONA_PROFILE", "DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET"} {
+					t.Setenv(variable, "")
+				}
+				t.Setenv(name, value)
+				root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
+				root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0", "--sandbox-token-issuer", "https://api.example",
+					"--sandbox-token-jwks-url", "https://api.example/jwks", "--toolbox-upstream", "http://proxy:9000"})
+				// When: a server that wrongly starts stops after the bound and fails the assertion.
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				err := root.ExecuteContext(ctx)
+				// Then: refused whatever the value, rather than ignored.
+				if strings.TrimSpace(value) == "" {
+					require.ErrorContains(t, err, "must be true or false")
+					return
+				}
+				require.ErrorContains(t, err, "the Sandbox MCP takes no "+name)
+			})
+		}
+	}
 }

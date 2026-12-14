@@ -23,6 +23,12 @@ var errMetadata = errors.New("authorization metadata is unavailable")
 // without it once the deployment requires it.
 const SandboxAccessScope = "sandboxes-access"
 
+// advertisedScopes are the scopes a client requests for the hosted MCP.
+// offline_access keeps a refresh token: clients request exactly the listed
+// scopes, and the authorization server grants a standard scope only when it
+// is requested.
+var advertisedScopes = []string{SandboxAccessScope, "offline_access"}
+
 const resourceDocumentation = "https://www.daytona.com/docs/mcp"
 
 type protectedResource struct {
