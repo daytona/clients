@@ -27,13 +27,14 @@ func (e *toolError) Error() string     { return e.Message }
 func (e *toolError) ErrorCode() string { return e.Code }
 func invalid(message string) error     { return &toolError{Code: "BAD_REQUEST", Message: message} }
 
-// hintedError appends hint to the message the wrapped error renders as.
+// hintedError carries a hint the tool result appends to the wrapped error's
+// message.
 type hintedError struct {
 	err  error
 	hint string
 }
 
-func (e *hintedError) Error() string { return e.err.Error() + e.hint }
+func (e *hintedError) Error() string { return e.err.Error() }
 func (e *hintedError) Unwrap() error { return e.err }
 
 type upstreamFailure struct {

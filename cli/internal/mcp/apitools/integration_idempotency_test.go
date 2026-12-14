@@ -57,6 +57,36 @@ func TestRuntimeSandboxCreatesSendFreshIdempotencyKeyPerCall(t *testing.T) {
 	}
 }
 
+func TestRuntimeCreateNullBodyIdempotencyKeyGetsHeader(t *testing.T) {
+	// Given
+	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+		return runtimeReply{status: 202, body: runtimeCreated}
+	})
+	session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true})
+	// When: null is no key to the platform.
+	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+		Arguments: map[string]any{"operation": "create_sandbox", "body": json.RawMessage(`{"idempotency_key":null}`)}})
+	// Then
+	require.False(t, result.IsError)
+	requests := upstream.requests()
+	require.Len(t, requests, 1)
+	_, err := uuid.Parse(requests[0].request.Header.Get("Idempotency-Key"))
+	require.NoError(t, err)
+}
+
+func TestHintedToolErrorNamesKeyOnce(t *testing.T) {
+	// Given: a transport failure after the create was sent.
+	call := apiRequest{createKey: true, sent: true, idempotencyKey: "fixture-key"}
+	cause := &toolError{Code: "CONNECTION_ERROR", Message: "API request failed"}
+	// When
+	result := errorResult(&hintedError{err: cause, hint: call.retryKeyHint(cause)})
+	// Then
+	text, ok := result.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.Equal(t, "CONNECTION_ERROR", result.Meta["com.daytona/error_code"])
+	require.Equal(t, 1, strings.Count(text.Text, `"fixture-key"`), text.Text)
+}
+
 func TestRuntimeCreateKeepsBodyIdempotencyKey(t *testing.T) {
 	// Given
 	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
