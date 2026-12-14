@@ -27,7 +27,7 @@ func lifecycleActionsFor(class string, persistent bool) []string {
 			return []string{"stop", "delete"}
 		}
 		return []string{"delete"}
-	case "gpu":
+	case workload.ClassGPU:
 		return []string{"delete"}
 	}
 	return nil
@@ -100,8 +100,11 @@ func validateLifecycleBody(sf createSurface, body input.Body) error {
 		return err
 	}
 	class := workload.ClassLinux
-	if sf.macos {
+	switch {
+	case sf.macos:
 		class = workload.ClassMacOS
+	case sf.gpu:
+		class = workload.ClassGPU
 	}
 	return validateLifecycleActions(class, persistent, policy)
 }

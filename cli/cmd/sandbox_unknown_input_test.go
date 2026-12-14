@@ -30,13 +30,16 @@ func TestUnknownCommands_cannotBeDispatched(t *testing.T) {
 }
 
 func TestUnknownCreateFlags_areRejected(t *testing.T) {
-	for _, surface := range []string{"create", "create-from-snapshot", "create-macos"} {
+	for _, surface := range []string{"create", "create-from-snapshot", "create-macos", "create-gpu"} {
 		for _, flag := range []string{"--unknown-flag=value"} {
 			t.Run(surface+flag, func(t *testing.T) {
 				// Given an unknown flag on an otherwise valid create command.
 				args := []string{"sandbox", surface}
-				if surface == "create-from-snapshot" {
+				switch surface {
+				case "create-from-snapshot":
 					args = append(args, "saved")
+				case "create-gpu":
+					args = append(args, "cuda")
 				}
 				// When flags are parsed.
 				_, _, err := runCLI(t, append(args, flag), nil)

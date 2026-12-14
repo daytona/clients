@@ -8,6 +8,58 @@ package input
 // requestFields holds the exact JSON field names of every request type a
 // --file body decodes into, keyed by the type's %T name.
 var requestFields = map[string]*Fields{
+	"api.CreateGpuSandboxRequest": &Fields{Object: map[string]*Fields{
+		"cores_max":              nil,
+		"cpu":                    nil,
+		"create_timeout_seconds": nil,
+		"disk_max_mib":           nil,
+		"disk_mib":               nil,
+		"env":                    &Fields{IsMap: true, Map: nil},
+		"gpu":                    nil,
+		"gpu_type":               &Fields{Choice: &Choice{Scalars: []string{"string"}, Items: []string{"string"}}},
+		"idempotency_key":        nil,
+		"image":                  nil,
+		"labels":                 &Fields{IsMap: true, Map: nil},
+		"lifecycle_policy": &Fields{Object: map[string]*Fields{
+			"idle_expiry_seconds": nil,
+			"on_idle_timeout":     nil,
+			"on_timeout":          nil,
+			"timeout_seconds":     nil,
+			"wake_on_request":     nil,
+		}},
+		"memory_max_mib": nil,
+		"memory_mib":     nil,
+		"name":           nil,
+		"network_policy": &Fields{Object: map[string]*Fields{
+			"allow_cidrs":   &Fields{IsList: true, List: nil},
+			"allow_domains": &Fields{IsList: true, List: nil},
+			"block_all":     nil,
+			"outbound_proxy": &Fields{Object: map[string]*Fields{
+				"credentials_secret": nil,
+				"url":                nil,
+			}},
+		}},
+		"ports": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+			"port":  nil,
+			"proto": nil,
+		}}},
+		"region_id": nil,
+		"secrets": &Fields{IsList: true, List: &Fields{Choice: &Choice{Scalars: []string{"string"}, Object: map[string]*Fields{
+			"env":  nil,
+			"name": nil,
+		}, Required: []string{"name"}, Kinds: map[string][]string{
+			"env":  []string{"null", "string"},
+			"name": []string{"string"},
+		}}}},
+		"user": nil,
+		"volumes": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+			"mount_path": nil,
+			"read_only":  nil,
+			"subpath":    nil,
+			"volume":     nil,
+		}}},
+		"wait_seconds": nil,
+	}},
 	"api.CreateImageRequest": &Fields{Object: map[string]*Fields{
 		"context_upload_id":   nil,
 		"cpu_arch":            nil,

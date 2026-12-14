@@ -33,6 +33,43 @@ function noteForms(entry, language) {
   return [...forms];
 }
 
+// The mapping's v2 GPU types are the members and values of each SDK's GpuType,
+// compared as sets: declaration order is not part of the type.
+export function gpuTypeProblems(mapping, root) {
+  if (mapping.gpu === undefined) return [];
+  const expected = Object.entries(mapping.gpu.v2Types).sort(([left], [right]) => left.localeCompare(right));
+  const problems = [];
+  const python = readFileSync(resolve(root, 'sdk-python/src/daytona/v2/types.py'), 'utf8');
+  const body = /^class GpuType\(str, Enum\):\n([\s\S]*?)(?=^\S|(?![\s\S]))/m.exec(python)?.[1];
+  if (body === undefined) problems.push('gpu.v2Types: no GpuType class in sdk-python/src/daytona/v2/types.py');
+  else {
+    // Every member: any name assigned in the class body, whatever its case; a
+    // value that is not a string literal widens the enum, as a non-string arm
+    // widens the TypeScript alias.
+    const members = [...body.matchAll(/^ {4}([A-Za-z_]\w*)\s*=\s*(.*?)\s*$/gm)];
+    const widened = members.filter(([, , value]) => !/^(["'])[^"'\\]*\1$/.test(value));
+    if (widened.length) problems.push(`gpu.v2Types: the Python GpuType has members that are not string literals: ${widened.map(([, name, value]) => `${name} = ${value}`).join(', ')}`);
+    else {
+      const py = members.map(([, name, value]) => [name, value.slice(1, -1)]).sort(([left], [right]) => left.localeCompare(right));
+      if (JSON.stringify(py) !== JSON.stringify(expected)) problems.push(`gpu.v2Types: ${JSON.stringify(Object.fromEntries(expected))} is not the Python GpuType ${JSON.stringify(Object.fromEntries(py))}`);
+    }
+  }
+  const typescript = readFileSync(resolve(root, 'sdk-typescript/src/v2/types.ts'), 'utf8');
+  // One line or several (`= | 'a' | 'b'`, as SandboxState is written): up to a blank line or the end.
+  const alias = /^export type GpuType =([\s\S]*?)(?=\n\s*\n|(?![\s\S]))/m.exec(typescript)?.[1]
+    .replace(/\s+/g, ' ').trim().replace(/^\|\s*/, '').replace(/;$/, '').trim();
+  // The alias must be a union of string literals only: another arm (`| number`) would widen it.
+  const arms = alias?.split('|').map((arm) => arm.trim());
+  if (arms === undefined) problems.push('gpu.v2Types: no GpuType alias in sdk-typescript/src/v2/types.ts');
+  else if (!arms.every((arm) => /^'[^']*'$/.test(arm))) problems.push(`gpu.v2Types: the TypeScript GpuType is not a union of string literals: ${alias}`);
+  else {
+    const ts = arms.map((arm) => arm.slice(1, -1)).sort();
+    const values = expected.map(([, value]) => value).sort();
+    if (JSON.stringify(ts) !== JSON.stringify(values)) problems.push(`gpu.v2Types: ${JSON.stringify(values)} is not the TypeScript GpuType ${JSON.stringify(ts)}`);
+  }
+  return problems;
+}
+
 async function main() {
   const { values } = parseArgs({ options: { mapping: { type: 'string' } } });
   const mapping = JSON.parse(readFileSync(values.mapping ?? new URL('../mapping/mapping.json', import.meta.url), 'utf8'));
@@ -53,10 +90,14 @@ async function main() {
     process.exitCode = 1;
     return;
   }
-  // A row's form for a 0.x Dockerfile image is checked like any other form.
-  const rows = mapping.suggestions.flatMap((entry) => entry.dockerfileImage === undefined ? [entry] : [entry, {
-    ...entry, id: `${entry.id} (dockerfile image)`, v2: entry.dockerfileImage.v2, notes: entry.dockerfileImage.notes,
-  }]);
+  // A row's forms for a 0.x Dockerfile image and for GPU resources are checked like any other form.
+  const rows = mapping.suggestions.flatMap((entry) => [entry,
+    ...entry.dockerfileImage === undefined ? [] : [{
+      ...entry, id: `${entry.id} (dockerfile image)`, v2: entry.dockerfileImage.v2, notes: entry.dockerfileImage.notes,
+    }],
+    ...entry.gpu === undefined ? [] : [{ ...entry, id: `${entry.id} (gpu)`, v2: entry.gpu.v2, notes: Object.fromEntries(['py', 'ts'].map((language) =>
+      [language, [...entry.gpu.notes[language], ...entry.gpu.dockerfileNotes?.[language] ?? []]])) }],
+  ]);
   const notes = rows.flatMap((entry) => ['py', 'ts'].flatMap((language) =>
     noteForms(entry, language).map((form, index) => ({
       ...entry, id: `${entry.id} notes.${language}[${index}]`,
@@ -98,7 +139,7 @@ async function main() {
   const ts = checkTsForms(expanded, sdkRoot);
   // Direct rows' v2 forms (rewrite) and the v2 receivers they are made on.
   const rewrites = checkTsRewrites(mapping, sdkRoot);
-  const problems = [...py.problems, ...ts.problems, ...rewrites.problems];
+  const problems = [...py.problems, ...ts.problems, ...rewrites.problems, ...gpuTypeProblems(mapping, sdkRoot)];
   if (problems.length) {
     console.error(problems.join('\n'));
     process.exitCode = 1;

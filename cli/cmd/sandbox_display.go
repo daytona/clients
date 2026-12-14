@@ -48,6 +48,9 @@ func sandboxDetailKV(detail gen.Sandbox) [][2]string {
 		{"memory_mib", memory},
 		{"disk_mib", strconv.Itoa(int(detail.DiskMib))},
 	}
+	if detail.GpuCount != nil {
+		kv = append(kv, [2]string{"gpu_count", strconv.Itoa(int(*detail.GpuCount))})
+	}
 	if detail.LifecyclePolicy != nil {
 		kv = append(kv, [2]string{"lifecycle_policy.wake_on_request", strconv.FormatBool(detail.LifecyclePolicy.WakeOnRequest)})
 	}
