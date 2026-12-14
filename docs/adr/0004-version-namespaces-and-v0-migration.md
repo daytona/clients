@@ -50,7 +50,8 @@ if the pinned tag moves. Nothing is patched into v0's behavior, with one
 exception: a 0.x Python release could leave the process with an empty
 `os.environ` when two image builds ran at once, so the bundle replaces the
 environment swap around its object store construction
-([`../../scripts/bundle_v0_python.py`](../../scripts/bundle_v0_python.py)). Any
+([`../../scripts/bundle_v0_python.py`](../../scripts/bundle_v0_python.py))
+until the pin moves to a 0.x release with the fix, which drops that step. Any
 other v0 fix
 reaches 2.x users by releasing it on the 0.x line and bumping the pin, which
 is a manual pull request (the pin, plus the migration tool's v0 data; see

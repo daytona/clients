@@ -8,4 +8,7 @@ none while a build ran. The bundle now builds the store without touching
 (such as `AWS_SKIP_SIGNATURE` or `AWS_ENDPOINT_URL_S3`); only those are
 hidden while the store is built, under one lock for the process, and put back
 afterwards. Credentials, region and endpoint variables stay visible: the
-explicit build credentials override them.
+explicit build credentials override them. Because the rest of the environment
+stays visible too, the build-context upload now goes through the process's
+HTTP(S) proxy (`HTTP_PROXY` / `HTTPS_PROXY`, honouring `NO_PROXY`), as the
+0.x client's API requests already did; before, it always connected directly.

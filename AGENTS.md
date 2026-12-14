@@ -318,7 +318,9 @@ major version; Go uses its module path's `/v2` suffix instead:
   as `_utils/environment.py` and builds the store under its
   `object_store_env()`: it hides only the `AWS_*` variables that could change
   a store built with explicit credentials, under one process-wide lock, and
-  writes nothing when none is set. The step fails on a release whose
+  writes nothing when none is set (the proxy variables stay visible, so the
+  build-context upload uses the process's proxy, as v0's API requests do;
+  `isolated_env()` connected directly). The step fails on a release whose
   construction no longer matches; drop it once the pinned release has the
   fix. With that pin, config
   `target` is deprecated in 2.x only (Python `DeprecationWarning`, TS
