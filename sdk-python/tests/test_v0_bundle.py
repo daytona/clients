@@ -350,3 +350,217 @@ def test_the_dotenv_warning_names_remedies_that_work_under_the_root(
     assert "daytona.v0.Daytona" not in messages[0]
     assert "DAYTONA_V0_API_URL" in messages[0]
     assert "pass `api_url` to `DaytonaConfig`" not in messages[0]
+
+
+_OBJECT_STORAGE = [
+    ("daytona.v0._sync.object_storage", "ObjectStorage"),
+    ("daytona.v0._async.object_storage", "AsyncObjectStorage"),
+]
+
+
+def _object_storage(module: str, name: str, endpoint: str = "https://s3.us-east-1.amazonaws.com") -> object:
+    import importlib
+
+    return getattr(importlib.import_module(module), name)(
+        endpoint, "explicit-key", "explicit-secret", "explicit-token", "builds", region="us-east-1"
+    )
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_concurrent_object_storage_builds_keep_the_environment(
+    module: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Building v0's object storage from several threads never empties
+    os.environ, neither while the builds run nor afterwards."""
+    import os
+
+    monkeypatch.setenv("DAYTONA_BUNDLE_CANARY", "1")
+    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
+    before = dict(os.environ)
+    done = threading.Event()
+    missing = 0
+    errors: list[BaseException] = []
+
+    def watch() -> None:
+        nonlocal missing
+        while not done.is_set():
+            if os.environ.get("DAYTONA_BUNDLE_CANARY") != "1":
+                missing += 1
+
+    def build(barrier: threading.Barrier) -> None:
+        try:
+            barrier.wait()
+            for _ in range(25):
+                _object_storage(module, name)
+        except BaseException as error:
+            errors.append(error)
+
+    barrier = threading.Barrier(4)
+    watcher = threading.Thread(target=watch)
+    builders = [threading.Thread(target=build, args=(barrier,)) for _ in range(4)]
+    watcher.start()
+    for thread in builders:
+        thread.start()
+    for thread in builders:
+        thread.join()
+    done.set()
+    watcher.join()
+    assert errors == []
+    assert missing == 0, f"another thread saw the environment without its variables {missing} times"
+    assert dict(os.environ) == before
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_object_storage_leaves_the_environment_untouched_without_store_settings(
+    module: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """With no AWS_* variable that could change the store (credentials and a
+    region are such variables' common case), os.environ is never written."""
+    import os
+
+    for variable in [v for v in os.environ if v.startswith("AWS_")]:
+        monkeypatch.delenv(variable)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "env-key")
+    monkeypatch.setenv("AWS_REGION", "eu-west-9")
+    monkeypatch.setenv("AWS_PROFILE", "env-profile")
+    writes: list[str] = []
+    environ_type = type(os.environ)
+    original_set, original_del = environ_type.__setitem__, environ_type.__delitem__
+
+    def record_set(self: object, key: str, value: str) -> None:
+        writes.append(f"set {key}")
+        original_set(self, key, value)
+
+    def record_del(self: object, key: str) -> None:
+        writes.append(f"del {key}")
+        original_del(self, key)
+
+    monkeypatch.setattr(environ_type, "__setitem__", record_set)
+    monkeypatch.setattr(environ_type, "__delitem__", record_del)
+    _object_storage(module, name)
+    monkeypatch.undo()
+    assert writes == []
+
+
+@pytest.fixture
+def fake_s3() -> Iterator[tuple[list[str], list[dict[str, str]]]]:
+    """Two local stand-ins for the object store endpoint: each records the
+    requests it gets and answers 404 (no such object)."""
+    servers: list[ThreadingHTTPServer] = []
+    urls: list[str] = []
+    seen: list[dict[str, str]] = []
+
+    for index in range(2):
+
+        class Handler(BaseHTTPRequestHandler):
+            server_index = index
+
+            def do_HEAD(self) -> None:
+                seen.append(
+                    {"server": str(self.server_index), "path": self.path}
+                    | {k.lower(): v for k, v in self.headers.items()}
+                )
+                self.send_response(404)
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        urls.append(f"http://127.0.0.1:{server.server_address[1]}")
+    try:
+        yield urls, seen
+    finally:
+        for server in servers:
+            server.shutdown()
+            server.server_close()
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_object_storage_ignores_the_store_settings_of_the_environment(
+    module: str,
+    name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_s3: tuple[list[str], list[dict[str, str]]],
+) -> None:
+    """AWS_* variables that would change the store (unsigned requests, another
+    S3 endpoint) are hidden while it is built; the ones left visible (every
+    variable the explicit arguments override, credential discovery) do not
+    reach it, and stay in the environment."""
+    import asyncio
+    import importlib
+    import os
+
+    from obstore.store import S3Store
+
+    from daytona.v0._utils import environment  # type: ignore[import-not-found]
+
+    (endpoint, other), seen = fake_s3
+    left_visible = {
+        "AWS_ACCESS_KEY_ID": "env-key",
+        "AWS_SECRET_ACCESS_KEY": "env-secret",
+        "AWS_SESSION_TOKEN": "env-token",
+        "AWS_TOKEN": "env-token",
+        "AWS_REGION": "eu-west-9",
+        "AWS_DEFAULT_REGION": "eu-west-9",
+        "AWS_ENDPOINT": other,
+        "AWS_ENDPOINT_URL": other,
+        "AWS_BUCKET": "env-bucket",
+        "AWS_BUCKET_NAME": "env-bucket",
+        "AWS_WEB_IDENTITY_TOKEN_FILE": "/nonexistent/token",
+        "AWS_ROLE_ARN": "arn:aws:iam::000000000000:role/env",
+        "AWS_ROLE_SESSION_NAME": "env",
+        "AWS_ENDPOINT_URL_STS": other,
+        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/env",
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI": other,
+        "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE": "/nonexistent/token",
+        "AWS_METADATA_ENDPOINT": other,
+        "AWS_IMDSV1_FALLBACK": "true",
+    }
+    assert set(left_visible) == environment._OVERRIDDEN | environment._CREDENTIAL_DISCOVERY
+    for variable, value in left_visible.items():
+        monkeypatch.setenv(variable, value)
+    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
+    monkeypatch.setenv("AWS_ENDPOINT_URL_S3", other)
+    seen_during: list[dict[str, str]] = []
+    target = importlib.import_module(module)
+
+    def plain_http_store(**kwargs: object) -> S3Store:
+        # The stand-in speaks plain HTTP; nothing else about the store changes.
+        seen_during.append(dict(os.environ))
+        options = dict(kwargs.pop("client_options"))  # type: ignore[call-overload]
+        return S3Store(**kwargs, client_options={**options, "allow_http": True})  # type: ignore[arg-type]
+
+    monkeypatch.setattr(target, "S3Store", plain_http_store)
+    storage = _object_storage(module, name, endpoint)
+    result = storage._file_exists_in_s3("org/hash/context.tar")  # type: ignore[attr-defined]
+    if asyncio.iscoroutine(result):
+        result = asyncio.run(result)
+    assert result is False
+    assert [(r["server"], r["path"]) for r in seen] == [("0", "/builds/org/hash/context.tar")]
+    authorization = seen[0].get("authorization", "")
+    assert authorization.startswith("AWS4-HMAC-SHA256 Credential=explicit-key/"), authorization
+    assert "/us-east-1/s3/aws4_request" in authorization
+    assert seen[0].get("x-amz-security-token") == "explicit-token"
+    (during,) = seen_during
+    assert "AWS_SKIP_SIGNATURE" not in during and "AWS_ENDPOINT_URL_S3" not in during
+    assert {k: during.get(k) for k in left_visible} == left_visible
+    assert os.environ["AWS_SKIP_SIGNATURE"] == "true" and os.environ["AWS_ENDPOINT_URL_S3"] == other
+
+
+def test_the_variables_left_visible_as_not_store_settings_are_unknown_to_the_store() -> None:
+    """The object store reads every AWS_* variable that names one of its
+    settings; the ones object_store_env() leaves visible as not being settings
+    must stay unknown to the installed release."""
+    from obstore.exceptions import UnknownConfigurationKeyError
+    from obstore.store import S3Store
+
+    from daytona.v0._utils import environment  # type: ignore[import-not-found]
+
+    samples = [f"{prefix}FUNCTION_NAME" for prefix in environment._NOT_STORE_SETTING_PREFIXES]
+    for variable in [*sorted(environment._NOT_STORE_SETTINGS), *samples]:
+        with pytest.raises(UnknownConfigurationKeyError):
+            S3Store("builds", config={variable.lower(): "x"})
