@@ -89,10 +89,11 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		body.Secrets = &secrets
 	}
 	var created gen.SandboxCreateOperation
-	// A fresh key per tool call: a region group refuses creates without one,
-	// and a resend of the same request reaches the same create. Unlike a
-	// named `daytona sandbox create`, never derived from the name, so a later
-	// call never hands back an earlier sandbox.
+	// A region group refuses creates without a key. Each tool call gets its
+	// own key, and so does the lifetime-fallback resend below, since a key
+	// binds to one request body. Unlike a named `daytona sandbox create`, the
+	// key is never derived from the name, so a later call never hands back an
+	// earlier sandbox.
 	headers := http.Header{"Idempotency-Key": {uuid.NewString()}}
 	send := func() error {
 		if in.Snapshot != nil {

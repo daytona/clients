@@ -6,7 +6,10 @@ package apitools
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strconv"
 	"strings"
 	"testing"
@@ -370,5 +373,52 @@ func TestRuntimeRequiredHeaderAgreesWithBodyKey(t *testing.T) {
 		require.Equal(t, want, requests[i].request.Header.Get("Idempotency-Key"))
 		body := runtimeDecode[map[string]json.RawMessage](t, json.RawMessage(requests[i].body))
 		require.JSONEq(t, strconv.Quote(want), string(body["idempotency_key"]))
+	}
+}
+
+func TestRuntimeCreateConnectionFailureNamesKeyOnlyOnceWritten(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		hinted bool
+		server func(t *testing.T) string
+	}{
+		{"refused", false, func(t *testing.T) string {
+			// A listener closed before the call: no connection, nothing written.
+			listener, err := net.Listen("tcp", "127.0.0.1:0")
+			require.NoError(t, err)
+			address := listener.Addr().String()
+			require.NoError(t, listener.Close())
+			return "http://" + address
+		}},
+		{"cut_after_request", true, func(t *testing.T) string {
+			// The API reads the create, then the connection drops.
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.ReadAll(r.Body)
+				conn, _, err := http.NewResponseController(w).Hijack()
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				_ = conn.Close()
+			}))
+			t.Cleanup(server.Close)
+			return server.URL
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			client := api.New(tc.server(t), "fixture-bearer", "test")
+			client.HTTP = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+			session := runtimeSession(t, &runtimeDeps{home: client, kind: "api_key", writes: true})
+			// When
+			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+				Arguments: map[string]any{"operation": "create_sandbox", "body": map[string]any{"idempotency_key": "mine"}}})
+			// Then
+			text := runtimeError(t, result, "CONNECTION_ERROR")
+			require.Equal(t, tc.hinted, strings.Contains(text, `idempotency_key "mine"`), text)
+			if !tc.hinted {
+				require.Contains(t, text, mayHaveWritten)
+			}
+		})
 	}
 }

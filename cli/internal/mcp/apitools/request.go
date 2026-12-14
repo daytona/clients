@@ -11,9 +11,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/daytona/clients/cli/gen/mcp/apiindex"
@@ -37,7 +39,9 @@ type apiRequest struct {
 	// key. bodyKey says which.
 	retryKey string
 	bodyKey  bool
-	sent     bool
+	// sent: the request headers reached the connection, so the API may
+	// have acted on the request.
+	sent bool
 }
 
 func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
@@ -48,7 +52,11 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 	if err != nil || !base.IsAbs() || base.Host == "" || base.RawQuery != "" || base.Fragment != "" || base.User != nil {
 		return nil, invalid("the configured API base URL is invalid")
 	}
-	req, err := http.NewRequestWithContext(ctx, call.op.Method, strings.TrimRight(call.client.BaseURL, "/")+call.params.path, bytes.NewReader(call.body))
+	var wrote atomic.Bool
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteHeaders: func() { wrote.Store(true) },
+	})
+	req, err := http.NewRequestWithContext(traced, call.op.Method, strings.TrimRight(call.client.BaseURL, "/")+call.params.path, bytes.NewReader(call.body))
 	if err != nil {
 		return nil, invalid("could not expand the operation path")
 	}
@@ -105,8 +113,8 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 	// HTTP wrapper follows no redirect and performs no implicit write replay.
 	client := *call.client.HTTP
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	call.sent = true
 	response, err := client.Do(req)
+	call.sent = call.sent || wrote.Load()
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -121,8 +129,8 @@ const maxIdempotencyKeyLen = 256
 
 // assignCreateKey gives a sandbox create or fork a fresh Idempotency-Key, not
 // derived from the name, unless the body brings its own idempotency_key: a
-// region group refuses a create without a key, and a resend of the same
-// request reaches the same operation.
+// region group refuses a create without a key, and repeating the call with
+// the key a failure names reaches the same operation.
 func (call *apiRequest) assignCreateKey() error {
 	if call.op.Policy != "create" && call.op.Policy != "fork" {
 		return nil
