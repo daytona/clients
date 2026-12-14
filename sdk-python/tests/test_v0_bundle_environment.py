@@ -280,7 +280,10 @@ def test_object_store_env_hides_the_s3_endpoint_of_a_build_without_an_endpoint(
     assert os.environ["AWS_ENDPOINT_URL_S3"] == "http://elsewhere"
 
 
-# Every S3 setting name the object store's parser accepts (obstore 0.12).
+# Every S3 setting name the object store's parser accepts in an obstore the
+# v0-sdk extra allows (0.8 to 0.12), plus AWS_USE_DUALSTACK_ENDPOINT, which the
+# underlying store added after them. Checked against the installed release
+# by test_the_setting_inventory_matches_the_installed_obstore.
 S3_SETTINGS = [
     "AWS_ACCESS_KEY_ID",
     "AWS_ALLOW_HTTP",
@@ -338,6 +341,62 @@ S3_SETTINGS = [
     "AWS_VIRTUAL_HOSTED_STYLE_REQUEST",
     "AWS_WEB_IDENTITY_TOKEN_FILE",
 ]
+
+
+# The obstore release whose parser first accepts a name of S3_SETTINGS (every
+# other name is accepted from 0.8.0, the extra's floor); None: no release up
+# to 0.12 accepts it.
+SETTING_SINCE: dict[str, tuple[int, ...] | None] = {
+    "AWS_ENDPOINT_URL_STS": (0, 9, 0),
+    "AWS_ROLE_ARN": (0, 9, 0),
+    "AWS_ROLE_SESSION_NAME": (0, 9, 0),
+    "AWS_WEB_IDENTITY_TOKEN_FILE": (0, 9, 0),
+    "AWS_DISABLE_BULK_DELETE": (0, 11, 0),
+    "AWS_DISABLE_SYSTEM_CERTIFICATES": (0, 11, 0),
+    "AWS_ENDPOINT_URL_S3": (0, 11, 0),
+    "AWS_READ_TIMEOUT": (0, 11, 0),
+    "AWS_USE_DUALSTACK_ENDPOINT": None,
+}
+
+
+def _declared_settings() -> set[str]:
+    """The S3 and HTTP client settings the installed obstore declares in its
+    type stubs, as environment variable names."""
+    import ast
+
+    import obstore
+
+    stubs = Path(obstore.__file__).parent / "_store"
+    names: set[str] = set()
+    for file, cls in (("_aws.pyi", "S3Config"), ("_client.pyi", "ClientConfig")):
+        tree = ast.parse((stubs / file).read_text())
+        (node,) = [n for n in tree.body if isinstance(n, ast.ClassDef) and n.name == cls]
+        for item in node.body:
+            if isinstance(item, ast.AnnAssign) and isinstance(item.target, ast.Name):
+                key = item.target.id.upper()
+                names.add(key if key.startswith("AWS_") else f"AWS_{key}")
+    return names
+
+
+def test_the_setting_inventory_matches_the_installed_obstore(environment: ModuleType) -> None:
+    """obstore publishes no list of the keys its parser accepts, and its type
+    stubs leave some out, so the inventory is held to the installed release
+    two ways: each name is accepted exactly from the release that added it,
+    and every setting the release declares and accepts is in the inventory.
+    A store setting outside the inventory is hidden at run time anyway."""
+    from importlib.metadata import version
+
+    installed = tuple(int(part) for part in version("obstore").split(".")[:3])
+    expected = {
+        name
+        for name in S3_SETTINGS
+        if (since := SETTING_SINCE.get(name, (0, 8, 0))) is not None and installed >= since
+    }
+    assert {name for name in S3_SETTINGS if environment._is_store_setting(name)} == expected
+    assert set(SETTING_SINCE) <= set(S3_SETTINGS)
+    declared = _declared_settings()
+    assert "AWS_SKIP_SIGNATURE" in declared
+    assert sorted(n for n in declared - set(S3_SETTINGS) if environment._is_store_setting(n)) == []
 
 
 def test_every_store_setting_is_replaced_ignored_or_hidden_by_name(environment: ModuleType) -> None:

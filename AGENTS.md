@@ -326,7 +326,8 @@ major version; Go uses its module path's `/v2` suffix instead:
   process-wide lock, and put back (code outside the bundle that writes those
   same variables meanwhile is not coordinated). The proxy variables stay
   visible, so the build-context upload uses the process's proxy, as v0's API
-  requests do (`isolated_env()` connected directly). The step fails on a release whose
+  requests (built outside `isolated_env()`) always did; only the upload's
+  store, built inside it, connected directly. The step fails on a release whose
   construction no longer matches; drop it once the pinned release has the
   fix. With that pin, config
   `target` is deprecated in 2.x only (Python `DeprecationWarning`, TS

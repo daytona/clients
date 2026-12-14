@@ -15,5 +15,6 @@ removed while the store is built, under one lock for the process, and put
 back afterwards. Because the rest of the environment stays visible, the
 build-context upload now follows the process's proxy settings (`HTTPS_PROXY`
 or `ALL_PROXY` for an HTTPS endpoint, `HTTP_PROXY` for an HTTP one, honouring
-`NO_PROXY`), as the 0.x client's API requests already did; before, it always
-connected directly.
+`NO_PROXY`; the lowercase `https_proxy`, `all_proxy`, `http_proxy` and
+`no_proxy` work too), as the 0.x client's API requests already did; before, it
+always connected directly.

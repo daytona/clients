@@ -723,9 +723,11 @@ def test_a_second_object_store_waits_until_the_first_is_built(
 
 
 @pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+@pytest.mark.parametrize("proxy_variable", ["HTTP_PROXY", "http_proxy"])
 def test_the_build_context_upload_goes_through_the_environment_proxy(
     module: str,
     name: str,
+    proxy_variable: str,
     monkeypatch: pytest.MonkeyPatch,
     fake_s3: tuple[list[str], list[dict[str, str]]],
 ) -> None:
@@ -733,8 +735,7 @@ def test_the_build_context_upload_goes_through_the_environment_proxy(
     upload uses the process's proxy, as the 0.x client's API requests do."""
     (endpoint, proxy), seen = fake_s3
     _without_proxies(monkeypatch)
-    monkeypatch.setenv("HTTP_PROXY", proxy)
-    monkeypatch.setenv("http_proxy", proxy)
+    monkeypatch.setenv(proxy_variable, proxy)
     _patch_store(monkeypatch, _plain_http([]))
     storage = _object_storage(module, name, endpoint)
     assert _exists(storage) is False
@@ -774,11 +775,12 @@ def _listener(log: list[tuple[str, str]], tag: str, reply: bytes) -> tuple[socke
         ({"HTTPS_PROXY": "{proxy}"}, True),
         ({"https_proxy": "{proxy}"}, True),
         ({"ALL_PROXY": "{proxy}"}, True),
+        ({"all_proxy": "{proxy}"}, True),
         ({"HTTPS_PROXY": "{proxy}", "NO_PROXY": "127.0.0.1"}, False),
         ({"https_proxy": "{proxy}", "no_proxy": "127.0.0.1"}, False),
         ({"HTTP_PROXY": "{proxy}"}, False),
     ],
-    ids=["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "NO_PROXY", "no_proxy", "HTTP_PROXY-only"],
+    ids=["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "HTTP_PROXY-only"],
 )
 def test_an_https_upload_follows_the_environment_proxy_settings(
     module: str,
