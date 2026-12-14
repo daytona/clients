@@ -19,6 +19,10 @@ changed. Any other ``AWS_*`` variable (``AWS_SKIP_SIGNATURE``,
 construction and put back afterwards, under one process-wide lock, so builds
 never interleave their changes and other threads keep every variable that is
 not one of those.
+
+Variables other than ``AWS_*`` stay visible, so the store's HTTP client uses
+the process's proxy settings (``HTTP_PROXY`` / ``HTTPS_PROXY`` / ``NO_PROXY``),
+as the 0.x client's API requests already do.
 """
 
 from __future__ import annotations

@@ -204,32 +204,71 @@ def test_object_store_env_keeps_a_value_set_meanwhile(
     assert os.environ["AWS_SKIP_SIGNATURE"] == "false"
 
 
-def test_object_store_env_is_one_lock_for_every_thread(
+def test_a_second_entry_waits_until_the_first_has_put_the_settings_back(
     environment: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """Concurrent builds never overlap, never lose a variable, and other
-    threads keep seeing every variable that is not a store setting."""
+    """While one thread is inside, another cannot enter: it would find nothing
+    to hide and then see the first thread put the settings back mid-build."""
+    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
+    before = dict(os.environ)
+    first_inside, release_first, second_inside = threading.Event(), threading.Event(), threading.Event()
+    seen_by_second: list[str | None] = []
+    errors: list[BaseException] = []
+
+    def first() -> None:
+        try:
+            with environment.object_store_env():
+                first_inside.set()
+                release_first.wait(10)
+        except BaseException as error:
+            errors.append(error)
+
+    def second() -> None:
+        try:
+            first_inside.wait(10)
+            with environment.object_store_env():
+                second_inside.set()
+                seen_by_second.append(os.environ.get("AWS_SKIP_SIGNATURE"))
+                release_first.wait(10)
+                seen_by_second.append(os.environ.get("AWS_SKIP_SIGNATURE"))
+        except BaseException as error:
+            errors.append(error)
+
+    threads = [threading.Thread(target=first), threading.Thread(target=second)]
+    for thread in threads:
+        thread.start()
+    try:
+        assert first_inside.wait(10)
+        entered_early = second_inside.wait(0.3)
+    finally:
+        release_first.set()
+        for thread in threads:
+            thread.join(10)
+    assert errors == []
+    assert not entered_early, "a second thread entered object_store_env() while the first was inside"
+    assert seen_by_second == [None, None]
+    assert dict(os.environ) == before
+
+
+def test_concurrent_entries_never_hide_another_variable(
+    environment: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Many threads entering at once lose no variable, and a thread that is
+    not building keeps seeing every variable that is not a store setting."""
     monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
     monkeypatch.setenv("DAYTONA_BUNDLE_CANARY", "1")
     before = dict(os.environ)
-    inside = 0
-    overlaps = 0
     missing = 0
+    leaked: list[str] = []
     done = threading.Event()
     barrier = threading.Barrier(4)
-    counter = threading.Lock()
 
     def build() -> None:
-        nonlocal inside, overlaps
         barrier.wait()
         for _ in range(200):
             with environment.object_store_env():
-                with counter:
-                    inside += 1
-                    overlaps += inside > 1
-                assert "AWS_SKIP_SIGNATURE" not in os.environ
-                with counter:
-                    inside -= 1
+                if "AWS_SKIP_SIGNATURE" in os.environ:
+                    leaked.append(threading.current_thread().name)
 
     def watch() -> None:
         nonlocal missing
@@ -245,5 +284,5 @@ def test_object_store_env_is_one_lock_for_every_thread(
         thread.join()
     done.set()
     watcher.join()
-    assert (overlaps, missing) == (0, 0)
+    assert (missing, leaked) == (0, [])
     assert dict(os.environ) == before

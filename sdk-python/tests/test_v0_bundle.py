@@ -442,6 +442,15 @@ def test_object_storage_leaves_the_environment_untouched_without_store_settings(
     assert writes == []
 
 
+_PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+
+
+def _without_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
+    for variable in _PROXY_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
+        monkeypatch.delenv(variable.lower(), raising=False)
+
+
 @pytest.fixture
 def fake_s3() -> Iterator[tuple[list[str], list[dict[str, str]]]]:
     """Two local stand-ins for the object store endpoint: each records the
@@ -499,6 +508,7 @@ def test_object_storage_ignores_the_store_settings_of_the_environment(
     from daytona.v0._utils import environment  # type: ignore[import-not-found]
 
     (endpoint, other), seen = fake_s3
+    _without_proxies(monkeypatch)
     left_visible = {
         "AWS_ACCESS_KEY_ID": "env-key",
         "AWS_SECRET_ACCESS_KEY": "env-secret",
@@ -564,3 +574,86 @@ def test_the_variables_left_visible_as_not_store_settings_are_unknown_to_the_sto
     for variable in [*sorted(environment._NOT_STORE_SETTINGS), *samples]:
         with pytest.raises(UnknownConfigurationKeyError):
             S3Store("builds", config={variable.lower(): "x"})
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_a_second_object_store_waits_until_the_first_is_built(
+    module: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While one thread builds a store with a store setting hidden, another
+    thread's build waits: started meanwhile, it would find nothing to hide and
+    could build its store after the first put AWS_SKIP_SIGNATURE back."""
+    import importlib
+    import os
+
+    monkeypatch.setenv("AWS_SKIP_SIGNATURE", "true")
+    target = importlib.import_module(module)
+    real_store = target.S3Store
+    first_inside, release_first = threading.Event(), threading.Event()
+    constructions: list[str | None] = []
+    errors: list[BaseException] = []
+
+    def blocking_store(**kwargs: object) -> object:
+        constructions.append(os.environ.get("AWS_SKIP_SIGNATURE"))
+        if len(constructions) == 1:
+            first_inside.set()
+            release_first.wait(10)
+        return real_store(**kwargs)
+
+    monkeypatch.setattr(target, "S3Store", blocking_store)
+
+    def build() -> None:
+        try:
+            _object_storage(module, name)
+        except BaseException as error:
+            errors.append(error)
+
+    first = threading.Thread(target=build)
+    second = threading.Thread(target=build)
+    first.start()
+    try:
+        assert first_inside.wait(10)
+        second.start()
+        second.join(0.3)
+        started_meanwhile = len(constructions)
+    finally:
+        release_first.set()
+        first.join(10)
+        second.join(10)
+    assert errors == []
+    assert started_meanwhile == 1, "a second store was built while the first held the settings hidden"
+    assert constructions == [None, None]
+    assert os.environ["AWS_SKIP_SIGNATURE"] == "true"
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_the_build_context_upload_goes_through_the_environment_proxy(
+    module: str,
+    name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_s3: tuple[list[str], list[dict[str, str]]],
+) -> None:
+    """The proxy variables stay visible while the store is built, so the
+    upload uses the process's proxy, as the 0.x client's API requests do."""
+    import asyncio
+    import importlib
+
+    from obstore.store import S3Store
+
+    (endpoint, proxy), seen = fake_s3
+    _without_proxies(monkeypatch)
+    monkeypatch.setenv("HTTP_PROXY", proxy)
+    monkeypatch.setenv("http_proxy", proxy)
+    target = importlib.import_module(module)
+
+    def plain_http_store(**kwargs: object) -> S3Store:
+        options = dict(kwargs.pop("client_options"))  # type: ignore[call-overload]
+        return S3Store(**kwargs, client_options={**options, "allow_http": True})  # type: ignore[arg-type]
+
+    monkeypatch.setattr(target, "S3Store", plain_http_store)
+    storage = _object_storage(module, name, endpoint)
+    result = storage._file_exists_in_s3("org/hash/context.tar")  # type: ignore[attr-defined]
+    if asyncio.iscoroutine(result):
+        result = asyncio.run(result)
+    assert result is False
+    assert [(r["server"], r["path"]) for r in seen] == [("1", f"{endpoint}/builds/org/hash/context.tar")]
