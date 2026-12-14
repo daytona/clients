@@ -1,0 +1,39 @@
+sdk-go/codes_catalog_6.go
+  s_6cc771e3d1ee41::t_7002d24b94feec 7-12,129-132
+sdk-go/codes_catalog_7.go
+  s_6cc771e3d1ee41::t_7002d24b94feec 7-12,111-114
+sdk-go/codes_catalog_8.go
+  s_6cc771e3d1ee41::t_7002d24b94feec 7-12,63-64
+sdk-go/codes_catalog_4.go
+  s_6cc771e3d1ee41::t_7002d24b94feec 85-90,181
+  s_6cc771e3d1ee41::t_f5e35bc0264517 182-184
+sdk-typescript/src/v2/errors/DaytonaError.ts
+  s_6cc771e3d1ee41::t_7002d24b94feec 764
+sdk-python/src/daytona/v2/errors.py
+  s_6cc771e3d1ee41::t_7002d24b94feec 1028
+changelog.d/936-stale-process-exit-action-code.added.md
+  s_6cc771e3d1ee41::t_720db6c3cffd6d 1,4-5
+  s_6cc771e3d1ee41::t_3c4bbcab2ed374 2-3
+sdk-go/codes_catalog_5.go
+  s_6cc771e3d1ee41::t_7002d24b94feec 7-12,129-132
+sdk-python/src/daytona/v2/_codes.py
+  s_6cc771e3d1ee41::t_7002d24b94feec 121,283,469
+sdk-typescript/src/v2/codes.ts
+  s_6cc771e3d1ee41::t_7002d24b94feec 114,307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "902d9420900226d9f6ff2ed1aeda7f6021da3385",
+  "prompts": {},
+  "sessions": {
+    "s_6cc771e3d1ee41": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8aa372f1ffeO1G18Qy9pypt7t",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
