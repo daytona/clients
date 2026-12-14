@@ -126,6 +126,13 @@ func newMCPServeCommand() *cobra.Command {
 	return command
 }
 
+// hostedSettings are the Daytona MCP's hosted operator settings, which the
+// Sandbox MCP refuses by name rather than ignoring.
+var hostedSettings = []string{
+	"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_CLIENT_ID", "DAYTONA_MCP_OAUTH_CLIENT_SECRET",
+	"DAYTONA_MCP_API_RESOURCE", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET",
+}
+
 // mcpSandboxConfig returns the Sandbox MCP configuration, or nil when
 // --sandbox-token-issuer is absent and the Daytona MCP is served.
 func mcpSandboxConfig(cmd *cobra.Command, issuer, jwks string, upstreams []string) (*httpserve.SandboxConfig, error) {
@@ -142,7 +149,7 @@ func mcpSandboxConfig(cmd *cobra.Command, issuer, jwks string, upstreams []strin
 			return nil, cerr.Usage("--%s does not apply with --sandbox-token-issuer", flag)
 		}
 	}
-	for _, name := range []string{"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET"} {
+	for _, name := range hostedSettings {
 		if strings.TrimSpace(os.Getenv(name)) != "" {
 			return nil, cerr.Usage("the Sandbox MCP takes no %s", name)
 		}

@@ -66,8 +66,8 @@ func newSandbox(ctx context.Context, config Config) (*Handler, error) {
 	if sandbox.Verifier == nil || len(sandbox.Upstreams) == 0 {
 		return nil, fmt.Errorf("%w: the Sandbox MCP needs a sandbox-token verifier and a toolbox upstream", ErrConfiguration)
 	}
-	if config.OAuth != (OAuthConfig{}) || config.RelaySecret != "" {
-		return nil, fmt.Errorf("%w: the Sandbox MCP takes no OAuth or relay settings", ErrConfiguration)
+	if set := hostedSettingsSet(config); len(set) > 0 {
+		return nil, fmt.Errorf("%w: the Sandbox MCP takes no %s", ErrConfiguration, strings.Join(set, ", "))
 	}
 	policy, err := NewPolicy(config.Policy)
 	if err != nil {
@@ -321,4 +321,26 @@ func (h *Handler) sandboxServer(env sandboxtools.Env, results *server.ResultRele
 		}
 	})
 	return instance, nil
+}
+
+// hostedSettingsSet names the Daytona MCP's hosted settings present in a
+// Sandbox MCP configuration.
+func hostedSettingsSet(config Config) []string {
+	var set []string
+	for _, setting := range []struct {
+		name    string
+		present bool
+	}{
+		{"DAYTONA_MCP_OAUTH_ISSUER", config.OAuth.Issuer != ""},
+		{"DAYTONA_MCP_OAUTH_CLIENT_ID", config.OAuth.ClientID != ""},
+		{"DAYTONA_MCP_OAUTH_CLIENT_SECRET", config.OAuth.ClientSecret != ""},
+		{"DAYTONA_MCP_API_RESOURCE", config.OAuth.APIResource != ""},
+		{"DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", config.OAuth.AdvertiseScope},
+		{"DAYTONA_MCP_RELAY_SECRET", config.RelaySecret != ""},
+	} {
+		if setting.present {
+			set = append(set, setting.name)
+		}
+	}
+	return set
 }

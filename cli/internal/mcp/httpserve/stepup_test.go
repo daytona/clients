@@ -161,20 +161,26 @@ func TestSandboxMCPRefusesHostedOAuthSettings(t *testing.T) {
 	require.NoError(t, err)
 	base, err := url.Parse("http://proxy.example:9000")
 	require.NoError(t, err)
-	for name, oauth := range map[string]OAuthConfig{
-		"advertise scope": {AdvertiseScope: true},
-		"client id":       {ClientID: "mcp"},
-		"api resource":    {APIResource: "https://api.example"},
+	for name, tc := range map[string]struct {
+		oauth OAuthConfig
+		relay string
+	}{
+		"DAYTONA_MCP_OAUTH_ISSUER":          {OAuthConfig{Issuer: "https://auth.example"}, ""},
+		"DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE": {OAuthConfig{AdvertiseScope: true}, ""},
+		"DAYTONA_MCP_OAUTH_CLIENT_ID":       {OAuthConfig{ClientID: "mcp"}, ""},
+		"DAYTONA_MCP_OAUTH_CLIENT_SECRET":   {OAuthConfig{ClientSecret: "fixture"}, ""},
+		"DAYTONA_MCP_API_RESOURCE":          {OAuthConfig{APIResource: "https://api.example"}, ""},
+		"DAYTONA_MCP_RELAY_SECRET":          {OAuthConfig{}, strings.Repeat("00", 32)},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given: a hosted Daytona MCP setting on a Sandbox MCP configuration.
-			config := Config{Policy: PolicyConfig{Listen: "0.0.0.0:8098"}, OAuth: oauth,
+			config := Config{Policy: PolicyConfig{Listen: "0.0.0.0:8098"}, OAuth: tc.oauth, RelaySecret: tc.relay,
 				Sandbox: &SandboxConfig{Verifier: verifier, Upstreams: map[string]*url.URL{"proxy.example": base}}}
 			// When.
 			_, err := New(t.Context(), config)
-			// Then: refused by the handler itself, not only by the command.
+			// Then: refused by the handler itself, naming the setting.
 			require.ErrorIs(t, err, ErrConfiguration)
-			require.ErrorContains(t, err, "takes no OAuth")
+			require.ErrorContains(t, err, "the Sandbox MCP takes no "+name)
 		})
 	}
 }

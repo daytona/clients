@@ -17,6 +17,8 @@ const (
 	scopeRefusal = `{"code":"FORBIDDEN","message":"This connection was not granted access to Daytona sandboxes. Reconnect it in your MCP client and approve the requested access.","source":"API"}`
 	emailRefusal = `{"code":"EMAIL_ACCESS_DENIED","message":"Access from this email address is not allowed.","source":"API"}`
 	otherRefusal = `{"code":"FORBIDDEN","message":"Sign in to Daytona once, then connect again.","source":"API"}`
+	// The scope refusal's text under another code is not the scope refusal.
+	sameTextRefusal = `{"code":"EMAIL_ACCESS_DENIED","message":"This connection was not granted access to Daytona sandboxes. Reconnect it in your MCP client and approve the requested access.","source":"API"}`
 )
 
 func requiringScope(t *testing.T, r *oauthRig, scope string) {
@@ -88,6 +90,7 @@ func TestHostedOAuthRefusalStaysAToolErrorWhenReauthorizingCannotHelp(t *testing
 		"not found":                 {"sandboxes-access", http.StatusNotFound, "", nil},
 		"email gate":                {"sandboxes-access", http.StatusForbidden, emailRefusal, nil},
 		"another forbidden refusal": {"sandboxes-access", http.StatusForbidden, otherRefusal, nil},
+		"scope text, another code":  {"sandboxes-access", http.StatusForbidden, sameTextRefusal, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given.

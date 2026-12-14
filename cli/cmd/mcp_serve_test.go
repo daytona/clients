@@ -234,7 +234,9 @@ func TestMCPServeRefusesTheScopeSwitchWithoutHostedOAuth(t *testing.T) {
 }
 
 func TestMCPServeRefusesHostedSettingsInTheSandboxMCP(t *testing.T) {
-	for _, name := range []string{"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET"} {
+	hosted := []string{"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_CLIENT_ID", "DAYTONA_MCP_OAUTH_CLIENT_SECRET",
+		"DAYTONA_MCP_API_RESOURCE", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET"}
+	for _, name := range hosted {
 		values := []string{"true", "false"}
 		if name == "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE" {
 			// The switch is read exactly; the other settings are trimmed.
@@ -244,7 +246,8 @@ func TestMCPServeRefusesHostedSettingsInTheSandboxMCP(t *testing.T) {
 			t.Run(name+"="+value, func(t *testing.T) {
 				// Given: a hosted Daytona MCP setting beside the Sandbox MCP's flags.
 				t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
-				for _, variable := range []string{"DAYTONA_PROFILE", "DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET"} {
+				t.Setenv("DAYTONA_PROFILE", "")
+				for _, variable := range hosted {
 					t.Setenv(variable, "")
 				}
 				t.Setenv(name, value)
