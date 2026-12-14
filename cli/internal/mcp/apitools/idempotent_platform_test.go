@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -114,5 +115,7 @@ func hintedKey(t *testing.T, text string) string {
 	t.Helper()
 	match := namedKey.FindStringSubmatch(text)
 	require.NotNil(t, match, "no key named in %q", text)
-	return match[1]
+	key, err := strconv.Unquote(`"` + match[1] + `"`)
+	require.NoError(t, err, "key named in %q is not a quoted string", text)
+	return key
 }

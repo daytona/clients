@@ -169,10 +169,11 @@ func TestRuntimeCreateLifetimeFallbackSendsNewIdempotencyKey(t *testing.T) {
 
 func TestRuntimeCreateRepeatWithNamedKeyReturnsTheSandbox(t *testing.T) {
 	for _, tc := range []struct {
-		name, body string
+		name, body, want string
 	}{
-		{"generated", `{}`},
-		{"body", `{"idempotency_key":"mine"}`},
+		{"generated", `{}`, ""},
+		{"body", `{"idempotency_key":"mine"}`, "mine"},
+		{"body with quote and backslash", `{"idempotency_key":"a\"b\\c"}`, `a"b\c`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given: the platform refuses the default lifetime, then creates
@@ -183,8 +184,8 @@ func TestRuntimeCreateRepeatWithNamedKeyReturnsTheSandbox(t *testing.T) {
 			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
 				Arguments: map[string]any{"operation": "create_sandbox", "body": json.RawMessage(tc.body)}})
 			key := hintedKey(t, runtimeError(t, result, "SERVICE_UNAVAILABLE"))
-			if tc.name == "body" {
-				require.Equal(t, "mine", key)
+			if tc.want != "" {
+				require.Equal(t, tc.want, key)
 			}
 			created := platform.created(t)
 			require.Len(t, created, 1)
