@@ -85,7 +85,12 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 			}
 		case "idempotency-key":
 			if parameter.Required && call.idempotencyKey == "" {
-				call.idempotencyKey = uuid.NewString()
+				// A body key must agree with the header when both are sent.
+				if call.bodyKey {
+					call.idempotencyKey = call.retryKey
+				} else {
+					call.idempotencyKey = uuid.NewString()
+				}
 			}
 		default:
 			if parameter.Required {
@@ -111,6 +116,9 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 	return response, nil
 }
 
+// maxIdempotencyKeyLen is the longest idempotency key the API accepts.
+const maxIdempotencyKeyLen = 256
+
 // assignCreateKey gives a sandbox create or fork a fresh Idempotency-Key, not
 // derived from the name, unless the body brings its own idempotency_key: a
 // region group refuses a create without a key, and a resend of the same
@@ -131,6 +139,9 @@ func (call *apiRequest) assignCreateKey() error {
 		if strings.TrimSpace(key) == "" {
 			return invalid("idempotency_key must not be blank; omit it to use a generated key")
 		}
+		if key != strings.TrimSpace(key) || api.CredentialProblem(key) != "" || len(key) > maxIdempotencyKeyLen {
+			return invalid("idempotency_key must be 1 to 256 printable ASCII characters without surrounding spaces")
+		}
 		call.retryKey, call.bodyKey = key, true
 		return nil
 	}
@@ -145,7 +156,7 @@ func (call *apiRequest) assignCreateKey() error {
 // which is refused and falls back again, on the same sandbox.
 func fallbackKey(key string) string {
 	derived := key + ":project-lifetime"
-	if len(derived) <= 256 {
+	if len(derived) <= maxIdempotencyKeyLen {
 		return derived
 	}
 	sum := sha256.Sum256([]byte(key))

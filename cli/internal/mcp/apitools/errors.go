@@ -108,6 +108,7 @@ func errorResult(err error) *mcp.CallToolResult {
 // would remove.
 func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResult {
 	code, message, trace := "", "the API operation failed", ""
+	upstreamText := false
 	var ae *api.APIError
 	var coded interface{ ErrorCode() string }
 	switch {
@@ -116,6 +117,7 @@ func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResu
 	case errors.Is(err, context.DeadlineExceeded):
 		code, message = "REQUEST_TIMEOUT", "the call timed out; "+mayHaveWritten
 	case errors.As(err, &ae):
+		upstreamText = true
 		code, message, trace = ae.Code, ae.Message, ae.TraceID
 		if code == "" {
 			code = strings.ToUpper(strings.ReplaceAll(http.StatusText(ae.Status), " ", "_"))
@@ -167,8 +169,10 @@ func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResu
 	hint := ""
 	var hinted *hintedError
 	if errors.As(err, &hinted) {
-		if strings.Contains(message, mayHaveWritten) {
-			message = strings.Replace(message, mayHaveWritten, hinted.hint, 1)
+		// Only the SDK's own advice is replaced; an API message is never
+		// rewritten, whatever it says.
+		if !upstreamText && strings.HasSuffix(message, mayHaveWritten) {
+			message = strings.TrimSuffix(message, mayHaveWritten) + hinted.hint
 		} else {
 			hint = hinted.hint
 		}

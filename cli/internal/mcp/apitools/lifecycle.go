@@ -100,7 +100,8 @@ func (call *apiRequest) removeDefaultLifetime() error {
 			if body["idempotency_key"], err = json.Marshal(key); err != nil {
 				return err
 			}
-		} else {
+		}
+		if !call.bodyKey || call.idempotencyKey != "" {
 			call.idempotencyKey = key
 		}
 	}

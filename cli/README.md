@@ -708,19 +708,26 @@ keep one a snapshot restores, which it otherwise refuses. Ordinary sandbox
 writes, including execution and deletion, are available either way.
 
 Every sandbox create and fork carries an idempotency key, so creates in a
-region group are accepted. `sandbox_create` sends a fresh `Idempotency-Key`
-header per tool call; unlike `daytona sandbox create --name`, the key is never
-derived from the name, so two calls with one name make two sandboxes.
+region group are accepted.
+
+`sandbox_create` sends a fresh `Idempotency-Key` header per tool call (and
+another fresh one if it resends the create without a default lifetime the API
+refused). Unlike `daytona sandbox create --name`, the key is never derived
+from the name, so two calls with one name make two sandboxes.
 `sandbox_create` takes no key: after a failure that says the sandbox may have
 been created, call `sandbox_list` before creating another.
-`daytona_api_write` uses the body's `idempotency_key` when it has one (a
-string that is not blank) and sends no header then; otherwise it sends a fresh
-`Idempotency-Key` header per call. When a `daytona_api_write` create or fork
-fails after the sandbox may have been created, its error names the key: repeat
-the call with the same body and that `idempotency_key` to get the sandbox
-instead of a second one. If the API refuses the default lifetime and the
-create is sent again without it, that request uses a key derived from the
-first, so the repeat reaches the same sandbox.
+
+`daytona_api_write` uses the body's `idempotency_key` when it has one and
+sends no header then; a key that is not 1 to 256 printable ASCII characters
+without surrounding spaces is refused before anything is sent. Without a body
+key it sends a fresh `Idempotency-Key` header per call. When a
+`daytona_api_write` create or fork fails after the sandbox may have been
+created, its error names the key: repeat the call with the same body and that
+`idempotency_key` to get the sandbox instead of a second one. Only when the
+API refuses the default lifetime and the create is sent again without it does
+that second request use another key, `<key>:project-lifetime` (a SHA-256 form
+when that would pass 256 characters), so repeating the call with the named
+key reaches the same sandbox.
 
 ### Client setup
 

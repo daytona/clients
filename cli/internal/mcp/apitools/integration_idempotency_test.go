@@ -10,7 +10,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/daytona/clients/cli/gen/mcp/apiindex"
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -221,8 +223,10 @@ func TestFallbackKeyStaysWithinKeyLimit(t *testing.T) {
 	require.NotEqual(t, key, fallbackKey(long[1:]))
 }
 
-func TestRuntimeCreateRefusesBlankOrNonStringBodyKey(t *testing.T) {
-	for _, raw := range []string{`""`, `"  "`, `5`, `{}`} {
+func TestRuntimeCreateRefusesInvalidBodyKey(t *testing.T) {
+	long, err := json.Marshal(strings.Repeat("k", 257))
+	require.NoError(t, err)
+	for _, raw := range []string{`""`, `"  "`, `5`, `{}`, string(long), `" key"`, `"key "`, `"caf\u00e9"`, `"a\tb"`, `"a\nb"`} {
 		t.Run(raw, func(t *testing.T) {
 			// Given
 			upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
@@ -303,5 +307,68 @@ func TestRuntimeCreateFailureNamesKeyOnlyWhenCreateMayExist(t *testing.T) {
 			text := runtimeError(t, result, "FIXTURE")
 			require.Equal(t, tc.hinted, strings.Contains(text, `idempotency_key "`+key+`"`), text)
 		})
+	}
+}
+
+func TestRuntimeCreateAcceptsLongestBodyKey(t *testing.T) {
+	// Given
+	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+		return runtimeReply{status: 202, body: runtimeCreated}
+	})
+	session := runtimeSession(t, &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true})
+	key := strings.Repeat("k", 256)
+	// When
+	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+		Arguments: map[string]any{"operation": "create_sandbox", "body": map[string]any{"idempotency_key": key}}})
+	// Then
+	require.False(t, result.IsError)
+	requests := upstream.requests()
+	require.Len(t, requests, 1)
+	body := runtimeDecode[map[string]json.RawMessage](t, json.RawMessage(requests[0].body))
+	require.JSONEq(t, strconv.Quote(key), string(body["idempotency_key"]))
+}
+
+func TestCreateHintNeverRewritesAnAPIMessage(t *testing.T) {
+	// Given: an API message that happens to end with the SDK's own advice.
+	call := apiRequest{sent: true, retryKey: "fixture-key"}
+	cause := &api.APIError{Status: 500, Code: "INTERNAL_SERVER_ERROR", Message: "upstream: " + mayHaveWritten}
+	// When
+	result := errorResult(&hintedError{err: cause, hint: call.retryKeyHint(cause)})
+	// Then: the API's text stays as it was, and the hint follows it.
+	text, ok := result.Content[0].(*mcp.TextContent)
+	require.True(t, ok)
+	require.Equal(t, "INTERNAL_SERVER_ERROR: upstream: "+mayHaveWritten+"; "+call.retryKeyHint(cause), text.Text)
+}
+
+func TestRuntimeRequiredHeaderAgreesWithBodyKey(t *testing.T) {
+	// Given: a create whose contract requires the header, with a body key,
+	// whose default lifetime is refused once.
+	op, exists := apiindex.Lookup("create_sandbox")
+	require.True(t, exists)
+	op.ID = "create_header_fixture"
+	op.Parameters = append(append([]apiindex.Parameter(nil), op.Parameters...), apiindex.Parameter{
+		Name: "Idempotency-Key", In: "header", Required: true, Schema: &apiindex.Schema{Type: "string"},
+	})
+	calls := 0
+	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+		calls++
+		if calls == 1 {
+			return runtimeReply{status: 400, body: `{"code":"BAD_REQUEST","message":"timeout_seconds exceeds organization maximum","source":"DAYTONA_API"}`}
+		}
+		return runtimeReply{status: 202, body: runtimeCreated}
+	})
+	deps := &runtimeDeps{home: upstream.client(), kind: "api_key", writes: true}
+	session := runtimeFixtureSession(t, executor{deps: deps, operations: []apiindex.Operation{op}}, 45*time.Second)
+	// When
+	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+		Arguments: map[string]any{"operation": op.ID, "body": map[string]any{"idempotency_key": "mine"}}})
+	// Then: header and body name the same key on both requests.
+	require.False(t, result.IsError)
+	requests := upstream.requests()
+	require.Len(t, requests, 2)
+	for i, want := range []string{"mine", "mine:project-lifetime"} {
+		require.Equal(t, want, requests[i].request.Header.Get("Idempotency-Key"))
+		body := runtimeDecode[map[string]json.RawMessage](t, json.RawMessage(requests[i].body))
+		require.JSONEq(t, strconv.Quote(want), string(body["idempotency_key"]))
 	}
 }
