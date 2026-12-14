@@ -133,7 +133,11 @@ func New(ctx context.Context, config Config) (*Handler, error) {
 		if config.OAuth.AdvertiseScope {
 			scope := strings.Join(advertisedScopes, " ")
 			h.challenge += fmt.Sprintf(`, scope="%s"`, scope)
-			h.stepUp = fmt.Sprintf(`Bearer error="insufficient_scope", scope="%s", resource_metadata="%s"`, scope, metadataURL)
+			// The challenge keeps offline_access beside the missing scope:
+			// clients may request exactly the challenged scopes, and
+			// dropping it would cost the new token its refresh token.
+			h.stepUp = fmt.Sprintf(`Bearer error="insufficient_scope", scope="%s", resource_metadata="%s", error_description="%s"`,
+				scope, metadataURL, creds.InsufficientScopeMessage)
 		}
 	}
 	h.mount(resource)

@@ -5,6 +5,7 @@ package creds
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"time"
@@ -38,9 +39,11 @@ func (a *Authenticator) authenticateOAuth(ctx context.Context, bearer, project s
 	if err != nil {
 		switch statusOf(err) {
 		case http.StatusForbidden, http.StatusNotFound:
-			if statusOf(err) == http.StatusForbidden && a.options.RequiredScope != "" && !claims.grants(a.options.RequiredScope) {
-				// Authorizing again is the remedy: say so in the form
-				// clients act on, rather than as a tool error.
+			if a.options.RequiredScope != "" && refusedForScope(err) && !claims.grants(a.options.RequiredScope) {
+				// The platform says the scope is missing, and the client's
+				// own token lacks it, so authorizing again can help: say so
+				// in the form clients act on, rather than as a tool error.
+				// Any other refusal keeps its own message.
 				return nil, LogIdentity{}, insufficientScope()
 			}
 			// The bearer is authentic. Surface project admission errors through
@@ -144,3 +147,13 @@ type ExchangeRefusal struct{ Err error }
 func (e *ExchangeRefusal) Error() string { return e.Err.Error() }
 
 func (e *ExchangeRefusal) Unwrap() error { return e.Err }
+
+// refusedForScope reports whether the platform refused an exchange because
+// the connection lacks the sandbox access scope. The platform answers that
+// refusal, and only that one, with this code and exact message; a reworded
+// message falls back to a tool error, never to a misleading step-up.
+func refusedForScope(err error) bool {
+	var refused *api.APIError
+	return errors.As(err, &refused) && refused.Status == http.StatusForbidden &&
+		refused.Code == "FORBIDDEN" && refused.Message == InsufficientScopeMessage
+}

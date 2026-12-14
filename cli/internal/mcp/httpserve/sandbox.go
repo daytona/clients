@@ -66,7 +66,7 @@ func newSandbox(ctx context.Context, config Config) (*Handler, error) {
 	if sandbox.Verifier == nil || len(sandbox.Upstreams) == 0 {
 		return nil, fmt.Errorf("%w: the Sandbox MCP needs a sandbox-token verifier and a toolbox upstream", ErrConfiguration)
 	}
-	if config.OAuth.Issuer != "" || config.RelaySecret != "" {
+	if config.OAuth != (OAuthConfig{}) || config.RelaySecret != "" {
 		return nil, fmt.Errorf("%w: the Sandbox MCP takes no OAuth or relay settings", ErrConfiguration)
 	}
 	policy, err := NewPolicy(config.Policy)

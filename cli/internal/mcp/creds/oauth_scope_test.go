@@ -13,6 +13,12 @@ import (
 	"github.com/daytona/clients/cli/internal/api"
 )
 
+const (
+	scopeRefusal = `{"code":"FORBIDDEN","message":"This connection was not granted access to Daytona sandboxes. Reconnect it in your MCP client and approve the requested access.","source":"API"}`
+	emailRefusal = `{"code":"EMAIL_ACCESS_DENIED","message":"Access from this email address is not allowed.","source":"API"}`
+	otherRefusal = `{"code":"FORBIDDEN","message":"Sign in to Daytona once, then connect again.","source":"API"}`
+)
+
 func requiringScope(t *testing.T, r *oauthRig, scope string) {
 	t.Helper()
 	a, err := NewAuthenticator(AuthenticatorOptions{APIBase: r.apiServer.URL, OAuthIssuer: r.authServer.URL,
@@ -50,6 +56,7 @@ func TestHostedOAuthRefusalWithoutRequiredScopeAsksToAuthorizeAgain(t *testing.T
 			r := newOAuthRig(t)
 			requiringScope(t, r, "sandboxes-access")
 			r.projectStatus.Store(http.StatusForbidden)
+			r.projectBody.Store(scopeRefusal)
 			changes := map[string]any{}
 			if scope != nil {
 				changes["scope"] = scope
@@ -73,17 +80,23 @@ func TestHostedOAuthRefusalStaysAToolErrorWhenReauthorizingCannotHelp(t *testing
 	for name, tc := range map[string]struct {
 		required string
 		status   int
+		body     string
 		scope    any
 	}{
-		"scope granted":     {"sandboxes-access", http.StatusForbidden, "openid sandboxes-access"},
-		"no scope required": {"", http.StatusForbidden, nil},
-		"not found":         {"sandboxes-access", http.StatusNotFound, nil},
+		"scope granted":             {"sandboxes-access", http.StatusForbidden, scopeRefusal, "openid sandboxes-access"},
+		"no scope required":         {"", http.StatusForbidden, scopeRefusal, nil},
+		"not found":                 {"sandboxes-access", http.StatusNotFound, "", nil},
+		"email gate":                {"sandboxes-access", http.StatusForbidden, emailRefusal, nil},
+		"another forbidden refusal": {"sandboxes-access", http.StatusForbidden, otherRefusal, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given.
 			r := newOAuthRig(t)
 			requiringScope(t, r, tc.required)
 			r.projectStatus.Store(int32(tc.status))
+			if tc.body != "" {
+				r.projectBody.Store(tc.body)
+			}
 			changes := map[string]any{}
 			if tc.scope != nil {
 				changes["scope"] = tc.scope
@@ -98,6 +111,11 @@ func TestHostedOAuthRefusalStaysAToolErrorWhenReauthorizingCannotHelp(t *testing
 			var typed *api.APIError
 			require.ErrorAs(t, err, &typed)
 			require.Equal(t, tc.status, typed.Status)
+			if tc.body != "" {
+				var want api.APIError
+				require.NoError(t, json.Unmarshal([]byte(tc.body), &want))
+				require.Equal(t, want.Message, typed.Message, "the platform's own reason reaches the tool")
+			}
 		})
 	}
 }

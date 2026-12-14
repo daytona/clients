@@ -735,10 +735,12 @@ deployment settings, not ordinary client configuration or part of the
 sandbox access scope, `sandboxes-access`, with `offline_access` in the
 protected resource metadata's `scopes_supported` and in the `401` challenge's
 `scope`; MCP clients then request both, and `offline_access` keeps their
-refresh tokens. A connection authorized without the scope that the platform
-refuses then gets `403` with `WWW-Authenticate: Bearer
-error="insufficient_scope"`, so its client asks the user to authorize it
-again. Set it only once the authorization server grants that scope to MCP
+refresh tokens. When the platform refuses a connection because it lacks the
+scope, and the client's own token does not carry it, the request gets `403`
+with `WWW-Authenticate: Bearer error="insufficient_scope"`, so its client asks
+the user to authorize it again; the message is in `error_description` and the
+response body. A client that does not act on that challenge fails to connect.
+Every other refusal stays a tool error with the platform's own message. Set it only once the authorization server grants that scope to MCP
 clients, or their authorization requests fail. Clients and caches may keep the
 metadata for up to an hour after the setting changes.
 Signing keys are refreshed after one hour with an independent ten-second

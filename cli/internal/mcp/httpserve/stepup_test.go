@@ -14,11 +14,14 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/daytona/clients/cli/internal/mcp/sandboxtoken"
 )
 
 const refusedExchange = `{"code":"FORBIDDEN","message":"This connection was not granted access to Daytona sandboxes. Reconnect it in your MCP client and approve the requested access.","source":"API"}`
@@ -27,6 +30,13 @@ const refusedExchange = `{"code":"FORBIDDEN","message":"This connection was not 
 // every credential exchange with 403, and returns it with a signer for
 // inbound client tokens.
 func refusingOAuthServer(t *testing.T, advertise bool) (*Handler, func(scope any) string) {
+	t.Helper()
+	return refusingOAuthServerWith(t, advertise, refusedExchange)
+}
+
+const emailGateRefusal = `{"code":"EMAIL_ACCESS_DENIED","message":"Access from this email address is not allowed.","source":"API"}`
+
+func refusingOAuthServerWith(t *testing.T, advertise bool, refusal string) (*Handler, func(scope any) string) {
 	t.Helper()
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	require.NoError(t, err)
@@ -47,7 +57,7 @@ func refusingOAuthServer(t *testing.T, advertise bool) (*Handler, func(scope any
 			t.Errorf("unexpected API request: %s", req.URL.Path)
 		}
 		w.WriteHeader(http.StatusForbidden)
-		_, _ = fmt.Fprint(w, refusedExchange)
+		_, _ = fmt.Fprint(w, refusal)
 	}))
 	t.Cleanup(upstream.Close)
 	var issuer string
@@ -102,7 +112,7 @@ func TestRefusedConnectionWithoutTheScopeIsAskedToAuthorizeAgain(t *testing.T) {
 			recorder := callTool(handler, token(scope))
 			// Then: a step-up challenge for the advertised scopes, and the remedy as text.
 			require.Equal(t, http.StatusForbidden, recorder.Code)
-			require.Equal(t, `Bearer error="insufficient_scope", scope="sandboxes-access offline_access", resource_metadata="https://mcp.example/.well-known/oauth-protected-resource/mcp"`,
+			require.Equal(t, `Bearer error="insufficient_scope", scope="sandboxes-access offline_access", resource_metadata="https://mcp.example/.well-known/oauth-protected-resource/mcp", error_description="This connection was not granted access to Daytona sandboxes. Reconnect it in your MCP client and approve the requested access."`,
 				recorder.Header().Get("WWW-Authenticate"))
 			require.Contains(t, recorder.Body.String(), "Reconnect it in your MCP client and approve the requested access.")
 		})
@@ -127,6 +137,44 @@ func TestRefusedExchangeStaysAToolErrorWhenReauthorizingCannotHelp(t *testing.T)
 			require.Empty(t, recorder.Header().Get("WWW-Authenticate"))
 			require.Contains(t, recorder.Body.String(), `"isError":true`)
 			require.Contains(t, recorder.Body.String(), "approve the requested access")
+		})
+	}
+}
+
+func TestOtherRefusalOfAConnectionWithoutTheScopeKeepsItsOwnMessage(t *testing.T) {
+	// Given: the scope is advertised, the token lacks it, but the platform
+	// refuses the exchange for another reason.
+	handler, token := refusingOAuthServerWith(t, true, emailGateRefusal)
+	// When.
+	recorder := callTool(handler, token(nil))
+	// Then: no step-up that re-authorizing cannot satisfy; the platform's
+	// reason reaches the model as a tool error.
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	require.Empty(t, recorder.Header().Get("WWW-Authenticate"))
+	require.Contains(t, recorder.Body.String(), `"isError":true`)
+	require.Contains(t, recorder.Body.String(), "Access from this email address is not allowed.")
+	require.NotContains(t, recorder.Body.String(), "approve the requested access")
+}
+
+func TestSandboxMCPRefusesHostedOAuthSettings(t *testing.T) {
+	verifier, err := sandboxtoken.New(sandboxtoken.Config{Issuer: sandboxTestIssuer, JWKSURL: "https://keys.example/jwks"})
+	require.NoError(t, err)
+	base, err := url.Parse("http://proxy.example:9000")
+	require.NoError(t, err)
+	for name, oauth := range map[string]OAuthConfig{
+		"advertise scope": {AdvertiseScope: true},
+		"client id":       {ClientID: "mcp"},
+		"api resource":    {APIResource: "https://api.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given: a hosted Daytona MCP setting on a Sandbox MCP configuration.
+			config := Config{Policy: PolicyConfig{Listen: "0.0.0.0:8098"}, OAuth: oauth,
+				Sandbox: &SandboxConfig{Verifier: verifier, Upstreams: map[string]*url.URL{"proxy.example": base}}}
+			// When.
+			_, err := New(t.Context(), config)
+			// Then: refused by the handler itself, not only by the command.
+			require.ErrorIs(t, err, ErrConfiguration)
+			require.ErrorContains(t, err, "takes no OAuth")
 		})
 	}
 }
