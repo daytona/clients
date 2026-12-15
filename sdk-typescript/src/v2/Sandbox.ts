@@ -378,8 +378,7 @@ export class Sandbox {
    * omit it, keeps the value the handle has. A `list()` / `search()` item
    * also keeps its own value when the detail read for its toolbox omits the
    * field, while `refreshData()` takes the detail as it is: one that omits
-   * the field clears the value. A detail of a sandbox with a desktop always
-   * carries it.
+   * the field clears the value.
    */
   public get desktop(): SandboxHandleJSON['desktop'] { return this.observed.desktop }
   public get spot(): boolean | undefined { return this.observed.spot }

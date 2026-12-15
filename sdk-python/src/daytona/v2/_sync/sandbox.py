@@ -799,8 +799,7 @@ class Sandbox:
         it, keeps the value the handle has. A ``list()`` / ``search()`` item
         also keeps its own value when the detail read for its toolbox omits
         the field, while ``refresh_data()`` takes the detail as it is: one
-        that omits the field clears the value. A detail of a sandbox with a
-        desktop always carries it.
+        that omits the field clears the value.
         """
         return self._impl.desktop
 

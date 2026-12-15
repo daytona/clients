@@ -46,8 +46,7 @@ type SandboxInfo struct {
 	// it, keeps the value the handle has. A List or Search item also keeps
 	// its own value when the detail read for its toolbox omits the field,
 	// while Refresh takes the detail as it is: one that omits the field
-	// clears the value. A detail of a sandbox with a desktop always carries
-	// it.
+	// clears the value.
 	Desktop *DesktopSettings
 	// Spot reports interruptible capacity; nil means not reported.
 	Spot *bool
