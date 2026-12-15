@@ -205,8 +205,9 @@ export class Daytona {
    * admission/readiness budget; 0 disables retries and readiness, and a value
    * above the timer maximum is unlimited. A server retry hint is honored;
    * otherwise pauses double from 1 to at most 10 seconds. Other errors throw.
-   * The budget admits attempts, never cancels an admitted POST. Bounded creates
-   * send `wait_seconds: 0` and wait locally with the remaining budget.
+   * The budget admits attempts, never cancels an admitted POST. Only refused
+   * attempts and retry pauses reduce readiness, along with the reported server
+   * hold; the accepted POST's duration is not charged.
    *
    * Omitting the image (`create()` or `create(options)`) boots the platform
    * default image, the Linux image Daytona marks as default
@@ -221,8 +222,8 @@ export class Daytona {
    * an `img_` / `snap_` id you passed). The rest (`cpu`, `memory`, `disk` and their limits, `labels`,
    * `user`, ...) is `undefined` (unknown, not empty) until a detail read.
    * A create returns with no wait and no read when its response already
-   * reports the sandbox started, when `waitSeconds` is 0, or when submission
-   * used up a finite `waitSeconds`. Otherwise it
+   * reports the sandbox started, when `waitSeconds` is 0, or when refused
+   * attempts, retry pauses and the server's hold used up a finite `waitSeconds`. Otherwise it
    * waits as every wait does (the README's "How waits work"): a target state
    * the events stream reports ends it with no further request, except that a
    * macOS sandbox seen reaching `started` is read once more for its boot mode
@@ -513,7 +514,7 @@ export class Daytona {
    * Discards paused memory; use `resume()` to preserve it. The API decides
    * whether running or transitioning sandboxes can start; typed refusals propagate.
    * HTTP 503 and 429 except `LIMIT_EXCEEDED` retry as {@link Sandbox.start}
-   * describes, sharing `timeoutSeconds` with readiness (0 disables retries only).
+   * describes; only refused attempts and pauses reduce readiness (0 is unlimited).
    */
   public async start(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).start(options) }
   public async stop(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).stop(options) }
@@ -521,7 +522,7 @@ export class Daytona {
   /**
    * Resume a paused sandbox with its saved memory and running processes.
    * Capacity refusals retry as {@link Sandbox.resume} describes, sharing
-   * `timeoutSeconds` with readiness (0 disables retries only).
+   * `timeoutSeconds` with readiness (0 leaves both unlimited).
    */
   public async resume(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).resume(options) }
   public async restart(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).restart(options) }
