@@ -3,11 +3,31 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ImageBuilder } from '../src/v2/index'
+import { BadRequestError, ImageBuilder } from '../src/v2/index'
 import { imageWire } from './artifactFixtures'
 import { clientAt } from './helpers/client'
 
 afterEach(() => { jest.restoreAllMocks(); jest.useRealTimers() })
+
+it.each([ImageBuilder.fromDockerfile('FROM alpine'), ImageBuilder.fromRegistry('alpine')])('rejects a zero create timeout before submitting %p', async (builder) => {
+  // Given either build source and a transport recording every request.
+  const client = clientAt('https://api.example')
+  const requests: string[] = []
+  client.v2['api'].defaults.adapter = async (config) => {
+    requests.push(`${config.method} ${config.url}`)
+    return { data: { id: 'img-one' }, status: 200, statusText: 'OK', headers: {}, config }
+  }
+  try {
+    // When an explicit zero create timeout is supplied.
+    const error: unknown = await client.v2.createFromBuild(builder, { createTimeoutSeconds: 0 }).catch((error: unknown) => error)
+    // Then the SDK refuses it without submitting a billed build or any request.
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    expect(requests).toEqual([])
+  } finally {
+    await client.close()
+  }
+})
 
 it.each([true, false])('keeps the full create timeout after a registry import exceeds it (pending hold: %s)', async (pendingHold) => {
   // Given an import that takes longer than the explicit sandbox create budget,

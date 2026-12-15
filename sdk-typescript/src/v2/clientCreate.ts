@@ -145,6 +145,7 @@ export async function buildSandboxImage(images: ImagesService, builder: ImageBui
   // Every create option is validated before the (billed) build: a caller
   // error must not cost a build first. The image id is not known yet.
   linuxCreateRequest('img_pending', createOptions)
+  if (createOptions.createTimeoutSeconds === 0) throw badRequest('createTimeoutSeconds must not be 0')
   // The name-derived key too (it can need Web Crypto), as Python resolves it before the build.
   await createIdempotencyKey({ name: createOptions.name, idempotency_key: createOptions.idempotencyKey })
   // The options the build takes are checked before the (billed) build too.
