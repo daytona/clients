@@ -32,8 +32,8 @@ type CreateFromBuildOptions struct {
 // BuildTimeout has its own readiness budget; it never consumes the sandbox's
 // Wait budget. For a Dockerfile build, a positive CreateTimeout covers builder
 // queueing and sandbox capacity waiting, excluding the build's reported run time
-// (with no LastBuild reported, the whole image wait counts). Its clock starts
-// when build submission is accepted, before the initial lookup. While pending, it also bounds
+// (with no LastBuild reported, the whole image wait counts). Its clock starts after build
+// submission and the initial lookup. While the image is pending, it also bounds
 // readiness polls. Once any non-pending state is observed, including an unknown
 // state, only BuildTimeout bounds readiness, even if a later report is pending.
 // At readiness, elapsed time less LastBuild.Duration (zero when absent), clamped to zero,
@@ -96,16 +96,13 @@ func (c *Client) CreateFromBuild(
 		if err = imageWaitDuration(buildOptions.Timeout); err != nil {
 			return nil, err
 		}
-		budget := imageCreateBudget{
-			timeout:      time.Duration(*prepared.body.CreateTimeout) * time.Second,
-			buildTimeout: buildOptions.Timeout,
-		}
-		image, err = images.build(ctx, builder, &buildOptions.BuildImageOptions, func(ctx context.Context, id string) (*Image, error) {
-			budget.started = time.Now()
-			return images.Get(ctx, id, nil)
-		})
+		image, err = images.Build(ctx, builder, &buildOptions.BuildImageOptions)
 		if err != nil {
 			return nil, err
+		}
+		budget := imageCreateBudget{
+			started: time.Now(), timeout: time.Duration(*prepared.body.CreateTimeout) * time.Second,
+			buildTimeout: buildOptions.Timeout,
 		}
 		var remaining int64
 		image, remaining, err = budget.ready(ctx, images, image)

@@ -91,10 +91,10 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 			wantMessage: buildTimeoutMessage, wantElapsed: 80 * time.Second,
 		},
 		{
-			name: "submission is excluded but initial lookup counts", timeout: seconds(600),
+			name: "submission and initial lookup are excluded", timeout: seconds(600),
 			pending: 100 * time.Second, running: 300 * time.Second, buildSeconds: duration(300),
-			submission: 100 * time.Second, wantTimeout: duration(400), wantElapsed: 400 * time.Second,
-			wantDeadlines: []time.Duration{500 * time.Second, 500 * time.Second},
+			submission: 900 * time.Second, wantTimeout: duration(500), wantElapsed: 400 * time.Second,
+			wantDeadlines: []time.Duration{600 * time.Second, 600 * time.Second},
 			wantHolds:     []int64{60000, 60000, 60000, 60000, 60000, 60000, 60000},
 		},
 		{
