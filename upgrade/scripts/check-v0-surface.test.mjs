@@ -49,6 +49,67 @@ test('reports a v0Version that is not the pinned release', (context) => {
   assert.equal(result.stderr.trim(), `v0Version: 0.1.0 is not the pinned ${pinned} (scripts/v0-sdk-version)`);
 });
 
+test('reports v0 GPU types that are not the pinned GpuType', (context) => {
+  // Given: a fully covered fixture whose mapping lists a GPU type the pinned 0.x enum lacks.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', (mapping) => { mapping.gpu.v0Types.Z9 = 'Z9'; });
+  // Then: both 0.x API clients' enums are reported.
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /gpu\.v0Types: .* is not the pinned GpuType in api-client-python\/daytona_api_client\/models\/gpu_type\.py/);
+  assert.match(result.stderr, /gpu\.v0Types: .* is not the pinned GpuType in api-client\/src\/models\/gpu-type\.ts/);
+});
+
+test('reports a v0 GPU type whose value is not the pinned value', (context) => {
+  // Given: a fully covered fixture whose mapping keeps every pinned member but changes one value.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', (mapping) => { mapping.gpu.v0Types.H100 = 'H-100'; });
+  // Then: both 0.x API clients' enums are reported.
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /gpu\.v0Types: .*"H100":"H-100".* is not the pinned GpuType in api-client-python\/daytona_api_client\/models\/gpu_type\.py/);
+  assert.match(result.stderr, /gpu\.v0Types: .*"H100":"H-100".* is not the pinned GpuType in api-client\/src\/models\/gpu-type\.ts/);
+});
+
+test('reports v0 GPU types in another order as current', (context) => {
+  // Given: a fully covered fixture whose mapping lists the pinned GPU types in reverse order.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', (mapping) => {
+    mapping.gpu.v0Types = Object.fromEntries(Object.entries(mapping.gpu.v0Types).reverse());
+  });
+  // Then: nothing is reported.
+  assert.equal(result.status, 0, result.stderr);
+});
+
+test('reports GPU classes that are not v0 exports', (context) => {
+  // Given: a fixture whose 0.x roots no longer export a resources class (Python) and GpuType (TypeScript).
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', (mapping) => {
+    mapping.v0Exports.py = mapping.v0Exports.py.filter((name) => name !== 'CreateSandboxResources');
+    mapping.v0Exports.ts = mapping.v0Exports.ts.filter((name) => name !== 'GpuType');
+  });
+  // Then: each missing class is named for its language.
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^gpu\.py: CreateSandboxResources is not a v0 export$/m);
+  assert.match(result.stderr, /^gpu\.ts: GpuType is not a v0 export$/m);
+});
+
+test('reports a missing 0.x GpuType enum file', (context) => {
+  // Given: a fixture without the TypeScript API client's GpuType.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', () => {}, ['v0/api-client/src/models/gpu-type.ts']);
+  // Then: the missing file is reported, and the Python one is still checked.
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), 'gpu.v0Types: api-client/src/models/gpu-type.ts not found');
+});
+
+test('reports a missing 0.x Python GpuType enum file', (context) => {
+  // Given: a fixture without the Python API client's GpuType.
+  // When: the CLI checks it.
+  const result = checkFixture(context, 'py', '', () => {}, ['v0/api-client-python/daytona_api_client/models/gpu_type.py']);
+  // Then: the missing file is reported, and the TypeScript one is still checked.
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), 'gpu.v0Types: api-client-python/daytona_api_client/models/gpu_type.py not found');
+});
+
 for (const [name, mutate, expected] of [
   ['a direct row without a rewrite', (mapping) => { delete mapping.suggestions.find((row) => row.category === 'direct').rewrite; },
     /\$\.suggestions\[\d+\]: missing rewrite/],
@@ -77,15 +138,19 @@ for (const [name, mutate, expected] of [
   });
 }
 
-function checkFixture(context, language, declaration, mutate = () => {}) {
+function checkFixture(context, language, declaration, mutate = () => {}, omit = []) {
   const root = mkdtempSync(join(tmpdir(), 'v0-surface-'));
   context.after(() => rmSync(root, { recursive: true, force: true }));
   const put = (name, text) => {
+    if (omit.includes(name)) return;
     mkdirSync(dirname(join(root, name)), { recursive: true });
     writeFileSync(join(root, name), text);
   };
   const mapping = JSON.parse(readFileSync(new URL('../mapping/mapping.json', import.meta.url), 'utf8'));
   for (const lang of ['py', 'ts']) mapping.movedClientMembers[lang] = mapping.receivers.client[lang].members.filter((name) => name !== 'close');
+  // Snapshot before mutate: the 0.x enum fixtures keep the shipped values, so the
+  // tests that change mapping.gpu.v0Types see a mismatch.
+  const gpuTypes = Object.entries(mapping.gpu.v0Types);
   mutate(mapping);
   put('upgrade/mapping/mapping.json', JSON.stringify(mapping));
   copyFileSync(new URL('../mapping/mapping.schema.json', import.meta.url), join(root, 'upgrade/mapping/mapping.schema.json'));
@@ -112,6 +177,8 @@ function checkFixture(context, language, declaration, mutate = () => {}) {
   put('v0/sdk-python/src/daytona/__init__.py', `__all__ = ${JSON.stringify(mapping.v0Exports.py)}`);
   put('v0/sdk-typescript/src/index.ts', `export { ${mapping.v0Exports.ts.join(', ')} } from './exports'`);
   put('v0/sdk-typescript/src/exports.ts', mapping.v0Exports.ts.map((name) => `export const ${name} = {};`).join('\n'));
+  put('v0/api-client-python/daytona_api_client/models/gpu_type.py', `class GpuType(str, Enum):\n${gpuTypes.map(([name, value]) => `    ${name} = '${value}'\n`).join('')}    UNKNOWN_DEFAULT_OPEN_API = 'unknown_default_open_api'\n`);
+  put('v0/api-client/src/models/gpu-type.ts', `export const GpuType = {\n${gpuTypes.map(([name, value]) => `    ${name}: '${value}',\n`).join('')}    UNKNOWN_DEFAULT_OPEN_API: '11184809'\n} as const;\n`);
   for (const component of ['sdk-python', 'sdk-typescript', 'scripts']) {
     symlinkSync(fileURLToPath(new URL(`../../${component}`, import.meta.url)), join(root, component));
   }

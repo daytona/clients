@@ -53,6 +53,12 @@ func TestCompletionOffersFlagValues(t *testing.T) {
 		{[]string{"registry", "set", "r.example", "--kind", "ecr"}, []string{"ecr", "ecr_role"}},
 		{[]string{"sandbox", "create-macos", "--on-idle-timeout", ""}, []string{"delete", "stop"}},
 		{[]string{"sandbox", "create", "--on-idle-timeout", ""}, []string{"delete", "stop", "pause"}},
+		{[]string{"sandbox", "create-gpu", "cuda", "--on-lifecycle-timeout", ""}, []string{"delete"}},
+		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", ""}, []string{"gb10", "h100"}},
+		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", "h"}, []string{"h100"}},
+		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", "a100,"}, []string{"a100,gb10", "a100,h100"}},
+		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", "a100,g"}, []string{"a100,gb10"}},
+		{[]string{"sandbox", "create-gpu", "cuda", "--gpu-type", "a1"}, []string{}},
 		{[]string{"sandbox", "search", "--status", "pa"}, []string{"paused", "pausing"}},
 	} {
 		got, directive := complete(t, dir, tc.args...)

@@ -41,6 +41,7 @@ type oauthRig struct {
 	probeCalls      atomic.Int32
 	exchangeStatus  atomic.Int32
 	projectStatus   atomic.Int32
+	projectBody     atomic.Value
 	probeRejects    atomic.Int32
 	jwksStatus      atomic.Int32
 	jwksKeyID       atomic.Value
@@ -139,7 +140,11 @@ func (r *oauthRig) apiHandler(w http.ResponseWriter, req *http.Request) {
 		count := r.projectCalls.Add(1)
 		if status := r.projectStatus.Load(); status != 0 {
 			w.WriteHeader(int(status))
-			_, _ = io.WriteString(w, `{"code":"NOT_FOUND","message":"Project not found","source":"API"}`)
+			body := `{"code":"NOT_FOUND","message":"Project not found","source":"API"}`
+			if custom, ok := r.projectBody.Load().(string); ok {
+				body = custom
+			}
+			_, _ = io.WriteString(w, body)
 			return
 		}
 		var body gen.ExchangeTokenRequest

@@ -281,6 +281,37 @@ for (const [alias, category] of Object.entries(mapping.rootAliasCategories ?? {}
     if (!root.has(category)) problems.push(`rootAliasCategories: ${category} is not a ${language} 2.x root export`);
   }
 }
+// gpu.v0Types: the pinned 0.x GpuType, the API client's enum both 0.x SDKs
+// export, and the classes the GPU proof names are 0.x root exports.
+if (mapping.gpu) {
+  const enumMembers = (path, pattern) => {
+    let text;
+    try {
+      text = readFileSync(join(src, path), 'utf8');
+    } catch (error) {
+      if (error?.code !== 'ENOENT') throw error;
+      problems.push(`gpu.v0Types: ${path} not found`);
+      return undefined;
+    }
+    return Object.fromEntries([...text.matchAll(pattern)].map(([, name, value]) => [name, value]).filter(([name]) => name !== 'UNKNOWN_DEFAULT_OPEN_API'));
+  };
+  for (const [path, pattern] of [
+    ['api-client-python/daytona_api_client/models/gpu_type.py', /^ {4}([A-Z][A-Z0-9_]*) = '([^']*)'$/gm],
+    ['api-client/src/models/gpu-type.ts', /^ {4}([A-Z][A-Z0-9_]*): '([^']*)',?$/gm],
+  ]) {
+    const members = enumMembers(path, pattern);
+    // Members are compared as a set of name and value pairs: declaration order is not part of the type.
+    const sorted = (types) => JSON.stringify(Object.entries(types).sort(([left], [right]) => left.localeCompare(right)));
+    if (members !== undefined && sorted(members) !== sorted(mapping.gpu.v0Types)) {
+      problems.push(`gpu.v0Types: ${JSON.stringify(mapping.gpu.v0Types)} is not the pinned GpuType in ${path} ${JSON.stringify(members)}`);
+    }
+  }
+  for (const [language, names] of [['py', exportedPython], ['ts', exportedTs]]) {
+    for (const name of [mapping.gpu[language].gpuType, ...mapping.gpu[language].resources]) {
+      if (!names.has(name)) problems.push(`gpu.${language}: ${name} is not a v0 export`);
+    }
+  }
+}
 if (problems.length) {
   console.error(problems.join('\n'));
   process.exitCode = 1;

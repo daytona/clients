@@ -29,7 +29,7 @@ func newMCPServeCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use: "serve", Short: "Serve the Daytona MCP over HTTP using each request's bearer",
 		Long: "Serve stateless Streamable HTTP. Every request supplies its own API key or hosted OAuth token; the local sign-in is never used.\n\n" +
-			"Hosted operator settings (outside the client stability promise): DAYTONA_MCP_OAUTH_ISSUER, DAYTONA_MCP_OAUTH_CLIENT_ID, DAYTONA_MCP_OAUTH_CLIENT_SECRET, DAYTONA_MCP_API_RESOURCE, DAYTONA_MCP_RELAY_SECRET.\n\n" +
+			"Hosted operator settings (outside the client stability promise): DAYTONA_MCP_OAUTH_ISSUER, DAYTONA_MCP_OAUTH_CLIENT_ID, DAYTONA_MCP_OAUTH_CLIENT_SECRET, DAYTONA_MCP_API_RESOURCE, DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE, DAYTONA_MCP_RELAY_SECRET.\n\n" +
 			"With --sandbox-token-issuer, it serves the Sandbox MCP instead, beside a toolbox proxy: POST /toolbox/<sandbox id>/mcp with a sandbox access token, which it verifies against --sandbox-token-jwks-url and forwards to the proxy named by --toolbox-upstream. It then serves nothing of the Daytona MCP and needs no API URL.\n\n" + mcpSetup,
 		Args: cobra.NoArgs,
 		// The root hook opens a writable credential store and installs sign-in
@@ -82,6 +82,10 @@ func newMCPServeCommand() *cobra.Command {
 			if flagValue(cmd.Flags(), "quiet") == "true" {
 				level = slog.LevelWarn
 			}
+			advertiseScope, err := mcpBoolSetting("DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE")
+			if err != nil {
+				return err
+			}
 			config := httpserve.Config{
 				Policy: httpserve.PolicyConfig{
 					Listen: listen, PublicURL: publicURL,
@@ -89,10 +93,11 @@ func newMCPServeCommand() *cobra.Command {
 				},
 				APIURL: apiURL, Version: app.Version, AllowPrivateDial: allowed,
 				OAuth: httpserve.OAuthConfig{
-					Issuer:       strings.TrimSpace(os.Getenv("DAYTONA_MCP_OAUTH_ISSUER")),
-					ClientID:     strings.TrimSpace(os.Getenv("DAYTONA_MCP_OAUTH_CLIENT_ID")),
-					ClientSecret: strings.TrimSpace(os.Getenv("DAYTONA_MCP_OAUTH_CLIENT_SECRET")),
-					APIResource:  strings.TrimSpace(os.Getenv("DAYTONA_MCP_API_RESOURCE")),
+					Issuer:         strings.TrimSpace(os.Getenv("DAYTONA_MCP_OAUTH_ISSUER")),
+					ClientID:       strings.TrimSpace(os.Getenv("DAYTONA_MCP_OAUTH_CLIENT_ID")),
+					ClientSecret:   strings.TrimSpace(os.Getenv("DAYTONA_MCP_OAUTH_CLIENT_SECRET")),
+					APIResource:    strings.TrimSpace(os.Getenv("DAYTONA_MCP_API_RESOURCE")),
+					AdvertiseScope: advertiseScope,
 				},
 				RelaySecret: strings.TrimSpace(os.Getenv("DAYTONA_MCP_RELAY_SECRET")),
 				Sandbox:     sandbox,
@@ -121,6 +126,13 @@ func newMCPServeCommand() *cobra.Command {
 	return command
 }
 
+// hostedSettings are the Daytona MCP's hosted operator settings, which the
+// Sandbox MCP refuses by name rather than ignoring.
+var hostedSettings = []string{
+	"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_CLIENT_ID", "DAYTONA_MCP_OAUTH_CLIENT_SECRET",
+	"DAYTONA_MCP_API_RESOURCE", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET",
+}
+
 // mcpSandboxConfig returns the Sandbox MCP configuration, or nil when
 // --sandbox-token-issuer is absent and the Daytona MCP is served.
 func mcpSandboxConfig(cmd *cobra.Command, issuer, jwks string, upstreams []string) (*httpserve.SandboxConfig, error) {
@@ -137,7 +149,7 @@ func mcpSandboxConfig(cmd *cobra.Command, issuer, jwks string, upstreams []strin
 			return nil, cerr.Usage("--%s does not apply with --sandbox-token-issuer", flag)
 		}
 	}
-	for _, name := range []string{"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_RELAY_SECRET"} {
+	for _, name := range hostedSettings {
 		if strings.TrimSpace(os.Getenv(name)) != "" {
 			return nil, cerr.Usage("the Sandbox MCP takes no %s", name)
 		}
@@ -246,4 +258,18 @@ func mcpPrefixes(raw []string) ([]netip.Prefix, error) {
 		result = append(result, prefix.Masked())
 	}
 	return result, nil
+}
+
+// mcpBoolSetting reads an operator switch exactly: unset or "false" is off,
+// "true" is on, and anything else, padded values included, is refused
+// rather than read as off.
+func mcpBoolSetting(name string) (bool, error) {
+	switch value := os.Getenv(name); value {
+	case "", "false":
+		return false, nil
+	case "true":
+		return true, nil
+	default:
+		return false, cerr.Usage("%s must be true or false", name)
+	}
 }

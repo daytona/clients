@@ -47,6 +47,18 @@ type oauthClaims struct {
 	NotBefore  *int64        `json:"nbf"`
 	SubProfile *string       `json:"sub_profile"`
 	Actor      *oauthActor   `json:"act"`
+	// Scope is kept raw: a value of another type grants nothing, and must
+	// not make the token unreadable.
+	Scope json.RawMessage `json:"scope"`
+}
+
+// grants reports whether the space-delimited scope claim lists scope.
+func (c oauthClaims) grants(scope string) bool {
+	var granted string
+	if json.Unmarshal(c.Scope, &granted) != nil {
+		return false
+	}
+	return slices.Contains(strings.Split(granted, " "), scope)
 }
 
 type oauthHeader struct {

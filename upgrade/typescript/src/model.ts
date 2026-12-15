@@ -21,6 +21,19 @@ export type Suggestion = {
   readonly anchor: string; readonly startsWorkflow: boolean;
   /** The form and notes for a call whose image parameter provably is a 0.x Dockerfile image. */
   readonly dockerfileImage?: { readonly v2: { readonly ts: string | null }; readonly notes: { readonly ts: readonly string[] } };
+  /** The form and notes for a call whose resources provably ask for GPUs. */
+  readonly gpu?: {
+    readonly v2: { readonly ts: string | null }; readonly notes: { readonly ts: readonly string[] };
+    /** The notes added when the call's image is also a 0.x Dockerfile image. */
+    readonly dockerfileNotes?: { readonly ts: readonly string[] };
+  };
+};
+export type GpuResources = {
+  readonly gpuType: string; readonly resources: readonly string[]; readonly parameter: string;
+  readonly count: string; readonly type: string;
+  readonly unnamed: string; readonly asWritten: string; readonly countAsWritten: string;
+  readonly countInvalid: string; readonly typeInvalid: string; readonly comparison: string;
+  readonly memberRead: string; readonly unnamedRead: string;
 };
 export type Mapping = {
   readonly docs: { readonly base: string; readonly placeholder: boolean };
@@ -40,6 +53,8 @@ export type Mapping = {
   readonly dataTraps: readonly { readonly id: string; readonly text: string; readonly short?: string }[];
   /** The 0.x static call that builds an image from a Dockerfile, and the create parameter that takes it. */
   readonly dockerfileImage?: { readonly ts: { readonly type: string; readonly method: string; readonly parameter: string } };
+  /** How a 0.x create asks for GPUs, and the GPU type names (member to value) of both majors. */
+  readonly gpu?: { readonly ts: GpuResources; readonly v0Types: Readonly<Record<string, string>>; readonly v2Types: Readonly<Record<string, string>> };
 };
 export type SuggestionReport = {
   readonly id: string; readonly receiver: string; readonly v0: string;

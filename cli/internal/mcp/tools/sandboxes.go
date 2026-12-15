@@ -24,6 +24,7 @@ type SandboxSummary struct {
 	CPU                float64             `json:"cpu,omitempty"`
 	MemoryMiB          int32               `json:"memory_mib,omitempty"`
 	DiskMiB            int32               `json:"disk_mib,omitempty"`
+	GPUCount           *int32              `json:"gpu_count,omitempty"`
 	IdleTimeoutSeconds *int32              `json:"idle_timeout_seconds,omitempty"`
 	LifetimeSeconds    *int32              `json:"lifetime_seconds,omitempty"`
 	Labels             map[string]string   `json:"labels,omitempty"`
@@ -35,7 +36,7 @@ type SandboxSummary struct {
 func summary(detail gen.Sandbox) SandboxSummary {
 	out := SandboxSummary{ID: detail.Id, Name: detail.Name, Class: string(detail.Class),
 		Status: detail.Status, Region: detail.RegionId, Image: detail.Image,
-		CPU: detail.Cpu, MemoryMiB: detail.MemoryMib, DiskMiB: detail.DiskMib,
+		CPU: detail.Cpu, MemoryMiB: detail.MemoryMib, DiskMiB: detail.DiskMib, GPUCount: detail.GpuCount,
 		CreatedAt: detail.CreatedAt, LastActivityAt: detail.LastActivityAt}
 	if detail.Labels != nil {
 		out.Labels = *detail.Labels

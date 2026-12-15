@@ -14,6 +14,7 @@ from .review_forwarding import forwarded_arguments
 
 if TYPE_CHECKING:
     from .flow import Flow
+    from .gpu_creates import GpuCreate
 
 CALL_PARAMETERS: Final = ".@call-parameters"
 BOUND_CALL_PARAMETERS: Final = ".@bound-call-parameters"
@@ -40,6 +41,8 @@ class Call:
     scope: tuple[str, ...]
     # Its parameters provably pass a 0.x Dockerfile image (dockerfile_images).
     dockerfile_image: bool = False
+    # Its parameters provably ask for GPUs (gpu_creates).
+    gpu: GpuCreate | None = None
 
 
 def call_parameters(

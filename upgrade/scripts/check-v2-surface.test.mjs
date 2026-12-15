@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { gpuTypeProblems } from './check-v2-surface.mjs';
 
 const script = fileURLToPath(new URL('./check-v2-surface.mjs', import.meta.url));
 const receivers = {
@@ -253,4 +254,60 @@ test('rejects an unused v2 receiver with an empty type list in either language',
   assert.equal(result.status, 1, result.stdout);
   assert.match(result.stderr, /v2Receivers\.noTs ts: no class/);
   assert.match(result.stderr, /v2Receivers\.noPy py: no class/);
+});
+
+test('holds the mapping\'s v2 GPU types to both SDKs\' GpuType', () => {
+  // Given: the SDK checkout and the shipped mapping.
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  // Then: the shipped types match, and an extra or a renamed one is reported for both SDKs.
+  assert.deepEqual(gpuTypeProblems(mapping, root), []);
+  const extra = structuredClone(mapping);
+  extra.gpu.v2Types.B200 = 'b200';
+  const problems = gpuTypeProblems(extra, root);
+  assert.equal(problems.length, 2, problems.join('\n'));
+  assert.match(problems[0], /Python GpuType/);
+  assert.match(problems[1], /TypeScript GpuType/);
+  const renamed = structuredClone(mapping);
+  renamed.gpu.v2Types = Object.fromEntries(Object.entries(mapping.gpu.v2Types).map(([name, value]) => [name, value.toUpperCase()]));
+  assert.equal(gpuTypeProblems(renamed, root).length, 2);
+});
+
+test('compares the v2 GPU types as a set, and reports a missing or widened GpuType', (context) => {
+  // Given: SDK sources whose GpuType lists the shipped types in another order.
+  const root = mkdtempSync(join(tmpdir(), 'v2-gpu-types-'));
+  context.after(() => rmSync(root, { recursive: true, force: true }));
+  const put = (name, text) => {
+    mkdirSync(dirname(join(root, name)), { recursive: true });
+    writeFileSync(join(root, name), text);
+  };
+  const types = Object.entries(mapping.gpu.v2Types).reverse();
+  const python = `class GpuType(str, Enum):\n    """GPU types."""\n\n${types.map(([name, value]) => `    ${name} = "${value}"\n`).join('')}`;
+  const typescript = `export type GpuType = ${types.map(([, value]) => `'${value}'`).join(' | ')}\n`;
+  put('sdk-python/src/daytona/v2/types.py', python);
+  put('sdk-typescript/src/v2/types.ts', typescript);
+  // Then: the order does not matter, and a class that is the last block of its file is read.
+  assert.deepEqual(gpuTypeProblems(mapping, root), []);
+  // And: a union written over several lines, with a leading bar, is read too.
+  put('sdk-typescript/src/v2/types.ts', `export type GpuType =\n${types.map(([, value]) => `  | '${value}'\n`).join('')}\nexport type Other = string\n`);
+  assert.deepEqual(gpuTypeProblems(mapping, root), []);
+  // And: a TypeScript alias with an arm that is not a string literal is reported.
+  put('sdk-typescript/src/v2/types.ts', `${typescript.trimEnd()} | number\n`);
+  assert.deepEqual(gpuTypeProblems(mapping, root), [`gpu.v2Types: the TypeScript GpuType is not a union of string literals: ${typescript.trim().replace('export type GpuType = ', '')} | number`]);
+  // And: a Python GpuType with an extra member, a lowercase one included, is reported.
+  put('sdk-typescript/src/v2/types.ts', typescript);
+  put('sdk-python/src/daytona/v2/types.py', `${python}    b200 = "b200"\n`);
+  assert.deepEqual(gpuTypeProblems(mapping, root), [
+    `gpu.v2Types: ${JSON.stringify(Object.fromEntries(Object.entries(mapping.gpu.v2Types).sort(([left], [right]) => left.localeCompare(right))))} is not the Python GpuType ${JSON.stringify(Object.fromEntries([...Object.entries(mapping.gpu.v2Types), ['b200', 'b200']].sort(([left], [right]) => left.localeCompare(right))))}`,
+  ]);
+  // And: a Python member that is not a string literal is reported, as a widened TypeScript alias is.
+  put('sdk-python/src/daytona/v2/types.py', `${python}    OTHER = object()\n`);
+  assert.deepEqual(gpuTypeProblems(mapping, root), ['gpu.v2Types: the Python GpuType has members that are not string literals: OTHER = object()']);
+  put('sdk-python/src/daytona/v2/types.py', python);
+  // And: a missing class or alias is named as missing.
+  put('sdk-python/src/daytona/v2/types.py', 'class Other(str, Enum):\n    A = "a"\n');
+  put('sdk-typescript/src/v2/types.ts', 'export type Other = string\n');
+  assert.deepEqual(gpuTypeProblems(mapping, root), [
+    'gpu.v2Types: no GpuType class in sdk-python/src/daytona/v2/types.py',
+    'gpu.v2Types: no GpuType alias in sdk-typescript/src/v2/types.ts',
+  ]);
 });

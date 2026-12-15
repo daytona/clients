@@ -19,6 +19,7 @@ import { suggestionCommentEdits } from './comment-tokens.js';
 import { errorImportSuggestions } from './error-import-suggestions.js';
 import { renderOptionalArguments, withNamedArguments } from './optional-arguments.js';
 import { passesDockerfileImage } from './dockerfile-image.js';
+import { gpuCreate, gpuTypeComparisons, gpuTypeReads } from './gpu-create.js';
 
 function referencesBinding(node: Node, binding: Node, seen: Set<Node> = new Set()): boolean {
   const value = unwrap(node);
@@ -45,6 +46,15 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
     const owner = statement(node);
     blocks.set(owner, [...(blocks.get(owner) ?? []), `daytona-v2: ${message}`]);
   }
+  const gpuNote = (node: Node, message: string): void => {
+    items.push({ ...location(node, root), kind: 'suggestion', message });
+    const owner = statement(node);
+    const block = blocks.get(owner) ?? [];
+    // Only this message is deduplicated: other suggestions' blocks may repeat lines.
+    if (!block.includes(`daytona-v2: ${message}`)) blocks.set(owner, [...block, `daytona-v2: ${message}`]);
+  };
+  for (const [node, message] of gpuTypeComparisons(source, mapping)) gpuNote(node, message);
+  const gpuCalls = new Set<Node>();
   const blockIds = new Map<Node, Set<string>>();
   const headers = new Map<Node, string[]>();
   const traps = mapping.dataTraps.filter(trap => trap.id !== 'same-platform').map(trap => displayText(trap.short ?? trap.text));
@@ -191,17 +201,26 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
       if (argument === undefined || (Node.isIdentifier(argument) && argument.getText() === 'undefined')) return undefined;
       return displayText(argument.getText());
     };
+    // A create that asks for GPUs is createGpu, and a 0.x Dockerfile image
+    // needs its build context: the row's own form for each.
+    const gpu = entry.gpu === undefined ? undefined : gpuCreate(call, mapping);
+    if (gpu !== undefined) gpuCalls.add(call);
     const substitute = (text: string): string => {
-      const filled = renderOptionalArguments(text, passed);
+      const filled = renderOptionalArguments(text, gpu === undefined ? passed : (name) => gpu.arguments.get(name));
       const serviceForm = !ownerSandbox && servicePath.length ? filled.replaceAll(`{sandbox}.${servicePath.join('.')}`, receiver) : filled;
       return displayText(serviceForm.replaceAll('{client}', client).replaceAll('{sandbox}', sandbox));
     };
-    // A 0.x Dockerfile image needs its build context: the row's own form for it.
-    const variant = entry.dockerfileImage !== undefined && passesDockerfileImage(call, mapping) ? entry.dockerfileImage : undefined;
+    const dockerfile = entry.dockerfileImage !== undefined && passesDockerfileImage(call, mapping);
+    const variant = gpu !== undefined && entry.gpu !== undefined
+      // A Dockerfile image needs its build step before createGpu too.
+      ? { v2: entry.gpu.v2, notes: { ts: [...entry.gpu.notes.ts, ...dockerfile ? entry.gpu.dockerfileNotes?.ts ?? [] : []] } }
+      : dockerfile ? entry.dockerfileImage : undefined;
     const form = variant?.v2.ts ?? entry.v2.ts;
+    // The notes on how the GPU arguments were rendered quote source text, so no placeholder in them is filled.
     const suggestion: SuggestionReport = { id: entry.id, receiver: entry.receiver, v0: displayText(access.getText()),
       v2: form === null ? null : substitute(form), category: variant === undefined ? entry.category : 'differs',
-      notes: (variant?.notes.ts ?? entry.notes.ts).map(substitute), docs: `${mapping.docs.base}#${entry.anchor}` };
+      notes: [...(variant?.notes.ts ?? entry.notes.ts).map(substitute), ...(gpu?.notes ?? []).map(displayText)],
+      docs: `${mapping.docs.base}#${entry.anchor}` };
     found.push({ call, suggestion, startsWorkflow: entry.startsWorkflow });
     const owner = statement(call);
     const ids = blockIds.get(owner) ?? new Set<string>();
@@ -220,6 +239,7 @@ export function suggest(source: SourceFile, mapping: Mapping, root: string): {
     lines.push(`daytona-v2:   docs: ${suggestion.docs}`);
     blocks.set(owner, [...(blocks.get(owner) ?? []), ...lines]);
   }
+  for (const [node, message] of gpuTypeReads(source, mapping, (node) => node.getAncestors().some((ancestor) => gpuCalls.has(ancestor)))) gpuNote(node, message);
   for (const producer of found.filter(entry => entry.startsWorkflow)) {
     const variable = producer.call.getFirstAncestorByKind(SyntaxKind.VariableDeclaration);
     if (!variable || !bindingIsStable(variable) || unwrap(variable.getInitializerOrThrow()) !== producer.call) continue;

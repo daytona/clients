@@ -173,6 +173,11 @@ func (h *Handler) reject(w http.ResponseWriter, failure *creds.AuthenticationErr
 	if failure.Status == http.StatusUnauthorized {
 		w.Header().Set("WWW-Authenticate", h.challenge)
 	}
+	if failure.InsufficientScope() && h.stepUp != "" {
+		w.Header().Set("WWW-Authenticate", h.stepUp)
+		http.Error(w, failure.Error(), failure.Status)
+		return
+	}
 	if failure.RetryAfter != "" {
 		w.Header().Set("Retry-After", failure.RetryAfter)
 	}
