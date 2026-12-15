@@ -1,0 +1,30 @@
+sdk-python/src/daytona/v2/daytona.py
+  s_d29069ef052923::t_549ac00a45b65b 869-870
+sdk-python/tests/test_build_create_budget_errors.py
+  s_d29069ef052923::t_5c7acff58a0b3b 12,18-43
+  s_dfc7a0ebe795ed::t_50e66db9e71e17 44-45
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7d563f898d5f8188a76186a624c8e10cbcc0d073",
+  "prompts": {},
+  "sessions": {
+    "s_d29069ef052923": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d864038fcffeYD2DB7RYwnVELi",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_dfc7a0ebe795ed": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86567110ffeOaeQzF7FgF0h44",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
