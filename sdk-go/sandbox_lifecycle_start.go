@@ -9,14 +9,15 @@ import (
 )
 
 // Start requests a cold boot from disk, then waits for started (default 60
-// seconds, counted from the first submission). Saved memory and processes are discarded;
+// seconds, counted from acceptance). Saved memory and processes are discarded;
 // use Resume on a paused sandbox to preserve them.
 // It always submits start without reading or handling the current state locally.
 // The API decides whether it can start; refusals return the API's typed error
 // unchanged, including ErrConflict for running or transitioning sandboxes.
 // NoWait returns once accepted, without any reads.
 // HTTP 503 (any code) and 429 (except LIMIT_EXCEEDED) refusals retry within
-// that same budget. Server hints, including zero, set the pause; without one,
+// that same budget. Only refused attempts and retry pauses reduce readiness,
+// not the accepted request's duration. Server hints, including zero, set the pause; without one,
 // it is 1 second doubling to 10 seconds. NoWait disables retries; WaitForever
 // removes the SDK deadline. An unadmittable retry returns the last refusal.
 // Admitted requests keep their ordinary request timeout and caller context;
@@ -47,14 +48,18 @@ func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 	if err != nil {
 		return err
 	}
-	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
 	request := apiRequest{Method: http.MethodPost, Path: w.path + "/start"}
-	if err = s.client.retrySandboxCapacity(ctx, request, budget); err != nil {
+	retryTime, err := s.client.retrySandboxCapacity(ctx, request, budget)
+	if err != nil {
 		return err
 	}
 	if budget == NoWait {
 		return nil
 	}
+	if budget != WaitForever {
+		budget -= retryTime
+	}
+	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
 	w.confirmHeld = true
 	// A macOS start can change the boot mode and the reservation: one read
 	// after the target event fills them in.

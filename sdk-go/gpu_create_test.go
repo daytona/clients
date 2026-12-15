@@ -53,7 +53,7 @@ func TestCreateGPU_postsTheGPURouteWithOneGPUByDefault(t *testing.T) {
 	sandbox, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{Region: "gpu-region"})
 	// Then
 	require.NoError(t, err)
-	require.JSONEq(t, `{"image":"img_abc","region_id":"gpu-region","gpu":1,"wait_seconds":0}`, string(fake.requests()[0].Body))
+	require.JSONEq(t, `{"image":"img_abc","region_id":"gpu-region","gpu":1,"wait_seconds":60}`, string(fake.requests()[0].Body))
 	require.Equal(t, "gpu-region", fake.requests()[0].Header.Get("X-Daytona-Region"))
 	// The class depends on the type the API picked: unknown until a read reports it.
 	require.Equal(t, SandboxClass(""), sandbox.Info().Class)

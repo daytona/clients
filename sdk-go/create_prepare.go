@@ -26,9 +26,7 @@ func prepareCreateCommon(opts CreateFromSnapshotOptions) (preparedCreate, error)
 		return result, err
 	}
 	result.wait = wait
-	// Finite creates wait locally so every retry can reuse the identical body
-	// without admitting a server hold longer than the remaining wait budget.
-	result.body.WaitSeconds = 0
+	result.body.WaitSeconds = min(wireSeconds(wait), createMaxWireWait)
 	if wait == WaitForever {
 		result.body.WaitSeconds = createMaxWireWait
 	}

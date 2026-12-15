@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"time"
 )
 
 // Stop stops the sandbox and waits for stopped. The default wait is 60 seconds;
@@ -54,7 +55,7 @@ func (s *Sandbox) Pause(ctx context.Context, opts *LifecycleWaitOptions) error {
 // project at its monthly budget ErrProjectBudgetExceeded, and a resume the
 // platform cannot take now ErrServiceUnavailable.
 // HTTP 503 (any code) and 429 (except LIMIT_EXCEEDED) refusals retry as on
-// Start, sharing Timeout with submission and readiness from the first attempt.
+// Start; only refused attempts and retry pauses reduce readiness.
 // NoWait disables retries; WaitForever removes the SDK deadline.
 func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error {
 	return s.transition(ctx, lifecycleTransition{
@@ -196,9 +197,9 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 		request.Method, request.Path = http.MethodDelete, w.path
 		w.missingIsDestroyed = true
 	}
+	var retryTime time.Duration
 	if transition.action == "resume" {
-		w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
-		err = s.client.retrySandboxCapacity(ctx, request, budget)
+		retryTime, err = s.client.retrySandboxCapacity(ctx, request, budget)
 	} else {
 		err = s.client.api().do(ctx, request)
 	}
@@ -208,9 +209,10 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	if budget == NoWait {
 		return nil
 	}
-	if transition.action != "resume" {
-		w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
+	if budget != WaitForever {
+		budget -= retryTime
 	}
+	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
 	return w.run(ctx)
 }
 

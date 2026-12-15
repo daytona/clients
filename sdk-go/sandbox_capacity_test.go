@@ -111,7 +111,7 @@ func TestCapacity_whenRefusalPrecedesAcceptance(t *testing.T) {
 				if call.path == "/sandboxes" || call.path == "/sandboxes/gpu" ||
 					call.path == "/sandboxes/macos" || call.path == "/sandboxes/from-snapshot" {
 					require.NotEmpty(t, keys[0])
-					require.Contains(t, bodies[0], `"wait_seconds":0`)
+					require.Contains(t, bodies[0], `"wait_seconds":60`)
 				}
 			})
 		})

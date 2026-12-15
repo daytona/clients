@@ -18,20 +18,17 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 		headers.Set("X-Daytona-Region", prepared.body.Region)
 	}
 	var raw JSONValue
-	started := time.Now()
-	var timeout time.Duration
-	if prepared.wait == WaitForever {
-		timeout = NoTimeout
-	}
-	err := c.retrySandboxCapacity(ctx, apiRequest{
+	// A late retry may overrun the budget by one short server hold; keeping
+	// the same body and key across retries preserves the create's identity.
+	retryTime, err := c.retrySandboxCapacity(ctx, apiRequest{
 		Method: http.MethodPost, Path: prepared.path, Body: prepared.body, Result: &raw,
 		Headers: headers, IdempotencyKey: prepared.body.Key,
-		Timeout: timeout,
+		Timeout: createHoldTimeout(c.config.timeout, prepared.wait),
 	}, prepared.wait)
 	if err != nil {
 		return nil, uncertainCreateError(ctx, err, prepared.body.Key)
 	}
-	sandbox, err := c.parseCreated(raw, prepared)
+	sandbox, capSeconds, err := c.parseCreated(raw, prepared)
 	if err != nil {
 		return nil, err
 	}
@@ -43,13 +40,26 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 	}
 	budget := prepared.wait
 	if budget != WaitForever {
-		budget -= time.Since(started)
-		if budget <= 0 {
+		budget -= retryTime
+		// Compare before conversion: a valid, very large cap must not overflow Duration.
+		if budget <= 0 || capSeconds >= budget.Seconds() {
 			return sandbox, nil
 		}
+		budget -= time.Duration(capSeconds * float64(time.Second))
 	}
 	err = sandbox.wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStarted}, Timeout: budget}, true)
 	return sandbox, acceptedWaitError(ctx, err)
+}
+
+func createHoldTimeout(requestTimeout, wait time.Duration) time.Duration {
+	if wait == NoWait || boundedTimeout(requestTimeout) == 0 {
+		return 0
+	}
+	if wait == WaitForever {
+		return NoTimeout
+	}
+	hold := time.Duration(wireSeconds(wait)) * time.Second
+	return max(requestTimeout, hold+5*time.Second)
 }
 
 func uncertainCreateError(ctx context.Context, err error, key string) error {
@@ -101,17 +111,17 @@ func acceptedWaitError(ctx context.Context, err error) error {
 	return err
 }
 
-func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox, error) {
+func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox, float64, error) {
 	object, err := parseObject(raw, "sandbox create")
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	id, err := field[string](object, "id", true)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	if pathErr := checkResponseID(id); pathErr != nil {
-		return nil, badRequest("sandbox create response is missing the sandbox id")
+		return nil, 0, badRequest("sandbox create response is missing the sandbox id")
 	}
 	status := createResponseText(object, "status")
 	init := sandboxInit{
@@ -148,7 +158,12 @@ func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox,
 		}
 	}
 	setCreateCredential(&init, object)
-	return c.newSandbox(init)
+	waitCap, capErr := field[float64](object, "wait_cap_seconds", false)
+	if capErr != nil || waitCap < 0 {
+		waitCap = 0
+	}
+	sandbox, err := c.newSandbox(init)
+	return sandbox, waitCap, err
 }
 
 func setCreateCredential(init *sandboxInit, object jsonObject) {

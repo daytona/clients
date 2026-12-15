@@ -12,7 +12,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -26,7 +25,7 @@ func TestCapacity_whenAdmittedRetryLosesItsResponse(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				sandbox := virtualWaitSandbox(t, nil)
-				sandbox.client.config.timeout = 10 * time.Second
+				sandbox.client.config.timeout = time.Second
 				sandbox.client.http.Transport = waitRetryTransport(func(r *http.Request) (*http.Response, error) {
 					posts++
 					if posts == 1 {
@@ -49,7 +48,9 @@ func TestCapacity_whenAdmittedRetryLosesItsResponse(t *testing.T) {
 						panic("unknown test outcome")
 					}
 				})
-				// When the retry has its ordinary request timeout, not two seconds.
+				started := time.Now()
+				// When the retry keeps the two-second hold plus five seconds'
+				// slack, rather than the one-second request default.
 				created, err := sandbox.client.Create(ctx, "", &CreateOptions{Wait: 2 * time.Second, IdempotencyKey: "same-key"})
 				// Then its uncertain outcome and recovery key survive, never the 503.
 				require.Nil(t, created)
@@ -59,6 +60,7 @@ func TestCapacity_whenAdmittedRetryLosesItsResponse(t *testing.T) {
 					var failure *SandboxCreateRequestTimeoutError
 					require.ErrorAs(t, err, &failure)
 					require.Equal(t, "same-key", failure.IdempotencyKey)
+					require.Equal(t, 8*time.Second, time.Since(started))
 				} else {
 					var failure *SandboxCreateConnectionError
 					require.ErrorAs(t, err, &failure)
@@ -131,34 +133,46 @@ func TestCapacity_whenCancellationCoincidesWithRefusal(t *testing.T) {
 	}
 }
 
-func TestCapacity_whenAcceptanceOutlastsBudgetKeepsHandle(t *testing.T) {
+func TestCapacity_whenAcceptanceIsDelayed_keepsReadinessBudget(t *testing.T) {
 	for _, refuses := range []bool{false, true} {
 		t.Run(strconv.FormatBool(refuses), func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given a successful first POST or retry whose response is slow.
 				posts := 0
+				var readHold string
 				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-					assert.Equal(t, http.MethodPost, r.Method, "spent budget must not start readiness")
+					if r.Method == http.MethodGet {
+						readHold = r.URL.Query().Get("timeout_ms")
+						<-r.Context().Done()
+						return
+					}
 					posts++
 					if refuses && posts == 1 {
 						capacityRefusal(t, w, 503, CodeServiceUnavailable)
 						return
 					}
 					<-time.After(3 * time.Second)
-					writeJSON(t, w, map[string]string{"id": "accepted", "status": "pending"})
+					writeJSON(t, w, map[string]any{"id": "accepted", "status": "pending", "wait_cap_seconds": 0.5})
 				})
+				sandbox.client.config.timeout = time.Second
+				started := time.Now()
 				// When the response arrives after the two-second SDK budget.
 				created, err := sandbox.client.Create(t.Context(), "", &CreateOptions{Wait: 2 * time.Second})
-				// Then the accepted handle survives even though readiness has no time.
+				// Then the POST outlives the request default and only retries
+				// and the response hold cap reduce readiness.
 				require.NoError(t, err)
 				require.NotNil(t, created)
 				require.Equal(t, "accepted", created.ID())
 				require.Equal(t, SandboxStateCreating, created.State())
 				want := 1
+				hold := "1500"
 				if refuses {
 					want = 2
+					hold = "500"
 				}
 				require.Equal(t, want, posts)
+				require.Equal(t, hold, readHold)
+				require.Equal(t, 4500*time.Millisecond, time.Since(started))
 			})
 		})
 	}

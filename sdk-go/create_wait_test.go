@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
@@ -59,17 +60,18 @@ func TestCreateWaitReturnsTerminalOrReadyObservation(t *testing.T) {
 	}
 }
 
-func TestCreateWaitIgnoresUnrequestedServerHoldCap(t *testing.T) {
+func TestCreateWaitHonorsServerHoldCap(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		cap  any
+		name  string
+		cap   any
+		reads int
 	}{
-		{"full hold", 60},
-		{"large hold", 1e100},
-		{"partial hold", 59.75},
-		{"negative", -1},
-		{"mistyped", "60"},
-		{"absent", nil},
+		{"full hold", 60, 0},
+		{"large hold", 1e100, 0},
+		{"partial hold", 59.75, 1},
+		{"negative", -1, 1},
+		{"mistyped", "60", 1},
+		{"absent", nil, 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given
@@ -82,8 +84,18 @@ func TestCreateWaitIgnoresUnrequestedServerHoldCap(t *testing.T) {
 			sandbox, err := client.Create(t.Context(), "", nil)
 			// Then
 			require.NoError(t, err)
-			require.Len(t, fake.requests(), 2)
-			require.Equal(t, SandboxStateStarted, sandbox.State())
+			require.Len(t, fake.requests(), tc.reads+1)
+			if tc.reads == 0 {
+				require.Equal(t, SandboxStateCreating, sandbox.State())
+			} else {
+				require.Equal(t, SandboxStateStarted, sandbox.State())
+			}
+			if tc.name == "partial hold" {
+				millis, parseErr := strconv.Atoi(fake.requests()[1].Query.Get("timeout_ms"))
+				require.NoError(t, parseErr)
+				require.Positive(t, millis)
+				require.LessOrEqual(t, millis, 250)
+			}
 		})
 	}
 }

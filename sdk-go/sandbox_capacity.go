@@ -13,26 +13,30 @@ import (
 // retrySandboxCapacity retries only definitive capacity refusals of sandbox
 // create, start and resume submissions. The budget admits attempts; it never
 // cuts short an admitted POST, whose actual outcome must remain observable.
-func (c *Client) retrySandboxCapacity(ctx context.Context, request apiRequest, budget time.Duration) error {
+// The returned retry time excludes the final attempt's duration.
+func (c *Client) retrySandboxCapacity(
+	ctx context.Context, request apiRequest, budget time.Duration,
+) (time.Duration, error) {
 	started := time.Now()
+	attemptStarted := started
 	backoff := time.Second
 	for {
 		err := c.api().do(ctx, request)
 		if err != nil && ctx.Err() != nil {
-			return transportError(ctx, ctx.Err())
+			return attemptStarted.Sub(started), transportError(ctx, ctx.Err())
 		}
 		var failure *Error
 		if !errors.As(err, &failure) {
-			return err
+			return attemptStarted.Sub(started), err
 		}
 		switch failure.StatusCode {
 		case http.StatusServiceUnavailable:
 		case http.StatusTooManyRequests:
 			if failure.Code == CodeLimitExceeded {
-				return err
+				return attemptStarted.Sub(started), err
 			}
 		default:
-			return err
+			return attemptStarted.Sub(started), err
 		}
 		delay := failure.RetryAfter
 		if !failure.retryAfterSet {
@@ -42,16 +46,18 @@ func (c *Client) retrySandboxCapacity(ctx context.Context, request apiRequest, b
 		// Do not wait for a retry the remaining window cannot admit.
 		// NoWait is negative, so it never admits even a zero-delay retry.
 		if budget != WaitForever && budget-time.Since(started) <= delay {
-			return err
+			return attemptStarted.Sub(started), err
 		}
 		if pauseErr := artifactPause(ctx, c, delay); pauseErr != nil {
-			return pauseErr
+			return attemptStarted.Sub(started), pauseErr
 		}
 		if ctx.Err() != nil {
-			return transportError(ctx, ctx.Err())
+			return attemptStarted.Sub(started), transportError(ctx, ctx.Err())
 		}
-		if budget != WaitForever && time.Since(started) >= budget {
-			return err
+		nextAttempt := time.Now()
+		if budget != WaitForever && nextAttempt.Sub(started) >= budget {
+			return attemptStarted.Sub(started), err
 		}
+		attemptStarted = nextAttempt
 	}
 }

@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"net/http"
+	"strconv"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -59,7 +60,7 @@ func TestCapacity_whenBudgetOrBackoffVaries(t *testing.T) {
 	}
 }
 
-func TestCapacity_whenAcceptedSubmissionSpendsRemainingBudget(t *testing.T) {
+func TestCapacity_whenAcceptedSubmissionOutlastsBudget_stillWaits(t *testing.T) {
 	for _, call := range capacityCalls() {
 		t.Run(call.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -87,16 +88,10 @@ func TestCapacity_whenAcceptedSubmissionSpendsRemainingBudget(t *testing.T) {
 				// When the second POST outlasts a two-second admission window.
 				err := call.call(t.Context(), sandbox, 2*time.Second)
 				// Then its actual acceptance is never replaced by the old 503.
-				if call.name == "start" || call.name == "resume" ||
-					call.name == "start by id" || call.name == "resume by id" {
-					require.ErrorIs(t, err, ErrRequestTimeout)
-					require.NotErrorIs(t, err, ErrServiceUnavailable)
-				} else {
-					require.NoError(t, err)
-				}
+				require.NoError(t, err)
 				require.Equal(t, 4*time.Second, time.Since(started))
 				require.Equal(t, 2, posts)
-				require.Zero(t, reads)
+				require.Equal(t, 1, reads)
 			})
 		})
 	}
@@ -126,20 +121,22 @@ func TestCapacity_whenReadinessUsesRemainingBudget(t *testing.T) {
 						return
 					}
 					<-time.After(time.Second)
-					writeJSON(t, w, map[string]any{"id": "sbx", "status": "pending", "wait_cap_seconds": 60})
+					writeJSON(t, w, map[string]any{"id": "sbx", "status": "pending", "wait_cap_seconds": 1})
 				})
 				started := time.Now()
-				// When a five-second budget includes both POSTs and the pause.
+				// When a five-second budget charges only the refusal and pause.
 				err := call.call(t.Context(), sandbox, 5*time.Second)
-				// Then readiness has two seconds, not a fresh five-second budget.
+				// Then acceptance takes no budget; creates also subtract the hold cap.
+				readiness := 2 * time.Second
 				if call.name == "start" || call.name == "resume" ||
 					call.name == "start by id" || call.name == "resume by id" {
 					require.ErrorIs(t, err, ErrRequestTimeout)
+					readiness = 3 * time.Second
 				} else {
 					require.NoError(t, err)
 				}
-				require.Equal(t, 5*time.Second, time.Since(started))
-				require.Equal(t, "2000", readHold)
+				require.Equal(t, 3*time.Second+readiness, time.Since(started))
+				require.Equal(t, strconv.FormatInt(readiness.Milliseconds(), 10), readHold)
 				require.Equal(t, 2, posts)
 			})
 		})
@@ -184,6 +181,41 @@ func TestCapacity_whenCallerOrClientEndsDuringPause(t *testing.T) {
 				}
 				require.ErrorIs(t, err, want)
 				require.Equal(t, 1, posts)
+			})
+		})
+	}
+}
+
+func TestCapacity_whenFirstAttemptIsAccepted_readinessGetsFullBudget(t *testing.T) {
+	for _, call := range capacityCalls() {
+		t.Run(call.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a slow accepted POST with no capacity refusal or hold cap.
+				var readHold string
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if capacityBuildResponse(t, w, r) {
+						return
+					}
+					if r.Method == http.MethodGet {
+						readHold = r.URL.Query().Get("timeout_ms")
+						<-r.Context().Done()
+						return
+					}
+					<-time.After(3 * time.Second)
+					writeJSON(t, w, map[string]string{"id": "sbx", "status": "pending"})
+				})
+				started := time.Now()
+				// When readiness has a five-second budget.
+				err := call.call(t.Context(), sandbox, 5*time.Second)
+				// Then all five seconds follow acceptance, including start/resume.
+				if call.name == "start" || call.name == "resume" ||
+					call.name == "start by id" || call.name == "resume by id" {
+					require.ErrorIs(t, err, ErrRequestTimeout)
+				} else {
+					require.NoError(t, err)
+				}
+				require.Equal(t, "5000", readHold)
+				require.Equal(t, 8*time.Second, time.Since(started))
 			})
 		})
 	}
