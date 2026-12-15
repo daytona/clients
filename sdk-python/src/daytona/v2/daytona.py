@@ -809,6 +809,9 @@ class AsyncDaytona:
         ``build_timeout`` raises :class:`ImageBuildTimeoutError` (a
         :class:`RequestTimeoutError`); both carry the image's ``image_id``, and
         in both cases no sandbox exists (the timed-out build keeps running).
+        Exhausting ``create_timeout_seconds`` while the image is pending, or
+        finding less than one second left when it is ready, also raises
+        :class:`ImageBuildTimeoutError` with ``image_id`` and creates no sandbox.
         A suspended organization (:class:`OrgSuspendedError`) or a project at
         its monthly budget (:class:`ProjectBudgetExceededError`) refuses a new
         Dockerfile build; a bare registry builder is an import, not refused
@@ -818,10 +821,13 @@ class AsyncDaytona:
         remaining budget. ``wait_seconds`` is the create's own wait, and the
         create never raises because of how that wait ended.
 
-        An explicit positive ``create_timeout_seconds`` is one budget for
-        waiting for a builder and then for sandbox capacity. The build's run
-        time is not counted. Omitted or ``None`` leaves the server default,
-        and ``-1`` the server maximum, for the sandbox step only.
+        For a Dockerfile build, an explicit positive ``create_timeout_seconds``
+        is one budget for waiting for a builder and then for sandbox capacity.
+        The build's reported run time is not counted; when the image reports
+        no last build, the whole image wait counts. Omitted or ``None`` leaves
+        the server default, and ``-1`` the server maximum, for the sandbox step
+        only. An explicit ``0`` raises :class:`BadRequestError` before build
+        submission, for any builder.
         For a bare registry import, only ``build_timeout`` bounds the image
         wait; the full create timeout applies to the sandbox step.
 
