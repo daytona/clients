@@ -923,6 +923,12 @@ the sandbox create can refuse. The
 create then gets the full, independent
 `wait_seconds` budget and takes the same keywords as `create()`.
 
+An explicit positive `create_timeout_seconds` is one budget for the image's
+wait for a builder plus the sandbox's wait for capacity. The build's run time
+is not counted. Omitted or `None` leaves the server default, and `-1` the
+server maximum, for the sandbox step only. If the image's wait uses up that
+budget, `ImageBuildTimeoutError` is raised without creating a sandbox.
+
 ```python
 from daytona.v2 import ImageBuilder, Resources
 
