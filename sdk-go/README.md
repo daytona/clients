@@ -369,6 +369,8 @@ counted. Omitting it leaves the server default, and `WaitForever` the server
 maximum, for the sandbox step only. If the image's wait
 uses up that budget, `*ImageBuildTimeoutError` is returned without creating a
 sandbox.
+Bare registry imports keep the full sandbox `CreateTimeout` because pulling and
+conversion time cannot be distinguished from builder queueing.
 
 To keep the image for reuse, use `Images().BuildAndWait` instead. You can also
 import a registry image once with `Images().Pull`, then create from its name or ID:

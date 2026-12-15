@@ -771,6 +771,8 @@ wait for a builder plus the sandbox's wait for capacity. The build's run time
 is not counted. Omitting it leaves the server default, and `-1` the server
 maximum, for the sandbox step only. If the image's wait uses up that budget,
 `ImageBuildTimeoutError` is thrown without creating a sandbox.
+Bare registry imports keep the full sandbox create timeout because their
+pull/conversion wait cannot be distinguished from the build queue.
 
 In Node.js, a builder can copy local files into the image. `addLocalFile`,
 `addLocalDir` and `pipInstallFromRequirements` check the path when they are

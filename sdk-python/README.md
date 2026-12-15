@@ -928,6 +928,8 @@ wait for a builder plus the sandbox's wait for capacity. The build's run time
 is not counted. Omitted or `None` leaves the server default, and `-1` the
 server maximum, for the sandbox step only. If the image's wait uses up that
 budget, `ImageBuildTimeoutError` is raised without creating a sandbox.
+Bare registry imports keep the full sandbox create timeout because their pull
+and conversion time cannot be separated from queue time.
 
 ```python
 from daytona.v2 import ImageBuilder, Resources
