@@ -31,7 +31,8 @@ type CreateFromBuildOptions struct {
 //
 // BuildTimeout has its own readiness budget; it never consumes the sandbox's
 // Wait budget. For a Dockerfile build, a positive CreateTimeout covers builder
-// queueing and sandbox capacity waiting, excluding build execution. Its clock starts after build
+// queueing and sandbox capacity waiting, excluding the build's reported run time
+// (with no LastBuild reported, the whole image wait counts). Its clock starts after build
 // submission and the initial lookup. While the image is pending, it also bounds
 // readiness polls. Once any non-pending state is observed, including an unknown
 // state, only BuildTimeout bounds readiness, even if a later report is pending.
@@ -39,7 +40,10 @@ type CreateFromBuildOptions struct {
 // is deducted from CreateTimeout, rounding the remainder down to whole seconds.
 // That remaining budget replaces the positive CreateTimeout for sandbox create;
 // the sandbox's Wait budget is unchanged.
-// If less than one second remains, no sandbox is created. An omitted
+// Spending the budget while pending or finding less than one second left at
+// readiness returns ImageBuildTimeoutError with ImageID and creates no sandbox.
+// An explicit zero CreateTimeout returns ErrBadRequest before build submission,
+// for any builder. An omitted
 // CreateTimeout leaves the server default for the sandbox step only;
 // WaitForever (-1 on the wire) selects its server maximum for that step only.
 // For a bare registry import, only BuildTimeout bounds the image wait; the full
