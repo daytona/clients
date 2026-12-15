@@ -130,12 +130,20 @@ image or snapshot will succeed without a conflict. Callers must still handle
 
 ### Create, fork and public metadata
 
-After a create or fork POST succeeds, the call returns its handle however the
-readiness wait ends, including any `DaytonaError` from a wait read. Non-SDK
-errors propagate; the options take no cancellation signal. A raised create or fork means the request itself failed, except for
-`SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
-carry the idempotency key because a sandbox may exist) and an unexpected
-non-SDK error during the wait.
+After a create POST succeeds, `failed`, `lost`, `deleting` or `deleted` in
+its response throws `SandboxTerminalStateError` before any wait, even with
+`waitSeconds: 0`. A terminal readiness wait throws the same error with
+`operation: 'create'`, preserving its public state, wire status and reason.
+A not-found during that wait becomes state `destroyed`, without inventing a
+wire status. Every `SandboxTerminalStateError` exposes readonly `sandboxId`
+for recovery. Named get-or-create retains the failed sandbox until it is
+deleted, so retrying the same create does not replace it.
+Other SDK wait errors (a spent budget or a failed read) return the handle.
+Cancellation and non-SDK errors propagate; the options take no cancellation
+signal. Fork is unchanged: after its POST succeeds, any SDK wait failure
+returns its handle. Create request failures still throw;
+`SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` carry
+the idempotency key because a sandbox may exist.
 Create uses whole-second
 `waitSeconds`; fork permits fractions and uses `0` to skip waiting. Forks
 refresh the source before submission when waiting (`forkWaitStates`, as
