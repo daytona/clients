@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
 set -euo pipefail
 
 # Encodes path parameters of generated Ruby API clients as one path segment
@@ -18,9 +20,12 @@ API_DIR="$1"
 
 grep -q "CGI.escape(" "$API_DIR"/*.rb || { echo "ERROR: no CGI.escape path parameters found in $API_DIR" >&2; exit 1; }
 
-sed -i -E "s/CGI\.escape\(([a-z_]+)\.to_s\)/CGI.escape(\1.to_s).gsub('+', '%20')/g" "$API_DIR"/*.rb
+sed -i -E "s/CGI\.escape\(([a-z_]+)\.to_s\)(\.gsub\('\+', '%20'\))?/CGI.escape(\1.to_s).gsub('+', '%20')/g" "$API_DIR"/*.rb
 
-if grep -n "CGI.escape(" "$API_DIR"/*.rb | grep -v "\.gsub('+', '%20')"; then
-  echo "ERROR: CGI.escape calls left without %20 spaces in $API_DIR" >&2
+# Count calls, not lines: one line can hold several CGI.escape calls.
+total=$(cat "$API_DIR"/*.rb | grep -o "CGI\.escape(" | wc -l)
+rewritten=$(cat "$API_DIR"/*.rb | grep -oE "CGI\.escape\([a-z_]+\.to_s\)\.gsub\('\+', '%20'\)" | wc -l)
+if [ "$total" -ne "$rewritten" ]; then
+  echo "ERROR: $((total - rewritten)) of $total CGI.escape calls left without %20 spaces in $API_DIR" >&2
   exit 1
 fi

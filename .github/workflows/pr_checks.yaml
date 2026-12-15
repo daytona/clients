@@ -255,6 +255,8 @@ jobs:
         run: bash hack/homebrew-tap-dispatch.test.sh
       - name: CLI release assets and the install-v0 scripts
         run: bash cli/hack/stage-release-assets.test.sh
+      - name: Ruby client path parameter postprocess
+        run: bash hack/ruby-client/postprocess.test.sh
 
   license-check:
     name: License headers
