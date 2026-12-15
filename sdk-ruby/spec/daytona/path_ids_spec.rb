@@ -237,6 +237,27 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
         expect { process.create_pty_session(id:) }.to raise_error(Daytona::Sdk::BadRequestError)
         expect(server.targets(1, wait: 0.2)).to be_empty
       end
+
+      it "refuses #{id.inspect} in every generated-client call that takes a session, command or PTY id" do
+        size = Daytona::PtySize.new(cols: 80, rows: 24)
+        req = Daytona::SessionExecuteRequest.new(command: 'echo')
+        calls = {
+          create_session: -> { process.create_session(id) },
+          get_session: -> { process.get_session(id) },
+          get_session_command_session: -> { process.get_session_command(session_id: id, command_id: 'c1') },
+          get_session_command_command: -> { process.get_session_command(session_id: 's1', command_id: id) },
+          execute_session_command: -> { process.execute_session_command(session_id: id, req:) },
+          send_input_session: -> { process.send_session_command_input(session_id: id, command_id: 'c1', data: 'x') },
+          send_input_command: -> { process.send_session_command_input(session_id: 's1', command_id: id, data: 'x') },
+          delete_session: -> { process.delete_session(id) },
+          resize_pty_session: -> { process.resize_pty_session(id, size) },
+          delete_pty_session: -> { process.delete_pty_session(id) },
+          get_pty_session_info: -> { process.get_pty_session_info(id) }
+        }
+
+        calls.each_value { |call| expect(&call).to raise_error(Daytona::Sdk::BadRequestError) }
+        expect(server.targets(1, wait: 0.2)).to be_empty
+      end
     end
 
     ['.', '..', ' ', "\u00A0"].each do |id|

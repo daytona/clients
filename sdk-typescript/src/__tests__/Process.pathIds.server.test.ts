@@ -182,6 +182,37 @@ describe('Process hand-built toolbox URLs keep ids in one path segment', () => {
     expect(toolbox.requests).toEqual([])
   })
 
+  it.each(refusedIds)(
+    'refuses %j in every generated-client call that takes a session, command or PTY id',
+    async (id) => {
+      toolbox = await startToolbox()
+      const process = processFor(toolbox.basePath)
+      const calls: Array<[string, () => Promise<unknown>]> = [
+        ['createSession', () => process.createSession(id)],
+        ['getSession', () => process.getSession(id)],
+        ['getSessionCommand(session)', () => process.getSessionCommand(id, 'c1')],
+        ['getSessionCommand(command)', () => process.getSessionCommand('s1', id)],
+        ['executeSessionCommand', () => process.executeSessionCommand(id, { command: 'echo' })],
+        ['sendSessionCommandInput(session)', () => process.sendSessionCommandInput(id, 'c1', 'x')],
+        ['sendSessionCommandInput(command)', () => process.sendSessionCommandInput('s1', id, 'x')],
+        ['deleteSession', () => process.deleteSession(id)],
+        ['getPtySessionInfo', () => process.getPtySessionInfo(id)],
+        ['killPtySession', () => process.killPtySession(id)],
+        ['resizePtySession', () => process.resizePtySession(id, 80, 24)],
+      ]
+
+      const outcomes: Record<string, string> = {}
+      for (const [name, call] of calls) {
+        outcomes[name] = await call().then(
+          () => 'resolved',
+          (e: unknown) => (e instanceof DaytonaInvalidArgumentError ? 'refused' : String(e)),
+        )
+      }
+      expect(outcomes).toEqual(Object.fromEntries(calls.map(([name]) => [name, 'refused'])))
+      expect(toolbox.requests).toEqual([])
+    },
+  )
+
   it.each(refusedIds)('refuses a toolbox-returned id %j before the follow-up request', async (id) => {
     toolbox = await startToolbox({ cmdId: id, sessions: [{ id }] })
     const process = processFor(toolbox.basePath)

@@ -248,6 +248,38 @@ func TestHandBuiltToolboxURLsRefuseUnusableIDs(t *testing.T) {
 	}
 }
 
+func TestGeneratedClientCallsRefuseUnusableIDs(t *testing.T) {
+	for _, id := range pathIDsRefused {
+		t.Run(id, func(t *testing.T) {
+			tb := newPathIDsToolbox(t, map[string]any{})
+			service := tb.service()
+			ctx := context.Background()
+			calls := map[string]func() error{
+				"CreateSession": func() error { return service.CreateSession(ctx, id) },
+				"GetSession":    func() error { _, err := service.GetSession(ctx, id); return err },
+				"DeleteSession": func() error { return service.DeleteSession(ctx, id) },
+				"ExecuteSessionCommand": func() error {
+					_, err := service.ExecuteSessionCommand(ctx, id, "echo", true, false)
+					return err
+				},
+				"GetSessionCommand(session)": func() error { _, err := service.GetSessionCommand(ctx, id, "c1"); return err },
+				"GetSessionCommand(command)": func() error { _, err := service.GetSessionCommand(ctx, "s1", id); return err },
+				"GetPtySessionInfo":          func() error { _, err := service.GetPtySessionInfo(ctx, id); return err },
+				"KillPtySession":             func() error { return service.KillPtySession(ctx, id) },
+				"ResizePtySession": func() error {
+					_, err := service.ResizePtySession(ctx, id, types.PtySize{Cols: 80, Rows: 24})
+					return err
+				},
+			}
+			for name, call := range calls {
+				err := call()
+				assert.True(t, stderrors.Is(err, errors.ErrBadRequest), "%s: want a 400-class error, got %v", name, err)
+			}
+			assert.Empty(t, tb.recorded())
+		})
+	}
+}
+
 func TestToolboxReturnedUnusableIDsAreRefused(t *testing.T) {
 	// JSON cannot carry invalid UTF-8, so a response holds only the other refused forms.
 	for _, id := range []string{"", ".", "..", " ", "\u00a0"} {

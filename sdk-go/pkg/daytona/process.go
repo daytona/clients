@@ -320,6 +320,9 @@ func convertCodeRunCharts(charts []toolbox.Chart) []types.Chart {
 // Returns an error if session creation fails.
 func (p *ProcessService) CreateSession(ctx context.Context, sessionID string) error {
 	return withInstrumentationVoid(ctx, p.otel, "Process", "CreateSession", func(ctx context.Context) error {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return err
+		}
 		req := toolbox.NewCreateSessionRequest(sessionID)
 		httpResp, err := p.toolboxClient.ProcessAPI.CreateSession(ctx).Request(*req).Execute()
 		if err != nil {
@@ -349,6 +352,9 @@ func (p *ProcessService) CreateSession(ctx context.Context, sessionID string) er
 // Returns an error if the session doesn't exist.
 func (p *ProcessService) GetSession(ctx context.Context, sessionID string) (map[string]any, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "GetSession", func(ctx context.Context) (map[string]any, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.GetSession(ctx, sessionID).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -400,6 +406,9 @@ func (p *ProcessService) GetEntrypointSession(ctx context.Context) (*toolbox.Ses
 // Returns an error if the session doesn't exist or deletion fails.
 func (p *ProcessService) DeleteSession(ctx context.Context, sessionID string) error {
 	return withInstrumentationVoid(ctx, p.otel, "Process", "DeleteSession", func(ctx context.Context) error {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return err
+		}
 		httpResp, err := p.toolboxClient.ProcessAPI.DeleteSession(ctx, sessionID).Execute()
 		if err != nil {
 			return errors.ConvertToolboxError(err, httpResp)
@@ -470,6 +479,9 @@ func (p *ProcessService) ListSessions(ctx context.Context) ([]map[string]any, er
 // Returns command result including id, exitCode (if completed), stdout, and stderr.
 func (p *ProcessService) ExecuteSessionCommand(ctx context.Context, sessionID, command string, runAsync bool, suppressInputEcho bool) (map[string]any, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "ExecuteSessionCommand", func(ctx context.Context) (map[string]any, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
 		req := toolbox.NewSessionExecuteRequest(command)
 		req.SetRunAsync(runAsync)
 		req.SetSuppressInputEcho(suppressInputEcho)
@@ -517,6 +529,12 @@ func (p *ProcessService) ExecuteSessionCommand(ctx context.Context, sessionID, c
 // Returns command status including id, command text, and exitCode (if completed).
 func (p *ProcessService) GetSessionCommand(ctx context.Context, sessionID, commandID string) (map[string]any, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "GetSessionCommand", func(ctx context.Context) (map[string]any, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
+		if _, err := pathSegment(commandID, "commandID"); err != nil {
+			return nil, err
+		}
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.GetSessionCommand(ctx, sessionID, commandID).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -953,6 +971,9 @@ func (p *ProcessService) ListPtySessions(ctx context.Context) ([]*types.PtySessi
 // Returns [types.PtySessionInfo] with session details, or an error.
 func (p *ProcessService) GetPtySessionInfo(ctx context.Context, sessionID string) (*types.PtySessionInfo, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "GetPtySessionInfo", func(ctx context.Context) (*types.PtySessionInfo, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.GetPtySession(ctx, sessionID).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -980,6 +1001,9 @@ func (p *ProcessService) GetPtySessionInfo(ctx context.Context, sessionID string
 // Returns an error if the session doesn't exist or termination fails.
 func (p *ProcessService) KillPtySession(ctx context.Context, sessionID string) error {
 	return withInstrumentationVoid(ctx, p.otel, "Process", "KillPtySession", func(ctx context.Context) error {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return err
+		}
 		_, httpResp, err := p.toolboxClient.ProcessAPI.DeletePtySession(ctx, sessionID).Execute()
 		if err != nil {
 			return errors.ConvertToolboxError(err, httpResp)
@@ -1009,6 +1033,9 @@ func (p *ProcessService) KillPtySession(ctx context.Context, sessionID string) e
 // Returns updated [types.PtySessionInfo], or an error.
 func (p *ProcessService) ResizePtySession(ctx context.Context, sessionID string, ptySize types.PtySize) (*types.PtySessionInfo, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "ResizePtySession", func(ctx context.Context) (*types.PtySessionInfo, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
 		req := toolbox.NewPtyResizeRequest(int32(ptySize.Cols), int32(ptySize.Rows))
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.ResizePtySession(ctx, sessionID).Request(*req).Execute()
 		if err != nil {

@@ -18,11 +18,10 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
@@ -42,20 +41,19 @@ class ProcessPathIdsTest {
     private final List<String> requests = new CopyOnWriteArrayList<String>();
     private volatile String body = "{}";
 
-    static Stream<String> unsafeIds() {
+    /** Each id with the one path segment it must become, written out literally. */
+    static Stream<Arguments> unsafeIds() {
         return Stream.of(
-                "../../../sandbox-b/process/pty/x",
-                "../../../../../sandbox-b/process/session/s/command/c",
-                "..%2F..%2F..%2Fsandbox-b",
-                "x/../../..",
-                "x?follow=false",
-                "x#frag",
-                "a b");
+                Arguments.of("../../../sandbox-b/process/pty/x", "..%2F..%2F..%2Fsandbox-b%2Fprocess%2Fpty%2Fx"),
+                Arguments.of("../../../../../sandbox-b/process/session/s/command/c",
+                        "..%2F..%2F..%2F..%2F..%2Fsandbox-b%2Fprocess%2Fsession%2Fs%2Fcommand%2Fc"),
+                Arguments.of("..%2F..%2F..%2Fsandbox-b", "..%252F..%252F..%252Fsandbox-b"),
+                Arguments.of("x/../../..", "x%2F..%2F..%2F.."),
+                Arguments.of("x?follow=false", "x%3Ffollow%3Dfalse"),
+                Arguments.of("x#frag", "x%23frag"),
+                Arguments.of("a b", "a%20b"));
     }
 
-    private static String encoded(String id) {
-        return URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20").replace("*", "%2A").replace("%7E", "~");
-    }
 
     /** JSON string content for {@code id}: characters outside printable ASCII as JSON escapes. */
     private static String jsonText(String id) {
@@ -118,7 +116,7 @@ class ProcessPathIdsTest {
 
     @ParameterizedTest
     @MethodSource("unsafeIds")
-    void connectPtyKeepsIdInOneSegmentAndHandleReusesIt(String id) {
+    void connectPtyKeepsIdInOneSegmentAndHandleReusesIt(String id, String segment) {
         body = ptyInfo("pty");
         PtyHandle handle = process().connectPty(id);
         handle.resize(100, 30);
@@ -126,23 +124,23 @@ class ProcessPathIdsTest {
         handle.disconnect();
 
         assertThat(requests).containsExactly(
-                PREFIX + "process/pty/" + encoded(id) + "/connect",
-                PREFIX + "process/pty/" + encoded(id) + "/resize",
-                PREFIX + "process/pty/" + encoded(id));
+                PREFIX + "process/pty/" + segment + "/connect",
+                PREFIX + "process/pty/" + segment + "/resize",
+                PREFIX + "process/pty/" + segment);
     }
 
     @ParameterizedTest
     @MethodSource("unsafeIds")
-    void streamingSessionCommandLogsKeepIdsInOneSegment(String id) {
+    void streamingSessionCommandLogsKeepIdsInOneSegment(String id, String segment) {
         process().getSessionCommandLogs(id, id, chunk -> { }, chunk -> { });
 
         assertThat(requests).containsExactly(
-                PREFIX + "process/session/" + encoded(id) + "/command/" + encoded(id) + "/logs?follow=true");
+                PREFIX + "process/session/" + segment + "/command/" + segment + "/logs?follow=true");
     }
 
     @ParameterizedTest
     @MethodSource("unsafeIds")
-    void commandIdReturnedByToolboxIsStreamedUnderSandboxPrefix(String cmdId) {
+    void commandIdReturnedByToolboxIsStreamedUnderSandboxPrefix(String cmdId, String segment) {
         body = "{\"cmdId\":\"" + cmdId + "\"}";
         Process process = process();
 
@@ -152,12 +150,12 @@ class ProcessPathIdsTest {
         assertThat(returned).isEqualTo(cmdId);
         assertThat(requests).containsExactly(
                 PREFIX + "process/session/s1/exec",
-                PREFIX + "process/session/s1/command/" + encoded(cmdId) + "/logs?follow=true");
+                PREFIX + "process/session/s1/command/" + segment + "/logs?follow=true");
     }
 
     @ParameterizedTest
     @MethodSource("unsafeIds")
-    void ptyIdListedByToolboxIsConnectedUnderSandboxPrefix(String id) {
+    void ptyIdListedByToolboxIsConnectedUnderSandboxPrefix(String id, String segment) {
         body = "{\"sessions\":[" + ptyInfo(id) + "]}";
         Process process = process();
 
@@ -167,7 +165,7 @@ class ProcessPathIdsTest {
 
         assertThat(requests).containsExactly(
                 PREFIX + "process/pty",
-                PREFIX + "process/pty/" + encoded(id) + "/connect");
+                PREFIX + "process/pty/" + segment + "/connect");
     }
 
     @ParameterizedTest
@@ -186,6 +184,28 @@ class ProcessPathIdsTest {
             assertThatThrownBy(() -> process.createPty(new PtyCreateOptions().setId(id)))
                     .isInstanceOf(DaytonaBadRequestException.class);
         }
+        assertThat(requests).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ".", "..", " ", "\u00a0", "a\ud800"})
+    void generatedClientCallsRefuseUnusableIds(String id) {
+        Process process = process();
+        java.util.Map<String, Runnable> calls = new java.util.LinkedHashMap<>();
+        calls.put("createSession", () -> process.createSession(id));
+        calls.put("getSession", () -> process.getSession(id));
+        calls.put("executeSessionCommand", () -> process.executeSessionCommand(id, new SessionExecuteRequest("echo", true)));
+        calls.put("getSessionCommand(session)", () -> process.getSessionCommand(id, "c1"));
+        calls.put("getSessionCommand(command)", () -> process.getSessionCommand("s1", id));
+        calls.put("sendSessionCommandInput(session)", () -> process.sendSessionCommandInput(id, "c1", "x"));
+        calls.put("sendSessionCommandInput(command)", () -> process.sendSessionCommandInput("s1", id, "x"));
+        calls.put("deleteSession", () -> process.deleteSession(id));
+        calls.put("getPtySessionInfo", () -> process.getPtySessionInfo(id));
+        calls.put("resizePtySession", () -> process.resizePtySession(id, 80, 24));
+        calls.put("killPtySession", () -> process.killPtySession(id));
+
+        calls.forEach((name, call) -> assertThatThrownBy(call::run).as(name)
+                .isInstanceOf(DaytonaBadRequestException.class));
         assertThat(requests).isEmpty();
     }
 

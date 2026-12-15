@@ -267,6 +267,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async createSession(sessionId: string): Promise<void> {
+    pathSegment(sessionId, 'sessionId')
     await this.apiClient.createSession({
       sessionId,
     })
@@ -287,6 +288,7 @@ export class Process {
    * });
    */
   public async getSession(sessionId: string): Promise<Session> {
+    pathSegment(sessionId, 'sessionId')
     const response = await this.apiClient.getSession(sessionId)
     return response.data
   }
@@ -327,6 +329,8 @@ export class Process {
    */
   @WithInstrumentation()
   public async getSessionCommand(sessionId: string, commandId: string): Promise<Command> {
+    pathSegment(sessionId, 'sessionId')
+    pathSegment(commandId, 'commandId')
     const response = await this.apiClient.getSessionCommand(sessionId, commandId)
     return response.data
   }
@@ -369,6 +373,7 @@ export class Process {
     req: SessionExecuteRequest,
     timeout?: number,
   ): Promise<SessionExecuteResponse> {
+    pathSegment(sessionId, 'sessionId')
     const response = await this.apiClient.sessionExecuteCommand(
       sessionId,
       req,
@@ -502,6 +507,8 @@ export class Process {
    * @returns {Promise<void>}
    */
   public async sendSessionCommandInput(sessionId: string, commandId: string, data: string): Promise<void> {
+    pathSegment(sessionId, 'sessionId')
+    pathSegment(commandId, 'commandId')
     await this.apiClient.sendInput(sessionId, commandId, { data })
   }
 
@@ -537,6 +544,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async deleteSession(sessionId: string): Promise<void> {
+    pathSegment(sessionId, 'sessionId')
     await this.apiClient.deleteSession(sessionId)
   }
 
@@ -742,6 +750,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async getPtySessionInfo(sessionId: string): Promise<PtySessionInfo> {
+    pathSegment(sessionId, 'sessionId')
     return (await this.apiClient.getPtySession(sessionId)).data
   }
 
@@ -772,6 +781,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async killPtySession(sessionId: string): Promise<void> {
+    pathSegment(sessionId, 'sessionId')
     await this.apiClient.deletePtySession(sessionId)
   }
 
@@ -802,6 +812,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async resizePtySession(sessionId: string, cols: number, rows: number): Promise<PtySessionInfo> {
+    pathSegment(sessionId, 'sessionId')
     return (await this.apiClient.resizePtySession(sessionId, { cols, rows })).data
   }
 }

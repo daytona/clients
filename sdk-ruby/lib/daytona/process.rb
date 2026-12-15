@@ -138,6 +138,7 @@ module Daytona
     #   # Do work...
     #   sandbox.process.delete_session(session_id)
     def create_session(session_id)
+      Util.path_segment(session_id, 'session_id')
       toolbox_api.create_session(DaytonaToolboxApiClient::CreateSessionRequest.new(session_id:))
     rescue *Sdk::API_ERROR_CLASSES => e
       raise Sdk.wrap_error(e, 'Failed to create session')
@@ -154,6 +155,7 @@ module Daytona
     #     puts "Command: #{cmd.command}"
     #   end
     def get_session(session_id)
+      Util.path_segment(session_id, 'session_id')
       toolbox_api.get_session(session_id)
     rescue *Sdk::API_ERROR_CLASSES => e
       raise Sdk.wrap_error(e, 'Failed to get session')
@@ -186,6 +188,8 @@ module Daytona
     #     puts "Command #{cmd.command} completed successfully"
     #   end
     def get_session_command(session_id:, command_id:)
+      Util.path_segment(session_id, 'session_id')
+      Util.path_segment(command_id, 'command_id')
       toolbox_api.get_session_command(session_id, command_id)
     rescue *Sdk::API_ERROR_CLASSES => e
       raise Sdk.wrap_error(e, 'Failed to get session command')
@@ -215,6 +219,7 @@ module Daytona
     #   puts "Command stdout: #{result.stdout}"
     #   puts "Command stderr: #{result.stderr}"
     def execute_session_command(session_id:, req:) # rubocop:disable Metrics/MethodLength
+      Util.path_segment(session_id, 'session_id')
       response = toolbox_api.session_execute_command(
         session_id,
         DaytonaToolboxApiClient::SessionExecuteRequest.new(command: req.command, run_async: req.run_async,
@@ -411,6 +416,8 @@ module Daytona
     # @param data [String] Input data to send to the command
     # @return [void]
     def send_session_command_input(session_id:, command_id:, data:)
+      Util.path_segment(session_id, 'session_id')
+      Util.path_segment(command_id, 'command_id')
       toolbox_api.send_input(
         session_id,
         command_id,
@@ -447,6 +454,7 @@ module Daytona
     #   # Clean up when done
     #   sandbox.process.delete_session("temp-session")
     def delete_session(session_id)
+      Util.path_segment(session_id, 'session_id')
       toolbox_api.delete_session(session_id)
     rescue *Sdk::API_ERROR_CLASSES => e
       raise Sdk.wrap_error(e, 'Failed to delete session')
@@ -567,6 +575,7 @@ module Daytona
     #   session_info = sandbox.process.resize_pty_session("my-pty", pty_size)
     #   puts "PTY resized to #{session_info.cols}x#{session_info.rows}"
     def resize_pty_session(session_id, pty_size)
+      Util.path_segment(session_id, 'session_id')
       toolbox_api.resize_pty_session(
         session_id,
         DaytonaToolboxApiClient::PtyResizeRequest.new(
@@ -586,6 +595,7 @@ module Daytona
     # @example
     #   sandbox.process.delete_pty_session("my-pty")
     def delete_pty_session(session_id)
+      Util.path_segment(session_id, 'session_id')
       toolbox_api.delete_pty_session(session_id)
     rescue *Sdk::API_ERROR_CLASSES => e
       raise Sdk.wrap_error(e, 'Failed to delete PTY session')
@@ -626,6 +636,7 @@ module Daytona
     #   puts "Working Directory: #{session_info.cwd}"
     #   puts "Terminal Size: #{session_info.cols}x#{session_info.rows}"
     def get_pty_session_info(session_id)
+      Util.path_segment(session_id, 'session_id')
       toolbox_api.get_pty_session(session_id)
     rescue *Sdk::API_ERROR_CLASSES => e
       raise Sdk.wrap_error(e, 'Failed to get PTY session info')
