@@ -812,7 +812,8 @@ throws `SandboxTerminalStateError` on those responses or a terminal state
 reached during its wait; a sandbox no longer found during that wait throws
 the same error with state `destroyed`. Its `operation` is `create`, and its
 `sandboxId` lets you retrieve or delete the sandbox. A spent wait budget or
-an SDK read failure still returns the handle; check its state before doing
+a failed SDK or API read, with no terminal report pending, still returns the
+handle; check its state before doing
 work. Request failures still throw. `createTimeoutSeconds` is the server-side queue/boot budget in
 whole seconds: `-1` asks the server to apply its maximum, and any other value
 must be from 1 to that maximum, which the deployment sets (a day by default);
