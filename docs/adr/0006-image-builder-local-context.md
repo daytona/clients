@@ -153,6 +153,15 @@ absolute or lexically leaves the directory with `..` is a `BadRequestError` nami
 path. Anything that is not a regular
 file, a directory or a symbolic link (a socket, a device, a FIFO) is a
 `BadRequestError` naming the path.
+On Windows, a directory junction, and any other reparse point that names
+another path (a name surrogate), is a link, never a directory: the walk does
+not list it or read through it, also when it is excluded and an ignore-file
+negation would otherwise look inside it, on every supported Python version.
+Python and Go refuse a kept one as
+`unsupported file type in build context: "<path>"` (Python reads the reparse
+attribute and tag of its `lstat()`, which reports a junction as a directory);
+TypeScript, whose runtime lists it as a symbolic link, refuses it because its
+target is absolute (`symbolic link leaves its local source`).
 
 Regular files retain their device and inode identity from entry collection.
 Opening uses no-follow and nonblocking flags where supported, and checks the
