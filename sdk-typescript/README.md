@@ -242,7 +242,7 @@ const sandboxes = await Array.fromAsync(daytona.list()) // Node.js 22+
 
 ## OpenTelemetry and bundled apps
 
-`new Daytona({ otelEnabled: true })` (or `DAYTONA_OTEL_ENABLED=true`) loads the OpenTelemetry SDK and its instrumentation (`@opentelemetry/sdk-node`, `@opentelemetry/instrumentation-http`, the exporter and their dependencies) when the client is created, not when the SDK is imported. Bundlers do not see these packages, so they stay out of your bundle and must be present at runtime. They are installed with `@daytona/sdk`, so this works whenever the app runs next to its `node_modules`. `@opentelemetry/api`, which the SDK uses for its own tracing calls, is imported as usual and bundled like any other dependency.
+`new Daytona({ otelEnabled: true })` (or `DAYTONA_OTEL_ENABLED=true`) loads the OpenTelemetry SDK and its instrumentation (`@opentelemetry/sdk-node`, `@opentelemetry/instrumentation-http`, the exporter and their dependencies) when the client is created, not when the SDK is imported. Bundlers do not see these packages, so they stay out of your bundle and must be present at runtime. They are installed with `@daytona/sdk`, and the SDK looks for them where it is installed itself, then where the app's entry script (the file passed to `node`) resolves its dependencies. A file in the process working directory is never used for this unless that directory is one of these locations, or the app names it with `otelPackagesDir` (below). `@opentelemetry/api`, which the SDK uses for its own tracing calls, is imported as usual and bundled like any other dependency.
 
 Loading them this way needs Node.js 20.16+ or 22.3+ (or Bun or Deno) when the app imports the SDK as an ES module; with `require('@daytona/sdk')` older Node.js versions work too. Apps that do not enable OpenTelemetry need none of this.
 
@@ -267,5 +267,19 @@ module.exports = {
 The paths assume npm or Yarn with a hoisted `node_modules` next to `next.config.js`. With pnpm the packages live under `node_modules/.pnpm`, and in a monorepo they may be hoisted to the workspace root: adjust the paths to where they are installed (relative to the project, or to `outputFileTracingRoot` when you set it).
 
 Leaving `@daytona/sdk` unbundled (for example webpack `externals`) helps only when the deployment installs the SDK's dependencies, such as a server shipped with a full `node_modules`.
+
+Next.js standalone output needs no other setting: `server.js` is the entry script and the include above puts the packages in the `node_modules` next to it. The same holds for any bundle started directly with `node` from a directory that has the packages in its `node_modules` (or a parent's).
+
+A bundle that does not keep the location of `@daytona/sdk` and is started by a launcher in another directory has to name the directory. This is the case when an app that imports the SDK as an ES module is bundled to CommonJS (for example `esbuild --format=cjs`, which leaves `import.meta.url` empty) or by webpack (which fixes the SDK's location at build time), and the bundle then runs under a function runtime such as AWS Lambda or Azure Functions, or under a process manager, whose own entry script lives elsewhere. Install the packages next to the bundle and set `otelPackagesDir` in code to that directory:
+
+```ts
+const daytona = new Daytona({
+  otelEnabled: true,
+  // The directory whose node_modules holds the OpenTelemetry packages (here: next to the bundle).
+  otelPackagesDir: __dirname, // `import.meta.dirname` in an ES module bundle
+})
+```
+
+`otelPackagesDir` must be an absolute path. It is read only from the configuration object, not from the environment or a `.env` file. The SDK still tries its own location first and the entry script last.
 
 Without the packages, creating the client with `otelEnabled` throws a `DaytonaError` that names the missing package and shows this snippet. The other Node-only modules the SDK loads lazily (local files for `Image`, context uploads) are bundled and traced as usual.

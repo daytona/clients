@@ -85,6 +85,9 @@ export interface VolumeMount extends SandboxVolume {
  * @property {string} target - Default region for Sandboxes and Snapshots. A per-call `target` / `regionId` overrides it
  * @property {boolean} otelEnabled - OpenTelemetry tracing enabled.
  * If set, all SDK operations will be traced.
+ * @property {string} [otelPackagesDir] - Absolute path of a directory whose `node_modules` holds the
+ * OpenTelemetry packages, for apps whose bundle does not keep the location of the SDK and that are
+ * started from another directory.
  *
  * @example
  * const config: DaytonaConfig = {
@@ -112,6 +115,16 @@ export interface DaytonaConfig {
   target?: string
   /** Enable OpenTelemetry tracing for SDK operations. */
   otelEnabled?: boolean
+  /**
+   * Absolute path of a directory to load the OpenTelemetry packages from (they are resolved as
+   * if a file in this directory required them, so from its `node_modules` and those of its
+   * parents). The SDK always tries its own location first and the app's entry script last;
+   * set this when neither reaches the packages, for example an app bundled from the SDK's ES
+   * module build into CommonJS (`__dirname`) and started by a function runtime or process
+   * manager from another directory. Only read from this configuration, never from the
+   * environment or a `.env` file.
+   */
+  otelPackagesDir?: string
   /**
    * Observe sandbox state by legacy polling instead of WebSocket event streaming.
    * Defaults to `false`, where state changes are streamed over WebSocket. Can also
@@ -503,14 +516,19 @@ export class Daytona implements AsyncDisposable {
     }
 
     const errPrefix = 'OpenTelemetry instrumentation is not supported: '
-    const { diag, DiagConsoleLogger, DiagLogLevel } = dynamicRequire('@opentelemetry/api', errPrefix)
-    const { NodeSDK } = dynamicRequire('@opentelemetry/sdk-node', errPrefix)
-    const { HttpInstrumentation } = dynamicRequire('@opentelemetry/instrumentation-http', errPrefix)
-    const { BatchSpanProcessor } = dynamicRequire('@opentelemetry/sdk-trace', errPrefix)
-    const { OTLPTraceExporter } = dynamicRequire('@opentelemetry/exporter-trace-otlp-http', errPrefix)
-    const { CompressionAlgorithm } = dynamicRequire('@opentelemetry/otlp-exporter-base', errPrefix)
-    const { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } = dynamicRequire('@opentelemetry/semantic-conventions', errPrefix)
-    const { resourceFromAttributes } = dynamicRequire('@opentelemetry/resources', errPrefix)
+    const from = { packagesDir: config?.otelPackagesDir }
+    const { diag, DiagConsoleLogger, DiagLogLevel } = dynamicRequire('@opentelemetry/api', errPrefix, from)
+    const { NodeSDK } = dynamicRequire('@opentelemetry/sdk-node', errPrefix, from)
+    const { HttpInstrumentation } = dynamicRequire('@opentelemetry/instrumentation-http', errPrefix, from)
+    const { BatchSpanProcessor } = dynamicRequire('@opentelemetry/sdk-trace', errPrefix, from)
+    const { OTLPTraceExporter } = dynamicRequire('@opentelemetry/exporter-trace-otlp-http', errPrefix, from)
+    const { CompressionAlgorithm } = dynamicRequire('@opentelemetry/otlp-exporter-base', errPrefix, from)
+    const { ATTR_SERVICE_NAME, ATTR_SERVICE_VERSION } = dynamicRequire(
+      '@opentelemetry/semantic-conventions',
+      errPrefix,
+      from,
+    )
+    const { resourceFromAttributes } = dynamicRequire('@opentelemetry/resources', errPrefix, from)
 
     diag.setLogger(new DiagConsoleLogger(), DiagLogLevel.INFO)
 

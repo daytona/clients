@@ -9,7 +9,7 @@
 import { DaytonaError } from '../errors/DaytonaError'
 import { nodeImporters, nodeLoaders } from './NodeLoaders'
 import { RUNTIME } from './Runtime'
-import { requireUntraced } from './UntracedRequire'
+import { requireUntraced, type UntracedRequireOptions } from './UntracedRequire'
 
 const loaderMap = {
   tinyglobby: async () => require('tinyglobby'),
@@ -36,14 +36,21 @@ const requireMap = {
   'form-data': () => require('form-data'),
   buffer: () => require('buffer'),
   busboy: () => require('busboy'),
-  '@opentelemetry/api': (): any => requireUntraced('@opentelemetry/api'),
-  '@opentelemetry/sdk-node': (): any => requireUntraced('@opentelemetry/sdk-node'),
-  '@opentelemetry/instrumentation-http': (): any => requireUntraced('@opentelemetry/instrumentation-http'),
-  '@opentelemetry/sdk-trace': (): any => requireUntraced('@opentelemetry/sdk-trace'),
-  '@opentelemetry/exporter-trace-otlp-http': (): any => requireUntraced('@opentelemetry/exporter-trace-otlp-http'),
-  '@opentelemetry/otlp-exporter-base': (): any => requireUntraced('@opentelemetry/otlp-exporter-base'),
-  '@opentelemetry/semantic-conventions': (): any => requireUntraced('@opentelemetry/semantic-conventions'),
-  '@opentelemetry/resources': (): any => requireUntraced('@opentelemetry/resources'),
+  '@opentelemetry/api': (options?: UntracedRequireOptions): any => requireUntraced('@opentelemetry/api', options),
+  '@opentelemetry/sdk-node': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/sdk-node', options),
+  '@opentelemetry/instrumentation-http': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/instrumentation-http', options),
+  '@opentelemetry/sdk-trace': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/sdk-trace', options),
+  '@opentelemetry/exporter-trace-otlp-http': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/exporter-trace-otlp-http', options),
+  '@opentelemetry/otlp-exporter-base': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/otlp-exporter-base', options),
+  '@opentelemetry/semantic-conventions': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/semantic-conventions', options),
+  '@opentelemetry/resources': (options?: UntracedRequireOptions): any =>
+    requireUntraced('@opentelemetry/resources', options),
 }
 
 const validateMap: Record<string, (mod: any) => boolean> = {
@@ -156,15 +163,23 @@ function unwrapInterop(mod: any): any {
   return mod
 }
 
-export function dynamicRequire<K extends keyof RequireMap>(name: K, errorPrefix?: string): ReturnType<RequireMap[K]> {
-  const loader = requireMap[name]
+/**
+ * @param untracedOptions - Where the packages loaded through {@link requireUntraced} may also
+ * be resolved from; the other modules ignore it.
+ */
+export function dynamicRequire<K extends keyof RequireMap>(
+  name: K,
+  errorPrefix?: string,
+  untracedOptions?: UntracedRequireOptions,
+): ReturnType<RequireMap[K]> {
+  const loader: ((options?: UntracedRequireOptions) => unknown) | undefined = requireMap[name]
   if (!loader) {
     throw new DaytonaError(`${errorPrefix || ''} Unknown module "${name}"`)
   }
 
   let mod: any
   try {
-    mod = loadWithNodeLoader(name, loader)
+    mod = loadWithNodeLoader(name, () => loader(untracedOptions))
     mod = unwrapInterop(mod)
   } catch (err) {
     if (err instanceof DaytonaError) throw new DaytonaError(`${errorPrefix || ''}${err.message}`)

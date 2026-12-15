@@ -521,6 +521,9 @@ Configuration options for initializing the Daytona client.
     is provided, and must be set either here or in the environment variable `DAYTONA_ORGANIZATION_ID`.
 - `otelEnabled?` _boolean_ - OpenTelemetry tracing enabled.
     If set, all SDK operations will be traced.
+- `otelPackagesDir?` _string_ - Absolute path of a directory whose `node_modules` holds the
+    OpenTelemetry packages, for apps whose bundle does not keep the location of the SDK and that are
+    started from another directory.
 - `requestTimeoutMs?` _number_ - Maximum time in milliseconds the SDK waits for a single HTTP response before
     failing the request. Applies to the Daytona API client and to the toolbox
     clients of every Sandbox obtained from this Daytona instance. Defaults to
