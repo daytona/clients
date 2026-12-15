@@ -179,9 +179,21 @@ export interface SandboxHandleJSON {
   readonly snapshot?: SnapshotRef
   readonly cpu?: number
   readonly cpuMax?: number
+  /** Memory in MiB, as last reported by the API. */
+  readonly memoryMib?: number
+  /** Memory limit in MiB; absent when not reported. */
+  readonly memoryMaxMib?: number
+  /** Scratch disk in MiB, as last reported by the API. */
+  readonly diskMib?: number
+  /** Scratch disk limit in MiB; absent when not reported. */
+  readonly diskMaxMib?: number
+  /** @deprecated GiB; use memoryMib. */
   readonly memory?: number
+  /** @deprecated GiB; use memoryMaxMib. */
   readonly memoryMax?: number
+  /** @deprecated GiB; use diskMib. */
   readonly disk?: number
+  /** @deprecated GiB; use diskMaxMib. */
   readonly diskMax?: number
   readonly state?: SandboxState
   readonly rawState?: string
@@ -305,33 +317,48 @@ export interface SnapshotRef {
 }
 
 /**
- * Sandbox resources; CPU is cores (1 core = 2 vCPUs), memory and disk are GiB.
- * `cpu`/`memory`/`disk` are the request: what is reserved and
- * billed as a floor. `cpuMax`/`memoryMax`/`diskMax` are the limits, the
+ * Sandbox resources; CPU is cores (1 core = 2 vCPUs), memory and disk are MiB.
+ * `cpu`/`memoryMib`/`diskMib` are the request: what is reserved and
+ * billed as a floor. `cpuMax`/`memoryMaxMib`/`diskMaxMib` are the limits, the
  * system cap when omitted: the sandbox boots with `cpuMax * 2` vCPUs, while its memory
- * can start smaller and grow on demand up to `memoryMax` (see
+ * can start smaller and grow on demand up to `memoryMaxMib` (see
  * {@link CreateSandboxOptions}, "Visible resources"). Set each limit equal to
  * its request for a fixed shape. Requests below the platform minimums are
- * raised to them, so a fixed shape below a minimum is refused.
+ * raised to them, so a fixed shape below a minimum is refused. MiB values
+ * are integers from 1 to 2147483647.
  */
 export interface Resources {
   /** CPU request in cores (1 core = 2 vCPUs), fractional allowed. */
   readonly cpu?: number
   /** CPU limit in cores, a multiple of 0.5: the sandbox boots `cpuMax * 2` vCPUs. */
   readonly cpuMax?: number
-  /** Memory in GiB. */
+  /** Memory request in integer MiB. */
+  readonly memoryMib?: number
+  /** Memory limit in integer MiB. */
+  readonly memoryMaxMib?: number
+  /** Scratch disk request in integer MiB. */
+  readonly diskMib?: number
+  /** Scratch disk limit in integer MiB. */
+  readonly diskMaxMib?: number
+  /** @deprecated GiB; use memoryMib. */
   readonly memory?: number
-  /** Memory limit in GiB. */
+  /** @deprecated GiB; use memoryMaxMib. */
   readonly memoryMax?: number
-  /** Scratch disk in GiB. */
+  /** @deprecated GiB; use diskMib. */
   readonly disk?: number
-  /** Scratch disk limit in GiB. */
+  /** @deprecated GiB; use diskMaxMib. */
   readonly diskMax?: number
 }
 
 export interface MacosResources {
   readonly cpu?: number
+  /** Memory in integer MiB, from 4096 to 2147483647. */
+  readonly memoryMib?: number
+  /** Disk in integer MiB, from 81920 to 2147483647 (including macOS). */
+  readonly diskMib?: number
+  /** @deprecated GiB; use memoryMib. */
   readonly memory?: number
+  /** @deprecated GiB; use diskMib. */
   readonly disk?: number
 }
 
@@ -634,9 +661,9 @@ export interface CreateRequestBaseOptions {
  * from the CPU count (`pytest -n auto`, `make -j$(nproc)`) start one worker
  * per visible CPU; pass an explicit worker count when you need the guarantee
  * instead of the limit. Memory can instead start small and grow on demand up
- * to `memoryMax` (the deployment cap when omitted): `/proc/meminfo` and
+ * to `memoryMaxMib` (the deployment cap when omitted): `/proc/meminfo` and
  * `free` then show the memory present now
- * (about the guaranteed `memory` plus some headroom at first), not the limit,
+ * (about the guaranteed `memoryMib` plus some headroom at first), not the limit,
  * while `sandbox.metrics()` reports the limit as the total. Programs that
  * size themselves from total memory at startup (a JVM's default heap, for
  * example) see the smaller figure; size them explicitly.
@@ -657,8 +684,8 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
    * server's default, XFCE at 1280x720. Whether desktop creates are available
    * depends on the deployment: where they are not, the create rejects with
    * `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`). The sandbox's limits
-   * (`resources.cpuMax` / `resources.memoryMax`, or their defaults) must be at
-   * least 1 core and 2 GiB for XFCE, 2 cores and 8 GiB for GNOME; lower limits
+   * (`resources.cpuMax` / `resources.memoryMaxMib`, or their defaults) must be at
+   * least 1 core and 2048 MiB for XFCE, 2 cores and 8192 MiB for GNOME; lower limits
    * reject with `BadRequestError`.
    */
   readonly desktop?: DesktopConfig
@@ -695,7 +722,7 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
    * Values are write-only and restricted to each secret's allowed domains. Needs `read:secrets` permission.
    */
   readonly secrets?: readonly (string | SandboxSecretAttachment)[]
-  /** Physical cores and GiB; omitted axes use the platform defaults. */
+  /** Physical cores and MiB; omitted axes use the platform defaults. */
   readonly resources?: MacosResources
   /**
    * Keep the sandbox's disk and machine across stop and start, and its memory

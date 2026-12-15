@@ -32,7 +32,7 @@ type CreateOptions struct {
 	Volumes []VolumeMount
 	// Env sets environment variables; nil omits it and an empty map sends {}.
 	Env map[string]string
-	// Resources requests CPU cores and GiB capacity; zero axes use defaults.
+	// Resources requests CPU cores and MiB capacity; zero axes use defaults.
 	Resources *Resources
 	// CPUArch selects "amd64" or "arm64"; empty uses the platform default.
 	CPUArch CPUArch
@@ -56,9 +56,9 @@ type CreateOptions struct {
 	User string
 	// Desktop provisions a Linux desktop; nil omits it and a zero DesktopConfig
 	// asks for the server's default, XFCE at 1280x720. Availability depends
-	// on the deployment: see DesktopConfig. Resources.CPUMax / MemoryMaxGiB
-	// (or their defaults) must be at least 1 core and 2 GiB for XFCE, 2 cores
-	// and 8 GiB for GNOME; lower limits return ErrBadRequest.
+	// on the deployment: see DesktopConfig. Resources.CPUMax / MemoryMaxMiB
+	// (or their defaults) must be at least 1 core and 2048 MiB for XFCE, 2 cores
+	// and 8192 MiB for GNOME; lower limits return ErrBadRequest.
 	Desktop *DesktopConfig
 	// NetworkPolicy configures egress policy; nil leaves the policy unspecified.
 	NetworkPolicy *NetworkPolicySpec

@@ -63,7 +63,7 @@ type CreateGPUOptions struct {
 	Volumes []VolumeMount
 	// Env sets environment variables; nil omits it and an empty map sends {}.
 	Env map[string]string
-	// Resources requests CPU cores and GiB capacity; zero axes use defaults.
+	// Resources requests CPU cores and MiB capacity; zero axes use defaults.
 	Resources *Resources
 	// Secrets lists project secret names; nil omits it and an empty slice sends [].
 	// It cannot accompany SecretAttachments.

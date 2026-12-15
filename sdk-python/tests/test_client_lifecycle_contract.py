@@ -211,7 +211,9 @@ async def test_create_sends_resources_as_whole_mib_and_user() -> None:
 
     await client.create(
         "python:3.12",
-        resources=Resources(cpu=1.5, cpu_max=2, memory=1.5, memory_max=2.25, disk=10, disk_max=10.5),
+        resources=Resources(
+            cpu=1.5, cpu_max=2, memory_mib=1536, memory_max_mib=2304, disk_mib=10240, disk_max_mib=10752
+        ),
         user="worker",
     )
 
@@ -236,8 +238,11 @@ async def test_create_refuses_a_size_that_is_not_a_whole_number_of_mib(field: st
     client = _client()
     api = _Api([])
     client._api = api  # type: ignore[assignment]
-    with pytest.raises(BadRequestError, match=f"resources.{field} must be a GiB value"):
-        await client.create("python:3.12", resources=Resources(**{field: 1.0001}))
+    with (
+        pytest.warns(DeprecationWarning),
+        pytest.raises(BadRequestError, match=f"resources.{field} must be a GiB value"),
+    ):
+        await client.create("python:3.12", resources=dataclasses.replace(Resources(), **{field: 1.0001}))
     assert api.specs == []
 
 
@@ -252,7 +257,13 @@ async def test_create_has_one_resources_entry_and_no_toolbox_url() -> None:
     client._api = _Api([])  # type: ignore[assignment]
     with pytest.raises(BadRequestError, match="MacosResources"):
         await client.create_macos("base-macos", resources=Resources(cpu=4))  # type: ignore[arg-type]
-    assert [f.name for f in dataclasses.fields(MacosResources)] == ["cpu", "memory", "disk"]
+    assert [f.name for f in dataclasses.fields(MacosResources)] == [
+        "cpu",
+        "memory",
+        "disk",
+        "memory_mib",
+        "disk_mib",
+    ]
     with pytest.raises(TypeError):
         Resources(1, 2)  # type: ignore[misc]
 

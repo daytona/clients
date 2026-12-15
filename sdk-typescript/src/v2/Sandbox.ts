@@ -4,6 +4,7 @@
  */
 
 import { LIFECYCLE_POLICY_KEYS, withoutNullOptions } from './clientOptionKeys.js'
+import { observedMib } from './resources.js'
 import { acknowledgedId, checkResponse } from './responseFields.js'
 import { pathSegment, usablePathId } from './pathSegment.js'
 import type { ResponseFields } from './responseFields.js'
@@ -344,9 +345,21 @@ export class Sandbox {
   public get cpu(): number | undefined { return this.observed.cpu }
   /** CPU limit (the boot shape), in cores; undefined when the API did not report it. */
   public get cpuMax(): number | undefined { return this.observed.cpuMax }
+  /** Memory in MiB; undefined until reported by the API. */
+  public get memoryMib(): number | undefined { return observedMib(this.observed.memory) }
+  /** Memory limit in MiB; undefined when not reported. */
+  public get memoryMaxMib(): number | undefined { return observedMib(this.observed.memoryMax) }
+  /** Scratch disk in MiB; undefined until reported by the API. */
+  public get diskMib(): number | undefined { return observedMib(this.observed.disk) }
+  /** Scratch disk limit in MiB; undefined when not reported. */
+  public get diskMaxMib(): number | undefined { return observedMib(this.observed.diskMax) }
+  /** @deprecated GiB; use memoryMib. */
   public get memory(): number | undefined { return this.observed.memory }
+  /** @deprecated GiB; use memoryMaxMib. */
   public get memoryMax(): number | undefined { return this.observed.memoryMax }
+  /** @deprecated GiB; use diskMib. */
   public get disk(): number | undefined { return this.observed.disk }
+  /** @deprecated GiB; use diskMaxMib. */
   public get diskMax(): number | undefined { return this.observed.diskMax }
   /** The last observed state; `unknown` before any read and for a state this SDK does not know. */
   public get state(): SandboxState { return this.observed.state ?? 'unknown' }

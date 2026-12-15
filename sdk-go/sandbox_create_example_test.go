@@ -48,7 +48,7 @@ func ExampleClient_Create_resources() {
 	}()
 	ctx := context.Background()
 	sandbox, err := client.Create(ctx, "", &daytona.CreateOptions{
-		Resources: &daytona.Resources{CPU: 2, MemoryGiB: 4, DiskGiB: 8},
+		Resources: &daytona.Resources{CPU: 2, MemoryMiB: 4096, DiskMiB: 8192},
 		LifecyclePolicy: &daytona.LifecyclePolicyOptions{
 			Timeout: time.Hour, OnTimeout: daytona.LifecycleActionDelete,
 			IdleExpiry: 5 * time.Minute, OnIdleTimeout: daytona.LifecycleActionDelete,

@@ -607,8 +607,9 @@ An unset budget comes back with its limit, period and spend fields `None`. On
 ### Sandbox metadata and helpers
 
 Every fetched sandbox exposes its metadata, read-only:
-`labels`, `cpu` / `cpu_max` (cores; 1 core = 2 vCPUs; a macOS core is one Mac CPU), `memory` / `memory_max`,
-`disk` / `disk_max` (GiB, exactly the API's MiB / 1024), `sandbox_class` / `raw_sandbox_class`, `region`,
+`labels`, `cpu` / `cpu_max` (cores; 1 core = 2 vCPUs; a macOS core is one Mac CPU),
+`memory_mib` / `memory_max_mib`, `disk_mib` / `disk_max_mib` (integer MiB),
+`sandbox_class` / `raw_sandbox_class`, `region`,
 `persistent`, `spot`, `spot_evicted_at`,
 `lifecycle_policy`, `forked_from`, `user`, `error`, and the `created_at` / `updated_at` /
 `started_at` / `stopped_at` timestamps (aware `datetime`s; network policy is read through `get_network_policy()`),
@@ -911,7 +912,7 @@ snapshot = d.v2.create_from_snapshot("worker-after-setup", wait_seconds=60)
 `desktop` (`DesktopConfig`): `environment` is `"xfce"` or `"gnome"`, and
 `resolution` is 1024×768, 1280×720 or 1920×1080. An omitted member uses the
 default, so `desktop={}` gives XFCE at 1280×720. GNOME needs limits of at
-least 2 cores and 8 GiB (XFCE: 1 core and 2 GiB); lower limits are refused
+least 2 cores and 8192 MiB (XFCE: 1 core and 2048 MiB); lower limits are refused
 with `BadRequestError`.
 
 ```python
@@ -919,7 +920,7 @@ from daytona.v2 import Resources
 
 sandbox = d.v2.create(
     desktop={"environment": "gnome", "resolution": {"width": 1920, "height": 1080}},
-    resources=Resources(cpu_max=2, memory_max=8),
+    resources=Resources(cpu_max=2, memory_max_mib=8192),
 )
 sandbox.refresh_data()
 print(sandbox.desktop)  # DesktopSettings(environment='gnome', ...)
@@ -970,7 +971,7 @@ from daytona.v2 import ImageBuilder, Resources
 
 builder = ImageBuilder.from_registry("python:3.12").run_commands("pip install numpy")
 sandbox = d.v2.create_from_build(
-    builder, resources=Resources(cpu=2, memory=4), build_timeout=600, wait_seconds=60
+    builder, resources=Resources(cpu=2, memory_mib=4096), build_timeout=600, wait_seconds=60
 )
 ```
 
@@ -1028,12 +1029,14 @@ queue/boot budget in whole seconds: `-1` asks the server to apply its maximum,
 and any other value must be from 1 to that maximum, which the deployment sets
 (a day by default); the API refuses `0`, and values above that maximum, with 400.
 
-Linux sizing uses one `resources=Resources(cpu=, cpu_max=, memory=, memory_max=,
-disk=, disk_max=)` entry: CPU in cores, memory and disk in GiB that must
-convert to a whole number of MiB (`value * 1024`), else `BadRequestError`.
+Linux/GPU sizing uses one `resources=Resources(cpu=, cpu_max=, memory_mib=,
+memory_max_mib=, disk_mib=, disk_max_mib=)` entry: CPU in cores, memory and disk
+in integer MiB from 1 through 2147483647, else `BadRequestError`.
+Handle JSON exposes integer `memoryMib`, `memoryMaxMib`, `diskMib` and
+`diskMaxMib` when the corresponding size is known.
 Sizes read back exactly. Inside the sandbox, `nproc` reports the CPU limit
-(`cpu_max * 2` vCPUs), while memory can start near the guaranteed `memory` and grow on
-demand up to `memory_max`: `/proc/meminfo` and `free` show the memory present
+(`cpu_max * 2` vCPUs), while memory can start near the guaranteed `memory_mib` and grow on
+demand up to `memory_max_mib`: `/proc/meminfo` and `free` show the memory present
 now, and `sandbox.metrics()` reports the limit as the total.
 
 Pass `persistent=True` to Linux `create()` or `create_from_build()` to keep disk
@@ -1129,13 +1132,15 @@ A macOS sandbox runs on a dedicated Mac reserved by your organization. Create
 one with `d.v2.create_macos(image, ...)` (`POST /sandboxes/macos`);
 `create()` makes Linux sandboxes.
 `image` is a macOS image name
-such as `base-macos`. `resources=MacosResources(cpu=, memory=, disk=)` sizes
+such as `base-macos`. `resources=MacosResources(cpu=, memory_mib=, disk_mib=)` sizes
 the sandbox: `cpu` is an integer number of physical cores (at least 4),
-`memory` is GiB (at least 4) and `disk` is GiB (at least 80: the whole sandbox
+`memory_mib` is integer MiB (at least 4096) and `disk_mib` is integer MiB
+(at least 81920: the whole sandbox
 disk, macOS included); each omitted value uses the Mac model's default size
-(`default_size`). A create from a captured image that omits `disk` gets the
-image's disk size, and a smaller `disk` is refused. The size is fixed at creation and reported once a Mac takes the sandbox
-(`sandbox.memory` and `sandbox.disk` in exact GiB, `sandbox.reservation_id`
+(`default_size`). Both sizes are at most 2147483647 MiB.
+A create from a captured image that omits disk sizing gets the
+image's disk size, and a smaller disk is refused. The size is fixed at creation and reported once a Mac takes the sandbox
+(`sandbox.memory_mib` and `sandbox.disk_mib`, `sandbox.reservation_id`
 for the reservation). `name`, `idempotency_key`, `wait_seconds` and
 `create_timeout_seconds` work as on `create()`: a named create derives its
 idempotency key from the name and
@@ -1164,7 +1169,7 @@ from daytona.v2 import MacosResources
 
 d.v2.create_macos("base-macos")
 # Or choose resources explicitly:
-d.v2.create_macos("base-macos", resources=MacosResources(cpu=4, memory=8, disk=100))
+d.v2.create_macos("base-macos", resources=MacosResources(cpu=4, memory_mib=8192, disk_mib=102400))
 ```
 
 A reservation reserves one physical Mac of a named model. Set CPU, memory,

@@ -17,6 +17,9 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 	if prepared.body.Region != "" {
 		headers.Set("X-Daytona-Region", prepared.body.Region)
 	}
+	if prepared.body.Deprecated != "" {
+		headers.Set("X-Daytona-Deprecated", prepared.body.Deprecated)
+	}
 	var raw JSONValue
 	err := c.api().do(ctx, apiRequest{
 		Method: http.MethodPost, Path: prepared.path, Body: prepared.body, Result: &raw,

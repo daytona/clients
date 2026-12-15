@@ -1116,8 +1116,17 @@ TypeScript tool).
   creates a GPU sandbox from a registered image and leaves the handle's
   class unset until a read reports it (a GB10 sandbox is expected to report
   `linux`). Sizing is one
-  `resources` entry (`Resources`, `MacosResources`) whose GiB values must be
-  whole MiB. `sandbox.fork()` is the only fork entrypoint.
+  `resources` entry (`Resources`, `MacosResources`) in MiB (`memory_mib`,
+  `memory_max_mib`, `disk_mib`, `disk_max_mib`, the API's unit); the GiB
+  fields (`memory`, `memory_max`, `disk`, `disk_max`) are deprecated in 2.x
+  (Python `DeprecationWarning`, TS `@deprecated` + one process warning, Go
+  `// Deprecated:`), must convert to whole MiB, and are removed in 3.0. A GiB
+  field and its MiB field set together must agree. Reads carry both. A
+  create that sets a GiB field without its MiB twin sends
+  `X-Daytona-Deprecated: resources-gib` (Python `_uses_gib_sizes`, TS
+  `deprecatedResourcesInput`, Go `resourceAxis.markDeprecated`), so the API
+  can record which organizations still use GiB; a size in both units (a Go
+  `Resources` read back) is not reported. `sandbox.fork()` is the only fork entrypoint.
 - **Lifecycle methods wait; create and fork hand back what they observed.**
   `start`, `stop`, `pause`, `resume` and `delete` wait for their state
   (`stop` → `stopped`, `delete` → `destroyed`, a 404 during the delete wait

@@ -38,8 +38,8 @@ type DesktopResolution struct {
 // elsewhere the create returns ErrFeatureNotEnabled (403 FEATURE_NOT_ENABLED,
 // Error.Details.Feature "desktop"). The server returns ErrBadRequest for an
 // unsupported environment or resolution, and for limits below the desktop's
-// floor: Resources.CPUMax / MemoryMaxGiB (or their defaults) of at least
-// 1 core and 2 GiB for XFCE, 2 cores and 8 GiB for GNOME. Snapshot, macOS and
+// floor: Resources.CPUMax / MemoryMaxMiB (or their defaults) of at least
+// 1 core and 2048 MiB for XFCE, 2 cores and 8192 MiB for GNOME. Snapshot, macOS and
 // fork creates take no desktop.
 //
 // These are create-time settings. Computer use has its own types for the

@@ -46,8 +46,8 @@ export const SEARCH_KEYS = optionKeys<SearchSandboxesOptions>()({
   lastActivityEndAt: true, sort: true, order: true, cursor: true, limit: true,
 })
 export const CONNECT_KEYS = optionKeys<SandboxConnectOptions>()({ toolboxUrl: true, accessToken: true, autoDelete: true })
-export const RESOURCES_KEYS = optionKeys<Resources>()({ cpu: true, cpuMax: true, memory: true, memoryMax: true, disk: true, diskMax: true })
-export const MACOS_RESOURCES_KEYS = optionKeys<MacosResources>()({ cpu: true, memory: true, disk: true })
+export const RESOURCES_KEYS = optionKeys<Resources>()({ cpu: true, cpuMax: true, memory: true, memoryMax: true, disk: true, diskMax: true, memoryMib: true, memoryMaxMib: true, diskMib: true, diskMaxMib: true })
+export const MACOS_RESOURCES_KEYS = optionKeys<MacosResources>()({ cpu: true, memory: true, disk: true, memoryMib: true, diskMib: true })
 const PORT_KEYS = optionKeys<PortMapping>()({ port: true, proto: true })
 const VOLUME_KEYS = optionKeys<VolumeMount>()({ volumeId: true, mountPath: true, subpath: true, readOnly: true })
 export const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ timeoutSeconds: true, onTimeout: true, idleExpirySeconds: true, onIdleTimeout: true, wakeOnRequest: true })

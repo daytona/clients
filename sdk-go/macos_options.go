@@ -7,14 +7,18 @@ import "time"
 
 // MacOSResources sizes a macOS sandbox. Zero axes use the Mac model's defaults,
 // except disk for a captured image, which defaults to the image's disk size.
-// Memory and disk must convert exactly to whole MiB, at most 2147483647 MiB.
+// Memory and disk are integer MiB, at most 2147483647.
 type MacOSResources struct {
 	// CPU is physical cores, at least 4 and at most 2147483647 when set.
 	CPU int
-	// MemoryGiB is memory in GiB, at least 4 when set.
-	MemoryGiB float64
-	// DiskGiB is disk capacity in GiB, at least 80 when set. For a captured
+	// MemoryMiB is memory in MiB, at least 4096 when set.
+	MemoryMiB int64
+	// DiskMiB is disk capacity in MiB, at least 81920 when set. For a captured
 	// image, zero uses its disk size; the API rejects a smaller explicit size.
+	DiskMiB int64
+	// Deprecated: GiB; use MemoryMiB.
+	MemoryGiB float64
+	// Deprecated: GiB; use DiskMiB.
 	DiskGiB float64
 }
 

@@ -8,7 +8,7 @@ import { checkDesktopResponse, parseDesktop } from './desktop.js'
 import { regionOf } from './events.js'
 import { SandboxClass as SANDBOX_CLASSES } from './gen/api-enums.js'
 import { parseSandboxLifecycle, sandboxState } from './http.js'
-import { mibToGib } from './resources.js'
+import { mibToGib, observedMib } from './resources.js'
 import { badRequest } from './options.js'
 import { isBlank } from './pyText.js'
 import { usablePathId } from './pathSegment.js'
@@ -18,7 +18,7 @@ import type { ImageRef, MacBootMode, SandboxClass, SandboxDto, SandboxHandleJSON
 
 /** The handle's current observation; only the handle updates this storage. */
 export type SandboxMetadata = {
-  -readonly [K in keyof Omit<SandboxHandleJSON, 'sandboxId'>]: SandboxHandleJSON[K]
+  -readonly [K in keyof Omit<SandboxHandleJSON, 'sandboxId' | 'memoryMib' | 'memoryMaxMib' | 'diskMib' | 'diskMaxMib'>]: SandboxHandleJSON[K]
 } & { macBootMode: MacBootMode | undefined; sshGatewayHost: string | undefined; sshGatewayPort: number | undefined }
 
 export function isSandboxInfo(value: SandboxDto | SandboxInfo): value is SandboxInfo {
@@ -225,6 +225,10 @@ export function sandboxHandleJSON(id: string, data: SandboxMetadata): SandboxHan
     memoryMax: data.memoryMax,
     disk: data.disk,
     diskMax: data.diskMax,
+    memoryMib: observedMib(data.memory),
+    memoryMaxMib: observedMib(data.memoryMax),
+    diskMib: observedMib(data.disk),
+    diskMaxMib: observedMib(data.diskMax),
     sandboxClass: data.sandboxClass,
     rawSandboxClass: data.rawSandboxClass,
     persistent: data.persistent,

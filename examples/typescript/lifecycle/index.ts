@@ -13,7 +13,7 @@ async function main() {
 
   section('create')
   const sandbox = await daytona.create(await sandboxImage(daytona), { name: `life-${RUN}`, waitSeconds: 200 })
-  info(`created id=${sandbox.id} state=${sandbox.state} cpu=${sandbox.cpu} mem=${sandbox.memory}`)
+  info(`created id=${sandbox.id} state=${sandbox.state} cpu=${sandbox.cpu} memMib=${sandbox.memoryMib}`)
 
   let ok = true
   try {
