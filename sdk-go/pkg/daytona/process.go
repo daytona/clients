@@ -614,6 +614,15 @@ func (p *ProcessService) GetSessionCommandLogsStream(ctx context.Context, sessio
 			close(stderr)
 		}()
 
+		sessionSegment, err := pathSegment(sessionID, "sessionID")
+		if err != nil {
+			return err
+		}
+		commandSegment, err := pathSegment(commandID, "commandID")
+		if err != nil {
+			return err
+		}
+
 		// Convert HTTP URL to WebSocket URL
 		httpURL := p.toolboxClient.GetConfig().Servers[0].URL
 		wsURL := common.ConvertToWebSocketURL(httpURL)
@@ -626,7 +635,7 @@ func (p *ProcessService) GetSessionCommandLogsStream(ctx context.Context, sessio
 		}
 
 		// Connect to WebSocket with follow=true to stream logs
-		wsEndpoint := fmt.Sprintf("%s/process/session/%s/command/%s/logs?follow=true", wsURL, sessionID, commandID)
+		wsEndpoint := fmt.Sprintf("%s/process/session/%s/command/%s/logs?follow=true", wsURL, sessionSegment, commandSegment)
 		conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsEndpoint, headers)
 		if err != nil {
 			return errors.WrapDaytonaError(err, fmt.Sprintf("Failed to connect to log stream: %v", err), 0, nil)
@@ -1035,6 +1044,11 @@ func (p *ProcessService) ResizePtySession(ctx context.Context, sessionID string,
 // Returns a [PtyHandle] for terminal interaction, or an error.
 func (p *ProcessService) ConnectPty(ctx context.Context, sessionID string) (*PtyHandle, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "ConnectPty", func(ctx context.Context) (*PtyHandle, error) {
+		sessionSegment, err := pathSegment(sessionID, "sessionID")
+		if err != nil {
+			return nil, err
+		}
+
 		// Convert HTTP URL to WebSocket URL
 		httpURL := p.toolboxClient.GetConfig().Servers[0].URL
 		wsURL := common.ConvertToWebSocketURL(httpURL)
@@ -1050,7 +1064,7 @@ func (p *ProcessService) ConnectPty(ctx context.Context, sessionID string) (*Pty
 		dialer := *websocket.DefaultDialer
 		dialer.Subprotocols = []string{ptyExitControlSubprotocol}
 
-		conn, _, err := dialer.DialContext(ctx, fmt.Sprintf("%s/process/pty/%s/connect", wsURL, sessionID), headers)
+		conn, _, err := dialer.DialContext(ctx, fmt.Sprintf("%s/process/pty/%s/connect", wsURL, sessionSegment), headers)
 		if err != nil {
 			return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to connect to PTY: %v", err), 0, nil)
 		}

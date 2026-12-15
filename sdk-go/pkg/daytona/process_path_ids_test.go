@@ -1,0 +1,245 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package daytona
+
+import (
+	"context"
+	stderrors "errors"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/daytona/clients/sdk-go/pkg/errors"
+	"github.com/daytona/clients/sdk-go/pkg/types"
+	toolbox "github.com/daytona/clients/toolbox-api-client-go"
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const pathIDsSandboxPrefix = "/toolbox/sandbox-a/"
+
+// pathIDsToolbox is a loopback toolbox proxy that records every request
+// target as received (WebSocket upgrades included) and answers plain requests
+// with body (DELETE with an empty object).
+type pathIDsToolbox struct {
+	server   *httptest.Server
+	mu       sync.Mutex
+	requests []string
+}
+
+func newPathIDsToolbox(t *testing.T, body map[string]any) *pathIDsToolbox {
+	t.Helper()
+	tb := &pathIDsToolbox{}
+	tb.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		tb.mu.Lock()
+		tb.requests = append(tb.requests, r.RequestURI)
+		tb.mu.Unlock()
+		if websocket.IsWebSocketUpgrade(r) {
+			conn, err := upgrader.Upgrade(w, r, nil)
+			if err != nil {
+				return
+			}
+			defer conn.Close()
+			if strings.HasSuffix(r.URL.EscapedPath(), "/connect") {
+				_ = conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"control","status":"connected"}`))
+				_, _, _ = conn.ReadMessage()
+				return
+			}
+			_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+			return
+		}
+		if r.Method == http.MethodDelete {
+			writeJSONResponse(t, w, http.StatusOK, map[string]any{})
+			return
+		}
+		writeJSONResponse(t, w, http.StatusOK, body)
+	}))
+	t.Cleanup(tb.server.Close)
+	return tb
+}
+
+func (tb *pathIDsToolbox) service() *ProcessService {
+	cfg := toolbox.NewConfiguration()
+	cfg.Servers = toolbox.ServerConfigurations{{URL: tb.server.URL + "/toolbox/sandbox-a"}}
+	return NewProcessService(toolbox.NewAPIClient(cfg), nil, types.CodeLanguagePython)
+}
+
+func (tb *pathIDsToolbox) recorded() []string {
+	tb.mu.Lock()
+	defer tb.mu.Unlock()
+	return append([]string(nil), tb.requests...)
+}
+
+// Ids that a resolving client would turn into another route or another sandbox.
+var pathIDsUnsafe = []string{
+	"../../../sandbox-b/process/pty/x",
+	"../../../../../sandbox-b/process/session/s/command/c",
+	"..%2F..%2F..%2Fsandbox-b",
+	"x/../../..",
+	"x?follow=false",
+	"x#frag",
+	"a b",
+}
+
+var pathIDsRefused = []string{"", ".", "..", " ", "\xff"}
+
+func pathIDsPtyInfo(id string) map[string]any {
+	return map[string]any{
+		"id": id, "active": true, "cols": 100, "rows": 30, "createdAt": "2026-01-01T00:00:00Z",
+		"cwd": "/", "envs": map[string]string{}, "lazyStart": false,
+	}
+}
+
+func drainLogs(t *testing.T, run func(stdout, stderr chan<- string) error) error {
+	t.Helper()
+	stdout := make(chan string, 16)
+	stderr := make(chan string, 16)
+	done := make(chan error, 1)
+	go func() { done <- run(stdout, stderr) }()
+	for range stdout {
+	}
+	for range stderr {
+	}
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(10 * time.Second):
+		t.Fatal("log stream did not finish")
+		return nil
+	}
+}
+
+func TestConnectPtyKeepsIDInOneSegment(t *testing.T) {
+	for _, id := range pathIDsUnsafe {
+		t.Run(id, func(t *testing.T) {
+			tb := newPathIDsToolbox(t, pathIDsPtyInfo(id))
+			ctx := context.Background()
+
+			handle, err := tb.service().ConnectPty(ctx, id)
+			require.NoError(t, err)
+			require.NoError(t, handle.WaitForConnection(ctx))
+			_, err = handle.Resize(ctx, 100, 30)
+			require.NoError(t, err)
+			require.NoError(t, handle.Kill(ctx))
+			require.NoError(t, handle.Disconnect())
+
+			escaped := url.PathEscape(id)
+			assert.Equal(t, []string{
+				pathIDsSandboxPrefix + "process/pty/" + escaped + "/connect",
+				pathIDsSandboxPrefix + "process/pty/" + escaped + "/resize",
+				pathIDsSandboxPrefix + "process/pty/" + escaped,
+			}, tb.recorded())
+		})
+	}
+}
+
+func TestGetSessionCommandLogsStreamKeepsIDsInOneSegment(t *testing.T) {
+	for _, id := range pathIDsUnsafe {
+		t.Run(id, func(t *testing.T) {
+			tb := newPathIDsToolbox(t, map[string]any{})
+
+			err := drainLogs(t, func(stdout, stderr chan<- string) error {
+				return tb.service().GetSessionCommandLogsStream(context.Background(), id, id, stdout, stderr)
+			})
+			require.NoError(t, err)
+
+			escaped := url.PathEscape(id)
+			assert.Equal(t, []string{
+				pathIDsSandboxPrefix + "process/session/" + escaped + "/command/" + escaped + "/logs?follow=true",
+			}, tb.recorded())
+		})
+	}
+}
+
+func TestToolboxReturnedIDsStayUnderSandboxPrefix(t *testing.T) {
+	for _, id := range pathIDsUnsafe {
+		t.Run("command id "+id, func(t *testing.T) {
+			tb := newPathIDsToolbox(t, map[string]any{"cmdId": id})
+			service := tb.service()
+			ctx := context.Background()
+
+			result, err := service.ExecuteSessionCommand(ctx, "s1", "echo", true, false)
+			require.NoError(t, err)
+			cmdID, _ := result["id"].(string)
+			require.Equal(t, id, cmdID)
+			require.NoError(t, drainLogs(t, func(stdout, stderr chan<- string) error {
+				return service.GetSessionCommandLogsStream(ctx, "s1", cmdID, stdout, stderr)
+			}))
+
+			assert.Equal(t, []string{
+				pathIDsSandboxPrefix + "process/session/s1/exec",
+				pathIDsSandboxPrefix + "process/session/s1/command/" + url.PathEscape(id) + "/logs?follow=true",
+			}, tb.recorded())
+		})
+
+		t.Run("pty id "+id, func(t *testing.T) {
+			tb := newPathIDsToolbox(t, map[string]any{"sessions": []map[string]any{pathIDsPtyInfo(id)}})
+			service := tb.service()
+			ctx := context.Background()
+
+			sessions, err := service.ListPtySessions(ctx)
+			require.NoError(t, err)
+			require.Len(t, sessions, 1)
+			handle, err := service.ConnectPty(ctx, sessions[0].ID)
+			require.NoError(t, err)
+			require.NoError(t, handle.WaitForConnection(ctx))
+			require.NoError(t, handle.Disconnect())
+
+			assert.Equal(t, []string{
+				pathIDsSandboxPrefix + "process/pty",
+				pathIDsSandboxPrefix + "process/pty/" + url.PathEscape(id) + "/connect",
+			}, tb.recorded())
+		})
+	}
+}
+
+func TestHandBuiltToolboxURLsRefuseUnusableIDs(t *testing.T) {
+	for _, id := range pathIDsRefused {
+		t.Run(id, func(t *testing.T) {
+			tb := newPathIDsToolbox(t, map[string]any{})
+			service := tb.service()
+			ctx := context.Background()
+
+			_, err := service.ConnectPty(ctx, id)
+			assertBadRequest(t, err)
+			assertBadRequest(t, drainLogs(t, func(stdout, stderr chan<- string) error {
+				return service.GetSessionCommandLogsStream(ctx, id, "c1", stdout, stderr)
+			}))
+			assertBadRequest(t, drainLogs(t, func(stdout, stderr chan<- string) error {
+				return service.GetSessionCommandLogsStream(ctx, "s1", id, stdout, stderr)
+			}))
+			assert.Empty(t, tb.recorded())
+		})
+	}
+}
+
+func TestHandBuiltToolboxURLsKeepPlainIDs(t *testing.T) {
+	tb := newPathIDsToolbox(t, map[string]any{})
+	service := tb.service()
+	ctx := context.Background()
+
+	handle, err := service.ConnectPty(ctx, "my-pty_1.0~x")
+	require.NoError(t, err)
+	require.NoError(t, handle.WaitForConnection(ctx))
+	require.NoError(t, handle.Disconnect())
+	require.NoError(t, drainLogs(t, func(stdout, stderr chan<- string) error {
+		return service.GetSessionCommandLogsStream(ctx, "sess-1", "3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b", stdout, stderr)
+	}))
+
+	assert.Equal(t, []string{
+		pathIDsSandboxPrefix + "process/pty/my-pty_1.0~x/connect",
+		pathIDsSandboxPrefix + "process/session/sess-1/command/3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b/logs?follow=true",
+	}, tb.recorded())
+}
+
+func assertBadRequest(t *testing.T, err error) {
+	t.Helper()
+	require.Error(t, err)
+	assert.True(t, stderrors.Is(err, errors.ErrBadRequest), "want a 400-class error, got %v", err)
+}
