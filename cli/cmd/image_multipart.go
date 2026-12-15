@@ -16,6 +16,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"syscall"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -269,19 +270,19 @@ func readIgnoreFile(root *os.Root, name string) ([]byte, bool, error) {
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, false, nil
-	case errors.Is(err, fs.ErrPermission):
-		return nil, false, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
-	case err != nil:
+	case err != nil && rootRefused(err):
 		return nil, false, outside()
+	case err != nil:
+		return nil, false, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
 	case !info.Mode().IsRegular():
 		return nil, false, outside()
 	}
 	file, err := root.Open(relative)
 	if err != nil {
-		if errors.Is(err, fs.ErrPermission) {
-			return nil, false, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
+		if rootRefused(err) {
+			return nil, false, outside()
 		}
-		return nil, false, outside()
+		return nil, false, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
 	}
 	defer file.Close()
 	opened, err := file.Stat()
@@ -296,6 +297,14 @@ func readIgnoreFile(root *os.Root, name string) ([]byte, bool, error) {
 		return nil, false, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
 	}
 	return raw, true, nil
+}
+
+// rootRefused reports an os.Root refusal of where a path resolves: a link
+// that leaves the root (an error that carries no system error number) or a
+// link loop. Other failures (permissions, I/O, name length) are not.
+func rootRefused(err error) bool {
+	var errno syscall.Errno
+	return errors.Is(err, syscall.ELOOP) || !errors.As(err, &errno)
 }
 
 // ignoreFileFilter reports a pattern of the ignore file name that cannot be

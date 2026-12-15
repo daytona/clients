@@ -9,7 +9,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -210,6 +213,9 @@ func TestImageBuildContext_unmatchablePatternFailsOnlyWhenEvaluated(t *testing.T
 // fails as a usage error before a pattern is parsed, naming no line of the
 // file it reaches, and nothing is uploaded.
 func TestImageBuild_refusesAnIgnoreFileOutsideTheContext(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need extra privileges on Windows")
+	}
 	for _, ignore := range []string{".dockerignore", "Dockerfile.dockerignore"} {
 		for _, shape := range []string{"direct", "absolute", "through a directory link"} {
 			t.Run(ignore+" "+shape, func(t *testing.T) {
@@ -255,6 +261,9 @@ func TestImageBuild_refusesAnIgnoreFileOutsideTheContext(t *testing.T) {
 // regular file; a link inside the context, or one that dangles inside it,
 // keeps working as before.
 func TestImageBuildContext_ignoreFileLinksInsideTheContext(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need extra privileges on Windows")
+	}
 	root := t.TempDir()
 	writeContextFiles(t, root, map[string]string{"Dockerfile": "FROM scratch\n", "lists/ignore": "a.txt\n", "a.txt": "a", "b.txt": "b"})
 	require.NoError(t, os.Symlink(filepath.Join("lists", "ignore"), filepath.Join(root, ".dockerignore")))
@@ -292,4 +301,20 @@ func TestImageBuildContext_ignoreFileLinksInsideTheContext(t *testing.T) {
 	_, err = imageContextUploadForPath(root, "Dockerfile")
 	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "a directory")
 	require.ErrorContains(t, err, ".dockerignore")
+}
+
+// A failure to read the ignore file that is not about where it resolves
+// keeps its cause.
+func TestImageBuildContext_ignoreFileReadFailureKeepsItsCause(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("name length limits differ on Windows")
+	}
+	root := t.TempDir()
+	// The Dockerfile name fits a file name; with ".dockerignore" it does not.
+	dockerfile := strings.Repeat("d", 250)
+	writeContextFiles(t, root, map[string]string{dockerfile: "FROM scratch\n"})
+	_, err := imageContextUploadForPath(root, dockerfile)
+	require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
+	require.ErrorIs(t, err, syscall.ENAMETOOLONG)
+	require.NotContains(t, err.Error(), "inside the build context")
 }
