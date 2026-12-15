@@ -814,7 +814,7 @@ the same error with state `destroyed`. Its `operation` is `create`, and its
 `sandboxId` lets you retrieve or delete the sandbox. A spent wait budget or
 a failed SDK or API read, with no terminal report pending, still returns the
 handle; check its state before doing
-work. Request failures still throw. `createTimeoutSeconds` is the server-side queue/boot budget in
+work. A failure of the create request itself still throws. `createTimeoutSeconds` is the server-side queue/boot budget in
 whole seconds: `-1` asks the server to apply its maximum, and any other value
 must be from 1 to that maximum, which the deployment sets (a day by default);
 the API refuses `0`, and values above that maximum, with 400.
