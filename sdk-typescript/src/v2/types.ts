@@ -563,8 +563,8 @@ export interface SandboxLifecycleDto {
 export interface LifecycleWaitOptions {
   /**
    * Wait budget in seconds; default 60; `0`, or a value above about 24.8 days,
-   * waits without a deadline. Start/resume share this budget with capacity
-   * retries; `0` disables those retries but keeps unlimited readiness.
+   * leaves retries and readiness without a deadline. For start/resume only
+   * refused attempts and retry pauses reduce readiness, not the accepted POST.
    */
   readonly timeoutSeconds?: number
 }
@@ -600,7 +600,8 @@ export interface CreateRequestBaseOptions {
   /**
    * Shared capacity-admission/readiness budget in seconds (default 60).
    * `0` disables retries and readiness; above the timer maximum is unlimited.
-   * Bounded creates ask for no server hold and wait locally.
+   * Only refused attempts, retry pauses and the reported server hold reduce
+   * readiness, not the accepted POST's duration.
    */
   readonly waitSeconds?: number
   readonly createTimeoutSeconds?: number
