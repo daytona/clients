@@ -1618,7 +1618,8 @@ TypeScript tool).
   TypeScript `waitForState`'s `operation`; Go `sandboxWait.operation`, set by
   `newWait`). Every terminal-state error also carries the sandbox id as
   Python `sandbox_id`, TypeScript `sandboxId` and Go `SandboxID`.
-  Create raises for terminal failure or disappearance before starting;
+  Create raises if the sandbox fails before it starts, or disappears during
+  the accepted create wait;
   fork keeps the handle on any SDK wait error.
   A wait for `destroyed` whose terminal states are only `destroyed` / `error`
   (`delete()`, `wait(until="destroyed")`) holds its batched reads with
