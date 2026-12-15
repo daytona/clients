@@ -16,6 +16,18 @@ import (
 // once with client.Images().Pull and create from the returned image's name or
 // ID (an unknown image returns ErrImageNotFound). Whitespace-only images return
 // ErrBadRequest, as do invalid UTF-8 image identifiers.
+//
+// HTTP 503 (any code) and 429 (except LIMIT_EXCEEDED) refusals are retried
+// within Wait, sharing its default 60-second budget with submission and readiness.
+// NoWait disables retries; WaitForever removes the SDK deadline. Retries reuse
+// the same body and idempotency key. A server retry hint (including zero) sets
+// the pause; without one, it is 1 second doubling to 10 seconds. A retry that
+// cannot fit after the full pause returns the last refusal unchanged. Admitted
+// requests keep their normal request timeout and caller context, even if they
+// outlast Wait; ambiguous transport failures are never retried automatically.
+// Finite waits send no server hold and observe readiness locally with the
+// remaining budget; unlimited waits retain the server hold.
+//
 // Once accepted, a wait that times out, fails a read, or ends in a terminal
 // state returns the last observed handle with a nil error; check State() or
 // Info() before using it. If the server accepted the request, the returned
@@ -32,8 +44,8 @@ import (
 // reservation and, when reported, the lifecycle policy) plus what the request
 // fixed (class, region, an img_ ID you passed) until something reads the
 // sandbox. A create returns with no wait and no read when the response already
-// reports the sandbox started, with NoWait, or when the server's hold
-// (wait_cap_seconds) used up a finite wait. Otherwise it waits as every wait
+// reports the sandbox started, with NoWait, or when submission
+// used up a finite wait. Otherwise it waits as every wait
 // does (the README's "How waits work"): a target state the events stream
 // reports ends it with no further request, except that a macOS sandbox seen
 // reaching started is read once more for its boot mode and reservation; a
@@ -119,6 +131,8 @@ func prepareLinuxCreate(image string, options CreateOptions) (preparedCreate, er
 // Once accepted, a wait that times out, fails a read, or ends in a terminal
 // state returns a nil error; check the returned sandbox's State() or Info().
 // Caller cancellation and deadline expiry remain errors.
+// Capacity refusals retry as on Create, sharing Wait with submission and
+// readiness, with the same body and key; NoWait disables retries.
 func (c *Client) CreateFromSnapshot(
 	ctx context.Context, snapshot string, opts *CreateFromSnapshotOptions,
 ) (*Sandbox, error) {
