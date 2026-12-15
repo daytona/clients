@@ -138,11 +138,14 @@ func (r *Runtime) sandboxID(id string) string {
 	return id
 }
 
-func (r *Runtime) forgetSandbox(id string) {
+// forgetSandbox drops what is cached for a sandbox: credentials under the
+// caller's id, guest metadata and process cleanup under the resolved one.
+func (r *Runtime) forgetSandbox(id, resolved string) {
 	r.Credentials.ForgetSandbox(id)
+	r.State.ForgetSandbox(resolved)
 	directoryCacheMu.Lock()
 	defer directoryCacheMu.Unlock()
-	r.Workdirs.Delete(id)
+	r.Workdirs.Delete(resolved)
 }
 
 func sandboxPath(id string) string { return "/sandboxes/" + url.PathEscape(id) }

@@ -5,7 +5,12 @@
 Create one `sandboxtools.State` per server process. The server resolves a
 call's `Env`, removes the project-mode `sandbox` argument, and applies
 `CallDeadline` before calling `Run`. `Env.OS` and `Env.Grant` come from the
-server, not the guest.
+server, not the guest. `Env.SandboxID` and `Env.Route` are the sandbox ID the
+API resolved for the caller and its toolbox route, never the caller's
+argument as written: the state keys its metadata cache and its process
+cleanup schedule by them, and they are shared by every connection of the
+process. Call `State.ForgetSandbox(id)` with the resolved ID when the
+sandbox changes state, moves or is deleted.
 
 Use `Register(server, handler, withSandbox)` to install the contract. It
 checks every definition for a handler before registering any tool, so a

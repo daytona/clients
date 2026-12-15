@@ -92,7 +92,7 @@ func (r *Runtime) delete(ctx context.Context, _ *mcp.CallToolRequest, in sandbox
 	case err != nil:
 		return failure[deleteOutput](err)
 	default:
-		r.forgetSandbox(in.Sandbox)
+		r.forgetSandbox(in.Sandbox, resolved.Detail.Id)
 	}
 	return boundedJSON(out)
 }

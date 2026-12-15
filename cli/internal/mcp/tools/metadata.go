@@ -94,6 +94,9 @@ func (r *Runtime) refreshRoute(ctx context.Context, id string, previous creds.Sa
 	if value(resolved.Detail.ToolboxProxyUrl) == value(previous.Detail.ToolboxProxyUrl) {
 		return false, nil
 	}
-	r.forgetSandbox(id)
+	r.forgetSandbox(id, resolved.Detail.Id)
+	if previous.Detail.Id != resolved.Detail.Id {
+		r.forgetSandbox(id, previous.Detail.Id)
+	}
 	return true, nil
 }

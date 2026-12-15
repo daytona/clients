@@ -48,6 +48,20 @@ func NewState(cfg StateConfig) *State {
 	}
 }
 
+// ForgetSandbox drops the cached metadata and the scheduled process cleanup
+// of the sandbox with this resolved ID, under every route. A read or cleanup
+// already running finishes without restoring its entry.
+func (s *State) ForgetSandbox(id string) {
+	s.mu.Lock()
+	for key := range s.info {
+		if key.sandbox.id == id {
+			delete(s.info, key)
+		}
+	}
+	s.mu.Unlock()
+	s.cleanup.forget(id)
+}
+
 // Close cancels pending cleanup and waits for running cleanup to finish.
 // Call it after serving requests has stopped.
 func (s *State) Close() { s.cleanup.close() }
@@ -69,8 +83,12 @@ func (s *State) imageSlot(ctx context.Context) (func(), error) {
 	}
 }
 
+type sandboxKey struct{ id, route string }
+
+func (env Env) sandboxKey() sandboxKey { return sandboxKey{env.SandboxID, env.Route} }
+
 type infoKey struct {
-	sandbox string
+	sandbox sandboxKey
 	os      OS
 	quiet   bool
 }
