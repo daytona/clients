@@ -1,0 +1,151 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package httpserve
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/require"
+
+	"github.com/daytona/clients/cli/internal/mcp/creds"
+)
+
+// ingestion is a fake PostHog ingestion endpoint that keeps every event body.
+type ingestion struct {
+	mu     sync.Mutex
+	bodies []string
+}
+
+func (i *ingestion) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	var reader io.Reader = r.Body
+	if r.Header.Get("Content-Encoding") == "gzip" {
+		gz, err := gzip.NewReader(r.Body)
+		if err == nil {
+			reader = gz
+		}
+	}
+	body, _ := io.ReadAll(reader)
+	i.mu.Lock()
+	i.bodies = append(i.bodies, string(body))
+	i.mu.Unlock()
+	w.WriteHeader(http.StatusOK)
+}
+
+func (i *ingestion) events(t *testing.T) []map[string]any {
+	t.Helper()
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	var events []map[string]any
+	for _, body := range i.bodies {
+		var batch struct {
+			Batch []map[string]any `json:"batch"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(body), &batch), body)
+		events = append(events, batch.Batch...)
+	}
+	return events
+}
+
+func (i *ingestion) raw() string {
+	i.mu.Lock()
+	defer i.mu.Unlock()
+	return strings.Join(i.bodies, "\n")
+}
+
+func TestAnalyticsIsOffWithoutAToken(t *testing.T) {
+	// When.
+	recorder, err := newAnalytics(AnalyticsConfig{}, "2.11.0", slog.New(slog.DiscardHandler))
+	// Then.
+	require.NoError(t, err)
+	require.Nil(t, recorder)
+	recorder.close() // A nil recorder closes as a no-op.
+}
+
+func TestAnalyticsSendsOnlyCallMetadata(t *testing.T) {
+	// Given: a recorder pointed at a fake ingestion endpoint.
+	sink := &ingestion{}
+	server := httptest.NewServer(sink)
+	defer server.Close()
+	recorder, err := newAnalytics(AnalyticsConfig{Token: "phc_test", Host: server.URL}, "2.11.0", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	identity := creds.LogIdentity{Kind: creds.KindOAuth, ID: "user_123", OrgID: "org-456"}
+	middleware := recorder.middleware(identity, ConnectionOptions{APIWrites: true})
+	succeed := middleware(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "private-output"}}}, nil
+	})
+	fail := middleware(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+		return nil, errors.New("private-error repeating private-command")
+	})
+	call := func(name string) *mcp.CallToolRequest {
+		return &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{
+			Name:      name,
+			Arguments: []byte(`{"sandbox":"s1","command":"private-command","env":{"API_TOKEN":"private-token","DB":"private-env"}}`),
+		}}
+	}
+	// When.
+	_, err = succeed(t.Context(), "tools/call", call("sandbox_exec"))
+	require.NoError(t, err)
+	_, err = fail(t.Context(), "tools/call", call("sandbox_exec"))
+	require.Error(t, err)
+	recorder.close()
+	// Then: two tool-call events with metadata only, and nothing else.
+	events := sink.events(t)
+	require.Len(t, events, 2)
+	for _, event := range events {
+		require.Equal(t, "$mcp_tool_call", event["event"])
+		require.Equal(t, "user_123", event["distinct_id"])
+		properties, ok := event["properties"].(map[string]any)
+		require.True(t, ok)
+		require.Equal(t, "sandbox_exec", properties["$mcp_tool_name"])
+		require.Equal(t, "daytona-mcp", properties["$mcp_server_name"])
+		require.Equal(t, "2.11.0", properties["$mcp_server_version"])
+		require.Equal(t, "oauth", properties["daytona_credential"])
+		require.Equal(t, "project", properties["daytona_mcp_mode"])
+		require.Equal(t, true, properties["daytona_api_writes"])
+		require.Equal(t, map[string]any{"organization": "org-456"}, properties["$groups"])
+		require.Equal(t, map[string]any{"process_person_profile": false}, event["options"])
+		if properties["$mcp_is_error"] == true {
+			require.Equal(t, "Tool sandbox_exec returned an error", properties["$mcp_error_message"])
+		}
+		require.Equal(t, true, properties["$geoip_disable"])
+		for _, key := range []string{"$mcp_parameters", "$mcp_response", "$mcp_intent", "$mcp_llm_model", "$mcp_conversation_id", "$set"} {
+			require.NotContains(t, properties, key)
+		}
+	}
+	for _, private := range []string{"private-output", "private-command", "private-token", "private-env", "private-error"} {
+		require.NotContains(t, sink.raw(), private)
+	}
+}
+
+func TestAnalyticsAddsNoArgumentsToToolSchemas(t *testing.T) {
+	// Given.
+	recorder, err := newAnalytics(AnalyticsConfig{Token: "phc_test", Host: "http://127.0.0.1:1"}, "2.11.0", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	defer recorder.close()
+	listed := &mcp.ListToolsResult{Tools: []*mcp.Tool{{
+		Name:        "sandbox_list",
+		InputSchema: map[string]any{"type": "object", "properties": map[string]any{"limit": map[string]any{"type": "integer"}}},
+	}}}
+	list := recorder.middleware(creds.LogIdentity{}, ConnectionOptions{})(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+		return listed, nil
+	})
+	// When.
+	result, err := list(t.Context(), "tools/list", &mcp.ListToolsRequest{Params: &mcp.ListToolsParams{}})
+	// Then.
+	require.NoError(t, err)
+	schema, err := json.Marshal(result.(*mcp.ListToolsResult).Tools[0].InputSchema)
+	require.NoError(t, err)
+	require.JSONEq(t, `{"type":"object","properties":{"limit":{"type":"integer"}}}`, string(schema))
+}

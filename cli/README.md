@@ -779,6 +779,13 @@ Hosted OAuth uses operator settings `DAYTONA_MCP_OAUTH_ISSUER`,
 `DAYTONA_MCP_RELAY_SECRET`. These are
 deployment settings, not ordinary client configuration or part of the
 2.x stability promise. Never put their secret values in client setup.
+`DAYTONA_MCP_POSTHOG_TOKEN` (a PostHog project token) turns on tool-call
+analytics: one `$mcp_tool_call` event per call with the tool name, outcome,
+error category, duration, client name and version, and the caller's user or
+API key ID and organization. It never sends tool arguments, results or error
+text, creates no person profile, and adds no arguments to the tools.
+`DAYTONA_MCP_POSTHOG_HOST` overrides the ingestion host
+(default `https://us.i.posthog.com`). Unset, nothing is sent.
 `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` (exactly `true` or `false`) lists the
 sandbox access scope, `sandboxes-access`, with `offline_access` in the
 protected resource metadata's `scopes_supported` and in the `401` challenge's
@@ -927,7 +934,8 @@ daytona mcp serve --listen 0.0.0.0:8099 \
   mode, and so is every hosted Daytona MCP setting
   (`DAYTONA_MCP_OAUTH_ISSUER`, `DAYTONA_MCP_OAUTH_CLIENT_ID`,
   `DAYTONA_MCP_OAUTH_CLIENT_SECRET`, `DAYTONA_MCP_API_RESOURCE`,
-  `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE`, `DAYTONA_MCP_RELAY_SECRET`): the
+  `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE`, `DAYTONA_MCP_RELAY_SECRET`,
+  `DAYTONA_MCP_POSTHOG_TOKEN`, `DAYTONA_MCP_POSTHOG_HOST`): the
   server exits at startup with an error that names the variable, so an
   environment shared with a hosted Daytona MCP needs those unset here.
 - `--toolbox-upstream HOST=URL` sends a toolbox host's requests to its own

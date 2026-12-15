@@ -337,6 +337,8 @@ func hostedSettingsSet(config Config) []string {
 		{"DAYTONA_MCP_API_RESOURCE", config.OAuth.APIResource != ""},
 		{"DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", config.OAuth.AdvertiseScope},
 		{"DAYTONA_MCP_RELAY_SECRET", config.RelaySecret != ""},
+		{"DAYTONA_MCP_POSTHOG_TOKEN", config.Analytics.Token != ""},
+		{"DAYTONA_MCP_POSTHOG_HOST", config.Analytics.Host != ""},
 	} {
 		if setting.present {
 			set = append(set, setting.name)
