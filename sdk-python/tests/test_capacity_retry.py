@@ -185,7 +185,7 @@ async def test_admitted_post_keeps_its_deadline_and_actual_outcome(clock: Clock,
         if accepted:
             result, elapsed = await send_with_capacity_retry(api, SPEC, 10)
             assert result == {"id": "accepted"}
-            assert elapsed == 12
+            assert elapsed == 9
         else:
             with pytest.raises(DaytonaError) as raised:
                 await send_with_capacity_retry(api, SPEC, 10)
