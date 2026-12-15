@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 import pytest
@@ -68,6 +69,7 @@ def test_migrates_include_when_arbitrary_filename(
         assert "d.v0.create()" in (tmp_path / "app.py").read_text()
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Requires POSIX symlinks")
 @pytest.mark.parametrize(
     "target",
     [

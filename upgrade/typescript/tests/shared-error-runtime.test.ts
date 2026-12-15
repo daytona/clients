@@ -51,7 +51,7 @@ try { raise(); } catch (error) {
 }
 ` });
   mkdirSync(join(root, 'node_modules/@daytona'), { recursive: true });
-  symlinkSync(sdk, join(root, 'node_modules/@daytona/sdk'), 'dir');
+  symlinkSync(sdk, join(root, 'node_modules/@daytona/sdk'), 'junction');
   // When
   const result = await invoke(root, ['--json']);
   // Then
@@ -71,7 +71,7 @@ console.log(JSON.stringify({ caught: error instanceof RootError && error instanc
   message: error.message, status: error.statusCode, headers: error.headers, code: error.errorCode }));
 ` });
     mkdirSync(join(root, 'node_modules/@daytona'), { recursive: true });
-    symlinkSync(sdk, join(root, 'node_modules/@daytona/sdk'), 'dir');
+    symlinkSync(sdk, join(root, 'node_modules/@daytona/sdk'), 'junction');
     // When
     const result = await invoke(root, ['--json']);
     // Then

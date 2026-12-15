@@ -37,7 +37,7 @@ it.each([false, true])('compares workspace symlink targets by real path (differe
       paths: { '@acme/core': ['node_modules/@acme/core/index.ts'] } }, include: ['src'] }), 'src/main.ts': source });
   installFakeSdk(root);
   mkdirSync(join(root, 'node_modules/@acme'), { recursive: true });
-  symlinkSync(join(root, different ? 'other' : 'packages/core'), join(root, 'node_modules/@acme/core'), 'dir');
+  symlinkSync(join(root, different ? 'other' : 'packages/core'), join(root, 'node_modules/@acme/core'), 'junction');
   // When
   const result = await invoke(root, ['--strict', '--json']);
   // Then equivalent files are safe, but distinct existing files still conflict.

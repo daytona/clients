@@ -60,6 +60,10 @@ func sandboxOptionalFields(object jsonObject, info *SandboxInfo) error {
 	if err != nil {
 		return err
 	}
+	info.Desktop, err = parseDesktopSettings(object)
+	if err != nil {
+		return err
+	}
 	info.PortMap, err = parsePorts(object)
 	return err
 }

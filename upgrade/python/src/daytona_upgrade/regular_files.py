@@ -30,6 +30,14 @@ def read_regular_bytes(path: Path, limit: int = INPUT_LIMIT) -> bytes:
     return data
 
 
+def inside_root(path: Path, root: Path) -> bool:
+    """Whether the tool may write `path`: not a symlink, and inside `root` once resolved.
+
+    Files outside the selected root, whatever named them, stay read-only.
+    """
+    return not path.is_symlink() and path.resolve().is_relative_to(root.resolve())
+
+
 def read_environment_text(path: Path) -> str:
     """Use one byte budget for every explicitly loaded deployment input."""
     return read_regular_bytes(path).decode("utf-8-sig")
