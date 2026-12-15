@@ -271,6 +271,16 @@ func TestImageBuildContext_ignoreFileLinksInsideTheContext(t *testing.T) {
 	names, _ = uploadedEntries(t, upload)
 	require.Equal(t, []string{".dockerignore", "Dockerfile", "Dockerfile.dockerignore"}, names)
 
+	for _, target := range []string{filepath.Join("..", "missing"), filepath.Join(t.TempDir(), "missing"), filepath.Join("linked", "missing")} {
+		root = t.TempDir()
+		writeContextFiles(t, root, map[string]string{"Dockerfile": "FROM scratch\n", ".dockerignore": "a.txt\n"})
+		require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(root, "linked")))
+		require.NoError(t, os.Symlink(target, filepath.Join(root, "Dockerfile.dockerignore")))
+		_, err = imageContextUploadForPath(root, "Dockerfile")
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "a link that dangles outside the context: %s", target)
+		require.ErrorContains(t, err, "Dockerfile.dockerignore")
+	}
+
 	root = t.TempDir()
 	writeContextFiles(t, root, map[string]string{"Dockerfile": "FROM scratch\n"})
 	require.NoError(t, os.Symlink(".dockerignore", filepath.Join(root, ".dockerignore")))
