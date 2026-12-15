@@ -18,15 +18,20 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 		headers.Set("X-Daytona-Region", prepared.body.Region)
 	}
 	var raw JSONValue
-	err := c.api().do(ctx, apiRequest{
+	started := time.Now()
+	var timeout time.Duration
+	if prepared.wait == WaitForever {
+		timeout = NoTimeout
+	}
+	err := c.retrySandboxCapacity(ctx, apiRequest{
 		Method: http.MethodPost, Path: prepared.path, Body: prepared.body, Result: &raw,
 		Headers: headers, IdempotencyKey: prepared.body.Key,
-		Timeout: createHoldTimeout(c.config.timeout, prepared.wait),
-	})
+		Timeout: timeout,
+	}, prepared.wait)
 	if err != nil {
 		return nil, uncertainCreateError(ctx, err, prepared.body.Key)
 	}
-	sandbox, capSeconds, err := c.parseCreated(raw, prepared)
+	sandbox, err := c.parseCreated(raw, prepared)
 	if err != nil {
 		return nil, err
 	}
@@ -38,31 +43,20 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 	}
 	budget := prepared.wait
 	if budget != WaitForever {
-		// Compare before conversion: a valid, very large cap must not overflow Duration.
-		if capSeconds >= budget.Seconds() {
+		budget -= time.Since(started)
+		if budget <= 0 {
 			return sandbox, nil
 		}
-		budget -= time.Duration(capSeconds * float64(time.Second))
 	}
 	err = sandbox.wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStarted}, Timeout: budget}, true)
 	return sandbox, acceptedWaitError(ctx, err)
 }
 
-func createHoldTimeout(requestTimeout, wait time.Duration) time.Duration {
-	if wait == NoWait || boundedTimeout(requestTimeout) == 0 {
-		return 0
-	}
-	if wait == WaitForever {
-		return NoTimeout
-	}
-	hold := time.Duration(wireSeconds(wait)) * time.Second
-	return max(requestTimeout, hold+5*time.Second)
-}
-
 func uncertainCreateError(ctx context.Context, err error, key string) error {
 	var detail *Error
 	if errors.As(err, &detail) && detail.StatusCode != 0 && detail.Source != SourceSDK {
-		// A received server refusal is definitive even if the caller just cancelled.
+		// A server refusal that survived the submission's cancellation check
+		// is definitive, not an uncertain transport outcome.
 		return err
 	}
 	if ctx.Err() != nil {
@@ -107,17 +101,17 @@ func acceptedWaitError(ctx context.Context, err error) error {
 	return err
 }
 
-func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox, float64, error) {
+func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox, error) {
 	object, err := parseObject(raw, "sandbox create")
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	id, err := field[string](object, "id", true)
 	if err != nil {
-		return nil, 0, err
+		return nil, err
 	}
 	if pathErr := checkResponseID(id); pathErr != nil {
-		return nil, 0, badRequest("sandbox create response is missing the sandbox id")
+		return nil, badRequest("sandbox create response is missing the sandbox id")
 	}
 	status := createResponseText(object, "status")
 	init := sandboxInit{
@@ -154,12 +148,7 @@ func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox,
 		}
 	}
 	setCreateCredential(&init, object)
-	waitCap, capErr := field[float64](object, "wait_cap_seconds", false)
-	if capErr != nil || waitCap < 0 {
-		waitCap = 0
-	}
-	sandbox, err := c.newSandbox(init)
-	return sandbox, waitCap, err
+	return c.newSandbox(init)
 }
 
 func setCreateCredential(init *sandboxInit, object jsonObject) {

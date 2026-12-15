@@ -88,7 +88,7 @@ func TestCreateFromSnapshot_whenOptionsAreGiven(t *testing.T) {
 	require.Equal(t, "region-b", request.Header.Get("X-Daytona-Region"))
 	require.Equal(t, "name:restored", request.Header.Get("Idempotency-Key"))
 	require.JSONEq(t, `{"name":"restored","labels":{"name":"restored"},"region_id":"region-b",
-		"snapshot":"snap_base","wait_seconds":1,"ports":[],"create_timeout_seconds":-1,
+		"snapshot":"snap_base","wait_seconds":0,"ports":[],"create_timeout_seconds":-1,
 		"lifecycle_policy":{"idle_expiry_seconds":-1}}`, string(request.Body))
 }
 
@@ -139,7 +139,7 @@ func TestCreate_whenDefaultsAreUsed(t *testing.T) {
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(request.Body, &body))
 	require.Len(t, body, 1)
-	require.InDelta(t, 60, body["wait_seconds"], 0)
+	require.InDelta(t, 0, body["wait_seconds"], 0)
 	require.Regexp(t, `^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`,
 		request.Header.Get("Idempotency-Key"))
 }

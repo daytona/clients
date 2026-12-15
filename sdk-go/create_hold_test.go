@@ -18,7 +18,7 @@ func TestCreateHoldWireBudgets(t *testing.T) {
 		wire string
 	}{
 		{"no hold", NoWait, "0"},
-		{"whole seconds", 2 * time.Second, "2"},
+		{"whole seconds", 2 * time.Second, "0"},
 		{"unbounded wait", WaitForever, "2147483"},
 		{"above timer maximum", 2147484 * time.Second, "2147483"},
 	} {
@@ -43,7 +43,6 @@ func TestCreateHoldOutlastsOrdinaryRequestTimeout(t *testing.T) {
 		wait    time.Duration
 		request time.Duration
 	}{
-		{"finite hold", time.Second, 20 * time.Millisecond},
 		{"unbounded hold", WaitForever, 20 * time.Millisecond},
 		{"unbounded request", time.Second, NoTimeout},
 	} {

@@ -12,13 +12,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestStart_whenAcceptanceIsDelayed_waitsFullPostAcceptanceBudget(t *testing.T) {
+func TestStart_whenAcceptanceIsDelayed_usesRemainingBudget(t *testing.T) {
 	for _, state := range []string{"stopped", "paused"} {
 		t.Run(state, func(t *testing.T) {
 			for _, delay := range []time.Duration{750 * time.Millisecond, 2 * time.Second} {
 				t.Run(delay.String(), func(t *testing.T) {
 					synctest.Test(t, func(t *testing.T) {
-						// Given: submission takes time independently of the wait budget.
+						// Given submission consumes the same budget as readiness.
 						posts := 0
 						reads := 0
 						sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
@@ -39,9 +39,13 @@ func TestStart_whenAcceptanceIsDelayed_waitsFullPostAcceptanceBudget(t *testing.
 						err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
 						// Then
 						require.ErrorIs(t, err, ErrRequestTimeout)
-						require.Equal(t, delay+time.Second, time.Since(began))
+						require.Equal(t, max(delay, time.Second), time.Since(began))
 						require.Equal(t, 1, posts)
-						require.Positive(t, reads)
+						if delay < time.Second {
+							require.Positive(t, reads)
+						} else {
+							require.Zero(t, reads)
+						}
 					})
 				})
 			}

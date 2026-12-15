@@ -80,7 +80,7 @@ func TestCreateFromBuild_whenImageBecomesReady(t *testing.T) {
 	require.Positive(t, hold)
 	require.LessOrEqual(t, hold, 11000)
 	require.JSONEq(t, `{"image":"img-build","name":"build-and-boot","labels":{"name":"build-and-boot"},
-		"region_id":"us","cpu_arch":"arm64","wait_seconds":73,
+		"region_id":"us","cpu_arch":"arm64","wait_seconds":0,
 		"env":{"APP":"demo"},"cpu":2,"memory_mib":1024,"user":"app","cpu_type":"shared","persistent":true,
 		"secrets":[{"name":"SERVICE_KEY","env":"BUILD_TOKEN"},{"name":"PLAIN"},
 			{"name":"SERVICE_KEY","env":"SECOND_TOKEN"}]}`, string(requests[3].Body))
@@ -206,6 +206,9 @@ func TestCreateFromBuild_whenCallerCancelsReadiness(t *testing.T) {
 
 func TestCreateFromBuild_whenCreateWaitEndsInTerminalState(t *testing.T) {
 	// Given an image already ready, followed by an accepted but failed sandbox.
+	detail := sandboxFixture("sbx-built")
+	detail["status"] = "failed"
+	detail["image"] = map[string]string{"id": "img-build"}
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /images":          jsonHandler(t, map[string]string{"id": "img-build"}),
 		"GET /images/img-build": jsonHandler(t, buildImageFixture("ready")),
@@ -213,6 +216,7 @@ func TestCreateFromBuild_whenCreateWaitEndsInTerminalState(t *testing.T) {
 			"id": "sbx-built", "status": "failed", "wait_cap_seconds": 60,
 			"image": map[string]string{"id": "img-build"},
 		}),
+		"GET /sandboxes/sbx-built": jsonHandler(t, detail),
 	})
 	client := newTestClient(t, fake.Server)
 
@@ -223,7 +227,7 @@ func TestCreateFromBuild_whenCreateWaitEndsInTerminalState(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, SandboxStateError, sandbox.State())
 	require.Equal(t, "img-build", sandbox.Info().Image.ID)
-	require.Len(t, fake.requests(), 3)
+	require.Len(t, fake.requests(), 4)
 }
 
 func TestBuildTimeoutError_whenCallerCancelsAfterTheBudget(t *testing.T) {
