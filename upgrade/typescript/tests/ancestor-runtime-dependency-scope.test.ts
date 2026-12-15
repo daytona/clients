@@ -114,7 +114,7 @@ it('does not certify a malformed runtime declaration alongside a valid one', asy
   expect(JSON.parse(result.output).items).toContainEqual(expect.objectContaining({ kind: 'manual-dependency', file: '../package.json' }));
 });
 
-it.each(['no-git', 'nested-git', 'symlink'])(
+it.each(['no-git', 'nested-git', ...(process.platform === 'win32' ? [] : ['symlink'])])(
   'does not certify dependencies outside the read boundary: %s', async boundary => {
     // Given
     const root = temporaryProject({ 'package.json': '{"dependencies":{"@daytona/sdk":"^2"}}', 'app/index.ts': currentCode,

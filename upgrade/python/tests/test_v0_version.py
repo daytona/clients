@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from functools import partial
 from pathlib import Path
 from time import perf_counter
@@ -1076,6 +1077,7 @@ def test_colliding_poetry_declarations_still_give_the_installed_version(
     assert (tmp_path / "app.py").read_text() == SOURCE
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Requires POSIX symlinks")
 def test_a_symlinked_project_is_checked_where_it_lives(
     tmp_path: Path, capsys: pytest.CaptureFixture[str]
 ) -> None:
