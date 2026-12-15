@@ -41,6 +41,7 @@ class ImageListItem(BaseModel):
     """ # noqa: E501
     anonymous: StrictBool = Field(description="Whether the image has no permanent name.")
     base_image: Optional[StrictStr] = Field(default=None, description="The base image reference of the final stage of the Dockerfile, as written in its `FROM`. Null for an image that was not built from a Dockerfile, for a Dockerfile image built before this field existed, and for a base reference that the API does not store.")
+    billed_bytes: Optional[StrictInt] = Field(default=None, description="The storage size the image is billed at, in bytes: its own recorded size plus, for an image captured from a sandbox (`origin` is `capture`), the measured data of the captured disk it boots from. A missing part counts as 0, and the sum saturates at the largest 64-bit value. Null when neither part is recorded; `bytes` can still show a size then, summed from the image's layers, which is not billed. This is the size an image is charged at, not whether it is charged: for example, platform images, images that are not `ready`, and images in a region your organization runs are not charged.")
     bytes: Optional[StrictInt] = Field(default=None, description="The image size in bytes, or null until the build completes.")
     var_class: StrictStr = Field(description="The sandbox class supported by the image.", alias="class")
     created_at: datetime = Field(description="When the image was created.")
@@ -66,7 +67,7 @@ class ImageListItem(BaseModel):
     status: StrictStr = Field(description="The build status.")
     updated_at: datetime = Field(description="When the image was last updated.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["anonymous", "base_image", "bytes", "class", "created_at", "cursor", "default", "deprecated", "disk_mib", "error", "expires_at", "format_outdated", "format_version", "id", "imported_from", "last_build", "layer_count", "name", "origin", "platform", "region_id", "region_ids", "retention", "source", "status", "updated_at"]
+    __properties: ClassVar[List[str]] = ["anonymous", "base_image", "billed_bytes", "bytes", "class", "created_at", "cursor", "default", "deprecated", "disk_mib", "error", "expires_at", "format_outdated", "format_version", "id", "imported_from", "last_build", "layer_count", "name", "origin", "platform", "region_id", "region_ids", "retention", "source", "status", "updated_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -130,6 +131,11 @@ class ImageListItem(BaseModel):
         if self.base_image is None and "base_image" in self.model_fields_set:
             _dict['base_image'] = None
 
+        # set to None if billed_bytes (nullable) is None
+        # and model_fields_set contains the field
+        if self.billed_bytes is None and "billed_bytes" in self.model_fields_set:
+            _dict['billed_bytes'] = None
+
         # set to None if bytes (nullable) is None
         # and model_fields_set contains the field
         if self.bytes is None and "bytes" in self.model_fields_set:
@@ -184,6 +190,7 @@ class ImageListItem(BaseModel):
         _obj = cls.model_validate({
             "anonymous": obj.get("anonymous"),
             **({"base_image": obj["base_image"]} if "base_image" in obj else {}),
+            **({"billed_bytes": obj["billed_bytes"]} if "billed_bytes" in obj else {}),
             **({"bytes": obj["bytes"]} if "bytes" in obj else {}),
             "class": obj.get("class"),
             "created_at": obj.get("created_at"),

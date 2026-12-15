@@ -28,6 +28,7 @@ from daytona.v2._gen.api.models.imported_from import ImportedFrom
 from daytona.v2._gen.api.models.lifecycle_policy import LifecyclePolicy
 from daytona.v2._gen.api.models.port_assignment import PortAssignment
 from daytona.v2._gen.api.models.sandbox_class import SandboxClass
+from daytona.v2._gen.api.models.sandbox_gpu_type import SandboxGpuType
 from daytona.v2._gen.api.models.snapshot_reference import SnapshotReference
 from typing import Optional, Set
 from typing_extensions import Self
@@ -57,6 +58,7 @@ class SandboxListItem(BaseModel):
     error: Optional[StrictStr] = Field(default=None, description="Failure detail, or null when no failure is recorded.")
     forked_from: Optional[StrictStr] = Field(default=None, description="Source sandbox ID when this sandbox is a fork.")
     gpu_count: Optional[StrictInt] = Field(default=None, description="Number of attached GPUs.")
+    gpu_type: Optional[SandboxGpuType] = None
     id: StrictStr = Field(description="The sandbox ID.")
     image: Optional[ImageReference] = Field(default=None, description="The image the sandbox was created from; absent when it was created from a snapshot.")
     image_build_id: Optional[StrictStr] = Field(default=None, description="Build ID associated with the sandbox image.")
@@ -87,7 +89,7 @@ class SandboxListItem(BaseModel):
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this sandbox.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "cursor"]
+    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "cursor"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -135,6 +137,9 @@ class SandboxListItem(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of desktop
         if self.desktop:
             _dict['desktop'] = self.desktop.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of gpu_type
+        if self.gpu_type:
+            _dict['gpu_type'] = self.gpu_type.to_dict()
         # override the default output from pydantic by calling `to_dict()` of image
         if self.image:
             _dict['image'] = self.image.to_dict()
@@ -319,6 +324,7 @@ class SandboxListItem(BaseModel):
             **({"error": obj["error"]} if "error" in obj else {}),
             **({"forked_from": obj["forked_from"]} if "forked_from" in obj else {}),
             **({"gpu_count": obj["gpu_count"]} if "gpu_count" in obj else {}),
+            **({"gpu_type": SandboxGpuType.from_dict(obj["gpu_type"]) if obj["gpu_type"] is not None else None} if "gpu_type" in obj else {}),
             "id": obj.get("id"),
             **({"image": ImageReference.from_dict(obj["image"]) if obj["image"] is not None else None} if "image" in obj else {}),
             **({"image_build_id": obj["image_build_id"]} if "image_build_id" in obj else {}),

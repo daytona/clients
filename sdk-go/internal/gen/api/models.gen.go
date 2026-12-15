@@ -977,6 +977,24 @@ func (e ExternalBucketOrigin) Valid() bool {
 	}
 }
 
+// Defines values for GpuType.
+const (
+	Gb10 GpuType = "gb10"
+	H100 GpuType = "h100"
+)
+
+// Valid indicates whether the value is a known member of the GpuType enum.
+func (e GpuType) Valid() bool {
+	switch e {
+	case Gb10:
+		return true
+	case H100:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ImageBuildCause.
 const (
 	ImageBuildCauseBuildCommand  ImageBuildCause = "build_command"
@@ -3275,7 +3293,7 @@ type CreateMacosSandboxRequest struct {
 	// create bought stays bought and charged after that delete.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
-	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
+	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default disk size, except on a reservation that frees compute on pause, where the default leaves disk room for two whole-Mac memory saves. For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400. The disk, any disk volumes, and required save room must fit the Mac reservation.
 	DiskMib *int32 `json:"disk_mib,omitempty"`
 
 	// Env Sandbox-specific environment variables. Names must be valid environment variable names.
@@ -3981,16 +3999,32 @@ type GpuLimits struct {
 	Concurrent UsageLimit `json:"concurrent"`
 }
 
+// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
+type GpuType string
+
 // GpuTypeSelector A GPU type slug, or several slugs in order of preference.
 type GpuTypeSelector struct {
 	union json.RawMessage
 }
 
-// GpuTypeSelector0 One GPU type slug, for example `h100`.
-type GpuTypeSelector0 = string
+// GpuTypeSelector0 One GPU type slug: a `GpuType` value, or another type the platform accepts.
+type GpuTypeSelector0 struct {
+	union json.RawMessage
+}
 
-// GpuTypeSelector1 GPU type slugs in order of preference.
-type GpuTypeSelector1 = []string
+// GpuTypeSelector01 defines model for GpuTypeSelector.0.1.
+type GpuTypeSelector01 = string
+
+// GpuTypeSelector1 GPU type slugs in order of preference: `GpuType` values, or other types the platform accepts.
+type GpuTypeSelector1 struct {
+	union json.RawMessage
+}
+
+// GpuTypeSelector10 defines model for GpuTypeSelector.1.0.
+type GpuTypeSelector10 = []GpuType
+
+// GpuTypeSelector11 defines model for GpuTypeSelector.1.1.
+type GpuTypeSelector11 = []string
 
 // Health API health and build identity.
 type Health struct {
@@ -4017,6 +4051,17 @@ type Image struct {
 	// Dockerfile, for a Dockerfile image built before this field existed,
 	// and for a base reference that the API does not store.
 	BaseImage *string `json:"base_image,omitempty"`
+
+	// BilledBytes The storage size the image is billed at, in bytes: its own recorded
+	// size plus, for an image captured from a sandbox (`origin` is
+	// `capture`), the measured data of the captured disk it boots from. A
+	// missing part counts as 0, and the sum saturates at the largest 64-bit
+	// value. Null when neither part is recorded; `bytes` can still show a
+	// size then, summed from the image's layers, which is not billed. This
+	// is the size an image is charged at, not whether it is charged: for
+	// example, platform images, images that are not `ready`, and images in
+	// a region your organization runs are not charged.
+	BilledBytes *int64 `json:"billed_bytes,omitempty"`
 
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
@@ -4207,6 +4252,17 @@ type ImageListItem struct {
 	// Dockerfile, for a Dockerfile image built before this field existed,
 	// and for a base reference that the API does not store.
 	BaseImage *string `json:"base_image,omitempty"`
+
+	// BilledBytes The storage size the image is billed at, in bytes: its own recorded
+	// size plus, for an image captured from a sandbox (`origin` is
+	// `capture`), the measured data of the captured disk it boots from. A
+	// missing part counts as 0, and the sum saturates at the largest 64-bit
+	// value. Null when neither part is recorded; `bytes` can still show a
+	// size then, summed from the image's layers, which is not billed. This
+	// is the size an image is charged at, not whether it is charged: for
+	// example, platform images, images that are not `ready`, and images in
+	// a region your organization runs are not charged.
+	BilledBytes *int64 `json:"billed_bytes,omitempty"`
 
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
@@ -4658,7 +4714,7 @@ type MacModel struct {
 	// Cores CPU cores in the Mac. A Mac core is one CPU (Apple Silicon has no SMT).
 	Cores int32 `json:"cores"`
 
-	// DefaultSize The default size: the cores, memory and disk that a create gives each size field it omits. A create from a captured image gets the image's disk size instead. Null when this Mac model takes no sandbox.
+	// DefaultSize The model's default CPU cores, memory, and disk size for a create that omits those fields. A reservation that frees compute on pause uses a smaller default disk when needed to leave room for saved memory. A create from a captured image uses the image's disk size instead. Null when this Mac model takes no sandbox.
 	DefaultSize *MacResources `json:"default_size"`
 
 	// DiskMib Size of the Mac's SSD in MiB. Sandboxes use the disk space in `sandbox_disk_mib`.
@@ -4714,6 +4770,7 @@ type MacReservation struct {
 	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
 
 	// Capacity The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.
+	// When `pause_releases_compute` is true, `disk_mib` is the purchased tenant disk budget before booking individual memory saves, not the catalog's `sandbox_disk_mib` or the largest possible sandbox disk. See `resources_used` for current bookings.
 	Capacity *MacResources `json:"capacity,omitempty"`
 
 	// CreatedAt When the reservation was created.
@@ -4738,6 +4795,11 @@ type MacReservation struct {
 	// create with `reservation: "new"`, and `auto` by a macOS create or start
 	// under the organization's auto-reserve setting.
 	Origin MacReservationOrigin `json:"origin"`
+
+	// PauseReleasesCompute True when pausing frees a sandbox slot, CPU cores and memory but keeps the sandbox's network identity, disk and saved memory.
+	// Resuming needs a free slot and enough cores and memory. Stopping discards saved memory without waking the sandbox.
+	// If this field is absent, treat it as false.
+	PauseReleasesCompute *bool `json:"pause_releases_compute,omitempty"`
 
 	// PendingMacStartedAt When the reservation last began to wait for a Mac: at its first
 	// charge, or when it moved after a Mac failure. Kept after a Mac takes
@@ -4775,10 +4837,10 @@ type MacReservation struct {
 	RenewalPending bool `json:"renewal_pending"`
 
 	// ResourcesUsed The cores, memory and disk space in use on this reservation's Mac.
-	// Paused sandboxes and sandboxes with status `deleting` count.
+	// On reservations that free compute on pause, this includes the disk space booked for saved memory, but excludes the cores and memory of paused sandboxes.
 	ResourcesUsed MacResources `json:"resources_used"`
 
-	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac.
+	// SlotsUsed Sandbox slots in use. Paused sandboxes count only when `pause_releases_compute` is false.
 	SlotsUsed int64 `json:"slots_used"`
 
 	// Status The reservation status.
@@ -6689,6 +6751,9 @@ type Sandbox struct {
 	// GpuCount Number of attached GPUs.
 	GpuCount *int32 `json:"gpu_count,omitempty"`
 
+	// GpuType The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.
+	GpuType *Sandbox_GpuType `json:"gpu_type,omitempty"`
+
 	// Id The sandbox ID.
 	Id string `json:"id"`
 
@@ -6779,6 +6844,14 @@ type Sandbox struct {
 
 	// User Default operating-system user.
 	User *string `json:"user,omitempty"`
+}
+
+// SandboxGpuType1 defines model for Sandbox.GpuType.1.
+type SandboxGpuType1 = string
+
+// Sandbox_GpuType The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.
+type Sandbox_GpuType struct {
+	union json.RawMessage
 }
 
 // SandboxAccessToken `POST …/access-token` response.
@@ -6953,6 +7026,9 @@ type SandboxListItem struct {
 	// GpuCount Number of attached GPUs.
 	GpuCount *int32 `json:"gpu_count,omitempty"`
 
+	// GpuType The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.
+	GpuType *SandboxListItem_GpuType `json:"gpu_type,omitempty"`
+
 	// Id The sandbox ID.
 	Id string `json:"id"`
 
@@ -7043,6 +7119,14 @@ type SandboxListItem struct {
 
 	// User Default operating-system user.
 	User *string `json:"user,omitempty"`
+}
+
+// SandboxListItemGpuType1 defines model for SandboxListItem.GpuType.1.
+type SandboxListItemGpuType1 = string
+
+// SandboxListItem_GpuType The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.
+type SandboxListItem_GpuType struct {
+	union json.RawMessage
 }
 
 // SandboxPage A page of sandboxes.
@@ -7537,6 +7621,15 @@ type Snapshot struct {
 	// CreatedAt When the snapshot was created.
 	CreatedAt time.Time `json:"created_at"`
 
+	// DiskBytes The measured disk bytes of a `full` snapshot: the data its disk
+	// capture stores, as measured when the snapshot became ready. Null when
+	// no disk data was measured: a snapshot captured before the measurement
+	// existed, a failed measurement, a measurement of 0, or a snapshot that
+	// is not `full`. A `full` snapshot's billed storage size is
+	// `memory_bytes` plus `disk_bytes`, a null counting as 0; `bytes` is not
+	// part of it.
+	DiskBytes *int64 `json:"disk_bytes,omitempty"`
+
 	// Error The failure detail, or null when capture has not failed.
 	Error *string `json:"error,omitempty"`
 
@@ -7588,6 +7681,15 @@ type SnapshotListItem struct {
 
 	// Cursor Opaque continuation token for pagination.
 	Cursor string `json:"cursor"`
+
+	// DiskBytes The measured disk bytes of a `full` snapshot: the data its disk
+	// capture stores, as measured when the snapshot became ready. Null when
+	// no disk data was measured: a snapshot captured before the measurement
+	// existed, a failed measurement, a measurement of 0, or a snapshot that
+	// is not `full`. A `full` snapshot's billed storage size is
+	// `memory_bytes` plus `disk_bytes`, a null counting as 0; `bytes` is not
+	// part of it.
+	DiskBytes *int64 `json:"disk_bytes,omitempty"`
 
 	// Error The failure detail, or null when capture has not failed.
 	Error *string `json:"error,omitempty"`
@@ -10042,6 +10144,130 @@ func (t *GpuTypeSelector) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsGpuType returns the union data inside the GpuTypeSelector0 as a GpuType
+func (t GpuTypeSelector0) AsGpuType() (GpuType, error) {
+	var body GpuType
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuType overwrites any union data inside the GpuTypeSelector0 as the provided GpuType
+func (t *GpuTypeSelector0) FromGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuType performs a merge with any union data inside the GpuTypeSelector0, using the provided GpuType
+func (t *GpuTypeSelector0) MergeGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGpuTypeSelector01 returns the union data inside the GpuTypeSelector0 as a GpuTypeSelector01
+func (t GpuTypeSelector0) AsGpuTypeSelector01() (GpuTypeSelector01, error) {
+	var body GpuTypeSelector01
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuTypeSelector01 overwrites any union data inside the GpuTypeSelector0 as the provided GpuTypeSelector01
+func (t *GpuTypeSelector0) FromGpuTypeSelector01(v GpuTypeSelector01) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuTypeSelector01 performs a merge with any union data inside the GpuTypeSelector0, using the provided GpuTypeSelector01
+func (t *GpuTypeSelector0) MergeGpuTypeSelector01(v GpuTypeSelector01) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GpuTypeSelector0) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GpuTypeSelector0) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGpuTypeSelector10 returns the union data inside the GpuTypeSelector1 as a GpuTypeSelector10
+func (t GpuTypeSelector1) AsGpuTypeSelector10() (GpuTypeSelector10, error) {
+	var body GpuTypeSelector10
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuTypeSelector10 overwrites any union data inside the GpuTypeSelector1 as the provided GpuTypeSelector10
+func (t *GpuTypeSelector1) FromGpuTypeSelector10(v GpuTypeSelector10) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuTypeSelector10 performs a merge with any union data inside the GpuTypeSelector1, using the provided GpuTypeSelector10
+func (t *GpuTypeSelector1) MergeGpuTypeSelector10(v GpuTypeSelector10) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGpuTypeSelector11 returns the union data inside the GpuTypeSelector1 as a GpuTypeSelector11
+func (t GpuTypeSelector1) AsGpuTypeSelector11() (GpuTypeSelector11, error) {
+	var body GpuTypeSelector11
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuTypeSelector11 overwrites any union data inside the GpuTypeSelector1 as the provided GpuTypeSelector11
+func (t *GpuTypeSelector1) FromGpuTypeSelector11(v GpuTypeSelector11) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuTypeSelector11 performs a merge with any union data inside the GpuTypeSelector1, using the provided GpuTypeSelector11
+func (t *GpuTypeSelector1) MergeGpuTypeSelector11(v GpuTypeSelector11) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GpuTypeSelector1) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GpuTypeSelector1) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsImageSourceValue0 returns the union data inside the ImageSourceValue as a ImageSourceValue0
 func (t ImageSourceValue) AsImageSourceValue0() (ImageSourceValue0, error) {
 	var body ImageSourceValue0
@@ -10214,6 +10440,130 @@ func (t PublicImageSource) MarshalJSON() ([]byte, error) {
 }
 
 func (t *PublicImageSource) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGpuType returns the union data inside the Sandbox_GpuType as a GpuType
+func (t Sandbox_GpuType) AsGpuType() (GpuType, error) {
+	var body GpuType
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuType overwrites any union data inside the Sandbox_GpuType as the provided GpuType
+func (t *Sandbox_GpuType) FromGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuType performs a merge with any union data inside the Sandbox_GpuType, using the provided GpuType
+func (t *Sandbox_GpuType) MergeGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSandboxGpuType1 returns the union data inside the Sandbox_GpuType as a SandboxGpuType1
+func (t Sandbox_GpuType) AsSandboxGpuType1() (SandboxGpuType1, error) {
+	var body SandboxGpuType1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSandboxGpuType1 overwrites any union data inside the Sandbox_GpuType as the provided SandboxGpuType1
+func (t *Sandbox_GpuType) FromSandboxGpuType1(v SandboxGpuType1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSandboxGpuType1 performs a merge with any union data inside the Sandbox_GpuType, using the provided SandboxGpuType1
+func (t *Sandbox_GpuType) MergeSandboxGpuType1(v SandboxGpuType1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t Sandbox_GpuType) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *Sandbox_GpuType) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGpuType returns the union data inside the SandboxListItem_GpuType as a GpuType
+func (t SandboxListItem_GpuType) AsGpuType() (GpuType, error) {
+	var body GpuType
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuType overwrites any union data inside the SandboxListItem_GpuType as the provided GpuType
+func (t *SandboxListItem_GpuType) FromGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuType performs a merge with any union data inside the SandboxListItem_GpuType, using the provided GpuType
+func (t *SandboxListItem_GpuType) MergeGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSandboxListItemGpuType1 returns the union data inside the SandboxListItem_GpuType as a SandboxListItemGpuType1
+func (t SandboxListItem_GpuType) AsSandboxListItemGpuType1() (SandboxListItemGpuType1, error) {
+	var body SandboxListItemGpuType1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSandboxListItemGpuType1 overwrites any union data inside the SandboxListItem_GpuType as the provided SandboxListItemGpuType1
+func (t *SandboxListItem_GpuType) FromSandboxListItemGpuType1(v SandboxListItemGpuType1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSandboxListItemGpuType1 performs a merge with any union data inside the SandboxListItem_GpuType, using the provided SandboxListItemGpuType1
+func (t *SandboxListItem_GpuType) MergeSandboxListItemGpuType1(v SandboxListItemGpuType1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SandboxListItem_GpuType) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SandboxListItem_GpuType) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

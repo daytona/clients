@@ -17,23 +17,24 @@ import json
 import pprint
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError, field_validator
 from typing import Any, List, Optional
-from typing_extensions import Annotated
+from daytona.v2._gen.api.models.gpu_type_selector_one_of import GpuTypeSelectorOneOf
+from daytona.v2._gen.api.models.gpu_type_selector_one_of1 import GpuTypeSelectorOneOf1
 from pydantic import StrictStr, Field, model_validator
 from typing import Any, ClassVar, Union, List, Set, Optional, Dict
 from typing_extensions import Literal, Self
 
-GPUTYPESELECTOR_ONE_OF_SCHEMAS = ["List[str]", "str"]
+GPUTYPESELECTOR_ONE_OF_SCHEMAS = ["GpuTypeSelectorOneOf", "GpuTypeSelectorOneOf1"]
 
 class GpuTypeSelector(BaseModel):
     """
     A GPU type slug, or several slugs in order of preference.
     """
-    # data type: str
-    oneof_schema_1_validator: Optional[Annotated[str, Field(strict=True, max_length=32)]] = Field(default=None, description="One GPU type slug, for example `h100`.")
-    # data type: List[str]
-    oneof_schema_2_validator: Optional[Annotated[List[Annotated[str, Field(strict=True, max_length=32)]], Field(max_length=8)]] = Field(default=None, description="GPU type slugs in order of preference.")
-    actual_instance: Optional[Union[List[str], str]] = None
-    one_of_schemas: Set[str] = { "List[str]", "str" }
+    # data type: GpuTypeSelectorOneOf
+    oneof_schema_1_validator: Optional[GpuTypeSelectorOneOf] = None
+    # data type: GpuTypeSelectorOneOf1
+    oneof_schema_2_validator: Optional[GpuTypeSelectorOneOf1] = None
+    actual_instance: Optional[Union[GpuTypeSelectorOneOf, GpuTypeSelectorOneOf1]] = None
+    one_of_schemas: Set[str] = { "GpuTypeSelectorOneOf", "GpuTypeSelectorOneOf1" }
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         validate_assignment=True,
@@ -77,24 +78,22 @@ class GpuTypeSelector(BaseModel):
         instance = GpuTypeSelector.model_construct()
         error_messages = []
         match = 0
-        # validate data type: str
-        try:
-            instance.oneof_schema_1_validator = v
+        # validate data type: GpuTypeSelectorOneOf
+        if not isinstance(v, GpuTypeSelectorOneOf):
+            error_messages.append(f"Error! Input type `{type(v)}` is not `GpuTypeSelectorOneOf`")
+        else:
             match += 1
-        except (ValidationError, ValueError) as e:
-            error_messages.append(str(e))
-        # validate data type: List[str]
-        try:
-            instance.oneof_schema_2_validator = v
+        # validate data type: GpuTypeSelectorOneOf1
+        if not isinstance(v, GpuTypeSelectorOneOf1):
+            error_messages.append(f"Error! Input type `{type(v)}` is not `GpuTypeSelectorOneOf1`")
+        else:
             match += 1
-        except (ValidationError, ValueError) as e:
-            error_messages.append(str(e))
         if match > 1:
             # more than 1 match
-            raise ValueError("Multiple matches found when setting `actual_instance` in GpuTypeSelector with oneOf schemas: List[str], str. Details: " + ", ".join(error_messages))
+            raise ValueError("Multiple matches found when setting `actual_instance` in GpuTypeSelector with oneOf schemas: GpuTypeSelectorOneOf, GpuTypeSelectorOneOf1. Details: " + ", ".join(error_messages))
         elif match == 0:
             # no match
-            raise ValueError("No match found when setting `actual_instance` in GpuTypeSelector with oneOf schemas: List[str], str. Details: " + ", ".join(error_messages))
+            raise ValueError("No match found when setting `actual_instance` in GpuTypeSelector with oneOf schemas: GpuTypeSelectorOneOf, GpuTypeSelectorOneOf1. Details: " + ", ".join(error_messages))
         else:
             return v
 
@@ -109,31 +108,25 @@ class GpuTypeSelector(BaseModel):
         error_messages = []
         match = 0
 
-        # deserialize data into str
+        # deserialize data into GpuTypeSelectorOneOf
         try:
-            # validation
-            instance.oneof_schema_1_validator = json.loads(json_str)
-            # assign value to actual_instance
-            instance.actual_instance = instance.oneof_schema_1_validator
+            instance.actual_instance = GpuTypeSelectorOneOf.from_json(json_str)
             match += 1
         except (ValidationError, ValueError) as e:
             error_messages.append(str(e))
-        # deserialize data into List[str]
+        # deserialize data into GpuTypeSelectorOneOf1
         try:
-            # validation
-            instance.oneof_schema_2_validator = json.loads(json_str)
-            # assign value to actual_instance
-            instance.actual_instance = instance.oneof_schema_2_validator
+            instance.actual_instance = GpuTypeSelectorOneOf1.from_json(json_str)
             match += 1
         except (ValidationError, ValueError) as e:
             error_messages.append(str(e))
 
         if match > 1:
             # more than 1 match
-            raise ValueError("Multiple matches found when deserializing the JSON string into GpuTypeSelector with oneOf schemas: List[str], str. Details: " + ", ".join(error_messages))
+            raise ValueError("Multiple matches found when deserializing the JSON string into GpuTypeSelector with oneOf schemas: GpuTypeSelectorOneOf, GpuTypeSelectorOneOf1. Details: " + ", ".join(error_messages))
         elif match == 0:
             # no match
-            raise ValueError("No match found when deserializing the JSON string into GpuTypeSelector with oneOf schemas: List[str], str. Details: " + ", ".join(error_messages))
+            raise ValueError("No match found when deserializing the JSON string into GpuTypeSelector with oneOf schemas: GpuTypeSelectorOneOf, GpuTypeSelectorOneOf1. Details: " + ", ".join(error_messages))
         else:
             return instance
 
@@ -147,7 +140,7 @@ class GpuTypeSelector(BaseModel):
         else:
             return json.dumps(self.actual_instance)
 
-    def to_dict(self) -> Optional[Union[Dict[str, Any], List[str], str]]:
+    def to_dict(self) -> Optional[Union[Dict[str, Any], GpuTypeSelectorOneOf, GpuTypeSelectorOneOf1]]:
         """Returns the dict representation of the actual instance"""
         if self.actual_instance is None:
             return None

@@ -10896,7 +10896,7 @@ describe('macOS sandboxes and reservations', () => {
       resourcesUsed: { cores: 5, memoryMib: 8192, diskMib: 117760 }, periodN: 1,
       periodSeconds: 86_400, periodStartedAt: '2026-09-22T00:00:00Z',
       periodEnd: '2026-09-23T00:00:00Z', pendingMacStartedAt: '2026-09-21T23:59:00Z',
-      createdAt: '2026-09-22T00:00:00Z', slotsUsed: 1, renewalPending: false,
+      createdAt: '2026-09-22T00:00:00Z', slotsUsed: 1, pauseReleasesCompute: false, renewalPending: false,
       renewalError: undefined, autoRenew: true, origin: 'explicit', rawOrigin: 'explicit',
     }
     expect(created).toEqual(expectedReservation)

@@ -13,6 +13,7 @@ export const DataPolicy = ["standard","zdr"] as const
 export const DataPolicyStatus = ["pending","effective"] as const
 export const DesktopEnvironment = ["xfce","gnome"] as const
 export const ExternalBucketOrigin = ["external"] as const
+export const GpuType = ["gb10","h100"] as const
 export const ImageBuildCause = ["build_command","build_deadline","image_too_large","platform"] as const
 export const ImageBuildChargeStatus = ["pending","sent","dry_run","off","not_billable","failed","reversed"] as const
 export const ImageBuildStatus = ["running","succeeded","failed"] as const

@@ -984,6 +984,8 @@ class MacReservation:
     renewal_error: Optional[str] = None
     #: Whether automatic renewal also applies when no sandbox uses the Mac.
     auto_renew_when_empty: Optional[bool] = None
+    #: Whether pausing a sandbox frees its slot, CPU cores and memory on this Mac.
+    pause_releases_compute: bool = False
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

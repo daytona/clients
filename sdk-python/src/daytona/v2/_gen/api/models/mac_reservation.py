@@ -42,7 +42,7 @@ class MacReservation(BaseModel):
     activated_at: Optional[datetime] = Field(default=None, description="When the reservation became active.")
     auto_renew: StrictBool = Field(description="The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.")
     auto_renew_when_empty: Optional[StrictBool] = Field(default=None, description="Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.")
-    capacity: Optional[MacResources] = Field(default=None, description="The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.")
+    capacity: Optional[MacResources] = Field(default=None, description="The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox. When `pause_releases_compute` is true, `disk_mib` is the purchased tenant disk budget before booking individual memory saves, not the catalog's `sandbox_disk_mib` or the largest possible sandbox disk. See `resources_used` for current bookings.")
     created_at: datetime = Field(description="When the reservation was created.")
     end_reason: Optional[MacReservationEndReason] = Field(default=None, description="Why the reservation ended, or `null` while it is live.")
     ended_at: Optional[datetime] = Field(default=None, description="When the reservation ended.")
@@ -50,6 +50,7 @@ class MacReservation(BaseModel):
     model: Optional[StrictStr] = Field(default=None, description="The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.")
     org_id: StrictStr = Field(description="The organization ID.")
     origin: MacReservationOrigin
+    pause_releases_compute: Optional[StrictBool] = Field(default=None, description="True when pausing frees a sandbox slot, CPU cores and memory but keeps the sandbox's network identity, disk and saved memory. Resuming needs a free slot and enough cores and memory. Stopping discards saved memory without waking the sandbox. If this field is absent, treat it as false.")
     pending_mac_started_at: Optional[datetime] = Field(default=None, description="When the reservation last began to wait for a Mac: at its first charge, or when it moved after a Mac failure. Kept after a Mac takes it.")
     period_end: Optional[datetime] = Field(default=None, description="When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.")
     period_n: StrictInt = Field(description="The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods.")
@@ -61,10 +62,10 @@ class MacReservation(BaseModel):
     renewal_error: Optional[StrictStr] = Field(default=None, description="Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.")
     renewal_pending: StrictBool = Field(description="A renewal charge is still waiting for billing's answer.")
     resources_used: MacResources
-    slots_used: StrictInt = Field(description="macOS sandboxes currently occupying this reservation's Mac.")
+    slots_used: StrictInt = Field(description="Sandbox slots in use. Paused sandboxes count only when `pause_releases_compute` is false.")
     status: MacReservationStatus
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "status"]
+    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pause_releases_compute", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "status"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -193,6 +194,7 @@ class MacReservation(BaseModel):
             **({"model": obj["model"]} if "model" in obj else {}),
             "org_id": obj.get("org_id"),
             "origin": obj.get("origin"),
+            **({"pause_releases_compute": obj["pause_releases_compute"]} if "pause_releases_compute" in obj else {}),
             **({"pending_mac_started_at": obj["pending_mac_started_at"]} if "pending_mac_started_at" in obj else {}),
             **({"period_end": obj["period_end"]} if "period_end" in obj else {}),
             "period_n": obj.get("period_n"),

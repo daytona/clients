@@ -112,6 +112,10 @@ func parseReservationScalars(object jsonObject, reservation *MacReservation) err
 	if err != nil {
 		return err
 	}
+	reservation.PauseReleasesCompute, err = field[bool](object, "pause_releases_compute", false)
+	if err != nil {
+		return err
+	}
 	if !present(object["created_at"]) {
 		return badRequest("response field created_at is required")
 	}

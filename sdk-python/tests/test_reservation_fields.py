@@ -23,6 +23,7 @@ WIRE: Final = {
     "origin": "auto",
     "auto_renew": False,
     "auto_renew_when_empty": True,
+    "pause_releases_compute": True,
     "slots_used": 2,
     "model": "m4-10c-16g",
     "capacity": {"cores": 10, "memory_mib": 16384, "disk_mib": 235520},
@@ -122,6 +123,7 @@ async def test_optional_reservation_fields_when_null_or_omitted(omit: bool) -> N
     if not omit:
         payload.update(dict.fromkeys(optional_fields))
     payload.update(auto_renew=True, slots_used=0)
+    payload.pop("pause_releases_compute")
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
     ) as http:
@@ -132,6 +134,7 @@ async def test_optional_reservation_fields_when_null_or_omitted(omit: bool) -> N
     values = asdict(result)
     assert {key: values[key] for key in optional_fields} == dict.fromkeys(optional_fields)
     assert (result.raw_end_reason, result.auto_renew, result.slots_used) == (None, True, 0)
+    assert result.pause_releases_compute is False
 
 
 @pytest.mark.anyio
