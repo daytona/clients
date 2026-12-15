@@ -64,7 +64,7 @@ func TestCreateFromBuild_whenReadinessReturnsServerError(t *testing.T) {
 			createTimeout := time.Minute
 
 			// When a finite build budget is in effect.
-			sandbox, err := client.CreateFromBuild(t.Context(), NewImageBuilder("alpine"), &CreateFromBuildOptions{
+			sandbox, err := client.CreateFromBuild(t.Context(), ImageFromDockerfile("FROM alpine"), &CreateFromBuildOptions{
 				CreateOptions: CreateOptions{CreateTimeout: &createTimeout},
 				BuildTimeout:  time.Minute,
 			})

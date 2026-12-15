@@ -40,6 +40,8 @@ type CreateFromBuildOptions struct {
 // If less than one second remains, no sandbox is created. An omitted
 // CreateTimeout leaves the server default for the sandbox step only;
 // WaitForever (-1 on the wire) selects its server maximum for that step only.
+// Bare registry imports keep the full sandbox CreateTimeout because pulling
+// and conversion time cannot be distinguished from builder queueing.
 // A failed build returns ImageBuildFailedError, including its image
 // ID; an exhausted build budget returns ImageBuildTimeoutError, which names
 // the still-building image and matches ErrRequestTimeout. Neither creates a
@@ -80,7 +82,8 @@ func (c *Client) CreateFromBuild(
 	}
 	images := c.Images()
 	var image *Image
-	if prepared.body.CreateTimeout != nil && *prepared.body.CreateTimeout > 0 {
+	_, registryImport := builder.registrySource()
+	if !registryImport && prepared.body.CreateTimeout != nil && *prepared.body.CreateTimeout > 0 {
 		if err = imageWaitDuration(buildOptions.Timeout); err != nil {
 			return nil, err
 		}

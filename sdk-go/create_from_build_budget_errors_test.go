@@ -78,7 +78,7 @@ func TestCreateFromBuild_whenPendingLagsANonPendingObservation(t *testing.T) {
 		timeout := time.Minute
 
 		// When a pending report arrives after the create budget, but after unknown.
-		sandbox, err := client.CreateFromBuild(t.Context(), NewImageBuilder("alpine"),
+		sandbox, err := client.CreateFromBuild(t.Context(), ImageFromDockerfile("FROM alpine"),
 			&CreateFromBuildOptions{
 				CreateOptions: CreateOptions{CreateTimeout: &timeout, Wait: NoWait},
 				BuildTimeout:  10 * time.Minute,
@@ -169,7 +169,7 @@ func TestCreateFromBuild_whenBudgetTimeoutFollowsTransientFailure(t *testing.T) 
 				began := time.Now()
 
 				// When the earlier readiness or builder-queue deadline expires.
-				sandbox, err := client.CreateFromBuild(t.Context(), NewImageBuilder("alpine"),
+				sandbox, err := client.CreateFromBuild(t.Context(), ImageFromDockerfile("FROM alpine"),
 					&CreateFromBuildOptions{
 						CreateOptions: CreateOptions{CreateTimeout: &timeout},
 						BuildTimeout:  tt.buildTimeout,

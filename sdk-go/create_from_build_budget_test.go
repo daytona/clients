@@ -215,7 +215,7 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 					WithHTTPClient(&http.Client{Transport: rawBatchTransport{handler: handler}}))
 
 				// When building with an explicit, omitted, or server-maximum create budget.
-				sandbox, err := client.CreateFromBuild(t.Context(), NewImageBuilder("alpine"),
+				sandbox, err := client.CreateFromBuild(t.Context(), ImageFromDockerfile("FROM alpine"),
 					&CreateFromBuildOptions{
 						CreateOptions: CreateOptions{CreateTimeout: tt.timeout, Wait: NoWait},
 						BuildTimeout:  tt.buildTimeout,
