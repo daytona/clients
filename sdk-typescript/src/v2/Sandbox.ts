@@ -855,9 +855,10 @@ export class Sandbox {
    * Sends a start request immediately, without first reading the sandbox,
    * regardless of cached state. The API decides whether a running or
    * transitioning sandbox can start; its typed refusal propagates unchanged.
-   * HTTP 503 (any code) and 429 except `LIMIT_EXCEEDED` retry within the same
-   * `timeoutSeconds` budget as readiness (default 60). Zero disables submission
-   * retries but keeps unlimited readiness; above the timer maximum is unlimited.
+   * HTTP 503 (any code) and 429 except `LIMIT_EXCEEDED` retry within
+   * `timeoutSeconds` (default 60). Zero or above the timer maximum leaves
+   * both retries and readiness unlimited. Only refused attempts and retry
+   * pauses reduce the readiness budget; the accepted POST's duration does not.
    * A body/header retry hint wins; otherwise pauses double from 1 to at most
    * 10 seconds. Other errors propagate. An admitted POST keeps its normal
    * request deadline and actual outcome even when the budget expires.
@@ -940,10 +941,9 @@ export class Sandbox {
   /**
    * Resume a paused sandbox with its saved memory and running processes, and
    * wait until it is started. Unlike `start()`, this does not cold boot from disk.
-   * Capacity refusals retry with the same policy as {@link start}: one
-   * `timeoutSeconds` budget for submission and readiness, 0 disabling retries
-   * only, server hints or 1-to-10-second exponential fallback pauses, and no
-   * cancellation of an admitted POST when that budget expires.
+   * Capacity refusals retry with the same policy as {@link start}: refused
+   * attempts and pauses reduce readiness, 0 leaves both retries and readiness
+   * unlimited, and an admitted POST is not cancelled when the budget expires.
    * A return to stopped means the resume failed; this then throws
    * `SandboxTerminalStateError`. A macOS sandbox is read once more after the
    * events stream reports `started`, while budget remains, for its boot mode
