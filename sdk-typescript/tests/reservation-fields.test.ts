@@ -170,6 +170,15 @@ describe('reservation wire-to-public fields', () => {
       origin: 'unknown', rawOrigin: 'future_origin', endReason: 'unknown', rawEndReason: 'future_reason' })
   })
 
+  it('rejects a string that would make an inactive pause setting truthy', async () => {
+    const http = axios.create({ adapter: async (config) => ({
+      config, status: 200, statusText: 'OK', headers: {}, data: { ...wire, pause_releases_compute: 'false' },
+    }) })
+    await expect(new ReservationsService(INTERNAL, http).get(wire.id)).rejects.toMatchObject({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining('pause_releases_compute'),
+    })
+  })
+
   it.each([null, undefined])('normalizes optional fields when the wire value is %s', async (value) => {
     // Given: a reservation that has not acquired a Mac or started its period.
     const http = axios.create({ adapter: async (config) => ({
