@@ -19,7 +19,7 @@ type CreateOptions struct {
 	// Region selects this create's region; blank or "local" uses the default.
 	Region string
 	// Wait defaults to 60 seconds; NoWait returns at acceptance, WaitForever is unbounded.
-	// It includes capacity retries and readiness; positive values must be whole seconds.
+	// Refused attempts and retry pauses reduce readiness; positive values must be whole seconds.
 	Wait time.Duration
 	// CreateTimeout is the server provisioning budget; nil uses its default,
 	// zero is sent explicitly, and WaitForever selects the server maximum.
