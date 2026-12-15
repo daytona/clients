@@ -5,12 +5,17 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 
 import pytest
 
 from daytona.common.errors import DaytonaError
 from daytona.common.image import SUPPORTED_PYTHON_SERIES, Image
+
+needs_symlinks = pytest.mark.skipif(
+    sys.platform == "win32", reason="creating symlinks needs extra privileges on Windows"
+)
 
 
 class TestImageBase:
@@ -394,6 +399,7 @@ class TestImageFromDockerfile:
             with pytest.raises(DaytonaError, match="forbidden path outside the build context"):
                 Image.from_dockerfile(dockerfile, strict_context=True)
 
+    @needs_symlinks
     def test_from_dockerfile_rejects_a_source_reached_through_a_symlinked_directory_when_strict(self, tmp_path):
         context = tmp_path / "repo"
         context.mkdir()
@@ -407,6 +413,7 @@ class TestImageFromDockerfile:
         with pytest.raises(DaytonaError, match="forbidden path outside the build context"):
             Image.from_dockerfile(dockerfile, strict_context=True)
 
+    @needs_symlinks
     @pytest.mark.parametrize("absolute_target", [False, True])
     def test_from_dockerfile_rejects_a_dockerfile_linked_outside_its_directory_when_strict(
         self, tmp_path, absolute_target
@@ -421,6 +428,7 @@ class TestImageFromDockerfile:
         with pytest.raises(DaytonaError, match="forbidden path outside the build context"):
             Image.from_dockerfile(dockerfile, strict_context=True)
 
+    @needs_symlinks
     def test_from_dockerfile_reads_a_dockerfile_linked_outside_its_directory_by_default(self, tmp_path):
         context = tmp_path / "repo"
         context.mkdir()
@@ -433,6 +441,7 @@ class TestImageFromDockerfile:
 
         assert img.dockerfile() == "FROM python:3.12\n"
 
+    @needs_symlinks
     def test_from_dockerfile_allows_a_dockerfile_linked_inside_its_directory_when_strict(self, tmp_path):
         context = tmp_path / "repo"
         context.mkdir()
@@ -444,6 +453,7 @@ class TestImageFromDockerfile:
 
         assert img.dockerfile() == "FROM python:3.12\n"
 
+    @needs_symlinks
     def test_from_dockerfile_allows_a_dockerfile_in_a_linked_directory_when_strict(self, tmp_path):
         context = tmp_path / "repo"
         context.mkdir()
