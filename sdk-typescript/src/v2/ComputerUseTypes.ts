@@ -358,7 +358,11 @@ export interface ComputerUseRecording {
   readonly sizeBytes?: number
 }
 
-/** A desktop resolution in pixels: 1024x768, 1280x720 or 1920x1080. */
+/**
+ * A desktop resolution in pixels: 1024x768, 1280x720 or 1920x1080. The
+ * running desktop's size, which `computerUse.start()` / `restart()` take; the
+ * settings a sandbox is created with are `DesktopConfig` / `DesktopResolution`.
+ */
 export interface ComputerUseResolution {
   readonly width: number
   readonly height: number

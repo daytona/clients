@@ -136,3 +136,23 @@ def test_sync_calls_keep_their_types_under_strict(tmp_path: Path, monkeypatch: p
         "daytona.v2._sync.services.ImagesService",
     ], output
     assert '"ProcessResult" has no attribute "exit_codee"' in output, output
+
+
+def test_a_moved_public_type_keeps_its_old_import_path_for_type_checkers(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """``ComputerUseResolution`` now lives in ``daytona.v2.desktop``; the
+    module that defined it before still exports it to type checkers, whose
+    no_implicit_reexport rule ignores a plain import."""
+    output, status = _mypy(
+        tmp_path,
+        monkeypatch,
+        "from daytona.v2 import ComputerUseResolution as Root\n"
+        "from daytona.v2.computer_use_types import ComputerUseResolution as Old\n"
+        "from daytona.v2.desktop import ComputerUseResolution as New\n"
+        "import daytona.v2.computer_use_types as types_module\n"
+        "old: Old = New(width=1280, height=720)\n"
+        "root: Root = old\n"
+        "attribute: types_module.ComputerUseResolution = root\n",
+    )
+    assert status == 0, output

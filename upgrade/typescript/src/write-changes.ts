@@ -5,7 +5,7 @@
 
 import fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type { Change } from './model.js';
 
 type RollbackFailure = { readonly file: string; readonly error: Error };
@@ -24,7 +24,23 @@ function originalBytes(file: string): Buffer | null {
     throw error;
   }
 }
-export function writeChanges(changes: readonly Change[]): void {
+function linkStat(file: string): fs.Stats | undefined {
+  try { return fs.lstatSync(file); }
+  catch (error) {
+    if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+/** Whether the tool may write `file`: not a symlink, and inside `root` once resolved. */
+function insideRoot(file: string, root: string): boolean {
+  if (linkStat(file)?.isSymbolicLink()) return false;
+  const relation = relative(fs.realpathSync(root), join(fs.realpathSync(dirname(file)), basename(file)));
+  return relation !== '' && !isAbsolute(relation) && relation.split(sep)[0] !== '..';
+}
+/** Files outside the selected root stay read-only: a change to one writes nothing. */
+export function writeChanges(changes: readonly Change[], root: string): void {
+  const outside = changes.find(change => !insideRoot(change.file, root));
+  if (outside) throw new WriteFailure(outside.file, new Error('outside the selected root'), []);
   const originals = changes.map(change => {
     const before = originalBytes(change.file);
     return { file: change.file, before, after: change.after,

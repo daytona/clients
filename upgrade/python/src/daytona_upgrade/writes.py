@@ -5,10 +5,13 @@
 
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import tempfile
 from pathlib import Path
+
+from .regular_files import inside_root
 
 
 def _target_message(error: OSError) -> str:
@@ -44,12 +47,21 @@ def _prepare(path: Path, payload: bytes, temporaries: list[Path]) -> Path:
     return temporary
 
 
-def write_outputs(payloads: list[tuple[Path, bytes]], root: Path | None = None) -> None:
-    """Prepare every output before replacing targets; atomically undo I/O failures."""
+def write_outputs(payloads: list[tuple[Path, bytes]], root: Path) -> None:
+    """Prepare every output before replacing targets; atomically undo I/O failures.
+
+    Every target must be inside `root` (symlinks resolved) and not a symlink
+    itself; otherwise nothing is written.
+    """
     if not payloads:
         return
     path = payloads[0][0]
-    base = root or Path.cwd()
+    base = root
+    for path, _ in payloads:
+        if not inside_root(path, root):
+            raise target_error(
+                path, PermissionError(errno.EPERM, "outside the selected root"), base
+            )
     originals: dict[Path, bytes | None] = {}
     for path, _ in payloads:
         try:

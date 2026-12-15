@@ -320,7 +320,7 @@ export async function run(options: Options, mapping: Mapping): Promise<RunResult
         if (!/^y(?:es)?$/i.test(answer.trim())) return { report: { ...report, dryRun: true }, changes, code };
       } finally { prompt.close(); }
     }
-    writeChanges(changes);
+    writeChanges(changes, options.root);
   }
   return { report, changes, code };
 }

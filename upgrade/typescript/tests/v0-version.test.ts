@@ -210,7 +210,7 @@ it('resolves an npm alias by its dependency key', async () => {
   expect(report.warnings).toEqual([{ file: 'package-lock.json', message: olderMessage('0.100.0', pinned) }]);
 });
 
-it('follows a symlinked lockfile', async () => {
+it.skipIf(process.platform === 'win32')('follows a symlinked lockfile', async () => {
   // Given
   const root = temporaryProject({ 'package.json': manifest('^0.100.0'), 'locks/package-lock.json': packageLock('0.100.0'), 'index.ts': code });
   symlinkSync(join(root, 'locks/package-lock.json'), join(root, 'package-lock.json'));
@@ -442,7 +442,7 @@ it('colliding declarations still give the installed version', async () => {
   expect(readFileSync(join(root, 'index.ts'), 'utf8')).toBe(code);
 });
 
-it('checks a symlinked project where it lives', async () => {
+it.skipIf(process.platform === 'win32')('checks a symlinked project where it lives', async () => {
   // Given: a workspace member reached through a symlink outside the repository.
   const root = temporaryProject({ 'repo/.git/HEAD': '',
     'repo/package-lock.json': JSON.stringify({ lockfileVersion: 3, packages: { 'packages/app': { name: 'app' }, 'node_modules/@daytonaio/sdk': { version: transitive } } }),

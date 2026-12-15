@@ -80,7 +80,9 @@ def test_removes_new_output_when_later_write_fails(
     monkeypatch.setattr(os, "replace", deny_write)
     # When a later write fails after the new file has been created.
     with pytest.raises(PermissionError):
-        write_outputs([(created, b"new output"), (blocked, b"blocked output")])
+        write_outputs(
+            [(created, b"new output"), (blocked, b"blocked output")], tmp_path
+        )
     # Then the newly created file is removed and the unwritable file stays intact.
     assert not created.exists()
     assert blocked.read_bytes() == original

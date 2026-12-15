@@ -22,7 +22,10 @@ Driven by scripts/bundle-v0.sh at publish time. The result is never committed:
    provenance;
 6. make v0's error classes inherit the shared root markers
    (`daytona/_errors.py`), failing when one is missing;
-7. fill the `v0-sdk` extra in `pyproject.toml` with v0's runtime dependencies,
+7. build v0's object store under `object_store_env()`
+   (`bundle_v0_python_environment.py`, installed as `_utils/environment.py`)
+   instead of `isolated_env()`, which swapped all of `os.environ` with no lock;
+8. fill the `v0-sdk` extra in `pyproject.toml` with v0's runtime dependencies,
    its six generated API clients pinned to the bundled release.
 
 `--clean` removes the bundle and empties the `v0-sdk` extra again.
@@ -448,6 +451,69 @@ def clean() -> None:
     print(f"bundle-v0: removed {DEST} and emptied the v0-sdk extra")
 
 
+# v0 builds its object store inside `isolated_env()`, which clears and restores
+# all of os.environ with no lock (concurrent image builds can leave the process
+# with an empty environment). The module is replaced with
+# bundle_v0_python_environment.py and both call sites use its
+# `object_store_env()`, which builds the store with the process's AWS settings
+# replaced by explicit values (hiding, under a process-wide lock, only the few
+# that have no value to pass).
+ENVIRONMENT_MODULE = Path(__file__).resolve().with_name("bundle_v0_python_environment.py")
+_OBJECT_STORE_MODULES = (Path("_sync") / "object_storage.py", Path("_async") / "object_storage.py")
+_ISOLATED_ENV_REWRITES = (
+    (
+        "from .._utils.environment import isolated_env\n",
+        "from .._utils.environment import object_store_env\n",
+    ),
+    (
+        "        with isolated_env():\n            self.store: S3Store = S3Store(\n",
+        "        with object_store_env() as build_store:\n            self.store: S3Store = build_store(\n",
+    ),
+)
+
+
+def _scope_object_store_env(root: Path) -> list[str]:
+    """Replace v0's `isolated_env()` with the scoped `object_store_env()`.
+
+    Anchored: each rewrite must match exactly once per object storage module,
+    v0's `_utils/environment.py` must define `isolated_env`, and no other
+    reference to it may remain in the bundle; nothing is written otherwise.
+    """
+    environment = root / "_utils" / "environment.py"
+    problems: list[str] = []
+    if not environment.is_file() or "\ndef isolated_env(" not in environment.read_text():
+        problems.append("_utils/environment.py does not define isolated_env")
+    rewritten: dict[Path, str] = {}
+    for relative in _OBJECT_STORE_MODULES:
+        path = root / relative
+        if not path.is_file():
+            problems.append(f"{relative} not found")
+            continue
+        text = path.read_text()
+        for old, new in _ISOLATED_ENV_REWRITES:
+            if text.count(old) != 1:
+                problems.append(f"{relative}: {old.strip().splitlines()[0]!r} ({text.count(old)} matches)")
+                continue
+            text = text.replace(old, new)
+        rewritten[path] = text
+    if problems:
+        raise SystemExit(
+            f"bundle-v0: v0's object store construction changed: {'; '.join(problems)}; "
+            "update _scope_object_store_env for this v0 release"
+        )
+    leftovers = [
+        str(path.relative_to(root))
+        for path in sorted(root.rglob("*.py"))
+        if path != environment and re.search(r"\bisolated_env\b", rewritten.get(path) or path.read_text())
+    ]
+    if leftovers:
+        raise SystemExit(f"bundle-v0: isolated_env is still used in {leftovers}")
+    for path, text in rewritten.items():
+        path.write_text(text)
+    environment.write_text(ENVIRONMENT_MODULE.read_text())
+    return [str(relative) for relative in _OBJECT_STORE_MODULES]
+
+
 def bundle(sdk_python: Path, version: str, tag: str) -> None:
     source = sdk_python / "src" / "daytona"
     if not (source / "__init__.py").is_file():
@@ -481,6 +547,7 @@ def bundle(sdk_python: Path, version: str, tag: str) -> None:
     shared = _add_aliases(DEST, hidden)
     shared_errors = _share_errors(DEST)
     _rewrite_dotenv_remedy(DEST)
+    scoped = _scope_object_store_env(DEST)
     requirements = _fill_extra(sdk_python, version)
     print(f"bundle-v0: daytona/clients@{tag} -> {DEST.relative_to(PYTHON)}")
     print(f"bundle-v0:   rewrote {imports} absolute daytona imports to daytona.v0")
@@ -488,6 +555,7 @@ def bundle(sdk_python: Path, version: str, tag: str) -> None:
     print(f"bundle-v0:   client classes hidden behind {', '.join(sorted(hidden))}")
     print(f"bundle-v0:   V0 aliases: {', '.join(shared)}")
     print(f"bundle-v0:   shared root errors inherited by {len(shared_errors)} v0 classes")
+    print(f"bundle-v0:   object store built under object_store_env() in {scoped}")
     print(f"bundle-v0:   v0-sdk extra: {len(requirements)} requirements")
 
 

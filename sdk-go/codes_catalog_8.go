@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeNotImplemented is NOT_IMPLEMENTED (GENERIC).
+const CodeNotImplemented = "NOT_IMPLEMENTED"
+
+// ErrNotImplemented matches code NOT_IMPLEMENTED, independently of its source.
+var ErrNotImplemented = codeSentinel{"NOT_IMPLEMENTED", 501}
+
 // CodePaymentRequired is PAYMENT_REQUIRED (GENERIC).
 const CodePaymentRequired = "PAYMENT_REQUIRED"
 
@@ -54,6 +60,8 @@ var ErrRequestCancelled = codeSentinel{"REQUEST_CANCELLED", 499}
 
 func catalogStatus8(source, code string) int {
 	switch code {
+	case "NOT_IMPLEMENTED":
+		return 501
 	case "PAYMENT_REQUIRED":
 		return 402
 	case "PAYLOAD_TOO_LARGE":
