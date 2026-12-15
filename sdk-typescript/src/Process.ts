@@ -425,6 +425,8 @@ export class Process {
     onStdout?: (chunk: string) => void,
     onStderr?: (chunk: string) => void,
   ): Promise<SessionCommandLogsResponse | void> {
+    const sessionSegment = pathSegment(sessionId, 'sessionId')
+    const commandSegment = pathSegment(commandId, 'commandId')
     if (!onStdout && !onStderr) {
       const response = await this.apiClient.getSessionCommandLogs(sessionId, commandId)
 
@@ -435,7 +437,7 @@ export class Process {
       }
     }
 
-    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/session/${pathSegment(sessionId, 'sessionId')}/command/${pathSegment(commandId, 'commandId')}/logs?follow=true`
+    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/session/${sessionSegment}/command/${commandSegment}/logs?follow=true`
 
     const ws = await createSandboxWebSocket(url, this.clientConfig.baseOptions?.headers || {}, this.getPreviewToken)
 
@@ -580,6 +582,7 @@ export class Process {
   @WithInstrumentation()
   public async createPty(options?: PtyCreateOptions & PtyConnectOptions): Promise<PtyHandle> {
     const id = options.id
+    pathSegment(id, 'id')
     const cols = options.cols ?? 80
     const rows = options.rows ?? 24
 

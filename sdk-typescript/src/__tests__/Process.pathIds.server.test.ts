@@ -176,7 +176,34 @@ describe('Process hand-built toolbox URLs keep ids in one path segment', () => {
         () => undefined,
       ),
     ).rejects.toBeInstanceOf(DaytonaInvalidArgumentError)
+    await expect(process.getSessionCommandLogs(id, 'c1')).rejects.toBeInstanceOf(DaytonaInvalidArgumentError)
+    await expect(process.getSessionCommandLogs('s1', id)).rejects.toBeInstanceOf(DaytonaInvalidArgumentError)
+    await expect(process.createPty({ id, onData: () => undefined })).rejects.toBeInstanceOf(DaytonaInvalidArgumentError)
     expect(toolbox.requests).toEqual([])
+  })
+
+  it.each(refusedIds)('refuses a toolbox-returned id %j before the follow-up request', async (id) => {
+    toolbox = await startToolbox({ cmdId: id, sessions: [{ id }] })
+    const process = processFor(toolbox.basePath)
+
+    const { cmdId } = await process.executeSessionCommand('s1', { command: 'echo', runAsync: true })
+    await expect(
+      process.getSessionCommandLogs(
+        's1',
+        cmdId as string,
+        () => undefined,
+        () => undefined,
+      ),
+    ).rejects.toBeInstanceOf(DaytonaInvalidArgumentError)
+    await expect(process.getSessionCommandLogs('s1', cmdId as string)).rejects.toBeInstanceOf(
+      DaytonaInvalidArgumentError,
+    )
+    const [session] = await process.listPtySessions()
+    await expect(process.connectPty(session.id, { onData: () => undefined })).rejects.toBeInstanceOf(
+      DaytonaInvalidArgumentError,
+    )
+
+    expect(toolbox.requests).toEqual([`${PREFIX}process/session/s1/exec`, `${PREFIX}process/pty`])
   })
 
   it('refuses a non-string id and an unpaired surrogate before any request', async () => {
