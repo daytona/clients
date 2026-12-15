@@ -71,6 +71,8 @@ context ends the wait with an error. Delete the non-nil handle or keep it;
 cleanup needs a context that has not been cancelled.
 An accepted `Create*` that reports `error`, `destroying` or `destroyed` also
 returns `*daytona.SandboxTerminalStateError`, even with `daytona.NoWait`.
+The caller's cancellation or context deadline is returned instead if it ends
+the call.
 It carries `SandboxID`, `Operation` (`"create"`), `State`, `RawState` and
 `Reason`; all operations' terminal-state errors carry `SandboxID`.
 Use the non-nil handle or recover it with `client.Get(ctx, failure.SandboxID, nil)`.
@@ -930,7 +932,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   with other waits.
 - **`Create*`** return the accepted handle and `*daytona.SandboxTerminalStateError`
   when the create response or wait reports `error`, `destroying` or `destroyed`.
-  A terminal response fails at once, even with `NoWait` or a spent server hold.
+  A terminal response fails at once, even with `NoWait` or a spent server hold,
+  unless the caller's cancellation or context deadline ends the call; that
+  context error is returned instead.
   A sandbox not found during the wait reports `destroyed` with an empty
   `RawState`, since no final wire status is known. The error's `Operation` is
   `"create"` and its `SandboxID` identifies the accepted sandbox. A spent
