@@ -23,7 +23,6 @@ from typing import Any, ClassVar, Dict, List, Optional, Union
 from typing_extensions import Annotated
 from daytona.v2._gen.api.models.data_policy import DataPolicy
 from daytona.v2._gen.api.models.desktop_settings import DesktopSettings
-from daytona.v2._gen.api.models.gpu_type import GpuType
 from daytona.v2._gen.api.models.image_reference import ImageReference
 from daytona.v2._gen.api.models.imported_from import ImportedFrom
 from daytona.v2._gen.api.models.lifecycle_policy import LifecyclePolicy
@@ -58,7 +57,7 @@ class SandboxListItem(BaseModel):
     error: Optional[StrictStr] = Field(default=None, description="Failure detail, or null when no failure is recorded.")
     forked_from: Optional[StrictStr] = Field(default=None, description="Source sandbox ID when this sandbox is a fork.")
     gpu_count: Optional[StrictInt] = Field(default=None, description="Number of attached GPUs.")
-    gpu_type: Optional[GpuType] = Field(default=None, description="The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.")
+    gpu_type: Optional[StrictStr] = Field(default=None, description="The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.")
     id: StrictStr = Field(description="The sandbox ID.")
     image: Optional[ImageReference] = Field(default=None, description="The image the sandbox was created from; absent when it was created from a snapshot.")
     image_build_id: Optional[StrictStr] = Field(default=None, description="Build ID associated with the sandbox image.")

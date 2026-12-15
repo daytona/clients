@@ -18,23 +18,22 @@ import pprint
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError, field_validator
 from typing import Any, List, Optional
 from typing_extensions import Annotated
-from daytona.v2._gen.api.models.gpu_type import GpuType
 from pydantic import StrictStr, Field, model_validator
 from typing import Any, ClassVar, Union, List, Set, Optional, Dict
 from typing_extensions import Literal, Self
 
-GPUTYPESELECTOR_ONE_OF_SCHEMAS = ["GpuType", "List[GpuType]"]
+GPUTYPESELECTOR_ONE_OF_SCHEMAS = ["List[str]", "str"]
 
 class GpuTypeSelector(BaseModel):
     """
     A GPU type slug, or several slugs in order of preference.
     """
-    # data type: GpuType
-    oneof_schema_1_validator: Optional[GpuType] = Field(default=None, description="One GPU type slug: a `GpuType` value, or another type the platform accepts.")
-    # data type: List[GpuType]
-    oneof_schema_2_validator: Optional[Annotated[List[GpuType], Field(max_length=8)]] = Field(default=None, description="GPU type slugs in order of preference: `GpuType` values, or other types the platform accepts.")
-    actual_instance: Optional[Union[GpuType, List[GpuType]]] = None
-    one_of_schemas: Set[str] = { "GpuType", "List[GpuType]" }
+    # data type: str
+    oneof_schema_1_validator: Optional[Annotated[str, Field(strict=True, max_length=32)]] = Field(default=None, description="One GPU type slug: a `GpuType` value, or another type the platform accepts.")
+    # data type: List[str]
+    oneof_schema_2_validator: Optional[Annotated[List[Annotated[str, Field(strict=True, max_length=32)]], Field(max_length=8)]] = Field(default=None, description="GPU type slugs in order of preference: `GpuType` values, or other types the platform accepts.")
+    actual_instance: Optional[Union[List[str], str]] = None
+    one_of_schemas: Set[str] = { "List[str]", "str" }
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         validate_assignment=True,
@@ -78,12 +77,13 @@ class GpuTypeSelector(BaseModel):
         instance = GpuTypeSelector.model_construct()
         error_messages = []
         match = 0
-        # validate data type: GpuType
-        if not isinstance(v, GpuType):
-            error_messages.append(f"Error! Input type `{type(v)}` is not `GpuType`")
-        else:
+        # validate data type: str
+        try:
+            instance.oneof_schema_1_validator = v
             match += 1
-        # validate data type: List[GpuType]
+        except (ValidationError, ValueError) as e:
+            error_messages.append(str(e))
+        # validate data type: List[str]
         try:
             instance.oneof_schema_2_validator = v
             match += 1
@@ -91,10 +91,10 @@ class GpuTypeSelector(BaseModel):
             error_messages.append(str(e))
         if match > 1:
             # more than 1 match
-            raise ValueError("Multiple matches found when setting `actual_instance` in GpuTypeSelector with oneOf schemas: GpuType, List[GpuType]. Details: " + ", ".join(error_messages))
+            raise ValueError("Multiple matches found when setting `actual_instance` in GpuTypeSelector with oneOf schemas: List[str], str. Details: " + ", ".join(error_messages))
         elif match == 0:
             # no match
-            raise ValueError("No match found when setting `actual_instance` in GpuTypeSelector with oneOf schemas: GpuType, List[GpuType]. Details: " + ", ".join(error_messages))
+            raise ValueError("No match found when setting `actual_instance` in GpuTypeSelector with oneOf schemas: List[str], str. Details: " + ", ".join(error_messages))
         else:
             return v
 
@@ -109,13 +109,16 @@ class GpuTypeSelector(BaseModel):
         error_messages = []
         match = 0
 
-        # deserialize data into GpuType
+        # deserialize data into str
         try:
-            instance.actual_instance = GpuType.from_json(json_str)
+            # validation
+            instance.oneof_schema_1_validator = json.loads(json_str)
+            # assign value to actual_instance
+            instance.actual_instance = instance.oneof_schema_1_validator
             match += 1
         except (ValidationError, ValueError) as e:
             error_messages.append(str(e))
-        # deserialize data into List[GpuType]
+        # deserialize data into List[str]
         try:
             # validation
             instance.oneof_schema_2_validator = json.loads(json_str)
@@ -127,10 +130,10 @@ class GpuTypeSelector(BaseModel):
 
         if match > 1:
             # more than 1 match
-            raise ValueError("Multiple matches found when deserializing the JSON string into GpuTypeSelector with oneOf schemas: GpuType, List[GpuType]. Details: " + ", ".join(error_messages))
+            raise ValueError("Multiple matches found when deserializing the JSON string into GpuTypeSelector with oneOf schemas: List[str], str. Details: " + ", ".join(error_messages))
         elif match == 0:
             # no match
-            raise ValueError("No match found when deserializing the JSON string into GpuTypeSelector with oneOf schemas: GpuType, List[GpuType]. Details: " + ", ".join(error_messages))
+            raise ValueError("No match found when deserializing the JSON string into GpuTypeSelector with oneOf schemas: List[str], str. Details: " + ", ".join(error_messages))
         else:
             return instance
 
@@ -144,7 +147,7 @@ class GpuTypeSelector(BaseModel):
         else:
             return json.dumps(self.actual_instance)
 
-    def to_dict(self) -> Optional[Union[Dict[str, Any], GpuType, List[GpuType]]]:
+    def to_dict(self) -> Optional[Union[Dict[str, Any], List[str], str]]:
         """Returns the dict representation of the actual instance"""
         if self.actual_instance is None:
             return None

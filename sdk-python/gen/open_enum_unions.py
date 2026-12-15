@@ -1,20 +1,20 @@
 # Copyright Daytona Platforms Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Collapse "an open enum, or any string" unions in a down-converted spec.
+"""Collapse "an open enum, or any other string" unions in a down-converted spec.
 
 gen-contract.sh runs this on the ephemeral OpenAPI 3.0 copy, never on
 contract/. The contract spells a value that is one of an open enum's values or
-any other string ``anyOf: [{$ref: E}, {type: string}]`` (and a list of them
-``anyOf: [{type: array, items: {$ref: E}}, {type: array, items: {type:
-string}}]``). The generated Python enum of an open enum already takes any
-string (its ``_missing_`` keeps an unlisted value as a pseudo-member carrying
-the wire string), so the union adds nothing but an ``anyOf`` wrapper model,
-whose parsing errors are plain ``ValueError`` and which a parent model cannot
-validate from the wire value. Each such union is rewritten to the enum alone
-(``{allOf: [{$ref: E}]}``, or an array of ``E`` keeping the array's bounds),
-with the union's own annotations kept. The string member's ``maxLength`` is
-not carried over: the SDK leaves those checks to the API.
+any other string ``anyOf: [{$ref: E}, {type: string, maxLength: N}]`` (and a
+list of them ``anyOf: [{type: array, items: {$ref: E}}, {type: array, items:
+{type: string, ...}}]``). openapi-generator turns such a union into an
+``anyOf`` wrapper model whose parsing errors are plain ``ValueError`` and which
+a parent model cannot validate from the wire value.
+
+When every value of the enum also meets the string member's bounds, the union
+accepts exactly the strings its string member accepts, so it is rewritten to
+that string member (or that array of strings), its bounds kept, with the
+union's own annotations. The enum stays in the spec as its own schema.
 """
 
 from __future__ import annotations
@@ -29,51 +29,61 @@ Json = Union[None, bool, int, float, str, List["Json"], Dict[str, "Json"]]
 REF_PREFIX = "#/components/schemas/"
 OPEN_ENUM = "x-daytona-open-enum"
 # Keys a plain string member may carry besides its type.
-STRING_BOUNDS = frozenset({"type", "maxLength", "minLength", "description"})
-ARRAY_BOUNDS = frozenset({"type", "items", "maxItems", "minItems", "description"})
+STRING_KEYS = frozenset({"type", "maxLength", "minLength", "description"})
+ARRAY_KEYS = frozenset({"type", "items", "maxItems", "minItems", "description"})
+ARRAY_BOUNDS = ("minItems", "maxItems")
 
 
-def _open_enum_ref(member: Json, schemas: Dict[str, Json]) -> Optional[str]:
-    """The ``$ref`` of ``member`` when it names an open string enum, else None."""
+def _open_enum(member: Json, schemas: Dict[str, Json]) -> Optional[List[Json]]:
+    """The values of the open string enum ``member`` names, else None."""
     if not isinstance(member, dict) or set(member) - {"$ref", "description"}:
         return None
     ref = member.get("$ref")
     if not isinstance(ref, str) or not ref.startswith(REF_PREFIX):
         return None
     target = schemas.get(ref[len(REF_PREFIX) :])
-    if isinstance(target, dict) and target.get("type") == "string" and target.get(OPEN_ENUM) is True:
-        return ref
-    return None
+    if not isinstance(target, dict) or target.get("type") != "string" or target.get(OPEN_ENUM) is not True:
+        return None
+    values = target.get("enum")
+    return values if isinstance(values, list) else None
 
 
-def _plain_string(member: Json) -> bool:
-    return isinstance(member, dict) and member.get("type") == "string" and set(member) <= STRING_BOUNDS
+def _string_accepts_all(member: Json, values: List[Json]) -> bool:
+    """Whether ``member`` is a plain (bounded) string schema every enum value meets."""
+    if not isinstance(member, dict) or member.get("type") != "string" or set(member) - STRING_KEYS:
+        return False
+    low, high = member.get("minLength", 0), member.get("maxLength")
+    for value in values:
+        if not isinstance(value, str) or not isinstance(low, int) or len(value) < low:
+            return False
+        if high is not None and (not isinstance(high, int) or len(value) > high):
+            return False
+    return True
 
 
 def _collapsed(members: Json, schemas: Dict[str, Json]) -> Optional[Dict[str, Json]]:
-    """The enum-only schema an ``anyOf`` of an open enum and a plain string
-    (or arrays of them) stands for, else None."""
+    """The string-only schema an ``anyOf`` of an open enum and a plain string
+    (or arrays of them) accepts the same values as, else None."""
     if not isinstance(members, list) or len(members) != 2:
         return None
     for enum_member, string_member in (members, members[::-1]):
-        ref = _open_enum_ref(enum_member, schemas)
-        if ref is not None and _plain_string(string_member):
-            return {"allOf": [{"$ref": ref}]}
+        if not isinstance(enum_member, dict) or not isinstance(string_member, dict):
+            continue
+        values = _open_enum(enum_member, schemas)
+        if values is not None and _string_accepts_all(string_member, values):
+            return {key: value for key, value in string_member.items() if key != "description"}
         if (
-            isinstance(enum_member, dict)
-            and isinstance(string_member, dict)
-            and enum_member.get("type") == "array"
+            enum_member.get("type") == "array"
             and string_member.get("type") == "array"
-            and set(enum_member) <= ARRAY_BOUNDS
-            and set(string_member) <= ARRAY_BOUNDS
+            and not set(enum_member) - ARRAY_KEYS
+            and not set(string_member) - ARRAY_KEYS
+            # Arrays of either member: the same list bounds, or the union is looser.
+            and all(enum_member.get(bound) == string_member.get(bound) for bound in ARRAY_BOUNDS)
         ):
-            ref = _open_enum_ref(enum_member.get("items"), schemas)
-            if ref is not None and _plain_string(string_member.get("items")):
-                array: Dict[str, Json] = {"type": "array", "items": {"$ref": ref}}
-                for bound in ("minItems", "maxItems"):
-                    if bound in enum_member:
-                        array[bound] = enum_member[bound]
-                return array
+            values = _open_enum(enum_member.get("items"), schemas)
+            items = string_member.get("items")
+            if values is not None and _string_accepts_all(items, values):
+                return {key: value for key, value in string_member.items() if key != "description"}
     return None
 
 

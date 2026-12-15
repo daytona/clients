@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """An "open enum, or any other string" union in the contract is generated as
-the open enum itself, which already keeps any string it does not list."""
+its string member, bounds kept: the union accepts the same strings."""
 
 from __future__ import annotations
 
@@ -34,12 +34,12 @@ _SANDBOX: Dict[str, Any] = {
 }
 
 
-def test_normalize_collapses_open_enum_unions_only() -> None:
+def test_normalize_collapses_open_enum_unions_to_their_string_member() -> None:
     string = {"type": "string", "maxLength": 32}
     spec: Dict[str, Any] = {
         "components": {
             "schemas": {
-                "Open": {"type": "string", "enum": ["a"], "x-daytona-open-enum": True},
+                "Open": {"type": "string", "enum": ["a", "bb"], "x-daytona-open-enum": True},
                 "Closed": {"type": "string", "enum": ["a"], "x-daytona-exact-enum": True},
                 "A": {
                     "properties": {
@@ -55,6 +55,16 @@ def test_normalize_collapses_open_enum_unions_only() -> None:
                         "patterned": {"anyOf": [dict(OPEN), {"type": "string", "pattern": "^x"}]},
                         "integer": {"anyOf": [dict(OPEN), {"type": "integer"}]},
                         "three": {"anyOf": [dict(OPEN), {"type": "string"}, {"type": "integer"}]},
+                        # An enum value the string member refuses: not the same set.
+                        "too_short": {"anyOf": [dict(OPEN), {"type": "string", "maxLength": 1}]},
+                        "too_long": {"anyOf": [dict(OPEN), {"type": "string", "minLength": 3}]},
+                        # Lists of different bounds: the union is looser than either.
+                        "uneven": {
+                            "anyOf": [
+                                {"type": "array", "items": dict(OPEN), "maxItems": 4},
+                                {"type": "array", "items": dict(string), "maxItems": 8},
+                            ]
+                        },
                     }
                 },
             }
@@ -62,11 +72,13 @@ def test_normalize_collapses_open_enum_unions_only() -> None:
     }
     assert normalize_spec(spec) == 3
     props = spec["components"]["schemas"]["A"]["properties"]
-    assert props["one"] == {"description": "d", "allOf": [OPEN]}
-    assert props["reversed"] == {"allOf": [OPEN]}
-    assert props["many"] == {"type": "array", "items": OPEN, "maxItems": 8}
-    for kept in ("closed", "patterned", "integer", "three"):
+    assert props["one"] == {"description": "d", "type": "string"}
+    assert props["reversed"] == string
+    assert props["many"] == {"type": "array", "items": string, "maxItems": 8}
+    for kept in ("closed", "patterned", "integer", "three", "too_short", "too_long", "uneven"):
         assert "anyOf" in props[kept], kept
+    # The enum itself stays a schema of its own.
+    assert spec["components"]["schemas"]["Open"]["enum"] == ["a", "bb"]
 
 
 @pytest.mark.parametrize("value", ["h100", "gb10", "future-gpu"])
@@ -76,8 +88,8 @@ def test_a_sandbox_gpu_type_keeps_any_string(value: str) -> None:
         Sandbox.model_validate({**_SANDBOX, "gpu_type": value}),
     ):
         assert sandbox is not None
-        assert isinstance(sandbox.gpu_type, GpuType)
-        assert sandbox.gpu_type.value == value
+        assert sandbox.gpu_type == value
+        assert type(sandbox.gpu_type) is str
         assert sandbox.to_dict()["gpu_type"] == value
 
 
@@ -86,7 +98,21 @@ def test_a_sandbox_gpu_type_that_is_not_a_string_is_refused() -> None:
         Sandbox.from_dict({**_SANDBOX, "gpu_type": 10})
 
 
+def test_the_gpu_type_enum_keeps_the_contract_values() -> None:
+    assert [member.value for member in GpuType if member.name != "UNKNOWN_DEFAULT_OPEN_API"] == [
+        "gb10",
+        "h100",
+    ]
+
+
 @pytest.mark.parametrize("value", ["gb10", "future-gpu", ["h100", "future-gpu"]])
 def test_the_gpu_type_selector_keeps_any_string(value: object) -> None:
     selector = GpuTypeSelector.from_dict(value)
     assert selector.to_dict() == value
+
+
+@pytest.mark.parametrize("value", ["x" * 33, ["h100", "x" * 33], ["h100"] * 9])
+def test_the_gpu_type_selector_keeps_the_contract_bounds(value: object) -> None:
+    # Each type name is at most 32 characters, a list at most 8 names.
+    with pytest.raises(ValueError):
+        GpuTypeSelector.from_dict(value)
