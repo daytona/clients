@@ -204,6 +204,7 @@ func TestLifecycle_whenTransitionFails_namesTheOperation(t *testing.T) {
 			var terminal *SandboxTerminalStateError
 			require.ErrorAs(t, err, &terminal)
 			require.Equal(t, verb, terminal.Operation)
+			require.Equal(t, "sbx", terminal.SandboxID)
 			require.Equal(t, SandboxStateError, terminal.State)
 			require.Equal(t, "daytona: "+verb+" did not complete: sandbox sbx is error: the host failed (CONFLICT, HTTP 409)",
 				err.Error())

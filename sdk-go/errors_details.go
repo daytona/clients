@@ -3,7 +3,8 @@
 
 package daytona
 
-// SandboxTerminalStateError reports a terminal state reached before a wait target.
+// SandboxTerminalStateError reports a terminal state reached before a wait target
+// or returned by a create response, even when no wait was requested.
 // State can be one the operation fell back to rather than its target: a Pause
 // that fails reports started, and a Resume that cannot finish reports stopped.
 // Either way, the operation did not complete, and the message reads
@@ -11,6 +12,8 @@ package daytona
 type SandboxTerminalStateError struct {
 	// SDKError is the underlying conflict error.
 	SDKError *Error
+	// SandboxID identifies the sandbox, including after an accepted create failed.
+	SandboxID string
 	// State is the terminal state observed.
 	State SandboxState
 	// RawState is the server status verbatim.
@@ -18,7 +21,7 @@ type SandboxTerminalStateError struct {
 	// Reason is the server's explanation, when reported.
 	Reason string
 	// Operation names the call whose wait ended: start, stop, pause, resume,
-	// restart, delete or wait.
+	// restart, delete, wait or create.
 	Operation string
 }
 

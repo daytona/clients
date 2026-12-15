@@ -192,8 +192,9 @@ func (w *sandboxWait) terminalError(outcome stateObservation) *SandboxTerminalSt
 		message += ": " + outcome.Reason
 	}
 	return &SandboxTerminalStateError{
-		SDKError: newSDKError("CONFLICT", 409, message),
-		State:    outcome.State, RawState: outcome.RawState, Reason: outcome.Reason, Operation: w.operation,
+		SDKError:  newSDKError("CONFLICT", 409, message),
+		SandboxID: w.sandbox.id,
+		State:     outcome.State, RawState: outcome.RawState, Reason: outcome.Reason, Operation: w.operation,
 	}
 }
 
