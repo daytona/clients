@@ -310,7 +310,26 @@ major version; Go uses its module path's `/v2` suffix instead:
   `DAYTONA_V0_TAG` / the publish workflow's `v0_tag` input override the pin
   for testing only. Nothing is patched into v0's behavior: features such as a
   per-call v0 `target` / `region_id` (in `v0.224.0`) arrive by
-  bumping the pin to a 0.x release that has them. With that pin, config
+  bumping the pin to a 0.x release that has them. The one exception is
+  Python's object store construction: v0's `isolated_env()` cleared and
+  restored all of `os.environ` with no lock, which concurrent image builds
+  turned into a permanently empty environment, so `bundle_v0_python.py`
+  (`_scope_object_store_env`) installs `scripts/bundle_v0_python_environment.py`
+  as `_utils/environment.py` and builds the store through its
+  `object_store_env()`: each `AWS_*` setting the installed obstore reads is
+  replaced by an explicit argument (the build's own values, the client
+  options, or the setting's default value) or cannot affect the upload
+  (credential discovery with static credentials), so `os.environ` is only
+  read; the few with no default to pass (`AWS_SERVER_SIDE_ENCRYPTION`,
+  `AWS_CHECKSUM_ALGORITHM`, `AWS_COPY_IF_NOT_EXISTS`, settings a later
+  obstore adds) are removed for the constructor alone, under one
+  process-wide lock, and put back (code outside the bundle that writes those
+  same variables meanwhile is not coordinated). The proxy variables stay
+  visible, so the build-context upload uses the process's proxy, as v0's API
+  requests (built outside `isolated_env()`) always did; only the upload's
+  store, built inside it, connected directly. The step fails on a release whose
+  construction no longer matches; drop it once the pinned release has the
+  fix. With that pin, config
   `target` is deprecated in 2.x only (Python `DeprecationWarning`, TS
   `@deprecated` + one `process.emitWarning`, the same text); the 0.x SDK
   never deprecates it. `sdk-python/tests/test_v0_bundle.py` and

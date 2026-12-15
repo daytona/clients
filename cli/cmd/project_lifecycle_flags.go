@@ -77,11 +77,11 @@ func (f projectLifecycleFlags) request(cmd *cobra.Command) (projectLifecycleUpda
 			var action gen.LifecycleAction
 			switch raw {
 			case "delete":
-				action = gen.Delete
+				action = gen.LifecycleActionDelete
 			case "stop":
-				action = gen.Stop
+				action = gen.LifecycleActionStop
 			case "pause":
-				action = gen.Pause
+				action = gen.LifecycleActionPause
 			default:
 				return result, cerr.Usage("--%s must be delete, stop or pause", name)
 			}

@@ -6,11 +6,16 @@ package apitools
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/http/httptrace"
 	"net/url"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/daytona/clients/cli/gen/mcp/apiindex"
@@ -29,6 +34,14 @@ type apiRequest struct {
 	defaultTTL     bool
 	defaultAction  bool
 	idempotencyKey string
+	// retryKey is the key of a sandbox create or fork as the caller would
+	// send it back: the body's idempotency_key, else the generated header
+	// key. bodyKey says which.
+	retryKey string
+	bodyKey  bool
+	// sent: the request headers reached the connection, so the API may
+	// have acted on the request.
+	sent bool
 }
 
 func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
@@ -39,7 +52,11 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 	if err != nil || !base.IsAbs() || base.Host == "" || base.RawQuery != "" || base.Fragment != "" || base.User != nil {
 		return nil, invalid("the configured API base URL is invalid")
 	}
-	req, err := http.NewRequestWithContext(ctx, call.op.Method, strings.TrimRight(call.client.BaseURL, "/")+call.params.path, bytes.NewReader(call.body))
+	var wrote atomic.Bool
+	traced := httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{
+		WroteHeaders: func() { wrote.Store(true) },
+	})
+	req, err := http.NewRequestWithContext(traced, call.op.Method, strings.TrimRight(call.client.BaseURL, "/")+call.params.path, bytes.NewReader(call.body))
 	if err != nil {
 		return nil, invalid("could not expand the operation path")
 	}
@@ -75,11 +92,13 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 				return nil, &toolError{Code: "IF_MATCH_REQUIRED", Message: "pass if_match"}
 			}
 		case "idempotency-key":
-			if parameter.Required {
-				if call.idempotencyKey == "" {
+			if parameter.Required && call.idempotencyKey == "" {
+				// A body key must agree with the header when both are sent.
+				if call.bodyKey {
+					call.idempotencyKey = call.retryKey
+				} else {
 					call.idempotencyKey = uuid.NewString()
 				}
-				req.Header.Set("Idempotency-Key", call.idempotencyKey)
 			}
 		default:
 			if parameter.Required {
@@ -87,18 +106,80 @@ func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
 			}
 		}
 	}
+	if call.idempotencyKey != "" {
+		req.Header.Set("Idempotency-Key", call.idempotencyKey)
+	}
 	// The underlying transport retains authentication/relay behavior, but the
 	// HTTP wrapper follows no redirect and performs no implicit write replay.
 	client := *call.client.HTTP
 	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	response, err := client.Do(req)
+	call.sent = call.sent || wrote.Load()
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, &toolError{Code: "CONNECTION_ERROR", Message: "API request failed; check connectivity. A write may have taken effect; read the resource before trying again."}
+		return nil, &toolError{Code: "CONNECTION_ERROR", Message: "API request failed; check connectivity; " + mayHaveWritten}
 	}
 	return response, nil
+}
+
+// maxIdempotencyKeyLen is the longest idempotency key the API accepts.
+const maxIdempotencyKeyLen = 256
+
+// assignCreateKey gives a sandbox create or fork a fresh Idempotency-Key, not
+// derived from the name, unless the body brings its own idempotency_key: a
+// region group refuses a create without a key, and repeating the call with
+// the key a failure names reaches the same operation.
+func (call *apiRequest) assignCreateKey() error {
+	if call.op.Policy != "create" && call.op.Policy != "fork" {
+		return nil
+	}
+	body, err := objectBody(call.body)
+	if err != nil {
+		return err
+	}
+	if raw, exists := body["idempotency_key"]; exists && string(raw) != "null" {
+		var key string
+		if json.Unmarshal(raw, &key) != nil {
+			return invalid("idempotency_key must be a string")
+		}
+		if strings.TrimSpace(key) == "" {
+			return invalid("idempotency_key must not be blank; omit it to use a generated key")
+		}
+		if key != strings.TrimSpace(key) || api.CredentialProblem(key) != "" || len(key) > maxIdempotencyKeyLen {
+			return invalid("idempotency_key must be 1 to 256 printable ASCII characters without surrounding spaces")
+		}
+		call.retryKey, call.bodyKey = key, true
+		return nil
+	}
+	call.idempotencyKey = uuid.NewString()
+	call.retryKey = call.idempotencyKey
+	return nil
+}
+
+// fallbackKey is the key of the create resent without the default lifetime.
+// The platform binds a key to one request, so the changed request needs
+// another key; deriving it from the first keeps a repeat of the whole call,
+// which is refused and falls back again, on the same sandbox.
+func fallbackKey(key string) string {
+	derived := key + ":project-lifetime"
+	if len(derived) <= maxIdempotencyKeyLen {
+		return derived
+	}
+	sum := sha256.Sum256([]byte(key))
+	return "project-lifetime:sha256:" + hex.EncodeToString(sum[:])
+}
+
+// retryKeyHint names the key to repeat a sandbox create or fork with when it
+// may have taken effect: anything but a 4xx refusal (a 408 included) once
+// sent.
+func (call *apiRequest) retryKeyHint(err error) string {
+	var ae *api.APIError
+	if call.retryKey == "" || !call.sent || (errors.As(err, &ae) && ae.Status >= 400 && ae.Status < 500 && ae.Status != http.StatusRequestTimeout) {
+		return ""
+	}
+	return "the sandbox may have been created: repeat the call with the same request and body idempotency_key " + strconv.Quote(call.retryKey) + " to get it instead of a second one"
 }
 
 func (call *apiRequest) clampWaits(ctx context.Context) error {

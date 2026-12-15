@@ -27,6 +27,21 @@ func (e *toolError) Error() string     { return e.Message }
 func (e *toolError) ErrorCode() string { return e.Code }
 func invalid(message string) error     { return &toolError{Code: "BAD_REQUEST", Message: message} }
 
+// mayHaveWritten is the advice of a failure after which a write may have
+// taken effect; a create's retry hint replaces it.
+const mayHaveWritten = "a write may have taken effect, so read the resource before trying again"
+
+// hintedError carries a hint the tool result gives in place of the wrapped
+// error's mayHaveWritten advice, or after its message, which is shortened
+// first so the hint is never cut.
+type hintedError struct {
+	err  error
+	hint string
+}
+
+func (e *hintedError) Error() string { return e.err.Error() }
+func (e *hintedError) Unwrap() error { return e.err }
+
 type upstreamFailure struct {
 	apiError   *api.APIError
 	retryAfter string
@@ -93,14 +108,16 @@ func errorResult(err error) *mcp.CallToolResult {
 // would remove.
 func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResult {
 	code, message, trace := "", "the API operation failed", ""
+	upstreamText := false
 	var ae *api.APIError
 	var coded interface{ ErrorCode() string }
 	switch {
 	case errors.Is(err, context.Canceled):
-		code, message = "REQUEST_CANCELLED", "the call was cancelled; a write may have taken effect, so read the resource before trying again"
+		code, message = "REQUEST_CANCELLED", "the call was cancelled; "+mayHaveWritten
 	case errors.Is(err, context.DeadlineExceeded):
-		code, message = "REQUEST_TIMEOUT", "the call timed out; a write may have taken effect, so read the resource before trying again"
+		code, message = "REQUEST_TIMEOUT", "the call timed out; "+mayHaveWritten
 	case errors.As(err, &ae):
+		upstreamText = true
 		code, message, trace = ae.Code, ae.Message, ae.TraceID
 		if code == "" {
 			code = strings.ToUpper(strings.ReplaceAll(http.StatusText(ae.Status), " ", "_"))
@@ -149,12 +166,29 @@ func scrubbedErrorResult(err error, scrub func(string) string) *mcp.CallToolResu
 	case errors.As(err, &coded):
 		code, message = coded.ErrorCode(), err.Error()
 	}
+	hint := ""
+	var hinted *hintedError
+	if errors.As(err, &hinted) {
+		// Only the SDK's own advice is replaced; an API message is never
+		// rewritten, whatever it says.
+		if !upstreamText && strings.HasSuffix(message, mayHaveWritten) {
+			message = strings.TrimSuffix(message, mayHaveWritten) + hinted.hint
+		} else {
+			hint = hinted.hint
+		}
+	}
 	if code == "" {
 		code = "INTERNAL_SERVER_ERROR" // The shared tool contract's code for a call the server could not complete.
 	}
-	code, message, trace = scrub(code), scrub(message), scrub(trace)
+	code, message, trace, hint = scrub(code), scrub(message), scrub(trace), scrub(hint)
 	code, trace = clip(code, 128), clip(trace, 256)
-	message = clip(message, 10000-utf8.RuneCountInString(code)-utf8.RuneCountInString(trace)-20)
+	budget := 10000 - utf8.RuneCountInString(code) - utf8.RuneCountInString(trace) - 20
+	if hint != "" {
+		// Clip the upstream message, never the hint: it carries the key.
+		message = clip(message, budget-utf8.RuneCountInString(hint)-2) + "; " + hint
+	} else {
+		message = clip(message, budget)
+	}
 	if trace != "" {
 		message += " (trace " + trace + ")"
 	}

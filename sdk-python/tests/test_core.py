@@ -10113,10 +10113,11 @@ def test_contract_backed_server_vocabularies_normalize_unknown_to_unknown_and_ke
 
 def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
     from enum import Enum
-    from typing import get_args
+    from typing import get_args, get_type_hints
 
     from daytona.v2._gen.api import BuildLogDoneReason as BuildLogDoneReasonEnum
     from daytona.v2._gen.api import BuildLogGapReason as BuildLogGapReasonEnum
+    from daytona.v2._gen.api import DesktopEnvironment as DesktopEnvironmentEnum
     from daytona.v2._gen.api import ImageBuildCause as ImageBuildCauseEnum
     from daytona.v2._gen.api import ImageBuildChargeStatus as ImageBuildChargeStatusEnum
     from daytona.v2._gen.api import ImageBuildStatus as ImageBuildStatusEnum
@@ -10133,6 +10134,7 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
     from daytona.v2._gen.toolbox import StdinMode as StdinModeEnum
     from daytona.v2.build_logs import BuildLogDoneReason, BuildLogGapReason
     from daytona.v2.computer_use_types import ComputerUseDesktopFailureCode, ComputerUseDesktopState
+    from daytona.v2.desktop import DesktopConfig, DesktopEnvironment
     from daytona.v2.sandbox_volumes import PullVolumeStatus
     from daytona.v2.types import (
         DockerOwner,
@@ -10179,6 +10181,8 @@ def test_public_known_vocab_literals_match_generated_contract_enums() -> None:
     assert literal_values(ComputerUseDesktopFailureCode) == enum_values(ComputerUseDesktopFailureCodeEnum)
     assert literal_values(RegistryKind) == enum_values(RegistryKindEnum)
     assert literal_values(SetRegistryKind) == enum_values(RegistryKindEnum)
+    assert literal_values(DesktopEnvironment) == enum_values(DesktopEnvironmentEnum)
+    assert literal_values(get_type_hints(DesktopConfig)["environment"]) == enum_values(DesktopEnvironmentEnum)
     assert literal_values(ImageBuildStatus) == enum_values(ImageBuildStatusEnum)
     assert literal_values(ImageBuildCause) == enum_values(ImageBuildCauseEnum)
     assert literal_values(ImageBuildChargeStatus) == enum_values(ImageBuildChargeStatusEnum)

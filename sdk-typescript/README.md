@@ -738,6 +738,33 @@ const linux = await daytona.v2.create('py312', { waitSeconds: 60 })
 const snapshot = await daytona.v2.createFromSnapshot('worker-after-setup', { waitSeconds: 60 })
 ```
 
+`create()` and `createFromBuild()` can provision a Linux desktop with
+`desktop` (`DesktopConfig`): `environment` is `'xfce'` or `'gnome'`, and
+`resolution` is 1024×768, 1280×720 or 1920×1080. An omitted member uses the
+default, so `{ desktop: {} }` gives XFCE at 1280×720. GNOME needs limits of at
+least 2 cores and 8 GiB (XFCE: 1 core and 2 GiB); lower limits are refused
+with `BadRequestError`.
+
+```ts
+const sandbox = await daytona.v2.create({
+  desktop: { environment: 'gnome', resolution: { width: 1920, height: 1080 } },
+  resources: { cpuMax: 2, memoryMax: 8 },
+})
+await sandbox.refreshData()
+console.log(sandbox.desktop) // { environment: 'gnome', rawEnvironment: 'gnome', resolution: { ... } }
+```
+
+Desktop creates are available only where the deployment enables them;
+elsewhere the create rejects with `FeatureNotEnabledError` (403
+`FEATURE_NOT_ENABLED`). `sandbox.desktop` is the desktop the sandbox was
+created with (for a restored or forked sandbox, the one captured from its
+source), not live state: `sandbox.computerUse.display.info()` reports the live
+display size. It is read from every response that carries it: `get()`,
+`refreshData()` and `list()` / `search()` items. It is `undefined` for a
+sandbox without a desktop, and on a `create*()` or `fork()` handle until it is
+read (`refreshData()`), since those responses have no such field. A wait's
+batched read omits it and keeps the value the handle has.
+
 Slow path: build first, then create.
 
 ```ts

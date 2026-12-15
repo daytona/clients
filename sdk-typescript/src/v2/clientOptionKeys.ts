@@ -4,6 +4,7 @@
  */
 
 import { isBlank } from './pyText.js'
+import type { DesktopConfig } from './desktop.js'
 import { assertKnownOptions, assertLabels, assertOptionsObject, badRequest, envKey, envValue, isPlainStringRecord, optionKeys } from './options.js'
 import type { OptionKeys } from './options.js'
 import type {
@@ -19,7 +20,7 @@ const BASE_KEYS = optionKeys<CreateRequestBaseOptions>()({
 })
 export const CREATE_KEYS = optionKeys<CreateSandboxOptions>()({
   ...BASE_KEYS, volumes: true, env: true, resources: true, secrets: true, spot: true,
-  user: true, networkPolicy: true, cpuArch: true, cpuType: true, persistent: true,
+  user: true, networkPolicy: true, cpuArch: true, cpuType: true, persistent: true, desktop: true,
 })
 export const SNAPSHOT_CREATE_KEYS = optionKeys<CreateSandboxFromSnapshotOptions>()(BASE_KEYS)
 export const MACOS_CREATE_KEYS = optionKeys<CreateMacosSandboxOptions>()({
@@ -122,6 +123,7 @@ function knownValues<T extends object>(value: T, keys: readonly string[], nullOm
 
 /** The create options whose values are checked before any request (shared by every create route). */
 interface CreateValueOptions extends CreateRequestBaseOptions {
+  readonly desktop?: DesktopConfig
   readonly volumes?: readonly VolumeMount[]
   readonly env?: Readonly<Record<string, string>>
   readonly secrets?: readonly (string | SandboxSecretAttachment)[]

@@ -130,7 +130,7 @@ def test_preserves_permissions_when_replacing_file(tmp_path: Path) -> None:
     path.write_bytes(b"original")
     path.chmod(0o751)
     # When committing a replacement.
-    write_outputs([(path, b"replacement")])
+    write_outputs([(path, b"replacement")], tmp_path)
     # Then replacement preserves its original permission bits.
     assert path.read_bytes() == b"replacement"
     assert path.stat().st_mode & 0o777 == 0o751

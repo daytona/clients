@@ -57,7 +57,6 @@ from .computer_use_types import (
     ComputerUseReadyStatus,
     ComputerUseRecordingList,
     ComputerUseRegion,
-    ComputerUseResolution,
     ComputerUseScreenshot,
     ComputerUseScrollResult,
     ComputerUseStartingStatus,
@@ -82,6 +81,7 @@ from .computer_use_types import (
 from .computer_use_types import (
     ComputerUseWindow as ComputerUseWindowInfo,
 )
+from .desktop import ComputerUseResolution
 from .errors import DaytonaError, create_error
 
 ComputerUseProcessStatusMap = dict[str, ComputerUseProcessStatus]
