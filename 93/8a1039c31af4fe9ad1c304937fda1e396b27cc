@@ -1,0 +1,55 @@
+sdk-java/src/test/java/io/daytona/sdk/ImageDockerfileTest.java
+  s_fb1ba73bacc9b8::t_c92664b0894873 238-272
+artifacts/sdk-docs/go-sdk/options.mdx
+  s_fb1ba73bacc9b8::t_d0cce7213dddf3 952,1090
+sdk-python/src/daytona/common/image.py
+  s_fb1ba73bacc9b8::t_ca260362a6a76f 476
+  s_fb1ba73bacc9b8::t_6c8163882e83e7 456-458
+  s_fb1ba73bacc9b8::t_b231705fa84e86 474-475,477-478
+sdk-java/src/main/java/io/daytona/sdk/DockerfileSources.java
+  s_fb1ba73bacc9b8::t_2a2f125860cf60 139
+artifacts/sdk-docs/go-sdk/daytona.mdx
+  s_fb1ba73bacc9b8::t_d0cce7213dddf3 1257
+sdk-go/pkg/daytona/image_dockerfile_path_test.go
+  s_fb1ba73bacc9b8::t_e4d35f2e9fd082 255-306
+artifacts/sdk-docs/python-sdk/common/image.mdx
+  s_fb1ba73bacc9b8::t_d0cce7213dddf3 356-358
+sdk-ruby/spec/daytona/image_spec.rb
+  s_fb1ba73bacc9b8::t_661e390a951c75 545-569
+sdk-typescript/src/Image.ts
+  s_fb1ba73bacc9b8::t_11c0725cee1b53 468-473,492-496
+  s_fb1ba73bacc9b8::t_bb1ab42227da1c 509
+artifacts/sdk-docs/typescript-sdk/image.mdx
+  s_fb1ba73bacc9b8::t_d0cce7213dddf3 106-111
+sdk-ruby/lib/daytona/common/image.rb
+  s_fb1ba73bacc9b8::t_040b6fd117a6bf 302-304,315-318
+sdk-typescript/src/__tests__/Image.test.ts
+  s_fb1ba73bacc9b8::t_ef63419c4318f5 888-929
+sdk-go/pkg/options/image.go
+  s_fb1ba73bacc9b8::t_b1ce9eb2c6a71d 97,101-103
+artifacts/sdk-docs/java-sdk/image.mdx
+  s_fb1ba73bacc9b8::t_d0cce7213dddf3 91-93,98,107
+sdk-java/src/main/java/io/daytona/sdk/Image.java
+  s_fb1ba73bacc9b8::t_2a2f125860cf60 166-168,171-172,176-177,187-196
+sdk-python/tests/test_image.py
+  s_fb1ba73bacc9b8::t_59b85211c56774 447-456
+  s_fb1ba73bacc9b8::t_40d0916fb99201 410-446,457-464
+sdk-go/pkg/daytona/image.go
+  s_fb1ba73bacc9b8::t_b1ce9eb2c6a71d 119-120,149-160
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "938a1039c31af4fe9ad1c304937fda1e396b27cc",
+  "prompts": {},
+  "sessions": {
+    "s_fb1ba73bacc9b8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718cafffeDiSO6L2trrzfYg",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
