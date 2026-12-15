@@ -11,6 +11,7 @@ Skipped in a source checkout, where nothing is bundled; sdk-ci's
 from __future__ import annotations
 
 import json
+import socket
 import threading
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -350,3 +351,499 @@ def test_the_dotenv_warning_names_remedies_that_work_under_the_root(
     assert "daytona.v0.Daytona" not in messages[0]
     assert "DAYTONA_V0_API_URL" in messages[0]
     assert "pass `api_url` to `DaytonaConfig`" not in messages[0]
+
+
+_OBJECT_STORAGE = [
+    ("daytona.v0._sync.object_storage", "ObjectStorage"),
+    ("daytona.v0._async.object_storage", "AsyncObjectStorage"),
+]
+
+
+def _object_storage(module: str, name: str, endpoint: str = "https://s3.us-east-1.amazonaws.com") -> object:
+    import importlib
+
+    return getattr(importlib.import_module(module), name)(
+        endpoint, "explicit-key", "explicit-secret", "explicit-token", "builds", region="us-east-1"
+    )
+
+
+def _store_environment() -> object:
+    import importlib
+
+    return importlib.import_module("daytona.v0._utils.environment")
+
+
+def _patch_store(monkeypatch: pytest.MonkeyPatch, build: object) -> object:
+    """Route the bundle's store construction (not its probes) through
+    ``build(real_store, **kwargs)``; returns the bundled environment module."""
+    environment = _store_environment()
+    real = environment.S3Store  # type: ignore[attr-defined]
+
+    def store(*args: object, **kwargs: object) -> object:
+        if args:
+            return real(*args, **kwargs)
+        return build(real, **kwargs)  # type: ignore[operator]
+
+    monkeypatch.setattr(environment, "S3Store", store)
+    return environment
+
+
+def _plain_http(seen_during: list[dict[str, str]]) -> object:
+    """A store builder for the local stand-ins, which speak plain HTTP; it
+    records the environment the real constructor ran in."""
+    import os
+
+    def build(real: object, **kwargs: object) -> object:
+        seen_during.append(dict(os.environ))
+        options = dict(kwargs.pop("client_options"))  # type: ignore[call-overload]
+        return real(**kwargs, client_options={**options, "allow_http": True})  # type: ignore[operator]
+
+    return build
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_concurrent_object_storage_builds_keep_the_environment(
+    module: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Building v0's object storage from several threads never empties
+    os.environ, neither while the builds run nor afterwards, also when a
+    setting has to be hidden while the store is built."""
+    import os
+
+    monkeypatch.setenv("DAYTONA_BUNDLE_CANARY", "1")
+    monkeypatch.setenv("AWS_SERVER_SIDE_ENCRYPTION", "AES256")
+    before = dict(os.environ)
+    done = threading.Event()
+    missing = 0
+    errors: list[BaseException] = []
+
+    def watch() -> None:
+        nonlocal missing
+        while not done.is_set():
+            if os.environ.get("DAYTONA_BUNDLE_CANARY") != "1":
+                missing += 1
+
+    def build(barrier: threading.Barrier) -> None:
+        try:
+            barrier.wait()
+            for _ in range(25):
+                _object_storage(module, name)
+        except BaseException as error:
+            errors.append(error)
+
+    barrier = threading.Barrier(4)
+    watcher = threading.Thread(target=watch)
+    builders = [threading.Thread(target=build, args=(barrier,)) for _ in range(4)]
+    watcher.start()
+    for thread in builders:
+        thread.start()
+    for thread in builders:
+        thread.join()
+    done.set()
+    watcher.join()
+    assert errors == []
+    assert missing == 0, f"another thread saw the environment without its variables {missing} times"
+    assert dict(os.environ) == before
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_object_storage_never_writes_the_environment_for_settings_it_replaces(
+    module: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The store settings with a value to pass instead (unsigned requests,
+    another S3 endpoint, client options) and the variables the explicit
+    arguments override leave os.environ unwritten."""
+    import os
+
+    for variable in [v for v in os.environ if v.startswith("AWS_")]:
+        monkeypatch.delenv(variable)
+    for variable, value in {
+        "AWS_ACCESS_KEY_ID": "env-key",
+        "AWS_REGION": "eu-west-9",
+        "AWS_PROFILE": "env-profile",
+        "AWS_SKIP_SIGNATURE": "true",
+        "AWS_ENDPOINT_URL_S3": "http://elsewhere",
+        "AWS_PROXY_URL": "http://proxy",
+        "AWS_USE_FIPS_ENDPOINT": "true",
+    }.items():
+        monkeypatch.setenv(variable, value)
+    _object_storage(module, name)
+    writes: list[str] = []
+    environ_type = type(os.environ)
+    original_set, original_del = environ_type.__setitem__, environ_type.__delitem__
+
+    def record_set(self: object, key: str, value: str) -> None:
+        writes.append(f"set {key}")
+        original_set(self, key, value)
+
+    def record_del(self: object, key: str) -> None:
+        writes.append(f"del {key}")
+        original_del(self, key)
+
+    monkeypatch.setattr(environ_type, "__setitem__", record_set)
+    monkeypatch.setattr(environ_type, "__delitem__", record_del)
+    _object_storage(module, name)
+    monkeypatch.undo()
+    assert writes == []
+
+
+_PROXY_VARIABLES = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY")
+
+
+def _without_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
+    for variable in _PROXY_VARIABLES:
+        monkeypatch.delenv(variable, raising=False)
+        monkeypatch.delenv(variable.lower(), raising=False)
+
+
+@pytest.fixture
+def fake_s3() -> Iterator[tuple[list[str], list[dict[str, str]]]]:
+    """Two local stand-ins for the object store endpoint: each records the
+    requests it gets, answers HEAD with 404 (no such object) and accepts PUT."""
+    servers: list[ThreadingHTTPServer] = []
+    urls: list[str] = []
+    seen: list[dict[str, str]] = []
+
+    for index in range(2):
+
+        class Handler(BaseHTTPRequestHandler):
+            server_index = index
+
+            def _record(self, status: int) -> None:
+                length = int(self.headers.get("Content-Length") or 0)
+                if length:
+                    self.rfile.read(length)
+                seen.append(
+                    {"server": str(self.server_index), "method": self.command, "path": self.path}
+                    | {k.lower(): v for k, v in self.headers.items()}
+                )
+                self.send_response(status)
+                self.send_header("ETag", '"etag"')
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+
+            def do_HEAD(self) -> None:
+                self._record(404)
+
+            def do_PUT(self) -> None:
+                self._record(200)
+
+            def log_message(self, *_args: object) -> None:
+                pass
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        urls.append(f"http://127.0.0.1:{server.server_address[1]}")
+    try:
+        yield urls, seen
+    finally:
+        for server in servers:
+            server.shutdown()
+            server.server_close()
+
+
+def _exists(storage: object) -> bool:
+    import asyncio
+
+    result = storage._file_exists_in_s3("org/hash/context.tar")  # type: ignore[attr-defined]
+    if asyncio.iscoroutine(result):
+        result = asyncio.run(result)
+    return bool(result)
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_object_storage_ignores_the_store_settings_of_the_environment(
+    module: str,
+    name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_s3: tuple[list[str], list[dict[str, str]]],
+) -> None:
+    """No AWS_* variable of the environment changes the store: requests go to
+    the explicit endpoint, signed with the explicit credentials and region,
+    with no encryption, checksum, requester-pays, user agent or content type
+    from the environment, and no value that would fail to parse. Only
+    server-side encryption, the checksum algorithm and copy-if-not-exists are
+    hidden while the store is built; every other variable stays, and all are
+    there afterwards."""
+    import os
+
+    (endpoint, other), seen = fake_s3
+    _without_proxies(monkeypatch)
+    for variable in [v for v in os.environ if v.startswith("AWS_")]:
+        monkeypatch.delenv(variable)
+    visible = {
+        # Replaced by the explicit arguments.
+        "AWS_ACCESS_KEY_ID": "env-key",
+        "AWS_SECRET_ACCESS_KEY": "env-secret",
+        "AWS_SESSION_TOKEN": "env-token",
+        "AWS_TOKEN": "env-token",
+        "AWS_REGION": "eu-west-9",
+        "AWS_DEFAULT_REGION": "eu-west-9",
+        "AWS_ENDPOINT": other,
+        "AWS_ENDPOINT_URL": other,
+        "AWS_BUCKET": "env-bucket",
+        "AWS_BUCKET_NAME": "env-bucket",
+        # Credential discovery, which static credentials skip.
+        "AWS_WEB_IDENTITY_TOKEN_FILE": "/nonexistent/token",
+        "AWS_ROLE_ARN": "arn:aws:iam::000000000000:role/env",
+        "AWS_ROLE_SESSION_NAME": "env",
+        "AWS_ENDPOINT_URL_STS": other,
+        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI": "/env",
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI": other,
+        "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE": "/nonexistent/token",
+        "AWS_METADATA_ENDPOINT": other,
+        "AWS_IMDSV1_FALLBACK": "true",
+        # Client options, replaced by the explicit ones.
+        "AWS_PROXY_URL": other,
+        "AWS_USER_AGENT": "env-agent",
+        "AWS_DEFAULT_CONTENT_TYPE": "env/type",
+        # Read only with server-side encryption, which is hidden.
+        "AWS_SSE_KMS_KEY_ID": "env-kms-key",
+        "AWS_SSE_BUCKET_KEY_ENABLED": "true",
+        # Given their default value explicitly.
+        "AWS_SKIP_SIGNATURE": "true",
+        "AWS_UNSIGNED_PAYLOAD": "true",
+        "AWS_ENDPOINT_URL_S3": other,
+        "AWS_VIRTUAL_HOSTED_STYLE_REQUEST": "true",
+        "AWS_REQUEST_PAYER": "true",
+        "AWS_CONDITIONAL_PUT": "not-a-mode",
+        "AWS_DISABLE_BULK_DELETE": "not-a-boolean",
+    }
+    hidden = {
+        "AWS_SERVER_SIDE_ENCRYPTION": "AES256",
+        "AWS_CHECKSUM_ALGORITHM": "sha256",
+        "AWS_COPY_IF_NOT_EXISTS": "not-a-mode",
+    }
+    for variable, value in {**visible, **hidden}.items():
+        monkeypatch.setenv(variable, value)
+    before = dict(os.environ)
+    seen_during: list[dict[str, str]] = []
+    _patch_store(monkeypatch, _plain_http(seen_during))
+    storage = _object_storage(module, name, endpoint)
+    assert _exists(storage) is False
+    storage.store.put("org/hash/context.tar", b"context")  # type: ignore[attr-defined]
+    assert [(r["server"], r["method"], r["path"]) for r in seen] == [
+        ("0", "HEAD", "/builds/org/hash/context.tar"),
+        ("0", "PUT", "/builds/org/hash/context.tar"),
+    ]
+    for request in seen:
+        authorization = request.get("authorization", "")
+        assert authorization.startswith("AWS4-HMAC-SHA256 Credential=explicit-key/"), authorization
+        assert "/us-east-1/s3/aws4_request" in authorization
+        assert request.get("x-amz-security-token") == "explicit-token"
+        assert request.get("x-amz-content-sha256") != "UNSIGNED-PAYLOAD"
+        assert request.get("user-agent", "").startswith("object_store/")
+        assert not [
+            h for h in request if h.startswith(("x-amz-server-side", "x-amz-checksum", "x-amz-request-payer"))
+        ]
+    assert seen[1].get("content-type") != "env/type"
+    (during,) = seen_during
+    assert {k: v for k, v in during.items() if k.startswith("AWS_")} == visible
+    assert dict(os.environ) == before
+
+
+def test_the_variables_left_visible_as_not_store_settings_are_unknown_to_the_store() -> None:
+    """The object store reads every AWS_* variable that names one of its
+    settings; the ones object_store_env() leaves visible as not being settings
+    must stay unknown to the installed release."""
+    environment = _store_environment()
+    samples = [f"{prefix}FUNCTION_NAME" for prefix in environment._NOT_STORE_SETTING_PREFIXES]  # type: ignore[attr-defined]
+    for variable in [*sorted(environment._NOT_STORE_SETTINGS), *samples]:  # type: ignore[attr-defined]
+        assert not environment._is_store_setting(variable), variable  # type: ignore[attr-defined]
+
+
+class _ObservedLock:
+    """Wraps the bundle's lock and reports a caller that has to wait for it."""
+
+    def __init__(self, inner: threading.Lock) -> None:
+        self.inner = inner
+        self.waiting = threading.Event()
+
+    def __enter__(self) -> None:
+        if not self.inner.acquire(blocking=False):
+            self.waiting.set()
+            self.inner.acquire()
+
+    def __exit__(self, *_exc: object) -> None:
+        self.inner.release()
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_a_second_object_store_waits_until_the_first_is_built(
+    module: str, name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """While one thread builds a store with a setting hidden, another thread's
+    build waits for the lock: started meanwhile, it would find nothing to hide
+    and could build its store after the first put the setting back."""
+    import os
+    import time
+
+    monkeypatch.setenv("AWS_SERVER_SIDE_ENCRYPTION", "AES256")
+    first_inside, release_first, second_inside = threading.Event(), threading.Event(), threading.Event()
+    constructions: list[str | None] = []
+    errors: list[BaseException] = []
+
+    def blocking(real: object, **kwargs: object) -> object:
+        constructions.append(os.environ.get("AWS_SERVER_SIDE_ENCRYPTION"))
+        if len(constructions) == 1:
+            first_inside.set()
+            release_first.wait(10)
+        else:
+            second_inside.set()
+        return real(**kwargs)  # type: ignore[operator]
+
+    environment = _patch_store(monkeypatch, blocking)
+    lock = _ObservedLock(environment._LOCK)  # type: ignore[attr-defined]
+    monkeypatch.setattr(environment, "_LOCK", lock)
+
+    def build() -> None:
+        try:
+            _object_storage(module, name)
+        except BaseException as error:
+            errors.append(error)
+
+    first, second = threading.Thread(target=build), threading.Thread(target=build)
+    first.start()
+    try:
+        assert first_inside.wait(10)
+        second.start()
+        deadline = time.monotonic() + 10
+        while not (lock.waiting.is_set() or second_inside.is_set()) and time.monotonic() < deadline:
+            time.sleep(0.001)
+        waited_for_the_lock, entered_meanwhile = lock.waiting.is_set(), second_inside.is_set()
+    finally:
+        release_first.set()
+        first.join(10)
+        second.join(10)
+    assert errors == []
+    assert (waited_for_the_lock, entered_meanwhile) == (True, False)
+    assert constructions == [None, None]
+    assert os.environ["AWS_SERVER_SIDE_ENCRYPTION"] == "AES256"
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+@pytest.mark.parametrize("proxy_variable", ["HTTP_PROXY", "http_proxy"])
+def test_the_build_context_upload_goes_through_the_environment_proxy(
+    module: str,
+    name: str,
+    proxy_variable: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_s3: tuple[list[str], list[dict[str, str]]],
+) -> None:
+    """The proxy variables stay visible while the store is built, so the
+    upload uses the process's proxy, as the 0.x client's API requests do."""
+    (endpoint, proxy), seen = fake_s3
+    _without_proxies(monkeypatch)
+    monkeypatch.setenv(proxy_variable, proxy)
+    _patch_store(monkeypatch, _plain_http([]))
+    storage = _object_storage(module, name, endpoint)
+    assert _exists(storage) is False
+    assert [(r["server"], r["path"]) for r in seen] == [("1", f"{endpoint}/builds/org/hash/context.tar")]
+
+
+def _listener(log: list[tuple[str, str]], tag: str, reply: bytes) -> tuple[socket.socket, int]:
+    """A TCP listener that records the first line each connection sends."""
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(16)
+
+    def accept() -> None:
+        while True:
+            try:
+                connection, _ = server.accept()
+            except OSError:
+                return
+            with connection:
+                connection.settimeout(5)
+                try:
+                    first = connection.recv(4096)
+                except OSError:
+                    first = b""
+                log.append((tag, first.split(b"\r\n", 1)[0].decode("latin-1")))
+                if reply:
+                    connection.sendall(reply)
+
+    threading.Thread(target=accept, daemon=True).start()
+    return server, server.getsockname()[1]
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+@pytest.mark.parametrize(
+    ("proxy_variables", "through_proxy"),
+    [
+        ({"HTTPS_PROXY": "{proxy}"}, True),
+        ({"https_proxy": "{proxy}"}, True),
+        ({"ALL_PROXY": "{proxy}"}, True),
+        ({"all_proxy": "{proxy}"}, True),
+        ({"HTTPS_PROXY": "{proxy}", "NO_PROXY": "127.0.0.1"}, False),
+        ({"https_proxy": "{proxy}", "no_proxy": "127.0.0.1"}, False),
+        ({"HTTP_PROXY": "{proxy}"}, False),
+    ],
+    ids=["HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "HTTP_PROXY-only"],
+)
+def test_an_https_upload_follows_the_environment_proxy_settings(
+    module: str,
+    name: str,
+    proxy_variables: dict[str, str],
+    through_proxy: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """For an HTTPS storage endpoint the store tunnels through HTTPS_PROXY (or
+    ALL_PROXY), connects directly to a NO_PROXY host, and ignores HTTP_PROXY."""
+    log: list[tuple[str, str]] = []
+    endpoint_server, endpoint_port = _listener(log, "endpoint", b"")
+    proxy_server, proxy_port = _listener(log, "proxy", b"HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\n\r\n")
+    _without_proxies(monkeypatch)
+    for variable, value in proxy_variables.items():
+        monkeypatch.setenv(variable, value.format(proxy=f"http://127.0.0.1:{proxy_port}"))
+
+    def build_without_retries(real: object, **kwargs: object) -> object:
+        kwargs["retry_config"] = {"max_retries": 0}
+        return real(**kwargs)  # type: ignore[operator]
+
+    _patch_store(monkeypatch, build_without_retries)
+    try:
+        storage = _object_storage(module, name, f"https://127.0.0.1:{endpoint_port}")
+        with pytest.raises(Exception) as raised:
+            _exists(storage)
+        assert not isinstance(raised.value, FileNotFoundError)
+    finally:
+        endpoint_server.close()
+        proxy_server.close()
+    if through_proxy:
+        assert log == [("proxy", f"CONNECT 127.0.0.1:{endpoint_port} HTTP/1.1")]
+    else:
+        assert [tag for tag, _ in log] == ["endpoint"]
+
+
+@pytest.mark.parametrize(("module", "name"), _OBJECT_STORAGE)
+def test_unparsable_store_settings_in_the_environment_change_nothing(
+    module: str,
+    name: str,
+    monkeypatch: pytest.MonkeyPatch,
+    fake_s3: tuple[list[str], list[dict[str, str]]],
+) -> None:
+    """Every S3 setting the store's parser knows, set to a value it cannot
+    parse: the store still builds, and the upload's requests reach the
+    explicit endpoint signed with the explicit credentials. A setting the
+    store read would fail the construction or a request instead."""
+    import os
+
+    from test_v0_bundle_environment import S3_SETTINGS
+
+    (endpoint, _), seen = fake_s3
+    _without_proxies(monkeypatch)
+    for variable in [v for v in os.environ if v.startswith("AWS_")]:
+        monkeypatch.delenv(variable)
+    for variable in S3_SETTINGS:
+        monkeypatch.setenv(variable, "not-a-value!")
+    before = dict(os.environ)
+    _patch_store(monkeypatch, _plain_http([]))
+    storage = _object_storage(module, name, endpoint)
+    assert _exists(storage) is False
+    storage.store.put("org/hash/context.tar", b"context")  # type: ignore[attr-defined]
+    assert [(r["server"], r["method"]) for r in seen] == [("0", "HEAD"), ("0", "PUT")]
+    for request in seen:
+        assert request.get("authorization", "").startswith("AWS4-HMAC-SHA256 Credential=explicit-key/")
+    assert dict(os.environ) == before
