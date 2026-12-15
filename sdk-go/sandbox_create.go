@@ -24,8 +24,8 @@ import (
 // the same body and idempotency key. A server retry hint (including zero) sets
 // the pause; without one, it is 1 second doubling to 10 seconds. A retry that
 // cannot fit after the full pause returns the last refusal unchanged. Admitted
-// requests keep the create's usual request timeout (the server-hold timeout,
-// or none with WaitForever) and caller context, even if they outlast Wait;
+// requests keep the request timeout they would have without retries and the
+// caller context, even if they outlast Wait;
 // ambiguous transport failures are never retried automatically.
 //
 // Once accepted, a wait that times out, fails a read, or ends in a terminal

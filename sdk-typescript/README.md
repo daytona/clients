@@ -2036,9 +2036,7 @@ attempts and retry pauses reduce the readiness budget, not the accepted
 request's duration. Creates also subtract the server's reported hold.
 A create's zero wait disables retries and readiness; for start/resume, zero
 leaves both retries and readiness unlimited. Above the timer maximum is unlimited.
-The budget only admits attempts: an admitted POST keeps the timeout it has
-without retries (start and resume: the ordinary request timeout; creates: the
-server-hold timeout, or none when the wait is unlimited) and its actual
+The budget only admits attempts: an admitted POST keeps the same request timeout it would have without retries and its actual
 outcome, even if it finishes after the budget expires.
 With no refusal, `start()` and `resume()` keep the full readiness budget
 after acceptance. Otherwise they deduct only refused attempts and pauses. The

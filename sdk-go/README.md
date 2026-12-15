@@ -607,9 +607,7 @@ the accepted request's duration does not.
 A server body or `Retry-After` hint, including zero, sets the pause; without
 one, retries pause 1 second, doubling to at most 10 seconds. If the whole pause
 would leave no budget for another attempt, the last refusal returns unchanged.
-An admitted request keeps the timeout it has without retries (start and resume:
-the ordinary request timeout; creates: the server-hold timeout, or none with
-`WaitForever`) and the caller context, and its actual outcome is returned even
+An admitted request keeps the same request timeout it would have without retries and the caller context, and its actual outcome is returned even
 if it outlasts the retry budget.
 Transport failures and other statuses are not retried by this policy.
 Create attempts reuse an identical body and idempotency key and retain their

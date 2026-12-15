@@ -334,9 +334,8 @@ deducted from readiness, not the accepted request's duration. Without a refusal,
 the existing readiness budget is unchanged.
 Create's zero wait disables retries and readiness; lifecycle's zero timeout
 leaves both unbounded, as do values above about 24.8 days.
-An admitted POST keeps the timeout it has without retries (start and resume:
-the ordinary request timeout; creates: the server-hold timeout, or none when
-the wait is unbounded) and its actual outcome.
+An admitted POST keeps the same request timeout it would have without retries,
+and its actual outcome.
 Connection failures and client timeouts are never retried automatically.
 Creates keep the same key and body on every attempt, retain their server hold,
 and also subtract the server's reported hold from readiness. Build submission
