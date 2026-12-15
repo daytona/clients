@@ -350,7 +350,10 @@ permanent behavior of `name=`. The exact semantics, all server-side:
   2-CPU sandbox. Change the arguments and you need a new name or an explicit
   key.
 - **Released on delete.** Delete the sandbox and `create(..., name="example-user")`
-  makes a new one.
+  makes a new one. A failed sandbox retains its key until deleted: a repeated
+  named create raises `SandboxTerminalStateError` again while it remains terminal,
+  rather than allocating a replacement. Use the error's `sandbox_id` to inspect
+  or delete it.
 
 `find_by_name(name, region=…)` returns **all** sandboxes carrying that exact `name`
 label, newest first, as a tuple (names are not unique); `destroyed`/`destroying`
@@ -620,7 +623,8 @@ Update it with methods such as `set_labels()` and reload it with
 `refresh_data()`. A handle from `create*()` holds only what the create response
 carries (id, name, state, image, reservation and, when reported, the lifecycle
 policy) plus what the request fixed (`sandbox_class`, `region`, an `img_` / `snap_`
-id you passed) until something reads the sandbox. A create returns with no
+id you passed) until something reads the sandbox. After checking the response
+for terminal failure, a create returns with no
 wait and no read when its response already reports the sandbox started (the
 usual case), when `wait_seconds=0`, or when the server's hold used up a
 finite `wait_seconds`; otherwise it waits as every wait does (see
@@ -972,14 +976,21 @@ pass (`$PATH` is not expanded); a blank value, or one with a control character
 
 `wait_seconds` is the create wait budget in whole seconds (default 60). The
 server holds create for up to its own short cap, then the SDK waits for the
-remainder. `wait_seconds=0` returns as soon as the create is accepted. Once
-the create request has succeeded, every `create*()` returns the handle however
-its wait ends — the budget runs out, the sandbox reaches a terminal state, or
-a read during the wait fails: check `sandbox.state` and `sandbox.error` before
-doing work. A raised create or fork means the request itself failed, except for
+remainder. `wait_seconds=0` skips waiting, but every `create*()` checks the
+response for terminal failure first. A response or wait reporting `error`
+(wire `failed` or `lost`), `destroying` (`deleting`) or `destroyed` (`deleted`)
+raises `SandboxTerminalStateError`, with `operation="create"`, `sandbox_id`,
+the public `state`, the observed wire `raw_state` and the server's `reason`.
+A sandbox no longer found during the wait raises the same error with state
+`destroyed` and no invented wire status or reason (a known sandbox error is
+preserved). Use `sandbox_id` to inspect or delete
+the failed sandbox. A spent wait budget or another failed state read still
+returns the handle: check `sandbox.state` and `sandbox.error` before doing work.
+`fork()` is unchanged: it returns the handle even when its wait finds a terminal
+state or a missing sandbox. The request itself can also fail, including
 `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
-carry the idempotency key because a sandbox may exist), caller cancellation,
-and an unexpected non-SDK error during the wait. Retry
+carry the idempotency key because a sandbox may exist). Caller cancellation
+and unexpected non-SDK errors during the wait still propagate. Retry
 those two with their `idempotency_key`; a cancelled create may already have
 created a sandbox. `create_timeout_seconds` is the server-side
 queue/boot budget in whole seconds: `-1` asks the server to apply its maximum,
@@ -1851,8 +1862,9 @@ lifecycle state. `until` also accepts a list of states. The default is
 `destroyed`, `error`) reached first raises `SandboxTerminalStateError`, with
 the observed public state as `error.state` and the wire status as
 `error.raw_state`. When the server explains that state, the explanation is
-`error.reason` and ends the error message. `error.operation` names the call
-whose wait ended (`"start"`, `"stop"`, `"pause"`, `"resume"`, `"restart"`,
+`error.reason` and ends the error message. `error.sandbox_id` identifies the
+sandbox for recovery on every operation, even when create returns no handle.
+`error.operation` names the call whose wait ended (`"create"`, `"start"`, `"stop"`, `"pause"`, `"resume"`, `"restart"`,
 `"delete"` or `"wait"`), and the message reads
 `pause did not complete: sandbox <id> is started`.
 
@@ -1914,8 +1926,7 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   (`BadRequestError`) and an unexpected error that is not an SDK error,
   raised as it is, end every wait on the report. The caller's cancellation propagates as
   `asyncio.CancelledError`, and the shared read goes on for the sandbox's
-  other waits. `create*()` and `fork()` return their handle instead, as
-  below. A wait
+  other waits. The create and fork exceptions are described below. A wait
   whose target is `destroyed` (`delete()`) ends on a reported `destroyed`
   with no read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on
@@ -2071,10 +2082,15 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   `BadRequestError`, whether or not a region tag follows, by every wait and
   lifecycle call before any request: such an id never shares a batched read
   with other waits.
-- **`create*()` and `fork()`** return the handle when their wait ends with an SDK error (a terminal
-  state, a spent budget or a failed read), instead of failing; wait on the handle (for
-  example `wait(until="started")`) to get the error. Cancellation and an unexpected error that is not a
-  `DaytonaError` propagate.
+- **`create*()`** raises `SandboxTerminalStateError` for a terminal response
+  (even with `wait_seconds=0`), a terminal wait outcome or a sandbox no longer
+  found during the wait. The error carries `operation="create"` and `sandbox_id`
+  for recovery; disappearance is `destroyed` with no invented wire status.
+  A spent budget or another SDK state-read error still returns the handle.
+- **`fork()`** returns the handle when its wait ends with any SDK error,
+  including a terminal state, a missing sandbox, a spent budget or a failed read.
+  For both create and fork, cancellation and unexpected non-`DaytonaError`
+  failures propagate.
 
 The handle takes a reported error message verbatim (a report without one
 clears it); its other fields, the timestamps and lifecycle-policy deadlines
@@ -2240,6 +2256,8 @@ from positional identity arguments instead:
 `SandboxCreateConnectionError(idempotency_key, detail)`,
 `DockerWaitTimeoutError(status)` (`status` may be `None`) and
 `DockerNotReadyError(status)`.
+`SandboxTerminalStateError.sandbox_id` is available for every operation;
+`operation="create"` covers all create sources.
 
 A request refused because your organization has hit one of its limits (for
 example the maximum number of concurrent sandboxes) raises
