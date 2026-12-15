@@ -280,6 +280,6 @@ const daytona = new Daytona({
 })
 ```
 
-`otelPackagesDir` must be an absolute path. It is read only from the configuration object, not from the environment or a `.env` file. The SDK still tries its own location first and the entry script last.
+`otelPackagesDir` must be an absolute path. It is read only from the configuration object, not from the environment or a `.env` file. The SDK resolves each package as if a file in that directory required it: from the directory's `node_modules`, then from the `node_modules` of each parent directory, so packages hoisted to a parent (for example a workspace root) are found too. The lookup order is the SDK's own location, then `otelPackagesDir`, then the app's entry script.
 
 Without the packages, creating the client with `otelEnabled` throws a `DaytonaError` that names the missing package and shows this snippet. The other Node-only modules the SDK loads lazily (local files for `Image`, context uploads) are bundled and traced as usual.
