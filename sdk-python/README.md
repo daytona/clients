@@ -1353,7 +1353,8 @@ was placed on, as a string (`"h100"`, or `"gb10"` for a DGX Spark; with a
 preference list, the type it got), which compares equal to the `GpuType`
 member (`sandbox.gpu_type == GpuType.GB10`); a type this SDK does not list is
 kept as reported. It is `None` until a read reports it, for a sandbox without
-GPUs, and while a GPU sandbox is not yet placed on a machine. Search filters
+GPUs, while a GPU sandbox is not yet placed on a machine, and when the API
+reports an empty type. Search filters
 by class with `sandbox_class="gpu"`.
 
 GPU sandboxes must be enabled for the organization; otherwise the API answers

@@ -1076,8 +1076,9 @@ count, which Linux and macOS sandboxes may report; a DGX Spark sandbox
 reports `1`. `gpuType` is the type the sandbox was placed on (`'h100'`, or
 `'gb10'` for a DGX Spark; with a preference list, the type it got), a
 `GpuType` or a type this SDK does not list, kept as reported. It is
-`undefined` until a read reports it, for a sandbox without GPUs, and while a
-GPU sandbox is not yet placed on a machine. Search filters by class with
+`undefined` until a read reports it, for a sandbox without GPUs, while a GPU
+sandbox is not yet placed on a machine, and when the API reports an empty
+type. Search filters by class with
 `sandboxClass: 'gpu'`.
 
 GPU sandboxes must be enabled for the organization; otherwise the API answers

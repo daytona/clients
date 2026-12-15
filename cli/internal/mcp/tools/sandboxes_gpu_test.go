@@ -52,6 +52,8 @@ func TestSummaryCarriesReportedGpuType(t *testing.T) {
 		{`{"id":"s1","name":"g","class":"linux","status":"running","region_id":"earth","gpu_count":1,"gpu_type":"gb10"}`, "gb10"},
 		{`{"id":"s1","name":"g","class":"gpu","status":"running","region_id":"earth","gpu_count":1,"gpu_type":"future-gpu"}`, "future-gpu"},
 		{`{"id":"s1","name":"g","class":"gpu","status":"running","region_id":"earth","gpu_count":1}`, nil},
+		// An empty type names no type.
+		{`{"id":"s1","name":"g","class":"gpu","status":"running","region_id":"earth","gpu_count":1,"gpu_type":""}`, nil},
 		{`{"id":"s1","name":"g","class":"linux","status":"running","region_id":"earth"}`, nil},
 	} {
 		var detail gen.Sandbox

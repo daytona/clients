@@ -245,9 +245,11 @@ func scalarOrObjectFields(t reflect.Type, oneOf []any, depth int) (*Fields, bool
 	return &Fields{Choice: c}, true
 }
 
-// sameKindAnyOf is a schema that is an anyOf of members of one JSON type (an
-// open enum or any other string; a list of them) as its first member, which
-// decodes the same JSON; any other schema as it is.
+// sameKindAnyOf returns the first anyOf member of schema when every member has
+// the same JSON type (and, for arrays, the same item type), such as an open
+// enum or any other string: every member then decodes the same JSON. It
+// returns schema unchanged otherwise (a schema with its own type, no anyOf,
+// object members, or members of different types).
 func sameKindAnyOf(schema map[string]any) map[string]any {
 	anyOf, _ := schema["anyOf"].([]any)
 	if _, typed := schema["type"]; typed || len(anyOf) == 0 {

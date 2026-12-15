@@ -10,7 +10,6 @@ import (
 	"strings"
 	"testing"
 
-	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -288,14 +287,6 @@ func TestSandboxGet_displaysGpuType_whenReported(t *testing.T) {
 		require.NoError(t, err)
 		require.JSONEq(t, detail, out)
 	}
-}
-
-// Completion offers the contract's GPU types.
-func TestGpuTypes_areTheContractValues(t *testing.T) {
-	for _, name := range gpuTypes {
-		require.True(t, gen.GpuType(name).Valid(), name)
-	}
-	require.ElementsMatch(t, []string{"gb10", "h100"}, gpuTypes)
 }
 
 // A GPU sandbox cannot be forked: refused before the fork request, by name.

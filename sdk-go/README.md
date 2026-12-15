@@ -615,8 +615,8 @@ which Linux and macOS sandboxes may report; a DGX Spark sandbox reports 1.
 `Info().GPUType` is the type the sandbox was placed on (`GPUTypeH100`, or
 `GPUTypeGB10` for a DGX Spark; with a preference list, the type it got); a type
 this SDK does not list is kept as reported. It is empty until a read reports
-it, for a sandbox without GPUs, and while a GPU sandbox is not yet placed on a
-machine.
+it, for a sandbox without GPUs, while a GPU sandbox is not yet placed on a
+machine, and when the API reports an empty type.
 
 GPU sandboxes must be enabled for the organization; otherwise the API returns
 `ErrFeatureNotEnabled`. While the organization's GPU access is under review
