@@ -244,6 +244,8 @@ module Daytona
     #   puts "Command stdout: #{logs.stdout}"
     #   puts "Command stderr: #{logs.stderr}"
     def get_session_command_logs(session_id:, command_id:)
+      Util.path_segment(session_id, 'session_id')
+      Util.path_segment(command_id, 'command_id')
       response = toolbox_api.get_session_command_logs(session_id, command_id)
       SessionCommandLogsResponse.new(output: response.output, stdout: response.stdout, stderr: response.stderr)
     rescue *Sdk::API_ERROR_CLASSES => e
@@ -484,6 +486,7 @@ module Daytona
     #
     # @raise [Daytona::Sdk::Error] If the PTY session creation fails or the session ID is already in use.
     def create_pty_session(id:, cwd: nil, envs: nil, pty_size: nil) # rubocop:disable Metrics/MethodLength,Metrics/AbcSize
+      Util.path_segment(id, 'id')
       cols = pty_size&.cols || 80
       rows = pty_size&.rows || 24
 

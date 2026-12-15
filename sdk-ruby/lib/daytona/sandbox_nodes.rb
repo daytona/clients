@@ -485,6 +485,8 @@ module Daytona
       command_id = deadline.call(@api, :session_execute_command, @session, req).cmd_id
       raise Sdk::Error, 'Session execution returned no command ID' if command_id.nil? || command_id.empty?
 
+      Util.path_segment(command_id, 'command_id')
+
       stream(command_id, deadline) if @callbacks.values.any?
       completed = wait_for_command(command_id, deadline)
       logs = deadline.call(@api, :get_session_command_logs, @session, command_id)

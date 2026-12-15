@@ -10,14 +10,17 @@ require 'websocket'
 # Loopback server that records each request target as received on the wire.
 # WebSocket upgrades are accepted; a PTY connect gets the `connected` control
 # message, a log stream is closed right away. Plain HTTP requests get `body`.
+# Errors while serving are kept in `errors` so a test can fail on them.
 class PathIdsServer
   attr_reader :port
+  attr_reader :errors
 
   def initialize(body: 'recording')
     @body = body
     @server = TCPServer.new('127.0.0.1', 0)
     @port = @server.addr[1]
     @targets = Queue.new
+    @errors = Queue.new
     @clients = []
     @thread = Thread.new { loop { serve(@server.accept) } }
   end
@@ -41,12 +44,15 @@ class PathIdsServer
     target = request.lines.first.split[1]
     @targets << target
     request.match?(/^upgrade: websocket/i) ? upgrade(client, request, target) : respond(client)
-  rescue StandardError
-    nil
+  rescue IOError, Errno::ECONNRESET, Errno::EPIPE
+    nil # the client closed the connection; a missing target shows in `targets`
+  rescue StandardError => e
+    @errors << e
   end
 
   def respond(client)
-    client.write("HTTP/1.1 200 OK\r\nContent-Length: #{@body.bytesize}\r\nConnection: close\r\n\r\n#{@body}")
+    type = @body.start_with?('{') ? "Content-Type: application/json\r\n" : ''
+    client.write("HTTP/1.1 200 OK\r\n#{type}Content-Length: #{@body.bytesize}\r\nConnection: close\r\n\r\n#{@body}")
     client.close
   end
 
@@ -74,7 +80,7 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
     'x#frag',
     'a b'
   ]
-  refused_ids = ['', '.', '..', ' ', "\u00A0", "\u2007\t", "a\xFF".b, '..'.encode('UTF-16LE'), nil, :x]
+  refused_ids = ['', '.', '..', ' ', "\u00A0", "\u2007\t", "a\xFF".b, "a\xFF", '..'.encode('UTF-16LE'), nil, :x]
 
   def encoded(id) = ERB::Util.url_encode(id)
 
@@ -105,7 +111,10 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
     expect(Daytona::Util.path_segment('a b+/?#%~', 'id')).to eq('a%20b%2B%2F%3F%23%25~')
   end
 
-  after { server.stop }
+  after do
+    server.stop
+    expect(server.errors).to be_empty
+  end
 
   describe 'computer use recording download' do
     let(:api_client) do
@@ -221,8 +230,64 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
           process.get_session_command_logs_async(session_id: 's1', command_id: id, on_stdout: ->(_) {},
                                                  on_stderr: ->(_) {})
         end.to raise_error(Daytona::Sdk::BadRequestError)
+        expect { process.get_session_command_logs(session_id: id, command_id: 'c1') }
+          .to raise_error(Daytona::Sdk::BadRequestError)
+        expect { process.get_session_command_logs(session_id: 's1', command_id: id) }
+          .to raise_error(Daytona::Sdk::BadRequestError)
+        expect { process.create_pty_session(id:) }.to raise_error(Daytona::Sdk::BadRequestError)
         expect(server.targets(1, wait: 0.2)).to be_empty
       end
+    end
+
+    ['.', '..', ' ', "\u00A0"].each do |id|
+      it "refuses #{id.inspect} returned by the toolbox before the follow-up request" do
+        allow(toolbox_api).to receive(:session_execute_command)
+          .and_return(double('SessionExecuteResponse', cmd_id: id, output: nil, stdout: nil, stderr: nil,
+                                                       exit_code: nil))
+        allow(toolbox_api).to receive(:list_pty_sessions).and_return(double('PtyListResponse', sessions: [double(id:)]))
+
+        cmd_id = process.execute_session_command(
+          session_id: 's1', req: Daytona::SessionExecuteRequest.new(command: 'echo', run_async: true)
+        ).cmd_id
+        expect do
+          process.get_session_command_logs_async(session_id: 's1', command_id: cmd_id, on_stdout: ->(_) {},
+                                                 on_stderr: ->(_) {})
+        end.to raise_error(Daytona::Sdk::BadRequestError)
+        expect { process.get_session_command_logs(session_id: 's1', command_id: cmd_id) }
+          .to raise_error(Daytona::Sdk::BadRequestError)
+        expect { process.connect_pty_session(process.list_pty_sessions.first.id) }
+          .to raise_error(Daytona::Sdk::BadRequestError)
+        expect(server.targets(1, wait: 0.2)).to be_empty
+      end
+    end
+  end
+
+  describe 'PTY handle calls through the generated client' do
+    let(:server) do
+      PathIdsServer.new(body: '{"id":"x","active":true,"cols":100,"rows":30,"createdAt":"2026-01-01T00:00:00Z",' \
+                              '"cwd":"/","envs":{},"lazyStart":false}')
+    end
+    let(:toolbox_api) do
+      config = DaytonaToolboxApiClient::Configuration.new
+      config.scheme = 'http'
+      config.host = "127.0.0.1:#{server.port}"
+      config.base_path = '/toolbox/sandbox-a'
+      DaytonaToolboxApiClient::ProcessApi.new(DaytonaToolboxApiClient::ApiClient.new(config))
+    end
+    let(:process) do
+      preview_link = double('PreviewUrl', url: "http://127.0.0.1:#{server.port}", token: 'tok')
+      Daytona::Process.new(sandbox_id: 'sandbox-a', toolbox_api:, get_preview_link: proc { |_port| preview_link })
+    end
+
+    it 'sends resize and kill for an id with a space to the same id as connect' do
+      handle = process.connect_pty_session('my session')
+      handle.resize(Daytona::PtySize.new(cols: 100, rows: 30))
+      handle.kill
+      handle.disconnect
+
+      expect(server.targets(3)).to eq(['/process/pty/my%20session/connect',
+                                       '/toolbox/sandbox-a/process/pty/my%20session/resize',
+                                       '/toolbox/sandbox-a/process/pty/my%20session'])
     end
   end
 

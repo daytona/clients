@@ -204,6 +204,21 @@ RSpec.describe Daytona::SandboxNodes do
     expect(a_request(:post, "#{base}/sandbox-123/process/execute")).to have_been_made.once
   end
 
+  it 'refuses an unusable returned command id before polling it, and still removes the session' do
+    sessions
+    stub_request(:post, %r{#{base}/[^/]+/process/session/[^/]+/exec$}).to_return(
+      body: '{"cmdId":".."}', headers: { 'Content-Type' => 'application/json' }
+    )
+
+    expect { sandbox.nodes.process.exec(command: 'echo ok') }.to raise_error(Daytona::Sdk::NodeOperationError) do |e|
+      expect(e.failures.keys).to eq([0, 1])
+      expect(e.failures.values).to all(be_a(Daytona::Sdk::BadRequestError))
+    end
+    expect(a_request(:get, %r{/process/session/[^/]+/command})).not_to have_been_made
+    expect(a_request(:get, %r{/process/[^/]+/logs})).not_to have_been_made
+    expect(a_request(:delete, %r{/process/session/})).to have_been_made.twice
+  end
+
   it 'tags streamed chunks by rank and closes streams after successful commands' do
     sessions
     chunks = []
