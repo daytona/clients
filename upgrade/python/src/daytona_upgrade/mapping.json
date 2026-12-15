@@ -3890,6 +3890,8 @@
           "Linux stop, start, pause, resume and fork require persistent=True at creation; stop works on any persistent non-GPU sandbox, pause() on any persistent sandbox, and the pause lifecycle action requires persistent Linux",
           "image is optional and otherwise uses the platform default; v0 snapshot names become v2 image references; a v2 snapshot boots with create_from_snapshot(snapshot)",
           "Translate target to region and rebuild creation parameters, resource units (one resources=Resources(...) entry; memory->memory_mib, memory_max->memory_max_mib, disk->disk_mib, disk_max->disk_max_mib with N * 1024 a whole number of MiB at most 2147483647) and lifecycle settings",
+          "Lifecycle settings move to lifecycle_policy: auto_stop_interval=N becomes persistent=True with {\"idle_expiry_seconds\": N * 60, \"on_idle_timeout\": \"stop\"} (0 becomes \"idle_expiry_seconds\": -1), auto_pause_interval the same with \"pause\", and ephemeral=True or auto_delete_interval=0 \"on_idle_timeout\": \"delete\" (no persistence needed); a positive auto_delete_interval has no single v2 setting (see set_auto_delete_interval), auto_archive_interval has no equivalent, and ttl_minutes becomes \"timeout_seconds\" with \"on_timeout\": \"delete\", which restarts at each start",
+          "Set timeout_seconds too: v2's wall-clock timeout cannot be turned off and, when omitted, is the project's default or 300 seconds, after which the sandbox is deleted (a persistent Linux one is paused); a 0.x create without auto_stop_interval stopped after 15 idle minutes (or paused after 60 on classes that pause), and v2 sets no idle timeout unless the project does",
           "v0 timeout was the wait for the sandbox to start (0 = no limit); in v2 that wait is wait_seconds (default 60), and wait_seconds=0 returns without waiting; the suggested create keeps v2's 60-second wait, so to keep a 0.x budget, add wait_seconds=0 to it and wait once with that budget (sandbox.wait(until=\"started\", timeout=0 if timeout is None else timeout), where 0 waits without a deadline); wait_seconds is whole seconds; create_timeout_seconds is the server budget before it deletes a sandbox that never starts",
           "v0 create raised when the sandbox failed to start; v2 create returns the sandbox however its wait ends (check sandbox.state and sandbox.error), and that single wait raises on a terminal state (await it on AsyncDaytona)",
           "Image builds use create_from_build(builder, ...) instead of passing a v0 Image",
@@ -3901,6 +3903,8 @@
           "Linux stop, start, pause, resume and fork require persistent: true at creation; stop works on any persistent non-GPU sandbox, pause() on any persistent sandbox, and the pause lifecycle action requires persistent Linux",
           "image is optional and otherwise uses the platform default; v0 snapshot names become v2 image references; a v2 snapshot boots with createFromSnapshot(snapshot)",
           "Translate target to region and rebuild creation options, resource units (one resources entry; memory->memoryMib, memoryMax->memoryMaxMib, disk->diskMib, diskMax->diskMaxMib with N * 1024 a whole number of MiB at most 2147483647) and lifecycle settings",
+          "Lifecycle settings move to lifecyclePolicy: autoStopInterval: N becomes persistent: true with { idleExpirySeconds: N * 60, onIdleTimeout: 'stop' } (0 becomes idleExpirySeconds: -1), autoPauseInterval the same with 'pause', and ephemeral: true or autoDeleteInterval: 0 onIdleTimeout: 'delete' (no persistence needed); a positive autoDeleteInterval has no single v2 setting (see setAutoDeleteInterval), autoArchiveInterval has no equivalent, and ttlMinutes becomes timeoutSeconds with onTimeout: 'delete', which restarts at each start",
+          "Set timeoutSeconds too: v2's wall-clock timeout cannot be turned off and, when omitted, is the project's default or 300 seconds, after which the sandbox is deleted (a persistent Linux one is paused); a 0.x create without autoStopInterval stopped after 15 idle minutes (or paused after 60 on classes that pause), and v2 sets no idle timeout unless the project does",
           "v0 timeout was the wait for the sandbox to start (0 = no limit); in v2 that wait is waitSeconds (default 60), and waitSeconds: 0 returns without waiting; the suggested create keeps v2's 60-second wait, so to keep a 0.x budget, add waitSeconds: 0 to it and wait once with that budget (await sandbox.wait({ until: 'started', timeoutSeconds }), where 0 waits without a deadline); createTimeoutSeconds is the server budget before it deletes a sandbox that never starts",
           "v0 create raised when the sandbox failed to start; v2 create returns the sandbox however its wait ends (check sandbox.state and sandbox.error), and that single wait throws on a terminal state",
           "Image builds use createFromBuild(builder, options) instead of passing a v0 Image",
@@ -5312,12 +5316,20 @@
       "category": "none",
       "notes": {
         "py": [
-          "No equivalent policy measuring time continuously stopped",
-          "V2 lifecycle timeout and idle actions use different clocks"
+          "No v2 timer measures time spent stopped, by design: v2 has a wall-clock timeout and an idle timeout, and the idle timeout has one action (stop, pause or delete), so the 0.x stop-then-delete chain has no single setting",
+          "Interval 0 (delete as soon as the sandbox stops; also ephemeral=True): make the idle action delete instead of stop, update_lifecycle_policy(idle_expiry_seconds=auto_stop_minutes * 60, on_idle_timeout=\"delete\"); no persistence needed",
+          "Interval -1 (the 0.x default): nothing to set",
+          "Positive interval after an auto-stop: delete when idle at the auto-stop interval instead (no stopped phase); or stop when idle and add on_timeout=\"delete\" with a timeout_seconds, which deletes a sandbox in any state that long after its last start (at most 86400 seconds unless the plan allows more); or delete stopped sandboxes from a scheduled job ({client}.v2.search_iter(states=\"stopped\", last_activity_end_at=cutoff)); or wait for the stop (sandbox.wait(until=\"stopped\", timeout=0)) and then call update_lifecycle_policy(idle_expiry_seconds=(auto_stop_minutes + interval) * 60, on_idle_timeout=\"delete\"): the idle clock does not move while the sandbox is stopped, so the delete comes about interval minutes after the stop (set the idle stop back if the sandbox starts again)",
+          "Do not move the stop to the wall-clock timeout (on_timeout=\"stop\" with on_idle_timeout=\"delete\") unless the work has a fixed length or your code extends the timeout while it uses the sandbox: that timeout ignores activity and stops a sandbox in use",
+          "A delete action needs an API key with delete:sandboxes; the guide's Lifecycle settings section has every pattern"
         ],
         "ts": [
-          "No equivalent policy measuring time continuously stopped",
-          "V2 lifecycle timeout and idle actions use different clocks"
+          "No v2 timer measures time spent stopped, by design: v2 has a wall-clock timeout and an idle timeout, and the idle timeout has one action (stop, pause or delete), so the 0.x stop-then-delete chain has no single setting",
+          "Interval 0 (delete as soon as the sandbox stops; also ephemeral: true): make the idle action delete instead of stop, updateLifecyclePolicy({ idleExpirySeconds: autoStopMinutes * 60, onIdleTimeout: 'delete' }); no persistence needed",
+          "Interval -1 (the 0.x default): nothing to set",
+          "Positive interval after an auto-stop: delete when idle at the auto-stop interval instead (no stopped phase); or stop when idle and add onTimeout: 'delete' with a timeoutSeconds, which deletes a sandbox in any state that long after its last start (at most 86400 seconds unless the plan allows more); or delete stopped sandboxes from a scheduled job ({client}.v2.searchIter({ states: 'stopped', lastActivityEndAt })); or wait for the stop (await sandbox.wait({ until: 'stopped', timeoutSeconds: 0 })) and then call updateLifecyclePolicy({ idleExpirySeconds: (autoStopMinutes + interval) * 60, onIdleTimeout: 'delete' }): the idle clock does not move while the sandbox is stopped, so the delete comes about interval minutes after the stop (set the idle stop back if the sandbox starts again)",
+          "Do not move the stop to the wall-clock timeout (onTimeout: 'stop' with onIdleTimeout: 'delete') unless the work has a fixed length or your code extends the timeout while it uses the sandbox: that timeout ignores activity and stops a sandbox in use",
+          "A delete action needs an API key with delete:sandboxes; the guide's Lifecycle settings section has every pattern"
         ]
       },
       "anchor": "sandbox",
@@ -5366,12 +5378,14 @@
         "py": [
           "Convert positive minutes to seconds",
           "For interval 0, use update_lifecycle_policy(idle_expiry_seconds=-1) without an action",
-          "Auto-stop maps to lifecycle_policy on_timeout/on_idle_timeout = \"stop\" on a persistent Linux sandbox (persistent=True at creation); stop works on any persistent non-GPU sandbox"
+          "Auto-stop maps to lifecycle_policy on_timeout/on_idle_timeout = \"stop\" on a persistent Linux sandbox (persistent=True at creation); stop works on any persistent non-GPU sandbox",
+          "The idle timeout has one action: with a 0.x auto-delete interval of 0 (or ephemeral=True), use on_idle_timeout=\"delete\" here instead, which needs no persistence; for a positive auto-delete interval, see set_auto_delete_interval"
         ],
         "ts": [
           "Convert positive minutes to seconds",
           "For interval 0, use updateLifecyclePolicy({ idleExpirySeconds: -1 }) without an action",
-          "Auto-stop maps to lifecyclePolicy onTimeout/onIdleTimeout = 'stop' on a persistent Linux sandbox (persistent: true at creation); stop works on any persistent non-GPU sandbox"
+          "Auto-stop maps to lifecyclePolicy onTimeout/onIdleTimeout = 'stop' on a persistent Linux sandbox (persistent: true at creation); stop works on any persistent non-GPU sandbox",
+          "The idle timeout has one action: with a 0.x auto-delete interval of 0 (or ephemeral: true), use onIdleTimeout: 'delete' here instead, which needs no persistence; for a positive auto-delete interval, see setAutoDeleteInterval"
         ]
       },
       "anchor": "sandbox",

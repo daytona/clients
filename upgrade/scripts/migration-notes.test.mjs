@@ -30,6 +30,46 @@ for (const language of ['py', 'ts']) {
     });
   }
 
+  test(`${language} auto-delete guidance translates each 0.x value instead of only saying none`, () => {
+    // Given: the v0 auto-delete setter, which has no single v2 call.
+    const entry = mapping.suggestions.find((candidate) => candidate.id === 'sandbox.setAutoDeleteInterval');
+    assert.ok(entry);
+    assert.equal(entry.v2[language], null);
+    // When: the customer reads its notes and its generated guide row.
+    const notes = entry.notes[language].join(' ');
+    const row = guide.split('\n').find((line) => line.startsWith(`| \`sandbox.${entry.v0[language]}(`));
+    assert.ok(row);
+    // Then: the gap is deliberate, every interval value has a translation, and
+    // the wall-clock stop is not offered as the general replacement.
+    for (const text of [notes, row]) {
+      assert.match(text, /by design/);
+      assert.match(text, /Interval 0 .*delete/);
+      assert.match(text, /Interval -1 .*nothing to set/);
+      assert.match(text, language === 'py' ? /wait\(until="stopped"/ : /wait\(\{ until: 'stopped'/);
+      assert.match(text, /does not move while the sandbox is stopped/);
+      assert.match(text, /ignores activity and stops a sandbox in use/);
+      assert.match(text, /delete:sandboxes/);
+    }
+  });
+
+  test(`${language} auto-stop and create guidance carry the lifecycle translation`, () => {
+    // Given: the setter and the create a 0.x lifecycle setting arrives through.
+    const autostop = mapping.suggestions.find((candidate) => candidate.id === 'sandbox.setAutostopInterval');
+    const create = mapping.suggestions.find((candidate) => candidate.id === 'client.create');
+    assert.ok(autostop && create);
+    // When / Then: auto-stop names the one idle action and points at auto-delete.
+    assert.match(autostop.notes[language].join(' '), language === 'py' ? /set_auto_delete_interval/ : /setAutoDeleteInterval/);
+    // And: create names each 0.x setting and the v2 defaults that replace the 0.x ones.
+    const notes = create.notes[language].join(' ');
+    const names = language === 'py'
+      ? ['auto_stop_interval', 'auto_pause_interval', 'auto_delete_interval', 'auto_archive_interval', 'ephemeral=True', 'ttl_minutes', 'lifecycle_policy']
+      : ['autoStopInterval', 'autoPauseInterval', 'autoDeleteInterval', 'autoArchiveInterval', 'ephemeral: true', 'ttlMinutes', 'lifecyclePolicy'];
+    for (const name of names) assert.ok(notes.includes(name), name);
+    assert.match(notes, /cannot be turned off/);
+    assert.match(notes, /300 seconds/);
+    assert.match(notes, /15 idle minutes/);
+  });
+
   test(`${language} commit guidance identifies the result-field migration`, () => {
     // Given: a consumer of the v0 commit result, not only its arguments.
     const entry = mapping.suggestions.find((candidate) => candidate.id === 'sandbox.git.commit');
@@ -44,6 +84,28 @@ for (const language of ['py', 'ts']) {
     assert.equal(rows.length, 2);
   });
 }
+
+test('the guide translates every 0.x lifecycle setting and gives the stop-then-delete patterns', () => {
+  // Given: the generated guide's lifecycle section, which the notes refer to.
+  const start = guide.indexOf('<a id="lifecycle"></a>');
+  assert.ok(start >= 0);
+  const section = guide.slice(start, guide.indexOf('\n## ', start));
+  // Then: each 0.x setting has a row.
+  for (const setting of ['`auto_stop_interval=N`', '`auto_stop_interval=0`', '`auto_stop_interval` not passed', '`auto_pause_interval=N`',
+    '`ephemeral=True`', '`auto_delete_interval=-1`', '`auto_delete_interval=Y`', '`auto_archive_interval`', '`ttl_minutes=N`']) {
+    assert.ok(section.includes(setting), setting);
+  }
+  // And: the stop-then-delete chain is deliberate, with five numbered patterns.
+  assert.match(section, /by design/);
+  for (const pattern of ['1. **Delete when idle.**', '2. **Stop when idle, delete on the lifetime timeout.**',
+    '3. **Stop when idle, delete from a scheduled job.**', '4. **Switch to delete after the stop.**', '5. **Keep-alive from your code.**']) {
+    assert.ok(section.includes(pattern), pattern);
+  }
+  // And: the scheduled job uses the search the SDK has, and the wall-clock stop is
+  // only offered with a keep-alive or for work of a known length.
+  assert.match(section, /search_iter\(labels=labels, states="stopped", last_activity_end_at=cutoff\)/);
+  assert.match(section, /lifetime\s+timeout ignores activity/);
+});
 
 test('direct suggestions carry no notes, because direct comments never print them', () => {
   // Given: every mapped suggestion.
