@@ -102,6 +102,7 @@ from daytona.v2._gen.api.models.external_bucket_origin import ExternalBucketOrig
 from daytona.v2._gen.api.models.fork_sandbox_operation import ForkSandboxOperation as ForkSandboxOperation
 from daytona.v2._gen.api.models.fork_sandbox_request import ForkSandboxRequest as ForkSandboxRequest
 from daytona.v2._gen.api.models.gpu_limits import GpuLimits as GpuLimits
+from daytona.v2._gen.api.models.gpu_type import GpuType as GpuType
 from daytona.v2._gen.api.models.gpu_type_selector import GpuTypeSelector as GpuTypeSelector
 from daytona.v2._gen.api.models.health import Health as Health
 from daytona.v2._gen.api.models.image import Image as Image
