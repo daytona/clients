@@ -203,6 +203,14 @@ export class Daytona {
    * API endpoint is a permanent get-or-create operation, including a failed
    * sandbox until it is deleted. Changed options give 409; an explicit
    * `idempotencyKey` wins over the name-derived key.
+   * Capacity refusals (HTTP 503, or 429 except `LIMIT_EXCEEDED`) retry with
+   * the same body and idempotency key. `waitSeconds` (default 60) is one
+   * admission/readiness budget; 0 disables retries and readiness, and a value
+   * above the timer maximum is unlimited. A server retry hint is honored;
+   * otherwise pauses double from 1 to at most 10 seconds. Other errors throw.
+   * The budget admits attempts, never cancels an admitted POST. Only refused
+   * attempts and retry pauses reduce readiness, along with the reported server
+   * hold; the accepted POST's duration is not charged.
    *
    * Omitting the image (`create()` or `create(options)`) boots the platform
    * default image, the Linux image Daytona marks as default
@@ -220,8 +228,8 @@ export class Daytona {
    * throws `SandboxTerminalStateError`, even with `waitSeconds: 0`. The error
    * exposes mapped `state`, wire `rawState`, and the server's `reason`.
    * Otherwise a create returns with no wait and no read when its response already
-   * reports the sandbox started, when `waitSeconds` is 0, or when the server's
-   * hold (`wait_cap_seconds`) used up a finite `waitSeconds`. Otherwise it
+   * reports the sandbox started, when `waitSeconds` is 0, or when refused
+   * attempts, retry pauses and the server's hold used up a finite `waitSeconds`. Otherwise it
    * waits as every wait does (the README's "How waits work"): a target state
    * the events stream reports ends it with no further request, except that a
    * macOS sandbox seen reaching `started` is read once more for its boot mode
@@ -264,6 +272,8 @@ export class Daytona {
 
   /**
    * Create a sandbox from a snapshot.
+   * Capacity refusals retry as on {@link create}, sharing `waitSeconds` with
+   * readiness and preserving the request body and idempotency key.
    *
    * When Linux sandboxes are not enabled for the organization, the API answers
    * `403` `FEATURE_NOT_ENABLED` (thrown as `FeatureNotEnabledError`).
@@ -275,6 +285,8 @@ export class Daytona {
   /**
    * Create a macOS sandbox (`POST /sandboxes/macos`) on a Mac the organization
    * has reserved (`daytona.reservations`), from a macOS image name.
+   * Capacity refusals retry as on {@link create}, sharing `waitSeconds` with
+   * readiness and preserving the request body and idempotency key.
    * `reservation` picks the Mac reservation: omitted uses any fitting reservation of the
    * organization in the region (or lets the organization's auto-reserve buy
    * one), `'new'` buys a reservation of the cheapest model that fits, and a
@@ -310,6 +322,8 @@ export class Daytona {
   /**
    * Create a GPU sandbox (`POST /sandboxes/gpu`) from a registered image name
    * or `img_…` id.
+   * Capacity refusals retry as on {@link create}, sharing `waitSeconds` with
+   * readiness and preserving the request body and idempotency key.
    *
    * `gpuType` picks the accelerator: a {@link GpuType} such as `'gb10'`, any
    * other type name (sent unchanged, so a type newer than this SDK works
@@ -353,10 +367,26 @@ export class Daytona {
 
   /**
    * Build an anonymous image, wait for it, then create the sandbox from it.
+   * Only the sandbox submission retries capacity refusals as on {@link create};
+   * its `waitSeconds` covers admission and readiness, not the separate build.
    * `region` selects the region for BOTH legs: a Dockerfile-built image lives
    * in one region and can only boot there, so it is built where the
    * sandbox will run. `buildTimeoutSeconds` bounds the image build separately;
    * the sandbox create always receives the caller's full `waitSeconds`.
+   * For a Dockerfile build, an explicit positive `createTimeoutSeconds` budgets
+   * waiting for a builder and then sandbox capacity, excluding the build's
+   * reported run time (with no last build reported, the whole image wait counts). It starts
+   * after build submission and the first status read of the image, not during
+   * local uploads. A pending image that
+   * spends that budget, or a ready image with less than one second remaining,
+   * throws `ImageBuildTimeoutError`; no sandbox is created. At sandbox create,
+   * `createTimeoutSeconds` is replaced by the remaining budget; `waitSeconds`
+   * stays unchanged. Omitted or `null`
+   * keeps the server default, and `-1` keeps the server maximum, for the
+   * sandbox create step only. An explicit `0` throws `BadRequestError` before
+   * build submission, for any builder.
+   * For a bare registry import, only `buildTimeoutSeconds` bounds the image wait;
+   * the full create timeout applies to the sandbox step.
    * Local files are archived and uploaded before submission. Each part upload
    * fails once no bytes move for the client's request timeout (0: never); each
    * completion attempt uses the greater of that timeout and 600 seconds (0: no
@@ -501,14 +531,20 @@ export class Daytona {
   }
 
   /**
-   * Submit one cold-start request without a preliminary read, then wait for started.
+   * Submit a cold-start request without a preliminary read, then wait for started.
    * Discards paused memory; use `resume()` to preserve it. The API decides
    * whether running or transitioning sandboxes can start; typed refusals propagate.
+   * HTTP 503 and 429 except `LIMIT_EXCEEDED` retry as {@link Sandbox.start}
+   * describes; only refused attempts and pauses reduce readiness (0 is unlimited).
    */
   public async start(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).start(options) }
   public async stop(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).stop(options) }
   public async pause(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).pause(options) }
-  /** Resume a paused sandbox with its saved memory and running processes. */
+  /**
+   * Resume a paused sandbox with its saved memory and running processes.
+   * Capacity refusals retry as {@link Sandbox.resume} describes, sharing
+   * `timeoutSeconds` with readiness (0 leaves both unlimited).
+   */
   public async resume(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).resume(options) }
   public async restart(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).restart(options) }
   /**

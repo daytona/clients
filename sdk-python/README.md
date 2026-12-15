@@ -325,6 +325,22 @@ changing regions requires a new operation and key. Deleting a sandbox releases
 its key at delete intent, so the same key (or the same name) creates a fresh
 sandbox afterwards.
 
+Sandbox `create*()`, `start()` and `resume()` retry only explicit HTTP 503
+refusals (any code) and HTTP 429 except `LIMIT_EXCEEDED`. They use the server's
+retry hint, otherwise 1-second backoff doubling to 10 seconds. The retry
+budget is the call's `wait_seconds` or `timeout`; a retry that cannot fit
+raises the last refusal unchanged. Only refused attempts and retry pauses are
+deducted from readiness, not the accepted request's duration. Without a refusal,
+the existing readiness budget is unchanged.
+Create's zero wait disables retries and readiness; lifecycle's zero timeout
+leaves both unbounded, as do values above about 24.8 days.
+An admitted POST keeps the same request timeout it would have without retries,
+and its actual outcome.
+Connection failures and client timeouts are never retried automatically.
+Creates keep the same key and body on every attempt, retain their server hold,
+and also subtract the server's reported hold from readiness. Build submission
+and upload in `create_from_build()` are not capacity-retried.
+
 ### Names, get-or-create and `find_by_name()`
 
 Sandbox names are **not unique** — they are display metadata — but a named
@@ -630,8 +646,8 @@ policy) plus what the request fixed (`sandbox_class`, `region`, an `img_` / `sna
 id you passed) until something reads the sandbox. After checking the response
 for terminal failure, a create returns with no
 wait and no read when its response already reports the sandbox started (the
-usual case), when `wait_seconds=0`, or when the server's hold used up a
-finite `wait_seconds`; otherwise it waits as every wait does (see
+usual case), when `wait_seconds=0`, or when the server's hold and any retry time
+used up a finite `wait_seconds`; otherwise it waits as every wait does (see
 [How waits work](#how-waits-work)).
 Call
 `refresh_data()` before reading `cpu`, `memory`, `disk`, their limits,
@@ -952,13 +968,26 @@ from the image id. The build submission is an ordinary request, bounded by
 raises `ImageBuildFailedError` and a
 build that outlasts `build_timeout` raises `ImageBuildTimeoutError` (a
 `RequestTimeoutError`); both carry the image's `image_id`, and in both cases
-no sandbox exists. A timed-out build keeps running: follow, wait on or delete
+no sandbox exists. Exhausting the create budget while the image is pending,
+or finding less than one second left when it is ready, also raises
+`ImageBuildTimeoutError` with `image_id` and creates no sandbox.
+A timed-out build keeps running: follow, wait on or delete
 it by that id. A suspended organization or a project at its monthly budget
 refuses a new Dockerfile build (`OrgSuspendedError` /
 `ProjectBudgetExceededError`); a bare registry builder is an import, which only
 the sandbox create can refuse. The
 create then gets the full, independent
 `wait_seconds` budget and takes the same keywords as `create()`.
+
+For a Dockerfile build, an explicit positive `create_timeout_seconds` is one
+budget for the image's wait for a builder plus the sandbox's wait for capacity.
+The build's reported run time is not counted; when the image reports no last
+build, the whole image wait counts. The clock starts after the build is submitted and its first status is read. Omitted or `None` leaves the server default, and `-1` the
+server maximum, for the sandbox step only. If the image's wait uses up that
+budget, `ImageBuildTimeoutError` is raised without creating a sandbox.
+An explicit `0` raises `BadRequestError` before build submission, for any builder.
+For a bare registry import, only `build_timeout` bounds the image wait; the
+full create timeout applies to the sandbox step.
 
 ```python
 from daytona.v2 import ImageBuilder, Resources
@@ -1007,10 +1036,11 @@ build in a region that does.
 pass (`$PATH` is not expanded); a blank value, or one with a control character
 (such as a newline), is rejected.
 
-`wait_seconds` is the create wait budget in whole seconds (default 60). The
-server holds create for up to its own short cap, then the SDK waits for the
-remainder. `wait_seconds=0` skips waiting, but every `create*()` checks the
-response for terminal failure first. A response or wait reporting `error`
+`wait_seconds` is the create wait budget in whole seconds (default 60), shared
+by capacity retries and readiness. The server holds create for up to its own
+short cap, then the SDK waits for the remainder. `wait_seconds=0` disables
+retries and skips waiting, but every `create*()` checks the response for
+terminal failure first. A response or wait reporting `error`
 (wire `failed` or `lost`), `destroying` (`deleting`) or `destroyed` (`deleted`)
 raises `SandboxTerminalStateError`, with `operation="create"`, `sandbox_id`,
 the public `state`, the observed wire `raw_state` and the server's `reason`.
@@ -2169,8 +2199,10 @@ memory and processes. Every call submits start immediately, without first
 reading the sandbox or deciding from cached state. It does not skip a running
 sandbox, join an existing start, or wait for a stop or pause to settle: the API
 decides whether to accept the request, and its typed error propagates unchanged.
-The full wait budget starts after acceptance, independently of the request
-timeout, and the wait is the one [How waits work](#how-waits-work)
+Only time spent on refused attempts and retry pauses is deducted from readiness,
+independently of each POST's request timeout. With no refusal, the full readiness
+budget starts at acceptance.
+The wait is the one [How waits work](#how-waits-work)
 describes, with one difference: a `started` the events stream already held
 before the request may be from before it, so it ends the wait only once the
 snapshot of a fresh subscribe (or a live event) shows it. `stopped` and

@@ -23,7 +23,7 @@ func (b createCancelBody) Close() error {
 	return err
 }
 
-func TestCreate_whenContextEndsAfterServerRefusal_preservesServerError(t *testing.T) {
+func TestCreate_whenContextEndsAfterServerRefusal_preservesCancellation(t *testing.T) {
 	for _, route := range createTestCases() {
 		for _, status := range []int{http.StatusBadRequest, http.StatusRequestTimeout, http.StatusServiceUnavailable} {
 			t.Run(route.name+"/"+http.StatusText(status), func(t *testing.T) {
@@ -50,18 +50,13 @@ func TestCreate_whenContextEndsAfterServerRefusal_preservesServerError(t *testin
 				// When
 				sandbox, err := route.call(ctx, client, &CreateFromSnapshotOptions{Wait: NoWait})
 
-				// Then: the refusal is definitive, not an uncertain create outcome.
+				// Then caller cancellation wins even when cleanup just read a refusal.
 				require.Nil(t, sandbox)
 				require.ErrorIs(t, ctx.Err(), context.Canceled)
-				var detail *Error
-				require.ErrorAs(t, err, &detail)
-				require.Equal(t, status, detail.StatusCode)
-				require.Equal(t, SourceAPI, detail.Source)
-				require.Equal(t, "create refused", detail.Message)
+				require.ErrorIs(t, err, context.Canceled)
 				var connection *SandboxCreateConnectionError
-				var timeout *SandboxCreateRequestTimeoutError
-				require.NotErrorAs(t, err, &connection)
-				require.NotErrorAs(t, err, &timeout)
+				require.ErrorAs(t, err, &connection)
+				require.NotEmpty(t, connection.IdempotencyKey)
 			})
 		}
 	}

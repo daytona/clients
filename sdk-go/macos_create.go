@@ -14,6 +14,8 @@ import (
 // Terminal states and a missing sandbox return *SandboxTerminalStateError and
 // the accepted handle, as on Create. Other read failures and a spent wait budget
 // return the handle with a nil error. Caller cancellation and deadline expiry remain errors.
+// Capacity refusals retry as on Create, with the same body and key;
+// refused attempts and retry pauses reduce readiness. NoWait disables retries.
 func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacOSOptions) (*Sandbox, error) {
 	if err := c.ensureOpen(); err != nil {
 		return nil, err

@@ -123,7 +123,7 @@ async def test_create_gpu_raises_the_typed_api_errors(status: int, code: str, er
     )
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         with pytest.raises(error):
-            await root.v2.create_gpu("img_abc", gpu_type=GpuType.GB10)
+            await root.v2.create_gpu("img_abc", gpu_type=GpuType.GB10, wait_seconds=0)
 
 
 def test_gpu_type_is_an_open_str_enum() -> None:

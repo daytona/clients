@@ -575,7 +575,8 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   id you passed) until something reads the sandbox. A terminal create response
   throws instead, even with no wait. Otherwise a create returns with no
   wait and no read when its response already reports the sandbox started (the
-  usual case), when `waitSeconds` is 0, or when the server's hold used up a
+  usual case), when `waitSeconds` is 0, or when refused attempts, retry
+  pauses and the server's hold used up a
   finite `waitSeconds`; otherwise it waits as every wait does (see
   [How waits work](#how-waits-work)).
   Call `refreshData()` before reading `cpu`, `memory`, `disk`, their limits,
@@ -791,13 +792,26 @@ pass (`$PATH` is not expanded); a blank value, or one with a control character
 24.8 days means no deadline);
 a failed build throws `ImageBuildFailedError`, and an expired build budget
 throws `ImageBuildTimeoutError` (a `RequestTimeoutError`); both carry the
-image's `imageId`. A timed-out build keeps running: follow, wait on or delete
+image's `imageId`. Exhausting the create budget while the image is pending,
+or finding less than one second left when it is ready, also throws
+`ImageBuildTimeoutError` with `imageId` and creates no sandbox.
+A timed-out build keeps running: follow, wait on or delete
 it by that id. A suspended organization or a project at its monthly budget
 refuses a new Dockerfile build (`OrgSuspendedError` /
 `ProjectBudgetExceededError`); a bare registry builder is an import, which only
 the sandbox create can refuse. The
 sandbox then gets the full, independent
 `waitSeconds` budget.
+
+For a Dockerfile build, an explicit positive `createTimeoutSeconds` is one
+budget for the image's wait for a builder plus the sandbox's wait for capacity.
+The build's reported run time is not counted; when the image reports no last
+build, the whole image wait counts. The clock starts after the build is submitted and its first status is read. Omitting it leaves the server default, and `-1` the server
+maximum, for the sandbox step only. If the image's wait uses up that budget,
+`ImageBuildTimeoutError` is thrown without creating a sandbox.
+An explicit `0` throws `BadRequestError` before build submission, for any builder.
+For a bare registry import, only `buildTimeoutSeconds` bounds the image wait;
+the full create timeout applies to the sandbox step.
 
 In Node.js, a builder can copy local files into the image. `addLocalFile`,
 `addLocalDir` and `pipInstallFromRequirements` check the path when they are
@@ -2068,13 +2082,26 @@ Linux or macOS sandbox, from disk. On a paused sandbox,
 it discards saved memory and running processes; `resume()` is the paused-only,
 memory- and process-preserving operation. This applies to both
 handle methods and `daytona.v2.start(sandboxOrId)` / `daytona.v2.resume(sandboxOrId)`.
-For every sandbox class, `start()` immediately submits one start request without first reading metadata,
+For every sandbox class, `start()` immediately submits a start request without first reading metadata,
 even when the cached state is running or transitioning. It does not skip running
 sandboxes, join another start, or wait out a stop or pause before submitting.
 The API decides whether start is allowed (currently a conflict for running or
 transitioning sandboxes); typed errors propagate unchanged, without a fallback.
-After acceptance, `start()` waits for `started` with the full `timeoutSeconds`
-budget; submitting the request does not consume the readiness budget. The
+`create*()` (for `createFromBuild()`, only its sandbox submission, never the
+image build), `start()` and `resume()` retry explicit capacity refusals: HTTP 503
+with any code, or 429 except `LIMIT_EXCEEDED`. A body retry hint, then a
+`Retry-After` header, takes precedence over fallback pauses of 1, 2, 4, 8,
+then at most 10 seconds. Other errors, including connection failures and HTTP
+500, are not retried. Creates retain the same idempotency key and body.
+The wait budget (default 60 seconds) bounds capacity retries. Only refused
+attempts and retry pauses reduce the readiness budget, not the accepted
+request's duration. Creates also subtract the server's reported hold.
+A create's zero wait disables retries and readiness; for start/resume, zero
+leaves both retries and readiness unlimited. Above the timer maximum is unlimited.
+The budget only admits attempts: an admitted POST keeps the same request timeout it would have without retries and its actual
+outcome, even if it finishes after the budget expires.
+With no refusal, `start()` and `resume()` keep the full readiness budget
+after acceptance. Otherwise they deduct only refused attempts and pauses. The
 wait is the one [How waits work](#how-waits-work) describes, with one
 difference: a `started` the events stream already held before the request may
 predate it, so it ends the wait only once the snapshot of a fresh subscribe (or
@@ -2186,7 +2213,8 @@ Ordinary API requests are not retried: a 429 or 5xx response throws its
 error at once, and the only automatic retry of one is the single retry after a
 401 that refreshes the credential. Retry yourself where the operation is safe
 to repeat. A few specialised paths do retry on their own, within their own
-budget: build-context uploads (each part and the completion request, up to 3
+budget: sandbox creates/start/resume (explicit capacity refusals, as described
+above), build-context uploads (each part and the completion request, up to 3
 attempts each), process waits (a long poll cut by a connection
 failure or a client timeout), and the build-log followers and sandbox events
 stream (they reconnect). An error's `retryAfterSeconds` comes from the

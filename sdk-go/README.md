@@ -122,7 +122,7 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
 - `Stop` / `Start` preserve disk, not memory or running processes.
   `Start` cold-boots both stopped and paused sandboxes from disk, discarding
   saved memory and processes. Use `Resume` to preserve a paused sandbox's memory.
-  `Start` always submits one start request without first reading the sandbox:
+  `Start` submits a start request without first reading the sandbox:
   it does not settle transitions, skip a running sandbox or join another start.
   The API decides whether it can start; refusals return unchanged, including
   `ErrConflict` for running or transitioning sandboxes. `NoWait` returns upon
@@ -245,9 +245,10 @@ the sandbox's setup diagnostic in the message.
 
 **Metadata after create.** A handle from `Create*` holds only what the create
 response reports. A create returns with no wait and no read when the response
-already reports the sandbox started, with `NoWait`, or when the server's hold
-used up a finite wait; otherwise its wait reads only as every wait does
-(see "Durations and waits"), and those reads fill the handle in. A handle from
+already reports the sandbox started, with `NoWait`, or when refused attempts,
+retry pauses and the server's hold used up a finite wait; otherwise its wait
+reads only as every wait does (see "Durations and waits"), and those reads fill
+the handle in. A handle from
 `Fork` holds the fork's detail read, made before its wait unless `NoWait`; a
 fork wait decided by a target event adds no read. Call `sandbox.Refresh(ctx)`
 before reading `Info().Resources`, labels or other detail fields when no read
@@ -403,7 +404,22 @@ A suspended organization (`ErrOrgSuspended`) or a project at its monthly budget
 is not refused (only the sandbox create can refuse it).
 An exhausted `BuildTimeout` returns `*ImageBuildTimeoutError` (it matches
 `ErrRequestTimeout`), whose `ImageID` names the image that keeps building.
+Spending the create budget while the image is pending, or finding less than
+one second left when it is ready, also returns `*ImageBuildTimeoutError` with
+`ImageID` and creates no sandbox.
 Anonymous images expire under their idle-retention policy.
+
+For a Dockerfile build, an explicit positive `CreateTimeout` is one budget for
+the image's wait for a builder plus the sandbox's wait for capacity. The build's
+reported run time is not counted; when the image reports no last build, the
+whole image wait counts. Omitting it leaves the server default, and `WaitForever` the server
+maximum, for the sandbox step only. If the image's wait
+uses up that budget, `*ImageBuildTimeoutError` is returned without creating a
+sandbox.
+An explicit zero `CreateTimeout` returns `ErrBadRequest` before build
+submission, for any builder.
+For a bare registry import, only `BuildTimeout` bounds the image wait; the full
+create timeout applies to the sandbox step.
 
 To keep the image for reuse, use `Images().BuildAndWait` instead. You can also
 import a registry image once with `Images().Pull`, then create from its name or ID:
@@ -639,6 +655,22 @@ The API's retry delay is clamped to 1–5 seconds; other conflicts are returned
 immediately. Caller cancellation, deadlines and client closure interrupt retries.
 Fork's readiness wait keeps its separate budget.
 
+`Create`, `CreateFromSnapshot`, `CreateMacOS`, `CreateGPU`, the sandbox stage
+of `CreateFromBuild`, and `Start` / `Resume` (handles and by ID) retry HTTP 503
+refusals with any code and HTTP 429 except `LIMIT_EXCEEDED`. Refused attempts
+and retry pauses reduce the readiness budget, 60 seconds by default;
+the accepted request's duration does not.
+`NoWait` disables these retries; `WaitForever` removes the SDK deadline.
+A server body or `Retry-After` hint, including zero, sets the pause; without
+one, retries pause 1 second, doubling to at most 10 seconds. If the whole pause
+would leave no budget for another attempt, the last refusal returns unchanged.
+An admitted request keeps the same request timeout it would have without retries and the caller context, and its actual outcome is returned even
+if it outlasts the retry budget.
+Transport failures and other statuses are not retried by this policy.
+Create attempts reuse an identical body and idempotency key and retain their
+server hold; the response's hold cap also reduces readiness. Image building
+uses its separate budget and is never resubmitted by this retry policy.
+
 ## Durations and waits
 
 Every duration is a `time.Duration`:
@@ -662,8 +694,8 @@ Every duration is a `time.Duration`:
   the request may predate it, so it ends the wait only once the snapshot of
   a fresh subscribe (or a live event) shows it. An accepted `Start` with a
   finite wait budget that stays stopped or paused runs out that budget,
-  counted from acceptance rather than submission, instead of reporting
-  either as a terminal failure. A failed `Pause` (the sandbox returns to
+  counted from acceptance less refused attempts and retry pauses, instead of
+  reporting either as a terminal failure. A failed `Pause` (the sandbox returns to
   started) returns `*daytona.SandboxTerminalStateError` once that state is
   confirmed, as [How waits work](#how-waits-work) describes (up to one
   30-second held read later without the events stream). `Resume` of a paused macOS

@@ -41,6 +41,7 @@ from ._api_core import (
     mac_resources_from_wire,
     secret_from_wire,
 )
+from ._build_budget import BuildQueueBudget
 from ._context_upload import BuildContext, upload_build_context
 from ._core import (
     INT32_MAX,
@@ -252,6 +253,17 @@ class AsyncImagesService:
             await self._transport.send(RequestSpec("POST", "/images", json_body=body))
         )
         return await self.get(created.id)
+
+    async def _wait_for_build(self, image: Image, timeout: float, queue_budget: BuildQueueBudget) -> Image:
+        return await _get_artifact(
+            self._transport,
+            f"/images/{_path(image.id, 'image_id')}",
+            "ready",
+            timeout,
+            expect_image,
+            lambda result: result.status,
+            pending_budget=queue_budget if image.status == "pending" else None,
+        )
 
     async def build_from_context(
         self,
@@ -671,6 +683,8 @@ async def _get_artifact(
     timeout: Optional[float],
     parse: Callable[[TransportPayload], _Artifact],
     status_of: Callable[[_Artifact], str],
+    *,
+    pending_budget: BuildQueueBudget | None = None,
 ) -> _Artifact:
     """Read an artifact, as one hold or as repeated holds within a wait budget.
 
@@ -700,13 +714,19 @@ async def _get_artifact(
             await transport.send(RequestSpec("GET", path, params={"wait": wait}, unbounded_read=True))
         )
     deadline = None if budget == 0 else _clock.monotonic() + budget
+    pending = pending_budget
 
     def timed_out() -> DaytonaError:
+        if pending is not None and (deadline is None or pending.deadline < deadline):
+            return pending.timed_out()
         return create_error("artifact did not become ready before timeout", 408, "REQUEST_TIMEOUT", "SDK")
 
     retry = ReadRetry(transport)
     while True:
-        remaining = None if deadline is None else deadline - _clock.monotonic()
+        active_deadline = deadline
+        if pending is not None:
+            active_deadline = pending.deadline if deadline is None else min(deadline, pending.deadline)
+        remaining = None if active_deadline is None else active_deadline - _clock.monotonic()
         if remaining is not None and remaining <= 0:
             raise timed_out() from retry.last_error
         # A long poll is governed by the wait budget, not the request timeout:
@@ -735,26 +755,29 @@ async def _get_artifact(
             # Only expiry of this wait's own cap is the wait running out.
             if (
                 isinstance(error, ClientTimeoutError)
-                and deadline is not None
+                and active_deadline is not None
                 and remaining is not None
-                and (remaining <= slack_read or _clock.monotonic() >= deadline)
+                and (remaining <= slack_read or _clock.monotonic() >= active_deadline)
             ):
                 raise timed_out() from error
             if not retry.note(error):
                 raise
             # Never sooner than the one-second poll spacing, whatever the back-off.
-            await retry.pause(deadline, not_before=started + _ARTIFACT_MIN_POLL_INTERVAL_S)
+            await retry.pause(active_deadline, not_before=started + _ARTIFACT_MIN_POLL_INTERVAL_S)
             continue
         retry.succeeded()
         if status_of(artifact) in _ARTIFACT_SETTLED_STATUSES:
             return artifact
-        if deadline is not None and _clock.monotonic() >= deadline:
+        if status_of(artifact) != "pending":
+            pending = None
+            active_deadline = deadline
+        if active_deadline is not None and _clock.monotonic() >= active_deadline:
             raise timed_out() from retry.last_error
         elapsed = _clock.monotonic() - started
         if elapsed < _ARTIFACT_MIN_POLL_INTERVAL_S:
             pause = _ARTIFACT_MIN_POLL_INTERVAL_S - elapsed
-            if deadline is not None:
-                pause = min(pause, max(0.0, deadline - _clock.monotonic()))
+            if active_deadline is not None:
+                pause = min(pause, max(0.0, active_deadline - _clock.monotonic()))
             await anyio.sleep(pause)
 
 
