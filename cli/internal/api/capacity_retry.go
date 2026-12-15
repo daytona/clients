@@ -18,22 +18,28 @@ import (
 // RetryCapacity retries only HTTP capacity refusals: 503, or 429
 // except LIMIT_EXCEEDED. Callers opt in only for sandbox create/start/resume
 // without --no-wait. The budget admits attempts; it never shortens an admitted
-// request's timeout or caller context. The returned remainder bounds readiness.
+// request's timeout or caller context. Only refused attempts and retry pauses
+// reduce the returned readiness budget, not the accepted request's duration.
 // Responses have already been closed by the transport before attempt returns.
 func (c *Client) RetryCapacity(ctx context.Context, budget time.Duration, attempt func() error) (remaining time.Duration, err error) {
-	deadline := time.Now().Add(budget)
-	defer func() { remaining = max(0, time.Until(deadline)) }()
+	var deadline time.Time
 	backoff := time.Second
 	for {
 		if ctxErr := cerr.FromContext(ctx); ctxErr != nil {
 			return 0, ctxErr
 		}
+		attemptStarted := time.Now()
+		if deadline.IsZero() {
+			deadline = attemptStarted.Add(budget)
+		}
+		remaining = max(0, deadline.Sub(attemptStarted))
+		// A late retry can overrun the budget by the create's short server hold.
 		err = attempt()
 		var refusal *APIError
 		if !errors.As(err, &refusal) ||
 			(refusal.Status != http.StatusServiceUnavailable &&
 				(refusal.Status != http.StatusTooManyRequests || refusal.Code == CodeLimitExceeded)) {
-			return 0, err
+			return remaining, err
 		}
 		if ctxErr := cerr.FromContext(ctx); ctxErr != nil {
 			return 0, ctxErr

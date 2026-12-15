@@ -43,24 +43,26 @@ func TestRetryCapacity_closesRefusalBeforeReplayingJSON(t *testing.T) {
 			calls++
 			body, err := io.ReadAll(r.Body)
 			require.NoError(t, err)
-			require.JSONEq(t, `{"wait_seconds":0,"name":"box"}`, string(body))
+			require.JSONEq(t, `{"wait_seconds":5,"name":"box"}`, string(body))
 			require.Equal(t, "fixed-key", r.Header.Get("Idempotency-Key"))
 			if calls == 1 {
+				<-time.After(2 * time.Second)
 				return &http.Response{StatusCode: 503, Header: http.Header{"Retry-After": {"9"}}, Body: refusal}, nil
 			}
 			require.True(t, refusal.closed)
+			<-time.After(3 * time.Second)
 			return &http.Response{StatusCode: 204, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(""))}, nil
 		})
 		// When
-		remaining, err := client.RetryCapacity(t.Context(), time.Second, func() error {
+		remaining, err := client.RetryCapacity(t.Context(), 10*time.Second, func() error {
 			return client.DoWithHeaders(t.Context(), http.MethodPost, "/sandboxes", nil,
-				http.Header{"Idempotency-Key": {"fixed-key"}}, map[string]any{"wait_seconds": 0, "name": "box"}, nil)
+				http.Header{"Idempotency-Key": {"fixed-key"}}, map[string]any{"wait_seconds": 5, "name": "box"}, nil)
 		})
 		// Then: milliseconds beat seconds and the header, without leaking a body.
 		require.NoError(t, err)
 		require.Equal(t, 2, calls)
-		require.Equal(t, 250*time.Millisecond, time.Since(start))
-		require.Equal(t, 750*time.Millisecond, remaining)
+		require.Equal(t, 5250*time.Millisecond, time.Since(start))
+		require.Equal(t, 7750*time.Millisecond, remaining)
 	})
 }
 

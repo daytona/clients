@@ -211,9 +211,26 @@ func TestRetryCapacity_preservesAdmittedRequestResult(t *testing.T) {
 				} else {
 					require.Same(t, uncertain, err)
 				}
-				require.Zero(t, remaining)
+				require.Equal(t, time.Second, remaining)
 				require.Equal(t, 2, calls)
 			})
 		})
 	}
+}
+
+func TestRetryCapacity_keepsFullReadinessBudget_whenFirstAttemptSucceeds(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the accepted request itself lasts longer than the retry budget.
+		calls := 0
+		// When
+		remaining, err := New("", "", "").RetryCapacity(t.Context(), 2*time.Second, func() error {
+			calls++
+			<-time.After(3 * time.Second)
+			return nil
+		})
+		// Then: without a refusal, readiness gets its original timeout.
+		require.NoError(t, err)
+		require.Equal(t, 1, calls)
+		require.Equal(t, 2*time.Second, remaining)
+	})
 }
