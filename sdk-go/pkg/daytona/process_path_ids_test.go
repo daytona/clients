@@ -219,6 +219,12 @@ func TestHandBuiltToolboxURLsRefuseUnusableIDs(t *testing.T) {
 	}
 }
 
+func TestPathSegmentEncodesReservedCharacters(t *testing.T) {
+	got, err := pathSegment("a b+/?#%~", "id")
+	require.NoError(t, err)
+	assert.Equal(t, "a%20b+%2F%3F%23%25~", got)
+}
+
 func TestHandBuiltToolboxURLsKeepPlainIDs(t *testing.T) {
 	tb := newPathIDsToolbox(t, map[string]any{})
 	service := tb.service()

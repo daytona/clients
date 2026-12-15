@@ -182,6 +182,11 @@ class ProcessPathIdsTest {
     }
 
     @Test
+    void reservedCharactersArePercentEncoded() {
+        assertThat(PathSegment.encode("a b+/?#%~", "id")).isEqualTo("a%20b%2B%2F%3F%23%25%7E");
+    }
+
+    @Test
     void plainIdsAreUnchanged() {
         Process process = process();
         process.connectPty("my-pty_1.0").disconnect();

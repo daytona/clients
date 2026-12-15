@@ -80,6 +80,10 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
 
   let(:server) { PathIdsServer.new }
 
+  it 'percent-encodes every reserved character, spaces as %20' do
+    expect(Daytona::Util.path_segment('a b+/?#%~', 'id')).to eq('a%20b%2B%2F%3F%23%25~')
+  end
+
   after { server.stop }
 
   describe 'computer use recording download' do

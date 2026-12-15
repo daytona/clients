@@ -191,6 +191,16 @@ describe('Process hand-built toolbox URLs keep ids in one path segment', () => {
     expect(toolbox.requests).toEqual([])
   })
 
+  it('percent-encodes every reserved character, spaces as %20', async () => {
+    toolbox = await startToolbox()
+    const process = processFor(toolbox.basePath)
+
+    const handle = await process.connectPty("a b+/?#%~!'()*", { onData: () => undefined })
+    await handle.disconnect()
+
+    expect(toolbox.requests).toEqual([`${PREFIX}process/pty/a%20b%2B%2F%3F%23%25~%21%27%28%29%2A/connect`])
+  })
+
   it('keeps plain ids unchanged', async () => {
     toolbox = await startToolbox()
     const process = processFor(toolbox.basePath)
