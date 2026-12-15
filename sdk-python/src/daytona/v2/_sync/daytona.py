@@ -153,12 +153,15 @@ class Daytona:
         **Waiting.** The server holds this create briefly, so a sandbox that
         reaches ``started`` within that hold returns in one round trip; the SDK
         waits for any remainder of ``wait_seconds`` (whole seconds, default 60;
-        ``0`` returns as soon as the API accepts the create).
+        ``0`` skips waiting after checking the create response).
         ``create_timeout_seconds`` is the server's own budget for reaching
-        ``started`` before it deletes the sandbox. ``create()`` never raises
-        because of how its wait ended: when the budget runs out, or the sandbox
-        reaches ``error``, it returns the handle — check ``sandbox.state``. It
-        raises when the request itself fails (validation, authentication,
+        ``started`` before it deletes the sandbox. A response or wait reporting
+        ``error``, ``destroying`` or ``destroyed`` raises
+        :class:`SandboxTerminalStateError`, even with ``wait_seconds=0``.
+        A sandbox no longer found during the wait raises the same error with
+        state ``destroyed``. Its ``sandbox_id`` permits recovery.
+        A spent budget or a failed state read still returns the handle — check
+        ``sandbox.state``. The call also raises when the request fails (validation, authentication,
         limits, :class:`SandboxCreateRequestTimeoutError`,
         :class:`SandboxCreateConnectionError`).
 
@@ -169,7 +172,9 @@ class Daytona:
         the name. A repeated or retried ``create(image, name="example-user")``
         at one regional API endpoint is therefore a get-or-create: the same
         sandbox comes back, not a second one — until the first is deleted,
-        which releases the key. This is permanent behaviour of ``name=``. The
+        which releases the key. A failed sandbox keeps the key until deleted;
+        repeating the named create raises again while it remains terminal.
+        This is permanent behaviour of ``name=``. The
         guarantee is scoped to a regional API endpoint (creates of one end user
         that reach two regional API endpoints make two sandboxes; pin them to
         one region), per class, and exact: a same-name create with different
@@ -197,7 +202,8 @@ class Daytona:
         when the response carries one) plus what the request fixed (the class,
         the region, an ``img_`` / ``snap_`` id you passed). The rest (``cpu``,
         ``memory``, ``disk`` and their limits, ``labels``, ``user``, ...) is
-        ``None`` (unknown, not empty) until a detail read. A create returns
+        ``None`` (unknown, not empty) until a detail read. After checking for
+        terminal failure, a create returns
         with no wait and no read when its response already reports the sandbox
         started, when ``wait_seconds=0``, or when the server's hold
         (``wait_cap_seconds``) used up a finite ``wait_seconds``. Otherwise
@@ -218,15 +224,15 @@ class Daytona:
         error, with no batched reads; a plain read it makes (a confirming read made alone) fills these
         fields in, while a batched read (confirming reads made together
         included) updates only the fields its item carries. Once the create
-        request has been accepted, the call returns the handle whenever the
-        wait ends with an SDK error (a :class:`DaytonaError`): a terminal
-        state, a spent budget or a failed read (refused credentials, a closed
-        client and a missing sandbox included); the error is not raised. The
+        request has been accepted, a terminal state or a missing sandbox raises
+        :class:`SandboxTerminalStateError` with ``operation="create"``.
+        A spent budget or another failed read (refused credentials and a closed
+        client included) returns the handle. The
         fallback batch rounds retry a transient failure within the budget;
         the confirming reads and the final check's read do not. Cancellation
         and an unexpected error that is not a :class:`DaytonaError`
-        propagate; otherwise only the create request's own failures raise. So call :meth:`Sandbox.refresh_data` before
-        reading them. The same holds
+        propagate. Call :meth:`Sandbox.refresh_data` before reading metadata
+        not yet reported. The same holds
         for :meth:`create_from_snapshot`, :meth:`create_from_build` and
         :meth:`create_macos`.
 
@@ -318,7 +324,9 @@ class Daytona:
         Dockerfile build; a bare registry builder is an import, not refused
         there, and only the sandbox create can refuse it. Then the sandbox is created exactly as by :meth:`create` with the same
         keywords — ``wait_seconds`` is the create's
-        own wait, and the create never raises because of how that wait ended.
+        own wait. A terminal create response or wait raises
+        :class:`SandboxTerminalStateError` with ``operation="create"``;
+        a spent create wait budget or a failed state read returns the handle.
 
         ``persistent=True`` keeps disk across stop/start and memory and processes
         across pause/resume. Linux stop/start, pause/resume and fork
@@ -382,8 +390,8 @@ class Daytona:
         The sandbox continues from the snapshot's memory and disk, so its size,
         environment and attachments are the snapshot's own. ``name``,
         ``idempotency_key``, ``wait_seconds`` and ``create_timeout_seconds``
-        behave as on :meth:`create`, and like :meth:`create` this never raises
-        because of how its wait ended.
+        behave as on :meth:`create`, including terminal failures raising
+        :class:`SandboxTerminalStateError` with ``operation="create"``.
 
         Creating Linux sandboxes requires Linux access enabled for the organization.
         Otherwise a caller holding ``write:sandboxes`` gets
@@ -542,7 +550,8 @@ class Daytona:
         ``NO_FREE_SLOT``, ``MAC_DISK_FULL``, ``AUTO_RESERVE_LIMIT_REACHED``,
         ``NO_MAC_AVAILABLE``). ``name``, ``idempotency_key``, ``wait_seconds``
         and ``create_timeout_seconds`` behave as on :meth:`create`, and like
-        :meth:`create` this never raises because of how its wait ended.
+        :meth:`create` this raises :class:`SandboxTerminalStateError` for a
+        terminal response or wait, with ``operation="create"``.
         A reservation it buys (``reservation="new"`` or auto-reserve) raises
         :class:`LimitExceededError` (a :class:`RateLimitError`) with
         ``limit == "max_mac_reservations"`` when the organization holds its Mac reservation limit.

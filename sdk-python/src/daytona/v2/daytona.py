@@ -79,7 +79,7 @@ from ._core import (
     search_params,
     wait_budget_seconds,
 )
-from ._events import WaitHub, attach_hub, detach_hub, endpoint_from_headers
+from ._events import WaitHub, attach_hub, detach_hub, endpoint_from_headers, is_batch_request_failure
 from ._gen.api import Sandbox as SandboxDto
 from ._gen.api import SandboxListItem
 from ._otel import load_opentelemetry_support
@@ -93,8 +93,10 @@ from .errors import (
     DaytonaError,
     ImageBuildFailedError,
     ImageBuildTimeoutError,
+    NotFoundError,
     SandboxCreateConnectionError,
     SandboxCreateRequestTimeoutError,
+    SandboxTerminalStateError,
     create_error,
 )
 from .image import ImageBuilder
@@ -104,7 +106,6 @@ from .sandbox import (
     _check_toolbox_override_url,
     _lifecycle_wire_timestamps,
     _scoped_toolbox_url,
-    _wait_without_raising_for_its_end,
     sandbox_info_from_id,
 )
 from .sandbox_secrets import serialize_sandbox_secrets_input
@@ -337,12 +338,15 @@ class AsyncDaytona:
         **Waiting.** The server holds this create briefly, so a sandbox that
         reaches ``started`` within that hold returns in one round trip; the SDK
         waits for any remainder of ``wait_seconds`` (whole seconds, default 60;
-        ``0`` returns as soon as the API accepts the create).
+        ``0`` skips waiting after checking the create response).
         ``create_timeout_seconds`` is the server's own budget for reaching
-        ``started`` before it deletes the sandbox. ``create()`` never raises
-        because of how its wait ended: when the budget runs out, or the sandbox
-        reaches ``error``, it returns the handle — check ``sandbox.state``. It
-        raises when the request itself fails (validation, authentication,
+        ``started`` before it deletes the sandbox. A response or wait reporting
+        ``error``, ``destroying`` or ``destroyed`` raises
+        :class:`SandboxTerminalStateError`, even with ``wait_seconds=0``.
+        A sandbox no longer found during the wait raises the same error with
+        state ``destroyed``. Its ``sandbox_id`` permits recovery.
+        A spent budget or a failed state read still returns the handle — check
+        ``sandbox.state``. The call also raises when the request fails (validation, authentication,
         limits, :class:`SandboxCreateRequestTimeoutError`,
         :class:`SandboxCreateConnectionError`).
 
@@ -353,7 +357,9 @@ class AsyncDaytona:
         the name. A repeated or retried ``create(image, name="example-user")``
         at one regional API endpoint is therefore a get-or-create: the same
         sandbox comes back, not a second one — until the first is deleted,
-        which releases the key. This is permanent behaviour of ``name=``. The
+        which releases the key. A failed sandbox keeps the key until deleted;
+        repeating the named create raises again while it remains terminal.
+        This is permanent behaviour of ``name=``. The
         guarantee is scoped to a regional API endpoint (creates of one end user
         that reach two regional API endpoints make two sandboxes; pin them to
         one region), per class, and exact: a same-name create with different
@@ -381,7 +387,8 @@ class AsyncDaytona:
         when the response carries one) plus what the request fixed (the class,
         the region, an ``img_`` / ``snap_`` id you passed). The rest (``cpu``,
         ``memory``, ``disk`` and their limits, ``labels``, ``user``, ...) is
-        ``None`` (unknown, not empty) until a detail read. A create returns
+        ``None`` (unknown, not empty) until a detail read. After checking for
+        terminal failure, a create returns
         with no wait and no read when its response already reports the sandbox
         started, when ``wait_seconds=0``, or when the server's hold
         (``wait_cap_seconds``) used up a finite ``wait_seconds``. Otherwise
@@ -402,15 +409,15 @@ class AsyncDaytona:
         error, with no batched reads; a plain read it makes (a confirming read made alone) fills these
         fields in, while a batched read (confirming reads made together
         included) updates only the fields its item carries. Once the create
-        request has been accepted, the call returns the handle whenever the
-        wait ends with an SDK error (a :class:`DaytonaError`): a terminal
-        state, a spent budget or a failed read (refused credentials, a closed
-        client and a missing sandbox included); the error is not raised. The
+        request has been accepted, a terminal state or a missing sandbox raises
+        :class:`SandboxTerminalStateError` with ``operation="create"``.
+        A spent budget or another failed read (refused credentials and a closed
+        client included) returns the handle. The
         fallback batch rounds retry a transient failure within the budget;
         the confirming reads and the final check's read do not. Cancellation
         and an unexpected error that is not a :class:`DaytonaError`
-        propagate; otherwise only the create request's own failures raise. So call :meth:`AsyncSandbox.refresh_data` before
-        reading them. The same holds
+        propagate. Call :meth:`AsyncSandbox.refresh_data` before reading metadata
+        not yet reported. The same holds
         for :meth:`create_from_snapshot`, :meth:`create_from_build` and
         :meth:`create_macos`.
 
@@ -524,8 +531,8 @@ class AsyncDaytona:
         The sandbox continues from the snapshot's memory and disk, so its size,
         environment and attachments are the snapshot's own. ``name``,
         ``idempotency_key``, ``wait_seconds`` and ``create_timeout_seconds``
-        behave as on :meth:`create`, and like :meth:`create` this never raises
-        because of how its wait ended.
+        behave as on :meth:`create`, including terminal failures raising
+        :class:`SandboxTerminalStateError` with ``operation="create"``.
 
         Creating Linux sandboxes requires Linux access enabled for the organization.
         Otherwise a caller holding ``write:sandboxes`` gets
@@ -602,7 +609,8 @@ class AsyncDaytona:
         ``NO_FREE_SLOT``, ``MAC_DISK_FULL``, ``AUTO_RESERVE_LIMIT_REACHED``,
         ``NO_MAC_AVAILABLE``). ``name``, ``idempotency_key``, ``wait_seconds``
         and ``create_timeout_seconds`` behave as on :meth:`create`, and like
-        :meth:`create` this never raises because of how its wait ended.
+        :meth:`create` this raises :class:`SandboxTerminalStateError` for a
+        terminal response or wait, with ``operation="create"``.
         A reservation it buys (``reservation="new"`` or auto-reserve) raises
         :class:`LimitExceededError` (a :class:`RateLimitError`) with
         ``limit == "max_mac_reservations"`` when the organization holds its Mac reservation limit.
@@ -813,7 +821,9 @@ class AsyncDaytona:
         Dockerfile build; a bare registry builder is an import, not refused
         there, and only the sandbox create can refuse it. Then the sandbox is created exactly as by :meth:`create` with the same
         keywords — ``wait_seconds`` is the create's
-        own wait, and the create never raises because of how that wait ended.
+        own wait. A terminal create response or wait raises
+        :class:`SandboxTerminalStateError` with ``operation="create"``;
+        a spent create wait budget or a failed state read returns the handle.
 
         ``persistent=True`` keeps disk across stop/start and memory and processes
         across pause/resume. Linux stop/start, pause/resume and fork
@@ -1024,6 +1034,16 @@ class AsyncDaytona:
         # status reads as `unknown`, never an error (as `wait_cap_seconds`).
         status = data.get("status")
         raw_status = status if isinstance(status, str) else None
+        state = sandbox_state(raw_status)
+        if state in ("error", "destroying", "destroyed"):
+            reason = data.get("error")
+            raise SandboxTerminalStateError(
+                sandbox_id,
+                state,
+                raw_state=raw_status,
+                reason=reason if isinstance(reason, str) else None,
+                operation="create",
+            )
         # The handle holds what the response carries, falling back to requested
         # persistence (always false for create_gpu), plus an `img_` /
         # `snap_` id the caller passed (a name is never an id), and the class
@@ -1049,7 +1069,7 @@ class AsyncDaytona:
         info = _SandboxInfo(
             id=sandbox_id,
             name=str(data.get("name")) if isinstance(data.get("name"), str) else None,
-            state=sandbox_state(raw_status),
+            state=state,
             raw_state=raw_status,
             image=ImageRef(id=booted.id, name=booted.name) if booted is not None else image_ref,
             snapshot=snapshot_ref,
@@ -1090,10 +1110,22 @@ class AsyncDaytona:
         remaining = 0 if unbounded else max(0, wait_budget - wait_cap)
         if remaining == 0 and not unbounded:
             return sandbox
-        # Wait through successive long-poll responses until the remaining
-        # budget is spent. A spent budget or a terminal state hands back the
-        # sandbox as it is.
-        await _wait_without_raising_for_its_end(sandbox, ["started"], remaining)
+        # A terminal state fails the create; a spent budget or unreadable
+        # state still hands back the accepted sandbox.
+        try:
+            await sandbox._wait_for_state(["started"], timeout=remaining, read_after_target=sandbox._is_macos)
+        except SandboxTerminalStateError as error:
+            raise SandboxTerminalStateError(
+                sandbox_id, error.state, raw_state=error.raw_state, reason=error.reason, operation="create"
+            ) from error.__cause__
+        except NotFoundError as error:
+            if not is_batch_request_failure(error):
+                raise SandboxTerminalStateError(
+                    sandbox_id, "destroyed", reason=sandbox.error, operation="create"
+                ) from error
+        except DaytonaError:
+            # The sandbox exists, even when its state cannot be read.
+            return sandbox
         return sandbox
 
     def _sandbox_by_id(self, sandbox_id: str) -> AsyncSandbox:

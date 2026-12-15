@@ -3,7 +3,7 @@
 
 """The v2 client, sandbox lifecycle and platform services contract.
 
-Fork completion, create waits that never raise, resource units, read-only
+Fork completion, create wait outcomes, resource units, read-only
 handle metadata, the SDK-owned models and the names the 2.x surface keeps.
 The TypeScript SDK holds the same rules in tests/sandbox-fork.test.ts,
 tests/create-wait-failures.test.ts, tests/sandbox-waits.test.ts,
@@ -188,7 +188,7 @@ async def test_fork_takes_wait_seconds_not_timeout() -> None:
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("ending", ["timeout", "terminal"])
-async def test_create_returns_the_handle_however_its_wait_ends(ending: str) -> None:
+async def test_create_distinguishes_terminal_failure_from_timeout(ending: str) -> None:
     client = _client()
     if ending == "terminal":
         waits: list[object] = [_detail("sbx", "failed")]
@@ -196,10 +196,15 @@ async def test_create_returns_the_handle_however_its_wait_ends(ending: str) -> N
         waits = [_detail("sbx", "booting") for _ in range(50)]
     client._api = _Api([{"id": "sbx", "status": "pending", "wait_cap_seconds": 0}, *waits])  # type: ignore[assignment]
 
+    if ending == "terminal":
+        with pytest.raises(SandboxTerminalStateError) as raised:
+            await client.create("python:3.12", wait_seconds=1)
+        assert (raised.value.sandbox_id, raised.value.operation, raised.value.state) == ("sbx", "create", "error")
+        return
     sandbox = await client.create("python:3.12", wait_seconds=1)
 
     assert sandbox.id == "sbx"
-    assert sandbox.state == ("error" if ending == "terminal" else "starting")
+    assert sandbox.state == "starting"
     assert not hasattr(v2, "SandboxCreateTimeoutError")
 
 
