@@ -20,11 +20,11 @@ func TestSandboxCapacity_retriesSubmission_whenAPIRefusesCapacity(t *testing.T) 
 			// Given: a refusal followed by acceptance and a ready sandbox.
 			id := "11111111-1111-1111-1111-111111111111"
 			args := []string{"sandbox", verb, "--timeout", "4s"}
-			path, body := "/sandboxes", `{"wait_seconds":0}`
+			path, body := "/sandboxes", `{"wait_seconds":5}`
 			var requests []expectedRequest
 			var key, firstBody string
 			if verb == "create" {
-				args = append(args, "--server-wait", "9s")
+				args = append(args, "--server-wait", "5s")
 			} else {
 				args = append(args, id)
 				path, body = "/sandboxes/"+id+"/"+verb, ""
@@ -84,6 +84,39 @@ func TestSandboxCapacity_doesNotRetryOtherMutations(t *testing.T) {
 			// Then
 			require.Error(t, err)
 			require.Equal(t, "OVERLOADED", cerr.DetailsOf(err).Code)
+		})
+	}
+}
+
+func TestSandboxCapacity_keepsReadinessBudget_whenNoRefusal(t *testing.T) {
+	for _, verb := range []string{"create", "start", "resume"} {
+		t.Run(verb, func(t *testing.T) {
+			// Given: an accepted first attempt, with the original server hold.
+			args := []string{"sandbox", verb, "--timeout", "4s"}
+			path, body := "/sandboxes", `{"wait_seconds":5}`
+			var requests []expectedRequest
+			if verb == "create" {
+				args = append(args, "--server-wait", "5s")
+			} else {
+				args = append(args, ga2SandboxID)
+				path, body = "/sandboxes/"+ga2SandboxID+"/"+verb, ""
+				requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "paused")})
+			}
+			requests = append(requests, expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 202, response: ga2CreateAck})
+			if verb == "create" {
+				requests = append(requests, expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()})
+			}
+			requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running"), check: func(t *testing.T, r *http.Request, _ []byte) {
+				ms, err := strconv.Atoi(r.URL.Query().Get("timeout_ms"))
+				assert.NoError(t, err)
+				assert.Greater(t, ms, 3000, "the response's wait_cap_seconds must not reduce the CLI's existing readiness budget")
+				assert.LessOrEqual(t, ms, 4000)
+			}})
+			// When
+			stdout, _, err := runCLI(t, args, requests)
+			// Then
+			require.NoError(t, err)
+			require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
 		})
 	}
 }

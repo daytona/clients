@@ -73,7 +73,7 @@ func TestSandboxCapacity_preservesLatePOSTResult_whenAttemptOutlastsBudget(t *te
 				// Given: a retry is admitted, then answers only after the retry budget.
 				path := "/sandboxes"
 				args := []string{"sandbox", verb, "--timeout", "100ms"}
-				body := `{"wait_seconds":0}`
+				body := `{}`
 				var requests []expectedRequest
 				if verb != "create" {
 					args = append(args, ga2SandboxID)
@@ -93,17 +93,21 @@ func TestSandboxCapacity_preservesLatePOSTResult_whenAttemptOutlastsBudget(t *te
 						<-timer.C
 					}},
 				)
+				if accepted {
+					if verb == "create" {
+						requests = append(requests, expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()})
+					}
+					requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running")})
+				}
 				// When
 				stdout, _, err := runCLI(t, args, requests)
-				// Then: acceptance gets a readiness timeout, never a stale refusal;
+				// Then: acceptance retains its readiness budget, never a stale refusal;
 				// an uncertain POST retains its actual error and create retry key.
-				require.Empty(t, stdout)
 				if accepted {
-					require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
-					if verb == "create" {
-						require.ErrorContains(t, err, ga2SandboxID)
-					}
+					require.NoError(t, err)
+					require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
 				} else {
+					require.Empty(t, stdout)
 					require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
 					require.Equal(t, "INTERNAL_ERROR", cerr.DetailsOf(err).Code)
 					if verb == "create" {

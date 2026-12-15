@@ -115,11 +115,6 @@ func newSandboxCreateFromSnapshotCommand() *cobra.Command {
 }
 
 func decodeAndCreate[T any](cmd *cobra.Command, a *app.App, flags sandboxCreateFlags, body input.Body, headers http.Header) error {
-	// A bounded create waits locally. Fix the hold before decoding, so every
-	// idempotent POST has the same body even as its readiness budget shrinks.
-	if cmd.Annotations["path"] == "/sandboxes" && !a.Globals.NoWait {
-		body.Set("wait_seconds", int64(0))
-	}
 	req, err := workload.DecodeBody[T](body)
 	if err != nil {
 		return err
@@ -134,7 +129,7 @@ func postCreate(cmd *cobra.Command, a *app.App, req any, headers http.Header) er
 		return err
 	}
 	var created api.Raw[gen.SandboxCreateOperation]
-	var deadline time.Time
+	var retryTime time.Duration
 	attempt := func() error {
 		return home.DoWithHeaders(cmd.Context(), http.MethodPost, path, nil, headers, req, &created)
 	}
@@ -145,14 +140,14 @@ func postCreate(cmd *cobra.Command, a *app.App, req any, headers http.Header) er
 		}
 		remaining, retryErr := home.RetryCapacity(cmd.Context(), timeout, attempt)
 		err = retryErr
-		deadline = time.Now().Add(remaining)
+		retryTime = timeout - remaining
 	} else {
 		err = attempt()
 	}
 	if err != nil {
 		return withRetryKeyHint(err, headers.Get("Idempotency-Key"))
 	}
-	return printCreatedSandbox(cmd, a, home, deadline, created)
+	return printCreatedSandbox(cmd, a, home, retryTime, created)
 }
 
 func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
@@ -232,7 +227,7 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 		flagPlaceholder(f, "on-idle-timeout", "ACTION")
 	}
 	flags.wait.allowZero = true
-	addSecondsFlag(f, &flags.wait, "server-wait", "", "server response hold (Go duration; server default 3s); sandbox create always sends 0s and waits locally within --timeout, overriding this value; other create commands honor it")
+	addSecondsFlag(f, &flags.wait, "server-wait", "", "how long the server holds the create response for the sandbox to reach running (Go duration; 0s answers at once; server default 3s); the CLI still waits for running unless --no-wait")
 	flags.createTTL.keywords = map[string]int64{"max": -1}
 	addSecondsFlag(f, &flags.createTTL, "create-ttl", "", "deadline (Go duration) for the sandbox to reach running, queued or booting, before the server deletes it; max = the server's maximum (server default 1h)")
 	if sf.macos {
