@@ -332,11 +332,11 @@ export class DockerWaitTimeoutError extends RequestTimeoutError {
 
 /** Options of `SandboxTerminalStateError` beyond its sandbox id and state. */
 export interface SandboxTerminalStateErrorOptions {
-  /** The state string the server sent, when it differs from the public `state`. */
+  /** The wire status verbatim, or `undefined` when unknown (for example after disappearance). */
   readonly rawState?: string
   /** The server's explanation of the state (for example why a deletion did not finish). */
   readonly reason?: string
-  /** The call that failed (`'create'`, `'start'`, `'stop'`, `'pause'`, `'resume'`, `'restart'`, `'delete'` or `'wait'`). */
+  /** The call that observed the terminal state (`'create'`, `'start'`, `'stop'`, `'pause'`, `'resume'`, `'restart'`, `'delete'` or `'wait'`). */
   readonly operation?: string
 }
 
@@ -351,6 +351,7 @@ export class SandboxTerminalStateError extends ConflictError {
   /** The sandbox id, usable to retrieve or delete the sandbox after a failed create. */
   public readonly sandboxId: string
   public readonly state: SandboxState
+  /** The wire status verbatim, or `undefined` when unknown (for example after disappearance). */
   public readonly rawState?: string
   /**
    * The server's explanation of `state`, when it gave one (for example why a
@@ -358,7 +359,7 @@ export class SandboxTerminalStateError extends ConflictError {
    */
   public readonly reason?: string
   /**
-   * The call that failed: `'create'`, `'start'`, `'stop'`, `'pause'`, `'resume'`,
+   * The call that observed the terminal state: `'create'`, `'start'`, `'stop'`, `'pause'`, `'resume'`,
    * `'restart'`, `'delete'` or `'wait'`, and the message reads
    * `pause did not complete: sandbox <id> is started`. `undefined` on an
    * error built without one, whose message reads

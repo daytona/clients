@@ -216,8 +216,9 @@ export class Daytona {
    * response carries one) plus what the request fixed (the class, the region,
    * an `img_` / `snap_` id you passed). The rest (`cpu`, `memory`, `disk` and their limits, `labels`,
    * `user`, ...) is `undefined` (unknown, not empty) until a detail read.
-   * A terminal response (`failed`, `lost`, `deleting` or `deleted`) throws
-   * `SandboxTerminalStateError`, even with `waitSeconds: 0`.
+   * A terminal response (wire statuses `failed`, `lost`, `deleting` or `deleted`)
+   * throws `SandboxTerminalStateError`, even with `waitSeconds: 0`. The error
+   * exposes mapped `state`, wire `rawState`, and the server's `reason`.
    * Otherwise a create returns with no wait and no read when its response already
    * reports the sandbox started, when `waitSeconds` is 0, or when the server's
    * hold (`wait_cap_seconds`) used up a finite `waitSeconds`. Otherwise it
