@@ -162,6 +162,11 @@ Python and Go refuse a kept one as
 attribute and tag of its `lstat()`, which reports a junction as a directory);
 TypeScript, whose runtime lists it as a symbolic link, refuses it because its
 target is absolute (`symbolic link leaves its local source`).
+A reparse point that does not name another path (a cloud-file placeholder, a
+deduplicated file) is not a link, and here the SDKs differ: Python archives it
+as the file or directory its `lstat()` reports, while Go reports such a file,
+other than a deduplicated one, as irregular, so the Go SDK and the CLI refuse
+it as an unsupported file type (such a directory is walked).
 
 Regular files retain their device and inode identity from entry collection.
 Opening uses no-follow and nonblocking flags where supported, and checks the
