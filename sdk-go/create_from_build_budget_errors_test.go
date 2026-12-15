@@ -126,8 +126,8 @@ func TestImageCreateTimeoutError_whenQueueDeadlineAlreadyExpired(t *testing.T) {
 		name    string
 		failure *Error
 	}{
-		{"server unauthorized", &Error{StatusCode: 401, Code: "UNAUTHORIZED", Source: "API"}},
-		{"server timeout", &Error{StatusCode: 408, Code: CodeRequestTimeout, Source: "API"}},
+		{"server unauthorized", &Error{StatusCode: 401, Code: CodeUnauthorized, Source: SourceAPI}},
+		{"server timeout", &Error{StatusCode: 408, Code: CodeRequestTimeout, Source: SourceAPI}},
 		{"SDK validation", newSDKError(CodeBadRequest, 400, "invalid response")},
 		{"SDK authentication", newSDKError(CodeUnauthorized, 401, "refused credential")},
 	} {
