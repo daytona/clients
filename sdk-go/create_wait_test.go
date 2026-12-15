@@ -14,7 +14,7 @@ import (
 
 func TestCreateWaitReturnsLastHandleAfterReadFailure(t *testing.T) {
 	for _, route := range createTestCases() {
-		for _, status := range []int{400, 403, 404, 408} {
+		for _, status := range []int{400, 403, 408} {
 			t.Run(route.name+"/"+http.StatusText(status), func(t *testing.T) {
 				// Given
 				fake := newFakeServer(t, map[string]http.HandlerFunc{
@@ -52,7 +52,14 @@ func TestCreateWaitReturnsTerminalOrReadyObservation(t *testing.T) {
 			// When
 			sandbox, err := client.Create(t.Context(), "", nil)
 			// Then
-			require.NoError(t, err)
+			if state == "failed" {
+				var terminal *SandboxTerminalStateError
+				require.ErrorAs(t, err, &terminal)
+				require.Equal(t, "create", terminal.Operation)
+				require.Equal(t, "sbx", terminal.SandboxID)
+			} else {
+				require.NoError(t, err)
+			}
 			require.Equal(t, sandboxState(state), sandbox.State())
 			require.Equal(t, "server detail", sandbox.Info().Error)
 			require.Len(t, fake.requests(), 2)

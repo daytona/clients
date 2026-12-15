@@ -219,8 +219,11 @@ func TestCreateFromBuild_whenCreateWaitEndsInTerminalState(t *testing.T) {
 	// When using default create options.
 	sandbox, err := client.CreateFromBuild(t.Context(), NewImageBuilder("alpine"), nil)
 
-	// Then accepted-create semantics return the observed handle, not a build error.
-	require.NoError(t, err)
+	// Then accepted-create semantics return the handle and a sandbox failure, not a build error.
+	var terminal *SandboxTerminalStateError
+	require.ErrorAs(t, err, &terminal)
+	require.Equal(t, "create", terminal.Operation)
+	require.Equal(t, "sbx-built", terminal.SandboxID)
 	require.Equal(t, SandboxStateError, sandbox.State())
 	require.Equal(t, "img-build", sandbox.Info().Image.ID)
 	require.Len(t, fake.requests(), 3)
