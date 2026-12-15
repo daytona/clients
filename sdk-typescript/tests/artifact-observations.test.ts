@@ -31,7 +31,7 @@ it('returns an intermediate observation to the create-flow observer', async () =
   const observer = new ImagesService(INTERNAL, http).createBuildObserver()
   // When create observes the image under its own queue and build budgets.
   const image = await observer.get('img-one', 60)
-  // Then it can lift the queue deadline before waiting for readiness.
+  // Then the observer returns the building state after one read, without waiting for readiness.
   expect(image.status).toBe('building')
   expect(requests).toHaveLength(1)
 })
