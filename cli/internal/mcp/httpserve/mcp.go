@@ -114,6 +114,9 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 		caller: callerText, sandbox: options.Sandbox, userAgent: request.UserAgent(), received: received,
 	}
 	instance := server.New(opts)
+	if h.analytics != nil {
+		instance.AddReceivingMiddleware(h.analytics.middleware(identity, options))
+	}
 	instance.AddReceivingMiddleware(h.observer.middleware(subject))
 	instance.AddReceivingMiddleware(func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, request mcp.Request) (mcp.Result, error) {
