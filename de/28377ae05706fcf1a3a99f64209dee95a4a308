@@ -1,0 +1,34 @@
+cli/internal/api/capacity_retry_test.go
+  s_f2c69f08312cfe::t_85620b9ca746fe 214
+  s_f2c69f08312cfe::t_19e6c7e53ecc85 220-235
+  s_9f7258835fcbba::t_33789d02245622 236
+cli/internal/api/capacity_retry_transport_test.go
+  s_f2c69f08312cfe::t_19e6c7e53ecc85 46,49,53,57,59,64-65
+cli/internal/api/capacity_retry.go
+  s_f2c69f08312cfe::t_d9d5089dfc35d1 42
+  s_f2c69f08312cfe::t_85620b9ca746fe 21-22,25,31-36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "de28377ae05706fcf1a3a99f64209dee95a4a308",
+  "prompts": {},
+  "sessions": {
+    "s_9f7258835fcbba": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867f5584ffevWbWo8sulkf4K8",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_f2c69f08312cfe": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867ed84effejfvQslS6Jczgt2",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
