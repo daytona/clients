@@ -1,0 +1,40 @@
+sdk-ruby/spec/daytona/path_ids_spec.rb
+  s_c5ce68ac930bf2::t_054e64caee1677 266-269
+  s_c5ce68ac930bf2::t_76941f8df9ac5f 13,23,48-50,54-55,83,114-117,233-259,265,270-292
+  s_c5ce68ac930bf2::t_f9b910c7584137 16,47
+  s_c5ce68ac930bf2::t_b577fbaebb6209 293
+hack/ruby-client/postprocess.sh
+  s_c5ce68ac930bf2::t_37771fdf48e8db 1-26
+sdk-ruby/lib/daytona/sandbox_nodes.rb
+  s_c5ce68ac930bf2::t_42aa11c4272f62 488-489
+sdk-ruby/lib/daytona/process.rb
+  s_c5ce68ac930bf2::t_42aa11c4272f62 247-248,489
+sdk-ruby/spec/daytona/sandbox_nodes_spec.rb
+  s_c5ce68ac930bf2::t_bfde6e3a24b142 207-221
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/api/computer_use_api.rb
+  s_c5ce68ac930bf2::t_945220e607267b 114,177,738,801,864,927,1648
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/api/interpreter_api.rb
+  s_c5ce68ac930bf2::t_954ef7b43e9ca0 114
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/api/port_api.rb
+  s_c5ce68ac930bf2::t_091670b0e202c7 103
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/api/process_api.rb
+  s_c5ce68ac930bf2::t_e3b1800e671643 114,313,376,624,687,756,827,1011,1091,1165
+toolbox-api-client-ruby/project.json
+  s_c5ce68ac930bf2::t_fe8177389fd366 37,46
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a197e925914db1810d292466749244c352338d8b",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
