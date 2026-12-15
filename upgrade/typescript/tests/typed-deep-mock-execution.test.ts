@@ -56,9 +56,9 @@ it('routes namespace-imported deep mocks too', async () => {
       'jest.config.cjs': "module.exports = { testMatch: ['**/dist/*.test.js'], transform: {} };",
     });
     installFakeSdk(root);
-    for (const name of [module, 'vitest', '@jest']) symlinkSync(join(dependencies, name), join(root, 'node_modules', name), 'dir');
+    for (const name of [module, 'vitest', '@jest']) symlinkSync(join(dependencies, name), join(root, 'node_modules', name), 'junction');
     mkdirSync(join(root, 'node_modules/@daytona'), { recursive: true });
-    symlinkSync(sdk, join(root, 'node_modules/@daytona/sdk'), 'dir');
+    symlinkSync(sdk, join(root, 'node_modules/@daytona/sdk'), 'junction');
     const compile = (): void => {
       const result = spawnSync(process.execPath, [join(dependencies, 'typescript/bin/tsc')], { cwd: root, encoding: 'utf8' });
       expect(result.status, result.stdout + result.stderr).toBe(0);
@@ -103,7 +103,7 @@ build(fake);
 `;
   const root = temporaryProject({ 'package.json': '{"dependencies":{"@daytonaio/sdk":"0.224.0"}}', 'index.ts': source });
   installFakeSdk(root);
-  if (bundled) symlinkSync(join(dependencies, module), join(root, 'node_modules', module), 'dir');
+  if (bundled) symlinkSync(join(dependencies, module), join(root, 'node_modules', module), 'junction');
   // When
   const result = await invoke(root, ['--strict', '--json']);
   // Then

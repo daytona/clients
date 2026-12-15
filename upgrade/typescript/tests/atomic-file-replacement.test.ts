@@ -88,7 +88,7 @@ it('prepares and flushes every target before the first replacement', () => {
     rename(from, to);
   });
   // When
-  writeChanges(changes);
+  writeChanges(changes, root);
   // Then
   expect(changes.map(change => fs.readFileSync(change.file, 'utf8'))).toEqual(['new a.txt', 'new b.txt']);
 });

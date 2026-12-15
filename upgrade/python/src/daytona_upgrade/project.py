@@ -46,6 +46,9 @@ def preflight(
 
     items: list[Item] = []
     files = discover(root, items)
+    # Files outside the selected root stay read-only: they are scanned for
+    # deployment settings only, never analyzed, migrated or printed.
+    project_files = tuple(file for file in files if not file.readonly)
     report_progress = project_progress(len(files), progress)
     base = root.parent if root.is_file() else root
     environment_root = environment_base(base)
@@ -65,7 +68,7 @@ def preflight(
         collision, local_items = shadowing_module(
             {
                 file.path: file.source
-                for file in files
+                for file in project_files
                 if not file.requirements
                 and (
                     file.path.suffix in PYTHON_SOURCE_SUFFIXES
@@ -78,10 +81,12 @@ def preflight(
         if collision:
             return ProjectResult((), (), (), False, collision)
         items.extend(local_items)
-    project_roots = {file.path.parent for file in files if is_manifest(file.path)}
+    project_roots = {
+        file.path.parent for file in project_files if is_manifest(file.path)
+    }
     notebooks: dict[str, Notebook] = {}
     sources: dict[str, str] = {}
-    for file in files:
+    for file in project_files:
         if file.requirements:
             continue
         if file.path.suffix == ".ipynb":
@@ -97,7 +102,7 @@ def preflight(
     layout = ProjectLayout(
         {
             module_name(file.relative): file.relative
-            for file in files
+            for file in project_files
             if not file.requirements
             and (
                 file.path.suffix in PYTHON_SOURCE_SUFFIXES
@@ -117,6 +122,9 @@ def preflight(
     for number, file in enumerate(files, 1):
         if report_progress:
             report_progress.advance(number, file.relative)
+        if file.readonly:
+            items.extend(environment.scan(file, options))
+            continue
         if (
             not file.requirements
             and file.path.suffix == ".ipynb"
