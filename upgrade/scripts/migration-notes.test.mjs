@@ -70,6 +70,25 @@ for (const language of ['py', 'ts']) {
     assert.match(notes, /15 idle minutes/);
   });
 
+  test(`${language} Dockerfile and GPU creates carry the lifecycle translation too`, () => {
+    // Given: the create variants, whose notes replace the plain create's in a comment.
+    const create = mapping.suggestions.find((candidate) => candidate.id === 'client.create');
+    assert.ok(create);
+    const policy = language === 'py' ? 'lifecycle_policy' : 'lifecyclePolicy';
+    for (const [name, notes] of [['dockerfileImage', create.dockerfileImage.notes[language]], ['gpu', create.gpu.notes[language]]]) {
+      const text = notes.join(' ');
+      // Then: each names the lifecycle policy and the 300-second default timeout.
+      assert.ok(text.includes(policy), `${name}: no lifecycle translation`);
+      assert.match(text, /cannot be turned off/, name);
+      assert.match(text, /300 seconds/, name);
+    }
+    // And: the GPU form translates auto-stop to the only action a GPU sandbox takes.
+    const gpu = create.gpu.notes[language].join(' ');
+    assert.match(gpu, /delete as the only action/);
+    assert.match(gpu, language === 'py' ? /"on_idle_timeout": "delete"/ : /onIdleTimeout: 'delete'/);
+    assert.doesNotMatch(gpu, language === 'py' ? /"on_idle_timeout": "stop"/ : /onIdleTimeout: 'stop'/);
+  });
+
   test(`${language} commit guidance identifies the result-field migration`, () => {
     // Given: a consumer of the v0 commit result, not only its arguments.
     const entry = mapping.suggestions.find((candidate) => candidate.id === 'sandbox.git.commit');
