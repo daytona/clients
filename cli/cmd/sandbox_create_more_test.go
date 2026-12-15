@@ -156,7 +156,7 @@ func TestSandboxCreate_waitAndCreateTTLShape(t *testing.T) {
 		method:   http.MethodPost,
 		path:     "/sandboxes",
 		status:   202,
-		bodyJSON: `{"image":"python:3.12","wait_seconds":9,"create_timeout_seconds":600}`,
+		bodyJSON: `{"image":"python:3.12","wait_seconds":0,"create_timeout_seconds":600}`,
 		response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"11111111-1111-1111-1111-111111111111","name":"box","status":"pending","wait_cap_seconds":3}`,
 	}, {method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()},
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")}})
@@ -285,7 +285,7 @@ func TestSandboxCreate_allResourceFlags(t *testing.T) {
 			assert.EqualValues(t, 8192, m["disk_max_mib"])
 			assert.Equal(t, true, m["spot"])
 			assert.Equal(t, "sandbox", m["user"])
-			assert.Equal(t, float64(9), m["wait_seconds"])
+			assert.Equal(t, float64(0), m["wait_seconds"])
 			assert.Equal(t, float64(600), m["create_timeout_seconds"])
 			assert.Equal(t, map[string]any{"timeout_seconds": float64(3600), "on_timeout": "delete", "idle_expiry_seconds": float64(600), "on_idle_timeout": "delete"}, m["lifecycle_policy"])
 			_, hasBodyKey := m["idempotency_key"]

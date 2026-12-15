@@ -28,11 +28,13 @@ func TestSandboxCreate_rejectsInvalidReturnedID(t *testing.T) {
 				response, err := json.Marshal(map[string]string{"id": id, "name": "box", "status": "pending"})
 				require.NoError(t, err)
 				args := []string{"sandbox", "create"}
+				body := `{"wait_seconds":0}`
 				if !wait {
 					args = append(args, "--no-wait")
+					body = `{}`
 				}
 				// When: creating a sandbox must not follow that id or print success.
-				stdout, _, err := runCLI(t, args, []expectedRequest{{method: http.MethodPost, path: "/sandboxes", bodyJSON: `{}`, status: 202, response: string(response)}})
+				stdout, _, err := runCLI(t, args, []expectedRequest{{method: http.MethodPost, path: "/sandboxes", bodyJSON: body, status: 202, response: string(response)}})
 				// Then
 				require.Error(t, err)
 				require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))

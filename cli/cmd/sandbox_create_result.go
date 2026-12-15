@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -18,8 +19,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func printCreatedSandbox(cmd *cobra.Command, a *app.App, home *api.Client, cache *workload.CatalogCache, raw api.Raw[gen.SandboxCreateOperation]) error {
+func printCreatedSandbox(cmd *cobra.Command, a *app.App, home *api.Client, deadline time.Time, raw api.Raw[gen.SandboxCreateOperation]) error {
 	created := raw.V
+	cache := workload.NewCatalogCache()
 	if strings.TrimSpace(created.Id) == "" || created.Id == "." || created.Id == ".." {
 		return cerr.New(cerr.ExitFailure, "invalid create response: sandbox id must be non-blank and must not be . or ..")
 	}
@@ -43,11 +45,18 @@ func printCreatedSandbox(cmd *cobra.Command, a *app.App, home *api.Client, cache
 	if err != nil {
 		return err
 	}
+	if !deadline.IsZero() && !time.Now().Before(deadline) {
+		return createdButUnreadable(created.Id, cerr.New(cerr.ExitTimeout, "timed out waiting for running").
+			WithHint("the server keeps working; check it with `daytona sandbox get %s`", created.Id))
+	}
 	cat, err := cache.Fetch(cmd.Context(), home)
 	if err != nil {
 		return createdButUnreadable(created.Id, err)
 	}
 	client := regions.ClientFor(cmd.Context(), home, cat, created.Id)
+	if !deadline.IsZero() {
+		timeout = max(0, time.Until(deadline))
+	}
 	detail, err := workload.WaitForSandbox(cmd.Context(), client, workload.SandboxWaitOptions{
 		ID:      created.Id,
 		Target:  "running",

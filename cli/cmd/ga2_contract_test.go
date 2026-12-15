@@ -43,7 +43,7 @@ func TestSandboxCreate_noWaitPrintsDetailWithoutAccessToken(t *testing.T) {
 // A failed wait after an accepted create names the sandbox it made.
 func TestSandboxCreate_failedWaitNamesTheCreatedSandbox(t *testing.T) {
 	_, _, err := runCLI(t, []string{"sandbox", "create", "--timeout", "1s"}, []expectedRequest{
-		{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{}`, response: ga2CreateAck},
+		{method: http.MethodPost, path: "/sandboxes", status: 202, bodyJSON: `{"wait_seconds":0}`, response: ga2CreateAck},
 		{method: http.MethodGet, path: "/regions", status: 200, response: `{"regions":[],"default_region_id":null,"default_region_pinned":false}`},
 		{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 403, response: `{"code":"FORBIDDEN","message":"no","source":"DAYTONA_API"}`},
 	})
@@ -90,8 +90,8 @@ func TestSandboxCreate_unnamedCreateSendsAFreshIdempotencyKey(t *testing.T) {
 }
 
 func TestSandboxCreate_serverErrorHintNamesTheRetryKey(t *testing.T) {
-	_, _, err := runCLI(t, []string{"sandbox", "create", "--name", "web"}, []expectedRequest{
-		{method: http.MethodPost, path: "/sandboxes", status: 503, bodyJSON: `{"name":"web","labels":{"name":"web"}}`, response: `{"code":"SERVICE_UNAVAILABLE","message":"busy","source":"DAYTONA_API"}`},
+	_, _, err := runCLI(t, []string{"sandbox", "create", "--name", "web", "--timeout", "500ms"}, []expectedRequest{
+		{method: http.MethodPost, path: "/sandboxes", status: 503, bodyJSON: `{"name":"web","labels":{"name":"web"},"wait_seconds":0}`, response: `{"code":"SERVICE_UNAVAILABLE","message":"busy","source":"DAYTONA_API"}`},
 	})
 	require.Error(t, err)
 	var ce *cerr.Error
