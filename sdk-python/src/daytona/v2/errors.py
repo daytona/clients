@@ -310,7 +310,9 @@ class SandboxTerminalStateError(ConflictError):
     complete.
     ``sandbox_id`` identifies the sandbox for recovery, including when create
     raises before returning a handle.
-    ``operation`` names the call whose wait ended (``"create"``, ``"start"``, ``"stop"``,
+    ``raw_state`` is the wire status verbatim, or ``None`` when unknown
+    (for example when the sandbox disappears during the create wait).
+    ``operation`` names the call that observed the terminal state (``"create"``, ``"start"``, ``"stop"``,
     ``"pause"``, ``"resume"``, ``"restart"``, ``"delete"`` or ``"wait"``),
     and the message reads ``pause did not complete: sandbox <id> is
     started``; it is ``None`` on an error built without one, whose message

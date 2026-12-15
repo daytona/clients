@@ -16,16 +16,16 @@ type SandboxTerminalStateError struct {
 	SandboxID string
 	// State is the terminal state observed.
 	State SandboxState
-	// RawState is the server status verbatim.
+	// RawState is the server status verbatim, or empty when unknown.
 	RawState string
 	// Reason is the server's explanation, when reported.
 	Reason string
-	// Operation names the call whose wait ended: start, stop, pause, resume,
-	// restart, delete, wait or create.
+	// Operation names the call that observed the terminal state: start, stop,
+	// pause, resume, restart, delete, wait or create.
 	Operation string
 }
 
-// Error describes the failed wait, even when SDKError is nil.
+// Error describes the call that observed the terminal state, even when SDKError is nil.
 func (e *SandboxTerminalStateError) Error() string {
 	if e.SDKError == nil {
 		return "daytona: sandbox reached a terminal state"
