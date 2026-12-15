@@ -350,10 +350,12 @@ permanent behavior of `name=`. The exact semantics, all server-side:
   2-CPU sandbox. Change the arguments and you need a new name or an explicit
   key.
 - **Released on delete.** Delete the sandbox and `create(..., name="example-user")`
-  makes a new one. A failed sandbox retains its key until deleted: a repeated
-  named create raises `SandboxTerminalStateError` again while it remains terminal,
-  rather than allocating a replacement. Use the error's `sandbox_id` to inspect
-  or delete it.
+  makes a new one. A failed sandbox retains its key until deleted: repeating
+  the same named create request (same options) at the same regional API endpoint
+  raises `SandboxTerminalStateError` again while it remains terminal, rather than
+  allocating a replacement. Changed options give 409; an explicit
+  `idempotency_key` wins over the name-derived key. Use the error's `sandbox_id`
+  to inspect or delete it.
 
 `find_by_name(name, region=…)` returns **all** sandboxes carrying that exact `name`
 label, newest first, as a tuple (names are not unique); `destroyed`/`destroying`

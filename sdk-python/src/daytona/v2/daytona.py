@@ -358,7 +358,8 @@ class AsyncDaytona:
         at one regional API endpoint is therefore a get-or-create: the same
         sandbox comes back, not a second one — until the first is deleted,
         which releases the key. A failed sandbox keeps the key until deleted;
-        repeating the named create raises again while it remains terminal.
+        repeating the same request (same options) at the same regional API
+        endpoint raises again while it remains terminal.
         This is permanent behaviour of ``name=``. The
         guarantee is scoped to a regional API endpoint (creates of one end user
         that reach two regional API endpoints make two sandboxes; pin them to
