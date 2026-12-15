@@ -30,18 +30,20 @@ type CreateFromBuildOptions struct {
 // Region and CPUArch select both build and sandbox placement.
 //
 // BuildTimeout has its own readiness budget; it never consumes the sandbox's
-// Wait budget. A positive CreateTimeout covers builder queueing and sandbox
-// capacity waiting, excluding build execution. Its clock starts after build
+// Wait budget. For a Dockerfile build, a positive CreateTimeout covers builder
+// queueing and sandbox capacity waiting, excluding build execution. Its clock starts after build
 // submission and the initial lookup. While the image is pending, it also bounds
 // readiness polls. Once any non-pending state is observed, including an unknown
 // state, only BuildTimeout bounds readiness, even if a later report is pending.
 // At readiness, elapsed time less LastBuild.Duration (zero when absent), clamped to zero,
 // is deducted from CreateTimeout, rounding the remainder down to whole seconds.
+// That remaining budget replaces the positive CreateTimeout for sandbox create;
+// the sandbox's Wait budget is unchanged.
 // If less than one second remains, no sandbox is created. An omitted
 // CreateTimeout leaves the server default for the sandbox step only;
 // WaitForever (-1 on the wire) selects its server maximum for that step only.
-// Bare registry imports keep the full sandbox CreateTimeout because pulling
-// and conversion time cannot be distinguished from builder queueing.
+// For a bare registry import, only BuildTimeout bounds the image wait; the full
+// create timeout applies to the sandbox step.
 // A failed build returns ImageBuildFailedError, including its image
 // ID; an exhausted build budget returns ImageBuildTimeoutError, which names
 // the still-building image and matches ErrRequestTimeout. Neither creates a

@@ -23,33 +23,37 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 	duration := func(value int64) *int64 { return &value }
 	maximum := WaitForever
 	tests := []struct {
-		name         string
-		timeout      *time.Duration
-		pending      time.Duration
-		running      time.Duration
-		firstStatus  string
-		buildSeconds *int64
-		submission   time.Duration
-		buildTimeout time.Duration
-		wantTimeout  *int64
-		wantMessage  string
-		wantElapsed  time.Duration
-		wantHolds    []int64
+		name          string
+		timeout       *time.Duration
+		pending       time.Duration
+		running       time.Duration
+		firstStatus   string
+		buildSeconds  *int64
+		submission    time.Duration
+		buildTimeout  time.Duration
+		wantTimeout   *int64
+		wantMessage   string
+		wantElapsed   time.Duration
+		wantHolds     []int64
+		wantDeadlines []time.Duration
 	}{
 		{
 			name: "subtracts queue but not execution", timeout: seconds(600),
 			pending: 100 * time.Second, running: 300 * time.Second, buildSeconds: duration(300),
-			wantTimeout: duration(500), wantElapsed: 400 * time.Second,
+			wantTimeout: duration(500), wantElapsed: 400 * time.Second, wantDeadlines: []time.Duration{600 * time.Second, 600 * time.Second},
+			wantHolds: []int64{60000, 60000, 60000, 60000, 60000, 60000, 60000},
 		},
 		{
 			name: "pending ends exactly at budget", timeout: seconds(60), pending: 100 * time.Second,
 			wantMessage: "image build did not start within CreateTimeout (60 s); no sandbox was created",
 			wantElapsed: 60 * time.Second, wantHolds: []int64{60000},
+			wantDeadlines: []time.Duration{60 * time.Second},
 		},
 		{
 			name: "pending last poll is capped", timeout: seconds(70), pending: 100 * time.Second,
 			wantMessage: "image build did not start within CreateTimeout (70 s); no sandbox was created",
 			wantElapsed: 70 * time.Second, wantHolds: []int64{60000, 10000},
+			wantDeadlines: []time.Duration{70 * time.Second, 70 * time.Second},
 		},
 		{
 			name: "ready has exhausted queue allowance", timeout: seconds(60),
@@ -60,20 +64,22 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 		{
 			name: "omitted stays omitted", pending: 100 * time.Second, running: 300 * time.Second,
 			buildSeconds: duration(300), wantElapsed: 400 * time.Second,
+			wantHolds: []int64{60000, 60000, 60000, 60000, 60000, 60000, 60000},
 		},
 		{
 			name: "server maximum stays unchanged", timeout: &maximum,
 			pending: 100 * time.Second, running: 300 * time.Second, buildSeconds: duration(300),
 			wantTimeout: duration(-1), wantElapsed: 400 * time.Second,
+			wantHolds: []int64{60000, 60000, 60000, 60000, 60000, 60000, 60000},
 		},
 		{
 			name: "explicit zero stays unchanged", timeout: seconds(0), pending: 100 * time.Second,
-			wantTimeout: duration(0), wantElapsed: 100 * time.Second,
+			wantTimeout: duration(0), wantElapsed: 100 * time.Second, wantHolds: []int64{60000, 60000},
 		},
 		{
 			name: "unknown build queued does not use pending deadline", timeout: seconds(60),
 			pending: 100 * time.Second, firstStatus: "build_queued", buildSeconds: duration(100),
-			wantTimeout: duration(60), wantElapsed: 100 * time.Second,
+			wantTimeout: duration(60), wantElapsed: 100 * time.Second, wantHolds: []int64{60000, 60000},
 		},
 		{
 			name: "missing last build counts all elapsed", timeout: seconds(600),
@@ -92,12 +98,15 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 			name: "submission and initial lookup are excluded", timeout: seconds(600),
 			pending: 100 * time.Second, running: 300 * time.Second, buildSeconds: duration(300),
 			submission: 900 * time.Second, wantTimeout: duration(500), wantElapsed: 400 * time.Second,
+			wantDeadlines: []time.Duration{600 * time.Second, 600 * time.Second},
+			wantHolds:     []int64{60000, 60000, 60000, 60000, 60000, 60000, 60000},
 		},
 		{
 			name: "fractional queue remainder rounds down", timeout: seconds(600),
 			pending: 100*time.Second + 250*time.Millisecond, running: 300 * time.Second,
 			buildSeconds: duration(300), wantTimeout: duration(499),
-			wantElapsed: 400*time.Second + 250*time.Millisecond,
+			wantElapsed: 400*time.Second + 250*time.Millisecond, wantDeadlines: []time.Duration{600 * time.Second, 600 * time.Second},
+			wantHolds: []int64{60000, 60000, 60000, 60000, 60000, 60000, 60000},
 		},
 		{
 			name: "negative queue wait clamps to zero", timeout: seconds(600),
@@ -107,7 +116,8 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 		{
 			name: "building clears the pending deadline", timeout: seconds(60),
 			pending: 30 * time.Second, running: 100 * time.Second, buildSeconds: duration(100),
-			wantTimeout: duration(30), wantElapsed: 130 * time.Second,
+			wantTimeout: duration(30), wantElapsed: 130 * time.Second, wantHolds: []int64{60000, 60000, 60000},
+			wantDeadlines: []time.Duration{60 * time.Second},
 		},
 		{
 			name: "unknown then building is observed past create budget", timeout: seconds(60),
@@ -134,7 +144,7 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 				var createCalls int
 				var sentTimeout *int64
 				var holds []int64
-				var holdDeadlines []time.Duration
+				var holdDeadlines []time.Time
 				handler := func(w http.ResponseWriter, r *http.Request) {
 					switch r.Method + " " + r.URL.Path {
 					case "POST /images":
@@ -158,12 +168,8 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 								return
 							}
 							holds = append(holds, hold)
-							deadline, ok := r.Context().Deadline()
-							if ok {
-								holdDeadlines = append(holdDeadlines, deadline.Sub(began))
-							} else {
-								holdDeadlines = append(holdDeadlines, 0)
-							}
+							deadline, _ := r.Context().Deadline()
+							holdDeadlines = append(holdDeadlines, deadline)
 							until := tt.pending + tt.running
 							if elapsed < tt.pending {
 								until = tt.pending
@@ -223,6 +229,16 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 
 				// Then only builder queue time reduces the sandbox provisioning allowance.
 				require.Equal(t, tt.wantElapsed, time.Since(began))
+				if tt.wantHolds != nil {
+					require.Equal(t, tt.wantHolds, holds)
+					for i, deadline := range holdDeadlines {
+						want := time.Time{}
+						if i < len(tt.wantDeadlines) {
+							want = began.Add(tt.wantDeadlines[i])
+						}
+						require.Equal(t, want, deadline, "hold %d", i)
+					}
+				}
 				if tt.wantMessage == "" {
 					require.NoError(t, err)
 					require.NotNil(t, sandbox)
@@ -240,12 +256,6 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 				require.Equal(t, SourceSDK, timeout.SDKError.Source)
 				require.Equal(t, tt.wantMessage, timeout.SDKError.Message)
 				require.ErrorIs(t, err, ErrRequestTimeout)
-				if tt.wantHolds != nil {
-					require.Equal(t, tt.wantHolds, holds)
-					for _, deadline := range holdDeadlines {
-						require.Equal(t, *tt.timeout, deadline)
-					}
-				}
 			})
 		})
 	}

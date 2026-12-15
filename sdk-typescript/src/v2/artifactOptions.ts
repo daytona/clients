@@ -44,12 +44,16 @@ function describe(value: unknown): string {
  * is read. Every read is capped at the wait's deadline, as the sandbox waits
  * are, and a budget that runs out before the artifact settles throws
  * `RequestTimeoutError` (source `SDK`), as `images.pull()` and `sandbox.wait()`
- * do: never an unsettled observation. A budget above the timer maximum repeats
+ * do: by default, never an unsettled observation. A budget above the timer maximum repeats
  * holds without a deadline. Transient read failures are retried within the
- * budget (readRetry.ts).
+ * budget (readRetry.ts). `observationRetry` optionally shares back-off and
+ * failure provenance across calls; it does not change when a read returns.
+ * `returnEachObservation` enables single-observation mode for internal build
+ * waits: return each successful hold, even if unsettled, so the caller can
+ * distinguish queueing from running. Failed reads still retry within the budget.
  * @internal
  */
-export async function getArtifact<T extends { readonly status: string }>(http: AxiosInstance, path: string, options: GetArtifactOptions, parse: (data: unknown) => T, observationRetry?: ReadRetry): Promise<T> {
+export async function getArtifact<T extends { readonly status: string }>(http: AxiosInstance, path: string, options: GetArtifactOptions, parse: (data: unknown) => T, observationRetry?: ReadRetry, returnEachObservation = false): Promise<T> {
   assertKnownOptions('GetArtifactOptions', options, GET_ARTIFACT_OPTION_KEYS)
   if (options.wait !== undefined && options.wait !== 'ready') throw badRequest(`wait must be "ready" or omitted, got ${describe(options.wait)}`)
   const seconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds)
@@ -86,7 +90,7 @@ export async function getArtifact<T extends { readonly status: string }>(http: A
     }
     retry.succeeded()
     // Internal build waits must observe each hold to distinguish queueing from running.
-    if (observationRetry !== undefined || artifact.status === 'ready' || artifact.status === 'failed' || artifact.status === 'error') return artifact
+    if (returnEachObservation || artifact.status === 'ready' || artifact.status === 'failed' || artifact.status === 'error') return artifact
     if (deadline !== undefined && Date.now() >= deadline) throw timedOut(retry.lastError)
     const pause = Math.min(1000 - (Date.now() - started), deadline === undefined ? Infinity : deadline - Date.now())
     if (pause > 0) await sleep(pause)

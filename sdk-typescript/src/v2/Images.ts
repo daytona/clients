@@ -287,7 +287,7 @@ export class ImagesService {
       get: (imageId: string, timeoutSeconds: number): Promise<Image> =>
         getArtifact(this.http, `/images/${pathSegment(imageId, 'imageId')}`, { wait: 'ready', timeoutSeconds },
           // SAFETY: the Image constructor checks the response against the contract.
-          (data) => new Image(INTERNAL, data as api.ImageListItem), retry),
+          (data) => new Image(INTERNAL, data as api.ImageListItem), retry, true),
     } as const
   }
 

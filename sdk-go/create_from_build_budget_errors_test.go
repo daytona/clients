@@ -18,7 +18,7 @@ import (
 
 func TestCreateFromBuild_whenPendingLagsANonPendingObservation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given a queued image whose observations lag after an unknown build state.
+		// Given a pending image followed by build_queued, then a lagging pending report.
 		steps := []struct {
 			at     time.Duration
 			status string
@@ -77,7 +77,7 @@ func TestCreateFromBuild_whenPendingLagsANonPendingObservation(t *testing.T) {
 			WithHTTPClient(&http.Client{Transport: rawBatchTransport{handler: handler}}))
 		timeout := time.Minute
 
-		// When a pending report arrives after the create budget, but after unknown.
+		// When that lagging pending report arrives after the create budget.
 		sandbox, err := client.CreateFromBuild(t.Context(), ImageFromDockerfile("FROM alpine"),
 			&CreateFromBuildOptions{
 				CreateOptions: CreateOptions{CreateTimeout: &timeout, Wait: NoWait},

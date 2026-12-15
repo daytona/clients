@@ -316,16 +316,18 @@ class Daytona:
         A suspended organization (:class:`OrgSuspendedError`) or a project at
         its monthly budget (:class:`ProjectBudgetExceededError`) refuses a new
         Dockerfile build; a bare registry builder is an import, not refused
-        there, and only the sandbox create can refuse it. Then the sandbox is created exactly as by :meth:`create` with the same
-        keywords — ``wait_seconds`` is the create's
-        own wait, and the create never raises because of how that wait ended.
+        there, and only the sandbox create can refuse it. Then the sandbox is
+        created as by :meth:`create`, except that an explicit positive
+        ``create_timeout_seconds`` on a Dockerfile build is replaced by the
+        remaining budget. ``wait_seconds`` is the create's own wait, and the
+        create never raises because of how that wait ended.
 
         An explicit positive ``create_timeout_seconds`` is one budget for
         waiting for a builder and then for sandbox capacity. The build's run
         time is not counted. Omitted or ``None`` leaves the server default,
         and ``-1`` the server maximum, for the sandbox step only.
-        Bare registry imports keep the full create timeout because pull and
-        conversion time cannot be separated from queue time.
+        For a bare registry import, only ``build_timeout`` bounds the image
+        wait; the full create timeout applies to the sandbox step.
 
         ``persistent=True`` keeps disk across stop/start and memory and processes
         across pause/resume. Linux stop/start, pause/resume and fork
