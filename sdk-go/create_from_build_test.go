@@ -37,10 +37,14 @@ func TestCreateFromBuild_whenImageBecomesReady(t *testing.T) {
 	dockerfile, renderErr := builder.Dockerfile()
 	require.NoError(t, renderErr)
 	persistent := true
+	memoryMax, diskMax := int64(2049), int64(8193)
 	options := &CreateFromBuildOptions{
 		CreateOptions: CreateOptions{
 			Name: "build-and-boot", Region: "us", CPUArch: CPUArchARM64, Wait: 73 * time.Second,
-			Env: map[string]string{"APP": "demo"}, Resources: &Resources{CPU: 2, MemoryGiB: 1},
+			Env: map[string]string{"APP": "demo"},
+			Resources: &Resources{
+				CPU: 2, MemoryMiB: 1024, DiskMiB: 4097, MemoryMaxMiB: &memoryMax, DiskMaxMiB: &diskMax,
+			},
 			User: "app", CPUType: "shared", Persistent: &persistent,
 			SecretAttachments: []SandboxSecretAttachment{
 				{Name: "SERVICE_KEY", Env: "BUILD_TOKEN"},
@@ -81,7 +85,8 @@ func TestCreateFromBuild_whenImageBecomesReady(t *testing.T) {
 	require.LessOrEqual(t, hold, 11000)
 	require.JSONEq(t, `{"image":"img-build","name":"build-and-boot","labels":{"name":"build-and-boot"},
 		"region_id":"us","cpu_arch":"arm64","wait_seconds":73,
-		"env":{"APP":"demo"},"cpu":2,"memory_mib":1024,"user":"app","cpu_type":"shared","persistent":true,
+		"env":{"APP":"demo"},"cpu":2,"memory_mib":1024,"disk_mib":4097,
+		"memory_max_mib":2049,"disk_max_mib":8193,"user":"app","cpu_type":"shared","persistent":true,
 		"secrets":[{"name":"SERVICE_KEY","env":"BUILD_TOKEN"},{"name":"PLAIN"},
 			{"name":"SERVICE_KEY","env":"SECOND_TOKEN"}]}`, string(requests[3].Body))
 	require.Equal(t, "us", requests[3].Header.Get("X-Daytona-Region"))

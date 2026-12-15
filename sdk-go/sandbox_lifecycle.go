@@ -8,6 +8,7 @@ import (
 	"context"
 	"net/http"
 	"slices"
+	"time"
 )
 
 // Stop stops the sandbox and waits for stopped. The default wait is 60 seconds;
@@ -53,6 +54,9 @@ func (s *Sandbox) Pause(ctx context.Context, opts *LifecycleWaitOptions) error {
 // another reservation. A suspended organization returns ErrOrgSuspended, a
 // project at its monthly budget ErrProjectBudgetExceeded, and a resume the
 // platform cannot take now ErrServiceUnavailable.
+// HTTP 503 (any code) and 429 (except LIMIT_EXCEEDED) refusals retry as on
+// Start; only refused attempts and retry pauses reduce readiness.
+// NoWait disables retries; WaitForever removes the SDK deadline.
 func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error {
 	return s.transition(ctx, lifecycleTransition{
 		action: "resume", target: SandboxStateStarted, failure: SandboxStateStopped,
@@ -193,11 +197,20 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 		request.Method, request.Path = http.MethodDelete, w.path
 		w.missingIsDestroyed = true
 	}
-	if err = s.client.api().do(ctx, request); err != nil {
+	var retryTime time.Duration
+	if transition.action == "resume" {
+		retryTime, err = s.client.retrySandboxCapacity(ctx, request, budget)
+	} else {
+		err = s.client.api().do(ctx, request)
+	}
+	if err != nil {
 		return err
 	}
 	if budget == NoWait {
 		return nil
+	}
+	if budget != WaitForever {
+		budget -= retryTime
 	}
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
 	return w.run(ctx)
@@ -205,7 +218,8 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 
 // Start requests a cold boot of the sandbox identified by id, discarding saved
 // memory and processes. It submits start without a preflight read and returns
-// API refusals unchanged. NoWait returns once accepted. See Sandbox.Start.
+// API refusals unchanged once retries end. Capacity retries share Timeout with
+// readiness as on Sandbox.Start; NoWait disables them, WaitForever is unbounded.
 func (c *Client) Start(ctx context.Context, id string, opts *LifecycleWaitOptions) error {
 	s, err := c.lifecycleSandbox(id)
 	if err != nil {
@@ -234,6 +248,8 @@ func (c *Client) Pause(ctx context.Context, id string, opts *LifecycleWaitOption
 
 // Resume resumes the paused sandbox identified by id, preserving memory and
 // processes and waiting up to 60 seconds by default. See Sandbox.Resume.
+// Capacity retries share Timeout with readiness as on Sandbox.Resume;
+// NoWait disables them, WaitForever is unbounded.
 func (c *Client) Resume(ctx context.Context, id string, opts *LifecycleWaitOptions) error {
 	s, err := c.lifecycleSandbox(id)
 	if err != nil {

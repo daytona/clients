@@ -131,20 +131,29 @@ type SnapshotRef struct {
 	nameKnown bool
 }
 
-// Resources describes sandbox capacity. CPU and CPUMax are cores; memory and
-// disk fields are GiB. Optional maxima are nil when unreported.
+// Resources describes sandbox capacity. CPU and CPUMax are cores; use the MiB
+// fields for memory and disk. Zero axes use create defaults; optional maxima
+// are nil when unset or unreported.
 type Resources struct {
 	// CPU is reserved CPU in cores.
 	CPU float64
 	// CPUMax is the CPU limit in cores.
 	CPUMax *float64
-	// MemoryGiB is reserved memory in GiB.
+	// MemoryMiB is reserved memory in MiB, 1..2147483647 when set.
+	MemoryMiB int64
+	// MemoryMaxMiB is the memory limit in MiB, 1..2147483647 when set.
+	MemoryMaxMiB *int64
+	// DiskMiB is writable disk capacity in MiB, 1..2147483647 when set.
+	DiskMiB int64
+	// DiskMaxMiB is the disk limit in MiB, 1..2147483647 when set.
+	DiskMaxMiB *int64
+	// Deprecated: GiB; use MemoryMiB.
 	MemoryGiB float64
-	// MemoryMaxGiB is the memory limit in GiB.
+	// Deprecated: GiB; use MemoryMaxMiB.
 	MemoryMaxGiB *float64
-	// DiskGiB is writable disk capacity in GiB.
+	// Deprecated: GiB; use DiskMiB.
 	DiskGiB float64
-	// DiskMaxGiB is the disk limit in GiB.
+	// Deprecated: GiB; use DiskMaxMiB.
 	DiskMaxGiB *float64
 }
 

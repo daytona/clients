@@ -20,7 +20,7 @@ func errorFromResponse(response *http.Response, body []byte) error {
 		return result
 	}
 	result.TraceID = response.Header.Get("X-Daytona-Trace-Id")
-	result.RetryAfter = parseRetryAfter(response.Header.Get("Retry-After"))
+	result.RetryAfter, result.retryAfterSet = parseRetryAfterHint(response.Header.Get("Retry-After"))
 	if len(body) == 0 {
 		return result
 	}
@@ -88,9 +88,11 @@ func populateErrorDetails(result *Error, object jsonObject) {
 	if seconds := optionalErrorInteger(object, "retry_after_seconds"); seconds != nil && *seconds >= 0 {
 		result.Details.RetryAfterSeconds = seconds
 		result.RetryAfter = saturatedDuration(*seconds, time.Second)
+		result.retryAfterSet = true
 	}
 	if ms := optionalErrorInteger(object, "retryAfterMs"); ms != nil && *ms >= 0 {
 		result.RetryAfter = saturatedDuration(*ms, time.Millisecond)
+		result.retryAfterSet = true
 	}
 }
 
@@ -106,12 +108,17 @@ func saturatedDuration(value int64, unit time.Duration) time.Duration {
 }
 
 func parseRetryAfter(value string) time.Duration {
+	delay, _ := parseRetryAfterHint(value)
+	return delay
+}
+
+func parseRetryAfterHint(value string) (time.Duration, bool) {
 	value = strings.TrimSpace(value)
 	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil && seconds >= 0 {
-		return saturatedDuration(seconds, time.Second)
+		return saturatedDuration(seconds, time.Second), true
 	}
 	if when, err := http.ParseTime(value); err == nil {
-		return max(0, time.Until(when))
+		return max(0, time.Until(when)), true
 	}
-	return 0
+	return 0, false
 }

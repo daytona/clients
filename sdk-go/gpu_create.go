@@ -66,7 +66,7 @@ type CreateGPUOptions struct {
 	Volumes []VolumeMount
 	// Env sets environment variables; nil omits it and an empty map sends {}.
 	Env map[string]string
-	// Resources requests CPU cores and GiB capacity; zero axes use defaults.
+	// Resources requests CPU cores and MiB capacity; zero axes use defaults.
 	Resources *Resources
 	// Secrets lists project secret names; nil omits it and an empty slice sends [].
 	// It cannot accompany SecretAttachments.
@@ -107,6 +107,8 @@ type CreateGPUOptions struct {
 // under review the API returns ErrGPUAccessUnderReview, and without a paid
 // balance that covers GPU usage ErrInsufficientBalance. The wait, the returned
 // handle and uncertain-request errors behave as on Create.
+// Capacity refusals retry as on Create, with the same body and key;
+// refused attempts and retry pauses reduce readiness. NoWait disables retries.
 func (c *Client) CreateGPU(ctx context.Context, image string, opts *CreateGPUOptions) (*Sandbox, error) {
 	if err := c.ensureOpen(); err != nil {
 		return nil, err

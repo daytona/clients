@@ -40,6 +40,9 @@ type Config struct {
 	Transport http.RoundTripper
 	// Sandbox, when set, serves the Sandbox MCP instead (sandbox.go).
 	Sandbox *SandboxConfig
+	// Analytics, with a Token, sends tool-call analytics to PostHog
+	// (analytics.go). Hosted Daytona MCP only.
+	Analytics AnalyticsConfig
 }
 
 var ErrConfiguration = errors.New("invalid MCP server configuration")

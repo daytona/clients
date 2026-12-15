@@ -21,3 +21,8 @@ export function gibToMib(gib: number, field: string): number {
 export function mibToGib(mib: number | null | undefined): number | undefined {
   return mib === undefined || mib === null ? undefined : mib / 1024
 }
+
+/** Exact read-side inverse of mibToGib; no create-input validation. @internal */
+export function observedMib(gib: number | undefined): number | undefined {
+  return gib === undefined ? undefined : gib * 1024
+}

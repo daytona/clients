@@ -19,7 +19,7 @@ type CreateOptions struct {
 	// Region selects this create's region; blank or "local" uses the default.
 	Region string
 	// Wait defaults to 60 seconds; NoWait returns at acceptance, WaitForever is unbounded.
-	// Positive durations must be whole seconds, matching the server hold.
+	// Refused attempts and retry pauses reduce readiness; positive values must be whole seconds.
 	Wait time.Duration
 	// CreateTimeout is the server provisioning budget; nil uses its default,
 	// zero is sent explicitly, and WaitForever selects the server maximum.
@@ -32,7 +32,7 @@ type CreateOptions struct {
 	Volumes []VolumeMount
 	// Env sets environment variables; nil omits it and an empty map sends {}.
 	Env map[string]string
-	// Resources requests CPU cores and GiB capacity; zero axes use defaults.
+	// Resources requests CPU cores and MiB capacity; zero axes use defaults.
 	Resources *Resources
 	// CPUArch selects "amd64" or "arm64"; empty uses the platform default.
 	CPUArch CPUArch
@@ -56,9 +56,9 @@ type CreateOptions struct {
 	User string
 	// Desktop provisions a Linux desktop; nil omits it and a zero DesktopConfig
 	// asks for the server's default, XFCE at 1280x720. Availability depends
-	// on the deployment: see DesktopConfig. Resources.CPUMax / MemoryMaxGiB
-	// (or their defaults) must be at least 1 core and 2 GiB for XFCE, 2 cores
-	// and 8 GiB for GNOME; lower limits return ErrBadRequest.
+	// on the deployment: see DesktopConfig. Resources.CPUMax / MemoryMaxMiB
+	// (or their defaults) must be at least 1 core and 2048 MiB for XFCE, 2 cores
+	// and 8192 MiB for GNOME; lower limits return ErrBadRequest.
 	Desktop *DesktopConfig
 	// NetworkPolicy configures egress policy; nil leaves the policy unspecified.
 	NetworkPolicy *NetworkPolicySpec

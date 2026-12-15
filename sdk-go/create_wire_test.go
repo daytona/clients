@@ -19,7 +19,8 @@ func TestCreate_whenAllLinuxOptionsAreGiven(t *testing.T) {
 		"POST /sandboxes": jsonHandler(t, map[string]any{"id": "created", "status": "running"}),
 	})
 	client := newTestClient(t, fake.Server)
-	ceiling, memoryMax, diskMax := 2.5, 2.25, 10.5
+	ceiling := 2.5
+	memoryMax, diskMax := int64(2304), int64(10752)
 	spot, blocked, provision := false, true, 120*time.Second
 	labels := map[string]string{"team": "sdk"}
 	options := CreateOptions{
@@ -27,8 +28,8 @@ func TestCreate_whenAllLinuxOptionsAreGiven(t *testing.T) {
 		IdempotencyKey: "request-123", Env: map[string]string{"MODE": "test"}, User: "worker",
 		CPUArch: CPUArchARM64, CPUType: "performance", Spot: &spot,
 		Resources: &Resources{
-			CPU: 1.25, CPUMax: &ceiling, MemoryGiB: 1.5, MemoryMaxGiB: &memoryMax,
-			DiskGiB: 10, DiskMaxGiB: &diskMax,
+			CPU: 1.25, CPUMax: &ceiling, MemoryMiB: 1536, MemoryMaxMiB: &memoryMax,
+			DiskMiB: 10240, DiskMaxMiB: &diskMax,
 		},
 		Ports: []PortMapping{{Port: 8080}, {Port: 53, Protocol: "udp"}},
 		Volumes: []VolumeMount{
@@ -106,7 +107,7 @@ func TestCreateMacOS_whenOptionsAreGiven(t *testing.T) {
 	sandbox, err := client.CreateMacOS(t.Context(), " base-macos ", &CreateMacOSOptions{
 		Name: "mac", Region: "region-c", Wait: NoWait, CreateTimeout: &provision,
 		Persistent: &persistent, Reservation: "new", AutoRenew: &renew,
-		Resources: &MacOSResources{CPU: 6, MemoryGiB: 8.5, DiskGiB: 80.5},
+		Resources: &MacOSResources{CPU: 6, MemoryMiB: 8704, DiskMiB: 82432},
 		Env:       map[string]string{}, Secrets: []string{}, Volumes: []VolumeMount{},
 		Ports: []PortMapping{{Port: 5900}}, ClearNetworkPolicy: true,
 		LifecyclePolicy: &LifecyclePolicyOptions{Timeout: time.Hour, OnTimeout: LifecycleActionStop},

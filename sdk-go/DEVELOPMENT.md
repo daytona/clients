@@ -60,8 +60,12 @@ does it the Go way:
   request), `daytona.WaitForever` (no SDK deadline; the context still applies),
   `daytona.NoTimeout` (no request or idle timeout).
 - **`time.Time` for timestamps.**
-- **Units in names when not bytes**: `MemoryGiB`, `DiskGiB`, `CPU` (cores).
+- **Units in names when not bytes**: `MemoryMiB`, `DiskMiB`, `CPU` (cores).
   Byte counts are `int64`; `daytona.NoLimit` disables a size cap.
+  Capacity uses integer MiB (max 2147483647), with pointer maxima. Non-pointer
+  zero means unset on create. macOS floors are 4096 MiB memory and 81920 MiB
+  disk. Parse, batch merge, wait re-reads and snapshot copies must preserve
+  capacity, so resources read from a sandbox can be reused on create.
 - **Enums are string types with constants.** Unknown server values are kept:
   the typed field holds the `...Unknown` constant and a `Raw...` field the
   server's string.
@@ -75,7 +79,7 @@ does it the Go way:
   `InterpreterContext.Identity`) are small values that round-trip through the
   matching `Connect...` method by value.
   `Sandbox.ToJSON` returns the shared credential- and URL-free
-  `SandboxHandleJSON` metadata snapshot (GiB capacity, seconds for lifecycle
+  `SandboxHandleJSON` metadata snapshot (MiB capacity, seconds for lifecycle
   budgets, verbatim wire timestamps); resume with `client.Get(ctx, json.SandboxID, nil)`.
 - **Handles** (`*Sandbox`, `*ProcessHandle`, `*Session`, ...) are safe for
   concurrent use and expose data through methods. `*Sandbox` keeps its last

@@ -164,7 +164,8 @@ type APIError struct {
 	Message string
 	Source  string
 	TraceID string
-	// RetryAfter is the server's Retry-After header, when present.
+	// RetryAfter is the server's Retry-After header, when present. Explicit
+	// capacity retries consult the body's hint first, then this header.
 	RetryAfter string
 	Body       map[string]any
 	Method     string

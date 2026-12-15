@@ -209,15 +209,19 @@ func mergeBatchResources(out *SandboxInfo, fresh SandboxInfo, carried map[string
 	}
 	if carried["memory_mib"] {
 		resources.MemoryGiB = fresh.Resources.MemoryGiB
+		resources.MemoryMiB = fresh.Resources.MemoryMiB
 	}
 	if carried["disk_mib"] {
 		resources.DiskGiB = fresh.Resources.DiskGiB
+		resources.DiskMiB = fresh.Resources.DiskMiB
 	}
 	if carried["memory_max_mib"] {
 		resources.MemoryMaxGiB = clonePointer(fresh.Resources.MemoryMaxGiB)
+		resources.MemoryMaxMiB = clonePointer(fresh.Resources.MemoryMaxMiB)
 	}
 	if carried["disk_max_mib"] {
 		resources.DiskMaxGiB = clonePointer(fresh.Resources.DiskMaxGiB)
+		resources.DiskMaxMiB = clonePointer(fresh.Resources.DiskMaxMiB)
 	}
 	if carried["cpu"] || carried["memory_mib"] || carried["disk_mib"] {
 		out.jsonKnown.resources = true

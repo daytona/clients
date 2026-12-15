@@ -33,6 +33,7 @@ type Handler struct {
 	auth      *creds.Authenticator
 	metrics   *Metrics
 	observer  *callObserver
+	analytics *analytics
 	state     *sandboxtools.State
 	pool      *toolbox.Pool
 	transport http.RoundTripper
@@ -110,8 +111,12 @@ func New(ctx context.Context, config Config) (*Handler, error) {
 	if err != nil {
 		return nil, err
 	}
+	recorder, err := newAnalytics(config.Analytics, config.Version, config.Logger)
+	if err != nil {
+		return nil, err
+	}
 	h := &Handler{
-		config: config, mux: http.NewServeMux(), policy: policy, auth: auth,
+		config: config, mux: http.NewServeMux(), policy: policy, auth: auth, analytics: recorder,
 		metrics: metrics, transport: transport, dispatch: make(chan struct{}, 64),
 		state: sandboxtools.NewState(sandboxtools.StateConfig{Now: config.Now, Logger: config.Logger}),
 		pool: toolbox.NewPool(ctx, toolbox.Config{
@@ -190,6 +195,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, request *http.Request) {
 
 func (h *Handler) Close() {
 	h.close.Do(func() {
+		h.analytics.close()
 		h.state.Close()
 		h.pool.CloseIdleConnections()
 		if closer, ok := h.transport.(interface{ CloseIdleConnections() }); ok {

@@ -325,6 +325,22 @@ changing regions requires a new operation and key. Deleting a sandbox releases
 its key at delete intent, so the same key (or the same name) creates a fresh
 sandbox afterwards.
 
+Sandbox `create*()`, `start()` and `resume()` retry only explicit HTTP 503
+refusals (any code) and HTTP 429 except `LIMIT_EXCEEDED`. They use the server's
+retry hint, otherwise 1-second backoff doubling to 10 seconds. The retry
+budget is the call's `wait_seconds` or `timeout`; a retry that cannot fit
+raises the last refusal unchanged. Only refused attempts and retry pauses are
+deducted from readiness, not the accepted request's duration. Without a refusal,
+the existing readiness budget is unchanged.
+Create's zero wait disables retries and readiness; lifecycle's zero timeout
+leaves both unbounded, as do values above about 24.8 days.
+An admitted POST keeps the same request timeout it would have without retries,
+and its actual outcome.
+Connection failures and client timeouts are never retried automatically.
+Creates keep the same key and body on every attempt, retain their server hold,
+and also subtract the server's reported hold from readiness. Build submission
+and upload in `create_from_build()` are not capacity-retried.
+
 ### Names, get-or-create and `find_by_name()`
 
 Sandbox names are **not unique** — they are display metadata — but a named
@@ -607,8 +623,9 @@ An unset budget comes back with its limit, period and spend fields `None`. On
 ### Sandbox metadata and helpers
 
 Every fetched sandbox exposes its metadata, read-only:
-`labels`, `cpu` / `cpu_max` (cores; 1 core = 2 vCPUs; a macOS core is one Mac CPU), `memory` / `memory_max`,
-`disk` / `disk_max` (GiB, exactly the API's MiB / 1024), `sandbox_class` / `raw_sandbox_class`, `region`,
+`labels`, `cpu` / `cpu_max` (cores; 1 core = 2 vCPUs; a macOS core is one Mac CPU),
+`memory_mib` / `memory_max_mib`, `disk_mib` / `disk_max_mib` (integer MiB),
+`sandbox_class` / `raw_sandbox_class`, `region`,
 `persistent`, `spot`, `spot_evicted_at`,
 `lifecycle_policy`, `forked_from`, `user`, `error`, and the `created_at` / `updated_at` /
 `started_at` / `stopped_at` timestamps (aware `datetime`s; network policy is read through `get_network_policy()`),
@@ -622,8 +639,8 @@ carries (id, name, state, image, reservation and, when reported, the lifecycle
 policy) plus what the request fixed (`sandbox_class`, `region`, an `img_` / `snap_`
 id you passed) until something reads the sandbox. A create returns with no
 wait and no read when its response already reports the sandbox started (the
-usual case), when `wait_seconds=0`, or when the server's hold used up a
-finite `wait_seconds`; otherwise it waits as every wait does (see
+usual case), when `wait_seconds=0`, or when the server's hold and any retry time
+used up a finite `wait_seconds`; otherwise it waits as every wait does (see
 [How waits work](#how-waits-work)).
 Call
 `refresh_data()` before reading `cpu`, `memory`, `disk`, their limits,
@@ -911,7 +928,7 @@ snapshot = d.v2.create_from_snapshot("worker-after-setup", wait_seconds=60)
 `desktop` (`DesktopConfig`): `environment` is `"xfce"` or `"gnome"`, and
 `resolution` is 1024×768, 1280×720 or 1920×1080. An omitted member uses the
 default, so `desktop={}` gives XFCE at 1280×720. GNOME needs limits of at
-least 2 cores and 8 GiB (XFCE: 1 core and 2 GiB); lower limits are refused
+least 2 cores and 8192 MiB (XFCE: 1 core and 2048 MiB); lower limits are refused
 with `BadRequestError`.
 
 ```python
@@ -919,7 +936,7 @@ from daytona.v2 import Resources
 
 sandbox = d.v2.create(
     desktop={"environment": "gnome", "resolution": {"width": 1920, "height": 1080}},
-    resources=Resources(cpu_max=2, memory_max=8),
+    resources=Resources(cpu_max=2, memory_max_mib=8192),
 )
 sandbox.refresh_data()
 print(sandbox.desktop)  # DesktopSettings(environment='gnome', ...)
@@ -944,7 +961,10 @@ from the image id. The build submission is an ordinary request, bounded by
 raises `ImageBuildFailedError` and a
 build that outlasts `build_timeout` raises `ImageBuildTimeoutError` (a
 `RequestTimeoutError`); both carry the image's `image_id`, and in both cases
-no sandbox exists. A timed-out build keeps running: follow, wait on or delete
+no sandbox exists. Exhausting the create budget while the image is pending,
+or finding less than one second left when it is ready, also raises
+`ImageBuildTimeoutError` with `image_id` and creates no sandbox.
+A timed-out build keeps running: follow, wait on or delete
 it by that id. A suspended organization or a project at its monthly budget
 refuses a new Dockerfile build (`OrgSuspendedError` /
 `ProjectBudgetExceededError`); a bare registry builder is an import, which only
@@ -952,12 +972,22 @@ the sandbox create can refuse. The
 create then gets the full, independent
 `wait_seconds` budget and takes the same keywords as `create()`.
 
+For a Dockerfile build, an explicit positive `create_timeout_seconds` is one
+budget for the image's wait for a builder plus the sandbox's wait for capacity.
+The build's reported run time is not counted; when the image reports no last
+build, the whole image wait counts. The clock starts after the build is submitted and its first status is read. Omitted or `None` leaves the server default, and `-1` the
+server maximum, for the sandbox step only. If the image's wait uses up that
+budget, `ImageBuildTimeoutError` is raised without creating a sandbox.
+An explicit `0` raises `BadRequestError` before build submission, for any builder.
+For a bare registry import, only `build_timeout` bounds the image wait; the
+full create timeout applies to the sandbox step.
+
 ```python
 from daytona.v2 import ImageBuilder, Resources
 
 builder = ImageBuilder.from_registry("python:3.12").run_commands("pip install numpy")
 sandbox = d.v2.create_from_build(
-    builder, resources=Resources(cpu=2, memory=4), build_timeout=600, wait_seconds=60
+    builder, resources=Resources(cpu=2, memory_mib=4096), build_timeout=600, wait_seconds=60
 )
 ```
 
@@ -999,9 +1029,9 @@ build in a region that does.
 pass (`$PATH` is not expanded); a blank value, or one with a control character
 (such as a newline), is rejected.
 
-`wait_seconds` is the create wait budget in whole seconds (default 60). The
-server holds create for up to its own short cap, then the SDK waits for the
-remainder. `wait_seconds=0` returns as soon as the create is accepted. Once
+`wait_seconds` is the create wait budget in whole seconds (default 60), shared
+by capacity retries and readiness. `wait_seconds=0` disables
+retries and returns as soon as the create is accepted. Once
 the create request has succeeded, every `create*()` returns the handle however
 its wait ends — the budget runs out, the sandbox reaches a terminal state, or
 a read during the wait fails: check `sandbox.state` and `sandbox.error` before
@@ -1015,13 +1045,20 @@ queue/boot budget in whole seconds: `-1` asks the server to apply its maximum,
 and any other value must be from 1 to that maximum, which the deployment sets
 (a day by default); the API refuses `0`, and values above that maximum, with 400.
 
-Linux sizing uses one `resources=Resources(cpu=, cpu_max=, memory=, memory_max=,
-disk=, disk_max=)` entry: CPU in cores, memory and disk in GiB that must
-convert to a whole number of MiB (`value * 1024`), else `BadRequestError`.
-Sizes read back exactly. Inside the sandbox, `nproc` reports the CPU limit
-(`cpu_max * 2` vCPUs), while memory can start near the guaranteed `memory` and grow on
-demand up to `memory_max`: `/proc/meminfo` and `free` show the memory present
+Linux/GPU sizing uses one `resources=Resources(cpu=, cpu_max=, memory_mib=,
+memory_max_mib=, disk_mib=, disk_max_mib=)` entry: CPU in cores, memory and disk
+in integer MiB from 1 through 2147483647, else `BadRequestError`. A GPU
+sandbox holds all its memory from boot: `memory_max_mib`, when given, must equal
+`memory_mib` (give both), and the API refuses memory below the GPU type's
+per-card minimum with 400 (`gb10` has none and defaults like a CPU sandbox).
+Handle JSON exposes integer `memoryMib`, `memoryMaxMib`, `diskMib` and
+`diskMaxMib` when the corresponding size is known.
+Sizes read back exactly. Inside a Linux sandbox, `nproc` reports the CPU limit
+(`cpu_max * 2` vCPUs), while memory can start near the guaranteed `memory_mib` and grow on
+demand up to `memory_max_mib`: `/proc/meminfo` and `free` show the memory present
 now, and `sandbox.metrics()` reports the limit as the total.
+A GPU sandbox holds all its memory from boot; `memory_max_mib`, when given,
+equals `memory_mib`.
 
 Pass `persistent=True` to Linux `create()` or `create_from_build()` to keep disk
 across stop/start and memory and processes across pause/resume. Omitted or
@@ -1116,13 +1153,15 @@ A macOS sandbox runs on a dedicated Mac reserved by your organization. Create
 one with `d.v2.create_macos(image, ...)` (`POST /sandboxes/macos`);
 `create()` makes Linux sandboxes.
 `image` is a macOS image name
-such as `base-macos`. `resources=MacosResources(cpu=, memory=, disk=)` sizes
+such as `base-macos`. `resources=MacosResources(cpu=, memory_mib=, disk_mib=)` sizes
 the sandbox: `cpu` is an integer number of physical cores (at least 4),
-`memory` is GiB (at least 4) and `disk` is GiB (at least 80: the whole sandbox
+`memory_mib` is integer MiB (at least 4096) and `disk_mib` is integer MiB
+(at least 81920: the whole sandbox
 disk, macOS included); each omitted value uses the Mac model's default size
-(`default_size`). A create from a captured image that omits `disk` gets the
-image's disk size, and a smaller `disk` is refused. The size is fixed at creation and reported once a Mac takes the sandbox
-(`sandbox.memory` and `sandbox.disk` in exact GiB, `sandbox.reservation_id`
+(`default_size`). Both sizes are at most 2147483647 MiB.
+A create from a captured image that omits disk sizing gets the
+image's disk size, and a smaller disk is refused. The size is fixed at creation and reported once a Mac takes the sandbox
+(`sandbox.memory_mib` and `sandbox.disk_mib`, `sandbox.reservation_id`
 for the reservation). `name`, `idempotency_key`, `wait_seconds` and
 `create_timeout_seconds` work as on `create()`: a named create derives its
 idempotency key from the name and
@@ -1151,7 +1190,7 @@ from daytona.v2 import MacosResources
 
 d.v2.create_macos("base-macos")
 # Or choose resources explicitly:
-d.v2.create_macos("base-macos", resources=MacosResources(cpu=4, memory=8, disk=100))
+d.v2.create_macos("base-macos", resources=MacosResources(cpu=4, memory_mib=8192, disk_mib=102400))
 ```
 
 A reservation reserves one physical Mac of a named model. Set CPU, memory,
@@ -2155,8 +2194,10 @@ memory and processes. Every call submits start immediately, without first
 reading the sandbox or deciding from cached state. It does not skip a running
 sandbox, join an existing start, or wait for a stop or pause to settle: the API
 decides whether to accept the request, and its typed error propagates unchanged.
-The full wait budget starts after acceptance, independently of the request
-timeout, and the wait is the one [How waits work](#how-waits-work)
+Only time spent on refused attempts and retry pauses is deducted from readiness,
+independently of each POST's request timeout. With no refusal, the full readiness
+budget starts at acceptance.
+The wait is the one [How waits work](#how-waits-work)
 describes, with one difference: a `started` the events stream already held
 before the request may be from before it, so it ends the wait only once the
 snapshot of a fresh subscribe (or a live event) shows it. `stopped` and

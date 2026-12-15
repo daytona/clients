@@ -3,7 +3,10 @@
 
 package daytona
 
-import "math"
+import (
+	"math"
+	"strconv"
+)
 
 func prepareLinuxResources(body *createBody, resources *Resources) error {
 	if resources == nil {
@@ -26,39 +29,37 @@ func prepareLinuxResources(body *createBody, resources *Resources) error {
 	}
 	body.CPU, body.CPUMax = resources.CPU, clonePointer(resources.CPUMax)
 	for _, axis := range []struct {
-		name   string
-		gib    float64
-		set    bool
+		resourceAxis
 		target *int64
 	}{
-		{"MemoryGiB", resources.MemoryGiB, resources.MemoryGiB != 0, &body.Memory},
-		{"DiskGiB", resources.DiskGiB, resources.DiskGiB != 0, &body.Disk},
+		{
+			resourceAxis{"Memory", nonzeroCapacity(resources.MemoryGiB), nonzeroCapacity(resources.MemoryMiB), 1},
+			&body.Memory,
+		},
+		{resourceAxis{"Disk", nonzeroCapacity(resources.DiskGiB), nonzeroCapacity(resources.DiskMiB), 1}, &body.Disk},
 	} {
-		if !axis.set {
-			continue
+		mib, err := axis.miB()
+		if err != nil {
+			return err
 		}
-		mib, err := createMiB(axis.gib, 1, axis.name)
+		if mib != nil {
+			*axis.target = *mib
+		}
+		axis.markDeprecated(body)
+	}
+	for _, axis := range []struct {
+		resourceAxis
+		target **int64
+	}{
+		{resourceAxis{"MemoryMax", resources.MemoryMaxGiB, resources.MemoryMaxMiB, 1}, &body.MemoryMax},
+		{resourceAxis{"DiskMax", resources.DiskMaxGiB, resources.DiskMaxMiB, 1}, &body.DiskMax},
+	} {
+		mib, err := axis.miB()
 		if err != nil {
 			return err
 		}
 		*axis.target = mib
-	}
-	for _, axis := range []struct {
-		name   string
-		gib    *float64
-		target **int64
-	}{
-		{"MemoryMaxGiB", resources.MemoryMaxGiB, &body.MemoryMax},
-		{"DiskMaxGiB", resources.DiskMaxGiB, &body.DiskMax},
-	} {
-		if axis.gib == nil {
-			continue
-		}
-		mib, err := createMiB(*axis.gib, 1, axis.name)
-		if err != nil {
-			return err
-		}
-		*axis.target = &mib
+		axis.markDeprecated(body)
 	}
 	return nil
 }
@@ -82,24 +83,77 @@ func prepareMacOSResources(body *createBody, resources *MacOSResources) error {
 	}
 	body.Cores = resources.CPU
 	for _, axis := range []struct {
-		name   string
-		gib    float64
-		floor  int64
+		resourceAxis
 		target *int64
 	}{
-		{"MemoryGiB", resources.MemoryGiB, 4096, &body.Memory},
-		{"DiskGiB", resources.DiskGiB, 81920, &body.Disk},
+		{
+			resourceAxis{"Memory", nonzeroCapacity(resources.MemoryGiB), nonzeroCapacity(resources.MemoryMiB), 4096},
+			&body.Memory,
+		},
+		{
+			resourceAxis{"Disk", nonzeroCapacity(resources.DiskGiB), nonzeroCapacity(resources.DiskMiB), 81920},
+			&body.Disk,
+		},
 	} {
-		if axis.gib == 0 {
-			continue
-		}
-		mib, err := createMiB(axis.gib, axis.floor, axis.name)
+		mib, err := axis.miB()
 		if err != nil {
 			return err
 		}
-		*axis.target = mib
+		if mib != nil {
+			*axis.target = *mib
+		}
+		axis.markDeprecated(body)
 	}
 	return nil
+}
+
+// resourceAxis resolves one capacity's units at the create boundary.
+type resourceAxis struct {
+	name    string
+	gib     *float64
+	mib     *int64
+	minimum int64
+}
+
+// deprecatedResourcesGiB marks a create that sized an axis in GiB only. An axis
+// with both units set (a Resources read back from a sandbox) is not marked: it
+// keeps working once the GiB fields are removed.
+const deprecatedResourcesGiB = "resources-gib"
+
+func (axis resourceAxis) markDeprecated(body *createBody) {
+	if axis.gib != nil && axis.mib == nil {
+		body.Deprecated = deprecatedResourcesGiB
+	}
+}
+
+func (axis resourceAxis) miB() (*int64, error) {
+	var converted *int64
+	if axis.gib != nil {
+		value, err := createMiB(*axis.gib, axis.minimum, axis.name+"GiB")
+		if err != nil {
+			return nil, err
+		}
+		converted = &value
+	}
+	if axis.mib == nil {
+		return converted, nil
+	}
+	name := "Resources." + axis.name
+	if *axis.mib < axis.minimum || *axis.mib > math.MaxInt32 {
+		return nil, badRequest(name + "MiB must be an integer number of MiB between " +
+			strconv.FormatInt(axis.minimum, 10) + " and 2147483647")
+	}
+	if converted != nil && *converted != *axis.mib {
+		return nil, badRequest(name + "GiB and " + name + "MiB disagree; set only " + name + "MiB")
+	}
+	return clonePointer(axis.mib), nil
+}
+
+func nonzeroCapacity[T int64 | float64](value T) *T {
+	if value == 0 {
+		return nil
+	}
+	return &value
 }
 
 func createMiB(gib float64, floor int64, name string) (int64, error) {

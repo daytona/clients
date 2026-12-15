@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -18,8 +19,9 @@ import (
 	"github.com/spf13/cobra"
 )
 
-func printCreatedSandbox(cmd *cobra.Command, a *app.App, home *api.Client, cache *workload.CatalogCache, raw api.Raw[gen.SandboxCreateOperation]) error {
+func printCreatedSandbox(cmd *cobra.Command, a *app.App, home *api.Client, retryTime time.Duration, raw api.Raw[gen.SandboxCreateOperation]) error {
 	created := raw.V
+	cache := workload.NewCatalogCache()
 	if strings.TrimSpace(created.Id) == "" || created.Id == "." || created.Id == ".." {
 		return cerr.New(cerr.ExitFailure, "invalid create response: sandbox id must be non-blank and must not be . or ..")
 	}
@@ -48,6 +50,7 @@ func printCreatedSandbox(cmd *cobra.Command, a *app.App, home *api.Client, cache
 		return createdButUnreadable(created.Id, err)
 	}
 	client := regions.ClientFor(cmd.Context(), home, cat, created.Id)
+	timeout = max(0, timeout-retryTime)
 	detail, err := workload.WaitForSandbox(cmd.Context(), client, workload.SandboxWaitOptions{
 		ID:      created.Id,
 		Target:  "running",

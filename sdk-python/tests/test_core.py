@@ -4983,12 +4983,16 @@ async def test_create_uses_split_routes():
 
 
 def test_create_body_maps_burst_caps():
+    with pytest.warns(DeprecationWarning):
+        legacy = Resources(cpu=0.5, memory=1, cpu_max=4, memory_max=0.25, disk_max=20)
+    with pytest.warns(DeprecationWarning):
+        legacy_fractional = Resources(disk_max=0.5)
     body = _create_body(
         {
             "route": "linux",
             "source_kind": "image",
             "source": "python:3.12",
-            "resources": Resources(cpu=0.5, memory=1, cpu_max=4, memory_max=0.25, disk_max=20),
+            "resources": legacy,
         }
     )
     assert body["cores_max"] == 4
@@ -5000,7 +5004,7 @@ def test_create_body_maps_burst_caps():
             "route": "linux",
             "source_kind": "image",
             "source": "python:3.12",
-            "resources": Resources(disk_max=0.5),
+            "resources": legacy_fractional,
         }
     )
     assert fractional["disk_max_mib"] == 512
@@ -5012,7 +5016,9 @@ def test_create_body_sends_every_limit():
         "route": "linux",
         "source_kind": "image",
         "source": "img",
-        "resources": Resources(cpu=2, cpu_max=2, memory=4, memory_max=4, disk=10, disk_max=10),
+        "resources": Resources(
+            cpu=2, cpu_max=2, memory_mib=4096, memory_max_mib=4096, disk_mib=10240, disk_max_mib=10240
+        ),
     }
     body = _create_body(config)
     assert (body["cores_max"], body["memory_max_mib"], body["disk_max_mib"]) == (2, 4096, 10240)
@@ -6549,7 +6555,7 @@ async def test_daytona_create_list_fork_and_delete_are_offline_transport_calls()
 
     sandbox = await client.create(
         Image.base("python:3.12"),
-        resources=Resources(cpu=1.5, memory=2, disk=3),
+        resources=Resources(cpu=1.5, memory_mib=2048, disk_mib=3072),
         ports=[PortMapping(port=8080)],
         volumes=[VolumeMount(volume_id="vol", mount_path="/mnt", subpath="sub")],
         secrets=["TOKEN"],
@@ -11420,6 +11426,10 @@ def test_sandbox_to_json_is_the_camel_case_handle_json_without_urls_or_credentia
         "memoryMax": 12.0,
         "disk": 16.0,
         "diskMax": 32.0,
+        "memoryMib": 8192,
+        "memoryMaxMib": 12288,
+        "diskMib": 16384,
+        "diskMaxMib": 32768,
         "sandboxClass": "macos",
         "rawSandboxClass": "macos",
         "persistent": True,
@@ -13540,14 +13550,14 @@ async def test_create_macos_sends_supplied_size_axes_exactly_and_omits_absent_on
     await client.create_macos(
         "base-macos",
         reservation="mac-region:res-1",
-        resources=MacosResources(cpu=10, memory=16),
+        resources=MacosResources(cpu=10, memory_mib=16384),
         # macOS keeps persistent (stop/start and reservation ends keep the disk).
         persistent=True,
     )
-    await client.create_macos("base-macos", resources=MacosResources(memory=4.5))
+    await client.create_macos("base-macos", resources=MacosResources(memory_mib=4608))
     await client.create_macos("base-macos", resources=MacosResources(cpu=4))
-    await client.create_macos("base-macos", resources=MacosResources(disk=115))
-    await client.create_macos("base-macos", resources=MacosResources(disk=80.5))
+    await client.create_macos("base-macos", resources=MacosResources(disk_mib=117760))
+    await client.create_macos("base-macos", resources=MacosResources(disk_mib=82432))
     bodies = [spec.json_body for spec in api.specs]
     assert bodies[0] == {"image": "base-macos", "wait_seconds": 60}
     assert bodies[1] == {
@@ -13601,8 +13611,13 @@ async def test_create_macos_refuses_an_invalid_size_before_posting(size: dict[st
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     api = RecordingTransport([])
     client._api = api  # type: ignore[attr-defined]
+    if "memory" in size or "disk" in size:
+        with pytest.warns(DeprecationWarning):
+            resources = dataclasses.replace(MacosResources(), **size)
+    else:
+        resources = dataclasses.replace(MacosResources(), **size)
     with pytest.raises(BadRequestError) as info:
-        await client.create_macos("base-macos", resources=MacosResources(**size))  # type: ignore[arg-type]
+        await client.create_macos("base-macos", resources=resources)
     assert (info.value.status_code, info.value.code, info.value.source, str(info.value)) == (
         400,
         "BAD_REQUEST",

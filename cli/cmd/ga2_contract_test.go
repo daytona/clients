@@ -90,7 +90,7 @@ func TestSandboxCreate_unnamedCreateSendsAFreshIdempotencyKey(t *testing.T) {
 }
 
 func TestSandboxCreate_serverErrorHintNamesTheRetryKey(t *testing.T) {
-	_, _, err := runCLI(t, []string{"sandbox", "create", "--name", "web"}, []expectedRequest{
+	_, _, err := runCLI(t, []string{"sandbox", "create", "--name", "web", "--timeout", "500ms"}, []expectedRequest{
 		{method: http.MethodPost, path: "/sandboxes", status: 503, bodyJSON: `{"name":"web","labels":{"name":"web"}}`, response: `{"code":"SERVICE_UNAVAILABLE","message":"busy","source":"DAYTONA_API"}`},
 	})
 	require.Error(t, err)

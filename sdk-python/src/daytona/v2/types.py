@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import warnings
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from enum import Enum
@@ -13,6 +14,7 @@ from typing import (
     Awaitable,
     Callable,
     Dict,
+    Final,
     Generic,
     Iterable,
     List,
@@ -53,6 +55,16 @@ QueryParamScalar = Union[str, int, float, bool, None]
 QueryParamValue = Union[QueryParamScalar, List[QueryParamScalar]]
 T = TypeVar("T")
 TransferProgressCallback = Callable[[int, Optional[int]], None]
+
+RESOURCES_GIB_DEPRECATION: Final[str] = (
+    "Resources memory, memory_max, disk and disk_max are GiB and deprecated; "
+    "use memory_mib, memory_max_mib, disk_mib and disk_max_mib (MiB). "
+    "The GiB fields are removed in 3.0."
+)
+MACOS_RESOURCES_GIB_DEPRECATION: Final[str] = (
+    "MacosResources memory and disk are GiB and deprecated; "
+    "use memory_mib and disk_mib (MiB). The GiB fields are removed in 3.0."
+)
 
 
 class TransferCancelSignal(Protocol):
@@ -471,26 +483,38 @@ class DaytonaConfig:
 
 @dataclass(frozen=True, kw_only=True)
 class Resources:
-    """Linux sandbox resources; CPU is cores (1 core = 2 vCPUs), memory and disk are GiB.
+    """Linux/GPU resources; CPU is cores (1 core = 2 vCPUs), sizes are integer MiB.
 
-    ``cpu``/``memory``/``disk`` are the request: what is reserved and billed as a
-    floor. ``cpu_max``/``memory_max``/``disk_max`` are the limits, the system
-    cap when omitted: the sandbox boots with ``cpu_max * 2`` vCPUs, while its memory can
-    start smaller and grow on demand up to ``memory_max`` (see
-    :meth:`AsyncDaytona.create`, "Visible resources"). Set each limit equal to its
-    request for a fixed shape. Requests below the platform minimums are raised
+    ``cpu``/``memory_mib``/``disk_mib`` are the request: what is reserved and billed as a
+    floor. ``cpu_max``/``memory_max_mib``/``disk_max_mib`` are the limits, the system
+    cap when omitted: the sandbox boots with ``cpu_max * 2`` vCPUs. Linux memory can
+    start smaller and grow on demand up to ``memory_max_mib`` (see
+    :meth:`AsyncDaytona.create`, "Visible resources"). A GPU sandbox holds all its
+    memory from boot; ``memory_max_mib``, when given, equals ``memory_mib``.
+    Set each limit equal to its request for a fixed shape. Requests below the platform minimums are raised
     to them, so a fixed shape below a minimum is refused. ``cpu_max`` is a
     multiple of 0.5 cores: the sandbox boots ``cpu_max * 2`` vCPUs. A memory or
-    disk value must convert to a whole number of MiB (``value * 1024``);
-    anything else raises :class:`BadRequestError`.
+    disk MiB value must be an integer between 1 and 2147483647.
     """
 
     cpu: Optional[float] = None
     cpu_max: Optional[float] = None
+    #: Deprecated: GiB; use memory_mib.
     memory: Optional[float] = None
+    #: Deprecated: GiB; use memory_max_mib.
     memory_max: Optional[float] = None
+    #: Deprecated: GiB; use disk_mib.
     disk: Optional[float] = None
+    #: Deprecated: GiB; use disk_max_mib.
     disk_max: Optional[float] = None
+    memory_mib: Optional[int] = None
+    memory_max_mib: Optional[int] = None
+    disk_mib: Optional[int] = None
+    disk_max_mib: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        if any(value is not None for value in (self.memory, self.memory_max, self.disk, self.disk_max)):
+            warnings.warn(RESOURCES_GIB_DEPRECATION, DeprecationWarning, stacklevel=3)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -498,16 +522,24 @@ class MacosResources:
     """macOS sandbox size; each omitted value uses the Mac model's default size.
 
     ``cpu`` is physical Mac CPU cores (Apple Silicon has no SMT), at least 4.
-    ``memory`` is GiB, at least 4; ``disk`` is GiB, at least 80, macOS included.
-    Memory and disk must convert to a whole number of MiB (``value * 1024``).
+    ``memory_mib`` is integer MiB, at least 4096; ``disk_mib`` is integer MiB,
+    at least 81920, macOS included. Both are at most 2147483647.
     Omitted values use the model's ``default_size`` (``mac_models.list()``); a
-    create from a captured image that omits ``disk`` gets the image's disk size. The size is fixed
+    create from a captured image that omits disk sizing gets the image's disk size. The size is fixed
     at creation.
     """
 
     cpu: Optional[int] = None
+    #: Deprecated: GiB; use memory_mib.
     memory: Optional[float] = None
+    #: Deprecated: GiB; use disk_mib.
     disk: Optional[float] = None
+    memory_mib: Optional[int] = None
+    disk_mib: Optional[int] = None
+
+    def __post_init__(self) -> None:
+        if self.memory is not None or self.disk is not None:
+            warnings.warn(MACOS_RESOURCES_GIB_DEPRECATION, DeprecationWarning, stacklevel=3)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -643,9 +675,13 @@ class _SandboxInfo:
     labels: Optional[Mapping[str, str]] = None
     cpu: Optional[float] = None
     cpu_max: Optional[float] = None
+    #: Deprecated: GiB; use memory_mib.
     memory: Optional[float] = None
+    #: Deprecated: GiB; use memory_max_mib.
     memory_max: Optional[float] = None
+    #: Deprecated: GiB; use disk_mib.
     disk: Optional[float] = None
+    #: Deprecated: GiB; use disk_max_mib.
     disk_max: Optional[float] = None
     sandbox_class: Optional[Literal["linux", "macos", "gpu", "unknown"]] = None
     raw_sandbox_class: Optional[str] = None
@@ -671,6 +707,22 @@ class _SandboxInfo:
     #: ``createdAt`` / ``updatedAt`` / ``startedAt`` / ``stoppedAt`` only when
     #: they are read.
     wire_timestamps: Mapping[str, str] = field(default_factory=dict)
+
+    @property
+    def memory_mib(self) -> Optional[int]:
+        return None if self.memory is None else int(self.memory * 1024)
+
+    @property
+    def memory_max_mib(self) -> Optional[int]:
+        return None if self.memory_max is None else int(self.memory_max * 1024)
+
+    @property
+    def disk_mib(self) -> Optional[int]:
+        return None if self.disk is None else int(self.disk * 1024)
+
+    @property
+    def disk_max_mib(self) -> Optional[int]:
+        return None if self.disk_max is None else int(self.disk_max * 1024)
 
 
 class ArtifactRefJSON(TypedDict):
@@ -715,10 +767,18 @@ class SandboxHandleJSON(TypedDict, total=False):
     labels: Dict[str, str]
     cpu: float
     cpuMax: float
+    #: Deprecated: GiB; use memoryMib.
     memory: float
+    #: Deprecated: GiB; use memoryMaxMib.
     memoryMax: float
+    #: Deprecated: GiB; use diskMib.
     disk: float
+    #: Deprecated: GiB; use diskMaxMib.
     diskMax: float
+    memoryMib: int
+    memoryMaxMib: int
+    diskMib: int
+    diskMaxMib: int
     sandboxClass: Literal["linux", "macos", "gpu", "unknown"]
     rawSandboxClass: str
     persistent: bool

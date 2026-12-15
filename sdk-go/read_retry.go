@@ -17,8 +17,9 @@ import (
 // server's RetryAfter when longer, never past the wait's deadline. A spent
 // deadline returns the wait's own timeout with the last failed read as its
 // cause. Any other failure (a 4xx, a 501, LIMIT_EXCEEDED) returns at once.
-// Only reads are retried, never a request that changes something. The Python
-// and TypeScript SDKs apply the same policy.
+// This policy only retries reads. Sandbox submissions have a separate,
+// narrower refusal policy in sandbox_capacity.go. The Python and TypeScript
+// SDKs apply the same policies.
 
 // readRetryMaxBackoff caps the doubling backoff between failed reads.
 const readRetryMaxBackoff = 5 * time.Second

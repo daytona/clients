@@ -124,7 +124,7 @@ async def test_create_gpu_raises_the_typed_api_errors(status: int, code: str, er
     )
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         with pytest.raises(error):
-            await root.v2.create_gpu("img_abc", gpu_type=GpuType.GB10)
+            await root.v2.create_gpu("img_abc", gpu_type=GpuType.GB10, wait_seconds=0)
 
 
 def test_gpu_type_is_an_open_str_enum() -> None:
@@ -150,7 +150,7 @@ async def test_create_gpu_sends_linux_sizing_and_never_linux_only_fields() -> No
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         await root.v2.create_gpu(
             "img_abc",
-            resources=Resources(cpu=4, cpu_max=8, memory=16, disk=50),
+            resources=Resources(cpu=4, cpu_max=8, memory_mib=16384, disk_mib=51200),
             user="root",
             network_policy={"block_all": True},
         )

@@ -25,10 +25,15 @@ export const READ_RETRY_MAX_DELAY_MS = 5_000
 
 /** The server's retry hint in ms: the body's `retryAfterMs`, else its `retry_after_seconds`, else the `Retry-After` header; 0 without one. */
 export function retryAfterMs(error: DaytonaError): number {
+  return retryAfterHintMs(error) ?? 0
+}
+
+/** The server's retry hint, preserving the distinction between no hint and zero. @internal */
+export function retryAfterHintMs(error: DaytonaError): number | undefined {
   for (const hint of [bodyHint(error.retryAfterMs, 1), bodyHint(error.retryAfterSeconds, 1000)]) {
     if (hint !== undefined) return hint
   }
-  return retryAfterHeaderMs(error) ?? 0
+  return retryAfterHeaderMs(error)
 }
 
 /** A body hint in ms; a negative or non-finite one is none. */

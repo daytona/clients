@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"net/http"
+	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -128,10 +129,25 @@ func postCreate(cmd *cobra.Command, a *app.App, req any, headers http.Header) er
 		return err
 	}
 	var created api.Raw[gen.SandboxCreateOperation]
-	if err := home.DoWithHeaders(cmd.Context(), http.MethodPost, path, nil, headers, req, &created); err != nil {
+	var retryTime time.Duration
+	attempt := func() error {
+		return home.DoWithHeaders(cmd.Context(), http.MethodPost, path, nil, headers, req, &created)
+	}
+	if path == "/sandboxes" && !a.Globals.NoWait {
+		timeout, parseErr := workload.ParseTimeout(a.Globals.Timeout)
+		if parseErr != nil {
+			return parseErr
+		}
+		remaining, retryErr := home.RetryCapacity(cmd.Context(), timeout, attempt)
+		err = retryErr
+		retryTime = timeout - remaining
+	} else {
+		err = attempt()
+	}
+	if err != nil {
 		return withRetryKeyHint(err, headers.Get("Idempotency-Key"))
 	}
-	return printCreatedSandbox(cmd, a, home, workload.NewCatalogCache(), created)
+	return printCreatedSandbox(cmd, a, home, retryTime, created)
 }
 
 func newCreateSurfaceCommand(sf createSurface) *cobra.Command {

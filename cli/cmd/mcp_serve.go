@@ -29,7 +29,7 @@ func newMCPServeCommand() *cobra.Command {
 	command := &cobra.Command{
 		Use: "serve", Short: "Serve the Daytona MCP over HTTP using each request's bearer",
 		Long: "Serve stateless Streamable HTTP. Every request supplies its own API key or hosted OAuth token; the local sign-in is never used.\n\n" +
-			"Hosted operator settings (outside the client stability promise): DAYTONA_MCP_OAUTH_ISSUER, DAYTONA_MCP_OAUTH_CLIENT_ID, DAYTONA_MCP_OAUTH_CLIENT_SECRET, DAYTONA_MCP_API_RESOURCE, DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE, DAYTONA_MCP_RELAY_SECRET.\n\n" +
+			"Hosted operator settings (outside the client stability promise): DAYTONA_MCP_OAUTH_ISSUER, DAYTONA_MCP_OAUTH_CLIENT_ID, DAYTONA_MCP_OAUTH_CLIENT_SECRET, DAYTONA_MCP_API_RESOURCE, DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE, DAYTONA_MCP_RELAY_SECRET, DAYTONA_MCP_POSTHOG_TOKEN, DAYTONA_MCP_POSTHOG_HOST.\n\n" +
 			"With --sandbox-token-issuer, it serves the Sandbox MCP instead, beside a toolbox proxy: POST /toolbox/<sandbox id>/mcp with a sandbox access token, which it verifies against --sandbox-token-jwks-url and forwards to the proxy named by --toolbox-upstream. It then serves nothing of the Daytona MCP and needs no API URL.\n\n" + mcpSetup,
 		Args: cobra.NoArgs,
 		// The root hook opens a writable credential store and installs sign-in
@@ -100,8 +100,12 @@ func newMCPServeCommand() *cobra.Command {
 					AdvertiseScope: advertiseScope,
 				},
 				RelaySecret: strings.TrimSpace(os.Getenv("DAYTONA_MCP_RELAY_SECRET")),
-				Sandbox:     sandbox,
-				Logger:      slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level})),
+				Analytics: httpserve.AnalyticsConfig{
+					Token: strings.TrimSpace(os.Getenv("DAYTONA_MCP_POSTHOG_TOKEN")),
+					Host:  strings.TrimSpace(os.Getenv("DAYTONA_MCP_POSTHOG_HOST")),
+				},
+				Sandbox: sandbox,
+				Logger:  slog.New(slog.NewJSONHandler(cmd.ErrOrStderr(), &slog.HandlerOptions{Level: level})),
 			}
 			handler, err := httpserve.New(cmd.Context(), config)
 			if err != nil {
@@ -131,6 +135,7 @@ func newMCPServeCommand() *cobra.Command {
 var hostedSettings = []string{
 	"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_CLIENT_ID", "DAYTONA_MCP_OAUTH_CLIENT_SECRET",
 	"DAYTONA_MCP_API_RESOURCE", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET",
+	"DAYTONA_MCP_POSTHOG_TOKEN", "DAYTONA_MCP_POSTHOG_HOST",
 }
 
 // mcpSandboxConfig returns the Sandbox MCP configuration, or nil when

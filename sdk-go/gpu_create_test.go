@@ -328,7 +328,7 @@ func TestCreateGPU_sendsLinuxSizingAndNeverLinuxOnlyFields(t *testing.T) {
 	blockAll := true
 	// When
 	_, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{
-		Resources:     &Resources{CPU: 4, CPUMax: &cpuMax, MemoryGiB: 16, DiskGiB: 50},
+		Resources:     &Resources{CPU: 4, CPUMax: &cpuMax, MemoryMiB: 16384, DiskMiB: 51200},
 		User:          "root",
 		NetworkPolicy: &NetworkPolicySpec{BlockAll: &blockAll},
 	})

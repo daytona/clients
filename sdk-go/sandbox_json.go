@@ -14,6 +14,7 @@ func (s *Sandbox) ToJSON() SandboxHandleJSON {
 		SandboxID: s.ID(), Name: knownJSONText(info.Name, info.jsonKnown.name),
 		State: info.State, RawState: info.RawState, Region: info.Region,
 		CPUMax: info.Resources.CPUMax, MemoryMax: info.Resources.MemoryMaxGiB, DiskMax: info.Resources.DiskMaxGiB,
+		MemoryMaxMiB: info.Resources.MemoryMaxMiB, DiskMaxMiB: info.Resources.DiskMaxMiB,
 		SandboxClass: info.Class, RawSandboxClass: info.RawClass, Persistent: info.Persistent, Spot: info.Spot,
 		SpotEvictedAt:   snapshotTimestamp(info.SpotEvictedAt, info.spotEvictedAtWire),
 		GPUCount:        clonePointer(info.GPUCount),
@@ -55,6 +56,7 @@ func (s *Sandbox) ToJSON() SandboxHandleJSON {
 	}
 	if info.jsonKnown.resources {
 		result.CPU, result.Memory, result.Disk = &info.Resources.CPU, &info.Resources.MemoryGiB, &info.Resources.DiskGiB
+		result.MemoryMiB, result.DiskMiB = &info.Resources.MemoryMiB, &info.Resources.DiskMiB
 	}
 	return result
 }

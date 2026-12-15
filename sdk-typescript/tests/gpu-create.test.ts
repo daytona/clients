@@ -117,7 +117,7 @@ it.each([
   [503, 'SERVICE_UNAVAILABLE', ServiceUnavailableError],
 ] as const)('throws the typed API error for %d %s', async (status, code, errorClass) => {
   await withApi([{ status, body: { code, source: 'DAYTONA_API', message: 'nope' } }], async (_api, client) => {
-    await expect(client.v2.createGpu('img_abc', { gpuType: 'gb10' })).rejects.toBeInstanceOf(errorClass)
+    await expect(client.v2.createGpu('img_abc', { gpuType: 'gb10', waitSeconds: 0 })).rejects.toBeInstanceOf(errorClass)
   })
 })
 
@@ -137,7 +137,7 @@ it('lists the contract GpuType values, no more, no fewer', () => {
 it('sends Linux sizing and never Linux-only fields', async () => {
   await withApi([{ status: 202, body: CREATED }], async (api, client) => {
     await client.v2.createGpu('img_abc', {
-      resources: { cpu: 4, cpuMax: 8, memory: 16, disk: 50 },
+      resources: { cpu: 4, cpuMax: 8, memoryMib: 16384, diskMib: 51200 },
       user: 'root',
       networkPolicy: { blockAll: true },
     })

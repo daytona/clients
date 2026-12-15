@@ -805,6 +805,13 @@ Hosted OAuth uses operator settings `DAYTONA_MCP_OAUTH_ISSUER`,
 `DAYTONA_MCP_RELAY_SECRET`. These are
 deployment settings, not ordinary client configuration or part of the
 2.x stability promise. Never put their secret values in client setup.
+`DAYTONA_MCP_POSTHOG_TOKEN` (a PostHog project token) turns on tool-call
+analytics: one `$mcp_tool_call` event per call with the tool name, outcome,
+error category, duration, client name and version, and the caller's user or
+API key ID and organization. It never sends tool arguments, results or error
+text, creates no person profile, and adds no arguments to the tools.
+`DAYTONA_MCP_POSTHOG_HOST` overrides the ingestion host
+(default `https://us.i.posthog.com`). Unset, nothing is sent.
 `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` (exactly `true` or `false`) lists the
 sandbox access scope, `sandboxes-access`, with `offline_access` in the
 protected resource metadata's `scopes_supported` and in the `401` challenge's
@@ -953,7 +960,8 @@ daytona mcp serve --listen 0.0.0.0:8099 \
   mode, and so is every hosted Daytona MCP setting
   (`DAYTONA_MCP_OAUTH_ISSUER`, `DAYTONA_MCP_OAUTH_CLIENT_ID`,
   `DAYTONA_MCP_OAUTH_CLIENT_SECRET`, `DAYTONA_MCP_API_RESOURCE`,
-  `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE`, `DAYTONA_MCP_RELAY_SECRET`): the
+  `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE`, `DAYTONA_MCP_RELAY_SECRET`,
+  `DAYTONA_MCP_POSTHOG_TOKEN`, `DAYTONA_MCP_POSTHOG_HOST`): the
   server exits at startup with an error that names the variable, so an
   environment shared with a hosted Daytona MCP needs those unset here.
 - `--toolbox-upstream HOST=URL` sends a toolbox host's requests to its own
@@ -1083,8 +1091,9 @@ never prompts:
   reference that image was pulled or built from. `--spot`
   selects spot sandboxes and `--spot=false` on-demand ones.
 - Sizes are MiB in the CLI (`--memory`, `--disk`, `--memory-max`,
-  `--disk-max`, and `sandbox search --min-memory` / `--max-disk` …), while
-  the SDKs take GiB (`--memory 2048` is `memory=2` / `memory: 2`). Volume
+  `--disk-max`, and `sandbox search --min-memory` / `--max-disk` …), as in
+  the API, the SDKs and the MCP tools (`--memory 2048` is `memory_mib=2048` /
+  `memoryMib: 2048`). Volume
   sizes are GiB everywhere (`volume create --size-gib`). Linux sandboxes take
   `--cpu` (cores, 1 core = 2 vCPUs); macOS sandboxes take `--cores` (one Mac
   CPU each).
@@ -1151,6 +1160,19 @@ never prompts:
   accepted resource immediately. `sandbox create*`, `start`, `stop`, `pause`,
   `resume`, `fork` and `delete` print the sandbox as `sandbox get` does in both
   modes. With `--no-wait` the sandbox is read once right after the request.
+  `sandbox create`, `start` and `resume` retry HTTP capacity refusals
+  (503 with any code/source, or 429 except `LIMIT_EXCEEDED`) within
+  `--timeout`. Refused attempts and retry pauses reduce the readiness budget;
+  the accepted request's duration does not. Network failures and other statuses are not
+  retried. The body's non-negative `retryAfterMs`, then `retry_after_seconds` hint,
+  then a non-negative `Retry-After` header (seconds or HTTP date), sets the pause;
+  zero or an expired valid HTTP date retries immediately.
+  Without a valid hint, pauses double from 1s to a 10s maximum. A pause that cannot fit
+  returns the last refusal. An admitted POST keeps its ordinary request
+  timeout and caller context; the retry budget never cancels it.
+  `sandbox create` retains its server hold and reuses its body and idempotency
+  key across retries. `--no-wait` disables retries. Other create commands
+  do not retry capacity refusals. `--debug` reports each retry on stderr.
   If a delete has already removed the sandbox, the API's `{"id", "status"}` is
   printed instead; if a create's read fails, `{"id", "name", "status"}` from the
   create's answer is printed with a warning on stderr. No lifecycle
