@@ -1705,7 +1705,9 @@ TypeScript tool).
   as `destroyed`. Go returns the accepted non-nil handle together with the
   error. A spent budget or a failed SDK read still returns the handle.
   A failed sandbox retains its name-derived idempotency key until deleted,
-  so a named create returns the same failure until the caller deletes it.
+  so the same named create request (same options) at the same regional API
+  endpoint returns the same failure until the caller deletes it. Changed
+  options give 409; an explicit idempotency key wins over the name-derived key.
   `fork()` returns the handle however its wait ends with an SDK error:
   budget spent, terminal state, or a failed read (any `DaytonaError`).
   The fallback batch rounds retry a transient failure

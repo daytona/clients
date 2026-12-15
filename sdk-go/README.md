@@ -74,8 +74,10 @@ returns `*daytona.SandboxTerminalStateError`, even with `daytona.NoWait`.
 It carries `SandboxID`, `Operation` (`"create"`), `State`, `RawState` and
 `Reason`; all operations' terminal-state errors carry `SandboxID`.
 Use the non-nil handle or recover it with `client.Get(ctx, failure.SandboxID, nil)`.
-A name derives a stable idempotency key: repeating that name returns the same
-sandbox, even after failure, until it is deleted.
+A name derives a stable idempotency key: repeating the same request (same
+options) at the same regional API endpoint returns the same sandbox, even
+after failure, until it is deleted. Changed options give 409; an explicit
+idempotency key wins over the name-derived key.
 
 ## Persistence
 
