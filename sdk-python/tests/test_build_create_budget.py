@@ -83,7 +83,7 @@ async def test_create_budget_counts_queue_time_when_image_becomes_ready(
         client.images._transport = transport
         # When the build-then-create call reaches the sandbox request.
         await client.create_from_build(
-            ImageBuilder.from_registry("alpine"),
+            ImageBuilder.from_dockerfile("FROM alpine"),
             wait_seconds=0,
             create_timeout_seconds=budget,
         )
@@ -152,7 +152,7 @@ async def test_no_sandbox_is_created_when_a_build_wait_budget_runs_out(
         # When the build-then-create call waits for the image.
         with pytest.raises(ImageBuildTimeoutError) as raised:
             await client.create_from_build(
-                ImageBuilder.from_registry("alpine"),
+                ImageBuilder.from_dockerfile("FROM alpine"),
                 wait_seconds=0,
                 create_timeout_seconds=60,
                 build_timeout=build_timeout,
@@ -169,9 +169,46 @@ async def test_no_sandbox_is_created_when_a_build_wait_budget_runs_out(
     assert api.holds == holds
 
 
-def test_generated_sync_create_uses_the_same_build_queue_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.anyio
+async def test_registry_import_keeps_create_timeout_after_pending_past_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given a bare registry import still pending after its sandbox create timeout.
+    api = BuildAPI([(100, "pending"), (200, "ready")], run=None)
+    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: api.now)
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(api.handle)) as http,
+        AsyncDaytona(DaytonaConfig(api_key="offline")) as client,
+    ):
+        await client._api.close()
+        transport = AsyncTransport("https://api.test", "offline", client=http)
+        client._api = transport
+        client.images._transport = transport
+        # When pulling and conversion outlast that timeout.
+        await client.create_from_build(
+            ImageBuilder.from_registry("alpine"), wait_seconds=0, create_timeout_seconds=60
+        )
+    # Then the import finishes and sandbox capacity still gets the full budget.
+    assert len(api.creates) == 1
+    assert api.creates[0]["create_timeout_seconds"] == 60
+
+
+@pytest.mark.parametrize(
+    ("builder", "observations", "run", "expected"),
+    [
+        (ImageBuilder.from_dockerfile("FROM alpine"), [(100, "building"), (400, "ready")], 300, 500),
+        (ImageBuilder.from_registry("alpine"), [(700, "pending"), (800, "ready")], None, 600),
+    ],
+)
+def test_generated_sync_create_uses_the_same_build_queue_budget(
+    monkeypatch: pytest.MonkeyPatch,
+    builder: ImageBuilder,
+    observations: list[tuple[float, str]],
+    run: int | None,
+    expected: int,
+) -> None:
     # Given a generated sync client using the same fake HTTP and monotonic clock.
-    api = BuildAPI([(100, "building"), (400, "ready")])
+    api = BuildAPI(observations, run)
     monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: api.now)
     with Daytona(DaytonaConfig(api_key="offline")) as client:
         http = httpx.AsyncClient(transport=httpx.MockTransport(api.handle))
@@ -181,10 +218,8 @@ def test_generated_sync_create_uses_the_same_build_queue_budget(monkeypatch: pyt
         client._impl.images._transport = transport
         try:
             # When the sync build-then-create call waits for the image.
-            client.create_from_build(
-                ImageBuilder.from_registry("alpine"), wait_seconds=0, create_timeout_seconds=600
-            )
+            client.create_from_build(builder, wait_seconds=0, create_timeout_seconds=600)
         finally:
             client._bridge.call(http.aclose)
     # Then its sandbox request carries the same reduced budget.
-    assert api.creates[0]["create_timeout_seconds"] == 500
+    assert api.creates[0]["create_timeout_seconds"] == expected

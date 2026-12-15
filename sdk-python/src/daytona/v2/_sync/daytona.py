@@ -324,6 +324,8 @@ class Daytona:
         waiting for a builder and then for sandbox capacity. The build's run
         time is not counted. Omitted or ``None`` leaves the server default,
         and ``-1`` the server maximum, for the sandbox step only.
+        Bare registry imports keep the full create timeout because pull and
+        conversion time cannot be separated from queue time.
 
         ``persistent=True`` keeps disk across stop/start and memory and processes
         across pause/resume. Linux stop/start, pause/resume and fork

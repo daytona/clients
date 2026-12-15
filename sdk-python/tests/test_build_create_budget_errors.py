@@ -64,7 +64,7 @@ async def test_build_wait_preserves_failure_provenance_with_a_create_budget(
         # When build-then-create encounters that failure under both budgets.
         with pytest.raises(RequestTimeoutError) as raised:
             await client.create_from_build(
-                ImageBuilder.from_registry("alpine"),
+                ImageBuilder.from_dockerfile("FROM alpine"),
                 wait_seconds=0,
                 create_timeout_seconds=60,
                 build_timeout=build_timeout,

@@ -820,6 +820,8 @@ class AsyncDaytona:
         waiting for a builder and then for sandbox capacity. The build's run
         time is not counted. Omitted or ``None`` leaves the server default,
         and ``-1`` the server maximum, for the sandbox step only.
+        Bare registry imports keep the full create timeout because pull and
+        conversion time cannot be separated from queue time.
 
         ``persistent=True`` keeps disk across stop/start and memory and processes
         across pause/resume. Linux stop/start, pause/resume and fork
@@ -893,7 +895,9 @@ class AsyncDaytona:
         deadline = None if not build_timeout else started + build_timeout
         queue_budget = (
             BuildQueueBudget(create_timeout_seconds, started, image.id)
-            if create_timeout_seconds is not None and create_timeout_seconds > 0
+            if create_timeout_seconds is not None
+            and create_timeout_seconds > 0
+            and builder._request_source()[0] is None
             else None
         )
         while image.status not in ("ready", "failed", "error"):
