@@ -1,0 +1,207 @@
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+# frozen_string_literal: true
+
+require 'socket'
+require 'tmpdir'
+require 'websocket'
+
+# Loopback server that records each request target as received on the wire.
+# WebSocket upgrades are accepted; a PTY connect gets the `connected` control
+# message, a log stream is closed right away. Plain HTTP requests get `body`.
+class PathIdsServer
+  attr_reader :port
+
+  def initialize(body: 'recording')
+    @body = body
+    @server = TCPServer.new('127.0.0.1', 0)
+    @port = @server.addr[1]
+    @targets = Queue.new
+    @clients = []
+    @thread = Thread.new { loop { serve(@server.accept) } }
+  end
+
+  def targets(count, wait: 5)
+    Array.new(count) { @targets.pop(timeout: wait) }.compact
+  end
+
+  def stop
+    @thread.kill
+    @clients.each { |client| client.close rescue nil } # rubocop:disable Style/RescueModifier
+    @server.close
+  end
+
+  private
+
+  def serve(client)
+    @clients << client
+    request = +''
+    request << client.readpartial(4096) until request.include?("\r\n\r\n")
+    target = request.lines.first.split[1]
+    @targets << target
+    request.match?(/^upgrade: websocket/i) ? upgrade(client, request, target) : respond(client)
+  rescue StandardError
+    nil
+  end
+
+  def respond(client)
+    client.write("HTTP/1.1 200 OK\r\nContent-Length: #{@body.bytesize}\r\nConnection: close\r\n\r\n#{@body}")
+    client.close
+  end
+
+  def upgrade(client, request, target)
+    handshake = WebSocket::Handshake::Server.new
+    handshake << request
+    client.write(handshake.to_s)
+    frame = if target.end_with?('/connect')
+              WebSocket::Frame::Outgoing::Server.new(version: handshake.version, type: :text,
+                                                     data: '{"type":"control","status":"connected"}')
+            else
+              WebSocket::Frame::Outgoing::Server.new(version: handshake.version, type: :close, code: 1000)
+            end
+    client.write(frame.to_s)
+  end
+end
+
+RSpec.describe 'Ids in hand-built toolbox URLs' do
+  unsafe_ids = [
+    '../../../sandbox-b/process/pty/x',
+    '../../../../../sandbox-b/process/session/s/command/c',
+    '..%2F..%2F..%2Fsandbox-b',
+    'x/../../..',
+    'x?follow=false',
+    'x#frag',
+    'a b'
+  ]
+  refused_ids = ['', '.', '..', ' ', "a\xFF".b, nil]
+
+  def encoded(id) = ERB::Util.url_encode(id)
+
+  let(:server) { PathIdsServer.new }
+
+  after { server.stop }
+
+  describe 'computer use recording download' do
+    let(:api_client) do
+      config = double('Configuration', base_url: "http://127.0.0.1:#{server.port}/toolbox/sandbox-a",
+                                       timeout: 5, verify_ssl: true, verify_ssl_host: true)
+      double('ApiClient', config:, default_headers: { 'Authorization' => 'Bearer token' })
+    end
+    let(:recording) do
+      Daytona::ComputerUse::Recording.new(sandbox_id: 'sandbox-a', toolbox_api: double('ComputerUseApi', api_client:))
+    end
+
+    unsafe_ids.each do |id|
+      it "keeps #{id.inspect} in one segment under the sandbox prefix" do
+        Dir.mktmpdir do |dir|
+          path = File.join(dir, 'recording.mp4')
+
+          recording.download(id:, local_path: path)
+
+          expect(server.targets(1)).to eq(["/toolbox/sandbox-a/computeruse/recordings/#{encoded(id)}/download"])
+          expect(File.binread(path)).to eq('recording')
+        end
+      end
+    end
+
+    refused_ids.each do |id|
+      it "refuses #{id.inspect} before any request and keeps an existing local file" do
+        Dir.mktmpdir do |dir|
+          path = File.join(dir, 'recording.mp4')
+          File.write(path, 'kept')
+
+          expect { recording.download(id:, local_path: path) }.to raise_error(Daytona::Sdk::BadRequestError)
+          expect(server.targets(1, wait: 0.2)).to be_empty
+          expect(File.read(path)).to eq('kept')
+        end
+      end
+    end
+  end
+
+  describe Daytona::Process do
+    let(:toolbox_api) do
+      instance_double(DaytonaToolboxApiClient::ProcessApi,
+                      api_client: double('ApiClient', default_headers: { 'Authorization' => 'Bearer token' }))
+    end
+    let(:preview_link) { double('PreviewUrl', url: "http://127.0.0.1:#{server.port}", token: 'tok') }
+    let(:process) do
+      described_class.new(sandbox_id: 'sandbox-a', toolbox_api:, get_preview_link: proc { |_port| preview_link })
+    end
+
+    unsafe_ids.each do |id|
+      it "connects PTY #{id.inspect} as one segment and the handle reuses the id" do
+        allow(toolbox_api).to receive(:resize_pty_session)
+        allow(toolbox_api).to receive(:delete_pty_session)
+
+        handle = process.connect_pty_session(id)
+        handle.resize(Daytona::PtySize.new(cols: 100, rows: 30))
+        handle.kill
+        handle.disconnect
+
+        expect(server.targets(1)).to eq(["/process/pty/#{encoded(id)}/connect"])
+        expect(toolbox_api).to have_received(:resize_pty_session).with(id, anything)
+        expect(toolbox_api).to have_received(:delete_pty_session).with(id)
+      end
+
+      it "streams session command logs for #{id.inspect} as one segment" do
+        process.get_session_command_logs_async(session_id: id, command_id: id, on_stdout: ->(_) {},
+                                               on_stderr: ->(_) {})
+
+        expect(server.targets(1)).to eq(["/process/session/#{encoded(id)}/command/#{encoded(id)}/logs?follow=true"])
+      end
+    end
+
+    it 'keeps plain ids unchanged' do
+      process.connect_pty_session('my-pty_1.0~x').disconnect
+      process.get_session_command_logs_async(session_id: 'sess-1', command_id: '3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b',
+                                             on_stdout: ->(_) {}, on_stderr: ->(_) {})
+
+      expect(server.targets(2)).to eq(
+        ['/process/pty/my-pty_1.0~x/connect',
+         '/process/session/sess-1/command/3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b/logs?follow=true']
+      )
+    end
+
+    refused_ids.each do |id|
+      it "refuses #{id.inspect} before any request" do
+        expect { process.connect_pty_session(id) }.to raise_error(Daytona::Sdk::BadRequestError)
+        expect do
+          process.get_session_command_logs_async(session_id: id, command_id: 'c1', on_stdout: ->(_) {},
+                                                 on_stderr: ->(_) {})
+        end.to raise_error(Daytona::Sdk::BadRequestError)
+        expect do
+          process.get_session_command_logs_async(session_id: 's1', command_id: id, on_stdout: ->(_) {},
+                                                 on_stderr: ->(_) {})
+        end.to raise_error(Daytona::Sdk::BadRequestError)
+        expect(server.targets(1, wait: 0.2)).to be_empty
+      end
+    end
+  end
+
+  describe 'node session log stream' do
+    let(:stream_class) { Daytona.const_get(:NodeLogStream) }
+    let(:node) do
+      api_client = double('api_client', default_headers: {},
+                                        config: double(base_url: 'https://node.example/toolbox/sandbox-a'))
+      double('node', rank: 0, process_api: double(api_client:))
+    end
+
+    unsafe_ids.each do |id|
+      it "keeps command id #{id.inspect} in one segment under the sandbox prefix" do
+        stream = stream_class.new(node, 'daytona-nodes-exec-1', id, double('deadline'), {})
+
+        url = stream.instance_variable_get(:@url)
+        expect(url.path).to eq("/toolbox/sandbox-a/process/session/daytona-nodes-exec-1/command/#{encoded(id)}/logs")
+        expect(URI.parse('https://node.example/').merge(url.path).path).to eq(url.path)
+      end
+    end
+
+    refused_ids.each do |id|
+      it "refuses command id #{id.inspect}" do
+        expect { stream_class.new(node, 'daytona-nodes-exec-1', id, double('deadline'), {}) }
+          .to raise_error(Daytona::Sdk::BadRequestError)
+      end
+    end
+  end
+end

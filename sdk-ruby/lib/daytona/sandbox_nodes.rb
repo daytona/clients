@@ -530,7 +530,9 @@ module Daytona
       @headers = client.default_headers.dup
       @url = URI.parse(client.config.base_url)
       @url.scheme = @url.scheme == 'https' ? 'wss' : 'ws'
-      @url.path = "#{@url.path.sub(%r{/+$}, '')}/process/session/#{session}/command/#{command}/logs"
+      session_segment = Util.path_segment(session, 'session_id')
+      command_segment = Util.path_segment(command, 'command_id')
+      @url.path = "#{@url.path.sub(%r{/+$}, '')}/process/session/#{session_segment}/command/#{command_segment}/logs"
       @url.query = 'follow=true'
       @completion = Queue.new
       @lock = Mutex.new

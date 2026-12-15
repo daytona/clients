@@ -266,10 +266,12 @@ module Daytona
     #     on_stderr: ->(log) { puts "[STDERR]: #{log}" }
     #   )
     def get_session_command_logs_async(session_id:, command_id:, on_stdout:, on_stderr:) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+      session_segment = Util.path_segment(session_id, 'session_id')
+      command_segment = Util.path_segment(command_id, 'command_id')
       preview_link = get_preview_link.call(WS_PORT)
       url = URI.parse(preview_link.url)
       url.scheme = url.scheme == 'https' ? 'wss' : 'ws'
-      url.path = "/process/session/#{session_id}/command/#{command_id}/logs"
+      url.path = "/process/session/#{session_segment}/command/#{command_segment}/logs"
       url.query = 'follow=true'
 
       completion_queue = Queue.new
@@ -527,10 +529,11 @@ module Daytona
     #
     # @raise [Daytona::Sdk::Error] If the PTY session doesn't exist or connection fails.
     def connect_pty_session(session_id) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
+      session_segment = Util.path_segment(session_id, 'session_id')
       preview_link = get_preview_link.call(WS_PORT)
       url = URI.parse(preview_link.url)
       url.scheme = url.scheme == 'https' ? 'wss' : 'ws'
-      url.path = "/process/pty/#{session_id}/connect"
+      url.path = "/process/pty/#{session_segment}/connect"
 
       headers = toolbox_api.api_client.default_headers.dup.merge(
         'X-Daytona-Preview-Token' => preview_link.token

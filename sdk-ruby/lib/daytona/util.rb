@@ -3,6 +3,7 @@
 
 # frozen_string_literal: true
 
+require 'erb'
 require 'net/http'
 
 module Daytona
@@ -102,6 +103,28 @@ module Daytona
         @output = { stdout: ''.b, stderr: ''.b }
         output
       end
+    end
+
+    # Encodes an id for a hand-built toolbox URL as exactly one path segment.
+    #
+    # `/`, `?`, `#`, `%` and every other reserved character are percent-encoded,
+    # so the id cannot add segments, a query or a fragment.
+    #
+    # @param value [String] The id to place in the path.
+    # @param name [String] Argument name used in the error message.
+    # @return [String] The encoded segment.
+    # @raise [Daytona::Sdk::BadRequestError] Before any request, if the value is
+    #   not a string, is not valid UTF-8, is empty or whitespace only, or is `.`
+    #   or `..` (URL resolution would drop or collapse it).
+    def self.path_segment(value, name)
+      raise Sdk::BadRequestError, "#{name} must be a string" unless value.is_a?(String)
+
+      utf8 = value.dup.force_encoding(Encoding::UTF_8)
+      raise Sdk::BadRequestError, "#{name} must be valid UTF-8" unless utf8.valid_encoding?
+      raise Sdk::BadRequestError, "#{name} must be a non-empty string" if utf8.strip.empty?
+      raise Sdk::BadRequestError, "#{name} must not be '.' or '..'" if ['.', '..'].include?(utf8)
+
+      ERB::Util.url_encode(utf8)
     end
 
     # @param uri [URI]
