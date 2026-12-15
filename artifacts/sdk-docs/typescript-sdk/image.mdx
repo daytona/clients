@@ -103,7 +103,12 @@ context, are not uploaded.
 **Parameters**:
 
 - `path` _string_ - The path to the Dockerfile.
-- `options?` _###### strictContext?_ - `boolean`
+- `options?` _Options for reading the Dockerfile._
+- `strictContext?` _boolean_ - When true, a COPY source that resolves outside the
+    Dockerfile's directory is rejected instead of read. The Dockerfile itself is covered too: a
+    Dockerfile that resolves outside its own directory, for example a symbolic link to a file
+    elsewhere, is rejected before it is read. Sources that legitimately live elsewhere belong in
+    addLocalFile or addLocalDir.
 
 
 **Returns**:

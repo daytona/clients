@@ -299,19 +299,23 @@ module Daytona
       # @param path [String] The path to the Dockerfile
       # @param strict_context [Boolean] When true, a COPY source that resolves outside the
       #   Dockerfile's directory is rejected instead of read. Sources that legitimately live
-      #   elsewhere belong in add_local_file or add_local_dir
+      #   elsewhere belong in add_local_file or add_local_dir. The Dockerfile itself is covered
+      #   too: a Dockerfile that resolves outside its own directory, for example a symbolic link
+      #   to a file elsewhere, is rejected before it is read
       # @return [Image] The image with the Dockerfile added
       #
       # @example
       #   image = Image.from_dockerfile("Dockerfile")
       def from_dockerfile(path, strict_context: false) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
         path = Pathname.new(File.expand_path(path))
-        dockerfile = path.read
-        img = new(dockerfile: dockerfile)
 
         # Remove dockerfile filename from path
         path_prefix = path.to_s.delete_suffix(path.basename.to_s)
         real_root = strict_root(path_prefix, strict_context)
+        ensure_within_build_context(real_root, path.to_s)
+
+        dockerfile = path.read
+        img = new(dockerfile: dockerfile)
         dockerignore_path = dockerignore_for(path)
 
         extract_copy_sources(dockerfile, path_prefix, real_root).each do |context_path, original_path|

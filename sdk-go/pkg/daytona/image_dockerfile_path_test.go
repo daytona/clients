@@ -252,6 +252,58 @@ func TestFromDockerfilePathStrictContext(t *testing.T) {
 	})
 }
 
+func TestFromDockerfilePathStrictContextCoversTheDockerfile(t *testing.T) {
+	setup := func(t *testing.T, target string) (string, string) {
+		t.Helper()
+		root := t.TempDir()
+		writeTestFile(t, filepath.Join(root, "outside.txt"), "FROM alpine\n")
+		require.NoError(t, os.MkdirAll(filepath.Join(root, "repo"), 0o755))
+		if target == "" {
+			target = filepath.Join(root, "outside.txt")
+		}
+		dockerfile := filepath.Join(root, "repo", "Dockerfile")
+		if err := os.Symlink(target, dockerfile); err != nil {
+			t.Skipf("symlinks are not available: %v", err)
+		}
+		return root, dockerfile
+	}
+
+	for name, target := range map[string]string{"relative link": filepath.Join("..", "outside.txt"), "absolute link": ""} {
+		t.Run(name, func(t *testing.T) {
+			_, dockerfile := setup(t, target)
+
+			_, err := FromDockerfilePath(dockerfile, options.WithStrictContext())
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "forbidden path outside the build context")
+
+			img, err := FromDockerfilePath(dockerfile)
+			require.NoError(t, err)
+			assert.Equal(t, "FROM alpine\n", img.Dockerfile())
+		})
+	}
+
+	t.Run("link inside the directory", func(t *testing.T) {
+		root, dockerfile := setup(t, "build.Dockerfile")
+		writeTestFile(t, filepath.Join(root, "repo", "build.Dockerfile"), "FROM debian\n")
+
+		img, err := FromDockerfilePath(dockerfile, options.WithStrictContext())
+		require.NoError(t, err)
+		assert.Equal(t, "FROM debian\n", img.Dockerfile())
+	})
+
+	t.Run("directory reached through a link", func(t *testing.T) {
+		root := t.TempDir()
+		writeDockerfile(t, filepath.Join(root, "repo", "Dockerfile"), "FROM debian\n")
+		if err := os.Symlink(filepath.Join(root, "repo"), filepath.Join(root, "repo-link")); err != nil {
+			t.Skipf("symlinks are not available: %v", err)
+		}
+
+		img, err := FromDockerfilePath(filepath.Join(root, "repo-link", "Dockerfile"), options.WithStrictContext())
+		require.NoError(t, err)
+		assert.Equal(t, "FROM debian\n", img.Dockerfile())
+	})
+}
+
 func TestFromDockerfilePathRejectsAMissingDockerfileOrADirectory(t *testing.T) {
 	_, err := FromDockerfilePath(filepath.Join(t.TempDir(), "Dockerfile"))
 	require.Error(t, err)

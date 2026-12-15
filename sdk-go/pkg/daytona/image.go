@@ -116,7 +116,8 @@ func FromDockerfile(dockerfile string) *DockerImage {
 // Dockerfile, or else by ".dockerignore" in the context, are not uploaded.
 //
 // Optional parameters can be configured using functional options:
-//   - [options.WithStrictContext]: Reject COPY sources that resolve outside the build context
+//   - [options.WithStrictContext]: Reject COPY sources, and the Dockerfile itself, when they
+//     resolve outside the build context
 //
 // Example:
 //
@@ -145,25 +146,28 @@ func FromDockerfilePath(path string, opts ...func(*options.FromDockerfilePath)) 
 	if !info.Mode().IsRegular() {
 		return nil, errors.NewDaytonaError(fmt.Sprintf("Dockerfile path %s exists but is not a file", path), 0, nil)
 	}
-	content, err := os.ReadFile(absPath)
-	if err != nil {
-		return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to read Dockerfile %s: %v", path, err), 0, nil)
-	}
-
-	img := FromDockerfile(string(content))
 	contextDir := filepath.Dir(absPath)
-	// Like Docker, a Dockerfile-specific ignore file takes precedence over the context's one.
-	dockerignorePath := absPath + ".dockerignore"
-	if ignoreInfo, err := os.Stat(dockerignorePath); err != nil || !ignoreInfo.Mode().IsRegular() {
-		dockerignorePath = filepath.Join(contextDir, ".dockerignore")
-	}
-
 	realRoot := ""
 	if fromOpts.StrictContext {
 		realRoot, err = filepath.EvalSymlinks(contextDir)
 		if err != nil {
 			return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to resolve build context %s: %v", contextDir, err), 0, nil)
 		}
+		if err := ensureWithinBuildContext(realRoot, absPath); err != nil {
+			return nil, err
+		}
+	}
+
+	content, err := os.ReadFile(absPath)
+	if err != nil {
+		return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to read Dockerfile %s: %v", path, err), 0, nil)
+	}
+
+	img := FromDockerfile(string(content))
+	// Like Docker, a Dockerfile-specific ignore file takes precedence over the context's one.
+	dockerignorePath := absPath + ".dockerignore"
+	if ignoreInfo, err := os.Stat(dockerignorePath); err != nil || !ignoreInfo.Mode().IsRegular() {
+		dockerignorePath = filepath.Join(contextDir, ".dockerignore")
 	}
 
 	sources, err := extractCopySources(string(content), contextDir, realRoot)

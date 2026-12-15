@@ -465,6 +465,12 @@ export class Image {
    * context, are not uploaded.
    *
    * @param {string} path - The path to the Dockerfile.
+   * @param {Object} [options] - Options for reading the Dockerfile.
+   * @param {boolean} [options.strictContext] - When true, a COPY source that resolves outside the
+   * Dockerfile's directory is rejected instead of read. The Dockerfile itself is covered too: a
+   * Dockerfile that resolves outside its own directory, for example a symbolic link to a file
+   * elsewhere, is rejected before it is read. Sources that legitimately live elsewhere belong in
+   * addLocalFile or addLocalDir.
    * @returns {Image} The Image instance.
    *
    * @example
@@ -483,6 +489,11 @@ export class Image {
       throw new DaytonaInvalidArgumentError(`Dockerfile path ${path} exists but is not a file`)
     }
 
+    const strictContext = options?.strictContext ?? false
+    if (strictContext) {
+      Image.ensureWithinBuildContext(fs, Image.resolveRealPath(fs, pathe.dirname(expandedPath)), expandedPath)
+    }
+
     const dockerfileContent = fs.readFileSync(expandedPath, 'utf-8')
     const img = new Image()
     img._dockerfile = dockerfileContent
@@ -495,11 +506,7 @@ export class Image {
     // Remove dockerfile filename from path to get the path prefix
     const pathPrefix = pathe.dirname(expandedPath) + pathe.sep
 
-    for (const [contextPath, originalPath] of Image.extractCopySources(
-      dockerfileContent,
-      pathPrefix,
-      options?.strictContext ?? false,
-    )) {
+    for (const [contextPath, originalPath] of Image.extractCopySources(dockerfileContent, pathPrefix, strictContext)) {
       let archiveBasePath = contextPath
       if (!originalPath.startsWith(pathPrefix)) {
         // Remove the path prefix from the context path to get the archive path

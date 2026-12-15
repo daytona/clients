@@ -163,14 +163,18 @@ public class Image {
      * <p>Like {@link #fromDockerfile(String)}. With {@code strictContext}, a {@code COPY} source that
      * resolves outside the Dockerfile's directory is rejected instead of read. Sources that
      * legitimately live elsewhere belong in {@link #addLocalFile(String, String)} or
-     * {@link #addLocalDir(String, String)}.
+     * {@link #addLocalDir(String, String)}. The Dockerfile itself is covered too: a Dockerfile that
+     * resolves outside its own directory, for example a symbolic link to a file elsewhere, is
+     * rejected before it is read.
      *
      * @param path path to the Dockerfile; a leading {@code ~} is expanded to the user home
-     * @param strictContext whether to reject {@code COPY} sources outside the build context
+     * @param strictContext whether to reject the Dockerfile and {@code COPY} sources that resolve
+     *     outside the build context
      * @return new {@link Image} holding the Dockerfile and its build context sources
      * @throws DaytonaNotFoundException if the Dockerfile does not exist
      * @throws IllegalArgumentException if {@code path} exists but is not a regular file, or
-     *     {@code strictContext} is set and a source lies outside the build context
+     *     {@code strictContext} is set and the Dockerfile or a source lies outside the build
+     *     context
      */
     public static Image fromDockerfile(String path, boolean strictContext) {
         Path dockerfilePath = expandUserHome(path).toAbsolutePath().normalize();
@@ -180,18 +184,7 @@ public class Image {
         if (!Files.isRegularFile(dockerfilePath)) {
             throw new IllegalArgumentException("Dockerfile path " + path + " exists but is not a file");
         }
-        String content;
-        try {
-            content = new String(Files.readAllBytes(dockerfilePath), StandardCharsets.UTF_8);
-        } catch (IOException e) {
-            throw new DaytonaException("Failed to read Dockerfile " + path + ": " + e.getMessage(), e);
-        }
         Path contextDir = dockerfilePath.getParent();
-        // Like Docker, a Dockerfile-specific ignore file takes precedence over the context's one.
-        Path dockerignore = dockerfilePath.resolveSibling(dockerfilePath.getFileName() + ".dockerignore");
-        if (!Files.isRegularFile(dockerignore)) {
-            dockerignore = contextDir.resolve(".dockerignore");
-        }
         Path realRoot = null;
         if (strictContext) {
             try {
@@ -199,6 +192,18 @@ public class Image {
             } catch (IOException e) {
                 throw new DaytonaException("Failed to resolve build context " + contextDir + ": " + e.getMessage(), e);
             }
+            DockerfileSources.ensureWithinBuildContext(realRoot, dockerfilePath);
+        }
+        String content;
+        try {
+            content = new String(Files.readAllBytes(dockerfilePath), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new DaytonaException("Failed to read Dockerfile " + path + ": " + e.getMessage(), e);
+        }
+        // Like Docker, a Dockerfile-specific ignore file takes precedence over the context's one.
+        Path dockerignore = dockerfilePath.resolveSibling(dockerfilePath.getFileName() + ".dockerignore");
+        if (!Files.isRegularFile(dockerignore)) {
+            dockerignore = contextDir.resolve(".dockerignore");
         }
 
         Image image = new Image();

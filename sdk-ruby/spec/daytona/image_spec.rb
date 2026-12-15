@@ -542,6 +542,31 @@ RSpec.describe Daytona::Image do
         .to raise_error(Daytona::Sdk::Error, /forbidden path outside the build context/)
     end
 
+    it 'rejects a Dockerfile linked outside its directory when strict, and reads it by default' do
+      outside = File.join(@tmp, 'outside.txt')
+      File.write(outside, "FROM alpine\n")
+      link = File.join(@context, 'Dockerfile')
+
+      ['../outside.txt', outside].each do |target|
+        FileUtils.rm_f(link)
+        File.symlink(target, link)
+
+        expect { described_class.from_dockerfile(link, strict_context: true) }
+          .to raise_error(Daytona::Sdk::Error, /forbidden path outside the build context/)
+        expect(described_class.from_dockerfile(link).dockerfile).to eq("FROM alpine\n")
+      end
+    end
+
+    it 'allows a Dockerfile linked inside its directory, or in a linked directory, when strict' do
+      File.write(File.join(@context, 'build.Dockerfile'), "FROM debian\n")
+      File.symlink('build.Dockerfile', File.join(@context, 'Dockerfile'))
+      File.symlink(@context, File.join(@tmp, 'repo-link'))
+
+      [File.join(@context, 'Dockerfile'), File.join(@tmp, 'repo-link', 'Dockerfile')].each do |path|
+        expect(described_class.from_dockerfile(path, strict_context: true).dockerfile).to eq("FROM debian\n")
+      end
+    end
+
     it 'allows a source inside the context when strict' do
       File.write(File.join(@context, 'a.txt'), 'a')
 

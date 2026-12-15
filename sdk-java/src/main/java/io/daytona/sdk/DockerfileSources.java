@@ -136,7 +136,7 @@ final class DockerfileSources {
      * parent directory. {@code realRoot} is {@code null} unless the caller asked for a strict build
      * context.
      */
-    private static void ensureWithinBuildContext(Path realRoot, Path candidate) {
+    static void ensureWithinBuildContext(Path realRoot, Path candidate) {
         if (realRoot == null || !Files.exists(candidate, LinkOption.NOFOLLOW_LINKS)) {
             return;
         }

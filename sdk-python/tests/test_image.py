@@ -407,6 +407,61 @@ class TestImageFromDockerfile:
         with pytest.raises(DaytonaError, match="forbidden path outside the build context"):
             Image.from_dockerfile(dockerfile, strict_context=True)
 
+    @pytest.mark.parametrize("absolute_target", [False, True])
+    def test_from_dockerfile_rejects_a_dockerfile_linked_outside_its_directory_when_strict(
+        self, tmp_path, absolute_target
+    ):
+        context = tmp_path / "repo"
+        context.mkdir()
+        outside = tmp_path / "outside.txt"
+        outside.write_text("FROM python:3.12\n")
+        dockerfile = context / "Dockerfile"
+        dockerfile.symlink_to(outside if absolute_target else os.path.join(os.pardir, "outside.txt"))
+
+        with pytest.raises(DaytonaError, match="forbidden path outside the build context"):
+            Image.from_dockerfile(dockerfile, strict_context=True)
+
+    def test_from_dockerfile_reads_a_dockerfile_linked_outside_its_directory_by_default(self, tmp_path):
+        context = tmp_path / "repo"
+        context.mkdir()
+        outside = tmp_path / "outside.txt"
+        outside.write_text("FROM python:3.12\n")
+        dockerfile = context / "Dockerfile"
+        dockerfile.symlink_to(outside)
+
+        img = Image.from_dockerfile(dockerfile)
+
+        assert img.dockerfile() == "FROM python:3.12\n"
+
+    def test_from_dockerfile_allows_a_dockerfile_linked_inside_its_directory_when_strict(self, tmp_path):
+        context = tmp_path / "repo"
+        context.mkdir()
+        (context / "build.Dockerfile").write_text("FROM python:3.12\n")
+        dockerfile = context / "Dockerfile"
+        dockerfile.symlink_to("build.Dockerfile")
+
+        img = Image.from_dockerfile(dockerfile, strict_context=True)
+
+        assert img.dockerfile() == "FROM python:3.12\n"
+
+    def test_from_dockerfile_allows_a_dockerfile_in_a_linked_directory_when_strict(self, tmp_path):
+        context = tmp_path / "repo"
+        context.mkdir()
+        (context / "Dockerfile").write_text("FROM python:3.12\n")
+        (tmp_path / "repo-link").symlink_to(context)
+
+        img = Image.from_dockerfile(tmp_path / "repo-link" / "Dockerfile", strict_context=True)
+
+        assert img.dockerfile() == "FROM python:3.12\n"
+
+    def test_from_dockerfile_allows_a_relative_dockerfile_path_when_strict(self, tmp_path, monkeypatch):
+        (tmp_path / "Dockerfile").write_text("FROM python:3.12\n")
+        monkeypatch.chdir(tmp_path)
+
+        img = Image.from_dockerfile("Dockerfile", strict_context=True)
+
+        assert img.dockerfile() == "FROM python:3.12\n"
+
     def test_from_dockerfile_allows_a_source_inside_the_context_when_strict(self, tmp_path):
         context = tmp_path / "repo"
         context.mkdir()
