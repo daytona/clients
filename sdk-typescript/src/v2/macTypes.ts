@@ -74,6 +74,8 @@ export interface MacReservation {
   readonly autoRenew: boolean
   /** Whether automatic renewal also applies when no sandbox uses the Mac. */
   readonly autoRenewWhenEmpty?: boolean
+  /** Whether pausing a sandbox frees its slot, CPU cores and memory on this Mac. Defaults to false. */
+  readonly pauseReleasesCompute?: boolean
   readonly slotsUsed: number
   readonly model?: string
   readonly capacity?: MacResources

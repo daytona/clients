@@ -2582,7 +2582,7 @@
             ]
           },
           "disk_mib": {
-            "description": "Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).",
+            "description": "Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default disk size, except on a reservation that frees compute on pause, where the default leaves disk room for two whole-Mac memory saves. For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400. The disk, any disk volumes, and required save room must fit the Mac reservation.",
             "format": "int32",
             "minimum": 81920,
             "type": [
@@ -4056,22 +4056,49 @@
         ],
         "type": "object"
       },
+      "GpuType": {
+        "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
+        "enum": [
+          "gb10",
+          "h100"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
       "GpuTypeSelector": {
         "description": "A GPU type slug, or several slugs in order of preference.",
         "oneOf": [
           {
-            "description": "One GPU type slug, for example `h100`.",
-            "maxLength": 32,
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GpuType"
+              },
+              {
+                "maxLength": 32,
+                "type": "string"
+              }
+            ],
+            "description": "One GPU type slug: a `GpuType` value, or another type the platform accepts."
           },
           {
-            "description": "GPU type slugs in order of preference.",
-            "items": {
-              "maxLength": 32,
-              "type": "string"
-            },
-            "maxItems": 8,
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GpuType"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              {
+                "items": {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              }
+            ],
+            "description": "GPU type slugs in order of preference: `GpuType` values, or other types the platform accepts."
           }
         ]
       },
@@ -4121,6 +4148,14 @@
             "example": "python:3.12-slim",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "billed_bytes": {
+            "description": "The storage size the image is billed at, in bytes: its own recorded\nsize plus, for an image captured from a sandbox (`origin` is\n`capture`), the measured data of the captured disk it boots from. A\nmissing part counts as 0, and the sum saturates at the largest 64-bit\nvalue. Null when neither part is recorded; `bytes` can still show a\nsize then, summed from the image's layers, which is not billed. This\nis the size an image is charged at, not whether it is charged: for\nexample, platform images, images that are not `ready`, and images in\na region your organization runs are not charged.",
+            "format": "int64",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -4510,6 +4545,14 @@
             "example": "python:3.12-slim",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "billed_bytes": {
+            "description": "The storage size the image is billed at, in bytes: its own recorded\nsize plus, for an image captured from a sandbox (`origin` is\n`capture`), the measured data of the captured disk it boots from. A\nmissing part counts as 0, and the sum saturates at the largest 64-bit\nvalue. Null when neither part is recorded; `bytes` can still show a\nsize then, summed from the image's layers, which is not billed. This\nis the size an image is charged at, not whether it is charged: for\nexample, platform images, images that are not `ready`, and images in\na region your organization runs are not charged.",
+            "format": "int64",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -5448,7 +5491,7 @@
             "type": "integer"
           },
           "default_size": {
-            "description": "The default size: the cores, memory and disk that a create gives each size field it omits. A create from a captured image gets the image's disk size instead. Null when this Mac model takes no sandbox.",
+            "description": "The model's default CPU cores, memory, and disk size for a create that omits those fields. A reservation that frees compute on pause uses a smaller default disk when needed to leave room for saved memory. A create from a captured image uses the image's disk size instead. Null when this Mac model takes no sandbox.",
             "oneOf": [
               {
                 "type": "null"
@@ -5520,7 +5563,7 @@
         "properties": {
           "cents_per_hour": {
             "description": "The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required.",
-            "example": 135.12,
+            "example": 134.92,
             "format": "double",
             "type": "number"
           },
@@ -5531,7 +5574,7 @@
           },
           "period_cents": {
             "description": "Price of one reservation period in cents, rounded up to a whole cent.\nA purchase or renewal charges for all the periods it buys.",
-            "example": 3243,
+            "example": 3239,
             "format": "int64",
             "type": "integer"
           },
@@ -5570,7 +5613,7 @@
             "type": "boolean"
           },
           "capacity": {
-            "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
+            "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.\nWhen `pause_releases_compute` is true, `disk_mib` is the purchased tenant disk budget before booking individual memory saves, not the catalog's `sandbox_disk_mib` or the largest possible sandbox disk. See `resources_used` for current bookings.",
             "oneOf": [
               {
                 "type": "null"
@@ -5623,6 +5666,10 @@
           "origin": {
             "$ref": "#/components/schemas/MacReservationOrigin",
             "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting."
+          },
+          "pause_releases_compute": {
+            "description": "True when pausing frees a sandbox slot, CPU cores and memory but keeps the sandbox's network identity, disk and saved memory.\nResuming needs a free slot and enough cores and memory. Stopping discards saved memory without waking the sandbox.\nIf this field is absent, treat it as false.",
+            "type": "boolean"
           },
           "pending_mac_started_at": {
             "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
@@ -5688,10 +5735,10 @@
           },
           "resources_used": {
             "$ref": "#/components/schemas/MacResources",
-            "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count."
+            "description": "The cores, memory and disk space in use on this reservation's Mac.\nOn reservations that free compute on pause, this includes the disk space booked for saved memory, but excludes the cores and memory of paused sandboxes."
           },
           "slots_used": {
-            "description": "macOS sandboxes currently occupying this reservation's Mac.",
+            "description": "Sandbox slots in use. Paused sandboxes count only when `pause_releases_compute` is false.",
             "format": "int64",
             "type": "integer"
           },
@@ -9258,6 +9305,17 @@
               "null"
             ]
           },
+          "gpu_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GpuType"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type."
+          },
           "id": {
             "description": "The sandbox ID.",
             "type": "string"
@@ -10737,6 +10795,14 @@
             "description": "When the snapshot was created.",
             "format": "date-time",
             "type": "string"
+          },
+          "disk_bytes": {
+            "description": "The measured disk bytes of a `full` snapshot: the data its disk\ncapture stores, as measured when the snapshot became ready. Null when\nno disk data was measured: a snapshot captured before the measurement\nexisted, a failed measurement, a measurement of 0, or a snapshot that\nis not `full`. A `full` snapshot's billed storage size is\n`memory_bytes` plus `disk_bytes`, a null counting as 0; `bytes` is not\npart of it.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "error": {
             "description": "The failure detail, or null when capture has not failed.",
@@ -31352,7 +31418,7 @@
                 }
               }
             },
-            "description": "The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`).",
+            "description": "The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running (`CONFLICT`), the sandbox was booted from an image this project does not own (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`).",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -31364,6 +31430,24 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The image capture cannot be accepted now, for example while the job queue or the region is unavailable; retry later (`SERVICE_UNAVAILABLE`). The same code answers a sandbox whose image has conflicting owners, which a retry does not fix; contact support.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
           }
         },
         "security": [
@@ -32509,7 +32593,7 @@
                 }
               }
             },
-            "description": "The sandbox is deleted or being deleted (`CONFLICT`)",
+            "description": "The sandbox is deleted, being deleted, failed, or lost (`CONFLICT`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -33369,7 +33453,7 @@
                 }
               }
             },
-            "description": "The sandbox class does not support resuming (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not paused, its saved state is unavailable, or its Mac reservation is ending (`CONFLICT`)",
+            "description": "The sandbox class does not support resuming (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not paused, its saved state is unavailable, or its Mac reservation is ending (`CONFLICT`). If the Mac lacks a free sandbox slot, CPU cores or memory (`NO_FREE_SLOT`), the sandbox remains paused",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -34057,7 +34141,7 @@
     },
     "/sandboxes/{sandbox_id}/stop": {
       "post": {
-        "description": "Stops a persistent sandbox and keeps its disk. A sandbox that is not\npersistent cannot be stopped.",
+        "description": "Stops a persistent sandbox and keeps its disk. A sandbox that is not\npersistent cannot be stopped. On a Mac reservation that frees compute on\npause, stopping a paused sandbox discards its saved memory without waking it.",
         "operationId": "stop_sandbox",
         "parameters": [
           {

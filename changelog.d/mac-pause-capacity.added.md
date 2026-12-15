@@ -1,0 +1,1 @@
+**Mac reservations** — Check `pause_releases_compute` in Python, `pauseReleasesCompute` in TypeScript, or `PauseReleasesCompute` in Go to see whether pausing a sandbox frees its slot, CPU cores and memory. The SDKs return `false` when the API omits the field.

@@ -21,6 +21,8 @@ type MacReservation struct {
 	// AutoRenewWhenEmpty reports whether auto-renew also applies when no sandbox
 	// uses the Mac. Nil means the API did not report the setting.
 	AutoRenewWhenEmpty *bool
+	// PauseReleasesCompute reports whether pausing frees a sandbox slot, CPU cores and memory on this Mac.
+	PauseReleasesCompute bool
 	// SlotsUsed counts occupied sandbox slots.
 	SlotsUsed int64
 	// Model is the model slug, or empty when unreported.

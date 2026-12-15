@@ -19,6 +19,7 @@ const wire = {
   origin: 'auto',
   auto_renew: false,
   auto_renew_when_empty: true,
+  pause_releases_compute: true,
   slots_used: 2,
   model: 'm4-10c-16g',
   capacity: { cores: 10, memory_mib: 16384, disk_mib: 235520 },
@@ -40,7 +41,7 @@ const wire = {
 const expected = {
   id: wire.id, orgId: wire.org_id, projectId: wire.project_id, region: wire.region_id,
   status: 'released', rawStatus: 'released', origin: 'auto', rawOrigin: 'auto',
-  autoRenew: false, autoRenewWhenEmpty: true, slotsUsed: 2, model: wire.model,
+  autoRenew: false, autoRenewWhenEmpty: true, pauseReleasesCompute: true, slotsUsed: 2, model: wire.model,
   capacity: { cores: 10, memoryMib: 16384, diskMib: 235520 },
   resourcesUsed: { cores: 5, memoryMib: 8192, diskMib: 117760 },
   periodN: 3, periodSeconds: 86400, createdAt: wire.created_at,
@@ -169,11 +170,21 @@ describe('reservation wire-to-public fields', () => {
       origin: 'unknown', rawOrigin: 'future_origin', endReason: 'unknown', rawEndReason: 'future_reason' })
   })
 
+  it('rejects a string that would make an inactive pause setting truthy', async () => {
+    const http = axios.create({ adapter: async (config) => ({
+      config, status: 200, statusText: 'OK', headers: {}, data: { ...wire, pause_releases_compute: 'false' },
+    }) })
+    await expect(new ReservationsService(INTERNAL, http).get(wire.id)).rejects.toMatchObject({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining('pause_releases_compute'),
+    })
+  })
+
   it.each([null, undefined])('normalizes optional fields when the wire value is %s', async (value) => {
     // Given: a reservation that has not acquired a Mac or started its period.
     const http = axios.create({ adapter: async (config) => ({
       config, status: 200, statusText: 'OK', headers: {},
       data: JSON.stringify({ ...wire, auto_renew: true, auto_renew_when_empty: value, slots_used: 0,
+        pause_releases_compute: value,
         activated_at: value, capacity: value, model: value, end_reason: value,
         ended_at: value, pending_mac_started_at: value, period_end: value,
         period_started_at: value, reissued_at: value, renewal_error: value }),
@@ -182,6 +193,7 @@ describe('reservation wire-to-public fields', () => {
     const result = await new ReservationsService(INTERNAL, http).get(wire.id)
     // Then
     expect(result).toEqual({ ...expected, autoRenew: true, autoRenewWhenEmpty: undefined, slotsUsed: 0,
+      pauseReleasesCompute: false,
       activatedAt: undefined, capacity: undefined, model: undefined, endReason: undefined, rawEndReason: undefined,
       endedAt: undefined, pendingMacStartedAt: undefined, periodEnd: undefined,
       periodStartedAt: undefined, reissuedAt: undefined, renewalError: undefined })

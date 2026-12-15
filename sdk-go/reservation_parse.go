@@ -29,6 +29,9 @@ func parseReservation(raw JSONValue) (*MacReservation, error) {
 	if parseErr := parseReservationScalars(object, reservation); parseErr != nil {
 		return nil, parseErr
 	}
+	if parseErr := parseReservationTimes(object, reservation); parseErr != nil {
+		return nil, parseErr
+	}
 	reservation.Period, err = macPeriod(object)
 	if err != nil {
 		return nil, err
@@ -112,6 +115,11 @@ func parseReservationScalars(object jsonObject, reservation *MacReservation) err
 	if err != nil {
 		return err
 	}
+	reservation.PauseReleasesCompute, err = field[bool](object, "pause_releases_compute", false)
+	return err
+}
+
+func parseReservationTimes(object jsonObject, reservation *MacReservation) error {
 	if !present(object["created_at"]) {
 		return badRequest("response field created_at is required")
 	}
@@ -127,10 +135,11 @@ func parseReservationScalars(object jsonObject, reservation *MacReservation) err
 		{"reissued_at", &reservation.ReissuedAt},
 		{"ended_at", &reservation.EndedAt},
 	} {
-		*entry.target, err = timestampField(object, entry.name)
+		value, err := timestampField(object, entry.name)
 		if err != nil {
 			return err
 		}
+		*entry.target = value
 	}
 	return nil
 }

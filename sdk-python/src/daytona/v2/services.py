@@ -1412,6 +1412,7 @@ def _mac_reservation(response: TransportPayload | MacReservationWire) -> MacRese
         renewal_pending=value.renewal_pending,
         auto_renew=value.auto_renew,
         auto_renew_when_empty=value.auto_renew_when_empty,
+        pause_releases_compute=value.pause_releases_compute is True,
         origin=_mac_reservation_origin(raw_origin),
         raw_origin=raw_origin,
         resources_used=mac_resources_from_wire(value.resources_used),
