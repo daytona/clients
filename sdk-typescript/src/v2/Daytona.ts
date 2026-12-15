@@ -199,8 +199,10 @@ export class Daytona {
 
   /**
    * Create a Linux sandbox from a registered image name or `img_…` id.
-   * Repeating the same `name` and request is a permanent get-or-create operation,
-   * including a failed sandbox until it is deleted.
+   * Repeating the same `name` and request (same options) at the same regional
+   * API endpoint is a permanent get-or-create operation, including a failed
+   * sandbox until it is deleted. Changed options give 409; an explicit
+   * `idempotencyKey` wins over the name-derived key.
    *
    * Omitting the image (`create()` or `create(options)`) boots the platform
    * default image, the Linux image Daytona marks as default

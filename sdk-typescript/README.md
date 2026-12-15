@@ -277,7 +277,9 @@ Sandbox names are **not unique** display metadata. Passing `name` to any
 same sandbox. Its `accessToken` is returned only on the first call. A blank
 name is rejected before any request: omit `name` for a generated one.
 A failed sandbox is retained by this named get-or-create behavior until
-deleted: retrying the same request does not replace it. A failed create's
+deleted: retrying the same request (same options) at the same regional API
+endpoint does not replace it. Changed options give 409; an explicit
+`idempotencyKey` wins over the name-derived key. A failed create's
 `SandboxTerminalStateError.sandboxId` lets you retrieve or delete it.
 
 The SDK supplies a stable idempotency key derived from the name unless you
