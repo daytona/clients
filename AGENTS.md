@@ -1078,6 +1078,21 @@ TypeScript tool).
 - **Region is per create, never config.** `region=` / `{ region }` on every
   create and on `find_by_name` / `findByName`; neither the root nor the v2
   config carries a region or reads `DAYTONA_TARGET`.
+- **Capacity refusals are retried only on safe requests.** Create-family
+  POSTs keep the same idempotency key and body; start and resume POSTs are
+  safe to repeat after a refusal. Only HTTP 503 and HTTP 429 other than
+  `LIMIT_EXCEEDED` are retried, within the call's wait budget, using the
+  server's body or `Retry-After` hint, otherwise 1 s doubling to 10 s.
+  The full delay must fit before another attempt is admitted. Retry pauses
+  end on client close or caller cancellation; an admitted request keeps its
+  ordinary request deadline and actual outcome. Readiness waits get the
+  remaining budget. Bounded creates send a zero server-held wait from the
+  first attempt, keeping the body identical while retries spend the budget.
+  No-wait calls and an explicit Python/TypeScript lifecycle timeout of zero
+  make one attempt (zero still leaves the subsequent lifecycle wait unbounded).
+  The CLI applies the
+  same rule to sandbox create, start and resume under `--timeout`, never
+  with `--no-wait`. No other mutation gains capacity retries.
 - **One create method per source.** `create(image)` takes an image name or
   id (or none: no image field is sent, so the server resolves the platform
   default); `create_from_snapshot` / `createFromSnapshot` takes a snapshot and
@@ -1653,7 +1668,7 @@ TypeScript tool).
   the same deadline. A target the hub resolves from a state it already held is
   trusted like a fresh frame: a stale held target (another caller moved the
   sandbox and its frame has not arrived) can end a wait early, an accepted
-  residual risk, except in `start()` and `restart()`. `start()` sends one
+  residual risk, except in `start()` and `restart()`. `start()` sends
   `POST /sandboxes/{id}/start` at once, with no read before it, no local
   no-op for a running sandbox, no joining of another caller's start and no
   wait for a stop or pause to settle: the API decides, and its typed refusal
@@ -1661,7 +1676,8 @@ TypeScript tool).
   A paused sandbox cold-boots from disk, its saved memory and processes
   discarded; `resume()` keeps them. Go `NoWait` and CLI `--no-wait` return
   once the request is accepted. Otherwise the wait for `started` gets the
-  full budget counted from the acceptance, with the default terminal states
+  budget remaining after the request and capacity retries, with the default
+  terminal states
   (`stopped` and `paused`, which an early read may still show, are no
   failures of it: a sandbox that stays in one runs the budget out), and
   runs with `confirm_held` as restart's steps do (below). `restart()`
