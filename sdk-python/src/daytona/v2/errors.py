@@ -301,14 +301,16 @@ class DockerNotReadyError(ConflictError):
 
 
 class SandboxTerminalStateError(ConflictError):
-    """A lifecycle wait (``wait()``, ``start()``, ``stop()``, ...) saw the sandbox reach a terminal state first.
+    """A create or lifecycle wait saw the sandbox reach a terminal state first.
 
     ``state`` is the observed public sandbox state (e.g. ``"destroyed"``). It
     can be a state the operation fell back to rather than its target: a
     ``pause()`` that fails reports ``started``, and a ``resume()`` that
     cannot finish reports ``stopped``. Either way, the operation did not
     complete.
-    ``operation`` names the call whose wait ended (``"start"``, ``"stop"``,
+    ``sandbox_id`` identifies the sandbox for recovery, including when create
+    raises before returning a handle.
+    ``operation`` names the call whose wait ended (``"create"``, ``"start"``, ``"stop"``,
     ``"pause"``, ``"resume"``, ``"restart"``, ``"delete"`` or ``"wait"``),
     and the message reads ``pause did not complete: sandbox <id> is
     started``; it is ``None`` on an error built without one, whose message
@@ -338,6 +340,7 @@ class SandboxTerminalStateError(ConflictError):
             code="CONFLICT",
             source="SDK",
         )
+        self.sandbox_id: str = sandbox_id
         self.state: SandboxState = state
         self.raw_state: Optional[str] = raw_state
         self.reason: Optional[str] = reason or None
