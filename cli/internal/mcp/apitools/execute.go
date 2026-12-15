@@ -96,6 +96,9 @@ func (e executor) prepare(ctx context.Context, in executionInput) (apiRequest, e
 	if err := e.defaults(ctx, &call); err != nil {
 		return apiRequest{}, err
 	}
+	if err := call.assignCreateKey(); err != nil {
+		return apiRequest{}, err
+	}
 	return call, nil
 }
 
@@ -134,6 +137,9 @@ func (e executor) execute(ctx context.Context, in executionInput) (result *mcp.C
 			out, err = call.run(ctx)
 		}
 		if err != nil {
+			if hint := call.retryKeyHint(err); hint != "" {
+				err = &hintedError{err: err, hint: hint}
+			}
 			return fail(err)
 		}
 	}

@@ -94,6 +94,17 @@ func (call *apiRequest) removeDefaultLifetime() error {
 	if err != nil {
 		return err
 	}
+	if call.retryKey != "" {
+		key := fallbackKey(call.retryKey)
+		if call.bodyKey {
+			if body["idempotency_key"], err = json.Marshal(key); err != nil {
+				return err
+			}
+		}
+		if !call.bodyKey || call.idempotencyKey != "" {
+			call.idempotencyKey = key
+		}
+	}
 	call.body, err = json.Marshal(body)
 	call.defaultTTL = false
 	call.notes = append(call.notes, "the API refused the default timeout_seconds; retried without the default lifetime so project defaults apply")
