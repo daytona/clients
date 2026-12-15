@@ -766,6 +766,12 @@ the sandbox create can refuse. The
 sandbox then gets the full, independent
 `waitSeconds` budget.
 
+An explicit positive `createTimeoutSeconds` is one budget for the image's
+wait for a builder plus the sandbox's wait for capacity. The build's run time
+is not counted. Omitting it leaves the server default, and `-1` the server
+maximum, for the sandbox step only. If the image's wait uses up that budget,
+`ImageBuildTimeoutError` is thrown without creating a sandbox.
+
 In Node.js, a builder can copy local files into the image. `addLocalFile`,
 `addLocalDir` and `pipInstallFromRequirements` check the path when they are
 called and read it when the image is built: the SDK packs the rendered
