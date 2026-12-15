@@ -1,0 +1,19 @@
+sdk-typescript/src/v2/types.ts
+  s_dafda186a16a12::t_aa739375965eca 566-567,603-604
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "566b048f8b4b126e2c2544ffbf05876b7084f5fc",
+  "prompts": {},
+  "sessions": {
+    "s_dafda186a16a12": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867f2a65ffevkFIxieOunfIN1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
