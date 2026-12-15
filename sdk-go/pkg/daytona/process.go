@@ -552,6 +552,12 @@ func (p *ProcessService) GetSessionCommand(ctx context.Context, sessionID, comma
 // Returns a map containing the "logs" key with command output.
 func (p *ProcessService) GetSessionCommandLogs(ctx context.Context, sessionID, commandID string) (*toolbox.SessionCommandLogsResponse, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "GetSessionCommandLogs", func(ctx context.Context) (*toolbox.SessionCommandLogsResponse, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
+		if _, err := pathSegment(commandID, "commandID"); err != nil {
+			return nil, err
+		}
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.GetSessionCommandLogs(ctx, sessionID, commandID).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -860,6 +866,11 @@ func flushToChannel(data []byte, dataType string, stdout, stderr chan<- string) 
 // Returns [types.PtySessionInfo] containing session details, or an error.
 func (p *ProcessService) CreatePtySession(ctx context.Context, id string, opts ...func(*options.PtySession)) (*types.PtySessionInfo, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "CreatePtySession", func(ctx context.Context) (*types.PtySessionInfo, error) {
+		if id != "" {
+			if _, err := pathSegment(id, "id"); err != nil {
+				return nil, err
+			}
+		}
 		sessionOpts := options.Apply(opts...)
 
 		req := toolbox.NewPtyCreateRequest()
@@ -1125,6 +1136,9 @@ func (p *ProcessService) ConnectPty(ctx context.Context, sessionID string) (*Pty
 // Returns a [PtyHandle] for terminal interaction, or an error.
 func (p *ProcessService) CreatePty(ctx context.Context, id string, opts ...func(*options.CreatePty)) (*PtyHandle, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "CreatePty", func(ctx context.Context) (*PtyHandle, error) {
+		if _, err := pathSegment(id, "id"); err != nil {
+			return nil, err
+		}
 		createOpts := options.Apply(opts...)
 
 		// Build query params for single-roundtrip create-connect endpoint

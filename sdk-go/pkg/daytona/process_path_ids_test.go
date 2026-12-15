@@ -89,6 +89,12 @@ var pathIDsUnsafe = []string{
 
 var pathIDsRefused = []string{"", ".", "..", " ", "\u00a0", "\xff"}
 
+// wantSegment is the expected one-segment form: every byte except
+// A-Z a-z 0-9 - . _ ~ percent-encoded.
+func wantSegment(id string) string {
+	return strings.ReplaceAll(url.QueryEscape(id), "+", "%20")
+}
+
 func pathIDsPtyInfo(id string) map[string]any {
 	return map[string]any{
 		"id": id, "active": true, "cols": 100, "rows": 30, "createdAt": "2026-01-01T00:00:00Z",
@@ -102,14 +108,26 @@ func drainLogs(t *testing.T, run func(stdout, stderr chan<- string) error) error
 	stderr := make(chan string, 16)
 	done := make(chan error, 1)
 	go func() { done <- run(stdout, stderr) }()
-	for range stdout {
-	}
-	for range stderr {
+	timeout := time.After(10 * time.Second)
+	out, errOut := (<-chan string)(stdout), (<-chan string)(stderr)
+	for out != nil || errOut != nil {
+		select {
+		case _, ok := <-out:
+			if !ok {
+				out = nil
+			}
+		case _, ok := <-errOut:
+			if !ok {
+				errOut = nil
+			}
+		case <-timeout:
+			t.Fatal("log stream did not finish")
+		}
 	}
 	select {
 	case err := <-done:
 		return err
-	case <-time.After(10 * time.Second):
+	case <-timeout:
 		t.Fatal("log stream did not finish")
 		return nil
 	}
@@ -129,11 +147,12 @@ func TestConnectPtyKeepsIDInOneSegment(t *testing.T) {
 			require.NoError(t, handle.Kill(ctx))
 			require.NoError(t, handle.Disconnect())
 
-			escaped := url.PathEscape(id)
+			// resize and kill go through the generated client, which escapes with
+			// url.PathEscape; both forms decode to the same id.
 			assert.Equal(t, []string{
-				pathIDsSandboxPrefix + "process/pty/" + escaped + "/connect",
-				pathIDsSandboxPrefix + "process/pty/" + escaped + "/resize",
-				pathIDsSandboxPrefix + "process/pty/" + escaped,
+				pathIDsSandboxPrefix + "process/pty/" + wantSegment(id) + "/connect",
+				pathIDsSandboxPrefix + "process/pty/" + url.PathEscape(id) + "/resize",
+				pathIDsSandboxPrefix + "process/pty/" + url.PathEscape(id),
 			}, tb.recorded())
 		})
 	}
@@ -149,7 +168,7 @@ func TestGetSessionCommandLogsStreamKeepsIDsInOneSegment(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			escaped := url.PathEscape(id)
+			escaped := wantSegment(id)
 			assert.Equal(t, []string{
 				pathIDsSandboxPrefix + "process/session/" + escaped + "/command/" + escaped + "/logs?follow=true",
 			}, tb.recorded())
@@ -174,7 +193,7 @@ func TestToolboxReturnedIDsStayUnderSandboxPrefix(t *testing.T) {
 
 			assert.Equal(t, []string{
 				pathIDsSandboxPrefix + "process/session/s1/exec",
-				pathIDsSandboxPrefix + "process/session/s1/command/" + url.PathEscape(id) + "/logs?follow=true",
+				pathIDsSandboxPrefix + "process/session/s1/command/" + wantSegment(id) + "/logs?follow=true",
 			}, tb.recorded())
 		})
 
@@ -193,7 +212,7 @@ func TestToolboxReturnedIDsStayUnderSandboxPrefix(t *testing.T) {
 
 			assert.Equal(t, []string{
 				pathIDsSandboxPrefix + "process/pty",
-				pathIDsSandboxPrefix + "process/pty/" + url.PathEscape(id) + "/connect",
+				pathIDsSandboxPrefix + "process/pty/" + wantSegment(id) + "/connect",
 			}, tb.recorded())
 		})
 	}
@@ -214,15 +233,59 @@ func TestHandBuiltToolboxURLsRefuseUnusableIDs(t *testing.T) {
 			assertBadRequest(t, drainLogs(t, func(stdout, stderr chan<- string) error {
 				return service.GetSessionCommandLogsStream(ctx, "s1", id, stdout, stderr)
 			}))
+			_, err = service.GetSessionCommandLogs(ctx, id, "c1")
+			assertBadRequest(t, err)
+			_, err = service.GetSessionCommandLogs(ctx, "s1", id)
+			assertBadRequest(t, err)
+			_, err = service.CreatePty(ctx, id)
+			assertBadRequest(t, err)
+			if id != "" { // an empty id leaves the choice to the server
+				_, err = service.CreatePtySession(ctx, id)
+				assertBadRequest(t, err)
+			}
 			assert.Empty(t, tb.recorded())
 		})
 	}
 }
 
+func TestToolboxReturnedUnusableIDsAreRefused(t *testing.T) {
+	// JSON cannot carry invalid UTF-8, so a response holds only the other refused forms.
+	for _, id := range []string{"", ".", "..", " ", "\u00a0"} {
+		t.Run("command id "+id, func(t *testing.T) {
+			tb := newPathIDsToolbox(t, map[string]any{"cmdId": id})
+			service := tb.service()
+			ctx := context.Background()
+
+			result, err := service.ExecuteSessionCommand(ctx, "s1", "echo", true, false)
+			require.NoError(t, err)
+			cmdID, _ := result["id"].(string)
+			assertBadRequest(t, drainLogs(t, func(stdout, stderr chan<- string) error {
+				return service.GetSessionCommandLogsStream(ctx, "s1", cmdID, stdout, stderr)
+			}))
+			_, err = service.GetSessionCommandLogs(ctx, "s1", cmdID)
+			assertBadRequest(t, err)
+			assert.Equal(t, []string{pathIDsSandboxPrefix + "process/session/s1/exec"}, tb.recorded())
+		})
+
+		t.Run("pty id "+id, func(t *testing.T) {
+			tb := newPathIDsToolbox(t, map[string]any{"sessions": []map[string]any{pathIDsPtyInfo(id)}})
+			service := tb.service()
+			ctx := context.Background()
+
+			sessions, err := service.ListPtySessions(ctx)
+			require.NoError(t, err)
+			require.Len(t, sessions, 1)
+			_, err = service.ConnectPty(ctx, sessions[0].ID)
+			assertBadRequest(t, err)
+			assert.Equal(t, []string{pathIDsSandboxPrefix + "process/pty"}, tb.recorded())
+		})
+	}
+}
+
 func TestPathSegmentEncodesReservedCharacters(t *testing.T) {
-	got, err := pathSegment("a b+/?#%~", "id")
+	got, err := pathSegment("a b+/?#%~:@&=$*", "id")
 	require.NoError(t, err)
-	assert.Equal(t, "a%20b+%2F%3F%23%25~", got)
+	assert.Equal(t, "a%20b%2B%2F%3F%23%25~%3A%40%26%3D%24%2A", got)
 }
 
 func TestPathSegmentWhitespaceRule(t *testing.T) {

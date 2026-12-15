@@ -7,14 +7,16 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/daytona/clients/sdk-go/pkg/errors"
 )
 
 // pathSegment encodes an id for a hand-built toolbox URL as exactly one path
-// segment: `/`, `?`, `#`, `%` and every other reserved byte are
-// percent-encoded, so the id cannot add segments, a query or a fragment. An
+// segment: every byte except A-Z a-z 0-9 - . _ ~ is percent-encoded (`/`,
+// `?`, `#` and `%` included, space as %20), so the id cannot add segments, a
+// query or a fragment. An
 // id that is empty or whitespace only, is "." or ".." (URL resolution would
 // drop or collapse it) or is not valid UTF-8 is rejected with a 400-class
 // error (errors.ErrBadRequest) before any request is made.
@@ -28,7 +30,7 @@ func pathSegment(value, name string) (string, error) {
 	if !utf8.ValidString(value) {
 		return "", errors.NewDaytonaError(fmt.Sprintf("%s must be valid UTF-8", name), http.StatusBadRequest, nil)
 	}
-	return url.PathEscape(value), nil
+	return strings.ReplaceAll(url.QueryEscape(value), "+", "%20"), nil
 }
 
 // pySpace is Python's str.isspace() set, the whitespace rule every Daytona SDK
