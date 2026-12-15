@@ -49,6 +49,8 @@ type SandboxHandleJSON struct {
 	// GPUCount is the number of GPUs the API reported; nil when none was
 	// reported, while 0 is a reported count.
 	GPUCount *int `json:"gpuCount,omitempty"`
+	// GPUType is the GPU type the API reported; empty when none was reported.
+	GPUType GPUType `json:"gpuType,omitempty"`
 	// LifecyclePolicy is the observed automatic expiry policy.
 	LifecyclePolicy *SandboxLifecycleJSON `json:"lifecyclePolicy,omitempty"`
 	// ForkedFrom identifies the source sandbox.

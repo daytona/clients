@@ -7,18 +7,21 @@ import (
 	"context"
 	"time"
 	"unicode/utf8"
+
+	wire "go.daytona.com/sdk/v2/internal/gen/api"
 )
 
-// GPUType names a GPU type for CreateGPU. The type is open: any other type
-// name converts to GPUType and is sent unchanged, so a type the platform adds
-// later works before this SDK lists it.
+// GPUType names a GPU type for CreateGPU and SandboxInfo.GPUType. The type is
+// open: any other type name converts to GPUType and is sent unchanged, so a
+// type the platform adds later works before this SDK lists it, and a sandbox
+// reports such a type as it is.
 type GPUType string
 
 const (
 	// GPUTypeGB10 is a whole NVIDIA DGX Spark (GB10), one GPU.
-	GPUTypeGB10 GPUType = "gb10"
+	GPUTypeGB10 GPUType = GPUType(wire.Gb10)
 	// GPUTypeH100 is an NVIDIA H100.
-	GPUTypeH100 GPUType = "h100"
+	GPUTypeH100 GPUType = GPUType(wire.H100)
 )
 
 // CreateGPUOptions configures a GPU sandbox. Zero fields use platform

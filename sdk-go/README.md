@@ -522,6 +522,11 @@ func runOnGPU(ctx context.Context, client *daytona.Client) error {
 		return err
 	}
 	fmt.Println(result.Stdout)
+	if err = sandbox.Refresh(ctx); err != nil {
+		return err
+	}
+	info := sandbox.Info()
+	fmt.Println(info.Class, info.GPUType) // linux gb10
 	return nil
 }
 ```
@@ -544,7 +549,12 @@ class: a sandbox of class `SandboxClassGPU` cannot be forked, so a waiting
 `Fork` reads the class first when it is not known and refuses a GPU one,
 while `Wait: NoWait` sends the request unchecked and the API decides.
 `Info().GPUCount` is nil until a read reports it, and 0 is a reported count,
-which Linux and macOS sandboxes may report.
+which Linux and macOS sandboxes may report; a DGX Spark sandbox reports 1.
+`Info().GPUType` is the type the sandbox was placed on (`GPUTypeH100`, or
+`GPUTypeGB10` for a DGX Spark; with a preference list, the type it got); a type
+this SDK does not list is kept as reported. It is empty until a read reports
+it, for a sandbox without GPUs, and while a GPU sandbox is not yet placed on a
+machine.
 
 GPU sandboxes must be enabled for the organization; otherwise the API returns
 `ErrFeatureNotEnabled`. While the organization's GPU access is under review

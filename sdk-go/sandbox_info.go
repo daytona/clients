@@ -47,6 +47,13 @@ type SandboxInfo struct {
 	// no read has reported it (a create response does not carry it); 0 is a
 	// reported count, as a Linux or macOS sandbox may report it.
 	GPUCount *int
+	// GPUType is the GPU type the API reports for the sandbox, such as
+	// GPUTypeH100, or GPUTypeGB10 for a DGX Spark; a type this SDK does not
+	// list is kept as reported. Empty when no read has reported it (a create
+	// response does not carry it), for a sandbox without GPUs, and while the
+	// platform does not know a GPU sandbox's type yet (before it is placed on
+	// a machine).
+	GPUType GPUType
 	// LifecyclePolicy is the observed automatic expiry policy.
 	LifecyclePolicy *LifecyclePolicy
 	// ForkedFrom identifies the source sandbox of a fork.

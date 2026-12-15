@@ -63,6 +63,7 @@ import type {
   LifecyclePolicyOptions,
   LifecycleWaitOptions,
   ForkOptions,
+  GpuType,
   NetworkPolicyInfo,
   NetworkPolicyInput,
   SandboxSecretAttachment,
@@ -376,6 +377,15 @@ export class Sandbox {
    * reported count, as a Linux or macOS sandbox may report it.
    */
   public get gpuCount(): number | undefined { return this.observed.gpuCount }
+  /**
+   * The GPU type the API reports for the sandbox, such as `'h100'`, or
+   * `'gb10'` for a DGX Spark (a {@link GpuType}; a type this SDK does not list
+   * is kept as reported). `undefined` when no read has reported it (a create
+   * response does not carry it), for a sandbox without GPUs, and while the
+   * platform does not know a GPU sandbox's type yet (before it is placed on a
+   * machine).
+   */
+  public get gpuType(): GpuType | (string & {}) | undefined { return this.observed.gpuType }
   public get lifecyclePolicy(): SandboxLifecycle | undefined { return this.observed.lifecyclePolicy }
   public get forkedFrom(): string | undefined { return this.observed.forkedFrom }
   /**

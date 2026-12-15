@@ -52,6 +52,8 @@ it('get and fork serialize the shared fixture byte for byte, timestamps verbatim
     const forked = await sandbox.fork({ waitSeconds: 5 })
     // A reported zero is a count, not an absent one.
     expect(sandbox.gpuCount).toBe(0)
+    // An absent type stays absent.
+    expect(sandbox.gpuType).toBeUndefined()
     expect(canonical(sandbox.toJSON())).toBe(canonical(fixture.handleJson))
     expect(canonical(forked.toJSON())).toBe(canonical(fixture.handleJson))
   } finally {
@@ -60,13 +62,14 @@ it('get and fork serialize the shared fixture byte for byte, timestamps verbatim
   }
 })
 
-it('serializes a GPU sandbox to the shared fixture with its gpuCount', async () => {
+it('serializes a GPU sandbox to the shared fixture with its gpuCount and gpuType', async () => {
   const api = await startFakeApi([{ status: 200, body: fixture.gpuDetail }])
   const client = clientAt(api.url)
   try {
     const sandbox = await client.v2.get('sbx-gpu')
     expect(sandbox.sandboxClass).toBe('gpu')
     expect(sandbox.gpuCount).toBe(1)
+    expect(sandbox.gpuType).toBe('h100')
     expect(canonical(sandbox.toJSON())).toBe(canonical(fixture.gpuHandleJson))
   } finally {
     await client.close()

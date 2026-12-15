@@ -17,6 +17,7 @@ func (s *Sandbox) ToJSON() SandboxHandleJSON {
 		SandboxClass: info.Class, RawSandboxClass: info.RawClass, Persistent: info.Persistent, Spot: info.Spot,
 		SpotEvictedAt:   snapshotTimestamp(info.SpotEvictedAt, info.spotEvictedAtWire),
 		GPUCount:        clonePointer(info.GPUCount),
+		GPUType:         info.GPUType,
 		LifecyclePolicy: lifecycleJSON(info.LifecyclePolicy),
 		ForkedFrom:      knownJSONText(info.ForkedFrom, info.jsonKnown.forkedFrom),
 		ReservationID:   knownJSONText(info.ReservationID, info.jsonKnown.reservationID),
