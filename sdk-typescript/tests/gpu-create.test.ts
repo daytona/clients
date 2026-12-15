@@ -51,7 +51,7 @@ it('posts the GPU route with one GPU by default and leaves the class unknown', a
     const sandbox = await client.v2.createGpu('img_abc', { region: 'gpu-region' })
     expect(api.requests[0].method).toBe('POST')
     expect(api.requests[0].path).toBe('/sandboxes/gpu')
-    expect(body(api)).toEqual({ image: 'img_abc', region_id: 'gpu-region', gpu: 1, wait_seconds: 0 })
+    expect(body(api)).toEqual({ image: 'img_abc', region_id: 'gpu-region', gpu: 1, wait_seconds: 60 })
     expect(api.requests[0].headers['x-daytona-region']).toBe('gpu-region')
     // The class depends on the type the API picked: unknown until a read reports it.
     expect(sandbox.sandboxClass).toBeUndefined()

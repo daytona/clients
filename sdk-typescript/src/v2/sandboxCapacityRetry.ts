@@ -10,39 +10,50 @@ import { waitDeadline } from './options.js'
 import { retryAfterHintMs } from './readRetry.js'
 import { pauseRetry } from './sandboxTransitionRetry.js'
 
-/** One budget for capacity admission and readiness; zero disables submission retries only. @internal */
+/** Refused attempts and pauses consume readiness; an accepted POST does not. @internal */
 export class SandboxCapacityBudget {
-  readonly deadline: number | undefined
-  private readonly retryDeadline: number | undefined
+  private retryTimeMs = 0
+  private readinessDeadline: number | undefined
 
-  constructor(seconds: number) {
-    this.deadline = waitDeadline(seconds)
-    this.retryDeadline = seconds === 0 ? Date.now() : this.deadline
-  }
+  constructor(private readonly seconds: number, private readonly mode: 'create' | 'lifecycle' = 'lifecycle') {}
 
   remainingSeconds(): number {
-    return this.deadline === undefined ? 0 : Math.max(0, (this.deadline - Date.now()) / 1000)
+    return waitDeadline(this.seconds) === undefined ? 0 : Math.max(0, this.seconds - this.retryTimeMs / 1000)
+  }
+
+  get deadline(): number | undefined {
+    return this.readinessDeadline
   }
 
   async submit<T>(api: AxiosInstance, attempt: () => Promise<T>): Promise<T> {
+    let firstAttemptAt: number | undefined
+    let retryDeadline: number | undefined
     let backoffMs = 1000
     const ensureOpen = ensureOpenOf(api)
     const closed = closedSignalOf(api)
     for (;;) {
       ensureOpen?.()
+      const attemptAt = Date.now()
+      if (firstAttemptAt === undefined) {
+        firstAttemptAt = attemptAt
+        retryDeadline = this.mode === 'create' && this.seconds === 0 ? firstAttemptAt : waitDeadline(this.seconds, firstAttemptAt)
+      }
       try {
         // The budget admits attempts; it never cancels an admitted request.
-        return await attempt()
+        const result = await attempt()
+        this.retryTimeMs = attemptAt - firstAttemptAt
+        this.readinessDeadline = waitDeadline(this.seconds, Date.now() - this.retryTimeMs)
+        return result
       } catch (error) {
         if (!(error instanceof DaytonaError) ||
           !(error.statusCode === 503 || (error.statusCode === 429 && error.code !== 'LIMIT_EXCEEDED'))) throw error
         ensureOpen?.()
         const delayMs = retryAfterHintMs(error) ?? backoffMs
-        if (this.retryDeadline !== undefined && this.retryDeadline - Date.now() <= delayMs) throw error
+        if (retryDeadline !== undefined && retryDeadline - Date.now() <= delayMs) throw error
         await pauseRetry(delayMs, closed)
         ensureOpen?.()
         if (closed?.aborted) throw new ClientClosedError()
-        if (this.retryDeadline !== undefined && Date.now() >= this.retryDeadline) throw error
+        if (retryDeadline !== undefined && Date.now() >= retryDeadline) throw error
         backoffMs = Math.min(backoffMs * 2, 10_000)
       }
     }

@@ -100,17 +100,17 @@ describe('capacity admission budget', () => {
       .mockImplementationOnce(async () => {
         jest.setSystemTime(Date.now() + 3000)
         if (outcome === 'failed') throw actualError
-        return { data: { id: 'new', status: 'pending' } }
+        return { data: { id: 'new', status: 'pending', wait_cap_seconds: 2 } }
       })
     try {
       // When the admitted POST finishes after admission's deadline.
       const result = client.v2.create({ waitSeconds: 2 }).catch((error: unknown) => error)
       await jest.advanceTimersByTimeAsync(1000)
-      // Then the actual outcome wins, without a request timeout override.
+      // Then the actual outcome wins and the original long-poll deadline is kept.
       if (outcome === 'accepted') expect(await result).toMatchObject({ id: 'new' })
       else expect(await result).toBe(actualError)
       expect(post).toHaveBeenCalledTimes(2)
-      expect(post.mock.calls[1]?.[2]).not.toHaveProperty('timeout')
+      expect(post.mock.calls[1]?.[2]).toHaveProperty('timeout', 11_000)
     } finally { await client.close() }
   })
 })

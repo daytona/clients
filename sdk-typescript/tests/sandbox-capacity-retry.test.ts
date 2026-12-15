@@ -43,7 +43,7 @@ describe('sandbox capacity refusal retries', () => {
         expect(await result).toMatchObject({ id: 'new' })
         expect(post).toHaveBeenCalledTimes(offset + 2)
         expect(post.mock.calls[offset]).toEqual(post.mock.calls[offset + 1])
-        expect(post.mock.calls[offset]?.[1]).toMatchObject({ wait_seconds: 0 })
+        expect(post.mock.calls[offset]?.[1]).toMatchObject({ wait_seconds: 60 })
       } finally { await client.close() }
     },
   )

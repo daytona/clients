@@ -306,10 +306,11 @@ it('refuses a search total a double cannot carry, and accepts one above 2^53 tha
   }
 })
 
-// Bounded creates request no server hold, so even a malformed or nonzero
-// legacy `wait_cap_seconds` does not shorten their local readiness budget.
+// The create response's `wait_cap_seconds` is read, never refused (the sandbox
+// exists): a finite number, a negative one clamped to 0, anything else 0. The
+// Python twin pins the same rows.
 it.each([
-  ['5', 2], ['5.0', 2], ['7', 2], ['4.5', 2], ['-3', 2], ['"5"', 2], ['null', 2], ['1e400', 2], [HUGE, 2],
+  ['5', 1], ['5.0', 1], ['7', 1], ['4.5', 2], ['-3', 2], ['"5"', 2], ['null', 2], ['1e400', 2], [HUGE, 2],
 ] as const)('reads a create wait_cap_seconds of %s as Python does', async (raw, requests) => {
   const detail = { id: 'src', class: 'linux', name: 'src', status: 'running', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, port_map: [], region_id: 'r' }
   const api = await startFakeApi([{ status: 200, body: `{"id": "src", "status": "pending", "wait_cap_seconds": ${raw}}` }, { status: 200, body: detail }])

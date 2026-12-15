@@ -882,7 +882,7 @@ describe('V2 model', () => {
     expect(JSON.parse(JSON.stringify(post.mock.calls[0]?.[1]))).not.toHaveProperty('idempotency_key')
     expect(JSON.parse(JSON.stringify(post.mock.calls[0]?.[1]))).toMatchObject({
       image: 'python:3.12',
-      wait_seconds: 0,
+      wait_seconds: 60,
       volumes: [
         { volume: 'bucket-vol', mount_path: '/mnt/models', subpath: 'v1/', read_only: true },
         { volume: 'disk-vol', mount_path: '/data' },
@@ -1007,13 +1007,13 @@ describe('V2 model', () => {
     jest.spyOn(clientInstance(client), 'get').mockResolvedValue({ data: { id: 'sbx', class: 'linux', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
 
     await client.create('python:3.12')
-    expect(post.mock.calls[0]?.[1]).toMatchObject({ image: 'python:3.12', wait_seconds: 0 })
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ image: 'python:3.12', wait_seconds: 60 })
 
     await client.create('node:20')
-    expect(post.mock.calls[1]?.[1]).toMatchObject({ image: 'node:20', wait_seconds: 0 })
+    expect(post.mock.calls[1]?.[1]).toMatchObject({ image: 'node:20', wait_seconds: 60 })
 
     await client.createFromSnapshot('snap')
-    expect(post.mock.calls[2]?.[1]).toMatchObject({ snapshot: 'snap', wait_seconds: 0 })
+    expect(post.mock.calls[2]?.[1]).toMatchObject({ snapshot: 'snap', wait_seconds: 60 })
   })
 
   it('discovers sandbox build logs before reading text', async () => {
@@ -3574,7 +3574,7 @@ describe('creation shape', () => {
     const sandbox = await client.create('python:3.12', { resources: { cpu: 2, memory: 4 }, createTimeoutSeconds: 90, waitSeconds: 60 })
 
     expect(sandbox.id).toBe('sbx')
-    expect(post).toHaveBeenCalledWith('/sandboxes', expect.objectContaining({ image: 'python:3.12', cpu: 2, memory_mib: 4096, create_timeout_seconds: 90, wait_seconds: 0 }), expect.any(Object))
+    expect(post).toHaveBeenCalledWith('/sandboxes', expect.objectContaining({ image: 'python:3.12', cpu: 2, memory_mib: 4096, create_timeout_seconds: 90, wait_seconds: 60 }), expect.any(Object))
   })
 
   it('sets rawState from the create response when create already returns a running sandbox', async () => {
@@ -3619,7 +3619,7 @@ describe('creation shape', () => {
     await client.create('python:3.12', { waitSeconds: 60 })
 
     expect(post.mock.calls[0]?.[1]).toMatchObject({ wait_seconds: 0 })
-    expect(post.mock.calls[1]?.[1]).toMatchObject({ wait_seconds: 0 })
+    expect(post.mock.calls[1]?.[1]).toMatchObject({ wait_seconds: 60 })
     // `daytona.onSend` times the batch's rounds from when the request goes out.
     expect(get).toHaveBeenCalledWith('/sandboxes/batch-wait', { timeout: 35000, params: { ids: 'waiting', wait: 'running', timeout_ms: 30000 }, signal: expect.any(AbortSignal), daytona: { onSend: expect.any(Function) } })
   })
@@ -3691,7 +3691,7 @@ describe('creation shape', () => {
       now.mockRestore()
     }
 
-    expect(post.mock.calls.find(([path]) => path === '/sandboxes')?.[1]).toMatchObject({ image: 'img_wait', wait_seconds: 0 })
+    expect(post.mock.calls.find(([path]) => path === '/sandboxes')?.[1]).toMatchObject({ image: 'img_wait', wait_seconds: 5 })
   })
 
   it('createFromBuild times out while the build is still pending and never posts /sandboxes', async () => {
@@ -10346,7 +10346,7 @@ describe('macOS sandboxes and reservations', () => {
 
     const sandbox = await client.createMacos('base-macos', { region: 'mac-region' })
     expect(post.mock.calls[0]?.[0]).toBe('/sandboxes/macos')
-    expect(post.mock.calls[0]?.[1]).toMatchObject({ image: 'base-macos', region_id: 'mac-region', wait_seconds: 0 })
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ image: 'base-macos', region_id: 'mac-region', wait_seconds: 60 })
     expect(post.mock.calls[0]?.[2]).toMatchObject({ headers: { 'Idempotency-Key': expect.any(String) } })
     expect(sandbox.sandboxClass).toBe('macos')
 
@@ -10375,7 +10375,7 @@ describe('macOS sandboxes and reservations', () => {
       region_id: 'mac-region',
       reservation: 'new',
       auto_renew: false,
-      wait_seconds: 0,
+      wait_seconds: 60,
       create_timeout_seconds: 600,
     })
     expect(post.mock.calls[1]?.[2]).toMatchObject({ headers: { 'Idempotency-Key': 'mac-key' } })
@@ -10681,8 +10681,8 @@ describe('macOS sandboxes and reservations', () => {
     expect(post.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/mac/start'])
   })
 
-  it('shares the readiness timeout with start submission', async () => {
-    // Given a three-second submission and a five-second total budget.
+  it('starts the full readiness timeout after start submission is accepted', async () => {
+    // Given a three-second submission and a five-second readiness budget.
     const client = macClient()
     const api = clientInstance(client)
     const sandbox = lazySandbox(client, 'mac')
@@ -10700,8 +10700,11 @@ describe('macOS sandboxes and reservations', () => {
 
     // When the accepted start remains booting.
     await jest.advanceTimersByTimeAsync(0)
-    await jest.advanceTimersByTimeAsync(1999)
-    // Then only two seconds remain after submission.
+    await jest.advanceTimersByTimeAsync(2000)
+
+    // Then submission consumed none of the readiness budget.
+    expect(outcome).toBeUndefined()
+    await jest.advanceTimersByTimeAsync(2999)
     expect(outcome).toBeUndefined()
     await jest.advanceTimersByTimeAsync(1)
     expect(outcome).toBeInstanceOf(RequestTimeoutError)
