@@ -1035,13 +1035,14 @@ class AsyncDaytona:
         status = data.get("status")
         raw_status = status if isinstance(status, str) else None
         state = sandbox_state(raw_status)
+        response_error = data.get("error")
+        response_reason = response_error if isinstance(response_error, str) else None
         if state in ("error", "destroying", "destroyed"):
-            reason = data.get("error")
             raise SandboxTerminalStateError(
                 sandbox_id,
                 state,
                 raw_state=raw_status,
-                reason=reason if isinstance(reason, str) else None,
+                reason=response_reason,
                 operation="create",
             )
         # The handle holds what the response carries, falling back to requested
@@ -1121,7 +1122,7 @@ class AsyncDaytona:
         except NotFoundError as error:
             if not is_batch_request_failure(error):
                 raise SandboxTerminalStateError(
-                    sandbox_id, "destroyed", reason=sandbox.error, operation="create"
+                    sandbox_id, "destroyed", reason=sandbox.error or response_reason, operation="create"
                 ) from error
         except DaytonaError:
             # The sandbox exists, even when its state cannot be read.

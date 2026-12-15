@@ -134,13 +134,40 @@ async def test_create_raises_when_wait_no_longer_finds_sandbox(reason: str | Non
 
 
 @pytest.mark.anyio
+@pytest.mark.parametrize("observed_reason", [None, "newer diagnostic"])
+async def test_create_preserves_response_reason_when_sandbox_disappears(
+    observed_reason: str | None,
+) -> None:
+    # Given a create diagnostic and a wait read with an optional newer reason.
+    with respx.mock(base_url="http://api.invalid") as wire:
+        wire.post("/sandboxes").respond(
+            202, json={"id": "sbx", "status": "pending", "error": "placement interrupted"}
+        )
+        wire.get("/sandboxes/batch-wait").mock(
+            side_effect=[
+                httpx.Response(
+                    200,
+                    json={
+                        "sandboxes": [{**_sandbox_detail_payload("sbx", "booting"), "error": observed_reason}]
+                    },
+                ),
+                httpx.Response(200, json={"sandboxes": []}),
+            ]
+        )
+        async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+            # When the sandbox disappears during the accepted create wait.
+            with pytest.raises(SandboxTerminalStateError) as raised:
+                await root.v2.create("py312", wait_seconds=5)
+        # Then the latest known reason wins, falling back to the create response.
+        assert raised.value.reason == (observed_reason or "placement interrupted")
+
+
+@pytest.mark.anyio
 @pytest.mark.parametrize("wait", [0, 1])
 async def test_create_returns_queued_handle_when_budget_is_spent(wait: int) -> None:
     # Given a queued sandbox whose server hold consumed the whole budget.
     with respx.mock(base_url="http://api.invalid") as wire:
-        wire.post("/sandboxes").respond(
-            202, json={"id": "sbx", "status": "queued", "wait_cap_seconds": wait}
-        )
+        wire.post("/sandboxes").respond(202, json={"id": "sbx", "status": "queued", "wait_cap_seconds": wait})
         async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
             # When there is no remaining wait.
             sandbox = await root.v2.create("py312", wait_seconds=wait)
