@@ -62,6 +62,8 @@ export interface SandboxWaitContext {
 
 export interface SandboxStateWaitOptions {
   readonly timeoutSeconds?: number
+  /** An admission/readiness operation's existing absolute deadline. @internal */
+  readonly deadline?: number
   readonly terminalStates?: readonly SandboxState[]
   readonly missingIsDestroyed?: boolean
   /** Accept `creating` among several targets (restart's phases); public waits refuse it. */
@@ -133,7 +135,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   })
   const seconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
   // 0, or above the timer maximum (about 24.8 days), is no deadline.
-  const deadline = waitDeadline(seconds)
+  const deadline = options.deadline ?? waitDeadline(seconds)
   const terminalStates = options.terminalStates ?? DEFAULT_SANDBOX_TERMINAL_STATES
   const effectiveTerminal = states.includes('destroyed') ? terminalStates.filter((s) => s !== 'destroying') : terminalStates
   // What a plain read that confirms an events report may throw on its own.

@@ -181,8 +181,8 @@ against `wait_seconds`; if it fails, the handle is built from the fork
 response (id, status, `forked_from`, class) and no wait follows.
 
 A create returns with no wait and no read when its response already reports
-the sandbox started, when `wait_seconds=0`, or when the server's hold
-(`wait_cap_seconds`) used up a finite budget; otherwise it waits with the
+the sandbox started, when `wait_seconds=0`, or when the server's hold and any
+retry time used up a finite budget; otherwise it waits with the
 rules below. A fork's handle keeps its detail read, made before its wait.
 
 Reads in `_wait_for_state`:
@@ -383,11 +383,12 @@ picks the target:
 - `unknown`, `error`, `destroying` or `destroyed`: the first of `started`,
   `paused` and `stopped`.
 
-`start()` immediately sends one `POST /sandboxes/{id}/start`, regardless of
+`start()` immediately sends `POST /sandboxes/{id}/start`, regardless of
 cached state: no initial read, settling, running no-op, or joining another start.
 Submission is outside the terminal-error enrichment catch, so API errors
 propagate unchanged, without fallback or translation. An accepted start waits
-for `started` with the full timeout budget counted from acceptance, independently
+for `started` with the full timeout budget from acceptance, less time spent on
+refused attempts and retry pauses, independently
 of the request timeout. It uses the default terminal states because early reads
 can still show its original stopped or paused state.
 It enables `confirm_held`, as restart's steps do: a target the hub already held
@@ -400,6 +401,21 @@ processes; start never substitutes `resume`. `resume()` remains the paused-only
 operation that preserves both memory and running processes, sending its own
 `/resume` request.
 The client methods delegate to these handle methods, including by-id calls.
+
+`_capacity_retry.send_with_capacity_retry` retries create, start and resume
+only after explicit HTTP 503 (any code) or HTTP 429 other than `LIMIT_EXCEEDED`.
+It reuses `_read_retry.retry_after_hint_seconds`; an absent hint uses
+1-second backoff doubling to 10 seconds, and an explicit zero retries at once.
+The call's wait budget admits
+attempts, never cancels an admitted POST, and readiness loses only elapsed time
+from the first attempt's start to the accepted attempt's start. With no refusal,
+readiness keeps its existing budget. Create's zero wait admits no retry;
+lifecycle's zero timeout leaves retries and readiness unbounded, as do values
+above the timer maximum. The
+close-aware transport pause propagates closure and cancellation.
+Creates retain their capped wire hold, one body and idempotency key across
+attempts, and the original long-poll request timeout. Their readiness budget
+also subtracts the response's `wait_cap_seconds`. Build submission is not retried.
 
 `create_from_build()` submits the build as an ordinary request (bounded by
 `request_timeout`), then always waits for the image with its independent

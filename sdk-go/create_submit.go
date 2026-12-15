@@ -18,11 +18,13 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 		headers.Set("X-Daytona-Region", prepared.body.Region)
 	}
 	var raw JSONValue
-	err := c.api().do(ctx, apiRequest{
+	// A late retry may overrun the budget by one short server hold; keeping
+	// the same body and key across retries preserves the create's identity.
+	retryTime, err := c.retrySandboxCapacity(ctx, apiRequest{
 		Method: http.MethodPost, Path: prepared.path, Body: prepared.body, Result: &raw,
 		Headers: headers, IdempotencyKey: prepared.body.Key,
 		Timeout: createHoldTimeout(c.config.timeout, prepared.wait),
-	})
+	}, prepared.wait)
 	if err != nil {
 		return nil, uncertainCreateError(ctx, err, prepared.body.Key)
 	}
@@ -38,8 +40,9 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 	}
 	budget := prepared.wait
 	if budget != WaitForever {
+		budget -= retryTime
 		// Compare before conversion: a valid, very large cap must not overflow Duration.
-		if capSeconds >= budget.Seconds() {
+		if budget <= 0 || capSeconds >= budget.Seconds() {
 			return sandbox, nil
 		}
 		budget -= time.Duration(capSeconds * float64(time.Second))
@@ -62,7 +65,8 @@ func createHoldTimeout(requestTimeout, wait time.Duration) time.Duration {
 func uncertainCreateError(ctx context.Context, err error, key string) error {
 	var detail *Error
 	if errors.As(err, &detail) && detail.StatusCode != 0 && detail.Source != SourceSDK {
-		// A received server refusal is definitive even if the caller just cancelled.
+		// A server refusal that survived the submission's cancellation check
+		// is definitive, not an uncertain transport outcome.
 		return err
 	}
 	if ctx.Err() != nil {

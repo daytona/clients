@@ -22,6 +22,7 @@ import type { PreparedSandboxCreate } from './clientCreateRequests.js'
 import type { SandboxClientContext } from './clientSandboxes.js'
 import type { CreateFromBuildOptions, CreateSandboxOptions, CreateSandboxResponse } from './types.js'
 import { WAIT_READ_SLACK_MS } from './ProcessWire.js'
+import { SandboxCapacityBudget } from './sandboxCapacityRetry.js'
 import { desktopBody } from './desktop.js'
 import type { DesktopBody } from './desktop.js'
 
@@ -29,6 +30,7 @@ import type { DesktopBody } from './desktop.js'
 export async function createSandbox(context: SandboxClientContext, request: PreparedSandboxCreate): Promise<Sandbox> {
   const { path, body, metadata } = request
   const wait = metadata.waitSeconds
+  const budget = new SandboxCapacityBudget(wait, 'create')
   const region = typeof body.region_id === 'string' ? body.region_id : undefined
   // Only name-derived keys await hashing; explicit/random keys post immediately.
   const key = createIdempotencyKey(body)
@@ -37,6 +39,7 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
   // Go SDKs send it (the API reads the header first).
   const wireBody: Record<string, unknown> = { ...body }
   delete wireBody.idempotency_key
+  // Keep the hold identical on retries, even if a late attempt overruns by one server hold.
   // The create response first associates the sandbox id with its regional
   // API endpoint for the events hub.
   let createdEventDestination: string | undefined
@@ -48,10 +51,10 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
   const unbounded = wait > MAX_WIRE_WAIT_SECONDS
   const holdTimeout = wait <= 0 || typeof rootMs !== 'number' || rootMs <= 0 ? undefined
     : unbounded ? 0 : Math.max(rootMs, wait * 1000 + WAIT_READ_SLACK_MS)
-  const created = await context.api.post<CreateSandboxResponse>(path, wireBody, {
+  const created = await budget.submit(context.api, () => context.api.post<CreateSandboxResponse>(path, wireBody, {
     ...(holdTimeout === undefined ? {} : { timeout: holdTimeout }),
     headers: { 'Idempotency-Key': idempotencyKey, ...(region ? { 'x-daytona-region': region } : {}) },
-  }).then((response) => {
+  })).then((response) => {
     createdEventDestination = eventDestinationFromHeaders(response.headers) || undefined
     return response.data
   }).catch((error: unknown) => {
@@ -115,7 +118,7 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
   const waitCap = typeof created.wait_cap_seconds === 'number' && Number.isFinite(created.wait_cap_seconds) ? Math.max(0, created.wait_cap_seconds) : 0
   if (wait === 0 || sandbox.state === 'started') return sandbox
   // No limit stays no limit (0) after the server's hold.
-  const remainingWait = unbounded ? 0 : Math.max(0, wait - waitCap)
+  const remainingWait = unbounded ? 0 : Math.max(0, budget.remainingSeconds() - waitCap)
   if (remainingWait <= 0 && !unbounded) return sandbox
   try {
     await sandbox.waitUntilCreated(remainingWait)

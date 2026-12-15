@@ -45,6 +45,7 @@ from ._api_core import (
     sandbox_detail_wire,
 )
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES
+from ._capacity_retry import send_with_capacity_retry
 from ._core import (
     LIFECYCLE_ACTION_FIELDS,
     WAIT_READ_SLACK_SECONDS,
@@ -1611,11 +1612,20 @@ class AsyncSandbox:
         terminal state raises :class:`SandboxTerminalStateError`; the wait's
         other errors are as :meth:`wait` describes. Whether the
         sandbox can be started is the API's decision: a refusal surfaces as its
-        typed error unchanged. Every call sends one start request without an
+        typed error unchanged. Every call sends a start request without an
         initial read, regardless of cached state: it neither skips a running
         sandbox, joins an existing start, nor waits for a stop or pause to
-        settle (the API answers those with its conflict error). The full wait
-        budget starts after acceptance, independently of the request timeout.
+        settle (the API answers those with its conflict error). HTTP 503 (any
+        code) and HTTP 429 other than ``LIMIT_EXCEEDED`` are retried within
+        ``timeout``, using the server's retry hint or 1-second backoff doubling
+        to 10 seconds; ``timeout=0`` or above about 24.8 days leaves retries
+        and readiness unbounded.
+        The last refusal raises unchanged when another retry cannot fit.
+        Connection failures and client timeouts are never retried. An admitted
+        request keeps its ordinary request deadline and actual outcome; retry
+        time from refused attempts and pauses is deducted from readiness,
+        excluding the accepted request's duration. With no refusal, the full
+        wait budget starts at acceptance.
         The wait after it is the wait every call makes (the README's "How
         waits work"), with one difference: a ``started`` the events stream
         already held before the request may be from before it, so it ends the
@@ -1643,9 +1653,18 @@ class AsyncSandbox:
         """
         timeout = _validate_timeout(timeout)
         refuse_unreadable_id(self.id)
-        await self._lifecycle_mutation(
-            RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/start")
+        _, retry_elapsed = await send_with_capacity_retry(
+            self._require_api(),
+            RequestSpec(
+                "POST", f"/sandboxes/{quote(self.id, safe='')}/start",
+                on_headers=self._learn_endpoint_from_headers,
+            ),
+            timeout if timeout > 0 else float("inf"),
         )
+        if timeout > 0:
+            timeout -= retry_elapsed
+            if timeout <= 0:
+                raise _wait_timed_out()
         try:
             # A macOS start can change the boot mode and the reservation: one read
             # after the events report fills them in.
@@ -1712,7 +1731,9 @@ class AsyncSandbox:
         the ``lifecycle_policy`` deadlines included, are as of the last read.
 
         Whether the sandbox can resume is the API's decision; a refusal
-        surfaces as its typed error. A sandbox that is not paused, or whose
+        surfaces as its typed error. Capacity refusals retry exactly as on
+        :meth:`start`, sharing ``timeout`` with readiness; ``timeout=0``
+        leaves both unbounded. A sandbox that is not paused, or whose
         saved state is unavailable, raises :class:`ConflictError` with
         ``CONFLICT``, and a sandbox class that cannot resume raises
         :class:`NotSupportedForClassError` (``NOT_SUPPORTED_FOR_CLASS``). A
@@ -1728,7 +1749,18 @@ class AsyncSandbox:
         """
         timeout = _validate_timeout(timeout)
         refuse_unreadable_id(self.id)
-        await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/resume"))
+        _, retry_elapsed = await send_with_capacity_retry(
+            self._require_api(),
+            RequestSpec(
+                "POST", f"/sandboxes/{quote(self.id, safe='')}/resume",
+                on_headers=self._learn_endpoint_from_headers,
+            ),
+            timeout if timeout > 0 else float("inf"),
+        )
+        if timeout > 0:
+            timeout -= retry_elapsed
+            if timeout <= 0:
+                raise _wait_timed_out()
         try:
             await self._wait_for_state(
                 ["started"],

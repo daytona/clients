@@ -164,8 +164,16 @@ class Daytona:
 
         **Waiting.** The server holds this create briefly, so a sandbox that
         reaches ``started`` within that hold returns in one round trip; the SDK
-        waits for any remainder of ``wait_seconds`` (whole seconds, default 60;
-        ``0`` returns as soon as the API accepts the create).
+        waits for any remainder of ``wait_seconds`` (whole seconds, default 60).
+        HTTP 503 (any code) and HTTP 429 other
+        than ``LIMIT_EXCEEDED`` retry with the same idempotency key and body,
+        using the server's retry hint or 1-second backoff doubling to 10 seconds.
+        ``0`` disables retries and returns as soon as the API accepts the create;
+        above about 24.8 days retries and waits have no deadline. Only refused
+        attempts and retry pauses reduce readiness, along with the server's
+        reported hold; with no refusal the existing wait budget is unchanged.
+        A retry that cannot fit raises the last refusal unchanged.
+        Connection failures and client timeouts are never retried.
         ``create_timeout_seconds`` is the server's own budget for reaching
         ``started`` before it deletes the sandbox. ``create()`` never raises
         because of how its wait ended: when the budget runs out, or the sandbox
@@ -212,8 +220,8 @@ class Daytona:
         ``None`` (unknown, not empty) until a detail read. A create returns
         with no wait and no read when its response already reports the sandbox
         started, when ``wait_seconds=0``, or when the server's hold
-        (``wait_cap_seconds``) used up a finite ``wait_seconds``. Otherwise
-        it waits as every wait does (the README's "How waits work"): a target
+        (``wait_cap_seconds``) and any retry time used up the finite budget.
+        Otherwise it waits as every wait does (the README's "How waits work"): a target
         state the sandbox events stream reports ends it with no further
         request, except that a macOS sandbox seen reaching ``started`` is read
         once more for its boot mode and reservation; a terminal report is confirmed by a first read only while
@@ -338,6 +346,9 @@ class Daytona:
         ``create_timeout_seconds`` on a Dockerfile build is replaced by the
         remaining budget. ``wait_seconds`` is the create's own wait, and the
         create never raises because of how that wait ended.
+        Only the sandbox create retries HTTP 503 and 429 other than
+        ``LIMIT_EXCEEDED``, within ``wait_seconds`` with the same key and body
+        as on :meth:`create`; the build submission is not capacity-retried.
 
         For a Dockerfile build, an explicit positive ``create_timeout_seconds``
         is one budget for waiting for a builder and then for sandbox capacity.
@@ -415,6 +426,8 @@ class Daytona:
         ``idempotency_key``, ``wait_seconds`` and ``create_timeout_seconds``
         behave as on :meth:`create`, and like :meth:`create` this never raises
         because of how its wait ended.
+        HTTP 503 and 429 other than ``LIMIT_EXCEEDED`` retry within
+        ``wait_seconds`` with the same key and body, as on :meth:`create`.
 
         Creating Linux sandboxes requires Linux access enabled for the organization.
         Otherwise a caller holding ``write:sandboxes`` gets
@@ -491,6 +504,8 @@ class Daytona:
         and a lifecycle policy with ``on_timeout="stop"`` or ``"pause"`` is
         refused. Every other option, the wait, and the returned handle behave
         as on :meth:`create`.
+        HTTP 503 and 429 other than ``LIMIT_EXCEEDED`` retry within
+        ``wait_seconds`` with the same key and body, as on :meth:`create`.
 
         Creating GPU sandboxes requires GPU access enabled for the
         organization; otherwise the API answers ``403``
@@ -574,6 +589,8 @@ class Daytona:
         ``NO_MAC_AVAILABLE``). ``name``, ``idempotency_key``, ``wait_seconds``
         and ``create_timeout_seconds`` behave as on :meth:`create`, and like
         :meth:`create` this never raises because of how its wait ended.
+        HTTP 503 and 429 other than ``LIMIT_EXCEEDED`` retry within
+        ``wait_seconds`` with the same key and body, as on :meth:`create`.
         A reservation it buys (``reservation="new"`` or auto-reserve) raises
         :class:`LimitExceededError` (a :class:`RateLimitError`) with
         ``limit == "max_mac_reservations"`` when the organization holds its Mac reservation limit.

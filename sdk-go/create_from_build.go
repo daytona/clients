@@ -62,6 +62,9 @@ type CreateFromBuildOptions struct {
 // create response carries the idempotency key in its uncertain-request error.
 // The image is not deleted automatically; a returned sandbox's Info().Image
 // identifies it. Delete sandboxes before deleting their images.
+// Only the sandbox submission retries capacity refusals as on Create, sharing
+// its Wait with submission and readiness; NoWait disables those retries. The
+// build has its separate BuildTimeout budget and is not resubmitted.
 func (c *Client) CreateFromBuild(
 	ctx context.Context, builder *ImageBuilder, opts *CreateFromBuildOptions,
 ) (*Sandbox, error) {
