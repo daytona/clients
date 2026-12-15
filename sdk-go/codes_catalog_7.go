@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeV0SandboxNotFound is V0_SANDBOX_NOT_FOUND (API).
+const CodeV0SandboxNotFound = "V0_SANDBOX_NOT_FOUND"
+
+// ErrV0SandboxNotFound matches code V0_SANDBOX_NOT_FOUND, independently of its source.
+var ErrV0SandboxNotFound = codeSentinel{"V0_SANDBOX_NOT_FOUND", 404}
+
 // CodeV0SandboxNotImportable is V0_SANDBOX_NOT_IMPORTABLE (API).
 const CodeV0SandboxNotImportable = "V0_SANDBOX_NOT_IMPORTABLE"
 
@@ -100,14 +106,12 @@ const CodeMethodNotAllowed = "METHOD_NOT_ALLOWED"
 // CodeNotFound is NOT_FOUND (GENERIC).
 const CodeNotFound = "NOT_FOUND"
 
-// CodeNotImplemented is NOT_IMPLEMENTED (GENERIC).
-const CodeNotImplemented = "NOT_IMPLEMENTED"
-
-// ErrNotImplemented matches code NOT_IMPLEMENTED, independently of its source.
-var ErrNotImplemented = codeSentinel{"NOT_IMPLEMENTED", 501}
-
 func catalogStatus7(source, code string) int {
 	switch code {
+	case "V0_SANDBOX_NOT_FOUND":
+		if source == "DAYTONA_API" {
+			return 404
+		}
 	case "V0_SANDBOX_NOT_IMPORTABLE":
 		if source == "DAYTONA_API" {
 			return 409
@@ -166,8 +170,6 @@ func catalogStatus7(source, code string) int {
 		return 405
 	case "NOT_FOUND":
 		return 404
-	case "NOT_IMPLEMENTED":
-		return 501
 	}
 	return 0
 }

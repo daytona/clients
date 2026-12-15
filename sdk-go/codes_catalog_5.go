@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeImageClassMismatch is IMAGE_CLASS_MISMATCH (API).
+const CodeImageClassMismatch = "IMAGE_CLASS_MISMATCH"
+
+// ErrImageClassMismatch matches code IMAGE_CLASS_MISMATCH, independently of its source.
+var ErrImageClassMismatch = codeSentinel{"IMAGE_CLASS_MISMATCH", 409}
+
 // CodeImageNameTaken is IMAGE_NAME_TAKEN (API).
 const CodeImageNameTaken = "IMAGE_NAME_TAKEN"
 
@@ -118,14 +124,12 @@ const CodeRateLimited = "RATE_LIMITED"
 // ErrRateLimited matches code RATE_LIMITED, independently of its source.
 var ErrRateLimited = codeSentinel{"RATE_LIMITED", 429}
 
-// CodeSearchNotConfigured is SEARCH_NOT_CONFIGURED (API).
-const CodeSearchNotConfigured = "SEARCH_NOT_CONFIGURED"
-
-// ErrSearchNotConfigured matches code SEARCH_NOT_CONFIGURED, independently of its source.
-var ErrSearchNotConfigured = codeSentinel{"SEARCH_NOT_CONFIGURED", 501}
-
 func catalogStatus5(source, code string) int {
 	switch code {
+	case "IMAGE_CLASS_MISMATCH":
+		if source == "DAYTONA_API" {
+			return 409
+		}
 	case "IMAGE_NAME_TAKEN":
 		if source == "DAYTONA_API" {
 			return 409
@@ -201,10 +205,6 @@ func catalogStatus5(source, code string) int {
 	case "RATE_LIMITED":
 		if source == "DAYTONA_API" {
 			return 429
-		}
-	case "SEARCH_NOT_CONFIGURED":
-		if source == "DAYTONA_API" {
-			return 501
 		}
 	}
 	return 0
