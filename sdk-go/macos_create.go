@@ -14,8 +14,8 @@ import (
 // Once accepted, a wait that times out, fails a read, or ends in a terminal
 // state returns a nil error; check the returned sandbox's State() or Info().
 // Caller cancellation and deadline expiry remain errors.
-// Capacity refusals retry as on Create, sharing Wait with submission and
-// readiness, with the same body and key; NoWait disables retries.
+// Capacity refusals retry as on Create, with the same body and key;
+// refused attempts and retry pauses reduce readiness. NoWait disables retries.
 func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacOSOptions) (*Sandbox, error) {
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
