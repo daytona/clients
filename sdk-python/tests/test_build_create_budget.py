@@ -60,6 +60,7 @@ class BuildAPI:
         (600, [(100, "ready")], 200, 600),
         (60, [(10, "building"), (310, "ready")], 300, 50),
         (60, [(10, "build_queued"), (70, "building"), (310, "ready")], 300, 50),
+        (60, [(10, "build_queued"), (70, "pending"), (80, "building"), (310, "ready")], 300, 50),
     ],
 )
 async def test_create_budget_counts_queue_time_when_image_becomes_ready(
