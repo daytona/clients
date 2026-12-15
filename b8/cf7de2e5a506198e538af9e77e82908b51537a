@@ -1,0 +1,21 @@
+sdk-typescript/src/Image.ts
+  s_fb1ba73bacc9b8::t_e413e8c83143bd 468,470-474
+artifacts/sdk-docs/typescript-sdk/image.mdx
+  s_fb1ba73bacc9b8::t_0af8a0d01396e4 108-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b8cf7de2e5a506198e538af9e77e82908b51537a",
+  "prompts": {},
+  "sessions": {
+    "s_fb1ba73bacc9b8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718cafffeDiSO6L2trrzfYg",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
