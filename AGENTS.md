@@ -1087,6 +1087,8 @@ TypeScript tool).
   create timeout covers the image's wait for a builder and the sandbox's
   wait for capacity, excluding the build's run time; omitted or `-1` leaves
   the server default or maximum for the sandbox step only.
+  Bare registry imports keep the full sandbox create timeout because their
+  pull and conversion time cannot be separated from queue time.
   `create_macos` / `createMacos` creates a macOS sandbox;
   `create_gpu` / `createGpu` / `CreateGPU` (CLI `sandbox create-gpu`)
   creates a GPU sandbox from a registered image and leaves the handle's
