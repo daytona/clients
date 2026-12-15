@@ -82,7 +82,7 @@ it('continues restoring other files and reports affected paths when rollback its
   } finally { writer.mockRestore(); renamer.mockRestore(); syncBuiltinESMExports(); }
 });
 
-it.each([false, true])('refuses every write when a target is outside the root (through a symlink: %s)', symlink => {
+it.each([false, ...(process.platform === 'win32' ? [] : [true])])('refuses every write when a target is outside the root (through a symlink: %s)', symlink => {
   // Given a write target outside the root, directly or through a symlink inside it.
   const outside = temporaryProject({ 'outside.ts': 'original' });
   const root = temporaryProject({ 'app.ts': 'original' });

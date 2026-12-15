@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import errno
+import sys
 from pathlib import Path
 
 import pytest
@@ -59,9 +60,20 @@ def _snapshot(root: Path, outside: Path) -> dict[str, object]:
     }
 
 
+POSIX_SYMLINKS = pytest.mark.skipif(
+    sys.platform == "win32", reason="Requires POSIX symlinks"
+)
+
+
 @pytest.mark.parametrize("name", sorted(OUTSIDE))
 @pytest.mark.parametrize(
-    "kind", ["relative", "absolute", "file-symlink", "directory-symlink"]
+    "kind",
+    [
+        "relative",
+        "absolute",
+        pytest.param("file-symlink", marks=POSIX_SYMLINKS),
+        pytest.param("directory-symlink", marks=POSIX_SYMLINKS),
+    ],
 )
 @pytest.mark.parametrize("selector", ["dotenv", "include"])
 def test_leaves_files_outside_the_root_unchanged(
@@ -86,16 +98,18 @@ def test_leaves_files_outside_the_root_unchanged(
     for flags in (["--print"], ["--dry"], ["--force", "--yes"]):
         status = main([str(root), *flags])
         output = capsys.readouterr()
-        # Then no outside content is printed and no outside file is written.
+        # Then no outside content or path is printed and no outside file is written.
         assert status == 0, output
         assert MARKER not in output.out + output.err
+        for shown in (reference, f"../outside/{name}"):
+            assert shown not in output.out + output.err
         assert _snapshot(root, outside) == before
     # And the project's own files are still migrated.
     assert (root / "app.py").read_text() != CLIENT
     assert "daytona==0.224.0" not in (root / "requirements.txt").read_text()
 
 
-@pytest.mark.parametrize("symlink", [False, True])
+@pytest.mark.parametrize("symlink", [False, pytest.param(True, marks=POSIX_SYMLINKS)])
 def test_refuses_to_write_outside_the_root(tmp_path: Path, symlink: bool) -> None:
     # Given a write target outside the root, directly or through a symlink.
     root = tmp_path / "project"
