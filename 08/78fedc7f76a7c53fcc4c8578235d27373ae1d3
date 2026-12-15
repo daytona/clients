@@ -1,0 +1,50 @@
+cli/internal/mcp/tools/sandbox_state.go
+  s_8ba8f055d97f68::t_5c622375beec41 51,74,94
+cli/internal/mcp/tools/metadata.go
+  s_8ba8f055d97f68::t_5c622375beec41 97-100
+cli/internal/mcp/tools/sandbox.go
+  s_8ba8f055d97f68::t_b687831552fc6a 113-116
+cli/internal/mcp/tools/sandbox_state_key_test.go
+  s_8ba8f055d97f68::t_20bc2fa1e34b2d 79-83
+  s_8ba8f055d97f68::t_677d4cb93e20c9 68
+  s_8ba8f055d97f68::t_4ea58e8386aab9 122-130
+  s_8ba8f055d97f68::t_a10b73cf4a16fe 1-67,69-78,84-121,131
+mcp/sandboxtools/cleanup_schedule.go
+  s_8ba8f055d97f68::t_d45d0179f50619 24-30
+  s_8ba8f055d97f68::t_5f793a0acce33a 35,43,56-57,60-61,88,116,137,144-157
+cli/internal/mcp/tools/sandboxes.go
+  s_8ba8f055d97f68::t_5c622375beec41 95
+cli/internal/mcp/tools/working_directory_invalidation_test.go
+  s_8ba8f055d97f68::t_d34667a9c79b15 53,59
+changelog.d/mcp-state-resolved-sandbox.fixed.md
+  s_8ba8f055d97f68::t_3666b30a654141 1-7,10
+  s_8ba8f055d97f68::t_11880215dff050 8-9
+mcp/DEVELOPMENT.md
+  s_8ba8f055d97f68::t_35ea0fc3b16356 8-13
+mcp/sandboxtools/info.go
+  s_8ba8f055d97f68::t_5f793a0acce33a 20
+mcp/sandboxtools/api.go
+  s_8ba8f055d97f68::t_5f793a0acce33a 89-92,94
+mcp/sandboxtools/state.go
+  s_8ba8f055d97f68::t_5f793a0acce33a 51-64,86-89,91
+mcp/sandboxtools/sandbox_key_test.go
+  s_8ba8f055d97f68::t_9b4ce791847c23 1-98
+cli/internal/mcp/tools/runtime.go
+  s_8ba8f055d97f68::t_5c622375beec41 141-143,145,148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0878fedc7f76a7c53fcc4c8578235d27373ae1d3",
+  "prompts": {},
+  "sessions": {
+    "s_8ba8f055d97f68": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca0ffeF5Qxtl7fYjI2hK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
