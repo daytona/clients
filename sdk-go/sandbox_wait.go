@@ -58,7 +58,7 @@ func (s *Sandbox) Wait(ctx context.Context, opts *WaitOptions) error {
 	return s.wait(ctx, opts, false)
 }
 
-// wait is Wait; with readAfterMacOSTarget (the create and fork waits) a macOS
+// wait is Wait; with readAfterMacOSTarget (the fork wait) a macOS
 // sandbox that comes up started is read once more for its boot mode and
 // reservation, as after a start.
 func (s *Sandbox) wait(ctx context.Context, opts *WaitOptions, readAfterMacOSTarget bool) error {
