@@ -150,14 +150,16 @@ class Daytona:
         pauses persistent Linux sandboxes after 300 seconds (not an idle timeout);
         delete erases their writable state.
 
-        **Waiting.** ``wait_seconds`` (whole seconds, default 60) pays for
-        capacity retries and readiness. HTTP 503 (any code) and HTTP 429 other
+        **Waiting.** The server holds this create briefly, so a sandbox that
+        reaches ``started`` within that hold returns in one round trip; the SDK
+        waits for any remainder of ``wait_seconds`` (whole seconds, default 60).
+        HTTP 503 (any code) and HTTP 429 other
         than ``LIMIT_EXCEEDED`` retry with the same idempotency key and body,
         using the server's retry hint or 1-second backoff doubling to 10 seconds.
         ``0`` disables retries and returns as soon as the API accepts the create;
-        above about 24.8 days retries and waits have no deadline. For a finite
-        budget the server hold is disabled so readiness uses only the remaining
-        budget locally; unbounded creates retain the server hold.
+        above about 24.8 days retries and waits have no deadline. Only refused
+        attempts and retry pauses reduce readiness, along with the server's
+        reported hold; with no refusal the existing wait budget is unchanged.
         A retry that cannot fit raises the last refusal unchanged.
         Connection failures and client timeouts are never retried.
         ``create_timeout_seconds`` is the server's own budget for reaching
@@ -205,9 +207,9 @@ class Daytona:
         ``memory``, ``disk`` and their limits, ``labels``, ``user``, ...) is
         ``None`` (unknown, not empty) until a detail read. A create returns
         with no wait and no read when its response already reports the sandbox
-        started, when ``wait_seconds=0``, or when capacity retries used up the
-        budget. Otherwise
-        it waits as every wait does (the README's "How waits work"): a target
+        started, when ``wait_seconds=0``, or when the server's hold
+        (``wait_cap_seconds``) and any retry time used up the finite budget.
+        Otherwise it waits as every wait does (the README's "How waits work"): a target
         state the sandbox events stream reports ends it with no further
         request, except that a macOS sandbox seen reaching ``started`` is read
         once more for its boot mode and reservation; a terminal report is confirmed by a first read only while

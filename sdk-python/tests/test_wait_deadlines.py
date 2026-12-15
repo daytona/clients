@@ -160,23 +160,24 @@ def test_a_stalled_long_poll_ends_at_the_wait_deadline_sync(api: _StallingApi, v
     assert api.held == ["wait_exact" if verb == "delete" else "wait"]
 
 
-# Bounded creates disable the server hold. A stalled POST keeps the ordinary
-# request deadline, independent of its readiness budget.
+# A create POST that asks the server to hold is a long poll: a request timeout
+# shorter than the hold does not cut it, and the create returns its handle.
 _SHORT = DaytonaConfig(api_key="key", request_timeout=1)
 
 
 @pytest.mark.anyio
 @pytest.mark.parametrize("api", [2.5], indirect=True)
-async def test_a_bounded_create_post_keeps_the_request_timeout(api: _StallingApi) -> None:
+async def test_a_create_hold_longer_than_the_request_timeout_returns_the_handle(api: _StallingApi) -> None:
     async with AsyncDaytona(_SHORT) as root:
-        with pytest.raises(SandboxCreateRequestTimeoutError):
-            await root.v2.create("img_1", wait_seconds=3)
+        sandbox = await root.v2.create("img_1", wait_seconds=3)
+    assert (sandbox.id, sandbox.state) == ("sbx-1", "creating")
 
 
 @pytest.mark.parametrize("api", [2.5], indirect=True)
-def test_a_bounded_create_post_keeps_the_request_timeout_sync(api: _StallingApi) -> None:
-    with Daytona(_SHORT) as root, pytest.raises(SandboxCreateRequestTimeoutError):
-        root.v2.create("img_1", wait_seconds=3)
+def test_a_create_hold_longer_than_the_request_timeout_returns_the_handle_sync(api: _StallingApi) -> None:
+    with Daytona(_SHORT) as root:
+        sandbox = root.v2.create("img_1", wait_seconds=3)
+    assert sandbox.id == "sbx-1"
 
 
 @pytest.mark.anyio

@@ -21,7 +21,6 @@ from daytona.v2 import (
     ImageBuilder,
     SandboxCreateConnectionError,
     SandboxCreateRequestTimeoutError,
-    ServiceUnavailableError,
 )
 
 pytest_plugins = ["test_transition_retry"]
@@ -124,11 +123,18 @@ async def test_build_submits_once_then_capacity_retries_only_sandbox_create(cloc
 
 @pytest.mark.anyio
 @respx.mock
-async def test_create_waits_locally_for_remaining_budget(clock: Clock) -> None:
-    # Given capacity takes three seconds and the server does not hold create.
+async def test_create_deducts_refusals_and_server_hold_not_accepted_request(clock: Clock) -> None:
+    # Given a two-second refusal, a three-second pause and a slow accepted hold.
+    def refuse(request: httpx.Request) -> httpx.Response:
+        clock.now += 2
+        return httpx.Response(503, json={"retry_after_seconds": 3})
+
+    def accept(request: httpx.Request) -> httpx.Response:
+        clock.now += 12
+        return httpx.Response(202, json={"id": "sbx", "status": "booting", "wait_cap_seconds": 4})
+
     route = respx.post("http://api.invalid/sandboxes").mock(side_effect=[
-        httpx.Response(503, json={"retry_after_seconds": 3}),
-        httpx.Response(202, json={"id": "sbx", "status": "booting", "wait_cap_seconds": 10}),
+        refuse, accept,
     ])
     read = respx.get("http://api.invalid/sandboxes/batch-wait").respond(
         200, json={"sandboxes": [_sandbox_detail_payload("sbx", "running")]}
@@ -136,10 +142,12 @@ async def test_create_waits_locally_for_remaining_budget(clock: Clock) -> None:
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         # When capacity becomes available.
         sandbox = await root.v2.create(wait_seconds=10)
-    # Then readiness cannot begin another full budget or hold on the server.
+    # Then only refused attempts, pauses and the reported hold reduce readiness.
     assert sandbox.state == "started"
-    assert all(b'"wait_seconds":0' in call.request.content for call in route.calls)
-    assert read.calls[0].request.url.params["timeout_ms"] == "7000"
+    assert all(b'"wait_seconds":10' in call.request.content for call in route.calls)
+    assert route.calls[0].request.content == route.calls[1].request.content
+    assert route.calls[0].request.headers["Idempotency-Key"] == route.calls[1].request.headers["Idempotency-Key"]
+    assert read.calls[0].request.url.params["timeout_ms"] == "1000"
 
 
 @pytest.mark.anyio
@@ -186,16 +194,25 @@ def test_generated_sync_lifecycle_by_id_retries(clock: Clock, operation: str) ->
 @pytest.mark.anyio
 @respx.mock
 @pytest.mark.parametrize("operation", ["start", "resume"])
-async def test_zero_lifecycle_budget_disables_submission_retries(clock: Clock, operation: str) -> None:
-    # Given an explicit zero budget (unbounded readiness, but no submission retries).
-    route = respx.post(f"http://api.invalid/sandboxes/sbx/{operation}").respond(503)
+@pytest.mark.parametrize("timeout", [0, 3_000_000])
+async def test_unbounded_lifecycle_retries_beyond_sixty_seconds(
+    clock: Clock, operation: str, timeout: int
+) -> None:
+    # Given an unbounded budget and capacity unavailable for over a minute.
+    route = respx.post(f"http://api.invalid/sandboxes/sbx/{operation}").mock(side_effect=[
+        httpx.Response(503, json={"retry_after_seconds": 70}),
+        httpx.Response(503), httpx.Response(202, json={}),
+    ])
+    read = respx.get("http://api.invalid/sandboxes/batch-wait").respond(
+        200, json={"sandboxes": [_sandbox_detail_payload("sbx", "running")]}
+    )
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
-        # When the request is refused.
-        with pytest.raises(ServiceUnavailableError):
-            await getattr(root.v2, operation)("sbx", timeout=0)
-    # Then normalization to an unbounded readiness budget cannot enable retries.
-    assert route.call_count == 1
-    assert clock.delays == []
+        # When submitting until capacity returns.
+        await getattr(root.v2, operation)("sbx", timeout=timeout)
+    # Then capacity retries and readiness both remain unbounded.
+    assert route.call_count == 3
+    assert clock.delays == [70, 2]
+    assert read.calls[0].request.url.params["timeout_ms"] == "30000"
 
 
 @pytest.mark.anyio
@@ -218,10 +235,10 @@ async def test_unbounded_create_keeps_its_server_hold_and_unbounded_post(clock: 
 @pytest.mark.anyio
 @respx.mock
 async def test_late_accepted_create_returns_handle_without_waiting(clock: Clock) -> None:
-    # Given the admitted create succeeds after its readiness budget is spent.
+    # Given the response's hold exhausts readiness despite late acceptance.
     def accept(request: httpx.Request) -> httpx.Response:
         clock.now += 12
-        return httpx.Response(202, json={"id": "sbx", "status": "booting"})
+        return httpx.Response(202, json={"id": "sbx", "status": "booting", "wait_cap_seconds": 10})
 
     route = respx.post("http://api.invalid/sandboxes").mock(side_effect=[
         httpx.Response(503), accept,

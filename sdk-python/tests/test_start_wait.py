@@ -12,12 +12,12 @@ from test_core import _sandbox_detail_payload
 from test_events import FakeConnector, drain, ticket_mock
 
 from daytona import AsyncDaytona, DaytonaConfig
-from daytona.v2 import RequestTimeoutError, _clock, _events
+from daytona.v2 import _clock, _events
 from daytona.v2._events import _TargetPredicate
 
 
 @pytest.mark.anyio
-async def test_start_wait_does_not_restart_budget_after_slow_acceptance(
+async def test_start_wait_keeps_its_full_budget_after_slow_acceptance(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Given submission takes longer than the caller's entire wait budget.
@@ -31,15 +31,19 @@ async def test_start_wait_does_not_restart_budget_after_slow_acceptance(
     with respx.mock(base_url="http://api.invalid") as router:
         router.post("/sandboxes/sbx/start").mock(side_effect=accept)
         # With the events stream off (conftest), the wait reads in batches.
+        read = router.get("/sandboxes/batch-wait").respond(
+            200, json={"sandboxes": [_sandbox_detail_payload("sbx", "running")]}
+        )
         async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
             sandbox = lazy_sandbox(root.v2, "sbx")
 
-            # When acceptance itself spends the shared wait budget.
-            with pytest.raises(RequestTimeoutError):
-                await sandbox.start(timeout=20)
+            # When start is accepted, waiting receives the full caller budget.
+            await sandbox.start(timeout=20)
 
-            # Then no readiness wait gets a new budget or an unbounded zero.
-            assert [call.request.method for call in router.calls] == ["POST"]
+            # Then a post-acceptance observation succeeds, without a preflight.
+            assert sandbox.state == "started"
+            assert [call.request.method for call in router.calls] == ["POST", "GET"]
+            assert read.calls[0].request.url.params["timeout_ms"] == "20000"
 
 
 @pytest.mark.anyio

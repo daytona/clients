@@ -4969,7 +4969,7 @@ async def test_create_uses_split_routes():
     client._api = linux_api  # type: ignore[attr-defined]
     await client.create(Image.base("python:3.12"))
     assert linux_api.specs[0].path == "/sandboxes"
-    assert linux_api.specs[0].json_body == {"image": "python:3.12", "wait_seconds": 0}
+    assert linux_api.specs[0].json_body == {"image": "python:3.12", "wait_seconds": 60}
 
     snapshot_api = RecordingTransport(
         [
@@ -4979,7 +4979,7 @@ async def test_create_uses_split_routes():
     client._api = snapshot_api  # type: ignore[attr-defined]
     await client.create_from_snapshot("snap")
     assert snapshot_api.specs[0].path == "/sandboxes/from-snapshot"
-    assert snapshot_api.specs[0].json_body == {"snapshot": "snap", "wait_seconds": 0}
+    assert snapshot_api.specs[0].json_body == {"snapshot": "snap", "wait_seconds": 60}
 
 
 def test_create_body_maps_burst_caps():
@@ -6570,7 +6570,7 @@ async def test_daytona_create_list_fork_and_delete_are_offline_transport_calls()
         "cpu": 1.5,
         "memory_mib": 2048,
         "disk_mib": 3072,
-        "wait_seconds": 0,
+        "wait_seconds": 60,
     }
     page = await client.list(cursor="c", limit=10)
     assert [item.id for item in page.items] == ["sbx", "other"]
@@ -6635,8 +6635,7 @@ async def test_daytona_create_wait_remainder_long_polls_and_returns_a_queued_san
         ]
     )
     bind_api(client, api)
-    # The create requested no hold, so its reported cap is ignored. Two
-    # held reads spend the full 60-second readiness remainder.
+    # Each held read "takes" its full hold; after two slices the 57 s remainder is spent.
     now = [0.0]
     monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: now[0])
     # The clock moves only inside a read, so no round lengthening (which a
@@ -6660,9 +6659,9 @@ async def test_daytona_create_wait_remainder_long_polls_and_returns_a_queued_san
         ("GET", "/sandboxes/batch-wait"),
         ("GET", "/sandboxes/batch-wait"),
     ]
-    assert api.specs[0].json_body == {"image": "python:3.12", "wait_seconds": 0}
+    assert api.specs[0].json_body == {"image": "python:3.12", "wait_seconds": 60}
     assert api.specs[1].params == {"ids": "sbx", "wait": "running", "timeout_ms": 30000}
-    assert api.specs[2].params == {"ids": "sbx", "wait": "running", "timeout_ms": 30000}
+    assert api.specs[2].params == {"ids": "sbx", "wait": "running", "timeout_ms": 27000}
     assert api.specs[1].timeout == pytest.approx(30 + WAIT_READ_SLACK_SECONDS)
 
 
@@ -6961,7 +6960,7 @@ async def test_create_preserves_region_headers_and_body_across_retries(target):
         assert spec.json_body["region_id"] == target
         assert spec.json_body["name"] == "same-action"
         assert spec.json_body["image"] == "python:3.12"
-        assert spec.json_body["wait_seconds"] == 0
+        assert spec.json_body["wait_seconds"] == 60
         assert spec.headers == {"Idempotency-Key": key, "x-daytona-region": target}
     assert sandbox.id == "sbx-example"
     assert sandbox.region == target
@@ -7546,7 +7545,7 @@ async def test_daytona_create_posts_an_inline_dockerfile_source_on_linux():
     assert linux_api.specs[4].json_body == {
         "image": "img-built",
         "volumes": [{"volume": "vol", "mount_path": "/mnt/data"}],
-        "wait_seconds": 0,
+        "wait_seconds": 60,
     }
 
 
@@ -7707,7 +7706,7 @@ async def test_create_from_build_bounds_the_build_by_build_timeout_and_gives_the
 
     assert api.specs[1].params == {}
     assert api.specs[2].params == {"wait": "ready", "timeout_ms": 5000}
-    assert api.specs[3].json_body == {"image": "img-wait", "wait_seconds": 0}
+    assert api.specs[3].json_body == {"image": "img-wait", "wait_seconds": 7}
 
 
 @pytest.mark.anyio
@@ -7926,7 +7925,7 @@ async def test_daytona_create_posts_snapshot_source():
 
     assert (await client.create_from_snapshot("snap")).id == "sbx"
     assert linux_api.specs[0].path == "/sandboxes/from-snapshot"
-    assert linux_api.specs[0].json_body == {"snapshot": "snap", "wait_seconds": 0}
+    assert linux_api.specs[0].json_body == {"snapshot": "snap", "wait_seconds": 60}
 
 
 @pytest.mark.anyio
@@ -12885,7 +12884,7 @@ async def test_start_keeps_one_budget_across_completion_reads(monkeypatch, settl
 @pytest.mark.anyio
 @pytest.mark.parametrize("transition", ["stopping", "pausing"])
 @pytest.mark.parametrize("submission_seconds", [2.0, 6.0])
-async def test_start_counts_submission_against_its_completion_budget(
+async def test_start_counts_its_completion_wait_from_acceptance(
     monkeypatch: pytest.MonkeyPatch, transition: str, submission_seconds: float
 ) -> None:
     now = 0.0
@@ -12903,10 +12902,10 @@ async def test_start_counts_submission_against_its_completion_budget(
     sandbox = AsyncSandbox(sandbox_info_from_id("mac"), api, None)
     with pytest.raises(RequestTimeoutError):
         await sandbox.start(timeout=5)
-    assert now == max(submission_seconds, 5.0)
+    assert now == submission_seconds + 5.0
     assert api.specs[0].method == "POST"
     assert all(spec.method == "GET" for spec in api.specs[1:])
-    assert len(api.specs) == (4 if submission_seconds == 2 else 1)
+    assert len(api.specs) == 6
 
 
 @pytest.mark.anyio
@@ -13421,7 +13420,7 @@ async def test_create_macos_posts_the_create_macos_sandbox_request_body():
     client._api = api  # type: ignore[attr-defined]
     sandbox = await client.create_macos("base-macos")
     assert api.specs[0].path == "/sandboxes/macos"
-    assert api.specs[0].json_body == {"image": "base-macos", "wait_seconds": 0}
+    assert api.specs[0].json_body == {"image": "base-macos", "wait_seconds": 60}
     assert sandbox.sandbox_class == "macos"
 
     await client.create_macos(
@@ -13449,7 +13448,7 @@ async def test_create_macos_posts_the_create_macos_sandbox_request_body():
         "secrets": ["API_KEY"],
         "reservation": "new",
         "auto_renew": False,
-        "wait_seconds": 0,
+        "wait_seconds": 60,
         "create_timeout_seconds": 600,
     }
     assert api.specs[1].headers is not None and api.specs[1].headers["Idempotency-Key"] == "mac-key"
@@ -13459,7 +13458,7 @@ async def test_create_macos_posts_the_create_macos_sandbox_request_body():
     assert api.specs[2].json_body == {
         "image": "base-macos",
         "reservation": "mac-region:res-1",
-        "wait_seconds": 0,
+        "wait_seconds": 60,
     }
 
 
@@ -13506,7 +13505,7 @@ async def test_create_macos_sends_network_policy():
     assert api.specs[0].json_body == {
         "image": "base-macos",
         "network_policy": {"block_all": True, "allow_cidrs": ["93.184.215.14/32"]},
-        "wait_seconds": 0,
+        "wait_seconds": 60,
     }
     # Omitted: no key at all.
     await client.create_macos("base-macos")
@@ -13546,7 +13545,7 @@ async def test_create_macos_sends_supplied_size_axes_exactly_and_omits_absent_on
     await client.create_macos("base-macos", resources=MacosResources(disk=115))
     await client.create_macos("base-macos", resources=MacosResources(disk=80.5))
     bodies = [spec.json_body for spec in api.specs]
-    assert bodies[0] == {"image": "base-macos", "wait_seconds": 0}
+    assert bodies[0] == {"image": "base-macos", "wait_seconds": 60}
     assert bodies[1] == {
         "image": "base-macos",
         # macOS keeps persistent (stop/start and reservation ends keep the disk).
@@ -13554,12 +13553,12 @@ async def test_create_macos_sends_supplied_size_axes_exactly_and_omits_absent_on
         "reservation": "mac-region:res-1",
         "cores": 10,
         "memory_mib": 16384,
-        "wait_seconds": 0,
+        "wait_seconds": 60,
     }
-    assert bodies[2] == {"image": "base-macos", "memory_mib": 4608, "wait_seconds": 0}
-    assert bodies[3] == {"image": "base-macos", "cores": 4, "wait_seconds": 0}
-    assert bodies[4] == {"image": "base-macos", "disk_mib": 117760, "wait_seconds": 0}
-    assert bodies[5] == {"image": "base-macos", "disk_mib": 82432, "wait_seconds": 0}
+    assert bodies[2] == {"image": "base-macos", "memory_mib": 4608, "wait_seconds": 60}
+    assert bodies[3] == {"image": "base-macos", "cores": 4, "wait_seconds": 60}
+    assert bodies[4] == {"image": "base-macos", "disk_mib": 117760, "wait_seconds": 60}
+    assert bodies[5] == {"image": "base-macos", "disk_mib": 82432, "wait_seconds": 60}
 
 
 _CPU_MESSAGE = "cpu must be an integer between 4 and 2147483647"
@@ -14011,7 +14010,7 @@ async def test_create_macos_sends_disk_volumes():
     assert api.specs[0].json_body == {
         "image": "base-macos",
         "volumes": [{"volume": "data", "mount_path": "/Users/example/data", "subpath": "proj"}],
-        "wait_seconds": 0,
+        "wait_seconds": 60,
     }
 
 

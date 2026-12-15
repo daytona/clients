@@ -51,6 +51,7 @@ from ._core import (
     MAX_IDEMPOTENCY_KEY_BYTES,
     MAX_SAFE_INTEGER,
     MAX_WIRE_WAIT_SECONDS,
+    WAIT_READ_SLACK_SECONDS,
     RequestSpec,
     ambient_text,
     artifact_ref_from_wire,
@@ -334,14 +335,16 @@ class AsyncDaytona:
         pauses persistent Linux sandboxes after 300 seconds (not an idle timeout);
         delete erases their writable state.
 
-        **Waiting.** ``wait_seconds`` (whole seconds, default 60) pays for
-        capacity retries and readiness. HTTP 503 (any code) and HTTP 429 other
+        **Waiting.** The server holds this create briefly, so a sandbox that
+        reaches ``started`` within that hold returns in one round trip; the SDK
+        waits for any remainder of ``wait_seconds`` (whole seconds, default 60).
+        HTTP 503 (any code) and HTTP 429 other
         than ``LIMIT_EXCEEDED`` retry with the same idempotency key and body,
         using the server's retry hint or 1-second backoff doubling to 10 seconds.
         ``0`` disables retries and returns as soon as the API accepts the create;
-        above about 24.8 days retries and waits have no deadline. For a finite
-        budget the server hold is disabled so readiness uses only the remaining
-        budget locally; unbounded creates retain the server hold.
+        above about 24.8 days retries and waits have no deadline. Only refused
+        attempts and retry pauses reduce readiness, along with the server's
+        reported hold; with no refusal the existing wait budget is unchanged.
         A retry that cannot fit raises the last refusal unchanged.
         Connection failures and client timeouts are never retried.
         ``create_timeout_seconds`` is the server's own budget for reaching
@@ -389,9 +392,9 @@ class AsyncDaytona:
         ``memory``, ``disk`` and their limits, ``labels``, ``user``, ...) is
         ``None`` (unknown, not empty) until a detail read. A create returns
         with no wait and no read when its response already reports the sandbox
-        started, when ``wait_seconds=0``, or when capacity retries used up the
-        budget. Otherwise
-        it waits as every wait does (the README's "How waits work"): a target
+        started, when ``wait_seconds=0``, or when the server's hold
+        (``wait_cap_seconds``) and any retry time used up the finite budget.
+        Otherwise it waits as every wait does (the README's "How waits work"): a target
         state the sandbox events stream reports ends it with no further
         request, except that a macOS sandbox seen reaching ``started`` is read
         once more for its boot mode and reservation; a terminal report is confirmed by a first read only while
@@ -975,10 +978,7 @@ class AsyncDaytona:
         create_key = _resolve_idempotency_key(idempotency_key, config.get("name"))
         target = str(body["region_id"]) if isinstance(body.get("region_id"), str) else None
         wait_budget = _create_wait_budget(config)
-        # An identical body is required for idempotent retries. Keep the server
-        # hold off from the first attempt: readiness spends the remainder locally.
-        if 0 < wait_budget <= MAX_WIRE_WAIT_SECONDS:
-            body["wait_seconds"] = 0
+        # Idempotent retries retain the hold; a late retry may overrun by one hold.
         # The create response first associates the sandbox id with its
         # regional API endpoint for the events hub.
         created_endpoints: list[str] = []
@@ -988,9 +988,20 @@ class AsyncDaytona:
             if endpoint:
                 created_endpoints.append(endpoint)
 
+        # A create that asks the server to hold is a long poll: the hold plus
+        # read slack is never cut by a shorter request timeout. No limit stays
+        # no limit; a create with wait_seconds=0 is an ordinary request.
+        root_timeout = getattr(self._api, "request_timeout_seconds", 0) or 0
         # A budget above the timer maximum is no limit (compared as an integer,
-        # before any float arithmetic).
+        # before any float arithmetic): no client deadline on the POST either.
         unbounded = wait_budget > MAX_WIRE_WAIT_SECONDS
+        hold_timeout: Optional[float]
+        if wait_budget <= 0 or root_timeout <= 0:
+            hold_timeout = None
+        elif unbounded:
+            hold_timeout = 0.0
+        else:
+            hold_timeout = max(root_timeout, wait_budget + WAIT_READ_SLACK_SECONDS)
         try:
             payload, retry_elapsed = await send_with_capacity_retry(
                 self._api,
@@ -998,7 +1009,7 @@ class AsyncDaytona:
                     "POST",
                     path,
                     json_body=body,
-                    timeout=0.0 if unbounded else None,
+                    timeout=hold_timeout,
                     headers={
                         "Idempotency-Key": create_key,
                         **({"x-daytona-region": target} if target is not None else {}),
@@ -1091,8 +1102,12 @@ class AsyncDaytona:
             sandbox._learn_endpoint(created_endpoints[-1])
         if sandbox.state == "started" or wait_budget == 0:
             return sandbox
+        # Read as TypeScript reads it, never refused (the sandbox exists): a
+        # finite number, a negative one clamped to 0; anything else is 0.
+        raw_wait_cap = data.get("wait_cap_seconds")
+        wait_cap = max(0.0, float(raw_wait_cap)) if finite_number(raw_wait_cap) else 0.0
         # No limit stays no limit (0) after the server's hold.
-        remaining = 0 if unbounded else max(0, wait_budget - retry_elapsed)
+        remaining = 0 if unbounded else max(0, wait_budget - retry_elapsed - wait_cap)
         if remaining == 0 and not unbounded:
             return sandbox
         # Wait through successive long-poll responses until the remaining

@@ -1587,12 +1587,14 @@ class AsyncSandbox:
         settle (the API answers those with its conflict error). HTTP 503 (any
         code) and HTTP 429 other than ``LIMIT_EXCEEDED`` are retried within
         ``timeout``, using the server's retry hint or 1-second backoff doubling
-        to 10 seconds; ``timeout=0`` disables submission retries but keeps the
-        readiness wait unbounded. Above about 24.8 days both are unbounded.
+        to 10 seconds; ``timeout=0`` or above about 24.8 days leaves retries
+        and readiness unbounded.
         The last refusal raises unchanged when another retry cannot fit.
         Connection failures and client timeouts are never retried. An admitted
         request keeps its ordinary request deadline and actual outcome; retry
-        time, including request acceptance, is deducted from readiness.
+        time from refused attempts and pauses is deducted from readiness,
+        excluding the accepted request's duration. With no refusal, the full
+        wait budget starts at acceptance.
         The wait after it is the wait every call makes (the README's "How
         waits work"), with one difference: a ``started`` the events stream
         already held before the request may be from before it, so it ends the
@@ -1618,7 +1620,6 @@ class AsyncSandbox:
         reservation limit, ``AUTO_RESERVE_LIMIT_REACHED``,
         ``NO_MAC_AVAILABLE``, ``INSUFFICIENT_BALANCE`` or ``CHARGE_FAILED``.
         """
-        retry_budget = timeout
         timeout = _validate_timeout(timeout)
         refuse_unreadable_id(self.id)
         _, retry_elapsed = await send_with_capacity_retry(
@@ -1627,7 +1628,7 @@ class AsyncSandbox:
                 "POST", f"/sandboxes/{quote(self.id, safe='')}/start",
                 on_headers=self._learn_endpoint_from_headers,
             ),
-            retry_budget,
+            timeout if timeout > 0 else float("inf"),
         )
         if timeout > 0:
             timeout -= retry_elapsed
@@ -1701,7 +1702,7 @@ class AsyncSandbox:
         Whether the sandbox can resume is the API's decision; a refusal
         surfaces as its typed error. Capacity refusals retry exactly as on
         :meth:`start`, sharing ``timeout`` with readiness; ``timeout=0``
-        disables submission retries, not the readiness wait. A sandbox that is not paused, or whose
+        leaves both unbounded. A sandbox that is not paused, or whose
         saved state is unavailable, raises :class:`ConflictError` with
         ``CONFLICT``, and a sandbox class that cannot resume raises
         :class:`NotSupportedForClassError` (``NOT_SUPPORTED_FOR_CLASS``). A
@@ -1715,7 +1716,6 @@ class AsyncSandbox:
         :class:`ProjectBudgetExceededError`, and a resume the platform cannot
         take now :class:`ServiceUnavailableError`.
         """
-        retry_budget = timeout
         timeout = _validate_timeout(timeout)
         refuse_unreadable_id(self.id)
         _, retry_elapsed = await send_with_capacity_retry(
@@ -1724,7 +1724,7 @@ class AsyncSandbox:
                 "POST", f"/sandboxes/{quote(self.id, safe='')}/resume",
                 on_headers=self._learn_endpoint_from_headers,
             ),
-            retry_budget,
+            timeout if timeout > 0 else float("inf"),
         )
         if timeout > 0:
             timeout -= retry_elapsed

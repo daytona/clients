@@ -58,7 +58,7 @@ async def test_create_gpu_posts_the_gpu_route_with_one_gpu_by_default() -> None:
     route = respx.post(f"{BASE}/sandboxes/gpu").mock(return_value=httpx.Response(202, json=CREATED))
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         sandbox = await root.v2.create_gpu("img_abc", region="gpu-region")
-    assert _body(route) == {"image": "img_abc", "region_id": "gpu-region", "gpu": 1, "wait_seconds": 0}
+    assert _body(route) == {"image": "img_abc", "region_id": "gpu-region", "gpu": 1, "wait_seconds": 60}
     assert route.calls[0].request.headers["x-daytona-region"] == "gpu-region"
     # The class depends on the type the API picked: unknown until a read reports it.
     assert (sandbox.sandbox_class, sandbox.raw_sandbox_class) == (None, None)
