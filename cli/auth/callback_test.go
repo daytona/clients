@@ -346,6 +346,19 @@ func TestCallbackServerFailsWhenThePortIsTaken(t *testing.T) {
 			if result.err == nil || !strings.Contains(result.err.Error(), port) {
 				t.Fatalf("login = %q, %v; want an error naming port %s", result.code, result.err, port)
 			}
+
+			// The failed login keeps nothing bound: every loopback address the test did not
+			// take is free again.
+			for _, other := range hosts {
+				if other == host {
+					continue
+				}
+				listener, err := net.Listen("tcp", net.JoinHostPort(other, port))
+				if err != nil {
+					t.Fatalf("port %s is still bound on %s after the failed login: %v", port, other, err)
+				}
+				_ = listener.Close()
+			}
 		})
 	}
 }
