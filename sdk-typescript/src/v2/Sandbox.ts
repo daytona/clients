@@ -720,6 +720,8 @@ export class Sandbox {
     // field's presence, then the normalised value.
     if (sandbox.ssh_gateway_host !== undefined && sandbox.ssh_gateway_host !== null) merged['sshGatewayHost'] = fresh.sshGatewayHost
     if (sandbox.ssh_gateway_port !== undefined && sandbox.ssh_gateway_port !== null) merged['sshGatewayPort'] = fresh.sshGatewayPort
+    // Likewise a carried GPU type, an empty one (no type) included.
+    if (sandbox.gpu_type !== undefined && sandbox.gpu_type !== null) merged['gpuType'] = fresh.gpuType
     merged['state'] = fresh.state
     merged['rawState'] = fresh.rawState
     // The API sends `error` on every item, null when no failure is recorded,

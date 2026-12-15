@@ -241,6 +241,29 @@ it.each([10, true, ['h100'], { type: 'h100' }])('refuses a gpu_type of %j as a m
   })
 })
 
+it.each<[string, Record<string, unknown>, string | undefined]>([
+  ['carried', { gpu_type: 'gb10' }, 'gb10'],
+  // Omitted or null: batch-wait items leave it out; the handle keeps its own.
+  ['omitted', {}, 'h100'],
+  ['null', { gpu_type: null }, 'h100'],
+  // Carried empty: no type, which clears the handle's, as in Python and Go.
+  ['empty', { gpu_type: '' }, undefined],
+])('a batched wait read takes the gpuType it carries (%s)', async (_name, carried, expected) => {
+  const { gpu_type: _type, toolbox_proxy_url: _url, ...rest } = GPU_DETAIL
+  const item = { ...rest, ...carried }
+  await withApi([
+    { status: 200, body: { ...GPU_DETAIL, status: 'starting' } },
+    { status: 200, body: { sandboxes: [item] } },
+  ], async (api, client) => {
+    const sandbox = await client.v2.get('sbx')
+    expect(sandbox.gpuType).toBe('h100')
+    await sandbox.wait({ timeoutSeconds: 5 })
+    expect(api.requests[1].path).toMatch(/^\/sandboxes\/batch-wait\?/)
+    expect(sandbox.state).toBe('started')
+    expect(sandbox.gpuType).toBe(expected)
+  })
+})
+
 it('reads the gpuType of list and search items', async () => {
   const { gpu_type: _type, gpu_count: _count, ...cpu } = GPU_DETAIL
   const items = [{ ...GPU_DETAIL, id: 'sbx-h100' }, { ...SPARK_DETAIL, id: 'sbx-spark' }, { ...cpu, class: 'linux', id: 'sbx-cpu' }]

@@ -255,6 +255,47 @@ func TestGet_whenGPUTypeIsNotAString_isAMalformedResponse(t *testing.T) {
 	}
 }
 
+func TestWait_whenABatchedReadCarriesTheGPUType_takesIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value    any
+		omitted  bool
+		expected GPUType
+	}{
+		"carried": {value: "gb10", expected: GPUTypeGB10},
+		// Omitted or null: batch-wait items leave it out; the handle keeps its own.
+		"omitted": {omitted: true, expected: GPUTypeH100},
+		"null":    {value: nil, expected: GPUTypeH100},
+		// Carried empty: no type, which clears the handle's.
+		"empty": {value: "", expected: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a handle that knows its GPU type, and a batched wait read.
+			starting := gpuDetail("sbx")
+			starting["status"] = "starting"
+			item := gpuDetail("sbx")
+			delete(item, "toolbox_proxy_url")
+			if tc.omitted {
+				delete(item, "gpu_type")
+			} else {
+				item["gpu_type"] = tc.value
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx":        jsonHandler(t, starting),
+				"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+			})
+			client := newTestClient(t, fake.Server)
+			sandbox, err := client.Get(t.Context(), "sbx", nil)
+			require.NoError(t, err)
+			require.Equal(t, GPUTypeH100, sandbox.Info().GPUType)
+			// When the wait is decided by the batched read.
+			require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second}))
+			// Then
+			require.Equal(t, SandboxStateStarted, sandbox.Info().State)
+			require.Equal(t, tc.expected, sandbox.Info().GPUType)
+		})
+	}
+}
+
 func TestListAndSearch_readTheGPUTypeOfEachItem(t *testing.T) {
 	// Given
 	cpu := sandboxFixture("sbx-cpu")

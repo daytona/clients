@@ -305,6 +305,38 @@ async def test_list_and_search_items_report_their_gpu_type() -> None:
         ]
 
 
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize(
+    ("carried", "expected"),
+    [
+        ({"gpu_type": "gb10"}, "gb10"),
+        # Omitted or null: batch-wait items leave it out; the handle keeps its own.
+        ({}, "h100"),
+        ({"gpu_type": None}, "h100"),
+        # Carried empty: no type, which clears the handle's.
+        ({"gpu_type": ""}, None),
+    ],
+)
+async def test_a_batched_wait_read_takes_the_gpu_type_it_carries(
+    carried: dict[str, Any], expected: Optional[str]
+) -> None:
+    item = {key: value for key, value in GPU_DETAIL.items() if key not in ("gpu_type", "toolbox_proxy_url")}
+    item.update(carried)
+    respx.get(f"{BASE}/sandboxes/sbx").mock(
+        return_value=httpx.Response(200, json={**GPU_DETAIL, "status": "starting"})
+    )
+    respx.get(f"{BASE}/sandboxes/batch-wait").mock(
+        return_value=httpx.Response(200, json={"sandboxes": [item]})
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = await root.v2.get("sbx")
+        assert sandbox.gpu_type == "h100"
+        await sandbox.wait(timeout=5)
+    assert sandbox.state == "started"
+    assert sandbox.gpu_type == expected
+
+
 @respx.mock
 def test_the_sync_handle_reports_the_gpu_type() -> None:
     respx.get(f"{BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=GPU_DETAIL))
