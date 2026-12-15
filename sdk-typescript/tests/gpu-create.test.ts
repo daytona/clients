@@ -51,7 +51,7 @@ it('posts the GPU route with one GPU by default and leaves the class unknown', a
     const sandbox = await client.v2.createGpu('img_abc', { region: 'gpu-region' })
     expect(api.requests[0].method).toBe('POST')
     expect(api.requests[0].path).toBe('/sandboxes/gpu')
-    expect(body(api)).toEqual({ image: 'img_abc', region_id: 'gpu-region', gpu: 1, wait_seconds: 60 })
+    expect(body(api)).toEqual({ image: 'img_abc', region_id: 'gpu-region', gpu: 1, wait_seconds: 0 })
     expect(api.requests[0].headers['x-daytona-region']).toBe('gpu-region')
     // The class depends on the type the API picked: unknown until a read reports it.
     expect(sandbox.sandboxClass).toBeUndefined()
@@ -105,7 +105,7 @@ it.each([
   [503, 'SERVICE_UNAVAILABLE', ServiceUnavailableError],
 ] as const)('throws the typed API error for %d %s', async (status, code, errorClass) => {
   await withApi([{ status, body: { code, source: 'DAYTONA_API', message: 'nope' } }], async (_api, client) => {
-    await expect(client.v2.createGpu('img_abc', { gpuType: 'gb10' })).rejects.toBeInstanceOf(errorClass)
+    await expect(client.v2.createGpu('img_abc', { gpuType: 'gb10', waitSeconds: 0 })).rejects.toBeInstanceOf(errorClass)
   })
 })
 

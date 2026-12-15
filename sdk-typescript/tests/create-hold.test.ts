@@ -9,9 +9,7 @@ import type { Server } from 'node:http'
 import { SandboxCreateRequestTimeoutError } from '../src/v2/index'
 import { clientAt } from './helpers/client'
 
-// A create POST that asks the server to hold is a long poll: a request timeout
-// shorter than the hold does not cut it. Python's twin is
-// tests/test_wait_deadlines.py.
+// Bounded creates ask for no hold, keeping the POST's ordinary request timeout.
 async function holdingServer(holdMs: number): Promise<{ readonly url: string; readonly server: Server }> {
   const server = createServer((request, response) => {
     request.resume()
@@ -34,12 +32,11 @@ async function closeServer(server: Server): Promise<void> {
   await once(server, 'close')
 }
 
-it('returns the handle when the create hold outlasts the request timeout', async () => {
+it('keeps a bounded create POST at the ordinary request timeout', async () => {
   const { url, server } = await holdingServer(2_500)
   const client = clientAt(url, { requestTimeoutSeconds: 1 })
   try {
-    const sandbox = await client.v2.create('img_1', { waitSeconds: 3 })
-    expect([sandbox.id, sandbox.state]).toEqual(['sbx-1', 'creating'])
+    await expect(client.v2.create('img_1', { waitSeconds: 3 })).rejects.toBeInstanceOf(SandboxCreateRequestTimeoutError)
   } finally {
     await client.close()
     await closeServer(server)
