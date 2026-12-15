@@ -1126,18 +1126,17 @@ never prompts:
   `resume`, `fork` and `delete` print the sandbox as `sandbox get` does in both
   modes. With `--no-wait` the sandbox is read once right after the request.
   `sandbox create`, `start` and `resume` retry HTTP capacity refusals
-  (503 with any code/source, or 429 except `LIMIT_EXCEEDED`) within the same
-  `--timeout` budget as readiness. Network failures and other statuses are not
+  (503 with any code/source, or 429 except `LIMIT_EXCEEDED`) within
+  `--timeout`. Refused attempts and retry pauses reduce the readiness budget;
+  the accepted request's duration does not. Network failures and other statuses are not
   retried. The body's non-negative `retryAfterMs`, then `retry_after_seconds` hint,
   then a non-negative `Retry-After` header (seconds or HTTP date), sets the pause;
   zero or an expired valid HTTP date retries immediately.
   Without a valid hint, pauses double from 1s to a 10s maximum. A pause that cannot fit
   returns the last refusal. An admitted POST keeps its ordinary request
   timeout and caller context; the retry budget never cancels it.
-  `sandbox create` sends `wait_seconds: 0` from the first attempt (overriding
-  `--server-wait` or the file's `wait_seconds`), reuses its body and idempotency
-  key, and waits locally with the remaining budget. `--no-wait` disables
-  retries and keeps its existing create-body behavior. Other create commands
+  `sandbox create` retains its server hold and reuses its body and idempotency
+  key across retries. `--no-wait` disables retries. Other create commands
   do not retry capacity refusals. `--debug` reports each retry on stderr.
   If a delete has already removed the sandbox, the API's `{"id", "status"}` is
   printed instead; if a create's read fails, `{"id", "name", "status"}` from the
