@@ -203,9 +203,10 @@ the sandbox's setup diagnostic in the message.
 
 **Metadata after create.** A handle from `Create*` holds only what the create
 response reports. A create returns with no wait and no read when the response
-already reports the sandbox started, with `NoWait`, or when submission
-used up a finite wait; otherwise its wait reads only as every wait does
-(see "Durations and waits"), and those reads fill the handle in. A handle from
+already reports the sandbox started, with `NoWait`, or when refused attempts,
+retry pauses and the server's hold used up a finite wait; otherwise its wait
+reads only as every wait does (see "Durations and waits"), and those reads fill
+the handle in. A handle from
 `Fork` holds the fork's detail read, made before its wait unless `NoWait`; a
 fork wait decided by a target event adds no read. Call `sandbox.Refresh(ctx)`
 before reading `Info().Resources`, labels or other detail fields when no read
@@ -599,8 +600,9 @@ Fork's readiness wait keeps its separate budget.
 
 `Create`, `CreateFromSnapshot`, `CreateMacOS`, `CreateGPU`, the sandbox stage
 of `CreateFromBuild`, and `Start` / `Resume` (handles and by ID) retry HTTP 503
-refusals with any code and HTTP 429 except `LIMIT_EXCEEDED`. Submission,
-retry pauses and readiness share one wait budget, 60 seconds by default.
+refusals with any code and HTTP 429 except `LIMIT_EXCEEDED`. Refused attempts
+and retry pauses reduce the readiness budget, 60 seconds by default;
+the accepted request's duration does not.
 `NoWait` disables these retries; `WaitForever` removes the SDK deadline.
 A server body or `Retry-After` hint, including zero, sets the pause; without
 one, retries pause 1 second, doubling to at most 10 seconds. If the whole pause
@@ -608,10 +610,9 @@ would leave no budget for another attempt, the last refusal returns unchanged.
 An admitted request retains its ordinary request timeout and caller context,
 and its actual outcome is returned even if it outlasts the retry budget.
 Transport failures and other statuses are not retried by this policy.
-Create attempts reuse an identical body and idempotency key. Finite create
-waits request no server hold and use the remaining budget for local readiness;
-unlimited create waits retain the server hold. Image building uses its separate
-budget and is never resubmitted by this retry policy.
+Create attempts reuse an identical body and idempotency key and retain their
+server hold; the response's hold cap also reduces readiness. Image building
+uses its separate budget and is never resubmitted by this retry policy.
 
 ## Durations and waits
 
@@ -636,8 +637,8 @@ Every duration is a `time.Duration`:
   the request may predate it, so it ends the wait only once the snapshot of
   a fresh subscribe (or a live event) shows it. An accepted `Start` with a
   finite wait budget that stays stopped or paused runs out that budget,
-  counted from the first submission, instead of reporting
-  either as a terminal failure. A failed `Pause` (the sandbox returns to
+  counted from acceptance less refused attempts and retry pauses, instead of
+  reporting either as a terminal failure. A failed `Pause` (the sandbox returns to
   started) returns `*daytona.SandboxTerminalStateError` once that state is
   confirmed, as [How waits work](#how-waits-work) describes (up to one
   30-second held read later without the events stream). `Resume` of a paused macOS
