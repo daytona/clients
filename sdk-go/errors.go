@@ -45,6 +45,8 @@ type Error struct {
 	// same call to resume with that page.
 	PageCursor string
 	category   errorCategory
+	// retryAfterSet distinguishes an explicit zero hint from no valid hint.
+	retryAfterSet bool
 }
 
 // ErrorDetails is optional server error data, typically set by the codes named
