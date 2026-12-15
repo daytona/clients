@@ -336,18 +336,20 @@ export interface SandboxTerminalStateErrorOptions {
   readonly rawState?: string
   /** The server's explanation of the state (for example why a deletion did not finish). */
   readonly reason?: string
-  /** The call whose wait ended (`'start'`, `'stop'`, `'pause'`, `'resume'`, `'restart'`, `'delete'` or `'wait'`). */
+  /** The call that failed (`'create'`, `'start'`, `'stop'`, `'pause'`, `'resume'`, `'restart'`, `'delete'` or `'wait'`). */
   readonly operation?: string
 }
 
 /**
- * A lifecycle wait (`wait()`, `start()`, `stop()`, ...) saw the sandbox reach a terminal state first.
+ * A create or lifecycle wait (`wait()`, `start()`, `stop()`, ...) saw the sandbox reach a terminal state first.
  * `state` is the observed public sandbox state (e.g. `'destroyed'`). It can be
  * a state the operation fell back to rather than its target: a `pause()` that
  * fails reports `started`, and a `resume()` that cannot finish reports
  * `stopped`. Either way, the operation did not complete.
  */
 export class SandboxTerminalStateError extends ConflictError {
+  /** The sandbox id, usable to retrieve or delete the sandbox after a failed create. */
+  public readonly sandboxId: string
   public readonly state: SandboxState
   public readonly rawState?: string
   /**
@@ -356,7 +358,7 @@ export class SandboxTerminalStateError extends ConflictError {
    */
   public readonly reason?: string
   /**
-   * The call whose wait ended: `'start'`, `'stop'`, `'pause'`, `'resume'`,
+   * The call that failed: `'create'`, `'start'`, `'stop'`, `'pause'`, `'resume'`,
    * `'restart'`, `'delete'` or `'wait'`, and the message reads
    * `pause did not complete: sandbox <id> is started`. `undefined` on an
    * error built without one, whose message reads
@@ -368,6 +370,7 @@ export class SandboxTerminalStateError extends ConflictError {
     const { rawState, reason, operation } = errorOptions(options, ['rawState', 'reason', 'operation']) ?? {}
     const what = operation ? `${operation} did not complete: sandbox ${sandboxId} is ${state}` : `sandbox ${sandboxId} reached terminal state ${state}`
     super(`${what}${reason ? `: ${reason}` : ''}`, { statusCode: 409, code: 'CONFLICT', source: 'SDK' })
+    this.sandboxId = sandboxId
     this.state = state
     this.rawState = rawState
     this.reason = reason || undefined

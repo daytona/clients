@@ -31,6 +31,7 @@ describe('client input and lifecycle', () => {
     const terminal = new SandboxTerminalStateError('sb', 'error', { rawState: 'lost', reason: 'gone' })
     // Then their specific fields survive boundary parsing.
     expect(image.imageId).toBe('img')
+    expect(terminal.sandboxId).toBe('sb')
     expect(terminal.rawState).toBe('lost')
   })
 
