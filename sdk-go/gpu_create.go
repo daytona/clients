@@ -104,6 +104,8 @@ type CreateGPUOptions struct {
 // under review the API returns ErrGPUAccessUnderReview, and without a paid
 // balance that covers GPU usage ErrInsufficientBalance. The wait, the returned
 // handle and uncertain-request errors behave as on Create.
+// Capacity refusals retry as on Create, sharing Wait with submission and
+// readiness, with the same body and key; NoWait disables retries.
 func (c *Client) CreateGPU(ctx context.Context, image string, opts *CreateGPUOptions) (*Sandbox, error) {
 	if err := c.ensureOpen(); err != nil {
 		return nil, err
