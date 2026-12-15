@@ -44,6 +44,7 @@ from ._api_core import (
 )
 from ._auth import ProjectTokenAuth
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES, validated_max_response_bytes
+from ._build_budget import BuildQueueBudget
 from ._core import (
     INT32_MAX,
     MAX_BOUNDED_TIMEOUT_SECONDS,
@@ -830,12 +831,28 @@ class AsyncDaytona:
         ``build_timeout`` raises :class:`ImageBuildTimeoutError` (a
         :class:`RequestTimeoutError`); both carry the image's ``image_id``, and
         in both cases no sandbox exists (the timed-out build keeps running).
+        Exhausting ``create_timeout_seconds`` while the image is pending, or
+        finding less than one second left when it is ready, also raises
+        :class:`ImageBuildTimeoutError` with ``image_id`` and creates no sandbox.
         A suspended organization (:class:`OrgSuspendedError`) or a project at
         its monthly budget (:class:`ProjectBudgetExceededError`) refuses a new
         Dockerfile build; a bare registry builder is an import, not refused
-        there, and only the sandbox create can refuse it. Then the sandbox is created exactly as by :meth:`create` with the same
-        keywords — ``wait_seconds`` is the create's
-        own wait, and the create never raises because of how that wait ended.
+        there, and only the sandbox create can refuse it. Then the sandbox is
+        created as by :meth:`create`, except that an explicit positive
+        ``create_timeout_seconds`` on a Dockerfile build is replaced by the
+        remaining budget. ``wait_seconds`` is the create's own wait, and the
+        create never raises because of how that wait ended.
+
+        For a Dockerfile build, an explicit positive ``create_timeout_seconds``
+        is one budget for waiting for a builder and then for sandbox capacity.
+        The build's reported run time is not counted; when the image reports
+        no last build, the whole image wait counts. The clock starts after the
+        build is submitted and its first status is read. Omitted or ``None`` leaves
+        the server default, and ``-1`` the server maximum, for the sandbox step
+        only. An explicit ``0`` raises :class:`BadRequestError` before build
+        submission, for any builder.
+        For a bare registry import, only ``build_timeout`` bounds the image
+        wait; the full create timeout applies to the sandbox step.
 
         ``persistent=True`` keeps disk across stop/start and memory and processes
         across pause/resume. Linux stop/start, pause/resume and fork
@@ -878,6 +895,8 @@ class AsyncDaytona:
             desktop=desktop,
         )
         _create_body(checked)
+        if create_timeout_seconds == 0:
+            raise create_error("create_timeout_seconds must not be 0", 400, "BAD_REQUEST", "SDK")
         _resolve_idempotency_key(idempotency_key, name)
         image_options_body(idle_expiry_seconds=idle_expiry_seconds, region=region, cpu_arch=cpu_arch)
         # 0, None or above the timer maximum (a huge integer included) is no limit.
@@ -905,7 +924,15 @@ class AsyncDaytona:
             cpu_arch=cpu_arch,
         )
         # The build budget starts once the submission (an ordinary request) is accepted.
-        deadline = None if not build_timeout else _clock.monotonic() + build_timeout
+        started = _clock.monotonic()
+        deadline = None if not build_timeout else started + build_timeout
+        queue_budget = (
+            BuildQueueBudget(create_timeout_seconds, started, image.id)
+            if create_timeout_seconds is not None
+            and create_timeout_seconds > 0
+            and builder._request_source()[0] is None
+            else None
+        )
         while image.status not in ("ready", "failed", "error"):
             remaining = None if deadline is None else deadline - _clock.monotonic()
             if remaining is not None and remaining <= 0:
@@ -915,10 +942,14 @@ class AsyncDaytona:
                 # Without a build budget, holds repeat without a deadline (a
                 # value above the timer maximum), retrying transient reads,
                 # never the single hold a ``None`` timeout makes.
-                image = await self.images.get(
-                    image.id, wait="ready", timeout=_UNBOUNDED_WAIT_S if remaining is None else remaining
-                )
+                timeout = _UNBOUNDED_WAIT_S if remaining is None else remaining
+                if queue_budget is None:
+                    image = await self.images.get(image.id, wait="ready", timeout=timeout)
+                else:
+                    image = await self.images._wait_for_build(image, timeout, queue_budget)
             except DaytonaError as error:
+                if isinstance(error, ImageBuildTimeoutError):
+                    raise
                 # Only the client's own deadline is the build timeout; a server
                 # 408 keeps its source, as in TypeScript.
                 own_timeout = error.source == "SDK" and error.code == "REQUEST_TIMEOUT"
@@ -946,6 +977,10 @@ class AsyncDaytona:
                 image_id=image.id,
                 build_error=image.error,
             )
+        create_budget = create_timeout_seconds
+        if queue_budget is not None:
+            run = image.last_build.duration_seconds if image.last_build is not None else 0
+            create_budget = queue_budget.remaining(run)
         # Created as create() creates it, with the desktop copy checked above.
         built = _require_image_source(image.id)
         config = self._linux_create_config(
@@ -966,7 +1001,7 @@ class AsyncDaytona:
             cpu_type=cpu_type,
             region=region,
             wait_seconds=wait_seconds,
-            create_timeout_seconds=create_timeout_seconds,
+            create_timeout_seconds=create_budget,
         )
         if "desktop" in checked:
             config["desktop"] = checked["desktop"]

@@ -392,7 +392,22 @@ A suspended organization (`ErrOrgSuspended`) or a project at its monthly budget
 is not refused (only the sandbox create can refuse it).
 An exhausted `BuildTimeout` returns `*ImageBuildTimeoutError` (it matches
 `ErrRequestTimeout`), whose `ImageID` names the image that keeps building.
+Spending the create budget while the image is pending, or finding less than
+one second left when it is ready, also returns `*ImageBuildTimeoutError` with
+`ImageID` and creates no sandbox.
 Anonymous images expire under their idle-retention policy.
+
+For a Dockerfile build, an explicit positive `CreateTimeout` is one budget for
+the image's wait for a builder plus the sandbox's wait for capacity. The build's
+reported run time is not counted; when the image reports no last build, the
+whole image wait counts. Omitting it leaves the server default, and `WaitForever` the server
+maximum, for the sandbox step only. If the image's wait
+uses up that budget, `*ImageBuildTimeoutError` is returned without creating a
+sandbox.
+An explicit zero `CreateTimeout` returns `ErrBadRequest` before build
+submission, for any builder.
+For a bare registry import, only `BuildTimeout` bounds the image wait; the full
+create timeout applies to the sandbox step.
 
 To keep the image for reuse, use `Images().BuildAndWait` instead. You can also
 import a registry image once with `Images().Pull`, then create from its name or ID:

@@ -12,7 +12,7 @@ import { clientAt } from './helpers/client'
 
 // Each hold's read is capped at the wait's deadline, not at the hold plus its
 // slack, as the sandbox waits are. Python's twin is tests/test_wait_deadlines.py.
-async function stallingArtifacts(): Promise<{ readonly url: string; readonly server: Server }> {
+async function stallingArtifacts(status = 'building'): Promise<{ readonly url: string; readonly server: Server }> {
   const server = createServer((request, response) => {
     request.resume()
     const reply = (body: unknown) => {
@@ -21,7 +21,7 @@ async function stallingArtifacts(): Promise<{ readonly url: string; readonly ser
     }
     if (request.method === 'POST') return reply({ id: 'img', status: 'pending' })
     if (request.url?.includes('wait=')) return // held: never answered
-    reply(request.url?.startsWith('/snapshots') ? snapshotWire({ id: 'img', status: 'building' }) : imageWire({ id: 'img', status: 'building' }))
+    reply(request.url?.startsWith('/snapshots') ? snapshotWire({ id: 'img', status }) : imageWire({ id: 'img', status }))
   })
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -44,6 +44,30 @@ it.each(['images', 'snapshots'] as const)('ends a stalled %s ready wait at its b
     const { error, seconds } = await elapsedRejection(() => service.get('img', { wait: 'ready', timeoutSeconds: 1 }))
     expect(error).toBeInstanceOf(RequestTimeoutError)
     expect(error).toMatchObject({ code: 'REQUEST_TIMEOUT', source: 'SDK' })
+    expect(seconds).toBeGreaterThanOrEqual(0.9)
+    expect(seconds).toBeLessThan(3)
+  } finally {
+    await client.close()
+    server.closeAllConnections()
+    server.close()
+  }
+}, 20_000)
+
+it('ends a stalled pending build hold at createTimeoutSeconds', async () => {
+  // Given a pending build whose readiness hold never answers.
+  const { url, server } = await stallingArtifacts('pending')
+  const client = clientAt(url, { requestTimeoutSeconds: 30 })
+  try {
+    // When the builder queue budget expires before the build budget.
+    const { error, seconds } = await elapsedRejection(() => client.v2.createFromBuild(ImageBuilder.fromDockerfile('FROM alpine'), {
+      createTimeoutSeconds: 1, buildTimeoutSeconds: 30,
+    }))
+    // Then the local timeout names the still-building image and the queue budget.
+    expect(error).toBeInstanceOf(ImageBuildTimeoutError)
+    expect(error).toMatchObject({
+      statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK', imageId: 'img',
+      message: 'image build did not start within createTimeoutSeconds (1 s); no sandbox was created',
+    })
     expect(seconds).toBeGreaterThanOrEqual(0.9)
     expect(seconds).toBeLessThan(3)
   } finally {

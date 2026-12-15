@@ -96,11 +96,17 @@ func buildTimeoutError(waitCtx context.Context, err error, imageID string) error
 // ready waits for initial to settle; failed is the message for a failure the
 // server recorded no error for.
 func (s *Images) ready(ctx context.Context, initial *Image, failed string) (*Image, error) {
+	return s.readyWithCreateBudget(ctx, initial, failed, nil)
+}
+
+func (s *Images) readyWithCreateBudget(
+	ctx context.Context, initial *Image, failed string, budget *imageCreateBudget,
+) (*Image, error) {
 	image := initial
-	var retry readBackoff
+	poll := imageReadyPoll{images: s, budget: budget}
 	for {
 		if err := ctx.Err(); err != nil {
-			return nil, artifactRetryError(ctx, transportError(ctx, err), retry.lastErr)
+			return nil, artifactRetryError(ctx, transportError(ctx, err), poll.retry.lastErr)
 		}
 		switch image.Status {
 		case ImageStatusReady:
@@ -116,30 +122,56 @@ func (s *Images) ready(ctx context.Context, initial *Image, failed string) (*Ima
 			}
 		case ImageStatusUnknown, ImageStatusPending, ImageStatusBuilding:
 		}
-		started := time.Now()
-		next, err := s.hold(ctx, image.ID)
+		next, err := poll.next(ctx, image)
 		if err != nil {
-			pause, retryable := retry.next(ctx, err)
-			if !retryable {
-				return nil, artifactRetryError(ctx, err, retry.lastErr)
-			}
-			// Never sooner than the one-second poll spacing, whatever the backoff.
-			pause = max(pause, time.Second-time.Since(started))
-			if err = artifactPause(ctx, s.client, pause); err != nil {
-				return nil, artifactRetryError(ctx, err, retry.lastErr)
-			}
-			continue
+			return nil, err
 		}
-		retry.succeeded()
 		image = next
-		switch image.Status {
-		case ImageStatusReady, ImageStatusFailed, ImageStatusError:
-		case ImageStatusUnknown, ImageStatusPending, ImageStatusBuilding:
-			if err = artifactPause(ctx, s.client, time.Second-time.Since(started)); err != nil {
-				return nil, artifactRetryError(ctx, err, retry.lastErr)
-			}
+	}
+}
+
+type imageReadyPoll struct {
+	images *Images
+	budget *imageCreateBudget
+	retry  readBackoff
+}
+
+func (p *imageReadyPoll) next(ctx context.Context, image *Image) (result *Image, resultErr error) {
+	pollCtx, cancel := p.budget.pendingContext(ctx, image)
+	defer func() {
+		if p.budget != nil {
+			resultErr = imageCreateTimeoutError(pollCtx, resultErr)
+		}
+		cancel()
+	}()
+	if err := pollCtx.Err(); err != nil {
+		return nil, artifactRetryError(pollCtx, transportError(pollCtx, err), p.retry.lastErr)
+	}
+	started := time.Now()
+	next, err := p.images.hold(pollCtx, image.ID)
+	if err != nil {
+		pause, retryable := p.retry.next(pollCtx, err)
+		if !retryable {
+			return nil, artifactRetryError(pollCtx, err, p.retry.lastErr)
+		}
+		// Never sooner than the one-second poll spacing, whatever the backoff.
+		pause = max(pause, time.Second-time.Since(started))
+		if err = artifactPause(pollCtx, p.images.client, pause); err != nil {
+			return nil, artifactRetryError(pollCtx, err, p.retry.lastErr)
+		}
+		return image, nil
+	}
+	p.retry.succeeded()
+	cancel()
+	pollCtx, cancel = p.budget.pendingContext(ctx, next)
+	switch next.Status {
+	case ImageStatusReady, ImageStatusFailed, ImageStatusError:
+	case ImageStatusUnknown, ImageStatusPending, ImageStatusBuilding:
+		if err = artifactPause(pollCtx, p.images.client, time.Second-time.Since(started)); err != nil {
+			return nil, artifactRetryError(pollCtx, err, p.retry.lastErr)
 		}
 	}
+	return next, nil
 }
 
 // retriedLookup reads an image, retrying a transient failure within ctx.
