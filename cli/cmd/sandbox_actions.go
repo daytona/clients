@@ -117,7 +117,7 @@ func sandboxActionPersistenceNote(verb string) string {
 			note += "Resume restores a paused sandbox's memory and processes. It only accepts a paused sandbox; use `sandbox start` for a cold boot from disk.\n"
 		}
 		if verb == "start" || verb == "resume" {
-			note += "API capacity refusals (503, or 429 except LIMIT_EXCEEDED) retry within --timeout, shared with readiness; --no-wait submits once.\n"
+			note += "API capacity refusals (503, or 429 except LIMIT_EXCEEDED) retry within --timeout; refused attempts and retry pauses reduce the readiness budget; --no-wait submits once.\n"
 		}
 		return note + "Create a persistent sandbox with `sandbox create --persistent` or `sandbox create-macos --persistent`."
 	default:
