@@ -4,6 +4,12 @@
 
 package daytona
 
+// CodeSearchNotConfigured is SEARCH_NOT_CONFIGURED (API).
+const CodeSearchNotConfigured = "SEARCH_NOT_CONFIGURED"
+
+// ErrSearchNotConfigured matches code SEARCH_NOT_CONFIGURED, independently of its source.
+var ErrSearchNotConfigured = codeSentinel{"SEARCH_NOT_CONFIGURED", 501}
+
 // CodeSearchUnavailable is SEARCH_UNAVAILABLE (API).
 const CodeSearchUnavailable = "SEARCH_UNAVAILABLE"
 
@@ -118,14 +124,12 @@ const CodeV0BridgeUnavailable = "V0_BRIDGE_UNAVAILABLE"
 // ErrV0BridgeUnavailable matches code V0_BRIDGE_UNAVAILABLE, independently of its source.
 var ErrV0BridgeUnavailable = codeSentinel{"V0_BRIDGE_UNAVAILABLE", 503}
 
-// CodeV0SandboxNotFound is V0_SANDBOX_NOT_FOUND (API).
-const CodeV0SandboxNotFound = "V0_SANDBOX_NOT_FOUND"
-
-// ErrV0SandboxNotFound matches code V0_SANDBOX_NOT_FOUND, independently of its source.
-var ErrV0SandboxNotFound = codeSentinel{"V0_SANDBOX_NOT_FOUND", 404}
-
 func catalogStatus6(source, code string) int {
 	switch code {
+	case "SEARCH_NOT_CONFIGURED":
+		if source == "DAYTONA_API" {
+			return 501
+		}
 	case "SEARCH_UNAVAILABLE":
 		if source == "DAYTONA_API" {
 			return 503
@@ -201,10 +205,6 @@ func catalogStatus6(source, code string) int {
 	case "V0_BRIDGE_UNAVAILABLE":
 		if source == "DAYTONA_API" {
 			return 503
-		}
-	case "V0_SANDBOX_NOT_FOUND":
-		if source == "DAYTONA_API" {
-			return 404
 		}
 	}
 	return 0

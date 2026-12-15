@@ -70,6 +70,37 @@ Once a create or fork is accepted, its handle is returned even if the caller's
 context ends the wait with an error. Delete the non-nil handle or keep it;
 cleanup needs a context that has not been cancelled.
 
+## Desktop
+
+`CreateOptions.Desktop` (also through `CreateFromBuildOptions.CreateOptions`)
+provisions a Linux desktop: `Environment` is `DesktopEnvironmentXFCE` or
+`DesktopEnvironmentGNOME`, and `Resolution` is 1024x768, 1280x720 or
+1920x1080. A zero `DesktopConfig` gives the default, XFCE at 1280x720. GNOME
+needs limits of at least 2 cores and 8 GiB (XFCE: 1 core and 2 GiB); lower
+limits return `ErrBadRequest`.
+
+```go
+cpuMax, memoryMax := 2.0, 8.0
+sandbox, err := client.Create(ctx, "", &daytona.CreateOptions{
+	Desktop: &daytona.DesktopConfig{
+		Environment: daytona.DesktopEnvironmentGNOME,
+		Resolution:  &daytona.DesktopResolution{Width: 1920, Height: 1080},
+	},
+	Resources: &daytona.Resources{CPUMax: &cpuMax, MemoryMaxGiB: &memoryMax},
+})
+```
+
+Desktop creates are available only where the deployment enables them;
+elsewhere the create returns `ErrFeatureNotEnabled` (403
+`FEATURE_NOT_ENABLED`). `SandboxInfo.Desktop` is the desktop the sandbox was
+created with (for a restored or forked sandbox, the one captured from its
+source), not live state: `ComputerUse().Displays().Info` reports the live
+display size. It is read from every response that carries it: `Get`,
+`Refresh`, and `List` / `Search` items. It is nil for a sandbox without a
+desktop, and on a `Create` or `Fork` handle until it is read (`Refresh`), since
+those responses have no such field. A wait's batched read omits it and keeps
+the value the handle has.
+
 ## Persistence
 
 Linux sandboxes are non-persistent by default. Set `CreateOptions.Persistent`

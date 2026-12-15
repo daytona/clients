@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import sys
 from pathlib import Path
 
 import pytest
@@ -59,7 +60,19 @@ def test_preserves_manual_review_when_include_is_not_runtime_proof(
     assert any(item["kind"] == "manual-dependency" for item in result.items)
 
 
-@pytest.mark.parametrize("link", ["escape", "symlink-file", "symlink-directory"])
+POSIX_SYMLINKS = pytest.mark.skipif(
+    sys.platform == "win32", reason="Requires POSIX symlinks"
+)
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "escape",
+        pytest.param("symlink-file", marks=POSIX_SYMLINKS),
+        pytest.param("symlink-directory", marks=POSIX_SYMLINKS),
+    ],
+)
 def test_preserves_boundary_when_ancestor_include_escapes_or_uses_symlink(
     tmp_path: Path, link: str
 ) -> None:

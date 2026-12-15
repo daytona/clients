@@ -13,10 +13,13 @@ import { createRegion, rejectV0Target, createWaitSeconds, wireWaitSeconds, creat
 import { labelsWithName } from './clientCreateNames.js'
 import { createNetworkPolicyCreateField } from './NetworkPolicy.js'
 import { serializeSandboxSecretsInput } from './SandboxSecrets.js'
+import { desktopBody } from './desktop.js'
+import type { DesktopBody } from './desktop.js'
 
 // `image` is optional: an imageless Linux create boots the platform default.
-type LinuxCreateRequest = Omit<api.CreateSandboxRequest, 'image'> & {
+type LinuxCreateRequest = Omit<api.CreateSandboxRequest, 'image' | 'desktop'> & {
   readonly image?: string
+  readonly desktop?: DesktopBody
   readonly network_policy?: Record<string, unknown> | null
 }
 
@@ -48,12 +51,18 @@ export interface PreparedSandboxCreate {
   }
 }
 
-/** @internal */
-export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions | undefined, maybeOptions: CreateSandboxOptions | undefined): PreparedSandboxCreate {
+/**
+ * @internal `checkedDesktop` is a desktop already read and checked
+ * (`createFromBuild` reads it before the build); it replaces `desktop` in the options.
+ */
+export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions | undefined, maybeOptions: CreateSandboxOptions | undefined, checkedDesktop?: DesktopBody): PreparedSandboxCreate {
   const { source, options: given } = linuxCreateArguments(imageOrOptions, maybeOptions)
   rejectV0Target(given)
   assertKnownOptions('CreateSandboxOptions', given, CREATE_KEYS)
   const options = withoutNullOptions(given, CREATE_KEYS, 'Resources')
+  // Read once, from the copy above, which read every option once: what is
+  // checked is what is sent (`desktopBody` reads `null` as omitted).
+  const desktop = checkedDesktop ?? desktopBody(options.desktop)
   assertCreateNestedOptions(options)
   assertLinuxCores(options.resources)
   const route = 'linux'
@@ -63,6 +72,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
     name: options.name,
     ...(source !== undefined ? { image: source } : {}),
     env: createEnv(options.env),
+    desktop,
     region_id: createRegion(options),
     ...linuxSizing(options.resources),
     ports: options.ports?.map((port) => ({ port: port.port, proto: port.proto ?? 'tcp' })),

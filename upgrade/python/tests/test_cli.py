@@ -171,6 +171,7 @@ def test_strict_when_environment_manual_item(
     assert json.loads(capsys.readouterr().out)["items"][0]["kind"] == "env-api-url"
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Requires POSIX symlinks")
 def test_discovery_when_generated_and_linked_files_exist(tmp_path: Path) -> None:
     # Given
     (tmp_path / "app.py").write_text(SOURCE)

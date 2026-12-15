@@ -23,7 +23,12 @@ from .project_paths import (
     is_environment,
     is_manifest,
 )
-from .regular_files import DISCOVERY_LIMIT, INPUT_LIMIT, read_regular_bytes
+from .regular_files import (
+    DISCOVERY_LIMIT,
+    INPUT_LIMIT,
+    inside_root,
+    read_regular_bytes,
+)
 from .source_encoding import FileEncodingError, decode_source
 
 
@@ -38,6 +43,9 @@ class ProjectFile:
     encoding_error: FileEncodingError | None = None
     compose: bool = False
     compose_directories: tuple[Path, ...] = ()
+    # Outside the selected root, a symlink, or reached only through a Compose
+    # include: scanned for deployment settings, never migrated or printed.
+    readonly: bool = False
 
 
 def module_name(relative: str) -> str:
@@ -151,6 +159,7 @@ def discover(root: Path, items: list[Item]) -> tuple[ProjectFile, ...]:
                 path in requirements.constraints,
                 encoding_error,
                 path in compose or yaml and is_compose(path, source),
+                readonly=not inside_root(path, base),
             )
         )
     # Expand before preflight computes shared project bases or scans any file.
@@ -172,7 +181,13 @@ def discover(root: Path, items: list[Item]) -> tuple[ProjectFile, ...]:
             if path in projects:
                 projects[path] = replace(projects[path], compose=True)
             else:
+                # Reached only through an include: a Compose input, never migrated.
                 projects[path] = ProjectFile(
-                    path, project.file, project.source, "utf-8-sig", compose=True
+                    path,
+                    project.file,
+                    project.source,
+                    "utf-8",
+                    compose=True,
+                    readonly=True,
                 )
     return tuple(projects[path] for path in sorted(projects))
