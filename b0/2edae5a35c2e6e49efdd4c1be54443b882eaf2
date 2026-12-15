@@ -1,0 +1,23 @@
+changelog.d/sdk-resources-gib.deprecated.md
+  s_00c65508a8dd8f::t_54b6e10f585d73 1-13
+sdk-python/README.md
+  s_00c65508a8dd8f::t_203417e7e4af8c 1036-1037
+sdk-typescript/README.md
+  s_00c65508a8dd8f::t_8080c9cf27a85c 858-859
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b02edae5a35c2e6e49efdd4c1be54443b882eaf2",
+  "prompts": {},
+  "sessions": {
+    "s_00c65508a8dd8f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85ba8148ffecOvNRieI58H9rp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
