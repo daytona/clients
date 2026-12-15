@@ -42,10 +42,15 @@ class DesktopConfig(TypedDict, total=False):
     default (XFCE, 1280x720), so ``{}`` asks for XFCE at 1280x720. A ``None``
     member is omitted. ``resolution`` may also be the
     :class:`DesktopResolution` a sandbox reports (``sandbox.desktop.resolution``)
-    or a :class:`ComputerUseResolution`,
-    and any mapping with these keys is accepted. Unknown fields, wrong types,
-    a blank environment and a resolution without both ``width`` and
-    ``height`` raise :class:`BadRequestError` before any request.
+    or a :class:`ComputerUseResolution`. Unknown fields, wrong types, a blank
+    environment and a resolution without both ``width`` and ``height`` raise
+    :class:`BadRequestError` before any request.
+
+    A dict matching this type (``DesktopConfig`` and
+    :class:`DesktopResolutionConfig`) is the type-checked input, as for the
+    other dict-shaped create options. Other mappings with the same keys, such
+    as a ``MappingProxyType``, are accepted at run time too, but type checkers
+    refuse them.
 
     Desktop creates are available only where the deployment enables them;
     elsewhere the create raises :class:`FeatureNotEnabledError` (403

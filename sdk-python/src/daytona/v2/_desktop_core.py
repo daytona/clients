@@ -39,7 +39,8 @@ def _object_fields(value: object, name: str, known: frozenset[str]) -> dict[str,
 def desktop_config_body(value: object) -> JsonObject | None:
     """The create request's ``desktop`` object, or ``None`` to omit it.
 
-    Any mapping is accepted, and a :class:`DesktopResolution` or a
+    Any mapping is accepted at run time (the public type is
+    :class:`DesktopConfig`), and a :class:`DesktopResolution` or a
     :class:`ComputerUseResolution` as the resolution. Unknown fields, wrong types, a blank environment and a
     resolution without both axes are refused before any request; ``None``
     members are omitted, as every create option is. Supported environments and
