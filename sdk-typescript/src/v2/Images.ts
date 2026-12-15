@@ -279,6 +279,18 @@ export class ImagesService {
       (data) => new Image(INTERNAL, data as api.ImageListItem))
   }
 
+  /** Readiness observations sharing retry provenance and client-close cancellation. @internal */
+  public createBuildObserver() {
+    const retry = new ReadRetry(closedSignalOf(this.http))
+    return {
+      retry,
+      get: (imageId: string, timeoutSeconds: number): Promise<Image> =>
+        getArtifact(this.http, `/images/${pathSegment(imageId, 'imageId')}`, { wait: 'ready', timeoutSeconds },
+          // SAFETY: the Image constructor checks the response against the contract.
+          (data) => new Image(INTERNAL, data as api.ImageListItem), retry),
+    } as const
+  }
+
   /** Import a registry image and wait until ready by default. Omitted or zero timeoutSeconds, or one above about 24.8 days, is unbounded. */
   public async pull(ref: string, options: ImagePullOptions = {}): Promise<Image> {
     assertKnownOptions('ImagePullOptions', options, IMAGE_PULL_OPTION_KEYS)

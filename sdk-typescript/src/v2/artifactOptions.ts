@@ -49,7 +49,7 @@ function describe(value: unknown): string {
  * budget (readRetry.ts).
  * @internal
  */
-export async function getArtifact<T extends { readonly status: string }>(http: AxiosInstance, path: string, options: GetArtifactOptions, parse: (data: unknown) => T): Promise<T> {
+export async function getArtifact<T extends { readonly status: string }>(http: AxiosInstance, path: string, options: GetArtifactOptions, parse: (data: unknown) => T, observationRetry?: ReadRetry): Promise<T> {
   assertKnownOptions('GetArtifactOptions', options, GET_ARTIFACT_OPTION_KEYS)
   if (options.wait !== undefined && options.wait !== 'ready') throw badRequest(`wait must be "ready" or omitted, got ${describe(options.wait)}`)
   const seconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds)
@@ -59,7 +59,7 @@ export async function getArtifact<T extends { readonly status: string }>(http: A
   // Above the timer maximum (about 24.8 days): holds repeat with no deadline.
   const deadline = waitDeadline(seconds)
   const timedOut = (cause?: unknown) => new RequestTimeoutError('artifact did not become ready before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK', cause })
-  const retry = new ReadRetry(closedSignalOf(http))
+  const retry = observationRetry ?? new ReadRetry(closedSignalOf(http))
   for (;;) {
     const remaining = deadline === undefined ? undefined : deadline - Date.now()
     if (remaining !== undefined && remaining <= 0) throw timedOut(retry.lastError)
@@ -85,7 +85,8 @@ export async function getArtifact<T extends { readonly status: string }>(http: A
       continue
     }
     retry.succeeded()
-    if (artifact.status === 'ready' || artifact.status === 'failed' || artifact.status === 'error') return artifact
+    // Internal build waits must observe each hold to distinguish queueing from running.
+    if (observationRetry !== undefined || artifact.status === 'ready' || artifact.status === 'failed' || artifact.status === 'error') return artifact
     if (deadline !== undefined && Date.now() >= deadline) throw timedOut(retry.lastError)
     const pause = Math.min(1000 - (Date.now() - started), deadline === undefined ? Infinity : deadline - Date.now())
     if (pause > 0) await sleep(pause)
