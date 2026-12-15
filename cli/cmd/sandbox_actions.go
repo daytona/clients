@@ -23,11 +23,6 @@ import (
 
 func newSandboxStartCommand() *cobra.Command {
 	return newSandboxActionCommand("start", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
-		if resolved.Detail.Class == workload.ClassMacOS {
-			if err := confirmMacStartPurchase(cmd, resolved); err != nil {
-				return nil, "", "", err
-			}
-		}
 		return sandboxJobAction[gen.AsyncOperation](cmd, resolved, "start")
 	})
 }
@@ -121,6 +116,9 @@ func sandboxActionPersistenceNote(verb string) string {
 		if verb == "resume" {
 			note += "Resume restores a paused sandbox's memory and processes. It only accepts a paused sandbox; use `sandbox start` for a cold boot from disk.\n"
 		}
+		if verb == "start" || verb == "resume" {
+			note += "API capacity refusals (503, or 429 except LIMIT_EXCEEDED) retry within --timeout; refused attempts and retry pauses reduce the readiness budget; --no-wait submits once.\n"
+		}
 		return note + "Create a persistent sandbox with `sandbox create --persistent` or `sandbox create-macos --persistent`."
 	default:
 		return ""
@@ -153,7 +151,22 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 			if err != nil {
 				return err
 			}
-			result, waitID, waitFor, err := run(cmd, resolved)
+			if verb == "start" && resolved.Detail.Class == workload.ClassMacOS {
+				if err := confirmMacStartPurchase(cmd, resolved); err != nil {
+					return err
+				}
+			}
+			var result any
+			var waitID, waitFor string
+			attempt := func() error {
+				result, waitID, waitFor, err = run(cmd, resolved)
+				return err
+			}
+			if (verb == "start" || verb == "resume") && !a.Globals.NoWait {
+				timeout, err = resolved.Client.RetryCapacity(cmd.Context(), timeout, attempt)
+			} else {
+				err = attempt()
+			}
 			if err != nil {
 				return err
 			}

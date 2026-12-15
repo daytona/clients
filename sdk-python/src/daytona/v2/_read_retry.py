@@ -70,13 +70,18 @@ def _hint(value: Optional[int], unit: float) -> Optional[float]:
     return seconds if math.isfinite(seconds) else None
 
 
-def retry_after_seconds(error: DaytonaError) -> float:
-    """The server's retry hint: the body's ``retryAfterMs``, else its
-    ``retry_after_seconds``, else the ``Retry-After`` header; 0 without one."""
+def retry_after_hint_seconds(error: DaytonaError) -> Optional[float]:
+    """The body-first server hint, preserving zero and returning ``None`` if absent."""
     for hint in (_hint(error.retry_after_ms, 0.001), _hint(error.retry_after_seconds, 1.0)):
         if hint is not None:
             return hint
-    return _HEADER_HINTS.get(error, 0.0)
+    return _HEADER_HINTS.get(error)
+
+
+def retry_after_seconds(error: DaytonaError) -> float:
+    """The server's retry hint: the body's ``retryAfterMs``, else its
+    ``retry_after_seconds``, else the ``Retry-After`` header; 0 without one."""
+    return retry_after_hint_seconds(error) or 0.0
 
 
 def retryable_read_error(error: BaseException) -> bool:

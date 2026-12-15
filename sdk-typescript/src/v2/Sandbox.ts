@@ -33,6 +33,7 @@ import { systemMetricsFromWire } from './toolboxModels.js'
 import { isRfc3339 } from './rfc3339.js'
 import type * as api from './gen/api-types.js'
 import { retrySandboxTransition } from './sandboxTransitionRetry.js'
+import { SandboxCapacityBudget } from './sandboxCapacityRetry.js'
 import type * as toolbox from './gen/toolbox-types.js'
 import {
   assertLifecycleClassSupport,
@@ -879,11 +880,16 @@ export class Sandbox {
    * Cold start a stopped or paused sandbox from disk and wait until it is started.
    * Starting a paused sandbox discards its saved memory and running processes;
    * use `resume()` instead to preserve them.
-   * Sends one start request immediately, without first reading the sandbox,
+   * Sends a start request immediately, without first reading the sandbox,
    * regardless of cached state. The API decides whether a running or
    * transitioning sandbox can start; its typed refusal propagates unchanged.
-   * After acceptance, the full `timeoutSeconds` budget waits for `started`;
-   * submitting the request does not consume that readiness budget.
+   * HTTP 503 (any code) and 429 except `LIMIT_EXCEEDED` retry within
+   * `timeoutSeconds` (default 60). Zero or above the timer maximum leaves
+   * both retries and readiness unlimited. Only refused attempts and retry
+   * pauses reduce the readiness budget; the accepted POST's duration does not.
+   * A body/header retry hint wins; otherwise pauses double from 1 to at most
+   * 10 seconds. Other errors propagate. An admitted POST keeps its normal
+   * request deadline and actual outcome even when the budget expires.
    * The wait after acceptance is the wait every call makes (the README's "How
    * waits work"), with one difference: a `started` the events stream already
    * held before the request may predate it, so it ends the wait only once the
@@ -913,11 +919,13 @@ export class Sandbox {
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     refuseUnreadableId(this.id)
-    const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/start`)
+    const budget = new SandboxCapacityBudget(timeoutSeconds)
+    const http = this.api
+    const r = await budget.submit(http, () => http.post(`/sandboxes/${strictUriEncode(this.id)}/start`))
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // A macOS start can change the boot mode and the reservation: one read
     // after the events report fills them in.
-    await this.waitForState(['started'], { timeoutSeconds, confirmHeld: true, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
+    await this.waitForState(['started'], { timeoutSeconds: budget.remainingSeconds(), deadline: budget.deadline, confirmHeld: true, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
   }
 
   /**
@@ -961,6 +969,9 @@ export class Sandbox {
   /**
    * Resume a paused sandbox with its saved memory and running processes, and
    * wait until it is started. Unlike `start()`, this does not cold boot from disk.
+   * Capacity refusals retry with the same policy as {@link start}: refused
+   * attempts and pauses reduce readiness, 0 leaves both retries and readiness
+   * unlimited, and an admitted POST is not cancelled when the budget expires.
    * A return to stopped means the resume failed; this then throws
    * `SandboxTerminalStateError`. A macOS sandbox is read once more after the
    * events stream reports `started`, while budget remains, for its boot mode
@@ -986,11 +997,13 @@ export class Sandbox {
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     refuseUnreadableId(this.id)
-    const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/resume`)
+    const budget = new SandboxCapacityBudget(timeoutSeconds)
+    const http = this.api
+    const r = await budget.submit(http, () => http.post(`/sandboxes/${strictUriEncode(this.id)}/resume`))
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // Asked when the events report arrives: a handle built from an id alone
     // learns its class only from a read during the wait.
-    await this.waitForState(['started'], { timeoutSeconds, terminalStates: RESUME_TERMINAL_STATES, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'resume' })
+    await this.waitForState(['started'], { timeoutSeconds: budget.remainingSeconds(), deadline: budget.deadline, terminalStates: RESUME_TERMINAL_STATES, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'resume' })
   }
 
   /**

@@ -4,12 +4,21 @@
  */
 
 import { ClientClosedError, DaytonaError } from './errors/DaytonaError.js'
+import { MAX_TIMER_DELAY_MS } from './options.js'
 
 interface TransitionRetryOptions {
   readonly ensureOpen?: () => void
   /** Aborted when the client closes: ends a backoff pause at once. */
   readonly closed?: AbortSignal
   readonly deadline?: number
+}
+
+/** A client-closable retry pause, including hints longer than one timer. @internal */
+export async function pauseRetry(ms: number, closed: AbortSignal | undefined): Promise<void> {
+  const until = Date.now() + ms
+  for (let left = ms; left > 0 && !closed?.aborted; left = until - Date.now()) {
+    await pause(Math.min(Math.ceil(left), MAX_TIMER_DELAY_MS), closed)
+  }
 }
 
 function pause(ms: number, closed: AbortSignal | undefined): Promise<void> {
@@ -46,7 +55,7 @@ export async function retrySandboxTransition<T>(
       const delay = Math.min(5, Math.max(1, error.retryAfterSeconds ?? 1)) * 1000
       // A retry the window cannot admit after the full pause is not worth waiting for.
       if (deadline - Date.now() <= delay) throw error
-      await pause(delay, options.closed)
+      await pauseRetry(delay, options.closed)
       options.ensureOpen?.()
       if (options.closed?.aborted) throw new ClientClosedError()
       // A late wake-up past the window admits no further attempt.
