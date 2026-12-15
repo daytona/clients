@@ -103,6 +103,7 @@ func TestAnalyticsSendsOnlyCallMetadata(t *testing.T) {
 	// Then: two tool-call events with metadata only, and nothing else.
 	events := sink.events(t)
 	require.Len(t, events, 2)
+	outcomes := map[any]int{}
 	for _, event := range events {
 		require.Equal(t, "$mcp_tool_call", event["event"])
 		require.Equal(t, "user_123", event["distinct_id"])
@@ -116,14 +117,18 @@ func TestAnalyticsSendsOnlyCallMetadata(t *testing.T) {
 		require.Equal(t, true, properties["daytona_api_writes"])
 		require.Equal(t, map[string]any{"organization": "org-456"}, properties["$groups"])
 		require.Equal(t, map[string]any{"process_person_profile": false}, event["options"])
+		outcomes[properties["$mcp_is_error"]]++
 		if properties["$mcp_is_error"] == true {
 			require.Equal(t, "Tool sandbox_exec returned an error", properties["$mcp_error_message"])
+		} else {
+			require.NotContains(t, properties, "$mcp_error_message")
 		}
 		require.Equal(t, true, properties["$geoip_disable"])
 		for _, key := range []string{"$mcp_parameters", "$mcp_response", "$mcp_intent", "$mcp_llm_model", "$mcp_conversation_id", "$set"} {
 			require.NotContains(t, properties, key)
 		}
 	}
+	require.Equal(t, map[any]int{false: 1, true: 1}, outcomes, "one success and one failure")
 	for _, private := range []string{"private-output", "private-command", "private-token", "private-env", "private-error"} {
 		require.NotContains(t, sink.raw(), private)
 	}
