@@ -69,7 +69,7 @@ function processFor(basePath: string): Process {
 const encoded = (id: string) =>
   encodeURIComponent(id).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
 
-// Ids that a resolving client would turn into another route or another sandbox.
+// Ids that are not one path segment as given.
 const unsafeIds = [
   '../../../sandbox-b/process/pty/x',
   '../../../../../sandbox-b/process/session/s/command/c',
@@ -79,7 +79,7 @@ const unsafeIds = [
   'x#frag',
   'a b',
 ]
-const refusedIds = ['', '.', '..', ' ']
+const refusedIds = ['', '.', '..', ' ', '\u00a0']
 
 describe('Process hand-built toolbox URLs keep ids in one path segment', () => {
   let toolbox: Toolbox

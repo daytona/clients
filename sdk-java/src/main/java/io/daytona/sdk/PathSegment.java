@@ -16,9 +16,9 @@ final class PathSegment {
     }
 
     /**
-     * Percent-encodes {@code value} as one path segment: {@code /}, {@code ?}, {@code #},
-     * {@code %} and every other reserved character are encoded, so the id cannot add segments,
-     * a query or a fragment.
+     * Percent-encodes {@code value} as one path segment: every character except
+     * {@code A-Z a-z 0-9 - . _ ~} is encoded ({@code /}, {@code ?}, {@code #} and {@code %}
+     * included), so the id cannot add segments, a query or a fragment.
      *
      * @param value id to place in the path
      * @param name argument name used in the error message
@@ -31,7 +31,7 @@ final class PathSegment {
         if (value == null) {
             throw new DaytonaBadRequestException(name + " must be a string");
         }
-        if (value.isBlank()) {
+        if (isBlank(value)) {
             throw new DaytonaBadRequestException(name + " must be a non-empty string");
         }
         if (value.equals(".") || value.equals("..")) {
@@ -40,7 +40,14 @@ final class PathSegment {
         if (hasLoneSurrogate(value)) {
             throw new DaytonaBadRequestException(name + " must not contain a surrogate code point");
         }
-        return URLEncoder.encode(value, StandardCharsets.UTF_8).replace("+", "%20");
+        return URLEncoder.encode(value, StandardCharsets.UTF_8)
+                .replace("+", "%20")
+                .replace("*", "%2A")
+                .replace("%7E", "~");
+    }
+
+    private static boolean isBlank(String value) {
+        return value.codePoints().allMatch(c -> Character.isWhitespace(c) || Character.isSpaceChar(c));
     }
 
     private static boolean hasLoneSurrogate(String value) {

@@ -74,7 +74,7 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
     'x#frag',
     'a b'
   ]
-  refused_ids = ['', '.', '..', ' ', "a\xFF".b, nil]
+  refused_ids = ['', '.', '..', ' ', "\u00A0", "\u2007\t", "a\xFF".b, '..'.encode('UTF-16LE'), nil, :x]
 
   def encoded(id) = ERB::Util.url_encode(id)
 
@@ -153,6 +153,28 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
                                                on_stderr: ->(_) {})
 
         expect(server.targets(1)).to eq(["/process/session/#{encoded(id)}/command/#{encoded(id)}/logs?follow=true"])
+      end
+
+      it "streams logs of a command id returned by the toolbox (#{id.inspect}) as one segment" do
+        allow(toolbox_api).to receive(:session_execute_command)
+          .and_return(double('SessionExecuteResponse', cmd_id: id, output: nil, stdout: nil, stderr: nil,
+                                                       exit_code: nil))
+
+        cmd_id = process.execute_session_command(
+          session_id: 's1', req: Daytona::SessionExecuteRequest.new(command: 'echo', run_async: true)
+        ).cmd_id
+        process.get_session_command_logs_async(session_id: 's1', command_id: cmd_id, on_stdout: ->(_) {},
+                                               on_stderr: ->(_) {})
+
+        expect(server.targets(1)).to eq(["/process/session/s1/command/#{encoded(id)}/logs?follow=true"])
+      end
+
+      it "connects a PTY id listed by the toolbox (#{id.inspect}) as one segment" do
+        allow(toolbox_api).to receive(:list_pty_sessions).and_return(double('PtyListResponse', sessions: [double(id:)]))
+
+        process.connect_pty_session(process.list_pty_sessions.first.id).disconnect
+
+        expect(server.targets(1)).to eq(["/process/pty/#{encoded(id)}/connect"])
       end
     end
 

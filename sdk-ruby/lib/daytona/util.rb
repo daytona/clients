@@ -114,18 +114,29 @@ module Daytona
     # @param name [String] Argument name used in the error message.
     # @return [String] The encoded segment.
     # @raise [Daytona::Sdk::BadRequestError] Before any request, if the value is
-    #   not a string, is not valid UTF-8, is empty or whitespace only, or is `.`
+    #   not a string, has no UTF-8 form, is empty or whitespace only, or is `.`
     #   or `..` (URL resolution would drop or collapse it).
     def self.path_segment(value, name)
       raise Sdk::BadRequestError, "#{name} must be a string" unless value.is_a?(String)
 
-      utf8 = value.dup.force_encoding(Encoding::UTF_8)
-      raise Sdk::BadRequestError, "#{name} must be valid UTF-8" unless utf8.valid_encoding?
-      raise Sdk::BadRequestError, "#{name} must be a non-empty string" if utf8.strip.empty?
+      utf8 = utf8_text(value)
+      raise Sdk::BadRequestError, "#{name} must be valid UTF-8" unless utf8&.valid_encoding?
+      raise Sdk::BadRequestError, "#{name} must be a non-empty string" if utf8.match?(/\A[[:space:]]*\z/)
       raise Sdk::BadRequestError, "#{name} must not be '.' or '..'" if ['.', '..'].include?(utf8)
 
       ERB::Util.url_encode(utf8)
     end
+
+    # Binary strings are taken as UTF-8 bytes; text in another encoding is
+    # transcoded. Returns nil when the value has no UTF-8 form.
+    def self.utf8_text(value)
+      return value.dup.force_encoding(Encoding::UTF_8) if value.encoding == Encoding::BINARY
+
+      value.encode(Encoding::UTF_8)
+    rescue EncodingError
+      nil
+    end
+    private_class_method :utf8_text
 
     # @param uri [URI]
     # @param on_chunk [Proc]

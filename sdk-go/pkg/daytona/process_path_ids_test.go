@@ -76,7 +76,7 @@ func (tb *pathIDsToolbox) recorded() []string {
 	return append([]string(nil), tb.requests...)
 }
 
-// Ids that a resolving client would turn into another route or another sandbox.
+// Ids that are not one path segment as given.
 var pathIDsUnsafe = []string{
 	"../../../sandbox-b/process/pty/x",
 	"../../../../../sandbox-b/process/session/s/command/c",
@@ -87,7 +87,7 @@ var pathIDsUnsafe = []string{
 	"a b",
 }
 
-var pathIDsRefused = []string{"", ".", "..", " ", "\xff"}
+var pathIDsRefused = []string{"", ".", "..", " ", "\u00a0", "\xff"}
 
 func pathIDsPtyInfo(id string) map[string]any {
 	return map[string]any{

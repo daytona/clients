@@ -54,7 +54,7 @@ class ProcessPathIdsTest {
     }
 
     private static String encoded(String id) {
-        return URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20");
+        return URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20").replace("*", "%2A").replace("%7E", "~");
     }
 
     private static String ptyInfo(String id) {
@@ -161,7 +161,7 @@ class ProcessPathIdsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"", ".", "..", " ", "a\ud800"})
+    @ValueSource(strings = {"", ".", "..", " ", "\u00a0", "\u2007\t", "a\ud800"})
     void unusableIdsAreRefusedBeforeAnyRequest(String id) {
         Process process = process();
 
@@ -183,17 +183,17 @@ class ProcessPathIdsTest {
 
     @Test
     void reservedCharactersArePercentEncoded() {
-        assertThat(PathSegment.encode("a b+/?#%~", "id")).isEqualTo("a%20b%2B%2F%3F%23%25%7E");
+        assertThat(PathSegment.encode("a b+/?#%~*", "id")).isEqualTo("a%20b%2B%2F%3F%23%25~%2A");
     }
 
     @Test
     void plainIdsAreUnchanged() {
         Process process = process();
-        process.connectPty("my-pty_1.0").disconnect();
+        process.connectPty("my-pty_1.0~x").disconnect();
         process.getSessionCommandLogs("sess-1", "3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b", chunk -> { }, chunk -> { });
 
         assertThat(requests).containsExactly(
-                PREFIX + "process/pty/my-pty_1.0/connect",
+                PREFIX + "process/pty/my-pty_1.0~x/connect",
                 PREFIX + "process/session/sess-1/command/3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b/logs?follow=true");
     }
 }
