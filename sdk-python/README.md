@@ -1033,8 +1033,8 @@ Linux/GPU sizing uses one `resources=Resources(cpu=, cpu_max=, memory_mib=,
 memory_max_mib=, disk_mib=, disk_max_mib=)` entry: CPU in cores, memory and disk
 in integer MiB from 1 through 2147483647, else `BadRequestError`. A GPU
 sandbox holds all its memory from boot: `memory_max_mib`, when given, must equal
-`memory_mib` (give both), and the API refuses memory below its per-card minimum
-with 400.
+`memory_mib` (give both), and the API refuses memory below the GPU type's
+per-card minimum with 400 (`gb10` has none and defaults like a CPU sandbox).
 Handle JSON exposes integer `memoryMib`, `memoryMaxMib`, `diskMib` and
 `diskMaxMib` when the corresponding size is known.
 Sizes read back exactly. Inside a Linux sandbox, `nproc` reports the CPU limit
