@@ -100,10 +100,13 @@ func (c *Client) CreateFromBuild(
 			timeout:      time.Duration(*prepared.body.CreateTimeout) * time.Second,
 			buildTimeout: buildOptions.Timeout,
 		}
-		image, err = images.build(ctx, builder, &buildOptions.BuildImageOptions, func(ctx context.Context, id string) (*Image, error) {
-			budget.started = time.Now()
-			return images.Get(ctx, id, nil)
-		})
+		image, err = images.build(
+			ctx, builder, &buildOptions.BuildImageOptions,
+			func(ctx context.Context, id string) (*Image, error) {
+				budget.started = time.Now()
+				return images.Get(ctx, id, nil)
+			},
+		)
 		if err != nil {
 			return nil, err
 		}
