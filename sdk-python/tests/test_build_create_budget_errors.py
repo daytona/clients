@@ -9,10 +9,38 @@ import httpx
 import pytest
 from test_build_create_budget import BuildAPI
 
-from daytona.v2 import ImageBuilder, ImageBuildTimeoutError, RequestTimeoutError, ServiceUnavailableError
+from daytona.v2 import BadRequestError, ImageBuilder, ImageBuildTimeoutError, RequestTimeoutError, ServiceUnavailableError
 from daytona.v2._transport import AsyncTransport
 from daytona.v2.daytona import AsyncDaytona
 from daytona.v2.types import DaytonaConfig
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "builder", [ImageBuilder.from_dockerfile("FROM alpine"), ImageBuilder.from_registry("alpine")]
+)
+async def test_create_from_build_rejects_zero_create_timeout_before_submission(builder: ImageBuilder) -> None:
+    # Given either build source and a transport recording every request.
+    requests: list[httpx.Request] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(400, json={"message": "unexpected request"})
+
+    async with (
+        httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http,
+        AsyncDaytona(DaytonaConfig(api_key="offline")) as client,
+    ):
+        await client._api.close()
+        transport = AsyncTransport("https://api.test", "offline", client=http)
+        client._api = transport
+        client.images._transport = transport
+        # When an explicit zero create timeout is supplied.
+        with pytest.raises(BadRequestError) as raised:
+            await client.create_from_build(builder, create_timeout_seconds=0)
+    # Then the SDK refuses it without submitting a billed build or any request.
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
+    assert requests == []
 
 
 @pytest.mark.anyio

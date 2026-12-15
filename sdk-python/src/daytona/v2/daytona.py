@@ -866,6 +866,8 @@ class AsyncDaytona:
                 create_timeout_seconds=create_timeout_seconds,
             )
         )
+        if create_timeout_seconds == 0:
+            raise create_error("create_timeout_seconds must not be 0", 400, "BAD_REQUEST", "SDK")
         _resolve_idempotency_key(idempotency_key, name)
         image_options_body(idle_expiry_seconds=idle_expiry_seconds, region=region, cpu_arch=cpu_arch)
         # 0, None or above the timer maximum (a huge integer included) is no limit.
