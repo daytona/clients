@@ -173,9 +173,16 @@ func TestUnreachablePostHogNeverDelaysToolCallsOrShutdown(t *testing.T) {
 		require.NoError(t, err)
 	}
 	calls := time.Since(started)
-	closing := time.Now()
-	recorder.close()
+	closed := make(chan struct{})
+	go func() {
+		recorder.close()
+		close(closed)
+	}()
 	// Then: the calls never waited on PostHog, and shutdown is bounded.
 	require.Less(t, calls, 2*time.Second)
-	require.Less(t, time.Since(closing), analyticsShutdownTimeout+5*time.Second)
+	select {
+	case <-closed:
+	case <-time.After(analyticsShutdownTimeout + 3*time.Second):
+		t.Fatal("shutdown waited on an unreachable PostHog beyond its limit")
+	}
 }
