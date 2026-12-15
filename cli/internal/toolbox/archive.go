@@ -62,16 +62,16 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 			link := ""
 			if info.Mode()&os.ModeSymlink != 0 {
 				// Archive the link itself (like tar does). Extraction refuses
-				// absolute and parent-relative (`..`) targets, so fail here,
-				// at the source, with the offending path — not on the other
-				// side with a half-extracted tree.
+				// absolute, volume-qualified and parent-relative (`..`)
+				// targets, so fail here, at the source, with the offending
+				// path — not on the other side with a half-extracted tree.
 				var err error
 				link, err = os.Readlink(current)
 				if err != nil {
 					return err
 				}
-				if filepath.IsAbs(link) || hasParentPathComponent(link) {
-					return fmt.Errorf("cp -r: symlink %s -> %s cannot be copied (absolute or parent-relative link target); replace it with a relative link inside the directory or exclude it", rel, link)
+				if unsafeLinkTarget(link) {
+					return fmt.Errorf("cp -r: symlink %s -> %s cannot be copied (absolute, volume-qualified or parent-relative link target); replace it with a relative link inside the directory or exclude it", rel, link)
 				}
 			}
 			header, err := tar.FileInfoHeader(info, link)
@@ -195,6 +195,13 @@ func WalkArchiveEntries(dir string, filter ArchiveFilter, fn func(rel, current s
 	})
 }
 
+// archivePermissions is the permission bits of an entry's mode field. The
+// field is not an os.FileMode: values such as 1<<23 land on Go's setuid,
+// setgid and sticky bits, which Chmod applies.
+func archivePermissions(header *tar.Header) os.FileMode {
+	return os.FileMode(header.Mode).Perm()
+}
+
 func ExtractArchive(r io.Reader, dst string) error {
 	if err := os.MkdirAll(dst, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", dst, err)
@@ -251,14 +258,14 @@ func ExtractArchive(r io.Reader, dst string) error {
 				return err
 			}
 		case tar.TypeDir:
-			if err := extractor.ExtractDirectory(entry.relPath, entry.target, os.FileMode(header.Mode)); err != nil {
+			if err := extractor.ExtractDirectory(entry.relPath, entry.target, archivePermissions(header)); err != nil {
 				return err
 			}
 		case tar.TypeReg, tar.TypeRegA:
 			if archiveBeforeRegularOpen != nil {
 				archiveBeforeRegularOpen(entry.target)
 			}
-			mode := os.FileMode(header.Mode)
+			mode := archivePermissions(header)
 			file, err := extractor.OpenRegular(entry.relPath, entry.target, mode)
 			if err != nil {
 				return fmt.Errorf("create %s: %w", entry.target, err)

@@ -100,6 +100,14 @@ func within(root string, p string) bool {
 	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
+// unsafeLinkTarget reports whether a link target can name something outside
+// the directory holding the link: an absolute target, one with a volume name
+// (`C:..`, `D:x` on Windows, resolved against that drive's current
+// directory), or one with a `..` component.
+func unsafeLinkTarget(target string) bool {
+	return filepath.IsAbs(target) || filepath.VolumeName(target) != "" || hasParentPathComponent(target)
+}
+
 func hasParentPathComponent(path string) bool {
 	for _, part := range strings.FieldsFunc(path, func(r rune) bool {
 		return r == '/' || r == '\\'

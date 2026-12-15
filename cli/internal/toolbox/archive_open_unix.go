@@ -84,7 +84,7 @@ func (e *unixArchiveExtractor) OpenRegular(relPath string, target string, mode o
 }
 
 func (e *unixArchiveExtractor) ExtractHardLink(header *tar.Header, relPath string, target string) error {
-	if filepath.IsAbs(header.Linkname) || hasParentPathComponent(header.Linkname) {
+	if unsafeLinkTarget(header.Linkname) {
 		return fmt.Errorf("tar hard link %s -> %s: absolute or parent-relative link targets are refused", header.Name, header.Linkname)
 	}
 	source, err := resolveArchiveTarget(e.rootPath, header.Linkname)
@@ -113,11 +113,11 @@ func (e *unixArchiveExtractor) ExtractHardLink(header *tar.Header, relPath strin
 	if err := unix.Linkat(int(sourceParent.Fd()), sourceBase, int(destParent.Fd()), destBase, 0); err == nil {
 		return nil
 	}
-	return copyHardLinkTargetAt(sourceParent, sourceBase, destParent, destBase, source.target, target, os.FileMode(header.Mode))
+	return copyHardLinkTargetAt(sourceParent, sourceBase, destParent, destBase, source.target, target, archivePermissions(header))
 }
 
 func (e *unixArchiveExtractor) ExtractSymlink(header *tar.Header, relPath string, target string) error {
-	if filepath.IsAbs(header.Linkname) || hasParentPathComponent(header.Linkname) {
+	if unsafeLinkTarget(header.Linkname) {
 		return fmt.Errorf("tar symlink %s -> %s: absolute or parent-relative link targets are refused", header.Name, header.Linkname)
 	}
 	parent, base, parentPath, err := e.openParent(relPath, true)
