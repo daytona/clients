@@ -284,6 +284,7 @@ public final class SandboxNodes extends AbstractList<SandboxNode> {
                         io.daytona.toolbox.client.model.SessionExecuteResponse.class);
                 String commandId = started.getCmdId();
                 if (commandId == null || commandId.isEmpty()) throw new DaytonaException("Session execution returned no command ID");
+                PathSegment.encode(commandId, "commandId");
                 if (stdout != null || stderr != null) {
                     node.getProcess().getSessionCommandLogs(session, commandId,
                             chunk -> { execution.check(); if (stdout != null) stdout.accept(node.getRank(), chunk); },

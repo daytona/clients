@@ -227,6 +227,8 @@ public class Process {
      * @throws DaytonaException if retrieval fails
      */
     public SessionCommandLogsResponse getSessionCommandLogs(String sessionId, String commandId) {
+        PathSegment.encode(sessionId, "sessionId");
+        PathSegment.encode(commandId, "commandId");
         return SessionCommandLogsResponse.from(ExceptionMapper.callToolbox(() -> processApi.getSessionCommandLogs(sessionId, commandId, null)));
     }
 
@@ -338,6 +340,7 @@ public class Process {
             // legacy server-generated/default id flow).
             id = "pty-" + UUID.randomUUID();
         }
+        PathSegment.encode(id, "id");
 
         String wsUrl = buildPtyCreateConnectUrl(
                 toolboxClient.get().getBasePath(),

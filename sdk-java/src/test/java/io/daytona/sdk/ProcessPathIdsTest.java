@@ -57,8 +57,18 @@ class ProcessPathIdsTest {
         return URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20").replace("*", "%2A").replace("%7E", "~");
     }
 
+    /** JSON string content for {@code id}: characters outside printable ASCII as JSON escapes. */
+    private static String jsonText(String id) {
+        StringBuilder out = new StringBuilder();
+        for (char c : id.toCharArray()) {
+            if (c < 0x20 || c > 0x7e) out.append(String.format("\\u%04x", (int) c));
+            else out.append(c);
+        }
+        return out.toString();
+    }
+
     private static String ptyInfo(String id) {
-        return "{\"id\":\"" + id + "\",\"active\":true,\"cols\":100,\"rows\":30,"
+        return "{\"id\":\"" + jsonText(id) + "\",\"active\":true,\"cols\":100,\"rows\":30,"
                 + "\"createdAt\":\"2026-01-01T00:00:00Z\",\"cwd\":\"/\",\"envs\":{},\"lazyStart\":false}";
     }
 
@@ -170,7 +180,46 @@ class ProcessPathIdsTest {
                 .isInstanceOf(DaytonaBadRequestException.class);
         assertThatThrownBy(() -> process.getSessionCommandLogs("s1", id, chunk -> { }, chunk -> { }))
                 .isInstanceOf(DaytonaBadRequestException.class);
+        assertThatThrownBy(() -> process.getSessionCommandLogs(id, "c1")).isInstanceOf(DaytonaBadRequestException.class);
+        assertThatThrownBy(() -> process.getSessionCommandLogs("s1", id)).isInstanceOf(DaytonaBadRequestException.class);
+        if (!id.isEmpty()) { // an empty id makes createPty generate one
+            assertThatThrownBy(() -> process.createPty(new PtyCreateOptions().setId(id)))
+                    .isInstanceOf(DaytonaBadRequestException.class);
+        }
         assertThat(requests).isEmpty();
+    }
+
+    static Stream<String> unusableReturnedIds() {
+        return Stream.of(".", "..", " ", "\u00a0", "a\ud800");
+    }
+
+    @ParameterizedTest
+    @MethodSource("unusableReturnedIds")
+    void unusableCommandIdReturnedByToolboxIsRefusedBeforeFollowUpRequest(String cmdId) {
+        body = "{\"cmdId\":\"" + jsonText(cmdId) + "\"}";
+        Process process = process();
+
+        String returned = process.executeSessionCommand("s1", new SessionExecuteRequest("echo", true)).getCmdId();
+
+        assertThat(returned).isEqualTo(cmdId);
+        assertThatThrownBy(() -> process.getSessionCommandLogs("s1", returned, chunk -> { }, chunk -> { }))
+                .isInstanceOf(DaytonaBadRequestException.class);
+        assertThatThrownBy(() -> process.getSessionCommandLogs("s1", returned))
+                .isInstanceOf(DaytonaBadRequestException.class);
+        assertThat(requests).containsExactly(PREFIX + "process/session/s1/exec");
+    }
+
+    @ParameterizedTest
+    @MethodSource("unusableReturnedIds")
+    void unusablePtyIdListedByToolboxIsRefusedBeforeConnecting(String id) {
+        body = "{\"sessions\":[" + ptyInfo(id) + "]}";
+        Process process = process();
+
+        String listed = process.listPtySessions().get(0).getId();
+        assertThat(listed).isEqualTo(id);
+
+        assertThatThrownBy(() -> process.connectPty(listed)).isInstanceOf(DaytonaBadRequestException.class);
+        assertThat(requests).containsExactly(PREFIX + "process/pty");
     }
 
     @Test
