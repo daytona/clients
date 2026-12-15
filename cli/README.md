@@ -257,7 +257,9 @@ pattern could re-include something inside it; an unreadable excluded
 directory is skipped. As with `docker build`, a pattern with a syntax error
 (`[a-`) fails the build up front, and one that cannot be compiled into a
 matcher (`foo\q`) fails it only when a path reaches it (exit 2, naming the
-ignore file). The Dockerfile and the ignore file are always uploaded,
+ignore file). The ignore file may be a symbolic link, but it must resolve to
+a regular file inside the context; one that resolves elsewhere fails the
+build before it is read (exit 2). The Dockerfile and the ignore file are always uploaded,
 even when a pattern matches them. The 1 GiB context limit counts what is
 uploaded. Before any request, a directory context must contain the selected
 Dockerfile (`Dockerfile` by default, or `--dockerfile` inside the context).

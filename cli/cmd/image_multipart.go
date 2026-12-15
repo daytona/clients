@@ -229,13 +229,18 @@ func loadBuildContextFilter(contextDir, dockerfilePath string) (toolboxclient.Ar
 	if dockerfile != "." && !path.IsAbs(dockerfile) && !strings.HasPrefix(dockerfile, "../") {
 		candidates = append([]string{dockerfile + ".dockerignore"}, candidates...)
 	}
+	root, err := os.OpenRoot(contextDir)
+	if err != nil {
+		return nil, cerr.Wrap(cerr.ExitFailure, err, "open build context: %v", err)
+	}
+	defer root.Close()
 	for _, name := range candidates {
-		raw, err := os.ReadFile(filepath.Join(contextDir, filepath.FromSlash(name)))
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
+		raw, found, err := readIgnoreFile(root, name)
 		if err != nil {
-			return nil, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
+			return nil, err
+		}
+		if !found {
+			continue
 		}
 		patterns, err := dockerignore.ReadPatterns(bytes.NewReader(raw))
 		if err != nil {
@@ -250,6 +255,47 @@ func loadBuildContextFilter(contextDir, dockerfilePath string) (toolboxclient.Ar
 		return ignoreFileFilter{Filter: dockerignore.NewFilter(matcher, ".dockerignore", name, dockerfile), name: name}, nil
 	}
 	return nil, nil
+}
+
+// readIgnoreFile reads an ignore file only when it resolves to a regular file
+// inside the context root; links may be followed, but never out of it. A
+// missing file (or a link that dangles inside the context) is not found.
+func readIgnoreFile(root *os.Root, name string) ([]byte, bool, error) {
+	relative := filepath.FromSlash(name)
+	outside := func() error {
+		return cerr.Usage("%s must be a regular file inside the build context", name)
+	}
+	info, err := root.Stat(relative)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, false, nil
+	case errors.Is(err, fs.ErrPermission):
+		return nil, false, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
+	case err != nil:
+		return nil, false, outside()
+	case !info.Mode().IsRegular():
+		return nil, false, outside()
+	}
+	file, err := root.Open(relative)
+	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return nil, false, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
+		}
+		return nil, false, outside()
+	}
+	defer file.Close()
+	opened, err := file.Stat()
+	if err != nil {
+		return nil, false, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(info, opened) {
+		return nil, false, outside()
+	}
+	raw, err := io.ReadAll(file)
+	if err != nil {
+		return nil, false, cerr.Wrap(cerr.ExitFailure, err, "read %s: %v", name, err)
+	}
+	return raw, true, nil
 }
 
 // ignoreFileFilter reports a pattern of the ignore file name that cannot be
