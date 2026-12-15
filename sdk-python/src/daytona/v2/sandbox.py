@@ -250,8 +250,12 @@ class AsyncSandbox:
             "cpu_max",
             "memory",
             "memory_max",
+            "memory_mib",
+            "memory_max_mib",
             "disk",
             "disk_max",
+            "disk_mib",
+            "disk_max_mib",
             "sandbox_class",
             "raw_sandbox_class",
             "mac_boot_mode",
@@ -492,21 +496,43 @@ class AsyncSandbox:
 
     @property
     def memory(self) -> Optional[float]:
-        """Memory in GiB, exactly the API's MiB / 1024 (4608 MiB -> 4.5)."""
+        """Deprecated: GiB; use memory_mib."""
         return self._info.memory
 
     @property
     def memory_max(self) -> Optional[float]:
+        """Deprecated: GiB; use memory_max_mib."""
         return self._info.memory_max
 
     @property
     def disk(self) -> Optional[float]:
-        """Disk in GiB, exactly the API's MiB / 1024."""
+        """Deprecated: GiB; use disk_mib."""
         return self._info.disk
 
     @property
     def disk_max(self) -> Optional[float]:
+        """Deprecated: GiB; use disk_max_mib."""
         return self._info.disk_max
+
+    @property
+    def memory_mib(self) -> Optional[int]:
+        """Reserved memory in MiB; None until reported."""
+        return self._info.memory_mib
+
+    @property
+    def memory_max_mib(self) -> Optional[int]:
+        """Memory limit in MiB; None when absent."""
+        return self._info.memory_max_mib
+
+    @property
+    def disk_mib(self) -> Optional[int]:
+        """Reserved disk in MiB; None until reported."""
+        return self._info.disk_mib
+
+    @property
+    def disk_max_mib(self) -> Optional[int]:
+        """Disk limit in MiB; None when absent."""
+        return self._info.disk_max_mib
 
     @property
     def sandbox_class(self) -> Optional[Literal["linux", "macos", "gpu", "unknown"]]:
@@ -929,12 +955,16 @@ class AsyncSandbox:
             payload["cpuMax"] = _json_number(info.cpu_max)
         if info.memory is not None:
             payload["memory"] = _json_number(info.memory)
+            payload["memoryMib"] = int(info.memory * 1024)
         if info.memory_max is not None:
             payload["memoryMax"] = _json_number(info.memory_max)
+            payload["memoryMaxMib"] = int(info.memory_max * 1024)
         if info.disk is not None:
             payload["disk"] = _json_number(info.disk)
+            payload["diskMib"] = int(info.disk * 1024)
         if info.disk_max is not None:
             payload["diskMax"] = _json_number(info.disk_max)
+            payload["diskMaxMib"] = int(info.disk_max * 1024)
         if info.sandbox_class is not None:
             payload["sandboxClass"] = info.sandbox_class
         if info.raw_sandbox_class is not None:

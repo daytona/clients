@@ -57,8 +57,8 @@ class DesktopConfig(TypedDict, total=False):
     ``FEATURE_NOT_ENABLED``). The server raises :class:`BadRequestError` (400)
     for an unsupported environment or resolution, and when the sandbox's
     limits are below the desktop's floor: ``Resources.cpu_max`` /
-    ``memory_max`` (or their defaults) of at least 1 core and 2 GiB for XFCE,
-    2 cores and 8 GiB for GNOME. Snapshot, macOS and fork creates take no
+    ``memory_max_mib`` (or their defaults) of at least 1 core and 2048 MiB for XFCE,
+    2 cores and 8192 MiB for GNOME. Snapshot, macOS and fork creates take no
     desktop.
 
     These are create-time settings. Computer use has its own vocabulary for

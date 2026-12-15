@@ -70,23 +70,38 @@ Once a create or fork is accepted, its handle is returned even if the caller's
 context ends the wait with an error. Delete the non-nil handle or keep it;
 cleanup needs a context that has not been cancelled.
 
+## Resources
+
+Use `Resources.MemoryMiB`, `MemoryMaxMiB`, `DiskMiB` and `DiskMaxMiB` for
+integer MiB capacity on Linux and GPU creates (including creates from builds).
+Linux/GPU scalar `MemoryMiB` and `DiskMiB` accept 0 (server default) or
+1..2147483647. Pointer maxima accept 1..2147483647 when set; nil leaves them
+unset. `MacOSResources.MemoryMiB` and `DiskMiB` have minimums of 4096 MiB and
+81920 MiB respectively when set, and the same 2147483647 upper bound;
+0 uses the Mac model's default size, except that `DiskMiB` 0 on a create
+from a captured image uses that image's disk size.
+
+Read capacity in MiB through `sandbox.Info().Resources`.
+`sandbox.ToJSON()` includes matching `memoryMib`, `memoryMaxMib`, `diskMib`
+and `diskMaxMib` fields when reported.
+
 ## Desktop
 
 `CreateOptions.Desktop` (also through `CreateFromBuildOptions.CreateOptions`)
 provisions a Linux desktop: `Environment` is `DesktopEnvironmentXFCE` or
 `DesktopEnvironmentGNOME`, and `Resolution` is 1024x768, 1280x720 or
 1920x1080. A zero `DesktopConfig` gives the default, XFCE at 1280x720. GNOME
-needs limits of at least 2 cores and 8 GiB (XFCE: 1 core and 2 GiB); lower
+needs limits of at least 2 cores and 8192 MiB (XFCE: 1 core and 2048 MiB); lower
 limits return `ErrBadRequest`.
 
 ```go
-cpuMax, memoryMax := 2.0, 8.0
+cpuMax, memoryMax := 2.0, int64(8192)
 sandbox, err := client.Create(ctx, "", &daytona.CreateOptions{
 	Desktop: &daytona.DesktopConfig{
 		Environment: daytona.DesktopEnvironmentGNOME,
 		Resolution:  &daytona.DesktopResolution{Width: 1920, Height: 1080},
 	},
-	Resources: &daytona.Resources{CPUMax: &cpuMax, MemoryMaxGiB: &memoryMax},
+	Resources: &daytona.Resources{CPUMax: &cpuMax, MemoryMaxMiB: &memoryMax},
 })
 ```
 

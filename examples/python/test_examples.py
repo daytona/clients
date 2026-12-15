@@ -44,6 +44,8 @@ from daytona.v2 import (
     ComputerUseReadyStatus,
     ComputerUseRecording,
     ComputerUseScreenshotResponse,
+    ConflictError,
+    FileSearchResult,
     GitCommitResponse,
     GitStatus,
     ImageBuilder,
@@ -52,18 +54,16 @@ from daytona.v2 import (
     InterpreterLogs,
     InterpreterProcess,
     InterpreterResult,
-    FileSearchResult,
     ListResult,
-    ConflictError,
     LogFrame,
     NameConflictError,
     NotFoundError,
     ProcessResult,
-    RequestTimeoutError,
-    VolumeMount,
-    ReplaceResult,
     PullVolumeResult,
     PullVolumeStatus,
+    ReplaceResult,
+    RequestTimeoutError,
+    VolumeMount,
 )
 from daytona.v2._sync.computer_use import ComputerUseService
 from daytona.v2._sync.computer_use_services import (
@@ -438,7 +438,7 @@ class FakeWorld:
         sandbox.name = name
         sandbox.state = self.sandbox_state
         sandbox.cpu = 1
-        sandbox.memory = 1
+        sandbox.memory_mib = 1024
 
         def write(path: str, data: bytes) -> None:
             store, key, read_only = self.file_store(path, mounts, disk)

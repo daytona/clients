@@ -18,7 +18,10 @@ type createBody struct {
 	WaitSeconds   int64                `json:"wait_seconds"`
 	CreateTimeout *int64               `json:"create_timeout_seconds,omitempty"`
 	// Key is sent as the Idempotency-Key header only, as in Python and TypeScript.
-	Key         string             `json:"-"`
+	Key string `json:"-"`
+	// Deprecated names the deprecated inputs this create used; it is sent as
+	// the X-Daytona-Deprecated header only, so the API can count their use.
+	Deprecated  string             `json:"-"`
 	Env         *map[string]string `json:"env,omitempty"`
 	Volumes     *[]createVolume    `json:"volumes,omitempty"`
 	Secrets     JSONValue          `json:"secrets,omitempty"`

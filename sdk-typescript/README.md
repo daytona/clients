@@ -555,8 +555,8 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   [`sandbox.mcp.endpoint()`](#sandbox-mcp-for-agent-frameworks).
   Sandbox metadata is read-only: use methods such as `setLabels()` to update it
   and `refreshData()` to reload it. Sandboxes expose `labels`, `cpu`, `cpuMax` (cores; 1 core =
-  2 vCPUs; a macOS core is one Mac CPU), `memory`,
-  `memoryMax`, `disk`, `diskMax`, `sandboxClass`, `region`,
+  2 vCPUs; a macOS core is one Mac CPU), `memoryMib`, `memoryMaxMib`,
+  `diskMib`, `diskMaxMib` (MiB), `sandboxClass`, `region`,
   `persistent`, `spot`, `spotEvictedAt`,
   `lifecyclePolicy`, `forkedFrom`, `user`, `error`, and the `createdAt` / `updatedAt` /
   `startedAt` / `stoppedAt` timestamps (RFC 3339 strings; network policy is read through `getNetworkPolicy()`),
@@ -573,7 +573,7 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   pauses and the server's hold used up a
   finite `waitSeconds`; otherwise it waits as every wait does (see
   [How waits work](#how-waits-work)).
-  Call `refreshData()` before reading `cpu`, `memory`, `disk`, their limits,
+  Call `refreshData()` before reading `cpu`, `memoryMib`, `diskMib`, their limits,
   `labels` or any other field the response does not report. Until then they
   are `undefined` (unknown). A `fork()` handle holds the fork's detail read,
   made before its wait (a fork wait decided by a target event adds none);
@@ -743,13 +743,13 @@ const snapshot = await daytona.v2.createFromSnapshot('worker-after-setup', { wai
 `desktop` (`DesktopConfig`): `environment` is `'xfce'` or `'gnome'`, and
 `resolution` is 1024×768, 1280×720 or 1920×1080. An omitted member uses the
 default, so `{ desktop: {} }` gives XFCE at 1280×720. GNOME needs limits of at
-least 2 cores and 8 GiB (XFCE: 1 core and 2 GiB); lower limits are refused
+least 2 cores and 8192 MiB (XFCE: 1 core and 2048 MiB); lower limits are refused
 with `BadRequestError`.
 
 ```ts
 const sandbox = await daytona.v2.create({
   desktop: { environment: 'gnome', resolution: { width: 1920, height: 1080 } },
-  resources: { cpuMax: 2, memoryMax: 8 },
+  resources: { cpuMax: 2, memoryMaxMib: 8192 },
 })
 await sandbox.refreshData()
 console.log(sandbox.desktop) // { environment: 'gnome', rawEnvironment: 'gnome', resolution: { ... } }
@@ -771,7 +771,7 @@ Slow path: build first, then create.
 ```ts
 const builder = ImageBuilder.fromRegistry('python:3.12').pipInstall('numpy').workdir('/workspace')
 const sandbox = await daytona.v2.createFromBuild(builder, {
-  resources: { cpu: 2, memory: 4 },
+  resources: { cpu: 2, memoryMib: 4096 },
   buildTimeoutSeconds: 600,
   waitSeconds: 60,
 })
@@ -849,12 +849,15 @@ whole seconds: `-1` asks the server to apply its maximum, and any other value
 must be from 1 to that maximum, which the deployment sets (a day by default);
 the API refuses `0`, and values above that maximum, with 400.
 
-Linux sizing uses only `resources: { cpu, cpuMax, memory, memoryMax, disk, diskMax }`.
-CPU is in cores; memory and disk are in GiB and must convert exactly to whole
-MiB. Readback preserves exact GiB values. Inside the sandbox, `nproc` reports
-the CPU limit (`cpuMax * 2` vCPUs), while memory can start near the guaranteed `memory`
-and grow on demand up to `memoryMax`: `/proc/meminfo` and `free` show the
+Linux sizing uses `resources: { cpu, cpuMax, memoryMib, memoryMaxMib, diskMib,
+diskMaxMib }`. CPU is in cores; memory and disk are integer MiB from 1 to
+2147483647. Sandbox reads expose these same MiB fields. Inside a Linux sandbox, `nproc` reports
+the CPU limit (`cpuMax * 2` vCPUs), while memory can start near the guaranteed `memoryMib`
+and grow on demand up to `memoryMaxMib`: `/proc/meminfo` and `free` show the
 memory present now, and `sandbox.metrics()` reports the limit as the total.
+A GPU sandbox holds all its memory from boot; `memoryMaxMib`, when given,
+must equal `memoryMib` (give both), and the API refuses memory below the GPU
+type's per-card minimum with 400 (`gb10` has none and defaults like a CPU sandbox).
 `createFromSnapshot()` inherits the
 snapshot's configuration and accepts no resources, CPU selectors, environment,
 volumes, secrets or network policy options.
@@ -884,14 +887,15 @@ they throw `ForbiddenError` (403).
 A macOS sandbox runs on a dedicated Mac reserved by your organization. Create
 one with `daytona.v2.createMacos(image, options)` (`POST /sandboxes/macos`).
 `create()` makes Linux sandboxes. `image` is a macOS image name
-such as `base-macos`. Set `resources: { cpu, memory, disk }`: `cpu` is an
-integer number of physical cores (at least 4), `memory` is GiB (at least 4),
-and `disk` is GiB (at least 80, including macOS). Omitted values use the
-model's default sandbox size (`defaultSize`). A create from a captured image
-that omits `disk` gets the image's disk size, and a smaller `disk` is refused.
-The size is fixed at creation.
-The resulting sandbox reports its assigned resources (`sandbox.memory` and
-`sandbox.disk` in exact GiB, `sandbox.reservationId` for the reservation).
+such as `base-macos`. Set `resources: { cpu, memoryMib, diskMib }`:
+`cpu` is an integer number of physical cores (at
+least 4), `memoryMib` is integer MiB (at least 4096), and `diskMib` is integer
+MiB (at least 81920, including macOS). Omitted values use the model's default
+sandbox size (`defaultSize`). A create from a captured image that omits
+`diskMib` gets the image's disk size, and a smaller one is refused. The size
+is fixed at creation.
+The resulting sandbox reports its assigned resources (`sandbox.memoryMib` and
+`sandbox.diskMib`, and `sandbox.reservationId` for the reservation).
 `name`, `idempotencyKey`, `waitSeconds` and
 `createTimeoutSeconds` work as on `create()`: a named create derives its
 idempotency key from the name and stamps `labels.name`.
@@ -916,7 +920,7 @@ A sandbox without a size uses the model's default sandbox size:
 ```ts
 await daytona.v2.createMacos('base-macos')
 // Or choose resources explicitly:
-await daytona.v2.createMacos('base-macos', { resources: { cpu: 4, memory: 8, disk: 100 } })
+await daytona.v2.createMacos('base-macos', { resources: { cpu: 4, memoryMib: 8192, diskMib: 102400 } })
 ```
 
 A reservation reserves one physical Mac of a named model. Set CPU, memory,

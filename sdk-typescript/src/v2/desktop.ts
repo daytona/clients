@@ -34,8 +34,8 @@ export interface DesktopResolution {
  * elsewhere the create rejects with `FeatureNotEnabledError` (403
  * `FEATURE_NOT_ENABLED`). The server rejects with `BadRequestError` (400) an
  * unsupported environment or resolution, and limits below the desktop's
- * floor: `resources.cpuMax` / `resources.memoryMax` (or their defaults) of at
- * least 1 core and 2 GiB for XFCE, 2 cores and 8 GiB for GNOME. Snapshot,
+ * floor: `resources.cpuMax` / `resources.memoryMaxMib` (or their defaults) of at
+ * least 1 core and 2048 MiB for XFCE, 2 cores and 8192 MiB for GNOME. Snapshot,
  * macOS and fork creates take no desktop.
  *
  * These are create-time settings. Computer use has its own vocabulary for the

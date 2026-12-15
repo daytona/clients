@@ -1079,8 +1079,9 @@ never prompts:
   reference that image was pulled or built from. `--spot`
   selects spot sandboxes and `--spot=false` on-demand ones.
 - Sizes are MiB in the CLI (`--memory`, `--disk`, `--memory-max`,
-  `--disk-max`, and `sandbox search --min-memory` / `--max-disk` …), while
-  the SDKs take GiB (`--memory 2048` is `memory=2` / `memory: 2`). Volume
+  `--disk-max`, and `sandbox search --min-memory` / `--max-disk` …), as in
+  the API, the SDKs and the MCP tools (`--memory 2048` is `memory_mib=2048` /
+  `memoryMib: 2048`). Volume
   sizes are GiB everywhere (`volume create --size-gib`). Linux sandboxes take
   `--cpu` (cores, 1 core = 2 vCPUs); macOS sandboxes take `--cores` (one Mac
   CPU each).

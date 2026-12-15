@@ -18,7 +18,7 @@ def main() -> int:
 
     section("create")
     sandbox = daytona.create(sandbox_image(daytona), name=f"life-{RUN}", wait_seconds=200)
-    info(f"created id={sandbox.id} state={sandbox.state} cpu={sandbox.cpu} mem={sandbox.memory}")
+    info(f"created id={sandbox.id} state={sandbox.state} cpu={sandbox.cpu} mem_mib={sandbox.memory_mib}")
 
     ok = True
     try:

@@ -9,7 +9,8 @@ import { assertLifecycleClassSupport, lifecycleBody } from './http.js'
 import { assertKnownOptions, badRequest } from './options.js'
 import { hasLoneSurrogate } from './pyText.js'
 import { assertCreateNestedOptions, createEnv, withoutNullOptions, CREATE_KEYS, SNAPSHOT_CREATE_KEYS, MACOS_CREATE_KEYS, GPU_CREATE_KEYS } from './clientOptionKeys.js'
-import { createRegion, rejectV0Target, createWaitSeconds, wireWaitSeconds, createTimeoutSeconds, linuxMib, imageSourceString, linuxCreateArguments, macosCores, macosMib, resolveIdempotencyKey, snapshotSourceString } from './clientCreateOptions.js'
+import { createRegion, rejectV0Target, createWaitSeconds, wireWaitSeconds, createTimeoutSeconds, imageSourceString, linuxCreateArguments, macosCores, resolveIdempotencyKey, snapshotSourceString } from './clientCreateOptions.js'
+import { deprecatedResourcesInput, resourceMib, warnResourcesDeprecated } from './resourceSizing.js'
 import { labelsWithName } from './clientCreateNames.js'
 import { createNetworkPolicyCreateField } from './NetworkPolicy.js'
 import { serializeSandboxSecretsInput } from './SandboxSecrets.js'
@@ -48,6 +49,8 @@ export interface PreparedSandboxCreate {
     readonly sandboxClass?: 'linux' | 'macos'
     /** Unknown for a snapshot restore, which inherits it from the snapshot. */
     readonly persistent?: boolean
+    /** Deprecated inputs the create used, sent as `X-Daytona-Deprecated`. */
+    readonly deprecated?: string
   }
 }
 
@@ -90,7 +93,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
     create_timeout_seconds: createTimeoutSeconds(options.createTimeoutSeconds),
     idempotency_key: resolveIdempotencyKey(options.idempotencyKey),
   }
-  return { path: '/sandboxes', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: route, persistent: options.persistent } }
+  return { path: '/sandboxes', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: route, persistent: options.persistent, ...deprecatedResourcesInput(options.resources) } }
 }
 
 /** @internal */
@@ -127,8 +130,9 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     throw badRequest('macos create takes autoRenew only with reservation: "new"')
   }
   const cores = macosCores(options.resources?.cpu)
-  const memoryMib = macosMib(options.resources?.memory, 'memory', 4096)
-  const diskMib = macosMib(options.resources?.disk, 'disk', 81920)
+  warnResourcesDeprecated(options.resources, true)
+  const memoryMib = resourceMib(options.resources, 'memory', 4096)
+  const diskMib = resourceMib(options.resources, 'disk', 81920)
   // SAFETY: lifecycleBody validates and serializes the shared lifecycle fields.
   const lifecyclePolicy = lifecycleBody(options.lifecyclePolicy, { creating: true }) as api.CreateMacosSandboxRequest['lifecycle_policy']
   assertLifecycleClassSupport(options.lifecyclePolicy ?? undefined, { sandboxClass: 'macos', persistent: options.persistent === true })
@@ -154,7 +158,7 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     // The helper checks property presence and validates before serializing.
     network_policy: createNetworkPolicyCreateField(options),
   }
-  return { path: '/sandboxes/macos', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: 'macos', persistent: options.persistent } }
+  return { path: '/sandboxes/macos', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: 'macos', persistent: options.persistent, ...deprecatedResourcesInput(options.resources) } }
 }
 
 /** The Linux CPU checks, shared by `create` and `createGpu`. */
@@ -173,13 +177,14 @@ function assertLinuxCores(resources: Resources | undefined): void {
 
 /** The Linux sizing fields, shared by `create` and `createGpu`. */
 function linuxSizing(resources: Resources | undefined): Pick<api.CreateSandboxRequest, 'cpu' | 'cores_max' | 'memory_mib' | 'memory_max_mib' | 'disk_mib' | 'disk_max_mib'> {
+  warnResourcesDeprecated(resources)
   return {
     cpu: resources?.cpu,
     cores_max: resources?.cpuMax,
-    memory_mib: resources?.memory !== undefined ? linuxMib(resources.memory, 'resources.memory') : undefined,
-    memory_max_mib: resources?.memoryMax !== undefined ? linuxMib(resources.memoryMax, 'resources.memoryMax') : undefined,
-    disk_mib: resources?.disk !== undefined ? linuxMib(resources.disk, 'resources.disk') : undefined,
-    disk_max_mib: resources?.diskMax !== undefined ? linuxMib(resources.diskMax, 'resources.diskMax') : undefined,
+    memory_mib: resourceMib(resources, 'memory'),
+    memory_max_mib: resourceMib(resources, 'memoryMax'),
+    disk_mib: resourceMib(resources, 'disk'),
+    disk_max_mib: resourceMib(resources, 'diskMax'),
   }
 }
 
@@ -234,5 +239,5 @@ export function gpuCreateRequest(image: string, options: CreateGpuSandboxOptions
   }
   // No class: it can depend on the type the API picked, so the handle reads
   // it. A GPU sandbox is never persistent.
-  return { path: '/sandboxes/gpu', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, persistent: false } }
+  return { path: '/sandboxes/gpu', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, persistent: false, ...deprecatedResourcesInput(options.resources) } }
 }

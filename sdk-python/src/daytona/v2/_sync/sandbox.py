@@ -818,12 +818,23 @@ class Sandbox:
 
     @property
     def disk(self) -> Optional[float]:
-        """Disk in GiB, exactly the API's MiB / 1024."""
+        """Deprecated: GiB; use disk_mib."""
         return self._impl.disk
 
     @property
     def disk_max(self) -> Optional[float]:
+        """Deprecated: GiB; use disk_max_mib."""
         return self._impl.disk_max
+
+    @property
+    def disk_max_mib(self) -> Optional[int]:
+        """Disk limit in MiB; None when absent."""
+        return self._impl.disk_max_mib
+
+    @property
+    def disk_mib(self) -> Optional[int]:
+        """Reserved disk in MiB; None until reported."""
+        return self._impl.disk_mib
 
     @property
     def docker(self) -> DockerService:
@@ -902,12 +913,23 @@ class Sandbox:
 
     @property
     def memory(self) -> Optional[float]:
-        """Memory in GiB, exactly the API's MiB / 1024 (4608 MiB -> 4.5)."""
+        """Deprecated: GiB; use memory_mib."""
         return self._impl.memory
 
     @property
     def memory_max(self) -> Optional[float]:
+        """Deprecated: GiB; use memory_max_mib."""
         return self._impl.memory_max
+
+    @property
+    def memory_max_mib(self) -> Optional[int]:
+        """Memory limit in MiB; None when absent."""
+        return self._impl.memory_max_mib
+
+    @property
+    def memory_mib(self) -> Optional[int]:
+        """Reserved memory in MiB; None until reported."""
+        return self._impl.memory_mib
 
     @property
     def name(self) -> Optional[str]:

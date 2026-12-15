@@ -108,8 +108,8 @@ _NESTED: list[tuple[str, str, dict[str, object], dict[str, object]]] = [
     (
         "create",
         "resources.memory",
-        {"resources": Resources(memory=None, disk=10)},
-        {"resources": Resources(disk=10)},
+        {"resources": Resources(memory=None, disk_mib=10240)},
+        {"resources": Resources(disk_mib=10240)},
     ),
     ("create", "resources (all None)", {"resources": Resources()}, {}),
     (
@@ -121,8 +121,8 @@ _NESTED: list[tuple[str, str, dict[str, object], dict[str, object]]] = [
     (
         "create_macos",
         "resources.cpu",
-        {"resources": MacosResources(cpu=None, memory=8)},
-        {"resources": MacosResources(memory=8)},
+        {"resources": MacosResources(cpu=None, memory_mib=8192)},
+        {"resources": MacosResources(memory_mib=8192)},
     ),
     ("create", "lifecycle_policy.timeout_seconds", {"lifecycle_policy": {"timeout_seconds": None}}, {}),
     (
@@ -132,6 +132,34 @@ _NESTED: list[tuple[str, str, dict[str, object], dict[str, object]]] = [
         {"network_policy": {"allow_domains": ["a.example"]}},
     ),
 ]
+
+# New MiB fields follow the same omission rule as their GiB counterparts.
+_NESTED.extend(
+    (
+        "create",
+        f"resources.{field}",
+        {"resources": Resources(**{field: None, sibling: value})},
+        {"resources": Resources(**{sibling: value})},
+    )
+    for field, sibling, value in (
+        ("memory_mib", "disk_mib", 10240),
+        ("memory_max_mib", "memory_mib", 1024),
+        ("disk_mib", "memory_mib", 1024),
+        ("disk_max_mib", "disk_mib", 1024),
+    )
+)
+_NESTED.extend(
+    (
+        "create_macos",
+        f"resources.{field}",
+        {"resources": MacosResources(**{field: None, sibling: value})},
+        {"resources": MacosResources(**{sibling: value})},
+    )
+    for field, sibling, value in (
+        ("memory_mib", "disk_mib", 81920),
+        ("disk_mib", "memory_mib", 4096),
+    )
+)
 
 
 @pytest.mark.parametrize(

@@ -345,8 +345,8 @@ class AsyncDaytona:
         creates are available depends on the deployment: where they are not,
         the create raises :class:`FeatureNotEnabledError` (403
         ``FEATURE_NOT_ENABLED``). The sandbox's limits (``Resources.cpu_max`` /
-        ``memory_max``, or their defaults) must be at least 1 core and 2 GiB
-        for XFCE, 2 cores and 8 GiB for GNOME; lower limits raise
+        ``memory_max_mib``, or their defaults) must be at least 1 core and 2048 MiB
+        for XFCE, 2 cores and 8192 MiB for GNOME; lower limits raise
         :class:`BadRequestError`. Read the settings back with
         ``sandbox.desktop`` after :meth:`AsyncSandbox.refresh_data`.
 
@@ -384,17 +384,17 @@ class AsyncDaytona:
         arguments is a 409, never a silent replay of the first sandbox's
         parameters. An explicit ``idempotency_key`` always wins.
 
-        **Visible resources.** ``resources`` sizes the sandbox (cores and GiB;
+        **Visible resources.** ``resources`` sizes the sandbox (cores and integer MiB;
         see :class:`Resources`). A sandbox boots with its CPU limit,
         ``resources.cpu_max * 2`` vCPUs (the deployment cap when omitted), so
         ``nproc`` reports that, not the guaranteed ``cpu``. Tools that
         size themselves from the CPU count (``pytest -n auto``,
         ``make -j$(nproc)``) start one worker per visible CPU; pass an explicit
         worker count when you need the guarantee instead of the limit. Memory
-        can instead start small and grow on demand up to ``memory_max`` (the
+        can instead start small and grow on demand up to ``memory_max_mib`` (the
         deployment cap when omitted):
         ``/proc/meminfo`` and ``free`` then show the memory present now (about
-        the guaranteed ``memory`` plus some headroom at first), not the limit,
+        the guaranteed ``memory_mib`` plus some headroom at first), not the limit,
         while :meth:`AsyncSandbox.metrics` reports the limit as the total.
         Programs that size themselves from total memory at startup (a JVM's
         default heap, for example) see the smaller figure; size them
@@ -404,7 +404,7 @@ class AsyncDaytona:
         reports (id, name, state, image, reservation, and the lifecycle policy
         when the response carries one) plus what the request fixed (the class,
         the region, an ``img_`` / ``snap_`` id you passed). The rest (``cpu``,
-        ``memory``, ``disk`` and their limits, ``labels``, ``user``, ...) is
+        ``memory_mib``, ``disk_mib`` and their limits, ``labels``, ``user``, ...) is
         ``None`` (unknown, not empty) until a detail read. A create returns
         with no wait and no read when its response already reports the sandbox
         started, when ``wait_seconds=0``, or when the server's hold
@@ -612,11 +612,11 @@ class AsyncDaytona:
         """Create a macOS sandbox on a reserved Mac from a macOS image name.
 
         ``resources`` sizes the sandbox (:class:`MacosResources`: physical CPU
-        cores, at least 4; memory in GiB, at least 4; disk in GiB, at least 80,
-        macOS included; memory and disk must convert to whole MiB). Each
+        cores, at least 4; ``memory_mib`` at least 4096; ``disk_mib`` at least 81920,
+        macOS included; both integer MiB). Each
         omitted value uses the Mac model's default size (``default_size`` in
-        ``mac_models.list()``); a create from a captured image that omits ``disk`` gets the
-        image's disk size, and a smaller ``disk`` is refused. The size is fixed
+        ``mac_models.list()``); a create from a captured image that omits ``disk_mib`` gets the
+        image's disk size, and a smaller ``disk_mib`` is refused. The size is fixed
         at creation, and the sandbox reports it once a Mac takes the sandbox.
 
         ``persistent`` keeps the sandbox's disk and machine across stop and start, and its memory across pause and resume. A start can run on any Mac of the organization; after a start on a different Mac, iCloud asks the user to sign in again. Delete erases the disk. A reservation end or a Mac failure stops a persistent sandbox that has started and never deletes it; a Mac failure can lose its most recent writes. An ephemeral sandbox ends with its reservation, or with its Mac when that Mac fails.
@@ -681,12 +681,27 @@ class AsyncDaytona:
             persistent=persistent,
             volumes=volumes,
             cores=_macos_cores(resources.cpu) if resources is not None else None,
-            memory_mib=_macos_mib(resources.memory, axis="memory", floor_mib=4096)
+            memory_mib=_resource_mib(
+                _macos_mib(resources.memory, axis="memory", floor_mib=4096),
+                resources.memory_mib,
+                label="resources.memory",
+                minimum=4096,
+            )
             if resources is not None
             else None,
-            disk_mib=_macos_mib(resources.disk, axis="disk", floor_mib=81920)
+            disk_mib=_resource_mib(
+                _macos_mib(resources.disk, axis="disk", floor_mib=81920),
+                resources.disk_mib,
+                label="resources.disk",
+                minimum=81920,
+            )
             if resources is not None
             else None,
+            macos_gib_sizes=resources is not None
+            and (
+                _gib_only(resources.memory, resources.memory_mib)
+                or _gib_only(resources.disk, resources.disk_mib)
+            ),
             lifecycle_policy=lifecycle_policy,
             reservation=reservation,
             auto_renew=auto_renew,
@@ -1080,6 +1095,7 @@ class AsyncDaytona:
                     headers={
                         "Idempotency-Key": create_key,
                         **({"x-daytona-region": target} if target is not None else {}),
+                        **({_DEPRECATED_HEADER: _RESOURCES_GIB} if _uses_gib_sizes(config) else {}),
                     },
                     on_headers=_capture_endpoint,
                 ),
@@ -2053,6 +2069,31 @@ def _create_env(env: Optional[Mapping[str, str]]) -> Optional[dict[str, str]]:
     return copied
 
 
+#: Names the deprecated inputs a create used, so the API can count their use.
+_DEPRECATED_HEADER: Final = "X-Daytona-Deprecated"
+_RESOURCES_GIB: Final = "resources-gib"
+
+
+def _gib_only(gib: object, mib: object) -> bool:
+    """An axis sized in GiB without its MiB twin: code that breaks once GiB is removed."""
+    return gib is not None and mib is None
+
+
+def _uses_gib_sizes(config: CreateConfig) -> bool:
+    resources = config.get("resources")
+    if isinstance(resources, Resources):
+        return any(
+            _gib_only(gib, mib)
+            for gib, mib in (
+                (resources.memory, resources.memory_mib),
+                (resources.memory_max, resources.memory_max_mib),
+                (resources.disk, resources.disk_mib),
+                (resources.disk_max, resources.disk_max_mib),
+            )
+        )
+    return config.get("macos_gib_sizes") is True
+
+
 def _merge_create_params(**overrides: CreateConfigValue) -> CreateConfig:
     merged: CreateConfig = {}
     for key, value in overrides.items():
@@ -2104,6 +2145,26 @@ def _macos_mib(gib: object, *, axis: str, floor_mib: int) -> Optional[int]:
             "SDK",
         )
     return int(mib)
+
+
+def _resource_mib(
+    converted_gib: Optional[int], mib: Optional[int], *, label: str, minimum: int = 1
+) -> Optional[int]:
+    """Resolve units after legacy validation; label and floor define the axis's policy."""
+    if mib is None:
+        return converted_gib
+    if isinstance(mib, bool) or not isinstance(mib, int) or not minimum <= mib <= INT32_MAX:
+        raise create_error(
+            f"{label}_mib must be an integer number of MiB between {minimum} and 2147483647",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+    if converted_gib is not None and converted_gib != mib:
+        raise create_error(
+            f"{label} and {label}_mib disagree; set only {label}_mib", 400, "BAD_REQUEST", "SDK"
+        )
+    return mib
 
 
 # The label every ``create*(name=…)`` stamps with the name:
@@ -2290,12 +2351,13 @@ def _create_body(config: CreateConfig) -> CreateBody:
                     "resources.cpu_max must be a positive multiple of 0.5 cores", 400, "BAD_REQUEST", "SDK"
                 )
             body[wire] = cores
-        for gib, wire, label in (
-            (resources.memory, "memory_mib", "resources.memory"),
-            (resources.memory_max, "memory_max_mib", "resources.memory_max"),
-            (resources.disk, "disk_mib", "resources.disk"),
-            (resources.disk_max, "disk_max_mib", "resources.disk_max"),
+        for gib, direct_mib, wire, label in (
+            (resources.memory, resources.memory_mib, "memory_mib", "resources.memory"),
+            (resources.memory_max, resources.memory_max_mib, "memory_max_mib", "resources.memory_max"),
+            (resources.disk, resources.disk_mib, "disk_mib", "resources.disk"),
+            (resources.disk_max, resources.disk_max_mib, "disk_max_mib", "resources.disk_max"),
         ):
+            mib = None
             if gib is not None:
                 mib = gib_to_mib(gib, label=label)
                 # The contract types these sizes as int32 MiB.
@@ -2303,7 +2365,9 @@ def _create_body(config: CreateConfig) -> CreateBody:
                     raise create_error(
                         f"{label} must convert to at most 2147483647 MiB", 400, "BAD_REQUEST", "SDK"
                     )
-                body[wire] = mib
+            resolved = _resource_mib(mib, direct_mib, label=label)
+            if resolved is not None:
+                body[wire] = resolved
     user = config.get("user")
     if isinstance(user, str) and route in ("linux", "gpu") and source_kind == "image":
         body["user"] = user
