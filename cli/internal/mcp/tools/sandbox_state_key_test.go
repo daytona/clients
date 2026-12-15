@@ -65,13 +65,13 @@ func TestSandboxStateIsKeyedByTheResolvedSandbox(t *testing.T) {
 	proxies := map[string]http.HandlerFunc{"a": forwardDaemon(t, daemons["a"]), "b": forwardDaemon(t, daemons["b"])}
 	runtimeA := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		tenant := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer key-")
+		project := strings.TrimPrefix(req.Header.Get("Authorization"), "Bearer key-")
 		switch {
 		case req.URL.Path == "/sandboxes/dev":
-			_, err := fmt.Fprintf(w, `{"id":%q,"class":"linux","status":"running","region_id":"r","toolbox_proxy_url":"http://%s/proxy"}`, tenant, req.Host)
+			_, err := fmt.Fprintf(w, `{"id":%q,"class":"linux","status":"running","region_id":"r","toolbox_proxy_url":"http://%s/proxy"}`, project, req.Host)
 			assert.NoError(t, err)
 		case req.URL.Path == "/sandboxes/dev/access-token":
-			_, err := fmt.Fprintf(w, `{"access_token":"token-%s","expires_at":%q}`, tenant, time.Now().Add(time.Hour).Format(time.RFC3339))
+			_, err := fmt.Fprintf(w, `{"access_token":"token-%s","expires_at":%q}`, project, time.Now().Add(time.Hour).Format(time.RFC3339))
 			assert.NoError(t, err)
 		case strings.HasPrefix(req.URL.Path, "/proxy/"):
 			sandbox, _, _ := strings.Cut(strings.TrimPrefix(req.URL.Path, "/proxy/"), "/")
