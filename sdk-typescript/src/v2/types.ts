@@ -561,7 +561,11 @@ export interface SandboxLifecycleDto {
 }
 
 export interface LifecycleWaitOptions {
-  /** Wait budget in seconds; default 60; `0`, or a value above about 24.8 days, waits without a deadline. */
+  /**
+   * Wait budget in seconds; default 60; `0`, or a value above about 24.8 days,
+   * waits without a deadline. Start/resume share this budget with capacity
+   * retries; `0` disables those retries but keeps unlimited readiness.
+   */
   readonly timeoutSeconds?: number
 }
 
@@ -593,6 +597,11 @@ export interface CreateRequestBaseOptions {
   readonly lifecyclePolicy?: LifecyclePolicyOptions | null
   /** Region selector for this create request. */
   readonly region?: string
+  /**
+   * Shared capacity-admission/readiness budget in seconds (default 60).
+   * `0` disables retries and readiness; above the timer maximum is unlimited.
+   * Bounded creates ask for no server hold and wait locally.
+   */
   readonly waitSeconds?: number
   readonly createTimeoutSeconds?: number
   /** Delete on disposal only when explicitly enabled; default false. */
