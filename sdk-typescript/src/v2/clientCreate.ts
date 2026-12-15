@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ClientTimeoutError, ConnectionError, DaytonaError, ImageBuildFailedError, ImageBuildTimeoutError, SandboxCreateConnectionError, SandboxCreateRequestTimeoutError, TransferCancelledError } from './errors/DaytonaError.js'
+import { ClientTimeoutError, ConnectionError, DaytonaError, ImageBuildFailedError, ImageBuildTimeoutError, NotFoundError, SandboxCreateConnectionError, SandboxCreateRequestTimeoutError, SandboxTerminalStateError, TransferCancelledError } from './errors/DaytonaError.js'
 import { sandboxState, sleep } from './http.js'
 import { eventDestinationFromHeaders } from './events.js'
 import { createdLifecyclePolicy, scopedProxyToolboxUrl } from './Sandbox.js'
@@ -71,6 +71,10 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
     return typeof value === 'string' ? value : undefined
   }
   const status = text(created, 'status')
+  const state = sandboxState(status)
+  if (state === 'error' || state === 'destroying' || state === 'destroyed') {
+    throw new SandboxTerminalStateError(created.id, state, { rawState: status, reason: text(created, 'error'), operation: 'create' })
+  }
   // A token that could not be sent as a header, or an expiry that is not a
   // timestamp, is absent (the handle mints its own, or uses the token until a
   // 401), never an error: the sandbox exists. As in Python.
@@ -96,7 +100,7 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
     toolboxProxyUrl: scopedProxyToolboxUrl(text(created, 'toolbox_proxy_url'), created.id),
     name: text(created, 'name'),
     rawState: status,
-    state: sandboxState(status),
+    state,
     region,
     image: bootedId !== undefined && bootedId !== ''
       ? artifactRefOf({ id: bootedId, name: text(booted, 'name') })
@@ -119,6 +123,10 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
     await sandbox.waitUntilCreated(remainingWait)
     return sandbox
   } catch (error) {
+    if (error instanceof SandboxTerminalStateError) {
+      throw new SandboxTerminalStateError(sandbox.id, error.state, { rawState: error.rawState, reason: error.reason, operation: 'create' })
+    }
+    if (error instanceof NotFoundError) throw new SandboxTerminalStateError(sandbox.id, 'destroyed', { reason: sandbox.error, operation: 'create' })
     if (error instanceof DaytonaError && !(error instanceof TransferCancelledError)) return sandbox
     throw error
   }

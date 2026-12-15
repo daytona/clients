@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { RequestTimeoutError } from '../src/v2/index'
+import { RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/index'
 import { clientAt } from './helpers/client'
 import { startFakeApi } from './networkPolicyTestServer'
 
@@ -56,7 +56,7 @@ describe('create wait error ownership', () => {
     }
   })
 
-  it.each(['create', 'createFromSnapshot', 'createMacos'] as const)('returns the handle when %s observes a terminal sandbox state', async (route) => {
+  it.each(['create', 'createFromSnapshot', 'createMacos'] as const)('throws when %s observes a terminal sandbox state', async (route) => {
     // Given an accepted create whose sandbox fails during provisioning.
     const api = await startFakeApi([
       { status: 202, body: { id: 'sbx', class: 'linux', status: 'pending', wait_cap_seconds: 0, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } },
@@ -70,10 +70,12 @@ describe('create wait error ownership', () => {
         createMacos: () => client.v2.createMacos('macos'),
       }
       // When the wait observes the terminal state.
-      const sandbox = await acquire[route]()
-      // Then the caller receives the failed handle to inspect.
-      expect(sandbox.state).toBe('error')
-      expect(sandbox.error).toBe('provisioning failed')
+      const pending = acquire[route]()
+      // Then the error identifies the failed sandbox for recovery.
+      await expect(pending).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      await expect(pending).rejects.toMatchObject({
+        sandboxId: 'sbx', operation: 'create', state: 'error', rawState: 'failed', reason: 'provisioning failed',
+      })
     } finally {
       await client.close()
       await api.close()
