@@ -118,8 +118,9 @@ wait for the state they ask for (`stop()` for `stopped`, `delete()` for
 `create*()` raises `SandboxTerminalStateError` if the accepted sandbox fails
 before it starts, including a terminal create response with no wait. It also
 raises if the sandbox disappears during the accepted create wait.
-Go returns the accepted handle together with the error. A spent wait
-budget or a failed SDK read still returns the handle. `fork()` returns its
+Go returns the accepted handle together with the error. A wait that ends
+without a terminal outcome (a spent budget, or a failed read with no terminal
+report pending) still returns the handle. `fork()` returns its
 handle however its wait ends with an SDK error. A sandbox handle serializes to the
 same camelCase `SandboxHandleJSON` in both SDKs, so a snapshot written by one
 reads the same in the other.

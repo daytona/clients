@@ -1990,7 +1990,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   state `destroyed`; without a reported wire status, `rawState` is unset.
   `operation` is `create`, `sandboxId` identifies the sandbox for recovery,
   and `reason` preserves the server's state explanation when provided.
-  A spent budget or other SDK read failure returns the handle instead.
+  A spent budget, or a failed SDK or API read, with no terminal report pending
+  returns the handle instead.
   Cancellation and unexpected errors that are not a `DaytonaError` propagate.
 - **`fork()`** still returns the handle when its wait ends with an SDK error
   (a terminal state, a spent budget or a failed read); wait on the handle (for

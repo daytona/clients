@@ -242,7 +242,8 @@ export class Daytona {
    * A terminal state during the wait, or a sandbox no longer found, throws
    * `SandboxTerminalStateError` with `operation: 'create'` and `sandboxId`
    * for recovery (`get()` or `delete()`). Otherwise, once accepted, the call
-   * returns the handle on a spent budget or an SDK read failure (refused
+   * returns the handle on a spent budget or an SDK or API read failure, with
+   * no terminal report pending (refused
    * credentials and a closed client included). The
    * fallback batch rounds retry a transient failure within the budget; the
    * confirming reads and the final check's read do not. An unexpected error
