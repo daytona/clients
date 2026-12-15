@@ -73,10 +73,6 @@ func TestCreateFromBuild_whenCreateTimeoutIncludesBuilderQueue(t *testing.T) {
 			wantHolds: []int64{60000, 60000, 60000, 60000, 60000, 60000, 60000},
 		},
 		{
-			name: "explicit zero stays unchanged", timeout: seconds(0), pending: 100 * time.Second,
-			wantTimeout: duration(0), wantElapsed: 100 * time.Second, wantHolds: []int64{60000, 60000},
-		},
-		{
 			name: "unknown build queued does not use pending deadline", timeout: seconds(60),
 			pending: 100 * time.Second, firstStatus: "build_queued", buildSeconds: duration(100),
 			wantTimeout: duration(60), wantElapsed: 100 * time.Second, wantHolds: []int64{60000, 60000},

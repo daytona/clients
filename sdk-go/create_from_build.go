@@ -79,6 +79,9 @@ func (c *Client) CreateFromBuild(
 	if err != nil {
 		return nil, err
 	}
+	if prepared.body.CreateTimeout != nil && *prepared.body.CreateTimeout == 0 {
+		return nil, badRequest("CreateTimeout must not be 0")
+	}
 	prepared.body.Key = createIdempotencyKey(prepared.body.Name, prepared.body.Key)
 	buildOptions := BuildImageWaitOptions{
 		BuildImageOptions: BuildImageOptions{

@@ -16,6 +16,33 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCreateFromBuild_whenCreateTimeoutIsExplicitZero(t *testing.T) {
+	for _, builder := range []*ImageBuilder{ImageFromDockerfile("FROM alpine"), NewImageBuilder("alpine")} {
+		// Given either build source and a transport recording every request.
+		var requests int
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			http.Error(w, "unexpected request", http.StatusBadRequest)
+		}))
+		t.Cleanup(server.Close)
+		client := newTestClient(t, server)
+		timeout := time.Duration(0)
+
+		// When an explicit zero create timeout is supplied.
+		sandbox, err := client.CreateFromBuild(t.Context(), builder, &CreateFromBuildOptions{
+			CreateOptions: CreateOptions{CreateTimeout: &timeout},
+		})
+
+		// Then the SDK refuses it without submitting a billed build or any request.
+		require.Nil(t, sandbox)
+		require.ErrorIs(t, err, ErrBadRequest)
+		var failure *Error
+		require.ErrorAs(t, err, &failure)
+		require.Equal(t, SourceSDK, failure.Source)
+		require.Zero(t, requests)
+	}
+}
+
 func TestCreateFromBuild_whenPendingLagsANonPendingObservation(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given a pending image followed by build_queued, then a lagging pending report.
