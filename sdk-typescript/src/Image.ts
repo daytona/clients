@@ -465,12 +465,13 @@ export class Image {
    * context, are not uploaded.
    *
    * @param {string} path - The path to the Dockerfile.
-   * @param {Object} [options] - Options for reading the Dockerfile.
+   * @param {object} [options] - Options for reading the Dockerfile.
    * @param {boolean} [options.strictContext] - When true, a COPY source that resolves outside the
-   * Dockerfile's directory is rejected instead of read. The Dockerfile itself is covered too: a
-   * Dockerfile that resolves outside its own directory, for example a symbolic link to a file
-   * elsewhere, is rejected before it is read. Sources that legitimately live elsewhere belong in
-   * addLocalFile or addLocalDir.
+   * Dockerfile's directory is rejected instead of read. An unquoted glob is the exception: its
+   * matches outside the directory are left out without an error, with or without this option. The
+   * Dockerfile itself is covered too: a Dockerfile that resolves outside its own directory, for
+   * example a symbolic link to a file elsewhere, is rejected before it is read. Sources that
+   * legitimately live elsewhere belong in addLocalFile or addLocalDir.
    * @returns {Image} The Image instance.
    *
    * @example
