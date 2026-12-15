@@ -1,0 +1,194 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package io.daytona.sdk;
+
+import io.daytona.sdk.exception.DaytonaBadRequestException;
+import io.daytona.sdk.model.SessionExecuteRequest;
+import io.daytona.toolbox.client.api.ProcessApi;
+import io.daytona.toolbox.client.model.PtySessionInfo;
+import okhttp3.OkHttpClient;
+import okhttp3.WebSocket;
+import okhttp3.WebSocketListener;
+import okhttp3.mockwebserver.Dispatcher;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+
+/**
+ * Hand-built toolbox URLs carry every id as one path segment, so the request
+ * never leaves the selected sandbox's prefix, and unusable ids are refused
+ * before any request.
+ */
+class ProcessPathIdsTest {
+    private static final String PREFIX = "/toolbox/sandbox-a/";
+
+    private MockWebServer server;
+    private final List<String> requests = new CopyOnWriteArrayList<String>();
+    private volatile String body = "{}";
+
+    static Stream<String> unsafeIds() {
+        return Stream.of(
+                "../../../sandbox-b/process/pty/x",
+                "../../../../../sandbox-b/process/session/s/command/c",
+                "..%2F..%2F..%2Fsandbox-b",
+                "x/../../..",
+                "x?follow=false",
+                "x#frag",
+                "a b");
+    }
+
+    private static String encoded(String id) {
+        return URLEncoder.encode(id, StandardCharsets.UTF_8).replace("+", "%20");
+    }
+
+    private static String ptyInfo(String id) {
+        return "{\"id\":\"" + id + "\",\"active\":true,\"cols\":100,\"rows\":30,"
+                + "\"createdAt\":\"2026-01-01T00:00:00Z\",\"cwd\":\"/\",\"envs\":{},\"lazyStart\":false}";
+    }
+
+    @BeforeEach
+    void startServer() throws Exception {
+        server = new MockWebServer();
+        server.setDispatcher(new Dispatcher() {
+            @Override
+            public MockResponse dispatch(RecordedRequest request) {
+                String path = request.getPath();
+                requests.add(path);
+                if ("websocket".equalsIgnoreCase(request.getHeader("Upgrade"))) {
+                    boolean pty = path.endsWith("/connect");
+                    return new MockResponse().withWebSocketUpgrade(new WebSocketListener() {
+                        @Override
+                        public void onOpen(WebSocket socket, okhttp3.Response response) {
+                            if (pty) {
+                                socket.send("{\"type\":\"control\",\"status\":\"connected\"}");
+                            } else {
+                                socket.close(1000, "done");
+                            }
+                        }
+
+                        @Override
+                        public void onClosing(WebSocket socket, int code, String reason) {
+                            socket.close(code, reason);
+                        }
+                    });
+                }
+                String response = "DELETE".equals(request.getMethod()) ? "{}" : body;
+                return new MockResponse().setHeader("Content-Type", "application/json").setBody(response);
+            }
+        });
+        server.start();
+    }
+
+    @AfterEach
+    void stopServer() throws Exception {
+        server.shutdown();
+    }
+
+    private Process process() {
+        Sandbox sandbox = TestSupport.mockSandbox(
+                server.url("/toolbox/sandbox-a").toString(), "python", "test-key", new OkHttpClient());
+        return new Process(new ProcessApi(sandbox.getToolboxApiClient()), sandbox);
+    }
+
+    @ParameterizedTest
+    @MethodSource("unsafeIds")
+    void connectPtyKeepsIdInOneSegmentAndHandleReusesIt(String id) {
+        body = ptyInfo("pty");
+        PtyHandle handle = process().connectPty(id);
+        handle.resize(100, 30);
+        handle.kill();
+        handle.disconnect();
+
+        assertThat(requests).containsExactly(
+                PREFIX + "process/pty/" + encoded(id) + "/connect",
+                PREFIX + "process/pty/" + encoded(id) + "/resize",
+                PREFIX + "process/pty/" + encoded(id));
+    }
+
+    @ParameterizedTest
+    @MethodSource("unsafeIds")
+    void streamingSessionCommandLogsKeepIdsInOneSegment(String id) {
+        process().getSessionCommandLogs(id, id, chunk -> { }, chunk -> { });
+
+        assertThat(requests).containsExactly(
+                PREFIX + "process/session/" + encoded(id) + "/command/" + encoded(id) + "/logs?follow=true");
+    }
+
+    @ParameterizedTest
+    @MethodSource("unsafeIds")
+    void commandIdReturnedByToolboxIsStreamedUnderSandboxPrefix(String cmdId) {
+        body = "{\"cmdId\":\"" + cmdId + "\"}";
+        Process process = process();
+
+        String returned = process.executeSessionCommand("s1", new SessionExecuteRequest("echo", true)).getCmdId();
+        process.getSessionCommandLogs("s1", returned, chunk -> { }, chunk -> { });
+
+        assertThat(returned).isEqualTo(cmdId);
+        assertThat(requests).containsExactly(
+                PREFIX + "process/session/s1/exec",
+                PREFIX + "process/session/s1/command/" + encoded(cmdId) + "/logs?follow=true");
+    }
+
+    @ParameterizedTest
+    @MethodSource("unsafeIds")
+    void ptyIdListedByToolboxIsConnectedUnderSandboxPrefix(String id) {
+        body = "{\"sessions\":[" + ptyInfo(id) + "]}";
+        Process process = process();
+
+        List<PtySessionInfo> sessions = process.listPtySessions();
+        PtyHandle handle = process.connectPty(sessions.get(0).getId());
+        handle.disconnect();
+
+        assertThat(requests).containsExactly(
+                PREFIX + "process/pty",
+                PREFIX + "process/pty/" + encoded(id) + "/connect");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", ".", "..", " ", "a\ud800"})
+    void unusableIdsAreRefusedBeforeAnyRequest(String id) {
+        Process process = process();
+
+        assertThatThrownBy(() -> process.connectPty(id)).isInstanceOf(DaytonaBadRequestException.class);
+        assertThatThrownBy(() -> process.getSessionCommandLogs(id, "c1", chunk -> { }, chunk -> { }))
+                .isInstanceOf(DaytonaBadRequestException.class);
+        assertThatThrownBy(() -> process.getSessionCommandLogs("s1", id, chunk -> { }, chunk -> { }))
+                .isInstanceOf(DaytonaBadRequestException.class);
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void nullIdIsRefusedBeforeAnyRequest() {
+        assertThatThrownBy(() -> process().connectPty(null))
+                .isInstanceOf(DaytonaBadRequestException.class)
+                .hasMessage("sessionId must be a string");
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void plainIdsAreUnchanged() {
+        Process process = process();
+        process.connectPty("my-pty_1.0").disconnect();
+        process.getSessionCommandLogs("sess-1", "3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b", chunk -> { }, chunk -> { });
+
+        assertThat(requests).containsExactly(
+                PREFIX + "process/pty/my-pty_1.0/connect",
+                PREFIX + "process/session/sess-1/command/3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b/logs?follow=true");
+    }
+}

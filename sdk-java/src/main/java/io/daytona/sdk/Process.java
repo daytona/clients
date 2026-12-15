@@ -250,8 +250,10 @@ public class Process {
 
     void getSessionCommandLogs(String sessionId, String commandId,
             Consumer<String> onStdout, Consumer<String> onStderr, long timeoutMillis) {
+        String sessionSegment = PathSegment.encode(sessionId, "sessionId");
+        String commandSegment = PathSegment.encode(commandId, "commandId");
         String wsUrl = buildWsUrl(toolboxClient.get().getBasePath(),
-                "/process/session/" + sessionId + "/command/" + commandId + "/logs?follow=true");
+                "/process/session/" + sessionSegment + "/command/" + commandSegment + "/logs?follow=true");
         streamDemuxedLogsViaWebSocket(wsUrl, onStdout, onStderr, timeoutMillis);
     }
 
@@ -477,13 +479,14 @@ public class Process {
     }
 
     private String buildPtyWebSocketUrl(String toolboxBaseUrl, String sessionId) {
+        String sessionSegment = PathSegment.encode(sessionId, "sessionId");
         if (toolboxBaseUrl == null || toolboxBaseUrl.isEmpty()) {
             throw new DaytonaException("Toolbox base URL is not available");
         }
         String wsBase = toolboxBaseUrl
                 .replaceFirst("^https://", "wss://")
                 .replaceFirst("^http://", "ws://");
-        return wsBase + "/process/pty/" + sessionId + "/connect";
+        return wsBase + "/process/pty/" + sessionSegment + "/connect";
     }
 
     private String buildPtyCreateConnectUrl(String toolboxBaseUrl, String id, int cols, int rows, String cwd) {
