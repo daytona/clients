@@ -1313,9 +1313,7 @@ class AsyncReservationsService:
         body: CreateReservationRenewalRequest = {} if periods is None else {"periods": periods}
         return _mac_reservation(
             await self._transport.send(
-                RequestSpec(
-                    "POST", path, json_body=json_object_from_mapping(body) if body else None, headers=headers
-                )
+                RequestSpec("POST", path, json_body=json_object_from_mapping(body) if body else None, headers=headers)
             )
         )
 
@@ -1386,9 +1384,7 @@ def _check_reservation_bool(name: str, value: object) -> None:
 
 
 def _check_reservation_periods(periods: object) -> None:
-    if periods is not None and (
-        not isinstance(periods, int) or isinstance(periods, bool) or not 1 <= periods <= 30
-    ):
+    if periods is not None and (not isinstance(periods, int) or isinstance(periods, bool) or not 1 <= periods <= 30):
         raise create_error("periods must be an integer from 1 to 30", 400, "BAD_REQUEST", "SDK")
 
 
