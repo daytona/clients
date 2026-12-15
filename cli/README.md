@@ -494,9 +494,13 @@ Spark in the region holds one, the create is refused with 503
 The detail view of one sandbox (`sandbox get`, and `create`, `wait` and the
 lifecycle actions when they print the sandbox) shows the class the platform
 reports (`gpu` for passed-through cards; a DGX Spark sandbox is
-expected to report `linux`) and `gpu_count` whenever the API reports a GPU
-count, `0` included; the MCP server's sandbox summaries carry it too. The
-JSON output is the API's, with `gpu_count` as sent.
+expected to report `linux`), `gpu_count` whenever the API reports a GPU
+count, `0` included (a DGX Spark sandbox reports `1`), and `gpu_type`, the
+type the sandbox was placed on (`h100`, or `gb10` for a DGX Spark; with a
+preference list, the type it got), whenever the API reports one: a sandbox
+without GPUs, or a GPU sandbox not yet placed on a machine, has none. The MCP
+server's sandbox summaries carry both. The JSON output is the API's, with
+`gpu_count` and `gpu_type` as sent.
 
 ### Custom roles
 

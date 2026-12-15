@@ -25,6 +25,7 @@ type SandboxSummary struct {
 	MemoryMiB          int32               `json:"memory_mib,omitempty"`
 	DiskMiB            int32               `json:"disk_mib,omitempty"`
 	GPUCount           *int32              `json:"gpu_count,omitempty"`
+	GPUType            string              `json:"gpu_type,omitempty"`
 	IdleTimeoutSeconds *int32              `json:"idle_timeout_seconds,omitempty"`
 	LifetimeSeconds    *int32              `json:"lifetime_seconds,omitempty"`
 	Labels             map[string]string   `json:"labels,omitempty"`
@@ -38,6 +39,10 @@ func summary(detail gen.Sandbox) SandboxSummary {
 		Status: detail.Status, Region: detail.RegionId, Image: detail.Image,
 		CPU: detail.Cpu, MemoryMiB: detail.MemoryMib, DiskMiB: detail.DiskMib, GPUCount: detail.GpuCount,
 		CreatedAt: detail.CreatedAt, LastActivityAt: detail.LastActivityAt}
+	if detail.GpuType != nil {
+		// Any string the API reports, a type not listed in the contract included.
+		out.GPUType, _ = detail.GpuType.AsSandboxGpuType1()
+	}
 	if detail.Labels != nil {
 		out.Labels = *detail.Labels
 	}
