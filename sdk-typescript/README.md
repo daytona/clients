@@ -758,7 +758,10 @@ pass (`$PATH` is not expanded); a blank value, or one with a control character
 24.8 days means no deadline);
 a failed build throws `ImageBuildFailedError`, and an expired build budget
 throws `ImageBuildTimeoutError` (a `RequestTimeoutError`); both carry the
-image's `imageId`. A timed-out build keeps running: follow, wait on or delete
+image's `imageId`. Exhausting the create budget while the image is pending,
+or finding less than one second left when it is ready, also throws
+`ImageBuildTimeoutError` with `imageId` and creates no sandbox.
+A timed-out build keeps running: follow, wait on or delete
 it by that id. A suspended organization or a project at its monthly budget
 refuses a new Dockerfile build (`OrgSuspendedError` /
 `ProjectBudgetExceededError`); a bare registry builder is an import, which only
@@ -766,11 +769,13 @@ the sandbox create can refuse. The
 sandbox then gets the full, independent
 `waitSeconds` budget.
 
-An explicit positive `createTimeoutSeconds` is one budget for the image's
-wait for a builder plus the sandbox's wait for capacity. The build's run time
-is not counted. Omitting it leaves the server default, and `-1` the server
+For a Dockerfile build, an explicit positive `createTimeoutSeconds` is one
+budget for the image's wait for a builder plus the sandbox's wait for capacity.
+The build's reported run time is not counted; when the image reports no last
+build, the whole image wait counts. Omitting it leaves the server default, and `-1` the server
 maximum, for the sandbox step only. If the image's wait uses up that budget,
 `ImageBuildTimeoutError` is thrown without creating a sandbox.
+An explicit `0` throws `BadRequestError` before build submission, for any builder.
 For a bare registry import, only `buildTimeoutSeconds` bounds the image wait;
 the full create timeout applies to the sandbox step.
 
