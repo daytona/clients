@@ -1,0 +1,16 @@
+changelog.d/sdk-resources-gib.deprecated.md
+  h_e7759ddd73fa65 8-10
+changelog.d/sdk-resources-mib.added.md
+  h_e7759ddd73fa65 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f245521b787f0e6ac66a9dc06ceaf13af6cc14b5",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
