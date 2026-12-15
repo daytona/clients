@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/posthog/posthog-go/posthogmcpsdk/v2"
@@ -25,10 +26,16 @@ type AnalyticsConfig struct {
 	Host string
 }
 
+// analyticsShutdownTimeout bounds how long Close waits to send queued events,
+// so an unreachable PostHog never holds up shutdown.
+const analyticsShutdownTimeout = 5 * time.Second
+
 // analytics records one $mcp_tool_call event per tool call: the tool, its
 // outcome and error type, its duration, the client, and the caller's Daytona
 // identity. It never sends tool arguments, tool results, error text, or a
-// person profile, and it adds no arguments to the tool schemas.
+// person profile, and it adds no arguments to the tool schemas. PostHog is
+// never on a tool call's path: events are queued without blocking (dropped
+// when the queue is full) and sent in the background.
 type analytics struct {
 	client  posthog.Client
 	events  *posthogmcp.Analytics
@@ -41,9 +48,10 @@ func newAnalytics(config AnalyticsConfig, version string, logger *slog.Logger) (
 	}
 	geoIPOff := true
 	client, err := posthog.NewWithConfig(config.Token, posthog.Config{
-		Endpoint:     strings.TrimSpace(config.Host),
-		DisableGeoIP: &geoIPOff,
-		Logger:       analyticsLogger{logger},
+		Endpoint:        strings.TrimSpace(config.Host),
+		DisableGeoIP:    &geoIPOff,
+		Logger:          analyticsLogger{logger},
+		ShutdownTimeout: analyticsShutdownTimeout,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("%w: PostHog analytics: %w", ErrConfiguration, err)

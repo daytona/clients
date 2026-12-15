@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/require"
@@ -153,4 +154,28 @@ func TestAnalyticsAddsNoArgumentsToToolSchemas(t *testing.T) {
 	schema, err := json.Marshal(result.(*mcp.ListToolsResult).Tools[0].InputSchema)
 	require.NoError(t, err)
 	require.JSONEq(t, `{"type":"object","properties":{"limit":{"type":"integer"}}}`, string(schema))
+}
+
+func TestUnreachablePostHogNeverDelaysToolCallsOrShutdown(t *testing.T) {
+	// Given: an ingestion endpoint that never answers.
+	release := make(chan struct{})
+	hung := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { <-release }))
+	defer hung.Close()
+	defer close(release)
+	recorder, err := newAnalytics(AnalyticsConfig{Token: "phc_test", Host: hung.URL}, "2.11.0", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	handler := recorder.middleware(creds.LogIdentity{ID: "user_123"}, ConnectionOptions{})(
+		func(context.Context, string, mcp.Request) (mcp.Result, error) { return &mcp.CallToolResult{}, nil })
+	// When: tool calls run while PostHog hangs, then the server shuts down.
+	started := time.Now()
+	for range 200 {
+		_, err := handler(t.Context(), "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "sandbox_list", Arguments: []byte(`{}`)}})
+		require.NoError(t, err)
+	}
+	calls := time.Since(started)
+	closing := time.Now()
+	recorder.close()
+	// Then: the calls never waited on PostHog, and shutdown is bounded.
+	require.Less(t, calls, 2*time.Second)
+	require.Less(t, time.Since(closing), analyticsShutdownTimeout+5*time.Second)
 }
