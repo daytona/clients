@@ -69,6 +69,20 @@ func startLogin(t *testing.T) (string, <-chan loginOutcome) {
 		outcome <- loginOutcome{code: code, err: err}
 	}()
 
+	t.Cleanup(func() {
+		// End a login a failed test left waiting, so its port is released. This is registered
+		// before the readiness check, which can fail the test too.
+		select {
+		case <-done:
+		default:
+			_, _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), url.Values{"state": {testState}, "code": {"cleanup"}})
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+			}
+		}
+	})
+
 	// The receiver binds 127.0.0.1 first and ::1 after it, so wait until both accept connections.
 	hosts := []string{"127.0.0.1"}
 	if ipv6LoopbackAvailable() {
@@ -88,19 +102,6 @@ func startLogin(t *testing.T) (string, <-chan loginOutcome) {
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-
-	t.Cleanup(func() {
-		// End a login a failed test left waiting, so its port is released.
-		select {
-		case <-done:
-		default:
-			_, _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), url.Values{"state": {testState}, "code": {"cleanup"}})
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-			}
-		}
-	})
 
 	return port, outcome
 }
