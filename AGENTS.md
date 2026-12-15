@@ -1085,8 +1085,10 @@ TypeScript tool).
   builds an `ImageBuilder`, bounded by its own `build_timeout` /
   `buildTimeoutSeconds`, then creates from the image. An explicit positive
   create timeout covers the image's wait for a builder and the sandbox's
-  wait for capacity, excluding the build's run time; omitted or `-1` leaves
-  the server default or maximum for the sandbox step only.
+  wait for capacity for Dockerfile builds, excluding the build's reported run
+  time (with no last build reported, the whole image wait counts); omitted or
+  `-1` leaves the server default or maximum for the sandbox step only.
+  An explicit zero create timeout is refused before build submission.
   For a bare registry import, only `build_timeout` / `buildTimeoutSeconds`
   (Go `BuildTimeout`) bounds the image wait; the full create timeout applies
   to the sandbox step.
