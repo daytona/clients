@@ -5,10 +5,11 @@
 
 import { createHttpClient } from '../src/v2/http'
 import { createSandbox } from './helpers/sandbox'
+import { RequestTimeoutError } from '../src/v2/errors/DaytonaError'
 
 afterEach(() => { jest.restoreAllMocks() })
 
-it.each([2000, 6000])('gives start the full readiness budget after a %i ms POST', async (postLatencyMs) => {
+it.each([2000, 6000])('gives start only the remaining readiness budget after a %i ms POST', async (postLatencyMs) => {
   // Given an exact clock and a submission that consumes some or all of five seconds.
   let now = 1000
   jest.spyOn(Date, 'now').mockImplementation(() => now)
@@ -25,15 +26,22 @@ it.each([2000, 6000])('gives start the full readiness budget after a %i ms POST'
   })
   const sandbox = createSandbox('sbx', api)
 
-  // When start is accepted, the real wait engine begins with the full budget.
-  await sandbox.start({ timeoutSeconds: 5 })
+  // When start is accepted, submission has consumed the shared budget.
+  const result = sandbox.start({ timeoutSeconds: 5 })
+  if (postLatencyMs >= 5000) {
+    // Then an exhausted budget does not become an unlimited readiness wait.
+    await expect(result).rejects.toBeInstanceOf(RequestTimeoutError)
+    expect(get).not.toHaveBeenCalled()
+    return
+  }
+  await result
 
-  // Then the readiness read gets five seconds independently of POST latency.
+  // Then the readiness read gets only the unspent three seconds.
   expect(sandbox.state).toBe('started')
   expect(post).toHaveBeenCalledWith('/sandboxes/sbx/start')
   expect(get).toHaveBeenCalledWith('/sandboxes/sbx', expect.objectContaining({
-    timeout: 5000,
-    params: expect.objectContaining({ wait: 'running', timeout_ms: 5000 }),
+    timeout: 3000,
+    params: expect.objectContaining({ wait: 'running', timeout_ms: 3000 }),
   }))
   expect(post.mock.invocationCallOrder[0]).toBeLessThan(Math.min(...get.mock.invocationCallOrder))
 })
