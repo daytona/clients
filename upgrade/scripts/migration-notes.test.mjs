@@ -40,7 +40,7 @@ for (const language of ['py', 'ts']) {
     const row = guide.split('\n').find((line) => line.startsWith(`| \`sandbox.${entry.v0[language]}(`));
     assert.ok(row);
     // Then: the gap is deliberate, every interval value has a translation, and
-    // the wall-clock stop is not offered as the general replacement.
+    // the notes warn against the wall-clock stop as the replacement.
     for (const text of [notes, row]) {
       assert.match(text, /by design/);
       assert.match(text, /Interval 0 .*delete/);
