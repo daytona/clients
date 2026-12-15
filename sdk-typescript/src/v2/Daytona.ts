@@ -327,8 +327,19 @@ export class Daytona {
    * A waiting `fork()` reads it first, as it does for any handle whose class
    * is not known.
    *
+   * `spot`: whether to use discounted interruptible capacity. A spot GPU
+   * sandbox is deleted without notice when an on-demand GPU sandbox needs its
+   * GPUs; `spotEvictedAt` then records when. Not available with `gpuType`
+   * `'gb10'`. Omitted, `null` or `false` creates an on-demand sandbox, and the
+   * request carries `spot` only when it is `true`. A spot create never waits
+   * for GPU capacity: when no GPU machine in the region can take it now, it
+   * throws `ServiceUnavailableError` (`503`). The API answers `403`
+   * `FORBIDDEN` (`ForbiddenError`) when spot GPU sandboxes are not available
+   * for the organization's GPU limit, and `402` `INSUFFICIENT_BALANCE` when
+   * no balance or credit covers spot GPU usage.
+   *
    * GPU sandboxes are never persistent and run on fixed hardware, so there is
-   * no `persistent`, `spot`, `cpuArch` or `cpuType`; `stop()`, `start()` and
+   * no `persistent`, `cpuArch` or `cpuType`; `stop()`, `start()` and
    * `pause()` do not apply to the sandbox, and a lifecycle policy with
    * `onTimeout: 'stop'` or `'pause'` is refused. Every other option, the wait,
    * and the returned handle behave as on {@link create}.

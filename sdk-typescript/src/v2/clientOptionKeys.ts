@@ -28,7 +28,7 @@ export const MACOS_CREATE_KEYS = optionKeys<CreateMacosSandboxOptions>()({
 })
 export const GPU_CREATE_KEYS = optionKeys<CreateGpuSandboxOptions>()({
   ...BASE_KEYS, gpuType: true, gpuCount: true, volumes: true, env: true, resources: true,
-  secrets: true, user: true, networkPolicy: true,
+  secrets: true, spot: true, user: true, networkPolicy: true,
 })
 export const BUILD_CREATE_KEYS = optionKeys<CreateFromBuildOptions>()({
   ...CREATE_KEYS, idleExpirySeconds: true, buildTimeoutSeconds: true,

@@ -149,8 +149,33 @@ async def test_create_gpu_sends_linux_sizing_and_never_linux_only_fields() -> No
     assert (body["cpu"], body["cores_max"], body["memory_mib"], body["disk_mib"]) == (4, 8, 16384, 51200)
     assert body["user"] == "root"
     assert body["network_policy"] == {"block_all": True}
-    # CreateGpuSandboxRequest is closed (additionalProperties: false).
+    # CreateGpuSandboxRequest is closed (additionalProperties: false); spot is
+    # sent only when asked for.
     assert not {"persistent", "spot", "cpu_arch", "cpu_type", "desktop"} & set(body)
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_create_gpu_sends_spot_only_when_true() -> None:
+    route = respx.post(f"{BASE}/sandboxes/gpu").mock(return_value=httpx.Response(202, json=CREATED))
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        await root.v2.create_gpu("img_abc", gpu_type=GpuType.H100, spot=True)
+        await root.v2.create_gpu("img_abc", spot=False)
+        await root.v2.create_gpu("img_abc", spot=None)
+    bodies = [json.loads(call.request.content) for call in route.calls]
+    assert bodies[0]["spot"] is True
+    assert bodies[0]["gpu_type"] == "h100"
+    # On-demand is the default: False and None leave the field out.
+    assert "spot" not in bodies[1]
+    assert "spot" not in bodies[2]
+
+
+@respx.mock
+def test_sync_create_gpu_forwards_spot() -> None:
+    route = respx.post(f"{BASE}/sandboxes/gpu").mock(return_value=httpx.Response(202, json=CREATED))
+    with Daytona(DaytonaConfig(api_key="key")) as root:
+        root.v2.create_gpu("img_abc", spot=True)
+    assert _body(route)["spot"] is True
 
 
 @pytest.mark.anyio
@@ -167,6 +192,8 @@ async def test_create_gpu_sends_linux_sizing_and_never_linux_only_fields() -> No
         ({"gpu_type": ["gb10", "h\udc00100"]}, "gpu_type entries must not contain a lone surrogate"),
         ({"lifecycle_policy": {"on_timeout": "stop"}}, "lifecycle_policy.on_timeout=stop"),
         ({"lifecycle_policy": {"on_timeout": "pause"}}, "lifecycle_policy.on_timeout=pause"),
+        ({"spot": "yes"}, "spot must be a boolean"),
+        ({"spot": 1}, "spot must be a boolean"),
     ],
 )
 async def test_create_gpu_refuses_invalid_input_before_any_request(

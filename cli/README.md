@@ -473,12 +473,12 @@ or any other type name, which is sent as given; shell completion offers
 sandbox uses. The API validates the types and the count, and names the valid
 values when it refuses one (exit 2).
 
-The command takes the Linux create's flags except `--persistent`, `--spot`,
+The command takes the Linux create's flags except `--persistent`,
 `--cpu-arch`, `--cpu-type` and `--wake-on-request`: `--name`, `--label`,
 `--env`, `--user`, `--cpu`, `--memory`, `--disk`, `--cpu-max`, `--memory-max`,
-`--disk-max`, `--secret`, `--port`, `--volume` (bucket volumes only), the
-network-policy flags, the lifecycle flags, `--server-wait`, `--create-ttl`,
-`--idempotency-key`, `--region` and `--file`. GPU sandboxes are never
+`--disk-max`, `--secret`, `--port`, `--volume` (bucket volumes only),
+`--spot`, the network-policy flags, the lifecycle flags, `--server-wait`,
+`--create-ttl`, `--idempotency-key`, `--region` and `--file`. GPU sandboxes are never
 persistent: `stop`, `start`, `pause` and `resume` do not apply,
 `--on-lifecycle-timeout` and `--on-idle-timeout` take only `delete`, and
 `sandbox fork` refuses a sandbox of class `gpu` (exit 6); a DGX Spark sandbox
@@ -490,6 +490,20 @@ no other type beside `gb10`, and takes no `--env`, `--secret`, `--user`,
 `--port` or `--volume` yet. A DGX Spark runs one sandbox at a time: when every
 Spark in the region holds one, the create is refused with 503
 `SERVICE_UNAVAILABLE`; retry after one is deleted.
+
+`--spot` uses discounted interruptible capacity. A spot GPU sandbox is
+deleted without notice when an on-demand GPU sandbox needs its GPUs; its
+`spot_evicted_at` then records when. Spot is not available with `--gpu-type
+gb10`. Without `--spot` the create sends no `spot` field and the sandbox is
+on-demand. A spot create never waits for GPU capacity: when no GPU machine in
+the region can take it now, it is refused with 503 `SERVICE_UNAVAILABLE`. The
+API refuses it with 403 `FORBIDDEN` when spot GPU sandboxes are not available
+for the organization's GPU limit, and with 402 `INSUFFICIENT_BALANCE` when no
+balance or credit covers spot GPU usage.
+
+```sh
+daytona sandbox create-gpu cuda-image --gpu-type h100 --spot
+```
 
 The detail view of one sandbox (`sandbox get`, and `create`, `wait` and the
 lifecycle actions when they print the sandbox) shows the class the platform
@@ -1453,7 +1467,7 @@ too. The bodies use the API's request fields:
 | `sandbox create` | `image`, `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `cpu_arch`, `cpu_type`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `persistent`, `spot`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-from-snapshot` | `snapshot` (the positional argument wins), `name`, `labels`, `ports`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `persistent`, `reservation`, `auto_renew`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
-| `sandbox create-gpu` | `image` (the positional argument wins), `gpu` (default 1, not `null`; `--gpu-count` wins), `gpu_type` (a type name or an array of names; `null` is the platform's default type), `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
+| `sandbox create-gpu` | `image` (the positional argument wins), `gpu` (default 1, not `null`; `--gpu-count` wins), `gpu_type` (a type name or an array of names; `null` is the platform's default type), `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `spot`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox update` | `{"labels": {...}, "lifecycle_policy": {...}}` only: `labels` replaces the label set except the label `name`, which is kept unless the new set names it (then it must equal the sandbox name; `--clear-labels` keeps it too), `lifecycle_policy` takes `timeout_seconds`, `on_timeout`, `idle_expiry_seconds` (`-1` clears), `on_idle_timeout`, `wake_on_request` (boolean). The CLI sends them as two requests (labels first) |
 | `snapshot create` | `name` |
 | `image create` | `name` (the positional argument wins), `source` (`{"type": "registry", "ref": "..."}` or `{"type": "named", "name": "..."}`), `region_id`, `cpu_arch`, `idle_expiry_seconds`; a `dockerfile` field is refused (use `image build`) |

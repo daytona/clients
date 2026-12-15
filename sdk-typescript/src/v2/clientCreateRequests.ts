@@ -215,6 +215,8 @@ export function gpuCreateRequest(image: string, options: CreateGpuSandboxOptions
     volumes: options.volumes?.map((volume) => ({ volume: volume.volumeId, mount_path: volume.mountPath, subpath: volume.subpath, read_only: volume.readOnly === true ? true : undefined })),
     secrets: options.secrets === undefined ? undefined : serializeSandboxSecretsInput(options.secrets, { creating: true }).secrets,
     labels: labelsWithName(options.name, options.labels),
+    // Sent only when true: on-demand is the default, so false leaves it out.
+    spot: options.spot === true ? true : undefined,
     lifecycle_policy: lifecyclePolicy,
     network_policy: createNetworkPolicyCreateField(options),
     user: options.user,

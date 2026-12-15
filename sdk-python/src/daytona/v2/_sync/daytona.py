@@ -421,6 +421,7 @@ class Daytona:
         ports: Optional[Sequence[PortMapping]] = None,
         volumes: Optional[Sequence[VolumeMount]] = None,
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
+        spot: Optional[bool] = None,
         user: Optional[str] = None,
         lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
@@ -454,8 +455,21 @@ class Daytona:
         sandbox is expected to report ``"linux"``). A waiting ``fork()`` reads it
         first, as it does for any handle whose class is not known.
 
+        ``spot``: whether to use discounted interruptible capacity. A spot
+        GPU sandbox is deleted without notice when an on-demand GPU sandbox
+        needs its GPUs; ``spot_evicted_at`` then records when. Not available
+        with ``gpu_type`` ``gb10``. Omitted, ``None`` or ``False`` creates an
+        on-demand sandbox, and the request carries ``spot`` only when it is
+        ``True``. A spot create never waits for GPU capacity: when no GPU
+        machine in the region can take it now, it raises
+        :class:`ServiceUnavailableError` (``503``). The API answers ``403``
+        ``FORBIDDEN`` (:class:`ForbiddenError`) when spot GPU sandboxes are not
+        available for the organization's GPU limit, and ``402``
+        ``INSUFFICIENT_BALANCE`` when no balance or credit covers spot GPU
+        usage.
+
         GPU sandboxes are never persistent and run on fixed hardware, so this
-        method has no ``persistent``, ``spot``, ``cpu_arch`` or ``cpu_type``;
+        method has no ``persistent``, ``cpu_arch`` or ``cpu_type``;
         ``stop()``, ``start()`` and ``pause()`` do not apply to the sandbox,
         and a lifecycle policy with ``on_timeout="stop"`` or ``"pause"`` is
         refused. Every other option, the wait, and the returned handle behave
@@ -482,6 +496,7 @@ class Daytona:
                     ports=ports,
                     volumes=volumes,
                     secrets=secrets,
+                    spot=spot,
                     user=user,
                     lifecycle_policy=lifecycle_policy,
                     network_policy=network_policy,

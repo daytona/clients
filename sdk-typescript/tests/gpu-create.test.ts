@@ -125,8 +125,22 @@ it('sends Linux sizing and never Linux-only fields', async () => {
     expect([sent.cpu, sent.cores_max, sent.memory_mib, sent.disk_mib]).toEqual([4, 8, 16384, 51200])
     expect(sent.user).toBe('root')
     expect(sent.network_policy).toEqual({ block_all: true })
-    // CreateGpuSandboxRequest is closed (additionalProperties: false).
+    // CreateGpuSandboxRequest is closed (additionalProperties: false); spot is
+    // sent only when asked for.
     for (const key of ['persistent', 'spot', 'cpu_arch', 'cpu_type', 'desktop']) expect(sent).not.toHaveProperty(key)
+  })
+})
+
+it('sends spot only when true', async () => {
+  const responses: PlannedResponse[] = [{ status: 202, body: CREATED }, { status: 202, body: CREATED }, { status: 202, body: CREATED }]
+  await withApi(responses, async (api, client) => {
+    await client.v2.createGpu('img_abc', { gpuType: 'h100', spot: true })
+    await client.v2.createGpu('img_abc', { spot: false })
+    await client.v2.createGpu('img_abc', { spot: null } as unknown as CreateGpuSandboxOptions)
+    expect(body(api, 0)).toMatchObject({ spot: true, gpu_type: 'h100' })
+    // On-demand is the default: false and null leave the field out.
+    expect(body(api, 1)).not.toHaveProperty('spot')
+    expect(body(api, 2)).not.toHaveProperty('spot')
   })
 })
 
@@ -141,7 +155,8 @@ it.each<[Record<string, unknown>, string | RegExp]>([
   [{ lifecyclePolicy: { onTimeout: 'stop' } }, 'lifecyclePolicy.onTimeout=stop'],
   [{ lifecyclePolicy: { onTimeout: 'pause' } }, 'lifecyclePolicy.onTimeout=pause'],
   [{ persistent: true }, /persistent/],
-  [{ spot: true }, /spot/],
+  [{ spot: 'yes' }, 'spot must be a boolean'],
+  [{ spot: 1 }, 'spot must be a boolean'],
 ])('refuses %j before any request', async (options, message) => {
   await withApi([], async (api, client) => {
     await expect(client.v2.createGpu('img_abc', options as CreateGpuSandboxOptions)).rejects.toMatchObject({

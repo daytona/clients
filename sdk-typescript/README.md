@@ -996,8 +996,8 @@ values. `resources`, `env`, `labels`, `ports`, `volumes`, `secrets`, `user`,
 
 GPU sandboxes are never persistent: `stop()`, `start()` and `pause()` do not
 apply to them, a lifecycle policy that stops or pauses is refused, and there
-is no `persistent`, `spot`, `cpuArch` or `cpuType`. Delete a GPU sandbox when
-you are done with it.
+is no `persistent`, `cpuArch` or `cpuType`. Delete a GPU sandbox when you are
+done with it.
 
 ```ts
 import { Daytona } from '@daytona/sdk'
@@ -1017,6 +1017,21 @@ and a GB10 sandbox takes no `env`, `secrets`, `user`, `ports` or `volumes`
 yet. A Spark runs one sandbox at a time: when every Spark in the region holds
 one, the create throws `ServiceUnavailableError` (503), which is retryable;
 retry after one is deleted.
+
+`spot: true` asks for discounted interruptible capacity. A spot GPU sandbox
+is deleted without notice when an on-demand GPU sandbox needs its GPUs; its
+`spotEvictedAt` then records when. Spot is not available with `gpuType`
+`'gb10'`. Omitted, `null` or `false` creates an on-demand sandbox, and the
+request carries `spot` only when it is `true`. A spot create never waits for
+GPU capacity: when no GPU machine in the region can take it now, it throws
+`ServiceUnavailableError` (503). The API answers `403` `FORBIDDEN`
+(`ForbiddenError`) when spot GPU sandboxes are not available for the
+organization's GPU limit, and `402` `INSUFFICIENT_BALANCE` when no balance or
+credit covers spot GPU usage.
+
+```ts
+const spotSandbox = await daytona.v2.createGpu('img_abc', { gpuType: 'h100', spot: true })
+```
 
 The handle a create returns has `sandboxClass` `undefined` until a read
 reports the class (`refreshData()`, or a read made by its wait). The SDK does

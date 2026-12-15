@@ -24,7 +24,7 @@ const (
 // CreateGPUOptions configures a GPU sandbox. Zero fields use platform
 // defaults, and every field shared with CreateOptions behaves as it does
 // there. GPU sandboxes are never persistent and run on fixed hardware, so
-// there is no Persistent, Spot, CPUArch or CPUType, and Stop, Start and Pause
+// there is no Persistent, CPUArch or CPUType, and Stop, Start and Pause
 // do not apply to the sandbox. An option CreateGPU
 // validates locally (the image, the wait, the lifecycle policy, resources,
 // env, volumes, secrets, the network policy, GPU type names that are not
@@ -39,6 +39,12 @@ type CreateGPUOptions struct {
 	// GPUCount is the number of GPUs to attach; zero sends the default 1. The
 	// API owns the range.
 	GPUCount int
+	// Spot selects discounted interruptible capacity. A spot GPU sandbox is
+	// deleted without notice when an on-demand GPU sandbox needs its GPUs;
+	// SandboxInfo.SpotEvictedAt then records when. Not available with
+	// GPUTypeGB10. False creates an on-demand sandbox, and the request carries
+	// spot only when it is true.
+	Spot bool
 	// Name stamps labels["name"] and derives a stable idempotency key; empty omits it.
 	Name string
 	// Labels attaches metadata; a conflicting "name" label is rejected.
@@ -91,6 +97,12 @@ type CreateGPUOptions struct {
 // that sets Env, Secrets, SecretAttachments, User, Ports or Volumes. A Spark
 // runs one sandbox at a time: when every Spark in the region holds one, the
 // create returns ErrServiceUnavailable, which is retryable.
+//
+// A Spot create never waits for GPU capacity: when no GPU machine in the
+// region can take it now, it returns ErrServiceUnavailable. The API returns
+// ErrForbidden when spot GPU sandboxes are not available for the
+// organization's GPU limit, and ErrInsufficientBalance when no balance or
+// credit covers spot GPU usage.
 //
 // The returned handle's Info().Class stays empty until a read of the sandbox
 // reports it (Refresh, or a read made by the wait): the class can depend on the
@@ -156,6 +168,11 @@ func (c *Client) CreateGPU(ctx context.Context, image string, opts *CreateGPUOpt
 	prepared.body.User = options.User
 	prepared.body.GPU = &gpuCount
 	prepared.body.GPUType = gpuType
+	if options.Spot {
+		// Sent only when true: on-demand is the default.
+		spot := true
+		prepared.body.Spot = &spot
+	}
 	return c.submitCreate(ctx, prepared)
 }
 

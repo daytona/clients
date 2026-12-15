@@ -1248,8 +1248,8 @@ values. `resources`, `env`, `labels`, `ports`, `volumes`, `secrets`, `user`,
 
 GPU sandboxes are never persistent: `stop()`, `start()` and `pause()` do not
 apply to them, a lifecycle policy that stops or pauses is refused, and there
-is no `persistent`, `spot`, `cpu_arch` or `cpu_type`. Delete a GPU sandbox
-when you are done with it.
+is no `persistent`, `cpu_arch` or `cpu_type`. Delete a GPU sandbox when you
+are done with it.
 
 ```python
 from daytona import Daytona
@@ -1270,6 +1270,21 @@ and a GB10 sandbox takes no `env`, `secrets`, `user`, `ports` or `volumes`
 yet. A Spark runs one sandbox at a time: when every Spark in the region holds
 one, the create raises `ServiceUnavailableError` (503), which is retryable;
 retry after one is deleted.
+
+`spot=True` asks for discounted interruptible capacity. A spot GPU sandbox is
+deleted without notice when an on-demand GPU sandbox needs its GPUs; its
+`spot_evicted_at` then records when. Spot is not available with `gpu_type`
+`gb10`. Omitted, `None` or `False` creates an on-demand sandbox, and the
+request carries `spot` only when it is `True`. A spot create never waits for
+GPU capacity: when no GPU machine in the region can take it now, it raises
+`ServiceUnavailableError` (503). The API answers `403` `FORBIDDEN`
+(`ForbiddenError`) when spot GPU sandboxes are not available for the
+organization's GPU limit, and `402` `INSUFFICIENT_BALANCE` when no balance or
+credit covers spot GPU usage.
+
+```python
+sandbox = d.v2.create_gpu("img_abc", gpu_type=GpuType.H100, spot=True)
+```
 
 The handle a create returns has `sandbox_class` `None` until a read reports
 the class (`refresh_data()`, or a read made by its wait). The SDK does not guess

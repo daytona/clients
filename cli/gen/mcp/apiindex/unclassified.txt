@@ -1,0 +1,2 @@
+operation create_sandbox_process_exit_action: unclassified write
+operation delete_sandbox_process_exit_action: unclassified write

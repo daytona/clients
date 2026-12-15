@@ -18,7 +18,7 @@ import re  # noqa: F401
 import json
 
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.sandbox_class import SandboxClass
 from daytona.v2._gen.api.models.sandbox_status import SandboxStatus
@@ -44,9 +44,11 @@ class WebhookSandbox(BaseModel):
     labels: Dict[str, StrictStr] = Field(description="User-defined sandbox labels.")
     name: StrictStr = Field(description="The sandbox name.")
     region_id: StrictStr = Field(description="The region the sandbox runs in.")
+    spot: StrictBool = Field(description="Whether discounted interruptible capacity was requested.")
+    spot_evicted_at: Optional[datetime] = Field(description="When discounted capacity reclaimed the sandbox (a GPU sandbox is deleted; a CPU sandbox may be paused or stopped instead), as an RFC 3339 timestamp in UTC; null when no reclaim is currently recorded.")
     status: SandboxStatus
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["class", "created_at", "error", "id", "labels", "name", "region_id", "status"]
+    __properties: ClassVar[List[str]] = ["class", "created_at", "error", "id", "labels", "name", "region_id", "spot", "spot_evicted_at", "status"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -101,6 +103,11 @@ class WebhookSandbox(BaseModel):
         if self.error is None and "error" in self.model_fields_set:
             _dict['error'] = None
 
+        # set to None if spot_evicted_at (nullable) is None
+        # and model_fields_set contains the field
+        if self.spot_evicted_at is None and "spot_evicted_at" in self.model_fields_set:
+            _dict['spot_evicted_at'] = None
+
         return _dict
 
     @classmethod
@@ -120,6 +127,8 @@ class WebhookSandbox(BaseModel):
             "labels": obj.get("labels"),
             "name": obj.get("name"),
             "region_id": obj.get("region_id"),
+            "spot": obj.get("spot"),
+            "spot_evicted_at": obj.get("spot_evicted_at"),
             "status": obj.get("status")
         })
         # store additional fields in additional_properties

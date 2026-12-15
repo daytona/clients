@@ -732,6 +732,14 @@ export interface CreateGpuSandboxOptions extends CreateRequestBaseOptions {
   readonly env?: Readonly<Record<string, string>>
   readonly resources?: Resources
   readonly secrets?: readonly (string | SandboxSecretAttachment)[]
+  /**
+   * Whether to use discounted interruptible capacity. A spot GPU sandbox is
+   * deleted without notice when an on-demand GPU sandbox needs its GPUs;
+   * `spotEvictedAt` then records when. Not available with `gpuType` `'gb10'`.
+   * Omitted, null or `false` creates an on-demand sandbox; the request
+   * carries `spot` only when it is `true`.
+   */
+  readonly spot?: boolean
   readonly user?: string
   readonly networkPolicy?: NetworkPolicyInput | null
 }

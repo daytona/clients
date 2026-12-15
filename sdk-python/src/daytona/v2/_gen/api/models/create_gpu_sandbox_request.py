@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictFloat, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional, Union
 from typing_extensions import Annotated
 from daytona.v2._gen.api.models.gpu_type_selector import GpuTypeSelector
@@ -60,10 +60,11 @@ class CreateGpuSandboxRequest(BaseModel):
     ports: Optional[List[PortMapping]] = Field(default=None, description="Ports exposed when the sandbox starts.")
     region_id: Optional[StrictStr] = Field(default=None, description="The region to create the sandbox in. Any listed region, including `earth` (anywhere). When omitted: the project's default region, then the organization's, then `earth`.")
     secrets: Optional[List[SandboxSecretAttachment]] = Field(default=None, description="Project secrets to attach. Each is a secret name, injected under an environment variable of the same name, or an object that names the variable: `{\"name\": \"tenant-a-openai\", \"env\": \"OPENAI_API_KEY\"}`.")
+    spot: Optional[StrictBool] = Field(default=None, description="Whether to use discounted interruptible capacity. A spot GPU sandbox is deleted without notice when an on-demand GPU sandbox needs its GPUs; `spot_evicted_at` then records when. Not available with `gpu_type` `gb10`. Defaults to `false`.")
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
     volumes: Optional[List[VolumeMount]] = Field(default=None, description="Bucket volumes to mount before the sandbox's entrypoint starts. A disk volume is a 400.")
     wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds to wait before returning. Defaults to 3; `0` returns immediately.")
-    __properties: ClassVar[List[str]] = ["cores_max", "cpu", "create_timeout_seconds", "disk_max_mib", "disk_mib", "env", "gpu", "gpu_type", "idempotency_key", "image", "labels", "lifecycle_policy", "memory_max_mib", "memory_mib", "name", "network_policy", "ports", "region_id", "secrets", "user", "volumes", "wait_seconds"]
+    __properties: ClassVar[List[str]] = ["cores_max", "cpu", "create_timeout_seconds", "disk_max_mib", "disk_mib", "env", "gpu", "gpu_type", "idempotency_key", "image", "labels", "lifecycle_policy", "memory_max_mib", "memory_mib", "name", "network_policy", "ports", "region_id", "secrets", "spot", "user", "volumes", "wait_seconds"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -242,6 +243,7 @@ class CreateGpuSandboxRequest(BaseModel):
             **({"ports": [PortMapping.from_dict(_item) for _item in obj["ports"]] if obj["ports"] is not None else None} if "ports" in obj else {}),
             **({"region_id": obj["region_id"]} if "region_id" in obj else {}),
             **({"secrets": [SandboxSecretAttachment.from_dict(_item) for _item in obj["secrets"]] if obj["secrets"] is not None else None} if "secrets" in obj else {}),
+            **({"spot": obj["spot"]} if "spot" in obj else {}),
             **({"user": obj["user"]} if "user" in obj else {}),
             **({"volumes": [VolumeMount.from_dict(_item) for _item in obj["volumes"]] if obj["volumes"] is not None else None} if "volumes" in obj else {}),
             **({"wait_seconds": obj["wait_seconds"]} if "wait_seconds" in obj else {})

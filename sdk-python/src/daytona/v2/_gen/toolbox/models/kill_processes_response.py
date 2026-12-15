@@ -18,7 +18,7 @@ import re  # noqa: F401
 import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
-from typing import Any, ClassVar, Dict, List
+from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -34,9 +34,10 @@ class KillProcessesResponse(BaseModel):
     """
     `POST /processes:kill` response body.
     """ # noqa: E501
-    process_ids: List[StrictStr] = Field(description="The tagged processes that were still running when the call started, and exited tagged processes that still had descendants running. Every one of them, and everything it started, has exited. Processes whose records were deleted or expired are killed too but not listed, so an empty list does not mean nothing was stopped.", alias="processIds")
+    container_ids: Optional[List[StrictStr]] = Field(default=None, description="With `all: true`: the ids of the Docker containers the call killed (running, paused or restarting ones, and ones whose start was in progress), sorted; empty when none ran. Omitted for a kill by tag.", alias="containerIds")
+    process_ids: List[StrictStr] = Field(description="The processes the call stopped: those still running when it started (with `all: true`, also code executions, which end with their kernel), and exited processes that still had descendants running. Every one of them, and everything it started, has exited. Processes without a record are killed too but not listed: those whose records were deleted or expired, and, with `all: true`, the commands of SSH sessions. An empty list does not mean nothing was stopped.", alias="processIds")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["processIds"]
+    __properties: ClassVar[List[str]] = ["containerIds", "processIds"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -86,6 +87,11 @@ class KillProcessesResponse(BaseModel):
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
 
+        # set to None if container_ids (nullable) is None
+        # and model_fields_set contains the field
+        if self.container_ids is None and "container_ids" in self.model_fields_set:
+            _dict['containerIds'] = None
+
         return _dict
 
     @classmethod
@@ -98,6 +104,7 @@ class KillProcessesResponse(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            **({"containerIds": obj["containerIds"]} if "containerIds" in obj else {}),
             "processIds": obj.get("processIds")
         })
         # store additional fields in additional_properties
