@@ -485,10 +485,11 @@ class Resources:
 
     ``cpu``/``memory_mib``/``disk_mib`` are the request: what is reserved and billed as a
     floor. ``cpu_max``/``memory_max_mib``/``disk_max_mib`` are the limits, the system
-    cap when omitted: the sandbox boots with ``cpu_max * 2`` vCPUs, while its memory can
+    cap when omitted: the sandbox boots with ``cpu_max * 2`` vCPUs. Linux memory can
     start smaller and grow on demand up to ``memory_max_mib`` (see
-    :meth:`AsyncDaytona.create`, "Visible resources"). Set each limit equal to its
-    request for a fixed shape. Requests below the platform minimums are raised
+    :meth:`AsyncDaytona.create`, "Visible resources"). A GPU sandbox holds all its
+    memory from boot; ``memory_max_mib``, when given, equals ``memory_mib``.
+    Set each limit equal to its request for a fixed shape. Requests below the platform minimums are raised
     to them, so a fixed shape below a minimum is refused. ``cpu_max`` is a
     multiple of 0.5 cores: the sandbox boots ``cpu_max * 2`` vCPUs. A memory or
     disk MiB value must be an integer between 1 and 2147483647.

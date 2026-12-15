@@ -818,12 +818,12 @@ class Sandbox:
     @property
     def disk_max_mib(self) -> Optional[int]:
         """Disk limit in MiB; None when absent."""
-        return self._bridge.call_sync(lambda: self._impl.disk_max_mib)
+        return self._impl.disk_max_mib
 
     @property
     def disk_mib(self) -> Optional[int]:
         """Reserved disk in MiB; None until reported."""
-        return self._bridge.call_sync(lambda: self._impl.disk_mib)
+        return self._impl.disk_mib
 
     @property
     def docker(self) -> DockerService:
@@ -913,12 +913,12 @@ class Sandbox:
     @property
     def memory_max_mib(self) -> Optional[int]:
         """Memory limit in MiB; None when absent."""
-        return self._bridge.call_sync(lambda: self._impl.memory_max_mib)
+        return self._impl.memory_max_mib
 
     @property
     def memory_mib(self) -> Optional[int]:
         """Reserved memory in MiB; None until reported."""
-        return self._bridge.call_sync(lambda: self._impl.memory_mib)
+        return self._impl.memory_mib
 
     @property
     def name(self) -> Optional[str]:

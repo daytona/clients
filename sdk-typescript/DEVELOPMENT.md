@@ -174,8 +174,10 @@ non-terminal response; omitted or zero budgets send one default hold.
 All create sizing lives in `resources` (`Resources`, `MacosResources`).
 Memory and disk use integer MiB (`memoryMib`, `memoryMaxMib`, `diskMib`,
 `diskMaxMib`), from 1 to 2147483647. macOS has only `memoryMib` and `diskMib`,
-with minimums of 4096 and 81920 respectively. Invalid sizes raise
-`BadRequestError` before any request, including before a build.
+with minimums of 4096 and 81920 respectively. MiB range and unit-agreement
+checks raise `BadRequestError` in the SDK before any request, including before
+a build; desktop resource floors are enforced by the API, which returns a
+server `BadRequestError` when they are not met.
 Sandbox reads expose the exact MiB sizes reported by the API.
 `SandboxHandleJSON` includes known MiB fields and omits unreported sizes.
 Public models use readonly

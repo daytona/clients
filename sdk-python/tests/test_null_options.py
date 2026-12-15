@@ -135,12 +135,30 @@ _NESTED: list[tuple[str, str, dict[str, object], dict[str, object]]] = [
 
 # New MiB fields follow the same omission rule as their GiB counterparts.
 _NESTED.extend(
-    ("create", f"resources.{field}", {"resources": Resources(**{field: None})}, {})
-    for field in ("memory_mib", "memory_max_mib", "disk_mib", "disk_max_mib")
+    (
+        "create",
+        f"resources.{field}",
+        {"resources": Resources(**{field: None, sibling: value})},
+        {"resources": Resources(**{sibling: value})},
+    )
+    for field, sibling, value in (
+        ("memory_mib", "disk_mib", 10240),
+        ("memory_max_mib", "memory_mib", 1024),
+        ("disk_mib", "memory_mib", 1024),
+        ("disk_max_mib", "disk_mib", 1024),
+    )
 )
 _NESTED.extend(
-    ("create_macos", f"resources.{field}", {"resources": MacosResources(**{field: None})}, {})
-    for field in ("memory_mib", "disk_mib")
+    (
+        "create_macos",
+        f"resources.{field}",
+        {"resources": MacosResources(**{field: None, sibling: value})},
+        {"resources": MacosResources(**{sibling: value})},
+    )
+    for field, sibling, value in (
+        ("memory_mib", "disk_mib", 81920),
+        ("disk_mib", "memory_mib", 4096),
+    )
 )
 
 

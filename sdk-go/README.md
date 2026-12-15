@@ -74,9 +74,11 @@ cleanup needs a context that has not been cancelled.
 
 Use `Resources.MemoryMiB`, `MemoryMaxMiB`, `DiskMiB` and `DiskMaxMiB` for
 integer MiB capacity on Linux and GPU creates (including creates from builds).
-`MacOSResources.MemoryMiB` and `DiskMiB` size macOS sandboxes, with minimums
-of 4096 MiB and 81920 MiB respectively. Set values must be at most 2147483647;
-zero non-pointer fields use defaults, while nil maxima are unset.
+Linux/GPU scalar `MemoryMiB` and `DiskMiB` accept 0 (server default) or
+1..2147483647. Pointer maxima accept 1..2147483647 when set; nil leaves them
+unset. `MacOSResources.MemoryMiB` and `DiskMiB` have minimums of 4096 MiB and
+81920 MiB respectively when set, and the same 2147483647 upper bound;
+0 uses the server default.
 
 Read capacity in MiB through `sandbox.Info().Resources`.
 `sandbox.ToJSON()` includes matching `memoryMib`, `memoryMaxMib`, `diskMib`

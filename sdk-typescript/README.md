@@ -850,10 +850,12 @@ the API refuses `0`, and values above that maximum, with 400.
 
 Linux sizing uses `resources: { cpu, cpuMax, memoryMib, memoryMaxMib, diskMib,
 diskMaxMib }`. CPU is in cores; memory and disk are integer MiB from 1 to
-2147483647. Sandbox reads expose these same MiB fields. Inside the sandbox, `nproc` reports
+2147483647. Sandbox reads expose these same MiB fields. Inside a Linux sandbox, `nproc` reports
 the CPU limit (`cpuMax * 2` vCPUs), while memory can start near the guaranteed `memoryMib`
 and grow on demand up to `memoryMaxMib`: `/proc/meminfo` and `free` show the
 memory present now, and `sandbox.metrics()` reports the limit as the total.
+A GPU sandbox holds all its memory from boot; `memoryMaxMib`, when given,
+equals `memoryMib`.
 `createFromSnapshot()` inherits the
 snapshot's configuration and accepts no resources, CPU selectors, environment,
 volumes, secrets or network policy options.

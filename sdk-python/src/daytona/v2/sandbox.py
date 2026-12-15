@@ -249,8 +249,12 @@ class AsyncSandbox:
             "cpu_max",
             "memory",
             "memory_max",
+            "memory_mib",
+            "memory_max_mib",
             "disk",
             "disk_max",
+            "disk_mib",
+            "disk_max_mib",
             "sandbox_class",
             "raw_sandbox_class",
             "mac_boot_mode",
@@ -1669,9 +1673,7 @@ class AsyncSandbox:
         """
         timeout = _validate_timeout(timeout)
         refuse_unreadable_id(self.id)
-        await self._lifecycle_mutation(
-            RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/start")
-        )
+        await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/start"))
         try:
             # A macOS start can change the boot mode and the reservation: one read
             # after the events report fills them in.

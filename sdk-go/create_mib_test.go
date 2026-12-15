@@ -175,6 +175,7 @@ func TestCreateMacOS_whenCapacityUnitsAreCompatible_sendsExactMiB(t *testing.T) 
 		{MemoryMiB: 4096, DiskMiB: 81920},
 		{MemoryMiB: math.MaxInt32, DiskMiB: math.MaxInt32},
 		{MemoryGiB: 4, DiskGiB: 80},
+		{MemoryMiB: 4096, DiskGiB: 80},
 		{MemoryGiB: 4, MemoryMiB: 4096, DiskGiB: 80, DiskMiB: 81920},
 	} {
 		t.Run(strconv.FormatInt(resources.MemoryMiB, 10)+"/"+strconv.FormatInt(resources.DiskMiB, 10), func(t *testing.T) {
@@ -201,7 +202,8 @@ func TestCreateMacOS_whenCapacityUnitsAreCompatible_sendsExactMiB(t *testing.T) 
 			require.Equal(t, disk, body.Disk)
 			// Only a GiB size without its MiB twin counts as deprecated use.
 			deprecated := ""
-			if resources.MemoryGiB != 0 && resources.MemoryMiB == 0 {
+			if (resources.MemoryGiB != 0 && resources.MemoryMiB == 0) ||
+				(resources.DiskGiB != 0 && resources.DiskMiB == 0) {
 				deprecated = "resources-gib"
 			}
 			require.Equal(t, deprecated, fake.requests()[0].Header.Get("X-Daytona-Deprecated"))

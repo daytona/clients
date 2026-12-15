@@ -411,8 +411,12 @@ with `image_id` and `build_error`; build timeout raises `ImageBuildTimeoutError`
 
 All create sizing lives in `resources` (`Resources` / `MacosResources`).
 Use integer `memory_mib`, `memory_max_mib`, `disk_mib`, `disk_max_mib`
-(macOS has no maxima). `_resource_mib` checks int32 bounds, macOS floors,
-before a create or build request. Resource metadata and handle JSON report
+(macOS has no `*_max_mib` fields). `_resource_mib` checks the 1..2147483647
+int32 range and unit agreement before a create or build request. macOS
+minimums are 4096 MiB memory and 81920 MiB disk: smaller values are refused,
+not raised to a floor, and the same int32 upper bound applies. Desktop
+resource floors are enforced by the API (a server `BadRequestError`).
+Resource metadata and handle JSON report
 the exact integer MiB sizes, including after refreshes and batch merges.
 Public models are frozen keyword-only
 dataclasses with tuples and timezone-aware datetimes, mapped from the

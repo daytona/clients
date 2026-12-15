@@ -1034,10 +1034,12 @@ memory_max_mib=, disk_mib=, disk_max_mib=)` entry: CPU in cores, memory and disk
 in integer MiB from 1 through 2147483647, else `BadRequestError`.
 Handle JSON exposes integer `memoryMib`, `memoryMaxMib`, `diskMib` and
 `diskMaxMib` when the corresponding size is known.
-Sizes read back exactly. Inside the sandbox, `nproc` reports the CPU limit
+Sizes read back exactly. Inside a Linux sandbox, `nproc` reports the CPU limit
 (`cpu_max * 2` vCPUs), while memory can start near the guaranteed `memory_mib` and grow on
 demand up to `memory_max_mib`: `/proc/meminfo` and `free` show the memory present
 now, and `sandbox.metrics()` reports the limit as the total.
+A GPU sandbox holds all its memory from boot; `memory_max_mib`, when given,
+equals `memory_mib`.
 
 Pass `persistent=True` to Linux `create()` or `create_from_build()` to keep disk
 across stop/start and memory and processes across pause/resume. Omitted or

@@ -1,7 +1,9 @@
 **GiB memory and disk fields** — the GiB fields `memory`, `memory_max`,
-`disk` and `disk_max` of `Resources` and `MacosResources` (TypeScript
+`disk` and `disk_max` of Linux/GPU `Resources` (TypeScript
 `memory`, `memoryMax`, `disk`, `diskMax`; Go `MemoryGiB`, `MemoryMaxGiB`,
-`DiskGiB`, `DiskMaxGiB`) and of sandbox reads are deprecated in favour of the
+`DiskGiB`, `DiskMaxGiB`), the `memory` and `disk` fields of macOS
+`MacosResources` (Go `MacOSResources.MemoryGiB` and `DiskGiB`), and the
+corresponding sandbox reads are deprecated in favour of the
 MiB fields, and are removed in 3.0. They keep working through 2.x. Setting
 one on a create warns once (Python `DeprecationWarning`, TypeScript a
 `DeprecationWarning` process warning). Multiply a GiB value by 1024 to get

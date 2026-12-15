@@ -2,7 +2,8 @@
 CLI use. `Resources` takes `memory_mib`, `memory_max_mib`, `disk_mib` and
 `disk_max_mib` (TypeScript `memoryMib`, `memoryMaxMib`, `diskMib`,
 `diskMaxMib`; Go `MemoryMiB`, `MemoryMaxMiB`, `DiskMiB`, `DiskMaxMiB`), and
-`MacosResources` takes `memory_mib` and `disk_mib`, as whole numbers of MiB.
+`MacosResources` (Go `MacOSResources`) takes `memory_mib` and `disk_mib`,
+as whole numbers of MiB.
 Sandbox reads and `to_json()` / `toJSON()` carry the same values in MiB next
 to the GiB ones. Setting a GiB field and its MiB field to different sizes
-raises `BadRequestError` before any request.
+raises `BadRequestError` (Go `ErrBadRequest`) before any request.

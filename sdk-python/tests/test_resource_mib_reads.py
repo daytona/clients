@@ -11,6 +11,8 @@ from pathlib import Path
 import pytest
 
 from daytona.v2 import MacosResources, Resources
+from daytona.v2._bridge import SyncBridge
+from daytona.v2._sync.sandbox import Sandbox
 from daytona.v2.sandbox import AsyncSandbox
 from daytona.v2.types import (
     MACOS_RESOURCES_GIB_DEPRECATION,
@@ -164,3 +166,33 @@ def test_info_mib_properties_follow_existing_gib_state() -> None:
         102912,
         None,
     )
+
+
+def test_sync_resource_metadata_remains_readable_when_bridge_is_closed() -> None:
+    # Given a sync handle whose client bridge has closed.
+    with SyncBridge() as bridge:
+        sandbox = Sandbox(
+            AsyncSandbox._from_api(
+                {
+                    "id": "sbx",
+                    "status": "running",
+                    "memory_mib": 1537,
+                    "memory_max_mib": 2049,
+                    "disk_mib": 81921,
+                    "disk_max_mib": 102401,
+                },
+                None,
+                None,
+            ),
+            bridge,
+        )
+    # When reading cached capacity without a running bridge.
+    sizes = (
+        sandbox.memory,
+        sandbox.memory_mib,
+        sandbox.memory_max_mib,
+        sandbox.disk_mib,
+        sandbox.disk_max_mib,
+    )
+    # Then MiB metadata is as accessible as the existing GiB metadata.
+    assert sizes == (1537 / 1024, 1537, 2049, 81921, 102401)

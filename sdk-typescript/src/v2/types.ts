@@ -320,10 +320,11 @@ export interface SnapshotRef {
  * Sandbox resources; CPU is cores (1 core = 2 vCPUs), memory and disk are MiB.
  * `cpu`/`memoryMib`/`diskMib` are the request: what is reserved and
  * billed as a floor. `cpuMax`/`memoryMaxMib`/`diskMaxMib` are the limits, the
- * system cap when omitted: the sandbox boots with `cpuMax * 2` vCPUs, while its memory
+ * system cap when omitted: the sandbox boots with `cpuMax * 2` vCPUs. Linux memory
  * can start smaller and grow on demand up to `memoryMaxMib` (see
- * {@link CreateSandboxOptions}, "Visible resources"). Set each limit equal to
- * its request for a fixed shape. Requests below the platform minimums are
+ * {@link CreateSandboxOptions}, "Visible resources"). A GPU sandbox holds all its
+ * memory from boot; `memoryMaxMib`, when given, equals `memoryMib`.
+ * Set each limit equal to its request for a fixed shape. Requests below the platform minimums are
  * raised to them, so a fixed shape below a minimum is refused. MiB values
  * are integers from 1 to 2147483647.
  */
