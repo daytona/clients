@@ -1085,11 +1085,14 @@ TypeScript tool).
   server's body or `Retry-After` hint, otherwise 1 s doubling to 10 s.
   The full delay must fit before another attempt is admitted. Retry pauses
   end on client close or caller cancellation; an admitted request keeps its
-  ordinary request deadline and actual outcome. Readiness waits get the
-  remaining budget. Bounded creates send a zero server-held wait from the
-  first attempt, keeping the body identical while retries spend the budget.
-  No-wait calls and an explicit Python/TypeScript lifecycle timeout of zero
-  make one attempt (zero still leaves the subsequent lifecycle wait unbounded).
+  ordinary request deadline and actual outcome. Only refused attempts and
+  retry pauses are charged to readiness: measure from the first attempt's
+  start to the accepted attempt's start, excluding the accepted request's
+  duration. SDK creates retain their server hold and subtract the response's
+  `wait_cap_seconds` too. With no refusal, the existing readiness budget is
+  unchanged. Create's zero wait, Go `NoWait` and CLI `--no-wait` make one
+  attempt. Python/TypeScript lifecycle timeouts of zero leave both retries
+  and readiness unbounded, as do values above the timer maximum.
   The CLI applies the
   same rule to sandbox create, start and resume under `--timeout`, never
   with `--no-wait`. No other mutation gains capacity retries.
@@ -1676,8 +1679,8 @@ TypeScript tool).
   A paused sandbox cold-boots from disk, its saved memory and processes
   discarded; `resume()` keeps them. Go `NoWait` and CLI `--no-wait` return
   once the request is accepted. Otherwise the wait for `started` gets the
-  budget remaining after the request and capacity retries, with the default
-  terminal states
+  full budget counted from acceptance, less time spent on any refused
+  attempts and retry pauses, with the default terminal states
   (`stopped` and `paused`, which an early read may still show, are no
   failures of it: a sandbox that stays in one runs the budget out), and
   runs with `confirm_held` as restart's steps do (below). `restart()`
