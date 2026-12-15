@@ -569,7 +569,8 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   plus what the request fixed (`sandboxClass`, `region`, an `img_` / `snap_`
   id you passed) until something reads the sandbox. A create returns with no
   wait and no read when its response already reports the sandbox started (the
-  usual case), when `waitSeconds` is 0, or when submission used up a
+  usual case), when `waitSeconds` is 0, or when refused attempts, retry
+  pauses and the server's hold used up a
   finite `waitSeconds`; otherwise it waits as every wait does (see
   [How waits work](#how-waits-work)).
   Call `refreshData()` before reading `cpu`, `memory`, `disk`, their limits,
@@ -2029,13 +2030,15 @@ with any code, or 429 except `LIMIT_EXCEEDED`. A body retry hint, then a
 `Retry-After` header, takes precedence over fallback pauses of 1, 2, 4, 8,
 then at most 10 seconds. Other errors, including connection failures and HTTP
 500, are not retried. Creates retain the same idempotency key and body.
-The wait budget (default 60 seconds) covers submission retries and readiness.
-Zero disables capacity retries: creates also skip readiness, while start/resume
-still wait without a deadline. Above the timer maximum is unlimited.
-Bounded creates request no server hold from the first attempt and wait locally.
+The wait budget (default 60 seconds) bounds capacity retries. Only refused
+attempts and retry pauses reduce the readiness budget, not the accepted
+request's duration. Creates also subtract the server's reported hold.
+A create's zero wait disables retries and readiness; for start/resume, zero
+leaves both retries and readiness unlimited. Above the timer maximum is unlimited.
 The budget only admits attempts: an admitted POST keeps its ordinary request
 deadline and actual outcome, even if it finishes after the budget expires.
-After acceptance, `start()` and `resume()` wait with only the remaining budget. The
+With no refusal, `start()` and `resume()` keep the full readiness budget
+after acceptance. Otherwise they deduct only refused attempts and pauses. The
 wait is the one [How waits work](#how-waits-work) describes, with one
 difference: a `started` the events stream already held before the request may
 predate it, so it ends the wait only once the snapshot of a fresh subscribe (or
