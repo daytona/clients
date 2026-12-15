@@ -1,0 +1,20 @@
+changelog.d/retry-capacity-refusals.changed.md
+  s_1cb2133fbef6d9::t_096411c842e383 4
+  s_1cb2133fbef6d9::t_2f5351ecbdcee2 5-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "37ed38f354d7e514dfba2f01d6fc6f5ccf6846d3",
+  "prompts": {},
+  "sessions": {
+    "s_1cb2133fbef6d9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af7a55ffek3SCYb7CAEHL1G",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

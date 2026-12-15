@@ -1,0 +1,21 @@
+cli/internal/toolbox/access_token_test.go
+  s_751ed13f736540::t_b26bed6278b073 222,240-243
+cli/internal/toolbox/client.go
+  s_751ed13f736540::t_b26bed6278b073 113,117-122
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d639c73e239911e6c4232158b5978fd298a36972",
+  "prompts": {},
+  "sessions": {
+    "s_751ed13f736540": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd72fbb75ffegGYdbUg0cGMiev",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

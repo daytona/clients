@@ -1,0 +1,88 @@
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_60f09fdc50f530::t_d4ba696153e26b 218,231,3948,3950,3957,3959,3962-3970
+  s_60f09fdc50f530::t_a121d4c743bf1b 3971
+upgrade/mapping/mapping.schema.json
+  s_60f09fdc50f530::t_9b6e6ccd496d03 476,493-495,676,710-711
+  s_60f09fdc50f530::t_93a922561c8a5f 712-713
+upgrade/typescript/src/model.ts
+  s_60f09fdc50f530::t_3e36a25bed5dbd 25-29,34
+upgrade/mapping/mapping.json
+  s_60f09fdc50f530::t_48caae4d54ca12 218,231,3948,3950,3957,3959,3962-3970
+  s_60f09fdc50f530::t_db3429298910fd 3971
+upgrade/typescript/src/gpu-create.ts
+  s_60f09fdc50f530::t_7d97f0eaf86c44 37-40,46-51,53-69,111-115,128-134,137-138,141,144,148-161,164,166-169,175-176,197
+upgrade/typescript/src/mapping.json
+  s_60f09fdc50f530::t_d4ba696153e26b 218,231,3948,3950,3957,3959,3962-3970
+  s_60f09fdc50f530::t_fa63855646dd7e 3971
+upgrade/typescript/src/mapping.ts
+  s_60f09fdc50f530::t_3e36a25bed5dbd 44-45,77-79
+upgrade/MIGRATION.md
+  s_60f09fdc50f530::t_d4ba696153e26b 119,132
+upgrade/mapping/gpu-parity-cases.json
+  s_60f09fdc50f530::t_37c21da16058b9 1-90
+upgrade/scripts/gen-guide.mjs
+  s_60f09fdc50f530::t_d048e9b42b7f98 60
+  s_60f09fdc50f530::t_6aa31f2741f1ec 57,59,62
+upgrade/typescript/tests/gpu-create-suggestions.test.ts
+  s_60f09fdc50f530::t_baf52c1a8b8c08 178,189,191
+  s_60f09fdc50f530::t_57796e0eb6c859 75,77-80,102,111-112,114,116,119-120,123-124,128,161-177,179-188,190,192-193
+upgrade/scripts/check-v2-surface.mjs
+  s_60f09fdc50f530::t_483264c096d708 36-37,40-41,43-48,50-59
+  s_60f09fdc50f530::t_e04d4cd34b2c46 88-89
+changelog.d/upgrade-gpu-type-reads.added.md
+  s_60f09fdc50f530::t_ee082dffa7a3aa 3
+upgrade/scripts/check-v2-surface.test.mjs
+  s_60f09fdc50f530::t_ad69948a322662 292
+  s_60f09fdc50f530::t_85a4e335e86f2f 274-291,293-300
+upgrade/python/tests/test_gpu_create_suggestions.py
+  s_60f09fdc50f530::t_c7c92f1fb72ca0 172-173
+  s_60f09fdc50f530::t_4f859a8b7acd8e 229-262
+  s_60f09fdc50f530::t_71ecb190682c3c 27-30,88-89,93,149-150,153,156,158-160,177
+upgrade/python/src/daytona_upgrade/suggestions.py
+  s_60f09fdc50f530::t_c032bf3e41977d 78-80,123,125-128,163-166
+upgrade/typescript/tests/gpu-parity.test.ts
+  s_60f09fdc50f530::t_f22753ed368ba8 57-58
+  s_60f09fdc50f530::t_48277c6383588c 1-56,59-94
+upgrade/scripts/check-v0-surface.mjs
+  s_60f09fdc50f530::t_483264c096d708 303-305
+upgrade/python/tests/test_gpu_parity.py
+  s_60f09fdc50f530::t_f22753ed368ba8 73
+  s_60f09fdc50f530::t_95302fb00e5978 1-72,74-123
+upgrade/scripts/migration-notes.test.mjs
+  s_60f09fdc50f530::t_dfa7d6bfa25341 141,143-145
+upgrade/typescript/src/suggestions.ts
+  s_60f09fdc50f530::t_3e36a25bed5dbd 52-54,213-217,219
+upgrade/python/src/daytona_upgrade/gpu_creates.py
+  s_60f09fdc50f530::t_78a922bfce3bc8 98,101-102,119,129-132
+  s_60f09fdc50f530::t_992660c8cda2e5 140,274-277
+  s_60f09fdc50f530::t_ee691912d52767 148,150-151,153-156,158-159,162,164,168-192,245
+  s_60f09fdc50f530::t_dad3e82b356f13 267-273
+  s_60f09fdc50f530::t_4b973f5e3b5364 74-75,77
+  s_60f09fdc50f530::t_e5cc7af556792a 37-41
+  s_60f09fdc50f530::t_110947415539d5 70-73,76,81,83,92-93,262-266,278
+  s_60f09fdc50f530::t_2418bd1b19c111 133-134
+upgrade/python/src/daytona_upgrade/models.py
+  s_60f09fdc50f530::t_e5cc7af556792a 86-87,111,241-243,292
+upgrade/scripts/check-v0-surface.test.mjs
+  s_60f09fdc50f530::t_85a4e335e86f2f 62-93,122,126
+AGENTS.md
+  s_60f09fdc50f530::t_aebb27ece32a21 553-556
+changelog.d/upgrade-gpu-create.added.md
+  s_60f09fdc50f530::t_325208c9819f42 2-16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c2f13c5e628e30b429d6220528c3b05090557c52",
+  "prompts": {},
+  "sessions": {
+    "s_60f09fdc50f530": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99c8aa00ffezshLDdx2Q4D4fO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

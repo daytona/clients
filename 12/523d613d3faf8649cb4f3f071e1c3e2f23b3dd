@@ -1,0 +1,28 @@
+sdk-typescript/src/v2/ProcessWire.ts
+  s_b57125d64fafb3::t_e2d09e4c866d39 435-438
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_b57125d64fafb3::t_e2d09e4c866d39 455
+  s_b57125d64fafb3::t_cfeb8db87ae92f 297-300,303-310,369-370,373-380,387-393
+  s_b57125d64fafb3::t_f15fdc4a01c93c 394-395
+sdk-go/e2e/process_test.go
+  s_b57125d64fafb3::t_d78427d4103edf 122-130
+sdk-typescript/tests/pty-attach.test.ts
+  s_b57125d64fafb3::t_209af95918b078 206-221,279-301,303
+  s_b57125d64fafb3::t_67bcf7fee84292 222-278
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12523d613d3faf8649cb4f3f071e1c3e2f23b3dd",
+  "prompts": {},
+  "sessions": {
+    "s_b57125d64fafb3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3853ffe6oHkTASOzg8aMz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

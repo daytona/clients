@@ -1,0 +1,33 @@
+sdk-go/computer_use_settings_test.go
+  s_22c385da9a60a8::t_bba398064a2300 1-132,135-138,141-147,150-158,163-165,170-245,249-255,257-320
+  s_22c385da9a60a8::t_ad93754f0f8cee 133-134,139-140,148-149,159-162,166-169,246-248,256
+changelog.d/desktop-environment.added.md
+  s_22c385da9a60a8::t_7df11bc700818d 2-14
+sdk-go/computer_use.go
+  s_22c385da9a60a8::t_ad93754f0f8cee 97-98,134-135,168-170
+  s_22c385da9a60a8::t_9cdbcd1e24ffef 8,50-51,53-55,57-61,64-82,85,92-96,99-101,113-117,122,129-133,136-149,152-167,171-189
+  s_22c385da9a60a8::t_5fb906d2fca033 150-151
+sdk-go/computer_use_status.go
+  s_22c385da9a60a8::t_9ac22ecfe306b2 6-7,36-49,101-111,133-144,170-174
+  s_22c385da9a60a8::t_c8bd87f42a04b7 175-176
+changelog.d/desktop-resolution-status.added.md
+  s_22c385da9a60a8::t_7df11bc700818d 3-9
+changelog.d/desktop-resolution.added.md
+  s_22c385da9a60a8::t_7df11bc700818d 6-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ead00cc9d9944bad0e60dd58311630e29650f0f7",
+  "prompts": {},
+  "sessions": {
+    "s_22c385da9a60a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb7f528ffetVZJUeyKUkXdpe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

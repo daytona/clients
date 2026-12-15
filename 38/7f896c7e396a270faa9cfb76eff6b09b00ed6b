@@ -1,0 +1,38 @@
+upgrade/typescript/tests/fixtures/rewrite-direct/input/adversarial.ts
+  s_85f4942bccc5e9::t_bb4b3be7b4b141 1-89
+upgrade/typescript/tests/direct-rewrites.test.ts
+  s_85f4942bccc5e9::t_ebc7712ca53d33 6,138-155,157-158,161
+  s_85f4942bccc5e9::t_7f312517f13c9e 156,159-160,162
+upgrade/typescript/src/direct-rewrites.ts
+  s_85f4942bccc5e9::t_40c0b43e4d30bb 8,59-80,87-91,94-103,105-136,160-161,164-236,253,268
+  s_85f4942bccc5e9::t_720324b280b8e3 9,92-93,137-142,145-155,157-159,162-163
+  s_85f4942bccc5e9::t_f3a72b69484bd4 83-85,143-144,156
+upgrade/typescript/tests/fixtures/rewrite-direct/input/shared.ts
+  s_85f4942bccc5e9::t_bb4b3be7b4b141 1-5
+upgrade/typescript/README.md
+  s_85f4942bccc5e9::t_887fad20d38b3b 235-245
+upgrade/typescript/tests/fixtures/rewrite-direct/input/flag.js
+  s_85f4942bccc5e9::t_bb4b3be7b4b141 1-28
+upgrade/typescript/tests/fixtures/rewrite-direct/expected/flag.js
+  s_85f4942bccc5e9::t_bb4b3be7b4b141 1-28
+upgrade/typescript/tests/fixtures/rewrite-direct/expected/shared.ts
+  s_85f4942bccc5e9::t_bb4b3be7b4b141 1-5
+upgrade/typescript/tests/fixtures/rewrite-direct/expected/adversarial.ts
+  s_85f4942bccc5e9::t_bb4b3be7b4b141 1-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "387f896c7e396a270faa9cfb76eff6b09b00ed6b",
+  "prompts": {},
+  "sessions": {
+    "s_85f4942bccc5e9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4262d9fffeicBz9kxammFmq0",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

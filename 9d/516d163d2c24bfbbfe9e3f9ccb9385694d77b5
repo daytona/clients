@@ -1,0 +1,28 @@
+sdk-python/tests/test_events.py
+  s_885e27fe57b22c::t_d44d06e46de9dc 1045-1046,1049,1054,1063,1065,1068,1079-1081,1085,1088-1090,1094-1096,1100-1104,1108-1110
+  s_885e27fe57b22c::t_7a8c745a00316a 1082-1084,1091-1093,1097-1099
+sdk-typescript/tests/events.test.ts
+  s_885e27fe57b22c::t_acfbfbf862c785 1989,1996,2007-2009,2012-2015,2018-2019,2023
+changelog.d/events-ticket-retry-hint.fixed.md
+  s_885e27fe57b22c::t_772d4b96697bfa 5-7
+sdk-python/src/daytona/v2/_events.py
+  s_885e27fe57b22c::t_b7441fef1eb380 1167,1169-1179
+sdk-typescript/src/v2/events.ts
+  s_885e27fe57b22c::t_b7441fef1eb380 1378,1380-1392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d516d163d2c24bfbbfe9e3f9ccb9385694d77b5",
+  "prompts": {},
+  "sessions": {
+    "s_885e27fe57b22c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd31292e7ffejHgpzR500jBD6k",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

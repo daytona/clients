@@ -1,0 +1,22 @@
+sdk-typescript/src/diagnostics.ts
+  s_53922531801f39::t_85f7bfc6d3b258 24,28-43
+  s_53922531801f39::t_5b0fa79bbb4936 44-45
+sdk-typescript/tests/handle-identity-text.test.ts
+  s_53922531801f39::t_7dfa7bb2fc3ddc 57-73
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5c8c67d338f68cc21f9d43ae55865b867b49eb8b",
+  "prompts": {},
+  "sessions": {
+    "s_53922531801f39": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3a072f6ffeEyW0bRhnKUl2Yb",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

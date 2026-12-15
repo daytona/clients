@@ -1,0 +1,21 @@
+changelog.d/822-unusable-sandbox-id.fixed.md
+  s_4e3f9dcca99e0b::t_54fcefc6d7ab10 6-8
+AGENTS.md
+  s_4e3f9dcca99e0b::t_85b657bc4111d0 1296,1298-1302
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c5742d48505aa7f35a658a4cbce8a7f73a9bb8f2",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

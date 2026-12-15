@@ -1,0 +1,16 @@
+changelog.d/cli-create-gpu.added.md
+  h_e7759ddd73fa65 9-11
+changelog.d/upgrade-gpu-create.added.md
+  h_e7759ddd73fa65 8-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2d9b80e936bfbe3cbe380fcddcf8127824d3975",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

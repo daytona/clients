@@ -1,0 +1,25 @@
+sdk-typescript/src/v2/Daytona.ts
+  s_33bd5680a48dd9::t_52b65c5ca00506 360-361
+sdk-typescript/tests/artifact-deadlines.test.ts
+  s_33bd5680a48dd9::t_52b65c5ca00506 62
+sdk-typescript/tests/build-create-import.test.ts
+  s_33bd5680a48dd9::t_1da476504a3445 1-44
+sdk-typescript/src/v2/clientCreate.ts
+  s_33bd5680a48dd9::t_52b65c5ca00506 157
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7d084bbe372ba4ee9033c731192a951c7dc8fd0b",
+  "prompts": {},
+  "sessions": {
+    "s_33bd5680a48dd9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867f33d5ffegzeHAVTRCyho5Q",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

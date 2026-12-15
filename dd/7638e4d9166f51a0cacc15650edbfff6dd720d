@@ -1,0 +1,39 @@
+scripts/ax-evals/setup/mcp-agent.cjs
+  s_465f5accae048b::t_70cf6eac6098df 1-34
+scripts/ax-evals/evals.json
+  s_f320ba5fbf51a0::t_889675cbad4794 95,132
+scripts/ax-evals/mcp-hook.test.js
+  s_f320ba5fbf51a0::t_d298df336cc55f 6-7,11-12,14-51,54,56,61-64,66-68
+scripts/ax-evals/mcp.test.js
+  s_f320ba5fbf51a0::t_5cf1fde3ddacd8 127-128,130,225,242,262,287-313
+scripts/ax-evals/provisioning.test.js
+  s_f320ba5fbf51a0::t_43f001be13daaf 116-131
+scripts/ax-evals/setup/mcp-launch.sh
+  s_f320ba5fbf51a0::t_6f1e8ebd483f80 29-34
+scripts/ax-evals/setup/mcp-only.cjs
+  s_f320ba5fbf51a0::t_66fcb7029ab827 4-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dd7638e4d9166f51a0cacc15650edbfff6dd720d",
+  "prompts": {},
+  "sessions": {
+    "s_465f5accae048b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_e2c06f6bdffeL34M85LSi3yIL1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_f320ba5fbf51a0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc87dc2d4ffekOFkIwUXyrkyF3",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+sdk-typescript/src/v2/sandboxWait.ts
+  s_06d70df979b6e4::t_abcd13f5783673 65-66,138
+sdk-typescript/src/v2/Sandbox.ts
+  s_06d70df979b6e4::t_abcd13f5783673 899,978
+  s_06d70df979b6e4::t_0bcd49d39f3a16 35,893-895,972-974
+  s_06d70df979b6e4::t_e875c910530fb5 855,858-863,943-946
+sdk-typescript/tests/start-wait-budget.test.ts
+  s_06d70df979b6e4::t_877a3550eacd15 8,12,29-37,39,43-44
+sdk-typescript/tests/sandbox-capacity-lifecycle.test.ts
+  s_06d70df979b6e4::t_54d85c33f105e9 19-35,39-53
+  s_06d70df979b6e4::t_57b238ae61d165 36-38,76-77
+  s_06d70df979b6e4::t_242b72b6e0f0f6 96
+  s_06d70df979b6e4::t_7b0c431fb34b37 1-18,54-75,78-95,97-131
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "91f07ef02ed2a6a93bc69559501f1cbbc7742be7",
+  "prompts": {},
+  "sessions": {
+    "s_06d70df979b6e4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86aeb198ffeZg7M6KuMa47IPK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

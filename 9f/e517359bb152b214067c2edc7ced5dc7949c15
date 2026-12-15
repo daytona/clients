@@ -1,0 +1,16 @@
+.github/workflows/sdk_publish.yaml
+  h_e7759ddd73fa65 1198,1529-1536,1561-1570,1572-1582,1584,1877-1918,1921,1953,2025,2044
+docs/RELEASING.md
+  h_e7759ddd73fa65 241-249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9fe517359bb152b214067c2edc7ced5dc7949c15",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

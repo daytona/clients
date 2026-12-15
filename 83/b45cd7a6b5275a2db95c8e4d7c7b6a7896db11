@@ -1,0 +1,19 @@
+cli/cmd/sandbox_session_test.go
+  s_9e9b2e21931298::t_225c44b8f49cd7 220-222,225-230
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "83b45cd7a6b5275a2db95c8e4d7c7b6a7896db11",
+  "prompts": {},
+  "sessions": {
+    "s_9e9b2e21931298": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd72f6dfeffejXeV04Yc59gnbJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

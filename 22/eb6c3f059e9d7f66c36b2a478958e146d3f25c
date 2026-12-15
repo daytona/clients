@@ -1,0 +1,31 @@
+sdk-go/internal/events/watch.go
+  s_4e3f9dcca99e0b::t_33b23cf9cc65bb 27-29,31-36
+sdk-go/internal/events/routing.go
+  s_382b9e2a2428d9::t_1d41a629b2ffb5 109-111
+sdk-go/internal/events/permanent_move_test.go
+  s_4e3f9dcca99e0b::t_ac3e49385c031e 106-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "22eb6c3f059e9d7f66c36b2a478958e146d3f25c",
+  "prompts": {},
+  "sessions": {
+    "s_382b9e2a2428d9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc43a90a8ffeCnD24G2N3LxCaA",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

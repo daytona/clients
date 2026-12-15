@@ -1,0 +1,63 @@
+sdk-go/batch_reads.go
+  s_4e3f9dcca99e0b::t_ef371c45621e0b 72-75,77-78,567-586,588-590
+sdk-go/confirm_batch.go
+  s_4e3f9dcca99e0b::t_75f15e22f0c74e 104-105,107
+sdk-go/sandbox_wait_socket_only_test.go
+  s_4e3f9dcca99e0b::t_a05e58550179d1 957-1028,1030
+sdk-python/tests/test_client_lifecycle_contract.py
+  s_4e3f9dcca99e0b::t_cf60197ad830a2 39,524-529,536-537
+changelog.d/822.changed.md
+  s_4e3f9dcca99e0b::t_74e52d030e5777 25-28
+sdk-go/sandbox_wait_events.go
+  s_4e3f9dcca99e0b::t_6df44d43a082a1 50-51,54,151,156,158,166,588,590-593
+  s_4e3f9dcca99e0b::t_ef371c45621e0b 229
+sdk-python/tests/test_wait_final_read.py
+  s_4e3f9dcca99e0b::t_396a691e2428cc 239-240
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_74e52d030e5777 1475
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_a1409a73458137 1251-1254,1258,1262,1264,1275,1277-1278,1280-1281
+  s_4e3f9dcca99e0b::t_6cd43f1b1cef81 1259
+  s_4e3f9dcca99e0b::t_2ecf0b54c84354 1255-1257,1260-1261,1263,1265-1274,1276,1279
+  s_4e3f9dcca99e0b::t_d5c00370ff6a97 1212-1250
+  s_4e3f9dcca99e0b::t_34ecdb330735ca 1304
+  s_4e3f9dcca99e0b::t_e898953b0ee007 1282-1303,1305-1306
+  s_4e3f9dcca99e0b::t_b74f08bc1d21d8 1307-1362
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_2de06ac4d31e21 2447,2449
+  s_4e3f9dcca99e0b::t_a985bc69f823a7 2700-2727
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_74e52d030e5777 1544
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_09f41505b1fbf6 2019-2043
+  s_4e3f9dcca99e0b::t_4db84fb8ec1c4e 802-803
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_c512e8ff08700f 288-291
+  s_4e3f9dcca99e0b::t_74e52d030e5777 264-265,269-271
+AGENTS.md
+  s_4e3f9dcca99e0b::t_74e52d030e5777 1099-1100,1104-1106,1252-1253
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_74e52d030e5777 489
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_3bdb28039249d1 1727-1730,1733-1741,1746
+sdk-typescript/tests/wait-final-read.test.ts
+  s_4e3f9dcca99e0b::t_396a691e2428cc 195-198
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_ebcf7255421ed7 1451-1456,1458-1461,1464
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "518a6b210cfe0529c876f7e81dea21f4e90f42e1",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

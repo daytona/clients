@@ -1,0 +1,19 @@
+cli/cmd/root.go
+  s_66021aee934a38::t_4679f46cdb9a31 134
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "492563372e04047916e426c54ad2b766c6293830",
+  "prompts": {},
+  "sessions": {
+    "s_66021aee934a38": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f4adffeAf7eDrpsYTIS1k",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

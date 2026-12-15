@@ -1,0 +1,31 @@
+sdk-python/tests/test_error_pickle.py
+  s_b8fe52a669feac::t_0a8d3c577e5aae 224-231,235-238
+  s_b8fe52a669feac::t_c87e3de0147091 232-234
+sdk-python/src/daytona/v2/errors.py
+  s_b8fe52a669feac::t_fc0ee4359a5f68 234-237
+  s_b8fe52a669feac::t_97b8ce883dfae0 241
+changelog.d/python-text-decode-error.fixed.md
+  s_b8fe52a669feac::t_7ab644734d25be 10-12
+AGENTS.md
+  s_b8fe52a669feac::t_7ab644734d25be 110-113
+sdk-python/README.md
+  s_b8fe52a669feac::t_7ab644734d25be 1799-1801
+changelog.d/read-text-invalid-utf8.breaking.md
+  s_b8fe52a669feac::t_a365de7eef4dcf 6-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b4bb755a7e42a78037ce5b1a7a1abd34f4e756b8",
+  "prompts": {},
+  "sessions": {
+    "s_b8fe52a669feac": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3f1f58affeq1cpCMUdjEQPUH",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

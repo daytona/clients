@@ -1,0 +1,99 @@
+sdk-python/tests/test_watch_transport.py
+  s_aa3deeb98a36b3::t_08afbcba51509e 20,336-337,351-369
+sdk-go/watch_test.go
+  s_aa3deeb98a36b3::t_06656acdcbd0db 177-183
+  s_aa3deeb98a36b3::t_0a4485b9471f1a 168-170
+  s_aa3deeb98a36b3::t_7bc3b5b9b9c89d 161-167,171-176,184-190
+changelog.d/read-text-invalid-utf8.changed.md
+  s_aa3deeb98a36b3::t_76a95a785ea883 1-8
+changelog.d/stream-drop-messages.fixed.md
+  s_aa3deeb98a36b3::t_76a95a785ea883 1-8
+sdk-go/transfer_download.go
+  s_aa3deeb98a36b3::t_0a4485b9471f1a 122,154-155,175-177,180,187,189,191
+  s_aa3deeb98a36b3::t_b907cbafcf22f4 117-118,123-125,172-174,178-179,181-186,188,190,192
+  s_aa3deeb98a36b3::t_3f86d93430df12 193
+sdk-go/inputs_messages_test.go
+  s_aa3deeb98a36b3::t_02cecc1f3edbfb 8-9
+  s_aa3deeb98a36b3::t_626e897f38a34f 149-166
+  s_aa3deeb98a36b3::t_1f87a98f4e460b 167-168
+sdk-python/README.md
+  s_aa3deeb98a36b3::t_7e83b11294fe90 1284-1287,1352-1353,1609-1612,1761
+sdk-python/src/daytona/v2/process.py
+  s_aa3deeb98a36b3::t_1e2b35df662430 156-159
+  s_aa3deeb98a36b3::t_eab3af3a044418 44,417-437,440
+sdk-python/tests/test_inputs_and_messages.py
+  s_aa3deeb98a36b3::t_18f0aff11829cc 167,173-185
+  s_aa3deeb98a36b3::t_08afbcba51509e 143-153,160-166,168-172,186-187
+  s_aa3deeb98a36b3::t_91f213108be15f 154-159
+sdk-typescript/src/v2/FileSystem.ts
+  s_aa3deeb98a36b3::t_3ee2f209a00317 364-367,370-375,516-517,750-753,756
+  s_aa3deeb98a36b3::t_f8be11edccdc14 409
+  s_aa3deeb98a36b3::t_8cc533efefeffa 691
+  s_aa3deeb98a36b3::t_4d3a3487524fff 197-198
+sdk-python/tests/test_toolbox_surface.py
+  s_aa3deeb98a36b3::t_cdf88c9297b615 1124,1126
+sdk-typescript/README.md
+  s_aa3deeb98a36b3::t_3a7b47a01648af 1180-1181
+  s_aa3deeb98a36b3::t_7e83b11294fe90 1118-1120,1535-1537,1677
+changelog.d/remove-recursive-boolean.fixed.md
+  s_aa3deeb98a36b3::t_76a95a785ea883 1-4
+sdk-typescript/tests/watch-transport.test.ts
+  s_aa3deeb98a36b3::t_4e519e917ff79a 218
+  s_aa3deeb98a36b3::t_cfa2dc4839d342 205-206,217,401
+sdk-python/src/daytona/v2/_sync/filesystem.py
+  s_aa3deeb98a36b3::t_12ebc05ae55488 78-79,221-224
+sdk-typescript/tests/inputs-and-messages.test.ts
+  s_aa3deeb98a36b3::t_4e519e917ff79a 113
+  s_aa3deeb98a36b3::t_ef1fe74f1b2046 93-112,114-129
+sdk-typescript/src/v2/filesystemTransfers.ts
+  s_aa3deeb98a36b3::t_c7c03f27a99050 50,191-195,198-200
+  s_aa3deeb98a36b3::t_e194d57c8aa387 90
+sdk-go/process_stream.go
+  s_aa3deeb98a36b3::t_53242510cd38d1 320-322,324-325,327-331,333-338,340-341
+  s_aa3deeb98a36b3::t_aa8c441f3296d5 332
+  s_aa3deeb98a36b3::t_d8a04a36910563 339
+  s_aa3deeb98a36b3::t_b907cbafcf22f4 214,319,323,326
+sdk-go/fs_read.go
+  s_aa3deeb98a36b3::t_b907cbafcf22f4 33-34,41
+sdk-go/fs_read_test.go
+  s_aa3deeb98a36b3::t_626e897f38a34f 65
+sdk-go/process_stream_test.go
+  s_aa3deeb98a36b3::t_0a4485b9471f1a 201-203
+  s_aa3deeb98a36b3::t_dffd7e04db2133 9
+  s_aa3deeb98a36b3::t_607154c19d1060 194-200,204-220
+  s_aa3deeb98a36b3::t_43c16c7f9f61d0 221
+changelog.d/download-to-directory.fixed.md
+  s_aa3deeb98a36b3::t_76a95a785ea883 1-5
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_aa3deeb98a36b3::t_8cc533efefeffa 137-138,148
+  s_aa3deeb98a36b3::t_4d3a3487524fff 29-32
+sdk-python/src/daytona/v2/_transport_errors.py
+  s_aa3deeb98a36b3::t_bc89028bef8475 33-46
+sdk-typescript/src/v2/http.ts
+  s_aa3deeb98a36b3::t_8cc533efefeffa 2113-2115,2117,2122,2128-2129,2131,2139
+sdk-go/watch_sse.go
+  s_aa3deeb98a36b3::t_53242510cd38d1 160
+sdk-python/src/daytona/v2/filesystem.py
+  s_aa3deeb98a36b3::t_b8bb81b23ab2f6 665
+  s_aa3deeb98a36b3::t_18f0aff11829cc 666-669,674
+  s_aa3deeb98a36b3::t_bc89028bef8475 71,973-974,988
+  s_aa3deeb98a36b3::t_1c154d97944a69 381-384,386-392,517-518
+  s_aa3deeb98a36b3::t_94ac8918691586 975-981
+  s_aa3deeb98a36b3::t_f8e461ce1a321a 530-532,559-560,1198-1199,1218-1219,1221-1225,1232-1237
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce23289065d8771b8e40f765f014ee2036476cf0",
+  "prompts": {},
+  "sessions": {
+    "s_aa3deeb98a36b3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3f02ffewwKRNV6xygg7UN",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

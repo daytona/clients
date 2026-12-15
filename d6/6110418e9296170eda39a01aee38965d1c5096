@@ -1,0 +1,32 @@
+cli/cmd/sandbox_ssh_flags_test.go
+  s_751ed13f736540::t_2b2f46c15489d8 41
+cli/cmd/sandbox_ssh_test.go
+  s_751ed13f736540::t_2b2f46c15489d8 39,89
+cli/cmd/sandbox_ssh_token_test.go
+  s_751ed13f736540::t_2b2f46c15489d8 34,99
+  s_751ed13f736540::t_da704458b1dd92 75
+cli/internal/toolbox/access_token_test.go
+  s_751ed13f736540::t_2b2f46c15489d8 103-104,120-127
+cli/cmd/sandbox_toolbox_token_test.go
+  s_751ed13f736540::t_2b2f46c15489d8 185-186,205-207,220
+cli/internal/toolbox/target_test.go
+  s_751ed13f736540::t_2b2f46c15489d8 215
+cli/internal/toolbox/access_token.go
+  s_751ed13f736540::t_2b2f46c15489d8 47,82-86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d66110418e9296170eda39a01aee38965d1c5096",
+  "prompts": {},
+  "sessions": {
+    "s_751ed13f736540": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd72fbb75ffegGYdbUg0cGMiev",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

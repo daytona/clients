@@ -1,0 +1,33 @@
+sdk-go/pkg/daytona/image.go
+  s_bee6014c32d9d5::t_4c6a7aba021bb0 145
+sdk-go/pkg/daytona/image_dockerfile_path_test.go
+  s_bee6014c32d9d5::t_4d4304c74fcac6 12,121-147,196-197
+sdk-go/pkg/daytona/object_storage.go
+  s_bee6014c32d9d5::t_4c6a7aba021bb0 246-248,294-295,399-401
+sdk-go/pkg/daytona/object_storage_dockerignore_test.go
+  s_bee6014c32d9d5::t_4d4304c74fcac6 17,185-186,265-266,268-270,274-310,312
+sdk-go/pkg/daytona/dockerignore.go
+  s_bee6014c32d9d5::t_4c6a7aba021bb0 386-388,435-439
+  s_bee6014c32d9d5::t_9844bc20d33081 440-441
+sdk-go/pkg/daytona/dockerfile_sources.go
+  s_bee6014c32d9d5::t_4c6a7aba021bb0 78,81-82,85,101-114
+  s_bee6014c32d9d5::t_0e4d29c647a33d 115-116
+sdk-go/pkg/daytona/object_storage_special_unix_test.go
+  s_bee6014c32d9d5::t_4d4304c74fcac6 1-105
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8ad9691c67a4413c621fcca5208dc20577011eac",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

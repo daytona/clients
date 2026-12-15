@@ -1,0 +1,21 @@
+sdk-typescript/README.md
+  s_fde21ccf5b6ab2::t_c0ba443f83b24b 1304-1306
+sdk-python/README.md
+  s_fde21ccf5b6ab2::t_c0ba443f83b24b 801-804
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "55bc247c146d78b4399e7ceb973a7836c54e2ecc",
+  "prompts": {},
+  "sessions": {
+    "s_fde21ccf5b6ab2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd7300a0fffeT5Gql85ZhyFQ19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

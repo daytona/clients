@@ -1,0 +1,32 @@
+changelog.d/sandbox-restart.added.md
+  s_fde21ccf5b6ab2::t_adfabf76bc76d7 1
+sdk-python/tests/test_sandbox_restart.py
+  s_fde21ccf5b6ab2::t_9c292da249840c 374-375
+  s_fde21ccf5b6ab2::t_adfabf76bc76d7 15,46-51,263-264,268
+  s_fde21ccf5b6ab2::t_3b6fc036d6a2ba 355,357,362
+sdk-go/sandbox_restart_test.go
+  s_fde21ccf5b6ab2::t_c7d72f8c5d4275 311-317,319-333,341-343
+  s_fde21ccf5b6ab2::t_f94c81c06ea585 318,334-340
+  s_fde21ccf5b6ab2::t_adfabf76bc76d7 99
+sdk-go/sandbox_wait_events.go
+  s_fde21ccf5b6ab2::t_2930452069f51a 158-163
+sdk-typescript/tests/sandbox-restart.test.ts
+  s_fde21ccf5b6ab2::t_3b6fc036d6a2ba 204-205,209
+  s_fde21ccf5b6ab2::t_9c292da249840c 216-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8f753e2e17fbf4aa920bbcf02085a31ae09487c1",
+  "prompts": {},
+  "sessions": {
+    "s_fde21ccf5b6ab2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd7300a0fffeT5Gql85ZhyFQ19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

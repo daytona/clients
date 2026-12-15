@@ -1,0 +1,36 @@
+upgrade/typescript/src/component-markup.ts
+  s_6423f285a2e300::t_01036bf02173a8 8-9,13,17-20,26-28,31-32,34-41,43-68
+cli/cmd/upgrade.go
+  s_6423f285a2e300::t_e03e683befe4db 92-94
+upgrade/typescript/README.md
+  s_6423f285a2e300::t_e03e683befe4db 36-53
+  s_6423f285a2e300::t_ec74c502402e03 54-58
+upgrade/typescript/tests/component-scripts.test.ts
+  s_6423f285a2e300::t_95b04f1eecbb1f 10,251,258,265-269,276-277,280-313,317-331
+  s_6423f285a2e300::t_333ea09913f850 278
+  s_6423f285a2e300::t_e1858eebc42977 15,314-316
+changelog.d/upgrade-component-scripts.added.md
+  s_6423f285a2e300::t_e03e683befe4db 6-9
+upgrade/typescript/src/run.ts
+  s_6423f285a2e300::t_b725e1f03ca877 11
+  s_6423f285a2e300::t_59e5e396efc948 22,153,199,217-232,235
+upgrade/typescript/src/components.ts
+  s_6423f285a2e300::t_012542aff5fa79 374-383,385-388,390-399,401-408,410-413
+  s_6423f285a2e300::t_5986277876ba91 400
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "28a839d74fd59b060d7ee0e4ad4b3ac3616fabf0",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

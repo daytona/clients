@@ -1,0 +1,25 @@
+AGENTS.md
+  s_369c2502586dbd::t_ca4b2218be77ee 321-323
+.github/workflows/sdk-ci.yaml
+  s_369c2502586dbd::t_7b141375cc6cef 132-136
+changelog.d/v0-object-store-environment.fixed.md
+  s_369c2502586dbd::t_1b61c7f5cc768d 11-14
+docs/adr/0004-version-namespaces-and-v0-migration.md
+  s_369c2502586dbd::t_f54b60ecd24da4 53-54
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1a5b8f4d93d9301ad94cdc6c59f69e33fdd98959",
+  "prompts": {},
+  "sessions": {
+    "s_369c2502586dbd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8aa2627affdi3qGY0c4Ag8JUV",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

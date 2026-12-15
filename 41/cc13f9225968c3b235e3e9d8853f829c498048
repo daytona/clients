@@ -1,0 +1,23 @@
+sdk-python/tests/test_v0_bundle.py
+  s_369c2502586dbd::t_a1c0a63cd6a4c3 445-453,511,577-659
+sdk-python/tests/test_v0_bundle_environment.py
+  s_369c2502586dbd::t_dae27ca1c8be4f 207,210-257,262,270-271,287
+scripts/bundle_v0_python_environment.py
+  s_369c2502586dbd::t_77e5876312b54f 22-25
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "41cc13f9225968c3b235e3e9d8853f829c498048",
+  "prompts": {},
+  "sessions": {
+    "s_369c2502586dbd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8aa2627affdi3qGY0c4Ag8JUV",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

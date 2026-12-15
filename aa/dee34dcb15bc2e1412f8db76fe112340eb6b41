@@ -1,0 +1,23 @@
+changelog.d/cli-preview-url-expiry.added.md
+  s_8cf91ded6a712d::t_5f5bba30c3e449 2-5
+changelog.d/cli-secret-set-update.fixed.md
+  s_8cf91ded6a712d::t_5f5bba30c3e449 7-10
+changelog.d/cli-secret-set-create-race.fixed.md
+  s_8cf91ded6a712d::t_5f5bba30c3e449 4-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aadee34dcb15bc2e1412f8db76fe112340eb6b41",
+  "prompts": {},
+  "sessions": {
+    "s_8cf91ded6a712d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd312a766ffeQaOWyasXR6dZUf",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

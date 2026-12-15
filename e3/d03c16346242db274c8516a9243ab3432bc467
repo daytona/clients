@@ -1,0 +1,27 @@
+cli/cmd/secret.go
+  s_8cf91ded6a712d::t_852992bda44bcf 40
+  s_8cf91ded6a712d::t_698d122c4a5b26 92-100
+changelog.d/cli-secret-set-update.fixed.md
+  s_8cf91ded6a712d::t_852992bda44bcf 5-8
+cli/README.md
+  s_8cf91ded6a712d::t_852992bda44bcf 552-555
+cli/cmd/secret_registry_more_test.go
+  s_8cf91ded6a712d::t_4a277083bef084 39-50,53
+  s_8cf91ded6a712d::t_763b0614182117 34-38,51-52,54-57
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e3d03c16346242db274c8516a9243ab3432bc467",
+  "prompts": {},
+  "sessions": {
+    "s_8cf91ded6a712d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd312a766ffeQaOWyasXR6dZUf",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

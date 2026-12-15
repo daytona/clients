@@ -1,0 +1,16 @@
+cli/internal/mcp/httpserve/calls.go
+  h_e7759ddd73fa65 137-138,140
+cli/internal/mcp/httpserve/observability_test.go
+  h_e7759ddd73fa65 208-229
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1ba62ff40648bdee09fe01d4e098b91f694267b",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

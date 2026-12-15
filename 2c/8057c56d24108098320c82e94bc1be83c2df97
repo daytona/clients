@@ -1,0 +1,23 @@
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_ccfe67ccbfc3fd 480
+sdk-python/src/daytona/v2/__init__.py
+  s_4e3f9dcca99e0b::t_4544cf5f807168 312
+sdk-python/tests/test_mcp.py
+  s_4e3f9dcca99e0b::t_8a4f42a9710331 6,192-217
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2c8057c56d24108098320c82e94bc1be83c2df97",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

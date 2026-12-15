@@ -1,0 +1,20 @@
+cli/internal/app/workload_exchange_test.go
+  s_751ed13f736540::t_5909e20e8363ad 28-29,32,81-83,106-108,110-111,114-115,130-136,139
+  s_751ed13f736540::t_96e0ee11109bd0 1-27,30-31,33-80,84-105,109,112-113,116-129,137-138,140-145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b1fc8ca6968034fde8408e68dc747cc6a19ccdb1",
+  "prompts": {},
+  "sessions": {
+    "s_751ed13f736540": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd72fbb75ffegGYdbUg0cGMiev",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

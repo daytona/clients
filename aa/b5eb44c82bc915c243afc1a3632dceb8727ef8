@@ -1,0 +1,25 @@
+sdk-go/sandbox_restart_test.go
+  s_fde21ccf5b6ab2::t_a1e8988e298916 422-424
+  s_fde21ccf5b6ab2::t_17eb99b3d57f7c 379,381,411,416,421,427,431-456
+  s_fde21ccf5b6ab2::t_541c87b560bf2e 13,371-378,380,382-410,412-415,417-420,425-426,428-430
+sdk-python/tests/test_sandbox_restart.py
+  s_fde21ccf5b6ab2::t_65a2fb074dfc07 501-559
+sdk-typescript/tests/sandbox-restart.test.ts
+  s_fde21ccf5b6ab2::t_67a94863b7c8d3 300-344
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "aab5eb44c82bc915c243afc1a3632dceb8727ef8",
+  "prompts": {},
+  "sessions": {
+    "s_fde21ccf5b6ab2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd7300a0fffeT5Gql85ZhyFQ19",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

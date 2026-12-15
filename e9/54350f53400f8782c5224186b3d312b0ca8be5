@@ -1,0 +1,23 @@
+cli/cmd/sandbox_create_gpu_test.go
+  s_60f09fdc50f530::t_b10a48ad43b087 248
+changelog.d/cli-create-gpu.added.md
+  s_60f09fdc50f530::t_3bc285dbcc790f 8-11
+cli/internal/toolbox/signing.go
+  s_60f09fdc50f530::t_b10a48ad43b087 22,69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e954350f53400f8782c5224186b3d312b0ca8be5",
+  "prompts": {},
+  "sessions": {
+    "s_60f09fdc50f530": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99c8aa00ffezshLDdx2Q4D4fO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

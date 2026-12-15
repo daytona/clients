@@ -1,0 +1,35 @@
+cli/internal/mcp/tools/sandboxes.go
+  s_b6f582e1b85723::t_dfc7e5ecd1947b 28,42-45
+cli/cmd/sandbox_create_gpu_test.go
+  s_b6f582e1b85723::t_f6c924b97a95c5 13
+  s_b6f582e1b85723::t_bbf737cbaa242a 210,256-299
+  s_b6f582e1b85723::t_ccd930e1d06f08 300
+cli/README.md
+  s_b6f582e1b85723::t_f8df76006a760c 497-503
+cli/cmd/sandbox_display.go
+  s_b6f582e1b85723::t_dfc7e5ecd1947b 54-56,105-116
+  s_b6f582e1b85723::t_5920e45ada5556 117
+cli/internal/mcp/tools/sandboxes_gpu_test.go
+  s_b6f582e1b85723::t_bbf737cbaa242a 42-73
+cli/cmd/sandbox_create_gpu.go
+  s_b6f582e1b85723::t_bbf737cbaa242a 16-18
+  s_b6f582e1b85723::t_dfc7e5ecd1947b 27
+changelog.d/cli-gpu-type.added.md
+  s_b6f582e1b85723::t_dfa43c797bc9f5 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "97fc5dd288bf1e02b499e0db3a047140a0c3e56f",
+  "prompts": {},
+  "sessions": {
+    "s_b6f582e1b85723": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d865461f8ffeKYbYO4QYollM4u",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,127 @@
+mcp/sandboxtest/process_home_test.go
+  s_c29cb738890f01::t_ea19b3850e0991 1-50
+mcp/sandboxtest/process_logs.go
+  s_c29cb738890f01::t_191f7fcbef587f 69,91-93,96-98,118
+mcp/sandboxtools/process_wait.go
+  s_da7e5e567e8340::t_1e410a23f93f69 51
+mcp/internal/compatcheck/output_test.go
+  s_ca6bee33464d9d::t_6c75c4a69d309f 1-22,24-26,28-30,32-34,36-38,40-42,44-46,48-50,52-54,56-58,60-62,64-66,68-70,72-74,76-122
+  s_ca6bee33464d9d::t_e47d2a6cc4dc03 23,27,31,35,39,43,47,51,55,59,63,67,71,75
+mcp/sandboxtools/read_file_test.go
+  s_da7e5e567e8340::t_184f8d5d8576d9 74,88-90
+mcp/sandboxtest/process_escalation_test.go
+  s_c29cb738890f01::t_33683a598bdef4 79-100
+  s_c29cb738890f01::t_2ac2ff0558fd50 26,57
+  s_c29cb738890f01::t_68402572672199 1-25,27-56,58-78
+mcp/sandboxtools/codes.go
+  s_da7e5e567e8340::t_1e410a23f93f69 34
+mcp/sandboxtest/process_stream_cursor_test.go
+  s_c29cb738890f01::t_5795ab37384526 1-53
+mcp/sandboxtools/edit_excerpts_test.go
+  s_da7e5e567e8340::t_410f5b08c9a3c9 57-71
+mcp/sandboxtools/paths.go
+  s_da7e5e567e8340::t_1e410a23f93f69 28-33,35,44
+  s_da7e5e567e8340::t_6e84bc9b444ab2 34
+  s_da7e5e567e8340::t_a26a311d8f4b1c 36
+mcp/sandboxtest/process_name_test.go
+  s_c29cb738890f01::t_3d1db90f4c4a8a 1-29,31-46
+  s_c29cb738890f01::t_59dc24b8d7f231 30
+mcp/sandboxtools/process_exec_directory.go
+  s_da7e5e567e8340::t_1e410a23f93f69 32
+mcp/sandboxtools/process_cursor_cycle_test.go
+  s_c29cb738890f01::t_7edd4f6d0ae39d 16
+  s_da7e5e567e8340::t_53a4d353744ab6 12,43
+  s_da7e5e567e8340::t_27b8890505af43 45-48,50-53
+  s_da7e5e567e8340::t_68a4594a2e8323 1-11,13-15,17-42,44,49,54-58
+mcp/sandboxtools/process_output_read.go
+  s_da7e5e567e8340::t_184f8d5d8576d9 15,19-22
+mcp/sandboxtools/process_output_window.go
+  s_da7e5e567e8340::t_79add948763f12 67,75-76,79-83,87-93
+mcp/sandboxtest/process_create.go
+  s_c29cb738890f01::t_ef5c801a8b2be9 10,19-20
+  s_c29cb738890f01::t_d941e434944fb4 103-104
+  s_c29cb738890f01::t_bf259c0abaf90a 122-133
+  s_c29cb738890f01::t_59dc24b8d7f231 27-30,136-145,147-152,155-157
+mcp/sandboxtest/daemon.go
+  s_c29cb738890f01::t_005d9680386eb6 59-60,100,105-106
+  s_c29cb738890f01::t_0c010dbdda66d4 61,101-104
+mcp/sandboxtest/process_escalation.go
+  s_c29cb738890f01::t_0c010dbdda66d4 10,12-14
+  s_c29cb738890f01::t_005d9680386eb6 1-9,11,15-41
+mcp/sandboxtools/read_text_line.go
+  s_da7e5e567e8340::t_184f8d5d8576d9 58-59,62,64-65,69,73-77,79,82
+mcp/sandboxtest/process_command_shape_test.go
+  s_c29cb738890f01::t_60745dee4430a2 1-44
+mcp/sandboxtools/delivery_hints_test.go
+  s_da7e5e567e8340::t_24d3d750baa0f0 65-82
+  s_da7e5e567e8340::t_68a4594a2e8323 1-64
+mcp/sandboxtools/errors.go
+  s_da7e5e567e8340::t_79add948763f12 73,90-92,97-101,119-123,129-131,133-135,137
+  s_da7e5e567e8340::t_53a4d353744ab6 116-117
+  s_c29cb738890f01::t_4d71bb06dbfc78 118
+mcp/sandboxtools/process_wait_test.go
+  s_da7e5e567e8340::t_410f5b08c9a3c9 63-64
+mcp/sandboxtools/read_file.go
+  s_da7e5e567e8340::t_1e410a23f93f69 49-50,54,59
+mcp/sandboxtest/process_control.go
+  s_c29cb738890f01::t_005d9680386eb6 44-46,61
+mcp/sandboxtools/edit_excerpts.go
+  s_da7e5e567e8340::t_1e410a23f93f69 6-9,46-49
+  s_c29cb738890f01::t_e64b11566fc21b 50
+mcp/sandboxtools/process_exec_directory_test.go
+  s_da7e5e567e8340::t_79add948763f12 126,128-130,135-137
+mcp/sandboxtools/read_text.go
+  s_da7e5e567e8340::t_184f8d5d8576d9 30,35-38,113-115
+mcp/sandboxtools/path_test.go
+  s_da7e5e567e8340::t_410f5b08c9a3c9 111-112,131-145
+  s_da7e5e567e8340::t_16baeaf633b1f2 146-148
+mcp/sandboxtools/windows_paths.go
+  s_da7e5e567e8340::t_1e410a23f93f69 19-23
+  s_da7e5e567e8340::t_53a4d353744ab6 28-33,35-36
+mcp/sandboxtools/output_alloc_test.go
+  s_da7e5e567e8340::t_184f8d5d8576d9 1-19,21-24
+  s_c29cb738890f01::t_d8b4113b4af864 20
+mcp/sandboxtest/process_stream.go
+  s_c29cb738890f01::t_191f7fcbef587f 35
+mcp/sandboxtools/files_regression_test.go
+  s_da7e5e567e8340::t_24d3d750baa0f0 7,58-82
+  s_da7e5e567e8340::t_410f5b08c9a3c9 1-6,8-57,83
+mcp/sandboxtools/edit_file.go
+  s_da7e5e567e8340::t_53a4d353744ab6 63-65,70,87-108
+  s_c29cb738890f01::t_dee8abc6c40a2e 109-110
+mcp/sandboxtools/testdata/tools.json
+  s_c29cb738890f01::t_7edd4f6d0ae39d 628-630
+  s_c29cb738890f01::t_7500a799d0603b 627
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "77d200c8183268f9dd63cfb3659cb7d7774b809a",
+  "prompts": {},
+  "sessions": {
+    "s_c29cb738890f01": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc7747a3ffeH0AuN8ghMnRWUv",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_ca6bee33464d9d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc77011effeyV2j4E8Mx8CZ2I",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_da7e5e567e8340": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc77cfb4ffeoAaHm39mVXqL6h",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

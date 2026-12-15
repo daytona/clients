@@ -1,0 +1,19 @@
+sdk-typescript/scripts/build-v0.mjs
+  s_5f44fcdb6b7ecc::t_e070932a4c1371 120,122-126
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c535219cb7c5903c89434443bc866ad7158b7aa2",
+  "prompts": {},
+  "sessions": {
+    "s_5f44fcdb6b7ecc": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3c2d2caffedhaVuT8Oa1cw2G",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

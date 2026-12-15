@@ -1,0 +1,47 @@
+sdk-go/pkg/daytona/dockerfile_sources.go
+  s_bee6014c32d9d5::t_b5c446918e1452 21-23
+  s_bee6014c32d9d5::t_7840451ff3e5a3 123,142,146,234-235,241,248,259
+  s_bee6014c32d9d5::t_133d04fc587b11 1-7,9-14,16-20,25-122,124-141,143-145,147-156,158-161,163-191,194-196,198-233,236-240,242,244-247,249-253,255-258,260-267,269-280
+  s_bee6014c32d9d5::t_a28e9d239a693d 8,15,24,157,162,192-193,197,243,254,268
+sdk-go/pkg/daytona/dockerignore_test.go
+  s_bee6014c32d9d5::t_162ac3f9f25fb3 359-367
+  s_bee6014c32d9d5::t_dfed9487ac832d 1-358,368-482
+sdk-go/pkg/daytona/client.go
+  s_bee6014c32d9d5::t_83f7868f433600 1087-1089
+sdk-go/pkg/daytona/image_dockerfile_path_test.go
+  s_bee6014c32d9d5::t_175e8d809c3191 1-185,193-233
+  s_bee6014c32d9d5::t_1517f5de68c828 186-192
+sdk-go/pkg/daytona/snapshot.go
+  s_bee6014c32d9d5::t_83f7868f433600 380-382
+sdk-go/pkg/daytona/dockerignore.go
+  s_bee6014c32d9d5::t_0488b10886d8c0 1-182,185-447
+  s_bee6014c32d9d5::t_7017e31d8482a1 183-184
+sdk-go/pkg/daytona/object_storage_dockerignore_test.go
+  s_bee6014c32d9d5::t_5280fdaba7841b 1-275
+  s_bee6014c32d9d5::t_85ff817de5d361 276-278
+sdk-go/pkg/daytona/object_storage.go
+  s_bee6014c32d9d5::t_159706426c9848 156-164,170-188,207-214,326-332,336,456-500
+  s_bee6014c32d9d5::t_618993baecc39e 501
+sdk-go/pkg/options/image.go
+  s_bee6014c32d9d5::t_da92a98eecf9f0 94-113
+sdk-go/pkg/daytona/image.go
+  s_bee6014c32d9d5::t_7840451ff3e5a3 146
+  s_bee6014c32d9d5::t_da92a98eecf9f0 9,11-13,16,52-55,111-145,147-180
+  s_bee6014c32d9d5::t_c901c70a1746f4 181-182
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fc332da5f9a5691c8ee1ffd1213cb2a36dbbda86",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

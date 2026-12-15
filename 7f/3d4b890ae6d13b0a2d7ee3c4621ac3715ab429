@@ -1,0 +1,14 @@
+sdk-go/README.md
+  h_e7759ddd73fa65 283-286
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7f3d4b890ae6d13b0a2d7ee3c4621ac3715ab429",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+sdk-python/gen/gen_sync.py
+  s_53922531801f39::t_5af2b27d33ccb5 109,117-121,127-137,890-893
+sdk-python/src/daytona/v2/_sync/interpreter.py
+  s_53922531801f39::t_5af2b27d33ccb5 14,21-24
+  s_53922531801f39::t_2d41087cb4e91b 25
+sdk-python/src/daytona/v2/_sync/services.py
+  s_53922531801f39::t_5af2b27d33ccb5 14,43-46
+  s_53922531801f39::t_c97773efc2c5c4 47
+sdk-python/src/daytona/v2/_sync/computer_use.py
+  s_53922531801f39::t_5af2b27d33ccb5 14-15,25-28
+  s_53922531801f39::t_df7494d719dcf3 29
+sdk-python/src/daytona/v2/_sync/session.py
+  s_53922531801f39::t_5af2b27d33ccb5 14,22-25
+  s_53922531801f39::t_535b08b80cf10f 26
+sdk-python/src/daytona/v2/_sync/sandbox_volumes.py
+  s_53922531801f39::t_5af2b27d33ccb5 14,20-23
+  s_53922531801f39::t_2b646aee74be79 24
+sdk-python/src/daytona/v2/_sync/ports.py
+  s_53922531801f39::t_5af2b27d33ccb5 14,20-23
+  s_53922531801f39::t_f904dc7a50c283 24
+sdk-python/src/daytona/v2/_sync/types.py
+  s_53922531801f39::t_5af2b27d33ccb5 14,22-25
+  s_53922531801f39::t_75ef2e0b9e5709 26
+sdk-python/src/daytona/v2/_sync/computer_use_services.py
+  s_53922531801f39::t_5af2b27d33ccb5 14,42-45
+  s_53922531801f39::t_efc4c2fb838afd 46
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_53922531801f39::t_5af2b27d33ccb5 14,45-48
+  s_53922531801f39::t_94b5ad84f72e78 49
+sdk-python/src/daytona/v2/_sync/docker.py
+  s_53922531801f39::t_5af2b27d33ccb5 14-15,21-24
+  s_53922531801f39::t_0e4dbb06d245c5 25
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_53922531801f39::t_5af2b27d33ccb5 15,47-50
+  s_53922531801f39::t_84c4463d78ae58 51
+sdk-python/src/daytona/v2/_sync/filesystem.py
+  s_53922531801f39::t_5af2b27d33ccb5 15,34-37
+  s_53922531801f39::t_73d0fb75abf581 38
+sdk-python/src/daytona/v2/_sync/git.py
+  s_53922531801f39::t_5af2b27d33ccb5 14,20-23
+  s_53922531801f39::t_e85f6ad9c84337 24
+sdk-python/src/daytona/v2/_sync/process.py
+  s_53922531801f39::t_5af2b27d33ccb5 15,40-43
+  s_53922531801f39::t_6f0a8a6e419808 44
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2f0d819c6314ed19d7c70134047d73f1eaf49103",
+  "prompts": {},
+  "sessions": {
+    "s_53922531801f39": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3a072f6ffeEyW0bRhnKUl2Yb",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,30 @@
+mcp/sandboxtools/run.go
+  s_465f5accae048b::t_166b1e0b830e9d 104-109,115,117-119
+mcp/DEVELOPMENT.md
+  s_465f5accae048b::t_78eb436e22acc7 107-111
+mcp/sandboxtools/scan_limits_test.go
+  s_465f5accae048b::t_114e5d3b74fe8e 162-164
+  s_465f5accae048b::t_f63bb40e5edc74 7,9
+  s_465f5accae048b::t_713842c71f7586 101-161,165-167
+mcp/sandboxtools/scan_value.go
+  s_465f5accae048b::t_db6b49f9b8651a 10-13
+mcp/sandboxtools/scan.go
+  s_465f5accae048b::t_88a7c4a9d29016 42-45
+  s_465f5accae048b::t_d11590de26fcd3 24
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d7b3ce53c329ac7dbef207b54281f102c7a59642",
+  "prompts": {},
+  "sessions": {
+    "s_465f5accae048b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_e2c06f6bdffeL34M85LSi3yIL1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

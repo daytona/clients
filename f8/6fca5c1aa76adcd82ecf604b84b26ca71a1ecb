@@ -1,0 +1,126 @@
+sdk-python/src/daytona/v2/daytona.py
+  s_ef19355ec9cc59::t_28650436c15964 112,273-274
+sdk-typescript/tests/malformed-responses.test.ts
+  s_ef19355ec9cc59::t_d69dd2d605f218 36-38
+sdk-typescript/src/v2/index.ts
+  s_ef19355ec9cc59::t_bb1b136d8f38eb 79-80,84
+sdk-python/src/daytona/v2/_sync/services.py
+  s_ef19355ec9cc59::t_ef3c3e402a54f5 384-389,395-400,402-404,580-640,642
+  s_ef19355ec9cc59::t_6678667fd818ac 641,643-644
+sdk-typescript/src/v2/Volume.ts
+  s_ef19355ec9cc59::t_de58f9742bba16 58,60-87,110-111,255,259,265,284-285,287-293,295-297,299-304,306-318
+  s_ef19355ec9cc59::t_fd4b1daabc6513 286
+  s_ef19355ec9cc59::t_329563fdce33d3 256-258,294,298,305
+  s_ef19355ec9cc59::t_c63572faa8c096 260
+  s_ef19355ec9cc59::t_be4913d73bb3b4 319-320
+sdk-typescript/src/v2/gen/api-types.ts
+  s_ef19355ec9cc59::t_de58f9742bba16 79-81,98
+changelog.d/sdk-registries.added.md
+  s_ef19355ec9cc59::t_3720b56e5e5751 1-8
+sdk-python/src/daytona/v2/__init__.py
+  s_ef19355ec9cc59::t_4ee054e20601ae 310,316,367-369,727-732
+  s_ef19355ec9cc59::t_19ea76a0bb13f5 180
+sdk-typescript/tests/list-pages.test.ts
+  s_ef19355ec9cc59::t_d69dd2d605f218 25
+sdk-go/registry.go
+  s_ef19355ec9cc59::t_db9c2ed86be3c8 1-81,84-114,117-136,139,143-163,212-227
+  s_ef19355ec9cc59::t_e9b30daf3552cf 82-83,115-116,140-142,164-211
+  s_ef19355ec9cc59::t_1d455363b128fc 137-138
+sdk-python/tests/test_services_contract.py
+  s_ef19355ec9cc59::t_b109be0815146e 403,411
+sdk-typescript/src/v2/Daytona.ts
+  s_ef19355ec9cc59::t_0dc7f24c7566b9 19,46-47,88
+sdk-python/src/daytona/v2/_exports.py
+  s_ef19355ec9cc59::t_4ee054e20601ae 334-339
+sdk-typescript/tests/registries-and-bucket-volumes.test.ts
+  s_ef19355ec9cc59::t_8372cbd8f369cb 1-73,75-85,100-210
+  s_ef19355ec9cc59::t_329563fdce33d3 86-99
+  s_ef19355ec9cc59::t_44e12a01ab28f6 74
+sdk-typescript/src/v2/Registries.ts
+  s_ef19355ec9cc59::t_fd4b1daabc6513 145
+  s_ef19355ec9cc59::t_b3529da026ef40 122,128,175
+  s_ef19355ec9cc59::t_c278d7c7f0ab4e 1-121,123-127,129-132,134,138-144,146-174,176-177
+  s_ef19355ec9cc59::t_0dc7f24c7566b9 133,135-137
+sdk-go/volume.go
+  s_ef19355ec9cc59::t_9f10f9ee81cd9b 41-42,45,47-101,109-113,126-128,131-132,134-138,140-142,144-145,147,253-255,274-284,289-293
+  s_ef19355ec9cc59::t_e9b30daf3552cf 102-108,114-125,133,139,143,146,148
+  s_ef19355ec9cc59::t_1d455363b128fc 129-130
+sdk-typescript/README.md
+  s_ef19355ec9cc59::t_a0ef9057f2e46e 382-383,385-400
+sdk-python/tests/test_client_lifecycle_contract.py
+  s_ef19355ec9cc59::t_b109be0815146e 335
+sdk-typescript/tests/internal-construction.test.ts
+  s_ef19355ec9cc59::t_d69dd2d605f218 6,8
+sdk-python/tests/test_namespace_credential_inspection.py
+  s_ef19355ec9cc59::t_b109be0815146e 22,33,77,79
+sdk-typescript/tests/credential-inspection.test.ts
+  s_ef19355ec9cc59::t_d69dd2d605f218 21,36,258
+sdk-typescript/tests/transport-url-diagnostics.test.ts
+  s_ef19355ec9cc59::t_d69dd2d605f218 15,36
+sdk-python/src/daytona/v2/_api_core.py
+  s_ef19355ec9cc59::t_f472a207316e13 59-60,191-205,207-209,560-574
+  s_ef19355ec9cc59::t_69cd01758278bf 206
+  s_ef19355ec9cc59::t_118d33d59250fa 575-576
+sdk-python/tests/test_malformed_responses.py
+  s_ef19355ec9cc59::t_f295bb92738702 26
+  s_ef19355ec9cc59::t_b109be0815146e 68-83
+AGENTS.md
+  s_ef19355ec9cc59::t_1e68ed4c1f0e23 467,701-703,711-713
+sdk-python/src/daytona/v2/registry.py
+  s_ef19355ec9cc59::t_c81e7674393622 1-8
+sdk-python/gen/gen_sync.py
+  s_ef19355ec9cc59::t_28650436c15964 79
+sdk-go/README.md
+  s_ef19355ec9cc59::t_e4b5c758b5aeba 299-329
+sdk-go/registry_example_test.go
+  s_ef19355ec9cc59::t_a3bd30233319e7 1-59
+sdk-python/tests/test_registries_and_bucket_volumes.py
+  s_ef19355ec9cc59::t_f295bb92738702 1-18,20-21,23-159,174-348
+  s_ef19355ec9cc59::t_493ac8e96be971 19,22,160-173
+sdk-go/registry_model.go
+  s_ef19355ec9cc59::t_db9c2ed86be3c8 1-93
+sdk-go/volume_bucket_test.go
+  s_ef19355ec9cc59::t_c99c215ea4525b 1-83,85-90
+  s_ef19355ec9cc59::t_8d1af803218295 84
+sdk-go/registry_test.go
+  s_ef19355ec9cc59::t_9f211be5a5c66d 1-102,104-109,111-115,117-121,123-194,196-227
+  s_ef19355ec9cc59::t_8d1af803218295 195
+  s_ef19355ec9cc59::t_f617416c723df1 103,110,116,122
+sdk-python/README.md
+  s_ef19355ec9cc59::t_07eea002e39f9b 627-645
+  s_ef19355ec9cc59::t_a0ef9057f2e46e 522,690-714
+changelog.d/sdk-bucket-volumes.added.md
+  s_ef19355ec9cc59::t_3720b56e5e5751 1-9
+sdk-python/src/daytona/v2/types.py
+  s_ef19355ec9cc59::t_4a90eb33fd2b70 676-722
+sdk-python/src/daytona/v2/services.py
+  s_ef19355ec9cc59::t_c63572faa8c096 1008
+  s_ef19355ec9cc59::t_4a764388156132 79,985,991-996,1005-1007,1009-1014,1033-1034,1053-1095
+  s_ef19355ec9cc59::t_db7f7ac1bfdfc0 1579-1581,1584-1586
+  s_ef19355ec9cc59::t_8a13c61df7a13c 34-35,65,94,100,1559-1564,1566-1578,1582-1583,1587-1656
+  s_ef19355ec9cc59::t_c81e7674393622 1565
+  s_ef19355ec9cc59::t_c73269f4f004c5 1096-1097
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_ef19355ec9cc59::t_ef3c3e402a54f5 29,79-83
+  s_ef19355ec9cc59::t_81e89f4dc878b4 84
+sdk-python/src/daytona/v2/_sync/__init__.py
+  s_ef19355ec9cc59::t_ef3c3e402a54f5 49,79,113
+sdk-typescript/tests/platform-options.test.ts
+  s_ef19355ec9cc59::t_d69dd2d605f218 11,23,30-32
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f86fca5c1aa76adcd82ecf604b84b26ca71a1ecb",
+  "prompts": {},
+  "sessions": {
+    "s_ef19355ec9cc59": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd64084affeFDJWAHH566Tujh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,21 @@
+sdk-typescript/tests/listing-handles.test.ts
+  s_25db0be8d4beee::t_a1f0b9c478afe5 240-241
+sdk-python/tests/test_listing_handles.py
+  s_25db0be8d4beee::t_a1f0b9c478afe5 388-392,404
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e5977674d83638151fcf738bc78d23dee172d9b2",
+  "prompts": {},
+  "sessions": {
+    "s_25db0be8d4beee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdadb67effeK1EzV9N4RqeywK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

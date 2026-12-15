@@ -1,0 +1,19 @@
+cli/cmd/upgrade.go
+  s_d8d5064d794cc3::t_3165b801269f57 90-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5624b02e7d082de52b154287819e59df347e2013",
+  "prompts": {},
+  "sessions": {
+    "s_d8d5064d794cc3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd0029e3ffe18ZIEVVG4Hixmv",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

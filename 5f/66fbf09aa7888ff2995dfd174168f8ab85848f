@@ -1,0 +1,70 @@
+cli/cmd/org.go
+  s_992d527d5736db::t_9dcba084177946 136-137
+cli/cmd/invite.go
+  s_992d527d5736db::t_f55f21fdaf579a 131-135,160
+cli/cmd/member_test.go
+  s_992d527d5736db::t_3fd54f59f22f61 37-38
+  s_992d527d5736db::t_c75f5d361ff398 24,62,143
+cli/cmd/role.go
+  s_992d527d5736db::t_ab02e8c227f5c3 8-9,18,353,372-373,383,405,427-428,438-439,441,444
+  s_992d527d5736db::t_7fe82d81c67788 7,10-12,14-16,27-203,205-208,210-299,302-348,355-371,374-382,384-386,390-404,406-426,429-437,440,442-443,445-454
+  s_992d527d5736db::t_081745ebf07dd8 387-389
+  s_992d527d5736db::t_158f8942fb1e84 349-352,354
+cli/cmd/service_account.go
+  s_992d527d5736db::t_f55f21fdaf579a 44-46,53,129-131,141
+cli/cmd/login_only_test.go
+  s_992d527d5736db::t_c75f5d361ff398 312-313,321,333
+cli/internal/mgmt/client_roles.go
+  s_992d527d5736db::t_4e99cee2793f8b 1-86
+cli/internal/mgmt/client_regions.go
+  s_992d527d5736db::t_44f7482097375b 1-143
+cli/README.md
+  s_992d527d5736db::t_3cb177c65b6ff3 482,487,845-846,855-857,980-981
+  s_992d527d5736db::t_d45cca00d18e57 417-459
+cli/cmd/member.go
+  s_992d527d5736db::t_f55f21fdaf579a 62,87-89,105
+changelog.d/cli-org-regions.added.md
+  s_992d527d5736db::t_5c042f647cc555 1-8
+cli/cmd/login_only.go
+  s_992d527d5736db::t_b5ea70fc8392b6 7,22-24,27-28,44-52,101-107,111,114,117,122
+cli/cmd/blank_args_test.go
+  s_992d527d5736db::t_c75f5d361ff398 103
+cli/cmd/contract_fixtures_test.go
+  s_992d527d5736db::t_c75f5d361ff398 24,26-38,41-47,49-51
+  s_992d527d5736db::t_081745ebf07dd8 6-7,39-40
+  s_992d527d5736db::t_8631282e509fab 48
+  s_992d527d5736db::t_c5423df030867a 25
+cli/cmd/org_region.go
+  s_992d527d5736db::t_9dcba084177946 14,311
+  s_992d527d5736db::t_3c3ac1369e826d 1-13,15-199,202-310,312-700
+  s_992d527d5736db::t_081745ebf07dd8 200-201
+cli/cmd/invite_test.go
+  s_992d527d5736db::t_c75f5d361ff398 133
+cli/cmd/role_test.go
+  s_992d527d5736db::t_80ab18089f1cf0 1-183,185-216,218-232
+  s_992d527d5736db::t_a38d58a9c4d1db 184,217
+cli/cmd/cli_contract_test.go
+  s_992d527d5736db::t_c75f5d361ff398 230
+changelog.d/cli-custom-roles.added.md
+  s_992d527d5736db::t_5c042f647cc555 1-8
+cli/cmd/org_region_test.go
+  s_992d527d5736db::t_1bea85766e939b 1-277
+cli/cmd/key_test.go
+  s_992d527d5736db::t_a3d4fe51d2f1e0 64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5f66fbf09aa7888ff2995dfd174168f8ab85848f",
+  "prompts": {},
+  "sessions": {
+    "s_992d527d5736db": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd8adaf1ffefGoGjXPxgf712h",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

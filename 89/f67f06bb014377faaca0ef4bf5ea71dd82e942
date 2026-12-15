@@ -1,0 +1,25 @@
+examples/python/test_examples.py
+  s_0497953b3a61e6::t_724a6c78193cc4 1095-1096,1164-1165,1169-1171,1174,1179-1193
+examples/typescript/examples.test.ts
+  s_0497953b3a61e6::t_b54c8c0dd89185 398-400,403,452-463
+examples/volumes_share.py
+  s_0497953b3a61e6::t_fa1b9393d70427 31,49-63,73,75-77,91,95-96,118,130,142
+examples/volumes_share.ts
+  s_0497953b3a61e6::t_bc442a4297b6f6 43-57,67-69,80,85,108,121,135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "89f67f06bb014377faaca0ef4bf5ea71dd82e942",
+  "prompts": {},
+  "sessions": {
+    "s_0497953b3a61e6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd3126610ffeYvGPkQ60ISAq6v",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

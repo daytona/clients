@@ -1,0 +1,29 @@
+cli/internal/mcp/apitools/budget.go
+  s_74c1c2ba308243::t_3a0fdbfdeb12a0 251,295-298,302-308
+cli/internal/mcp/apitools/budget_work_test.go
+  s_382b9e2a2428d9::t_1f5abbe5c9d316 161-183
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cee3e16daea11476689be9a6e1422da7fb1b1309",
+  "prompts": {},
+  "sessions": {
+    "s_382b9e2a2428d9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc43a90a8ffeCnD24G2N3LxCaA",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_74c1c2ba308243": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc2fac2acffeliIKUBsIzRz3T5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

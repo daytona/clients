@@ -1,0 +1,40 @@
+changelog.d/desktop-resolution-status.added.md
+  s_22c385da9a60a8::t_4066f39f004c4a 4-5
+sdk-typescript/tests/unit.test.ts
+  s_22c385da9a60a8::t_050b1b93a53370 12570,12578,12583
+sdk-go/computer_use_status.go
+  s_22c385da9a60a8::t_4066f39f004c4a 103-104
+sdk-typescript/src/v2/ComputerUse.ts
+  s_22c385da9a60a8::t_024def0355d4a0 74-76
+  s_22c385da9a60a8::t_4066f39f004c4a 72-73
+sdk-python/tests/test_desktop.py
+  s_22c385da9a60a8::t_050b1b93a53370 366
+sdk-go/computer_use_settings_test.go
+  s_22c385da9a60a8::t_fb834855368d45 9,11-12,189,319-343
+sdk-typescript/src/v2/ComputerUseTypes.ts
+  s_22c385da9a60a8::t_4066f39f004c4a 35-37,58-60,81-83,104-106,135-137
+sdk-typescript/tests/desktop-environment.test.ts
+  s_22c385da9a60a8::t_fb834855368d45 72
+sdk-typescript/src/v2/ComputerUseNamespaces.ts
+  s_22c385da9a60a8::t_050b1b93a53370 124,140
+sdk-python/src/daytona/v2/computer_use_types.py
+  s_22c385da9a60a8::t_4066f39f004c4a 96-98,115-117,134-136,153-155,180-182
+sdk-go/computer_use.go
+  s_22c385da9a60a8::t_99ccd289eca2cc 159,183-190
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "204f93bbb4f78d20c3a374162d8ba2077968097d",
+  "prompts": {},
+  "sessions": {
+    "s_22c385da9a60a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb7f528ffetVZJUeyKUkXdpe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

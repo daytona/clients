@@ -1,0 +1,24 @@
+sdk-typescript/src/__tests__/DockerIgnore.test.ts
+  s_485bdeea37ca40::t_a34693152cfd6f 130-131
+  s_485bdeea37ca40::t_35acfadb254322 137,143,145-154,157,159-160,162-163,167,169-170,172-173,177,179-180,182-183,187,189-190,192-193,197,199-200,202-203,205-314
+sdk-python/tests/test_dockerignore.py
+  s_485bdeea37ca40::t_a34693152cfd6f 104-105,113,119,121-130,133,135-136,138-139,143,145-146,148-149,153,155-156,158-159,163,165-166,168-169,173,175-176,178-179,181-290
+sdk-python/src/daytona/_utils/dockerignore.py
+  s_485bdeea37ca40::t_a34693152cfd6f 38-39,41-42,216,256-260,280-283
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e1c4d5087129b82143dd0bde5a18ad80963d2d7e",
+  "prompts": {},
+  "sessions": {
+    "s_485bdeea37ca40": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd640c00ffemI248sQejXIdTp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

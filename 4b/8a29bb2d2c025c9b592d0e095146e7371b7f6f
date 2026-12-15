@@ -1,0 +1,24 @@
+sdk-ruby/lib/daytona/utils/go_regexp.rb
+  s_bee6014c32d9d5::t_cfb1a6307b6977 134
+  s_bee6014c32d9d5::t_5a6e97cede6f9b 132-133,135,139-140
+  s_bee6014c32d9d5::t_144f80d3590353 57-61,265-267,272-274,277-284,286-287
+sdk-ruby/spec/daytona/docker_ignore_spec.rb
+  s_bee6014c32d9d5::t_cfb1a6307b6977 344,350-352,358-363,372-379
+  s_bee6014c32d9d5::t_ade50e653e6253 343,345-349,353-357,364-371
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "4b8a29bb2d2c025c9b592d0e095146e7371b7f6f",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

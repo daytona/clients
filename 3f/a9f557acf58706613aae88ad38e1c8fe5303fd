@@ -1,0 +1,22 @@
+sdk-typescript/src/v2/ProcessExitAction.ts
+  h_5fc330b445be98 1-73
+sdk-typescript/src/v2/Sandbox.ts
+  h_5fc330b445be98 30-31,1260-1284
+sdk-typescript/src/v2/gen/api-types.ts
+  h_5fc330b445be98 25-29
+sdk-typescript/src/v2/index.ts
+  h_5fc330b445be98 81
+sdk-typescript/tests/processExitAction.test.ts
+  h_5fc330b445be98 1-109
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3fa9f557acf58706613aae88ad38e1c8fe5303fd",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

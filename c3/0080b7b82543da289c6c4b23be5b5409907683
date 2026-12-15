@@ -1,0 +1,53 @@
+cli/cmd/sandbox_exec_test.go
+  s_c116763a0a6931::t_2d3c9f8776c306 212-246
+cli/internal/toolbox/process_stream_reset_test.go
+  s_c116763a0a6931::t_91370f3bd81dfe 1-184
+cli/internal/toolbox/process_stream.go
+  s_c116763a0a6931::t_3f8c7701bbb291 12,89,91-102,172-231
+  s_c116763a0a6931::t_cddeaa9de89001 232
+sdk-go/exec_stream_reset_test.go
+  s_c116763a0a6931::t_ada50bcd22477e 1-17,19-87,89-97,99-108,110-120,122-134,137-163,165-182
+  s_c116763a0a6931::t_078bdd072d02da 18,135-136,164
+  s_c116763a0a6931::t_f1e4a331fae17a 88,98,109,121
+cli/cmd/sandbox_session.go
+  s_c116763a0a6931::t_e600b498f5eb83 231
+sdk-go/run_code_delivery_test.go
+  s_c116763a0a6931::t_5d6d2f9de4ad73 178-185
+cli/internal/toolbox/sse.go
+  s_c116763a0a6931::t_3f8c7701bbb291 28-34,49,72
+changelog.d/exec-stream-reset.fixed.md
+  s_c116763a0a6931::t_1797275cec7d4a 1-9
+sdk-go/exec_stream.go
+  s_c116763a0a6931::t_078bdd072d02da 134-136,146-149,151,163,165-181,183-196,198-199,202,223
+  s_c116763a0a6931::t_edf7752452c4f8 112,115-133,138-140,142-143,150,152,156-162,164,203-222
+  s_c116763a0a6931::t_0188145ff854e3 137,145,153-155
+sdk-go/exec_stream_failure_test.go
+  s_c116763a0a6931::t_858cdf24fe56c2 31-34,37-43,65-66
+  s_c116763a0a6931::t_5d6d2f9de4ad73 21,23-24,76,78-79,90,92-95,113-114
+cli/cmd/sandbox_exec.go
+  s_c116763a0a6931::t_e600b498f5eb83 9,160,176-192
+  s_c116763a0a6931::t_464d647f6f9383 193-194
+sdk-go/exec.go
+  s_c116763a0a6931::t_df21303b9a1762 49,53-54
+sdk-go/run_code.go
+  s_c116763a0a6931::t_ef8e79635956ee 24-28
+sdk-go/run_code_collect.go
+  s_c116763a0a6931::t_8286d9a2ecaecc 111-112,114,117,121-123
+  s_c116763a0a6931::t_636889f7e3090f 124-128,130
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c30080b7b82543da289c6c4b23be5b5409907683",
+  "prompts": {},
+  "sessions": {
+    "s_c116763a0a6931": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f0d9ffeOsW7dq2P7md87s",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+changelog.d/cli-version-skew-prerelease-api.fixed.md
+  s_66021aee934a38::t_8ef0071c1075aa 3-7
+cli/README.md
+  s_66021aee934a38::t_461378c9a62ed2 193-194
+cli/cmd/version_test.go
+  s_66021aee934a38::t_8ef0071c1075aa 246-248
+cli/cmd/version.go
+  s_66021aee934a38::t_8ef0071c1075aa 160,225-239,242-243
+  s_66021aee934a38::t_0a169ff8a49eed 240-241,244-246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5da6728337808aaa8df21e7c67b4beaca22ef54a",
+  "prompts": {},
+  "sessions": {
+    "s_66021aee934a38": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce81f4adffeAf7eDrpsYTIS1k",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

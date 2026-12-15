@@ -1,0 +1,26 @@
+sdk-go/pty_connection.go
+  s_b57125d64fafb3::t_f84841226ec39d 37-38,40,43,46-48,72-73,75,96-98,128,173,175,224,227,254
+  s_b57125d64fafb3::t_ea10e968f850a9 80-83,86-88,232-234,241-244,261-268
+  s_b57125d64fafb3::t_bd30acd7982c4f 101-103,152-154
+  s_b57125d64fafb3::t_e41ded5e89521a 269-270
+sdk-go/pty_replay_test.go
+  s_b57125d64fafb3::t_57c30f0347b682 15,226-254
+  s_b57125d64fafb3::t_cc92276ad1c40e 255,357-451
+  s_b57125d64fafb3::t_665abb070eb0b2 256
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c66a0e525543f3c34bcf2a553d84b9682ac4aed5",
+  "prompts": {},
+  "sessions": {
+    "s_b57125d64fafb3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3853ffe6oHkTASOzg8aMz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

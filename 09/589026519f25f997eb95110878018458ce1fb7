@@ -1,0 +1,27 @@
+sdk-go/pkg/daytona/sandbox.go
+  s_ece58d2efdecae::t_b776f1245b5957 2165-2166
+sdk-java/src/main/java/io/daytona/sdk/Sandbox.java
+  s_ece58d2efdecae::t_4cb5f3d3b24d70 574-576
+sdk-ruby/lib/daytona/sandbox.rb
+  s_ece58d2efdecae::t_8fd099b6cb6cc7 322-323
+sdk-typescript/src/Sandbox.ts
+  s_ece58d2efdecae::t_93a3dc32d1be0f 1306-1307,1316-1318
+sdk-typescript/src/__tests__/Sandbox.test.ts
+  s_ece58d2efdecae::t_3bd1301f1a2171 760
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "09589026519f25f997eb95110878018458ce1fb7",
+  "prompts": {},
+  "sessions": {
+    "s_ece58d2efdecae": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbdd3ab75ffen6jkOoHlJiRzMT",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

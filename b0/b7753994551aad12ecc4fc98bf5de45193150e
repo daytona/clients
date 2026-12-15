@@ -1,0 +1,18 @@
+cli/README.md
+  h_e7759ddd73fa65 687-689
+cli/internal/mcp/httpserve/admission.go
+  h_e7759ddd73fa65 23-25
+cli/internal/mcp/httpserve/admission_test.go
+  h_e7759ddd73fa65 348-382
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b0b7753994551aad12ecc4fc98bf5de45193150e",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

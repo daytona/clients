@@ -1,0 +1,46 @@
+sdk-typescript/src/ComputerUse.ts
+  s_485bdeea37ca40::t_11342754a07016 644-646,649-651,669-674,681-686,697-700,720-723
+sdk-go/pkg/daytona/computer_use.go
+  s_485bdeea37ca40::t_9bec7d62b90425 1107-1113,1116-1118,1151-1158,1168-1170,1190-1194,1220-1224
+  s_485bdeea37ca40::t_fc82c1b44f4228 1114-1115
+sdk-ruby/lib/daytona/computer_use.rb
+  s_485bdeea37ca40::t_835541c01b3b0f 735-737,740-742,759-765,772-777,787-790,808-811
+sdk-python/src/daytona/_async/computer_use.py
+  s_485bdeea37ca40::t_957fbfc2300ba8 774-776,787-791,808-814,828-832,843-846,871-873
+  s_485bdeea37ca40::t_800306b477e22c 874
+sdk-go/pkg/daytona/computer_use_test.go
+  s_485bdeea37ca40::t_6578fa82cab4d9 9,18,414-449
+  s_485bdeea37ca40::t_b7cd5170bba190 450
+cli/mcp/tools/computer_use_recording.go
+  s_485bdeea37ca40::t_e433672b1e1f83 107
+sdk-java/src/main/java/io/daytona/sdk/ComputerUse.java
+  s_485bdeea37ca40::t_8cca3767fefb27 669,680-683,686-689,699-714,726-729,739-742
+sdk-python/src/daytona/_sync/computer_use.py
+  s_485bdeea37ca40::t_957fbfc2300ba8 773-775,786-790,807-813,827-831,842-845,870-872
+  s_485bdeea37ca40::t_42ba1d715e0ac0 873
+sdk-typescript/src/__tests__/DaytonaError.test.ts
+  s_485bdeea37ca40::t_135790a6e987ab 279-300
+sdk-ruby/spec/daytona/computer_use_spec.rb
+  s_485bdeea37ca40::t_835541c01b3b0f 821-846
+sdk-python/tests/test_computer_use.py
+  s_485bdeea37ca40::t_ddd905fe1bcb16 9-10,341-401
+sdk-java/src/test/java/io/daytona/sdk/ComputerUseTest.java
+  s_485bdeea37ca40::t_d013bb3dc76e9c 6,45,233-256
+  s_485bdeea37ca40::t_2827eb3ee00741 257
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d235295c4dfdf0ac23ee01b48f6504b1f182bfcb",
+  "prompts": {},
+  "sessions": {
+    "s_485bdeea37ca40": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd640c00ffemI248sQejXIdTp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,23 @@
+cli/README.md
+  s_6423f285a2e300::t_60c339508a27ec 861-862,884-887
+cli/cmd/blank_args_test.go
+  s_6423f285a2e300::t_2b28c9f6eb708f 104,131
+docs/RELEASING.md
+  s_6423f285a2e300::t_d67f2795b4377d 220
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b55cc7c0590c51ad4ea04fa1b310e8e48459276d",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

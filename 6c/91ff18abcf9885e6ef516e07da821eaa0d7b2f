@@ -1,0 +1,47 @@
+sdk-typescript/tests/artifact-deadlines.test.ts
+  s_b0580a62936daf::t_869f96b8d70086 15,24,56-70
+  s_2d53c3b9c6eb68::t_6224a8da49a38f 71-79
+sdk-typescript/src/v2/artifactOptions.ts
+  s_b0580a62936daf::t_059dca71a48532 88
+  s_b0580a62936daf::t_5fba99fc07976b 52,62,89
+sdk-typescript/src/v2/Daytona.ts
+  s_b0580a62936daf::t_5fba99fc07976b 353-359
+sdk-typescript/tests/build-create-budget.test.ts
+  s_b0580a62936daf::t_e98574dc945419 1-5,7-16,18-20,22-24,26-29,31-34,44-73,75-142,146-147,149-158,161-163,167-211,253-255,278
+  s_b0580a62936daf::t_6cf2ed5a689218 21,25,30,35,74,256-277
+  s_b0580a62936daf::t_02b234e7d49743 279-292
+  s_b0580a62936daf::t_082b523f9a8431 143-145,148
+  s_b0580a62936daf::t_7b2fe96319711d 159-160,164-165
+  s_b0580a62936daf::t_8630951a7097f6 6,17,36-43,166,212-252
+sdk-typescript/src/v2/clientCreate.ts
+  s_b0580a62936daf::t_059dca71a48532 153,156-164,173-176,180-187,197,199-201,204-205,209,215,221-223
+  s_b0580a62936daf::t_b79ca28c58d12d 190,198,211-212,214
+  s_b0580a62936daf::t_5fba99fc07976b 188,202-203,208,210
+sdk-typescript/src/v2/Images.ts
+  s_b0580a62936daf::t_059dca71a48532 292-293
+  s_b0580a62936daf::t_5fba99fc07976b 282-291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6c91ff18abcf9885e6ef516e07da821eaa0d7b2f",
+  "prompts": {},
+  "sessions": {
+    "s_2d53c3b9c6eb68": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae4317ffeCzlm5nsZPewCHH",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_b0580a62936daf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae6293ffecoYXBuZTBctAUh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

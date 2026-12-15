@@ -1,0 +1,1257 @@
+cli/cmd/mcp_streams_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-36
+cli/internal/mcp/creds/cache_refresh.go
+  s_452c5947994872::t_f91754dbe10f86 1-89
+cli/internal/mcp/server/server_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-65
+cli/internal/mcp/httpserve/query_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-118
+mcp/sandboxtools/doc.go
+  s_452c5947994872::t_f91754dbe10f86 1-34
+.github/workflows/ci-passed-rerun.yaml
+  s_452c5947994872::t_f91754dbe10f86 26
+mcp/sandboxtools/process_exec_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-266
+mcp/sandboxtools/codes.go
+  s_452c5947994872::t_f91754dbe10f86 1-52
+cli/internal/mcp/creds/cache_transport.go
+  s_452c5947994872::t_f91754dbe10f86 1-21
+cli/internal/workload/resolve_sandbox_test.go
+  s_452c5947994872::t_08180c619aa1b0 47,84,113,135,218
+sdk-go/image_parse_test.go
+  s_452c5947994872::t_08180c619aa1b0 94,96-97,99,115-158
+mcp/sandboxtools/instructions.go
+  s_452c5947994872::t_f91754dbe10f86 1-144
+cli/internal/mcp/httpserve/policy_cors_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-121
+cli/internal/mcp/apitools/search_schema.go
+  s_452c5947994872::t_f91754dbe10f86 1-113
+cli/internal/mcp/httpserve/policy_authority_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-35
+scripts/ax-evals/mcp-hook.test.js
+  s_452c5947994872::t_f91754dbe10f86 1-164
+scripts/sdk-go-publish_test.sh
+  s_452c5947994872::t_f91754dbe10f86 121,270,276
+cli/cmd/search_first_test.go
+  s_452c5947994872::t_08180c619aa1b0 29,42,69,90
+cli/hack/mcpgen/constraints_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-66
+cli/internal/mcp/tools/sandbox_lifecycle_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-330
+sdk-python/src/daytona/v2/_gen/api/models/image_list_item.py
+  s_452c5947994872::t_08180c619aa1b0 43,69,128-132,186
+cli/hack/mcpgen/main.go
+  s_452c5947994872::t_f91754dbe10f86 1-88
+cli/internal/mcp/apitools/lifecycle.go
+  s_452c5947994872::t_f91754dbe10f86 1-101
+cli/internal/mcp/creds/hosted_inflight_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-85
+cli/internal/mcp/tools/metadata.go
+  s_452c5947994872::t_f91754dbe10f86 1-99
+mcp/sandboxtools/process_record_duplicate_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-97
+mcp/sandboxtools/process_cursor_decode.go
+  s_452c5947994872::t_f91754dbe10f86 1-101
+cli/README.md
+  s_452c5947994872::t_08180c619aa1b0 126,213-219,272-278,574,1232-1234
+  s_452c5947994872::t_f91754dbe10f86 60-64,643-901
+  s_452c5947994872::t_d67b7e27a8baff 902
+cli/internal/mcp/apitools/integration_lifecycle_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-133
+mcp/sandboxtest/contract_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-87
+scripts/mcp-publish-proxy-cases.sh
+  s_452c5947994872::t_f91754dbe10f86 1-69
+cli/internal/mcp/tools/file_links.go
+  s_452c5947994872::t_f91754dbe10f86 1-110
+mcp/sandboxtools/process_output_hostile_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-82
+cli/cmd/mcp.go
+  s_452c5947994872::t_f91754dbe10f86 1-103
+cli/internal/mcp/toolbox/guard_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-70
+cli/internal/mcp/server/isolation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-79
+mcp/sandboxtools/process_exec_cancel_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-70
+cli/internal/mcp/apitools/harness_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-168
+mcp/sandboxtools/info.go
+  s_452c5947994872::t_f91754dbe10f86 1-141
+cli/internal/mcp/tools/sandbox.go
+  s_452c5947994872::t_f91754dbe10f86 1-194
+mcp/sandboxtools/process_output_metadata_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-56
+cli/internal/mcp/tools/sandbox_limits_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-130
+sdk-typescript/src/v2/gen/api-types.ts
+  s_452c5947994872::t_08180c619aa1b0 49-50
+cli/internal/mcp/creds/cache_permissions_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-118
+docs/VERSIONING.md
+  s_452c5947994872::t_f91754dbe10f86 280-305
+contract/api-openapi.json
+  s_452c5947994872::t_08180c619aa1b0 2096-2099,2119-2120,3785-3792,4174-4181,8323-8326,8337-8338
+sdk-typescript/tests/artifact-models.test.ts
+  s_452c5947994872::t_08180c619aa1b0 53-68
+cli/internal/mcp/tools/create_secrets.go
+  s_452c5947994872::t_f91754dbe10f86 1-96
+mcp/sandboxtools/read_file_image.go
+  s_452c5947994872::t_f91754dbe10f86 1-82
+sdk-python/src/daytona/v2/mcp.py
+  s_452c5947994872::t_f91754dbe10f86 1-96
+cli/internal/mcp/apitools/integration_schema_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-100
+cli/hack/mcpgen/constraints.go
+  s_452c5947994872::t_f91754dbe10f86 1-26
+cli/internal/mcp/sandboxtoken/verifier.go
+  s_452c5947994872::t_f91754dbe10f86 1-254
+cli/internal/mcp/toolbox/retry_header_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-31
+scripts/ax-evals/ax-evals.test.js
+  s_452c5947994872::t_f91754dbe10f86 10,18,84,91-94,178,220,253,257-259
+mcp/sandboxtools/process_list_bounds_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-151
+mcp/sandboxtools/process_record_scan.go
+  s_452c5947994872::t_f91754dbe10f86 1-153
+mcp/internal/compatcheck/contract.go
+  s_452c5947994872::t_f91754dbe10f86 1-170
+sdk-go/image_builds_test.go
+  s_452c5947994872::t_08180c619aa1b0 1-278
+cli/internal/mcp/sandboxtoken/keyset.go
+  s_452c5947994872::t_f91754dbe10f86 1-239
+cli/internal/mcp/httpserve/memlimit_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-217
+mcp/sandboxtools/process_wait_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-125
+cli/internal/mcp/tools/register.go
+  s_452c5947994872::t_f91754dbe10f86 1-112
+cli/internal/mcp/httpserve/admission_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-948
+cli/hack/mcpgen/runtime.go.tmpl
+  s_452c5947994872::t_f91754dbe10f86 1-128
+mcp/sandboxtools/scan_string.go
+  s_452c5947994872::t_f91754dbe10f86 1-131
+cli/hack/mcpgen/testdata/contract.json
+  s_452c5947994872::t_f91754dbe10f86 1-138
+mcp/sandboxtest/inprocess_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-71
+sdk-python/tests/test_image_builds.py
+  s_452c5947994872::t_08180c619aa1b0 1-283
+cli/internal/mcp/apitools/filter_enum.go
+  s_452c5947994872::t_f91754dbe10f86 1-74
+cli/internal/mcp/creds/oauth_jwt.go
+  s_452c5947994872::t_f91754dbe10f86 1-103
+cli/internal/mcp/creds/oauth_replay_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-81
+mcp/sandboxtools/scan_container.go
+  s_452c5947994872::t_f91754dbe10f86 1-122
+cli/internal/mcp/apitools/integration_http_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-118
+.github/workflows/sdk_publish.yaml
+  s_452c5947994872::t_f91754dbe10f86 7-9,38,45-48,142,246-248,337-346,460-462,584,625-627,690,719-721,834-855,1098-1126,1261,1280,1372-1373,1392,1672-1694,2028-2065,2068,2101-2106,2182-2184,2200
+cli/internal/mcp/server/testdata/project.json
+  s_452c5947994872::t_f91754dbe10f86 1-1206
+cli/internal/mcp/tools/list_fallback.go
+  s_452c5947994872::t_f91754dbe10f86 1-195
+mcp/sandboxtest/handlers.go
+  s_452c5947994872::t_f91754dbe10f86 1-165
+cli/internal/mcp/tools/list_search_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-138
+mcp/sandboxtest/process_log_fixtures.go
+  s_452c5947994872::t_f91754dbe10f86 1-69
+mcp/sandboxtools/results_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-121
+sdk-go/images_example_test.go
+  s_452c5947994872::t_08180c619aa1b0 77-103
+cli/internal/mcp/apitools/budget_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-232
+cli/internal/mcp/apitools/redaction.go
+  s_452c5947994872::t_f91754dbe10f86 1-48
+cli/internal/mcp/sandboxtoken/sandboxid.go
+  s_452c5947994872::t_f91754dbe10f86 1-77
+cli/internal/mcp/apitools/search_schema_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-106
+cli/hack/mcpgen/reference_siblings_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-46
+upgrade/python/pyproject.toml
+  s_452c5947994872::t_08180c619aa1b0 22
+cli/internal/mcp/apitools/integration_parameters_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-108
+mcp/sandboxtools/process_output_replay.go
+  s_452c5947994872::t_f91754dbe10f86 1-87
+cli/internal/mcp/apitools/retry_header_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-32
+cli/internal/mcp/tools/list_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-159
+cli/internal/mcp/httpserve/policy_wrap.go
+  s_452c5947994872::t_f91754dbe10f86 1-49
+cli/internal/mcp/httpserve/listen_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-90
+cli/internal/mcp/apitools/integration_redaction_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-52
+cli/internal/mcp/server/options.go
+  s_452c5947994872::t_f91754dbe10f86 1-53
+mcp/sandboxtools/output_alloc_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-24
+cli/hack/mcpgen/contract_validation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-38
+cli/internal/mcp/server/redaction_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-151
+cli/internal/mcp/creds/apikey_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-190
+mcp/internal/compatcheck/schema.go
+  s_452c5947994872::t_f91754dbe10f86 1-389
+cli/internal/mcp/creds/apikey_budget.go
+  s_452c5947994872::t_f91754dbe10f86 1-74
+cli/cmd/ga2_contract_test.go
+  s_452c5947994872::t_08180c619aa1b0 47,144,342,439
+cli/cmd/sandbox_cursor_more_test.go
+  s_452c5947994872::t_08180c619aa1b0 22
+cli/internal/mcp/creds/cache_concurrency_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-77
+cli/internal/mcp/tools/project_protocol_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-165
+cli/internal/mcp/httpserve/config.go
+  s_452c5947994872::t_f91754dbe10f86 1-65
+cli/cmd/mcp_serve_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-192
+mcp/sandboxtools/protocol_files_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-120
+cli/internal/mcp/relay/target_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-101
+mcp/sandboxtest/process_stream.go
+  s_452c5947994872::t_f91754dbe10f86 1-132
+cli/internal/mcp/server/results.go
+  s_452c5947994872::t_f91754dbe10f86 1-89
+scripts/contract_deployed.py
+  s_452c5947994872::t_f91754dbe10f86 28-31,481-482
+sdk-go/internal/gen/api/models.gen.go
+  s_452c5947994872::t_08180c619aa1b0 2981-2986,3805-3810,3995-4000,6158-6161
+  s_452c5947994872::t_8bd7d946fff8a7 6162
+cli/internal/mcp/creds/oauth_lifetime_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-146
+mcp/sandboxtools/instructions_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-141
+scripts/ax-evals/setup/mcp-config.cjs
+  s_452c5947994872::t_f91754dbe10f86 1-56
+cli/internal/mcp/creds/cache_profile_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-193
+cli/internal/mcp/server/middleware.go
+  s_452c5947994872::t_f91754dbe10f86 1-227
+cli/internal/mcp/creds/oauth_verify_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-102
+mcp/internal/compatcheck/output_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-122
+mcp/sandboxtools/write_file.go
+  s_452c5947994872::t_f91754dbe10f86 1-109
+cli/internal/mcp/creds/apikey_isolation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-139
+mcp/sandboxtest/request_validation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-93
+cli/internal/mcp/httpserve/metadata.go
+  s_452c5947994872::t_f91754dbe10f86 1-143
+cli/internal/mcp/apitools/integration_mac_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-171
+cli/internal/mcp/creds/cache_identity_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-62
+cli/internal/mcp/relay/isolation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-171
+mcp/sandboxtools/definitions_process.go
+  s_452c5947994872::t_f91754dbe10f86 1-110
+cli/internal/mcp/httpserve/transport_concurrency_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-64
+mcp/sandboxtools/process_output_read.go
+  s_452c5947994872::t_f91754dbe10f86 1-158
+cli/internal/mcp/httpserve/api_transport.go
+  s_452c5947994872::t_f91754dbe10f86 1-50
+scripts/ax-evals/setup/mcp-agent.cjs
+  s_452c5947994872::t_f91754dbe10f86 1-27
+mcp/sandboxtools/definitions_files.go
+  s_452c5947994872::t_f91754dbe10f86 1-128
+mcp/sandboxtools/state_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-163
+cli/internal/mcp/tools/project_limits_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-135
+cli/internal/mcp/server/testdata/project-tools.json
+  s_452c5947994872::t_f91754dbe10f86 1-644
+.github/workflows/cli-ci.yaml
+  s_452c5947994872::t_f91754dbe10f86 8,15
+cli/internal/mcp/creds/redaction_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-142
+cli/internal/mcp/apitools/errors.go
+  s_452c5947994872::t_f91754dbe10f86 1-177
+cli/internal/mcp/creds/cache_errors.go
+  s_452c5947994872::t_f91754dbe10f86 1-8
+mcp/sandboxtools/process_record_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-166
+mcp/sandboxtools/process_cleanup.go
+  s_452c5947994872::t_f91754dbe10f86 1-104
+cli/internal/mcp/httpserve/images_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-127
+sdk-typescript/src/v2/types.ts
+  s_452c5947994872::t_08180c619aa1b0 16-18,1646-1692
+  s_452c5947994872::t_b3207abea58ed2 1693
+cli/internal/mcp/tools/project_contract_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-167
+cli/internal/mcp/creds/oauth_config_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-58
+cli/internal/mcp/toolbox/transport_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-157
+cli/internal/mcp/tools/create_permissions_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-92
+mcp/sandboxtest/transport_cancel_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-44
+cli/internal/mcp/toolbox/isolation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-41
+cli/internal/mcp/creds/oauth_concurrency_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-55
+cli/internal/mcp/tools/links_metadata_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-117
+cli/internal/mcp/creds/apikey_route_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-89
+cli/internal/mcp/creds/oauth_exchange.go
+  s_452c5947994872::t_f91754dbe10f86 1-137
+cli/cmd/project_budget_test.go
+  s_452c5947994872::t_08180c619aa1b0 245
+cli/internal/mcp/httpserve/policy_caller_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-110
+mcp/sandboxtest/concurrency_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-137
+cli/internal/mcp/tools/working_directory_ttl_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-76
+mcp/sandboxtools/cleanup_schedule.go
+  s_452c5947994872::t_f91754dbe10f86 1-167
+sdk-typescript/package.json
+  s_452c5947994872::t_08180c619aa1b0 145-150
+mcp/sandboxtools/process_exec_directory.go
+  s_452c5947994872::t_f91754dbe10f86 1-37
+mcp/sandboxtools/registration_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-49
+cli/internal/api/client_test.go
+  s_452c5947994872::t_f91754dbe10f86 208-240
+mcp/sandboxtest/process_control.go
+  s_452c5947994872::t_f91754dbe10f86 1-164
+cli/internal/mcp/apitools/deps.go
+  s_452c5947994872::t_f91754dbe10f86 1-28
+cli/internal/mcp/relay/transport.go
+  s_452c5947994872::t_f91754dbe10f86 1-137
+cli/internal/mcp/sandboxtoken/verifier_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-439
+mcp/sandboxtools/process_output_empty_page_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-56
+cli/internal/mcp/tools/sandbox_preparation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-84
+mcp/sandboxtools/scan_value.go
+  s_452c5947994872::t_f91754dbe10f86 1-86
+cli/cmd/org_limits_test.go
+  s_452c5947994872::t_08180c619aa1b0 304,320
+mcp/sandboxtest/filesystem_empty_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-24
+scripts/ax-evals/mcp.test.js
+  s_452c5947994872::t_f91754dbe10f86 1-332
+cli/cmd/region.go
+  s_452c5947994872::t_08180c619aa1b0 46,63-64,74-79,86-89,92-93
+cli/internal/mcp/tools/links_protocol_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-158
+cli/hack/mcpgen/schema.go
+  s_452c5947994872::t_f91754dbe10f86 1-206
+cli/internal/mcp/tools/round2_links_list_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-60
+cli/internal/mcp/toolbox/outcome_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-119
+sdk-go/image_build.go
+  s_452c5947994872::t_08180c619aa1b0 1-282
+mcp/sandboxtools/process_kill_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-219
+mcp/sandboxtools/definitions.go
+  s_452c5947994872::t_f91754dbe10f86 1-63
+cli/internal/mcp/toolbox/outcome.go
+  s_452c5947994872::t_f91754dbe10f86 1-108
+mcp/sandboxtest/process_code_validation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-62
+mcp/sandboxtools/process_output_parse_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-380
+cli/internal/mcp/server/apitools.go
+  s_452c5947994872::t_f91754dbe10f86 1-28
+mcp/sandboxtools/scan_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-164
+changelog.d/821-mcp-sandbox-tools.added.md
+  s_452c5947994872::t_f91754dbe10f86 1-4
+cli/internal/mcp/tools/working_directory_invalidation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-71
+mcp/sandboxtools/errors.go
+  s_452c5947994872::t_f91754dbe10f86 1-181
+mcp/sandboxtest/contract_head_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-29
+sdk-python/src/daytona/v2/_exports.py
+  s_452c5947994872::t_f91754dbe10f86 12-14
+  s_452c5947994872::t_08180c619aa1b0 157-159,161
+cli/internal/mcp/server/transport.go
+  s_452c5947994872::t_f91754dbe10f86 1-143
+mcp/sandboxtools/paths.go
+  s_452c5947994872::t_f91754dbe10f86 1-108
+cli/internal/mcp/tools/harness_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-126
+cli/internal/mcp/tools/sandbox_fallback_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-131
+upgrade/scripts/publish-channels.test.mjs
+  s_452c5947994872::t_f91754dbe10f86 51-54,57
+cli/internal/mcp/creds/oauth_jwks_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-88
+cli/internal/mcp/server/clipped_error_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-66
+mcp/sandboxtools/cleanup_schedule_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-124
+mcp/sandboxtools/instructions_template.go
+  s_452c5947994872::t_f91754dbe10f86 1-72
+cli/cmd/image_test.go
+  s_452c5947994872::t_08180c619aa1b0 54,77,93
+cli/internal/mcp/apitools/integration_contract_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-158
+mcp/sandboxtools/process_list_page.go
+  s_452c5947994872::t_f91754dbe10f86 1-82
+cli/internal/mcp/relay/target.go
+  s_452c5947994872::t_f91754dbe10f86 1-60
+cli/hack/mcpgen/generator_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-219
+cli/internal/mcp/tools/sandbox_fixture_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-62
+changelog.d/cli-image-builds.added.md
+  s_452c5947994872::t_08180c619aa1b0 1-5
+changelog.d/image-build-history.added.md
+  s_452c5947994872::t_08180c619aa1b0 1-13
+.gitleaks.toml
+  s_452c5947994872::t_f91754dbe10f86 63-69
+mcp/sandboxtools/process_cleanup_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-172
+scripts/ax-evals/setup/mcp-sandbox.sh
+  s_452c5947994872::t_f91754dbe10f86 1-5
+cli/internal/mcp/tools/render.go
+  s_452c5947994872::t_f91754dbe10f86 1-187
+mcp/sandboxtools/files_directory_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-60
+mcp/sandboxtools/process_record_nullable_pid_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-42
+mcp/sandboxtools/process_kill_timing_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-167
+cli/internal/mcp/tools/working_directory_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-199
+cli/internal/mcp/creds/cache_sandbox.go
+  s_452c5947994872::t_f91754dbe10f86 1-207
+cli/internal/mcp/httpserve/admission.go
+  s_452c5947994872::t_f91754dbe10f86 1-390
+cli/internal/mcp/creds/redaction.go
+  s_452c5947994872::t_f91754dbe10f86 1-91
+sdk-python/tests/test_iter_pages.py
+  s_452c5947994872::t_08180c619aa1b0 294
+mcp/sandboxtest/filesystem.go
+  s_452c5947994872::t_f91754dbe10f86 1-180
+cli/internal/mcp/creds/apikey_checks.go
+  s_452c5947994872::t_f91754dbe10f86 1-170
+mcp/sandboxtest/process_log_seek_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-62
+mcp/sandboxtools/info_cache_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-54
+cli/internal/api/identity.go
+  s_452c5947994872::t_f91754dbe10f86 1-28
+cli/cmd/mcp_serve.go
+  s_452c5947994872::t_f91754dbe10f86 1-249
+cli/internal/mcp/macguard/reservations.go
+  s_452c5947994872::t_f91754dbe10f86 1-42
+mcp/internal/compatcheck/contract_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-120
+mcp/sandboxtest/process_logs.go
+  s_452c5947994872::t_f91754dbe10f86 1-184
+mcp/sandboxtools/delivery_hints_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-82
+sdk-typescript/src/v2/gen/api.ts
+  s_452c5947994872::t_08180c619aa1b0 4199-4205,5116-5123,5346-5353,7386-7391
+cli/internal/mcp/relay/vectors_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-130
+cli/internal/mcp/tools/sandbox_refresh_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-162
+cli/internal/mcp/tools/progress.go
+  s_452c5947994872::t_f91754dbe10f86 1-36
+mcp/internal/compatcheck/schema_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-148
+scripts/ax-evals/setup/mcp-csv.sh
+  s_452c5947994872::t_f91754dbe10f86 1-5
+mcp/sandboxtools/scan.go
+  s_452c5947994872::t_f91754dbe10f86 1-187
+mcp/sandboxtools/scan_limits_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-287
+sdk-python/src/daytona/v2/__init__.py
+  s_452c5947994872::t_f91754dbe10f86 169,326,427-429
+  s_452c5947994872::t_08180c619aa1b0 116-119,572-574,576
+cli/internal/mcp/server/cancellation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-57
+cli/hack/mcpgen/reference_description_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-42
+mcp/sandboxtools/process_cursor_cycle_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-60
+cli/internal/mcp/server/testdata/one-sandbox.json
+  s_452c5947994872::t_f91754dbe10f86 1-810
+cli/cmd/mcp_prefixes_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-71
+cli/internal/mcp/httpserve/policy_origin_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-55
+docs/RELEASING.md
+  s_452c5947994872::t_f91754dbe10f86 107,297-298,307-329
+  s_452c5947994872::t_260498cd80afe0 330
+cli/internal/mcp/tools/render_mode.go
+  s_452c5947994872::t_f91754dbe10f86 1-26
+cli/internal/mcp/httpserve/handler.go
+  s_452c5947994872::t_f91754dbe10f86 1-206
+mcp/sandboxtest/contract.go
+  s_452c5947994872::t_f91754dbe10f86 1-175
+mcp/sandboxtools/read_file_hostile_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-233
+cli/internal/mcp/creds/oauth_round2_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-77
+mcp/sandboxtest/process_fixtures.go
+  s_452c5947994872::t_f91754dbe10f86 1-199
+cli/internal/mcp/httpserve/transport_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-170
+cli/internal/mcp/toolbox/guard_prefix.go
+  s_452c5947994872::t_f91754dbe10f86 1-46
+mcp/sandboxtools/state.go
+  s_452c5947994872::t_f91754dbe10f86 1-157
+sdk-python/gen/gen_sync.py
+  s_452c5947994872::t_f91754dbe10f86 73
+cli/internal/mcp/apitools/budget_work_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-211
+mcp/sandboxtools/process_record_command.go
+  s_452c5947994872::t_f91754dbe10f86 1-51
+cli/internal/mcp/tools/sandbox_transition_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-58
+mcp/sandboxtest/listing_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-120
+cli/hack/mcpgen/index.go
+  s_452c5947994872::t_f91754dbe10f86 1-245
+cli/internal/mcp/server/results_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-225
+sdk-python/src/daytona/v2/_gen/api/models/cpu_catalog_region.py
+  s_452c5947994872::t_08180c619aa1b0 20,38,43,110
+cli/internal/mcp/httpserve/warmup_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-96
+cli/internal/mcp/toolbox/client_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-241
+changelog.d/mcp-sandbox-serve.added.md
+  s_452c5947994872::t_f91754dbe10f86 1-4
+.github/dependabot.yml
+  s_452c5947994872::t_f91754dbe10f86 176,178-180
+cli/internal/mcp/tools/sandboxes.go
+  s_452c5947994872::t_f91754dbe10f86 1-110
+mcp/sandboxtest/upload.go
+  s_452c5947994872::t_f91754dbe10f86 1-90
+cli/cmd/platform_token_test.go
+  s_452c5947994872::t_08180c619aa1b0 62,105,136,318,350,371
+mcp/sandboxtools/contract_schema_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-249
+cli/gen/mcp/apiindex/index.gen.go
+  s_452c5947994872::t_f91754dbe10f86 1-129
+cli/internal/mcp/creds/review_regression_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-186
+mcp/sandboxtools/process_output_unicode_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-84
+mcp/internal/compatcheck/main_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-87
+cli/internal/mcp/tools/create_secrets_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-150
+cli/internal/mcp/apitools/review_r5_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-67
+cli/internal/mcp/creds/oauth_jwks.go
+  s_452c5947994872::t_f91754dbe10f86 1-170
+mcp/sandboxtools/scan_string_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-122
+cli/cmd/mcp_quiet_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-58
+cli/internal/mcp/httpserve/calls.go
+  s_452c5947994872::t_f91754dbe10f86 1-196
+cli/internal/mcp/relay/fixtures_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-96
+mcp/sandboxtools/process_protocol_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-99
+mcp/sandboxtools/read_file_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-171
+upgrade/typescript/tests/output-pipes.test.ts
+  s_452c5947994872::t_08180c619aa1b0 6,13-14,19-26,28-29
+sdk-typescript/tests/image-builds.test.ts
+  s_452c5947994872::t_08180c619aa1b0 1-150
+mcp/sandboxtools/api.go
+  s_452c5947994872::t_f91754dbe10f86 1-159
+cli/internal/mcp/server/transport_drain.go
+  s_452c5947994872::t_f91754dbe10f86 1-150
+cli/cmd/image.go
+  s_452c5947994872::t_08180c619aa1b0 39
+cli/internal/mcp/httpserve/metrics.go
+  s_452c5947994872::t_f91754dbe10f86 1-111
+mcp/sandboxtest/process_logs_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-168
+mcp/sandboxtools/process_cursor_strict_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-99
+cli/internal/mcp/creds/cache_refresh_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-77
+mcp/sandboxtest/process_stream_cursor_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-50
+mcp/sandboxtools/process_list.go
+  s_452c5947994872::t_f91754dbe10f86 1-114
+cli/internal/mcp/apitools/response_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-174
+sdk-python/src/daytona/v2/_gen/api/models/region_list.py
+  s_452c5947994872::t_08180c619aa1b0 20,39,42,117
+cli/internal/mcp/creds/cache.go
+  s_452c5947994872::t_f91754dbe10f86 1-94
+cli/internal/toolbox/signing.go
+  s_452c5947994872::t_f91754dbe10f86 123-128
+cli/internal/mcp/tools/list_limit_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-50
+scripts/sdk-version_test.sh
+  s_452c5947994872::t_f91754dbe10f86 115-159
+cli/internal/mcp/apitools/reservations.go
+  s_452c5947994872::t_f91754dbe10f86 1-103
+cli/internal/mcp/server/transport_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-157
+mcp/sandboxtest/filesystem_case_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-42
+cli/internal/mcp/creds/profile_forbidden_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-50
+cli/internal/mcp/tools/sandbox_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-158
+mcp/sandboxtest/process_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-146
+mcp/sandboxtest/contract.json
+  s_452c5947994872::t_f91754dbe10f86 1-85
+mcp/sandboxtools/deadline_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-72
+scripts/ax-evals/README.md
+  s_452c5947994872::t_f91754dbe10f86 1-86
+mcp/sandboxtest/transport_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-188
+mcp/sandboxtools/list_files.go
+  s_452c5947994872::t_f91754dbe10f86 1-154
+sdk-go/sandbox_mcp_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-160
+cli/cmd/sandbox_pagination_test.go
+  s_452c5947994872::t_08180c619aa1b0 57
+cli/gen/api/types.gen.go
+  s_452c5947994872::t_08180c619aa1b0 2981-2986,3805-3810,3995-4000,6158-6161
+  s_452c5947994872::t_346397b6769ff2 6162
+cli/internal/mcp/httpserve/query.go
+  s_452c5947994872::t_f91754dbe10f86 1-86
+mcp/sandboxtest/process_session_validation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-44
+cli/internal/mcp/apitools/budget_cursor_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-69
+cli/internal/mcp/tools/create_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-221
+cli/internal/mcp/creds/apikey.go
+  s_452c5947994872::t_f91754dbe10f86 1-90
+cli/internal/mcp/httpserve/listen.go
+  s_452c5947994872::t_f91754dbe10f86 1-99
+cli/internal/mcp/creds/profile.go
+  s_452c5947994872::t_f91754dbe10f86 1-155
+cli/internal/mcp/tools/progress_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-40
+cli/internal/mcp/creds/cache_identity.go
+  s_452c5947994872::t_f91754dbe10f86 1-97
+cli/internal/mcp/apitools/secret_refusal_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-41
+cli/internal/mcp/httpserve/handler_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-177
+cli/internal/mcp/server/discovery.go
+  s_452c5947994872::t_f91754dbe10f86 1-33
+mcp/sandboxtools/contract_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-106
+scripts/ax-evals/report.cases.js
+  s_452c5947994872::t_f91754dbe10f86 1-196
+cli/hack/mcpgen/README.md
+  s_452c5947994872::t_f91754dbe10f86 1-90
+cli/internal/mcp/apitools/integration_future_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-170
+sdk-typescript/src/v2/imageModel.ts
+  s_452c5947994872::t_08180c619aa1b0 6,33
+mcp/sandboxtools/process_wait.go
+  s_452c5947994872::t_f91754dbe10f86 1-101
+cli/internal/mcp/server/testdata/project-writes.json
+  s_452c5947994872::t_f91754dbe10f86 1-1282
+cli/internal/mcp/httpserve/observability_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-247
+cli/internal/mcp/httpserve/metadata_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-124
+scripts/ax-evals/sync.py
+  s_452c5947994872::t_f91754dbe10f86 28,40-76,123-124,127,129,134,137-139,146-162,165-168,181,183,197,212-216
+mcp/sandboxtools/process_list_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-141
+changelog.d/821-sandbox-mcp-sdk.added.md
+  s_452c5947994872::t_f91754dbe10f86 1-5
+mcp/sandboxtools/daemon_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-156
+cli/cmd/catalog_test.go
+  s_452c5947994872::t_08180c619aa1b0 215,238,250,294,519,543
+sdk-python/tests/test_mcp.py
+  s_452c5947994872::t_f91754dbe10f86 1-221
+mcp/sandboxtest/process_wait_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-72
+mcp/sandboxtools/state_image_cancel_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-28
+mcp/sandboxtools/process_output_result.go
+  s_452c5947994872::t_f91754dbe10f86 1-123
+cli/cmd/auth_test.go
+  s_452c5947994872::t_08180c619aa1b0 165,564
+cli/internal/mcp/tools/sandbox_state.go
+  s_452c5947994872::t_f91754dbe10f86 1-140
+docs/adr/README.md
+  s_452c5947994872::t_f91754dbe10f86 7-18
+cli/internal/mcp/macguard/reservations_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-53
+cli/internal/mcp/apitools/round2_schema_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-46
+cli/internal/mcp/server/unknown_tool_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-79
+cli/internal/mcp/apitools/filter_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-451
+mcp/README.md
+  s_452c5947994872::t_f91754dbe10f86 1-14
+mcp/sandboxtest/transport.go
+  s_452c5947994872::t_f91754dbe10f86 1-107
+sdk-python/src/daytona/v2/_sync/services.py
+  s_452c5947994872::t_08180c619aa1b0 25,240-245,281-290
+  s_452c5947994872::t_ab4b6e2a9e4480 291
+mcp/sandboxtest/process_contract.json
+  s_452c5947994872::t_f91754dbe10f86 1-72
+mcp/sandboxtest/process_stream_zero_limit_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-37
+sdk-typescript/tests/iter-pages.test.ts
+  s_452c5947994872::t_08180c619aa1b0 228
+sdk-typescript/src/v2/Image.ts
+  s_452c5947994872::t_08180c619aa1b0 9-16,22,26,29-35,41,73-79,111,117-144
+  s_452c5947994872::t_480ff54abd175c 145
+mcp/sandboxtest/process_home_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-50
+mcp/.golangci.yml
+  s_452c5947994872::t_f91754dbe10f86 1-123
+.github/workflows/tooling.yaml
+  s_452c5947994872::t_f91754dbe10f86 15-16,54
+cli/internal/mcp/tools/sandbox_progress_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-90
+cli/internal/mcp/apitools/echo_redaction_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-52
+mcp/sandboxtools/process_cleanup_lifecycle_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-99
+mcp/sandboxtest/contract_request.go
+  s_452c5947994872::t_f91754dbe10f86 1-111
+cli/internal/mcp/tools/render_delete_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-90
+sdk-typescript/src/v2/Images.ts
+  s_452c5947994872::t_08180c619aa1b0 16,26,76,249-268
+  s_452c5947994872::t_fd38fd8ee1946c 269
+mcp/sandboxtools/path_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-248
+cli/cmd/image_list.go
+  s_452c5947994872::t_08180c619aa1b0 113
+cli/cmd/image_more_test.go
+  s_452c5947994872::t_08180c619aa1b0 660
+cli/internal/mcp/httpserve/policy_config_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-80
+cli/internal/mcp/apitools/redaction_collision_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-31
+mcp/sandboxtools/process_output_retention_replay_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-109
+cli/internal/mcp/relay/config.go
+  s_452c5947994872::t_f91754dbe10f86 1-125
+cli/internal/mcp/toolbox/guard_prefix_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-29
+mcp/sandboxtools/process_output_timestamp_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-32
+docs/adr/0007-mcp-server.md
+  s_452c5947994872::t_f91754dbe10f86 1-129
+.licenserc.yaml
+  s_452c5947994872::t_f91754dbe10f86 42-43
+sdk-go/image.go
+  s_452c5947994872::t_08180c619aa1b0 62-66
+sdk-python/src/daytona/v2/types.py
+  s_452c5947994872::t_08180c619aa1b0 73-85,1098-1132,1174-1178
+cli/internal/mcp/creds/oauth_transport.go
+  s_452c5947994872::t_f91754dbe10f86 1-125
+cli/internal/mcp/creds/apikey_expiry_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-42
+cli/internal/mcp/creds/cache_inflight_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-72
+mcp/sandboxtools/directory_entry_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-74
+cli/cmd/catalog_output_test.go
+  s_452c5947994872::t_08180c619aa1b0 16-18,22,30,41,54-78,104
+mcp/sandboxtools/process_output_compact_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-57
+changelog.d/890.changed.md
+  s_452c5947994872::t_08180c619aa1b0 1-5
+mcp/sandboxtools/list_files_fit_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-68
+mcp/sandboxtest/process_stream_retention_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-71
+scripts/sdk-version.sh
+  s_452c5947994872::t_f91754dbe10f86 5,25-29,46,84,88,104-108,110,113,116,120,123
+cli/internal/mcp/tools/links.go
+  s_452c5947994872::t_f91754dbe10f86 1-119
+changelog.d/821-mcp-server.added.md
+  s_452c5947994872::t_f91754dbe10f86 1-6
+cli/internal/mcp/tools/sandbox_delivery_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-67
+cli/internal/mcp/creds/oauth_project_wire_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-48
+cli/internal/mcp/apitools/execute.go
+  s_452c5947994872::t_f91754dbe10f86 1-161
+cli/internal/mcp/httpserve/policy_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-144
+cli/internal/mcp/toolbox/wrap_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-61
+cli/internal/mcp/apitools/errors_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-196
+cli/internal/mcp/tools/list_regions_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-129
+mcp/sandboxtools/daemon.go
+  s_452c5947994872::t_f91754dbe10f86 1-96
+cli/internal/mcp/toolbox/client.go
+  s_452c5947994872::t_f91754dbe10f86 1-220
+scripts/ax-evals/setup/mcp.sh
+  s_452c5947994872::t_f91754dbe10f86 1-15
+mcp/sandboxtest/process_stream_order_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-52
+cli/internal/mcp/creds/oauth_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-158
+contract/relay-mac-vectors.json
+  s_452c5947994872::t_f91754dbe10f86 1-74
+cli/internal/mcp/httpserve/query_bounds_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-27
+mcp/sandboxtools/files_regression_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-146
+cli/hack/mcpgen/runtime_test.go.tmpl
+  s_452c5947994872::t_f91754dbe10f86 1-71
+mcp/sandboxtools/main_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-12
+cli/internal/mcp/httpserve/oauth_relay_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-105
+mcp/sandboxtools/scan_fuzz_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-87
+sdk-python/src/daytona/v2/_api_core.py
+  s_452c5947994872::t_08180c619aa1b0 20,28,47,462-468
+  s_452c5947994872::t_b669c3e9b6d346 469-470
+mcp/sandboxtest/process_name_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-46
+cli/gen/mcp/apiindex/index.json
+  s_452c5947994872::t_f91754dbe10f86 1-1737,1739-1821,1823-2673,2675-2753,2755-3565,3567-4598,4600-6473,6475,6477,6479,6481-6482,6484,6504-6506,6508,6510,6512,6516,6528,6531,6533-6534,6537,6548-6869,6871,6887-6889,6893-6894,6896,6898-6900,6902-6903,6905,6907-6908,6910-6913,6915,6920,6924,6926,6945-6947,6953-6957,6959-6960,6962,6964,6980-6982,6987-6988,6990,6992,7001-7002,7004,7006,7008,7025-7029,7036-7037,7039,7041,7052-7053,7055,7057,7059,7061,7063,7065,7067-7069,7072,7131-7133,7140-7141,7143-7144,7150,7152-7153,7155-7156,7159,7161,7164-7166,7168,7172,7174,7176,7184,7203-7204,7206,7208,7219,7224,7230,7239,7245,7336-7337,7416,7534,7536,7538,7540,7542-7545,7548-7552,7554-7555,7557,7559,7561,7563-7564,7566,7568,7576,7589,7596-7600,7602-7603,7605,7607,7609,7611-7612,7614,7619,7660,7681-7683,7692-7696,7698-7699,7701,7703,7705,7707,7709,7711-7713,7718,7720,7722,7728,7734,7739,7745,7751,7757,7762,7768,7770,7774,7781-7782,7785,7790,7792-7793,7795-7797,7813-7817,7820-7821,7823,7825,7827,7829,7913-7915,7918-7919,7921,7923,7925,7927-7928,7930,7934-7936,7943,7971,7978,7980,7989-7991,8005-8009,8052-8056,8060-8061,8063,8065,8070,8180-8181,8184,8186,8219-8221,8223,8228,8230,8232,8234,8252,8272-8273,8279-8280,8284,8296,8298,8301,8323,8388,8404,8424,9414,9444,9446,9448,9460,9463,9465,9467,9469,9471,9497,9507-9509,9513-10904
+  s_452c5947994872::t_08180c619aa1b0 1738,1822,2674,2754,3566,4599,6474,6476,6478,6480,6483,6485-6503,6507,6509,6511,6513-6515,6517-6527,6529-6530,6532,6535-6536,6538-6547,6870,6872-6886,6890-6892,6895,6897,6901,6904,6906,6909,6914,6916-6919,6921-6923,6925,6927-6944,6948-6952,6958,6961,6963,6965-6979,6983-6986,6989,6991,6993-7000,7003,7005,7007,7009-7024,7030-7035,7038,7040,7042-7051,7054,7056,7058,7060,7062,7064,7066,7070-7071,7073-7130,7134-7139,7142,7145-7149,7151,7154,7157-7158,7160,7162-7163,7167,7169-7171,7173,7175,7177-7183,7185-7202,7205,7207,7209-7218,7220-7223,7225-7229,7231-7238,7240-7244,7246-7335,7338-7415,7417-7533,7535,7537,7539,7541,7546-7547,7553,7556,7558,7560,7562,7565,7567,7569-7575,7577-7588,7590-7595,7601,7604,7606,7608,7610,7613,7615-7618,7620-7659,7661-7680,7684-7691,7697,7700,7702,7704,7706,7708,7710,7714-7717,7719,7721,7723-7727,7729-7733,7735-7738,7740-7744,7746-7750,7752-7756,7758-7761,7763-7767,7769,7771-7773,7775-7780,7783-7784,7786-7789,7791,7794,7798-7812,7818-7819,7822,7824,7826,7828,7830-7912,7916-7917,7920,7922,7924,7926,7929,7931-7933,7937-7942,7944-7970,7972-7977,7979,7981-7988,7992-8004,8010-8051,8057-8059,8062,8064,8066-8069,8071-8179,8182-8183,8185,8187-8218,8222,8224-8227,8229,8231,8233,8235-8251,8253-8271,8274-8278,8281-8283,8285-8295,8297,8299-8300,8302-8322,8324-8387,8389-8403,8405-8423,8425-9413,9415-9443,9445,9447,9449-9459,9461-9462,9464,9466,9468,9470,9472-9496,9498-9506,9510-9512
+mcp/sandboxtools/process_output_races_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-119
+cli/cmd/sandbox_port_test.go
+  s_452c5947994872::t_08180c619aa1b0 50,92
+cli/internal/mcp/server/modes_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-203
+mcp/sandboxtools/edit_file.go
+  s_452c5947994872::t_f91754dbe10f86 1-174
+cli/internal/mcp/apitools/filter.go
+  s_452c5947994872::t_f91754dbe10f86 1-350
+cli/internal/mcp/httpserve/trace.go
+  s_452c5947994872::t_f91754dbe10f86 1-83
+cli/internal/mcp/tools/create_import_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-185
+mcp/sandboxtest/process_escalation.go
+  s_452c5947994872::t_f91754dbe10f86 1-41
+mcp/sandboxtools/files_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-151
+cli/gen/mcp/apiindex/types.gen.go
+  s_452c5947994872::t_f91754dbe10f86 1-93
+mcp/sandboxtest/files_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-181
+cli/cmd/image_builds_test.go
+  s_452c5947994872::t_08180c619aa1b0 1-128
+cli/internal/mcp/toolbox/proxy_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-120
+cli/internal/mcp/httpserve/policy_origin.go
+  s_452c5947994872::t_f91754dbe10f86 1-47
+cli/cmd/mcp_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-174
+cli/internal/mcp/creds/creds.go
+  s_452c5947994872::t_f91754dbe10f86 1-60
+cli/internal/mcp/creds/oauth_fixture_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-188
+sdk-python/README.md
+  s_452c5947994872::t_08180c619aa1b0 453-477
+  s_452c5947994872::t_f91754dbe10f86 517,672-738
+  s_452c5947994872::t_701d839a027a70 739
+mcp/sandboxtools/metadata_errors_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-85
+cli/internal/mcp/apitools/review_regression_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-114
+cli/hack/mcpgen/model.go
+  s_452c5947994872::t_f91754dbe10f86 1-92
+mcp/sandboxtools/process_output_interleaved_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-76
+cli/internal/mcp/tools/runtime_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-58
+cli/internal/mcp/creds/oauth_cancel_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-51
+cli/internal/mcp/httpserve/mcp.go
+  s_452c5947994872::t_f91754dbe10f86 1-235
+mcp/sandboxtest/process_command_shape_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-51
+.github/workflows/contract-deployed.yaml
+  s_452c5947994872::t_f91754dbe10f86 17
+cli/internal/mcp/tools/render_mode_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-35
+.github/workflows/ax_evals_config.yaml
+  s_452c5947994872::t_f91754dbe10f86 40
+mcp/sandboxtest/process_create.go
+  s_452c5947994872::t_f91754dbe10f86 1-223
+sdk-python/src/daytona/v2/_sync/mcp.py
+  s_452c5947994872::t_f91754dbe10f86 1-58
+cli/cmd/sandbox_test.go
+  s_452c5947994872::t_08180c619aa1b0 36,54,326
+mcp/sandboxtools/edit_excerpts.go
+  s_452c5947994872::t_f91754dbe10f86 1-60
+cli/internal/workload/workload_test.go
+  s_452c5947994872::t_08180c619aa1b0 54,77
+cli/internal/mcp/apitools/response.go
+  s_452c5947994872::t_f91754dbe10f86 1-228
+sdk-python/gen/package.json
+  s_452c5947994872::t_08180c619aa1b0 8-10
+sdk-typescript/src/v2/index.ts
+  s_452c5947994872::t_08180c619aa1b0 221-225
+  s_452c5947994872::t_f91754dbe10f86 83-84
+mcp/sandboxtools/read_file_binary_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-176
+cli/internal/mcp/server/server.go
+  s_452c5947994872::t_f91754dbe10f86 1-123
+sdk-go/README.md
+  s_452c5947994872::t_f91754dbe10f86 304-361
+  s_452c5947994872::t_08180c619aa1b0 419-445
+cli/internal/mcp/httpserve/config_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-27
+cli/internal/mcp/apitools/integration_paging_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-83
+mcp/sandboxtools/edit_excerpts_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-81
+cli/hack/mcpgen/request_body_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-45
+mcp/sandboxtools/info_cancel_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-106
+cli/internal/mcp/server/review_r5_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-104
+mcp/sandboxtools/files_budget_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-123
+mcp/sandboxtools/deadline.go
+  s_452c5947994872::t_f91754dbe10f86 1-143
+mcp/sandboxtools/process_output_decode.go
+  s_452c5947994872::t_f91754dbe10f86 1-144
+cli/internal/mcp/creds/oauth_observation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-105
+scripts/mcp-publish_test.sh
+  s_452c5947994872::t_f91754dbe10f86 1-278
+cli/hack/mcpgen/contract.go
+  s_452c5947994872::t_f91754dbe10f86 1-144
+cli/internal/mcp/creds/cache_boundary_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-90
+cli/internal/mcp/tools/render_errors.go
+  s_452c5947994872::t_f91754dbe10f86 1-108
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_452c5947994872::t_f91754dbe10f86 859-862,1010
+  s_452c5947994872::t_abe720d5a5ae7f 858
+mcp/sandboxtest/process_records.go
+  s_452c5947994872::t_f91754dbe10f86 1-98
+mcp/sandboxtools/process_cursor.go
+  s_452c5947994872::t_f91754dbe10f86 1-167
+cli/internal/mcp/tools/sandbox_cancellation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-110
+mcp/sandboxtools/run.go
+  s_452c5947994872::t_f91754dbe10f86 1-215
+mcp/sandboxtest/listing.go
+  s_452c5947994872::t_f91754dbe10f86 1-116
+cli/internal/mcp/creds/oauth_authenticator.go
+  s_452c5947994872::t_f91754dbe10f86 1-243
+cli/internal/mcp/httpserve/memlimit.go
+  s_452c5947994872::t_f91754dbe10f86 1-213
+cli/internal/mcp/relay/scheme_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-30
+cli/internal/mcp/tools/create_policy_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-158
+mcp/sandboxtools/read_text.go
+  s_452c5947994872::t_f91754dbe10f86 1-162
+cli/internal/mcp/tools/list.go
+  s_452c5947994872::t_f91754dbe10f86 1-143
+cli/internal/mcp/httpserve/sandbox_test.go
+  s_452c5947994872::t_08180c619aa1b0 244,247-248,251
+  s_452c5947994872::t_f91754dbe10f86 1-243,245-246,249-250,252-256
+cli/internal/mcp/tools/render_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-115
+cli/internal/mcp/toolbox/guard.go
+  s_452c5947994872::t_f91754dbe10f86 1-113
+cli/internal/mcp/tools/create_wait.go
+  s_452c5947994872::t_f91754dbe10f86 1-123
+scripts/ax-evals/provisioning.test.js
+  s_452c5947994872::t_f91754dbe10f86 1-151
+sdk-typescript/tests/sandbox-mcp.test.ts
+  s_452c5947994872::t_f91754dbe10f86 1-201
+mcp/sandboxtools/process_output_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-169
+scripts/ax-evals/plan.js
+  s_452c5947994872::t_f91754dbe10f86 28,68,154-163
+cli/internal/mcp/tools/sandbox_reservations_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-84
+cli/internal/mcp/creds/cache_catalog_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-71
+cli/internal/mcp/tools/lifetime_response_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-52
+mcp/sandboxtools/directory_entry.go
+  s_452c5947994872::t_f91754dbe10f86 1-109
+cli/internal/mcp/relay/config_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-84
+cli/internal/mcp/creds/cache_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-71
+mcp/sandboxtest/helpers_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-63
+mcp/sandboxtools/read_file.go
+  s_452c5947994872::t_f91754dbe10f86 1-81
+cli/internal/mcp/httpserve/admission_calls_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-103
+cli/internal/mcp/server/configuration_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-126
+mcp/sandboxtools/process_exec.go
+  s_452c5947994872::t_f91754dbe10f86 1-183
+sdk-go/image_parse.go
+  s_452c5947994872::t_08180c619aa1b0 97-102
+cli/internal/mcp/apitools/response_json.go
+  s_452c5947994872::t_f91754dbe10f86 1-43
+.github/CODEOWNERS
+  s_452c5947994872::t_f91754dbe10f86 48-50
+mcp/sandboxtest/contract_response.go
+  s_452c5947994872::t_f91754dbe10f86 1-45
+mcp/sandboxtools/read_file_limits_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-172
+scripts/ax-evals/evals.json
+  s_452c5947994872::t_f91754dbe10f86 24-30,40-46,56-62,72-78,85-154,158-271,347-361
+mcp/sandboxtools/process_exec_deadline_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-416
+cli/internal/mcp/creds/oauth.go
+  s_452c5947994872::t_f91754dbe10f86 1-133
+sdk-python/src/daytona/v2/services.py
+  s_452c5947994872::t_08180c619aa1b0 29,85,498-516
+  s_452c5947994872::t_87b4eb2129f824 517-520
+scripts/ax-evals/redact.cases.js
+  s_452c5947994872::t_f91754dbe10f86 1-61
+mcp/sandboxtest/process_types.go
+  s_452c5947994872::t_f91754dbe10f86 1-140
+cli/internal/mcp/creds/oauth_flights.go
+  s_452c5947994872::t_f91754dbe10f86 1-48
+cli/hack/gen.sh
+  s_452c5947994872::t_f91754dbe10f86 57
+mcp/sandboxtools/process_output_duplicate_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-46
+mcp/sandboxtest/daemon.go
+  s_452c5947994872::t_f91754dbe10f86 1-188
+sdk-typescript/README.md
+  s_452c5947994872::t_08180c619aa1b0 385-410
+  s_452c5947994872::t_f91754dbe10f86 534,547-548,1418-1492
+  s_452c5947994872::t_63af1f889b1a9c 1493
+mcp/DEVELOPMENT.md
+  s_452c5947994872::t_f91754dbe10f86 1-156
+sdk-typescript/src/v2/Sandbox.ts
+  s_452c5947994872::t_f91754dbe10f86 28,442,558-561
+  s_452c5947994872::t_aa404c9827e76f 562-563
+cli/internal/mcp/server/transport_drain_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-120
+changelog.d/890-cpu-type-placement.added.md
+  s_452c5947994872::t_08180c619aa1b0 1-4
+cli/internal/mcp/creds/oauth_project_cache_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-64
+cli/internal/mcp/apitools/params.go
+  s_452c5947994872::t_f91754dbe10f86 1-214
+cli/internal/mcp/tools/runtime.go
+  s_452c5947994872::t_f91754dbe10f86 1-161
+mcp/sandboxtools/results.go
+  s_452c5947994872::t_f91754dbe10f86 1-122
+cli/internal/mcp/server/discovery_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-47
+scripts/ax-evals/setup/mcp-timeout.sh
+  s_452c5947994872::t_f91754dbe10f86 1-6
+mcp/sandboxtools/info_ready_cancel_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-42
+cli/internal/mcp/httpserve/policy_caller.go
+  s_452c5947994872::t_f91754dbe10f86 1-47
+mcp/sandboxtest/process_log_fixtures_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-122
+sdk-go/sandbox_mcp.go
+  s_452c5947994872::t_f91754dbe10f86 1-86
+cli/internal/mcp/creds/oauth_sandbox.go
+  s_452c5947994872::t_f91754dbe10f86 1-206
+cli/internal/api/client.go
+  s_452c5947994872::t_f91754dbe10f86 39-40,55-59,111-115,117,150-157,167-171,333
+mcp/sandboxtools/process_logs.go
+  s_452c5947994872::t_f91754dbe10f86 1-50
+mcp/sandboxtools/definitions_schema.go
+  s_452c5947994872::t_f91754dbe10f86 1-87
+mcp/sandboxtest/process_retention_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-61
+cli/internal/mcp/httpserve/policy.go
+  s_452c5947994872::t_f91754dbe10f86 1-133
+cli/gen/mcp/apiindex/index.gen_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-72
+cli/internal/mcp/tools/sandbox_process_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-87
+.claude/skills/contract-refresh/SKILL.md
+  s_452c5947994872::t_f91754dbe10f86 52
+sdk-python/tests/test_forward_compat.py
+  s_452c5947994872::t_08180c619aa1b0 102-116
+sdk-python/src/daytona/v2/sandbox.py
+  s_452c5947994872::t_f91754dbe10f86 121,782-785
+  s_452c5947994872::t_721ed6b4aee837 786
+cli/internal/mcp/creds/apikey_budget_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-140
+cli/internal/mcp/creds/apikey_boundary_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-123
+cli/internal/mcp/relay/validation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-136
+cli/internal/mcp/httpserve/sandbox.go
+  s_452c5947994872::t_f91754dbe10f86 1-324
+cli/internal/mcp/tools/links_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-99
+mcp/sandboxtest/inprocess.go
+  s_452c5947994872::t_f91754dbe10f86 1-74
+mcp/sandboxtools/cleanup_refresh_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-65
+mcp/sandboxtools/process_exec_create.go
+  s_452c5947994872::t_f91754dbe10f86 1-103
+cli/internal/mcp/tools/working_directory.go
+  s_452c5947994872::t_f91754dbe10f86 1-76
+mcp/sandboxtools/windows_paths.go
+  s_452c5947994872::t_f91754dbe10f86 1-41
+sdk-python/src/daytona/v2/_gen/api/models/image.py
+  s_452c5947994872::t_08180c619aa1b0 43,68,127-131,185
+cli/internal/mcp/tools/sandbox_deadline_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-93
+mcp/internal/compatcheck/main.go
+  s_452c5947994872::t_f91754dbe10f86 1-64
+cli/hack/mcpgen/schema_union_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-45
+mcp/sandboxtools/process_cursor_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-77
+mcp/sandboxtest/upload_unnamed_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-48
+cli/internal/mcp/server/instructions.go
+  s_452c5947994872::t_f91754dbe10f86 1-15
+mcp/sandboxtools/process_output_window.go
+  s_452c5947994872::t_f91754dbe10f86 1-238
+cli/internal/mcp/apitools/search.go
+  s_452c5947994872::t_f91754dbe10f86 1-200
+scripts/ax-evals/setup.cases.js
+  s_452c5947994872::t_f91754dbe10f86 1-152
+sdk-python/src/daytona/v2/_sync/__init__.py
+  s_452c5947994872::t_f91754dbe10f86 19,43,77,121
+mcp/sandboxtools/process_kill.go
+  s_452c5947994872::t_f91754dbe10f86 1-173
+cli/cmd/image_builds.go
+  s_452c5947994872::t_08180c619aa1b0 1-99
+mcp/go.mod
+  s_452c5947994872::t_f91754dbe10f86 1-23
+mcp/sandboxtest/process_escalation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-100
+cli/internal/mcp/apitools/integration_body_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-47
+cli/go.mod
+  s_452c5947994872::t_f91754dbe10f86 8,11,13,25-26,51-52,54,57,59
+AGENTS.md
+  s_452c5947994872::t_f91754dbe10f86 75,129-130,169,190-191,789-790
+.github/workflows/mcp-ci.yaml
+  s_452c5947994872::t_f91754dbe10f86 1-112
+cli/internal/mcp/apitools/budget.go
+  s_452c5947994872::t_f91754dbe10f86 1-332
+cli/internal/mcp/apitools/register.go
+  s_452c5947994872::t_f91754dbe10f86 1-92
+cli/internal/mcp/apitools/integration_discovery_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-173
+mcp/sandboxtools/contract_definitions_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-144
+cli/cmd/security_regressions_test.go
+  s_452c5947994872::t_08180c619aa1b0 104
+sdk-python/src/daytona/v2/_core.py
+  s_452c5947994872::t_08180c619aa1b0 39-42,103-106,2811-2870
+cli/internal/mcp/apitools/request.go
+  s_452c5947994872::t_f91754dbe10f86 1-151
+cli/hack/mcpgen/classification.json
+  s_452c5947994872::t_f91754dbe10f86 1-82
+cli/internal/mcp/creds/apikey_regional_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-105
+sdk-python/tests/test_core.py
+  s_452c5947994872::t_08180c619aa1b0 10120-10122,10141-10143,10185-10187
+cli/internal/mcp/httpserve/deadline_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-44
+cli/internal/mcp/tools/create.go
+  s_452c5947994872::t_f91754dbe10f86 1-165
+mcp/sandboxtest/process_stream_hooks_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-80
+cli/cmd/cli_contract_test.go
+  s_452c5947994872::t_08180c619aa1b0 624,651,676,748,779,828
+scripts/sdk-go-publish-proxy-cases.sh
+  s_452c5947994872::t_f91754dbe10f86 1-35
+scripts/ax-evals/setup/mcp-only.cjs
+  s_452c5947994872::t_f91754dbe10f86 1-79
+mcp/sandboxtools/process_output_page.go
+  s_452c5947994872::t_f91754dbe10f86 1-205
+mcp/sandboxtools/process_exec_directory_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-222
+cli/internal/mcp/creds/cache_permissions.go
+  s_452c5947994872::t_f91754dbe10f86 1-46
+mcp/sandboxtools/read_text_line.go
+  s_452c5947994872::t_f91754dbe10f86 1-83
+mcp/sandboxtools/process_output_status_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-73
+scripts/ax-evals/setup/mcp-launch.sh
+  s_452c5947994872::t_f91754dbe10f86 1-73
+cli/internal/mcp/tools/proxy_harness_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-50
+mcp/sandboxtools/process_exec_output_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-210
+cli/internal/mcp/creds/cache_lifetime_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-86
+mcp/sandboxtools/process_record.go
+  s_452c5947994872::t_f91754dbe10f86 1-132
+cli/internal/mcp/httpserve/query_project_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-34
+mcp/sandboxtools/testdata/tools.json
+  s_452c5947994872::t_f91754dbe10f86 1-682
+cli/cmd/mcp_guidance_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-56
+cli/internal/mcp/httpserve/cancellation_test.go
+  s_452c5947994872::t_f91754dbe10f86 1-45
+cli/internal/mcp/creds/oauth_project.go
+  s_452c5947994872::t_f91754dbe10f86 1-126
+sdk-typescript/src/v2/SandboxMcp.ts
+  s_452c5947994872::t_f91754dbe10f86 1-92
+cli/go.sum
+  s_452c5947994872::t_f6eda2350b89f9 43-48,66-67,86-89,102-105,113-114,124-127
+mcp/go.sum
+  s_452c5947994872::t_7926f710add847 1-30
+sdk-python/gen/package-lock.json
+  s_452c5947994872::t_fbd979036a93af 1138-1140,1144
+sdk-typescript/package-lock.json
+  s_452c5947994872::t_c60105a6042d79 980-983,985,2969-2971,3692-3694,3698,3700,4841-4843,4847-4848,4851,5178-5180,5195-5197
+upgrade/python/uv.lock
+  s_452c5947994872::t_649b780bf4164a 79-80,96-97,344-346,349-350,352,354,361-384,391-392
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "07bc9c2bac4024c6888763e85cbc674e4e83841f",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

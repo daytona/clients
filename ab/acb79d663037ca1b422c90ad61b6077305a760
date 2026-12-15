@@ -1,0 +1,21 @@
+cli/internal/mcp/tools/render_delete_test.go
+  s_e7bf85277ca6c8::t_e6dab8c4139554 8,61-90
+cli/internal/mcp/tools/render_errors.go
+  s_e7bf85277ca6c8::t_9dfc78465e43aa 21-26,74,90-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "abacb79d663037ca1b422c90ad61b6077305a760",
+  "prompts": {},
+  "sessions": {
+    "s_e7bf85277ca6c8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc9bae212ffe3pfPJuPT0XPrke",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

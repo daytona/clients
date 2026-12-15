@@ -1,0 +1,23 @@
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_fc1b563570a4b2 1289-1311
+  s_4e3f9dcca99e0b::t_139fd9869668e5 1312-1319
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_3e1d0bfe5541d2 1890-1894,1904-1908,1913-1914,1918-1921,1923
+  s_4e3f9dcca99e0b::t_91ab0476a1dff8 1901-1903,1909-1912,1916-1917,1922
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a3bfbc6e32c6776ffc923a9d8fdedde81546e58d",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

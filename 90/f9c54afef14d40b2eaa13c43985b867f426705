@@ -1,0 +1,39 @@
+cli/internal/toolbox/archive_extract_windows.go
+  s_497bb93d0e9dd2::t_cbf05fb6efdc1c 76-77,108,116-117
+cli/internal/toolbox/archive_modes_test.go
+  s_497bb93d0e9dd2::t_9be2d8cf3d1aec 68-69
+  s_497bb93d0e9dd2::t_11f0b2377b3d24 155
+  s_497bb93d0e9dd2::t_ffdc846ac08823 157
+  s_497bb93d0e9dd2::t_676eede2403dc1 1-67,70-154,156,158-169
+changelog.d/cli-cp-permission-bits.fixed.md
+  s_497bb93d0e9dd2::t_94f0682e012f43 1-4
+cli/internal/toolbox/archive_open_unix.go
+  s_497bb93d0e9dd2::t_cbf05fb6efdc1c 87,116,120
+changelog.d/cli-cp-windows-link-targets.fixed.md
+  s_497bb93d0e9dd2::t_4542679134bcf1 2-6
+  s_497bb93d0e9dd2::t_94f0682e012f43 1
+cli/internal/toolbox/archive.go
+  s_497bb93d0e9dd2::t_75d478a2a91c72 66-67
+  s_497bb93d0e9dd2::t_cbf05fb6efdc1c 65,73-74,198-204,261,268
+cli/internal/toolbox/archive_paths.go
+  s_497bb93d0e9dd2::t_cbf05fb6efdc1c 103-110
+cli/internal/toolbox/archive_links_windows_test.go
+  s_497bb93d0e9dd2::t_11f0b2377b3d24 19-36,73,76,97
+  s_497bb93d0e9dd2::t_9be2d8cf3d1aec 1-18,37-72,74-75,77-96,98-112
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90f9c54afef14d40b2eaa13c43985b867f426705",
+  "prompts": {},
+  "sessions": {
+    "s_497bb93d0e9dd2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d863d4adaffevu5zygsIpCoIjg",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

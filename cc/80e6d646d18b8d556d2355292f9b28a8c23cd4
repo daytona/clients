@@ -1,0 +1,40 @@
+sdk-python/src/daytona/v2/build_logs.py
+  s_2a83c0b80b99f9::t_54c99c9dd681b8 647-651,674-675
+changelog.d/build-log-url-https.changed.md
+  s_2a83c0b80b99f9::t_0842c307f987d2 1-5
+sdk-go/build_logs_timeout_test.go
+  s_2a83c0b80b99f9::t_2da8d11b555614 33,75,114
+sdk-go/build_logs_identity_test.go
+  s_2a83c0b80b99f9::t_144c227f603b26 100-104,295-332
+  s_2a83c0b80b99f9::t_3e5355cf54a4cf 333
+sdk-typescript/tests/build-logs.test.ts
+  s_2a83c0b80b99f9::t_cf63acc62f0f2c 720-721,729-730,734-737,748-749,752-755
+  s_2a83c0b80b99f9::t_9c3017f910e6b3 722-728,731-733,738-747,750-751
+sdk-go/build_logs_identity.go
+  s_2a83c0b80b99f9::t_ca5fbb8ef1043a 71-73,82-89
+  s_2a83c0b80b99f9::t_151e2a0c91baa0 90-91
+sdk-python/DEVELOPMENT.md
+  s_2a83c0b80b99f9::t_0842c307f987d2 578-579
+sdk-python/tests/test_build_logs.py
+  s_2a83c0b80b99f9::t_6e4b0175f75255 1269-1317
+sdk-typescript/src/v2/BuildLogs.ts
+  s_2a83c0b80b99f9::t_0d9847df27ffd1 418-427,442
+  s_2a83c0b80b99f9::t_2cc9af07207c40 414-416
+  s_2a83c0b80b99f9::t_a9acf8e32c1699 417
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cc80e6d646d18b8d556d2355292f9b28a8c23cd4",
+  "prompts": {},
+  "sessions": {
+    "s_2a83c0b80b99f9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9fee0ec1ffeNwt4of65MjtPOe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

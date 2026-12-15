@@ -1,0 +1,25 @@
+cli/cmd/sandbox_settings_test.go
+  s_cd43993b48536f::t_3ab70e4bf2b350 82-120
+  s_cd43993b48536f::t_f299c0af8c6f90 9
+  s_cd43993b48536f::t_cf3ef7edb87b6c 121-122
+cli/README.md
+  s_cd43993b48536f::t_a5e3c83b6f2712 748-750
+cli/cmd/sandbox_settings.go
+  s_cd43993b48536f::t_a5e3c83b6f2712 246-251,254,274-276
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7de6b9663189484a10345bd4fc1a91487a110daa",
+  "prompts": {},
+  "sessions": {
+    "s_cd43993b48536f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc3d79e27ffeRBWM7sF4rHYp7y",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

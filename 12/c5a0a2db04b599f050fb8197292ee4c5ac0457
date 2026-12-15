@@ -1,0 +1,59 @@
+sdk-go/toolbox_transport_test.go
+  s_2a83c0b80b99f9::t_b37d08f69c2eb3 23-24,29-31,55-131
+  s_2a83c0b80b99f9::t_cc48fd73850d43 132
+sdk-go/auth_sandbox.go
+  s_2a83c0b80b99f9::t_d66fdd94a0462a 20-21
+  s_2a83c0b80b99f9::t_8db247e1f8f906 22-24,32-34,107,110-111,113
+sdk-python/DEVELOPMENT.md
+  s_2a83c0b80b99f9::t_0842c307f987d2 438-442
+sdk-python/src/daytona/v2/daytona.py
+  s_2a83c0b80b99f9::t_440cc2bc2b8edb 257-258,1343,1595,1661
+sdk-go/DEVELOPMENT.md
+  s_2a83c0b80b99f9::t_8469d9306a9d13 201-204
+sdk-typescript/tests/sandbox-mint-availability.test.ts
+  s_2a83c0b80b99f9::t_9f63b7ac9e4fd6 10-11,14,19-21,23,26,28-29
+sdk-python/tests/test_core.py
+  s_2a83c0b80b99f9::t_ea7cf3802c5aea 11565,11570
+sdk-typescript/src/v2/sandboxAuth.ts
+  s_2a83c0b80b99f9::t_0193196bd5a8e7 149-152
+sdk-typescript/README.md
+  s_2a83c0b80b99f9::t_7c0abfe251b173 547-549
+sdk-typescript/tests/jwt-handle-mint.test.ts
+  s_2a83c0b80b99f9::t_9f63b7ac9e4fd6 12-13,44-56
+sdk-typescript/src/v2/Sandbox.ts
+  s_2a83c0b80b99f9::t_03d99ecaad53b9 466-469
+sdk-python/tests/test_sandbox_tokens.py
+  s_2a83c0b80b99f9::t_7a205909067463 31
+  s_2a83c0b80b99f9::t_fef19c79dbb970 580-581,587,600-602,605,607,1119,1122,1126,1132,1134,1138-1145,1152-1153,1158-1160,1164-1167,1173-1174,1177-1178,1183-1184,1188-1195,1197-1200,1203-1204,1209
+sdk-python/src/daytona/v2/sandbox.py
+  s_2a83c0b80b99f9::t_a0a0688ff2fcd4 2392-2393
+  s_2a83c0b80b99f9::t_ae338b6038c437 311,3257-3258,3263-3265
+sdk-typescript/tests/unit.test.ts
+  s_2a83c0b80b99f9::t_19f68eea61e7f2 6011,6046-6047,6056,7286-7287,7293,7617-7618,7641,7643
+  s_2a83c0b80b99f9::t_58b46f53e87748 11285,11365,11369-11371,11375-11376,11379-11380,11423,11433,11435,11443-11444,11446,11453-11455
+sdk-python/tests/test_sync_surface.py
+  s_2a83c0b80b99f9::t_d9554fcdab4485 435-442
+sdk-python/tests/test_jwt_handle_mint.py
+  s_2a83c0b80b99f9::t_cd59cae55d54e6 83-95,97
+  s_2a83c0b80b99f9::t_64128ef26bd045 6-7,15,79-81,96
+sdk-python/README.md
+  s_2a83c0b80b99f9::t_7c0abfe251b173 637-640
+changelog.d/toolbox-sandbox-token-only.changed.md
+  s_2a83c0b80b99f9::t_0842c307f987d2 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "12c5a0a2db04b599f050fb8197292ee4c5ac0457",
+  "prompts": {},
+  "sessions": {
+    "s_2a83c0b80b99f9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9fee0ec1ffeNwt4of65MjtPOe",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,31 @@
+sdk-typescript/DEVELOPMENT.md
+  s_fe55f8bcfce54b::t_11318fe8300086 139-140
+  s_fe55f8bcfce54b::t_52e09e04ce97ab 133-138,141-146
+sdk-typescript/README.md
+  s_d211af74f3a688::t_e469c593e90fd6 573-574
+  s_fe55f8bcfce54b::t_7257057a9c47d9 279-281,807-814,1766-1768,1828-1829,1985-1996
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d5afc26f060b3081c45bb690192adafa0e970b4d",
+  "prompts": {},
+  "sessions": {
+    "s_d211af74f3a688": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af9eaaffeMEYL5qzgSuZ8Kw",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_fe55f8bcfce54b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae917affe6kFB6Z7X5JEBEZ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

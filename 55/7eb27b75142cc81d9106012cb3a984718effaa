@@ -1,0 +1,60 @@
+changelog.d/project-lifecycle-go.added.md
+  h_e7759ddd73fa65 1
+changelog.d/wake-on-request-go.added.md
+  h_e7759ddd73fa65 1
+changelog.d/wake-on-request-python.added.md
+  h_e7759ddd73fa65 2-5
+changelog.d/wake-on-request-typescript.added.md
+  h_e7759ddd73fa65 1-5
+cli/cmd/project_lifecycle_test.go
+  h_e7759ddd73fa65 13,44-52,56
+cli/cmd/project_lookup.go
+  h_e7759ddd73fa65 48-49
+cli/cmd/project_lookup_test.go
+  h_e7759ddd73fa65 1-37
+cli/internal/api/error_hints.go
+  h_e7759ddd73fa65 16-21,63,65
+cli/internal/api/wake_test.go
+  h_e7759ddd73fa65 31-33
+cli/internal/toolbox/error_hints.go
+  h_e7759ddd73fa65 29,41
+cli/internal/toolbox/wake_test.go
+  h_e7759ddd73fa65 35-37
+sdk-go/README.md
+  h_e7759ddd73fa65 121-131
+sdk-go/project_lifecycle.go
+  h_e7759ddd73fa65 126-128
+sdk-go/project_lifecycle_parse_test.go
+  h_e7759ddd73fa65 56
+sdk-go/project_lifecycle_test.go
+  h_e7759ddd73fa65 106,108-116
+sdk-python/src/daytona/v2/__init__.py
+  h_e7759ddd73fa65 375-387
+sdk-python/src/daytona/v2/daytona.py
+  h_e7759ddd73fa65 1149
+sdk-python/tests/test_malformed_responses.py
+  h_e7759ddd73fa65 374-378,385-392
+sdk-python/tests/test_project_lifecycle.py
+  h_e7759ddd73fa65 44,47,61,76-78,83,94-97,104,106
+sdk-typescript/README.md
+  h_e7759ddd73fa65 1388-1389
+sdk-typescript/src/v2/Daytona.ts
+  h_e7759ddd73fa65 170,180,182
+sdk-typescript/src/v2/Sandbox.ts
+  h_e7759ddd73fa65 6
+sdk-typescript/src/v2/types.ts
+  h_e7759ddd73fa65 406-408,411
+sdk-typescript/tests/project-lifecycle.test.ts
+  h_e7759ddd73fa65 51-78,104-106,113-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "557eb27b75142cc81d9106012cb3a984718effaa",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

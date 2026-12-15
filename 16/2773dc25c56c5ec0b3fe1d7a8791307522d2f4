@@ -1,0 +1,124 @@
+AGENTS.md
+  h_e7759ddd73fa65 1100-1118,1711,1719-1720
+changelog.d/retry-capacity-refusals.changed.md
+  h_e7759ddd73fa65 1-7
+cli/README.md
+  h_e7759ddd73fa65 1151-1163
+cli/cmd/ga2_contract_test.go
+  h_e7759ddd73fa65 93
+cli/cmd/sandbox_actions.go
+  h_e7759ddd73fa65 119-121,154-169
+cli/cmd/sandbox_capacity_commands_test.go
+  h_e7759ddd73fa65 1-156
+cli/cmd/sandbox_capacity_failures_test.go
+  h_e7759ddd73fa65 1-162
+cli/cmd/sandbox_create.go
+  h_e7759ddd73fa65 8,132-147,150
+cli/cmd/sandbox_create_result.go
+  h_e7759ddd73fa65 10,22,24,53
+cli/internal/api/capacity_retry.go
+  h_e7759ddd73fa65 1-105
+cli/internal/api/capacity_retry_test.go
+  h_e7759ddd73fa65 1-236
+cli/internal/api/capacity_retry_transport_test.go
+  h_e7759ddd73fa65 1-88
+cli/internal/api/client.go
+  h_e7759ddd73fa65 167-168
+sdk-go/README.md
+  h_e7759ddd73fa65 129,252-255,662-677,701-702
+sdk-go/create_from_build.go
+  h_e7759ddd73fa65 65-67
+sdk-go/create_options.go
+  h_e7759ddd73fa65 22
+sdk-go/create_response_context_test.go
+  h_e7759ddd73fa65 26,53,56,58-59
+sdk-go/create_submit.go
+  h_e7759ddd73fa65 24-26,30,46,48,71-72
+sdk-go/errors.go
+  h_e7759ddd73fa65 48-49
+sdk-go/errors_response.go
+  h_e7759ddd73fa65 23,91,95,111-115,118,121,123
+sdk-go/gpu_create.go
+  h_e7759ddd73fa65 107-108
+sdk-go/macos_create.go
+  h_e7759ddd73fa65 17-18
+sdk-go/read_retry.go
+  h_e7759ddd73fa65 20-22
+sdk-go/sandbox_capacity.go
+  h_e7759ddd73fa65 1-63
+sdk-go/sandbox_capacity_budget_test.go
+  h_e7759ddd73fa65 1-222
+sdk-go/sandbox_capacity_outcome_test.go
+  h_e7759ddd73fa65 1-179
+sdk-go/sandbox_capacity_policy_test.go
+  h_e7759ddd73fa65 1-170
+sdk-go/sandbox_capacity_test.go
+  h_e7759ddd73fa65 1-119
+sdk-go/sandbox_create.go
+  h_e7759ddd73fa65 19-30,47-49,138-139
+sdk-go/sandbox_lifecycle.go
+  h_e7759ddd73fa65 11,57-59,200-206,212-214,221-222,251-252
+sdk-go/sandbox_lifecycle_start.go
+  h_e7759ddd73fa65 18-24,51-53,59-61
+sdk-python/DEVELOPMENT.md
+  h_e7759ddd73fa65 184-185,386,390-391,405-419
+sdk-python/README.md
+  h_e7759ddd73fa65 328-343,642-643,1032-1034,2191-2194
+sdk-python/src/daytona/v2/_capacity_retry.py
+  h_e7759ddd73fa65 1-44
+sdk-python/src/daytona/v2/_read_retry.py
+  h_e7759ddd73fa65 73-74,78-84
+sdk-python/src/daytona/v2/_sync/daytona.py
+  h_e7759ddd73fa65 167-176,223-224,349-351,429-430,507-508,592-593
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  h_e7759ddd73fa65 509-511,593,596-606
+sdk-python/src/daytona/v2/daytona.py
+  h_e7759ddd73fa65 48,355-364,411-412,560-561,639-640,775-776,875-877,1063,1088-1102,1104,1193
+sdk-python/src/daytona/v2/sandbox.py
+  h_e7759ddd73fa65 48,1645,1648-1658,1686-1697,1764-1766,1782-1793
+sdk-python/tests/test_capacity_retry.py
+  h_e7759ddd73fa65 1-275
+sdk-python/tests/test_capacity_submission.py
+  h_e7759ddd73fa65 1-254
+sdk-python/tests/test_capacity_wait_budgets.py
+  h_e7759ddd73fa65 1-92
+sdk-python/tests/test_gpu_create.py
+  h_e7759ddd73fa65 126
+sdk-typescript/README.md
+  h_e7759ddd73fa65 572-573,2067,2072-2086,2198-2199
+sdk-typescript/src/v2/Daytona.ts
+  h_e7759ddd73fa65 203-210,225-226,268-269,281-282,318-319,363-364,527,530-531,536-540
+sdk-typescript/src/v2/Sandbox.ts
+  h_e7759ddd73fa65 36,883,886-892,922-924,928,972-974,1000-1002,1006
+sdk-typescript/src/v2/clientCreate.ts
+  h_e7759ddd73fa65 25,33,42,54,57,121
+sdk-typescript/src/v2/readRetry.ts
+  h_e7759ddd73fa65 28-32,36
+sdk-typescript/src/v2/sandboxCapacityRetry.ts
+  h_e7759ddd73fa65 1-61
+sdk-typescript/src/v2/sandboxTransitionRetry.ts
+  h_e7759ddd73fa65 7,16-23,58
+sdk-typescript/src/v2/sandboxWait.ts
+  h_e7759ddd73fa65 65-66,138
+sdk-typescript/src/v2/types.ts
+  h_e7759ddd73fa65 601-605,637-642
+sdk-typescript/tests/gpu-create.test.ts
+  h_e7759ddd73fa65 108
+sdk-typescript/tests/sandbox-capacity-budget.test.ts
+  h_e7759ddd73fa65 1-116
+sdk-typescript/tests/sandbox-capacity-lifecycle.test.ts
+  h_e7759ddd73fa65 1-150
+sdk-typescript/tests/sandbox-capacity-retry.test.ts
+  h_e7759ddd73fa65 1-106
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "162773dc25c56c5ec0b3fe1d7a8791307522d2f4",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

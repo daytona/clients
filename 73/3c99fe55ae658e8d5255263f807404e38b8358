@@ -1,0 +1,21 @@
+scripts/ax-evals/setup/mcp-only.cjs
+  s_465f5accae048b::t_42b4d9239e4c59 4-10,28
+scripts/ax-evals/setup/mcp-config.cjs
+  s_465f5accae048b::t_52110d29da38f6 5-14,53-55,59
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "733c99fe55ae658e8d5255263f807404e38b8358",
+  "prompts": {},
+  "sessions": {
+    "s_465f5accae048b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_e2c06f6bdffeL34M85LSi3yIL1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

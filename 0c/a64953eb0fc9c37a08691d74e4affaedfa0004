@@ -1,0 +1,21 @@
+changelog.d/890-cpu-type-placement.added.md
+  s_95f8bb8677a6c4::t_ab2b321cc119f0 1-4
+changelog.d/890.changed.md
+  s_95f8bb8677a6c4::t_88a79acb0c8fa2 5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "0ca64953eb0fc9c37a08691d74e4affaedfa0004",
+  "prompts": {},
+  "sessions": {
+    "s_95f8bb8677a6c4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daaf394e9ffeZIg5D7RIfxSs9C",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
