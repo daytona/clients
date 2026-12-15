@@ -1084,8 +1084,9 @@ TypeScript tool).
   `LIMIT_EXCEEDED` are retried, within the call's wait budget, using the
   server's body or `Retry-After` hint, otherwise 1 s doubling to 10 s.
   The full delay must fit before another attempt is admitted. Retry pauses
-  end on client close or caller cancellation; an admitted request keeps its
-  ordinary request deadline and actual outcome. Only refused attempts and
+  end on client close or caller cancellation; an admitted request keeps the
+  timeout it has without retries (start/resume: the ordinary request timeout;
+  creates: the server-hold timeout, none when unbounded) and its actual outcome. Only refused attempts and
   retry pauses are charged to readiness: measure from the first attempt's
   start to the accepted attempt's start, excluding the accepted request's
   duration. SDK creates retain their server hold and subtract the response's

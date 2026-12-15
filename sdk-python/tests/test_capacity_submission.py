@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import json
+
 import anyio
 import httpx
 import pytest
@@ -119,6 +121,7 @@ async def test_build_submits_once_then_capacity_retries_only_sandbox_create(cloc
     assert build.call_count == 1
     assert route.call_count == 2
     assert route.calls[0].request.content == route.calls[1].request.content
+    assert route.calls[0].request.headers["Idempotency-Key"] == route.calls[1].request.headers["Idempotency-Key"]
 
 
 @pytest.mark.anyio
@@ -144,7 +147,7 @@ async def test_create_deducts_refusals_and_server_hold_not_accepted_request(cloc
         sandbox = await root.v2.create(wait_seconds=10)
     # Then only refused attempts, pauses and the reported hold reduce readiness.
     assert sandbox.state == "started"
-    assert all(b'"wait_seconds":10' in call.request.content for call in route.calls)
+    assert all(json.loads(call.request.content)["wait_seconds"] == 10 for call in route.calls)
     assert route.calls[0].request.content == route.calls[1].request.content
     assert route.calls[0].request.headers["Idempotency-Key"] == route.calls[1].request.headers["Idempotency-Key"]
     assert read.calls[0].request.url.params["timeout_ms"] == "1000"
@@ -229,7 +232,7 @@ async def test_unbounded_create_keeps_its_server_hold_and_unbounded_post(clock: 
         sandbox = await root.v2.create(wait_seconds=3_000_000)
     # Then its retained server hold is safe because readiness has no deadline.
     assert sandbox.id == "sbx"
-    assert b'"wait_seconds":2147483' in route.calls[0].request.content
+    assert json.loads(route.calls[0].request.content)["wait_seconds"] == 2147483
 
 
 @pytest.mark.anyio

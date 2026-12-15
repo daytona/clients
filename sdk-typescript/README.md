@@ -2025,7 +2025,8 @@ even when the cached state is running or transitioning. It does not skip running
 sandboxes, join another start, or wait out a stop or pause before submitting.
 The API decides whether start is allowed (currently a conflict for running or
 transitioning sandboxes); typed errors propagate unchanged, without a fallback.
-`create*()`, `start()` and `resume()` retry explicit capacity refusals: HTTP 503
+`create*()` (for `createFromBuild()`, only its sandbox submission, never the
+image build), `start()` and `resume()` retry explicit capacity refusals: HTTP 503
 with any code, or 429 except `LIMIT_EXCEEDED`. A body retry hint, then a
 `Retry-After` header, takes precedence over fallback pauses of 1, 2, 4, 8,
 then at most 10 seconds. Other errors, including connection failures and HTTP
@@ -2035,8 +2036,10 @@ attempts and retry pauses reduce the readiness budget, not the accepted
 request's duration. Creates also subtract the server's reported hold.
 A create's zero wait disables retries and readiness; for start/resume, zero
 leaves both retries and readiness unlimited. Above the timer maximum is unlimited.
-The budget only admits attempts: an admitted POST keeps its ordinary request
-deadline and actual outcome, even if it finishes after the budget expires.
+The budget only admits attempts: an admitted POST keeps the timeout it has
+without retries (start and resume: the ordinary request timeout; creates: the
+server-hold timeout, or none when the wait is unlimited) and its actual
+outcome, even if it finishes after the budget expires.
 With no refusal, `start()` and `resume()` keep the full readiness budget
 after acceptance. Otherwise they deduct only refused attempts and pauses. The
 wait is the one [How waits work](#how-waits-work) describes, with one

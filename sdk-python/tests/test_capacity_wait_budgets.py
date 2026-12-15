@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import json
+
 import anyio
 import httpx
 import pytest
@@ -57,7 +59,7 @@ async def test_create_without_refusal_preserves_hold_and_remaining_wait(clock: C
         sandbox = await root.v2.create(wait_seconds=10)
     # Then the hold survives and only the reported server hold reduces readiness.
     assert sandbox.state == "started"
-    assert b'"wait_seconds":10' in route.calls[0].request.content
+    assert json.loads(route.calls[0].request.content)["wait_seconds"] == 10
     assert read.calls[0].request.url.params["timeout_ms"] == "7000"
 
 

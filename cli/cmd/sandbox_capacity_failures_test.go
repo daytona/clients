@@ -72,7 +72,7 @@ func TestSandboxCapacity_preservesLatePOSTResult_whenAttemptOutlastsBudget(t *te
 			t.Run(verb+"/"+map[bool]string{false: "uncertain", true: "accepted"}[accepted], func(t *testing.T) {
 				// Given: a retry is admitted, then answers only after the retry budget.
 				path := "/sandboxes"
-				args := []string{"sandbox", verb, "--timeout", "100ms"}
+				args := []string{"sandbox", verb, "--timeout", "500ms"}
 				body := `{}`
 				var requests []expectedRequest
 				if verb != "create" {
@@ -88,7 +88,7 @@ func TestSandboxCapacity_preservesLatePOSTResult_whenAttemptOutlastsBudget(t *te
 				requests = append(requests,
 					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 503, response: `{"code":"OVERLOADED","source":"DAYTONA_API","retryAfterMs":1}`},
 					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: status, response: response, check: func(_ *testing.T, _ *http.Request, _ []byte) {
-						timer := time.NewTimer(200 * time.Millisecond)
+						timer := time.NewTimer(time.Second)
 						defer timer.Stop()
 						<-timer.C
 					}},
