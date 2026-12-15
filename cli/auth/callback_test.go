@@ -56,7 +56,7 @@ func freeCallbackPort(t *testing.T) string {
 }
 
 // startLogin runs StartCallbackServer as the login command does and returns once the
-// receiver accepts connections.
+// receiver accepts connections on every loopback address it listens on.
 func startLogin(t *testing.T) (string, <-chan loginOutcome) {
 	t.Helper()
 
@@ -69,17 +69,24 @@ func startLogin(t *testing.T) (string, <-chan loginOutcome) {
 		outcome <- loginOutcome{code: code, err: err}
 	}()
 
+	// The receiver binds 127.0.0.1 first and ::1 after it, so wait until both accept connections.
+	hosts := []string{"127.0.0.1"}
+	if ipv6LoopbackAvailable() {
+		hosts = append(hosts, "::1")
+	}
 	deadline := time.Now().Add(5 * time.Second)
-	for {
-		conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 100*time.Millisecond)
-		if err == nil {
-			_ = conn.Close()
-			break
+	for _, host := range hosts {
+		for {
+			conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 100*time.Millisecond)
+			if err == nil {
+				_ = conn.Close()
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("the callback receiver did not start on %s: %v", host, err)
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the callback receiver did not start: %v", err)
-		}
-		time.Sleep(10 * time.Millisecond)
 	}
 
 	t.Cleanup(func() {
