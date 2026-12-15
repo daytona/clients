@@ -59,7 +59,7 @@ it('ends a stalled pending build hold at createTimeoutSeconds', async () => {
   const client = clientAt(url, { requestTimeoutSeconds: 30 })
   try {
     // When the builder queue budget expires before the build budget.
-    const { error, seconds } = await elapsedRejection(() => client.v2.createFromBuild(ImageBuilder.fromRegistry('alpine'), {
+    const { error, seconds } = await elapsedRejection(() => client.v2.createFromBuild(ImageBuilder.fromDockerfile('FROM alpine'), {
       createTimeoutSeconds: 1, buildTimeoutSeconds: 30,
     }))
     // Then the local timeout names the still-building image and the queue budget.

@@ -154,7 +154,7 @@ export async function buildSandboxImage(images: ImagesService, builder: ImageBui
   // Omitted, 0, or above the timer maximum (about 24.8 days): no deadline.
   const deadline = waitDeadline(budget)
   const createBudget = createOptions.createTimeoutSeconds
-  const queueBudget = createBudget !== undefined && createBudget > 0 ? createBudget : undefined
+  const queueBudget = createBudget !== undefined && createBudget > 0 && 'dockerfile' in builder.toRequestSource() ? createBudget : undefined
   const readyImage = await waitForBuiltImage(images, image, { deadline, startedAt, queueBudget })
   if (queueBudget !== undefined) {
     const queueWait = Math.max(0, (performance.now() - startedAt) / 1000 - (readyImage.lastBuild?.durationSeconds ?? 0))

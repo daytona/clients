@@ -357,6 +357,8 @@ export class Daytona {
    * throws `ImageBuildTimeoutError`; no sandbox is created. Omitted or `null`
    * keeps the server default, and `-1` keeps the server maximum, for the
    * sandbox create step only.
+   * Bare registry imports keep the full sandbox create timeout because their
+   * pull/conversion wait cannot be distinguished from the build queue.
    * Local files are archived and uploaded before submission. Each part upload
    * fails once no bytes move for the client's request timeout (0: never); each
    * completion attempt uses the greater of that timeout and 600 seconds (0: no
