@@ -4,9 +4,10 @@
 `DiskGiB`, `DiskMaxGiB`), the `memory` and `disk` fields of macOS
 `MacosResources` (Go `MacOSResources.MemoryGiB` and `DiskGiB`), and the
 corresponding sandbox reads are deprecated in favour of the
-MiB fields, and are removed in 3.0. They keep working through 2.x. Setting
-one on a create warns once (Python `DeprecationWarning`, TypeScript a
-`DeprecationWarning` process warning). Multiply a GiB value by 1024 to get
+MiB fields, and are removed in 3.0. They keep working through 2.x. Python
+raises a `DeprecationWarning` each time a `Resources` or `MacosResources` is
+built with one; TypeScript emits one `DeprecationWarning` process warning per
+process when a create uses one; Go marks them `// Deprecated:`. Multiply a GiB value by 1024 to get
 the MiB value (`memory=4` becomes `memory_mib=4096`).
 A create that sizes memory or disk in GiB without the MiB field sends an
 `X-Daytona-Deprecated: resources-gib` header, so Daytona can tell who to

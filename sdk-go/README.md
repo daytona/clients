@@ -78,7 +78,8 @@ Linux/GPU scalar `MemoryMiB` and `DiskMiB` accept 0 (server default) or
 1..2147483647. Pointer maxima accept 1..2147483647 when set; nil leaves them
 unset. `MacOSResources.MemoryMiB` and `DiskMiB` have minimums of 4096 MiB and
 81920 MiB respectively when set, and the same 2147483647 upper bound;
-0 uses the server default.
+0 uses the Mac model's default size, except that `DiskMiB` 0 on a create
+from a captured image uses that image's disk size.
 
 Read capacity in MiB through `sandbox.Info().Resources`.
 `sandbox.ToJSON()` includes matching `memoryMib`, `memoryMaxMib`, `diskMib`

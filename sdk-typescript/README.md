@@ -855,7 +855,8 @@ the CPU limit (`cpuMax * 2` vCPUs), while memory can start near the guaranteed `
 and grow on demand up to `memoryMaxMib`: `/proc/meminfo` and `free` show the
 memory present now, and `sandbox.metrics()` reports the limit as the total.
 A GPU sandbox holds all its memory from boot; `memoryMaxMib`, when given,
-equals `memoryMib`.
+must equal `memoryMib` (give both), and the API refuses memory below its
+per-card minimum with 400.
 `createFromSnapshot()` inherits the
 snapshot's configuration and accepts no resources, CPU selectors, environment,
 volumes, secrets or network policy options.

@@ -415,7 +415,8 @@ Use integer `memory_mib`, `memory_max_mib`, `disk_mib`, `disk_max_mib`
 int32 range and unit agreement before a create or build request. macOS
 minimums are 4096 MiB memory and 81920 MiB disk: smaller values are refused,
 not raised to a floor, and the same int32 upper bound applies. Desktop
-resource floors are enforced by the API (a server `BadRequestError`).
+resource floors are enforced by the API (a server `BadRequestError`): GNOME
+needs at least 2 cores and 8192 MiB, XFCE at least 1 core and 2048 MiB.
 Resource metadata and handle JSON report
 the exact integer MiB sizes, including after refreshes and batch merges.
 Public models are frozen keyword-only
