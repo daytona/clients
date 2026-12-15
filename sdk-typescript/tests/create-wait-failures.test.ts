@@ -35,6 +35,29 @@ describe('create wait error ownership', () => {
     }
   })
 
+  it('returns the handle when the batch read itself answers 404 while create waits', async () => {
+    // Given an accepted create whose batched read is refused with 404.
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', class: 'linux', status: 'pending', wait_cap_seconds: 0, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } },
+      { status: 404, body: { code: 'NOT_FOUND', source: 'DAYTONA_API', message: 'route not found' } },
+    ])
+    const client = clientAt(api.url)
+    try {
+      // When the wait's batch request fails for good (the SDK reads the
+      // route's 404 as batched reads not being served).
+      const sandbox = await client.v2.create()
+      // Then the failed batch request is not read as the sandbox being gone.
+      expect(sandbox).toMatchObject({ id: 'sbx', state: 'creating' })
+      expect(api.requests.map((request) => [request.method, request.path.split('?')[0]])).toEqual([
+        ['POST', '/sandboxes'],
+        ['GET', '/sandboxes/batch-wait'],
+      ])
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
   it.each(['create', 'createFromSnapshot', 'createMacos'] as const)('preserves a server 408 when the %s POST fails', async (route) => {
     // Given a server-originated submission timeout.
     const api = await startFakeApi([{ status: 408, body: { code: 'REQUEST_TIMEOUT', source: 'DAYTONA_API', message: 'server timeout' } }])
