@@ -249,7 +249,11 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 		f.StringArrayVar(&flags.secrets, "secret", nil, "secret name to attach (repeatable)")
 	}
 	if sf.spot {
-		f.BoolVar(&flags.spot, "spot", false, "use the spot tier")
+		usage := "use the spot tier"
+		if sf.gpu {
+			usage = "use discounted interruptible capacity: deleted without notice when an on-demand GPU sandbox needs its GPUs (not with --gpu-type gb10)"
+		}
+		f.BoolVar(&flags.spot, "spot", false, usage)
 	}
 	if sf.networkPolicy {
 		f.StringArrayVar(&flags.allowDomains, "allow-domain", nil, "network policy: allowed hostname or *.wildcard (repeatable; implies --block-all)")

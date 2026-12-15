@@ -178,9 +178,38 @@ func TestCreateGPU_sendsLinuxSizingAndNeverLinuxOnlyFields(t *testing.T) {
 	require.Equal(t, []any{4.0, 8.0, 16384.0, 51200.0}, []any{body["cpu"], body["cores_max"], body["memory_mib"], body["disk_mib"]})
 	require.Equal(t, "root", body["user"])
 	require.Equal(t, map[string]any{"block_all": true}, body["network_policy"])
-	// CreateGpuSandboxRequest is closed (additionalProperties: false).
+	// CreateGpuSandboxRequest is closed (additionalProperties: false); spot is
+	// sent only when asked for.
 	for _, key := range []string{"persistent", "spot", "cpu_arch", "cpu_type", "desktop"} {
 		require.NotContains(t, body, key)
+	}
+}
+
+func TestCreateGPU_sendsSpotOnlyWhenTrue(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		spot bool
+	}{
+		{"spot", true},
+		// On-demand is the default: false leaves the field out.
+		{"on-demand", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"POST /sandboxes/gpu": jsonHandler(t, gpuCreated)})
+			client := newTestClient(t, fake.Server)
+			// When
+			_, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{GPUType: []GPUType{GPUTypeH100}, Spot: tc.spot})
+			// Then
+			require.NoError(t, err)
+			body := gpuRequestBody(t, fake)
+			if tc.spot {
+				require.Equal(t, true, body["spot"])
+			} else {
+				require.NotContains(t, body, "spot")
+			}
+			require.Equal(t, "h100", body["gpu_type"])
+		})
 	}
 }
 

@@ -501,8 +501,8 @@ GPUs (zero sends the default 1). The API checks types and counts and returns
 
 GPU sandboxes are never persistent: `Stop`, `Start` and `Pause` do not apply
 to them, a lifecycle policy that stops or pauses is refused, and there is no
-`Persistent`, `Spot`, `CPUArch` or `CPUType`. Delete a GPU sandbox when you
-are done with it.
+`Persistent`, `CPUArch` or `CPUType`. Delete a GPU sandbox when you are done
+with it.
 
 ```go
 func runOnGPU(ctx context.Context, client *daytona.Client) error {
@@ -534,6 +534,24 @@ type, or whose image was not imported from a registry
 sandbox at a time: when every Spark in the region holds one, the create
 returns `ErrServiceUnavailable` (503), which is retryable; retry after one is
 deleted.
+
+`Spot: true` asks for discounted interruptible capacity. A spot GPU sandbox is
+deleted without notice when an on-demand GPU sandbox needs its GPUs; its
+`Info().SpotEvictedAt` then records when. Spot is not available with
+`GPUTypeGB10`. False creates an on-demand sandbox, and the request carries
+`spot` only when it is true. A spot create never waits for GPU capacity: when
+no GPU machine in the region can take it now, it returns
+`ErrServiceUnavailable` (503). The API returns `ErrForbidden` when spot GPU
+sandboxes are not available for the organization's GPU limit, and
+`ErrInsufficientBalance` (402) when no balance or credit covers spot GPU
+usage.
+
+```go
+sandbox, err := client.CreateGPU(ctx, "img_abc", &daytona.CreateGPUOptions{
+	GPUType: []daytona.GPUType{daytona.GPUTypeH100},
+	Spot:    true,
+})
+```
 
 The handle a create returns has an empty `Info().Class` until a read reports
 the class (`Refresh`, or a read made by its wait). The SDK does not guess it,

@@ -96,6 +96,32 @@ func TestSandboxCreateGpu_typePreferenceListKeepsOrderAndAnyName(t *testing.T) {
 	}
 }
 
+// --spot asks for discounted interruptible capacity; without it no spot field
+// is sent (on-demand). Like every create flag, an explicit value overrides the
+// --file body's.
+func TestSandboxCreateGpu_spot(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		body string
+	}{
+		{[]string{"--gpu-type", "h100", "--spot"}, `{"image":"cuda","gpu":1,"gpu_type":"h100","spot":true}`},
+		{[]string{"--spot=false"}, `{"image":"cuda","gpu":1,"spot":false}`},
+	} {
+		args := append([]string{"sandbox", "create-gpu", "cuda", "--no-wait"}, tc.args...)
+		_, _, err := runCLI(t, args, gpuCreateRequests(tc.body))
+		require.NoError(t, err, "%v", tc.args)
+	}
+
+	path := filepath.Join(t.TempDir(), "create.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"spot":true}`), 0o600))
+	_, _, err := runCLI(t, []string{"sandbox", "create-gpu", "cuda", "--file", path, "--no-wait"},
+		gpuCreateRequests(`{"image":"cuda","gpu":1,"spot":true}`))
+	require.NoError(t, err)
+	_, _, err = runCLI(t, []string{"sandbox", "create-gpu", "cuda", "--file", path, "--spot=false", "--no-wait"},
+		gpuCreateRequests(`{"image":"cuda","gpu":1,"spot":false}`))
+	require.NoError(t, err)
+}
+
 func TestSandboxCreateGpu_refusesBlankTypesAndAMissingImage(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
@@ -143,7 +169,6 @@ func TestSandboxCreateGpu_fileBody(t *testing.T) {
 
 	for _, tc := range []struct{ body, want string }{
 		{`{"persistent":true}`, `unknown field "persistent"`},
-		{`{"spot":true}`, `unknown field "spot"`},
 		{`{"cpu_arch":"arm64"}`, `unknown field "cpu_arch"`},
 		{`{"gpu_type":7}`, `"gpu_type" must be a string or an array of strings, not an integer`},
 		{`{"gpu_type":["h100",""]}`, `"gpu_type.1" must not be blank`},
@@ -176,7 +201,6 @@ func TestSandboxCreateGpu_refusesFlagsOfOtherSurfaces(t *testing.T) {
 	for _, flag := range [][]string{
 		{"--image", "cuda"},
 		{"--persistent"},
-		{"--spot"},
 		{"--cpu-arch", "arm64"},
 		{"--cpu-type", "epyc"},
 		{"--wake-on-request"},
@@ -210,11 +234,14 @@ func TestSandboxCreateGpu_helpIsPublicAndComplete(t *testing.T) {
 		"daytona sandbox create-gpu cuda-image --gpu-type h100 --gpu-count 2",
 		"daytona sandbox create-gpu cuda-image --gpu-type gb10",
 		"--block-all network policy: deny all egress not explicitly allowed",
+		"--spot use discounted interruptible capacity: deleted without notice when an on-demand GPU sandbox needs its GPUs (not with --gpu-type gb10)",
+		"--spot uses discounted interruptible capacity: a spot GPU sandbox is deleted without notice when an on-demand GPU sandbox needs its GPUs",
+		"daytona sandbox create-gpu cuda-image --gpu-type h100 --spot",
 	} {
 		require.Contains(t, text, line)
 	}
 	require.NotContains(t, help, "(default [])")
-	for _, flag := range []string{"--persistent", "--spot", "--cpu-arch", "--wake-on-request", "--image "} {
+	for _, flag := range []string{"--persistent", "--cpu-arch", "--wake-on-request", "--image "} {
 		require.NotContains(t, help, flag)
 	}
 }
