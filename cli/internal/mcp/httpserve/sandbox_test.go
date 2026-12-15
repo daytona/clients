@@ -109,6 +109,12 @@ func (r *sandboxRig) token(scope string, change func(map[string]any)) string {
 }
 
 func (r *sandboxRig) post(token, method, params string) *httptest.ResponseRecorder {
+	return r.postAs(sandboxTestID, token, method, params)
+}
+
+// postAs sends the request to the Sandbox MCP path of one spelling of the
+// sandbox ID.
+func (r *sandboxRig) postAs(pathID, token, method, params string) *httptest.ResponseRecorder {
 	_, rest, _ := strings.Cut(params, `"name":"`)
 	tool, _, _ := strings.Cut(rest, `"`)
 	meta := `"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientCapabilities":{},"io.modelcontextprotocol/clientInfo":{"name":"test","version":"1"}}`
@@ -118,7 +124,7 @@ func (r *sandboxRig) post(token, method, params string) *httptest.ResponseRecord
 		params = strings.Replace(params, "{", "{"+meta+",", 1)
 	}
 	body := `{"jsonrpc":"2.0","id":1,"method":"` + method + `","params":` + params + `}`
-	request := httptest.NewRequest(http.MethodPost, "https://proxy.ash-1.example.test/toolbox/"+sandboxTestID+"/mcp", strings.NewReader(body))
+	request := httptest.NewRequest(http.MethodPost, "https://proxy.ash-1.example.test/toolbox/"+pathID+"/mcp", strings.NewReader(body))
 	request.RemoteAddr = "192.0.2.10:12345"
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("Content-Type", "application/json")
@@ -172,6 +178,29 @@ func TestSandboxModeForwardsTheCallersTokenToItsProxy(t *testing.T) {
 		require.Equal(t, "Bearer "+token, request.Header.Get("Authorization"))
 		require.True(t, strings.HasPrefix(request.URL.Path, "/toolbox/"+sandboxTestID+"/"), request.URL.Path)
 	}
+}
+
+func TestSandboxModeSharesSandboxMetadataAcrossIDSpellings(t *testing.T) {
+	// Given: the same sandbox addressed by its UUID and by its sbx_ forms.
+	r := newSandboxRig(t)
+	token := r.token("toolbox:exec toolbox:fs", nil)
+	call := `{"name":"sandbox_read_file","arguments":{"path":"notes.txt"}}`
+	// When: each spelling reads a relative path.
+	for _, id := range []string{sandboxTestID, "sbx_GdSYwEvZ9D65GPVU7YgXBX", "sbx_GdSYwEvZ9D65GPVU7YgXBX-ash-1"} {
+		recorder := r.postAs(id, token, "tools/call", call)
+		require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+		require.Contains(t, string(rpcBody(t, recorder)), "hello from the sandbox")
+	}
+	// Then: one working-directory read serves all of them.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	reads := 0
+	for _, request := range r.seen {
+		if strings.HasSuffix(request.URL.Path, "/info") {
+			reads++
+		}
+	}
+	require.Equal(t, 1, reads)
 }
 
 func TestSandboxModeRefusesACallTheTokenDoesNotGrant(t *testing.T) {

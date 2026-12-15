@@ -227,8 +227,10 @@ func (h *Handler) serveSandbox(w http.ResponseWriter, request *http.Request) {
 	// The proxy's toolbox routes have no quiet read of the sandbox's info,
 	// so the instructions name no OS and, without that read, say only calls
 	// count as activity (the safe reading of an unknown process hold).
+	// The state is keyed by the verified sandbox UUID and this host's proxy,
+	// so every spelling of the path ID shares one entry.
 	env := sandboxtools.Env{
-		SandboxID: id, Daemon: daemon, OS: sandboxtools.OSUnknown, Hold: sandboxtools.HoldUnknown, CredentialExpiry: claims.Expires,
+		SandboxID: claims.Subject, Route: upstream.String(), Daemon: daemon, OS: sandboxtools.OSUnknown, Hold: sandboxtools.HoldUnknown, CredentialExpiry: claims.Expires,
 		Grant: sandboxtools.Grant{Exec: claims.Allows("toolbox:exec"), FS: claims.Allows("toolbox:fs")},
 	}
 	ctx := creds.WithClientIdentity(request.Context(), request.UserAgent())

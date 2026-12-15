@@ -96,7 +96,7 @@ func (r *Runtime) refreshRoute(ctx context.Context, id string, previous creds.Sa
 	}
 	r.forgetSandbox(id, resolved.Detail.Id)
 	if previous.Detail.Id != resolved.Detail.Id {
-		r.forgetSandbox(id, previous.Detail.Id)
+		r.forgetSandboxMetadata(previous.Detail.Id)
 	}
 	return true, nil
 }

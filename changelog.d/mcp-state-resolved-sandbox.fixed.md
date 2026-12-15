@@ -5,6 +5,7 @@ as the working-directory cache of the project tools already was, instead of
 by the `sandbox` argument as written. Different spellings of one sandbox ID
 share one entry, a sandbox reached on a new route reads its metadata again,
 and entries are dropped when the MCP sees the sandbox start, resume, pause,
-stop, move or be deleted. The shared module
-`github.com/daytona/clients/mcp/v2` adds `Env.Route` and
+stop, move or be deleted. The Sandbox MCP keys them by the sandbox UUID its
+token names, so every spelling of the ID in its path shares one entry. The
+shared module `github.com/daytona/clients/mcp/v2` adds `Env.Route` and
 `State.ForgetSandbox` for this.

@@ -142,6 +142,12 @@ func (r *Runtime) sandboxID(id string) string {
 // caller's id, guest metadata and process cleanup under the resolved one.
 func (r *Runtime) forgetSandbox(id, resolved string) {
 	r.Credentials.ForgetSandbox(id)
+	r.forgetSandboxMetadata(resolved)
+}
+
+// forgetSandboxMetadata drops the guest metadata and process cleanup of a
+// resolved sandbox ID.
+func (r *Runtime) forgetSandboxMetadata(resolved string) {
 	r.State.ForgetSandbox(resolved)
 	directoryCacheMu.Lock()
 	defer directoryCacheMu.Unlock()
