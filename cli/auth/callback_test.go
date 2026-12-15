@@ -1,0 +1,337 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package auth
+
+import (
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+)
+
+const testState = "expected-state"
+
+type loginOutcome struct {
+	code string
+	err  error
+}
+
+// freeCallbackPort returns a port that is free on the loopback addresses and makes it the
+// callback port, as the build-time constant would be.
+func freeCallbackPort(t *testing.T) string {
+	t.Helper()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("failed to find a free port: %v", err)
+	}
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	_ = listener.Close()
+
+	t.Setenv("DAYTONA_AUTH0_CALLBACK_PORT", port)
+	return port
+}
+
+// startLogin runs StartCallbackServer as the login command does and returns once the
+// receiver accepts connections.
+func startLogin(t *testing.T) (string, <-chan loginOutcome) {
+	t.Helper()
+
+	port := freeCallbackPort(t)
+	outcome := make(chan loginOutcome, 1)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		code, err := StartCallbackServer(testState)
+		outcome <- loginOutcome{code: code, err: err}
+	}()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", port), 100*time.Millisecond)
+		if err == nil {
+			_ = conn.Close()
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the callback receiver did not start: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	t.Cleanup(func() {
+		// End a login a failed test left waiting, so its port is released.
+		select {
+		case <-done:
+		default:
+			_, _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), url.Values{"state": {testState}, "code": {"cleanup"}})
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+			}
+		}
+	})
+
+	return port, outcome
+}
+
+func callbackRequest(hostPort string, query url.Values) (int, error) {
+	client := &http.Client{
+		Timeout:   5 * time.Second,
+		Transport: &http.Transport{DisableKeepAlives: true},
+	}
+	response, err := client.Get(fmt.Sprintf("http://%s/callback?%s", hostPort, query.Encode()))
+	if err != nil {
+		return 0, err
+	}
+	_ = response.Body.Close()
+	return response.StatusCode, nil
+}
+
+func mustCallback(t *testing.T, port string, query url.Values) int {
+	t.Helper()
+
+	status, err := callbackRequest(net.JoinHostPort("127.0.0.1", port), query)
+	if err != nil {
+		t.Fatalf("callback request failed: %v", err)
+	}
+	return status
+}
+
+func awaitLogin(t *testing.T, outcome <-chan loginOutcome) loginOutcome {
+	t.Helper()
+
+	select {
+	case result := <-outcome:
+		return result
+	case <-time.After(5 * time.Second):
+		t.Fatal("the login did not end")
+		return loginOutcome{}
+	}
+}
+
+func assertStillWaiting(t *testing.T, outcome <-chan loginOutcome) {
+	t.Helper()
+
+	select {
+	case result := <-outcome:
+		t.Fatalf("the login ended with code %q, error %v; want it to keep waiting", result.code, result.err)
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func valid(code string) url.Values {
+	return url.Values{"state": {testState}, "code": {code}}
+}
+
+func wrongState() url.Values {
+	return url.Values{"state": {"wrong"}, "code": {"other"}}
+}
+
+func TestCallbackServerReturnsTheCodeOfAValidCallback(t *testing.T) {
+	port, outcome := startLogin(t)
+
+	if status := mustCallback(t, port, valid("the-code")); status != http.StatusOK {
+		t.Errorf("status = %d, want %d", status, http.StatusOK)
+	}
+
+	result := awaitLogin(t, outcome)
+	if result.err != nil || result.code != "the-code" {
+		t.Fatalf("login = %q, %v; want the code", result.code, result.err)
+	}
+}
+
+func TestCallbackServerIsReachableOnBothLoopbackAddresses(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		t.Run(host, func(t *testing.T) {
+			if host == "::1" && !ipv6LoopbackAvailable() {
+				t.Skip("this host has no IPv6 loopback")
+			}
+			port, outcome := startLogin(t)
+
+			status, err := callbackRequest(net.JoinHostPort(host, port), valid("the-code"))
+			if err != nil || status != http.StatusOK {
+				t.Fatalf("callback on %s = %d, %v; want %d", host, status, err, http.StatusOK)
+			}
+			if result := awaitLogin(t, outcome); result.err != nil || result.code != "the-code" {
+				t.Fatalf("login = %q, %v; want the code", result.code, result.err)
+			}
+		})
+	}
+}
+
+func TestCallbackServerIsNotReachableOnOtherAddresses(t *testing.T) {
+	var external []net.IP
+	addresses, err := net.InterfaceAddrs()
+	if err != nil {
+		t.Fatalf("failed to list interface addresses: %v", err)
+	}
+	for _, address := range addresses {
+		if network, ok := address.(*net.IPNet); ok && !network.IP.IsLoopback() && !network.IP.IsLinkLocalUnicast() {
+			external = append(external, network.IP)
+		}
+	}
+	if len(external) == 0 {
+		t.Skip("this host has no non-loopback address")
+	}
+
+	port, outcome := startLogin(t)
+
+	for _, ip := range external {
+		status, err := callbackRequest(net.JoinHostPort(ip.String(), port), wrongState())
+		if err == nil {
+			t.Errorf("a request to %s reached the callback receiver (status %d)", ip, status)
+		}
+	}
+	assertStillWaiting(t, outcome)
+}
+
+func TestCallbackServerIgnoresAWrongStateAndKeepsWaiting(t *testing.T) {
+	port, outcome := startLogin(t)
+
+	for _, query := range []url.Values{
+		wrongState(),
+		{"code": {"other"}},
+		{"state": {"wrong"}, "error": {"access_denied"}},
+		{"state": {"wrong"}},
+	} {
+		if status := mustCallback(t, port, query); status != http.StatusBadRequest {
+			t.Errorf("status for %v = %d, want %d", query, status, http.StatusBadRequest)
+		}
+	}
+	assertStillWaiting(t, outcome)
+
+	mustCallback(t, port, valid("the-code"))
+	if result := awaitLogin(t, outcome); result.err != nil || result.code != "the-code" {
+		t.Fatalf("login = %q, %v; want the code", result.code, result.err)
+	}
+}
+
+func TestCallbackServerSurvivesConcurrentWrongStateRequests(t *testing.T) {
+	port, outcome := startLogin(t)
+
+	var wg sync.WaitGroup
+	statuses := make([]int, 8)
+	for i := range statuses {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			statuses[i], _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), wrongState())
+		}()
+	}
+	wg.Wait()
+	for i, status := range statuses {
+		if status != http.StatusBadRequest {
+			t.Errorf("request %d: status = %d, want %d", i, status, http.StatusBadRequest)
+		}
+	}
+	assertStillWaiting(t, outcome)
+
+	mustCallback(t, port, valid("the-code"))
+	if result := awaitLogin(t, outcome); result.err != nil || result.code != "the-code" {
+		t.Fatalf("login = %q, %v; want the code", result.code, result.err)
+	}
+}
+
+func TestCallbackServerKeepsTheCodeWhenAWrongStateRequestFollows(t *testing.T) {
+	port, outcome := startLogin(t)
+
+	mustCallback(t, port, valid("the-code"))
+	// The receiver may already be shutting down; either way the request must not change the outcome.
+	_, _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), wrongState())
+
+	if result := awaitLogin(t, outcome); result.err != nil || result.code != "the-code" {
+		t.Fatalf("login = %q, %v; want the code", result.code, result.err)
+	}
+}
+
+func TestCallbackServerKeepsTheFirstOfTwoValidCallbacks(t *testing.T) {
+	port, outcome := startLogin(t)
+
+	var wg sync.WaitGroup
+	statuses := make([]int, 2)
+	for i, code := range []string{"first", "second"} {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			statuses[i], _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), valid(code))
+		}()
+		if i == 0 {
+			// Let the first callback land before the second one, as a reload of the page would.
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	wg.Wait()
+
+	if statuses[0] != http.StatusOK {
+		t.Errorf("first callback: status = %d, want %d", statuses[0], http.StatusOK)
+	}
+	if result := awaitLogin(t, outcome); result.err != nil || result.code != "first" {
+		t.Fatalf("login = %q, %v; want the first code", result.code, result.err)
+	}
+}
+
+func TestCallbackServerEndsTheLoginOnAProviderErrorWithTheExpectedState(t *testing.T) {
+	port, outcome := startLogin(t)
+
+	status := mustCallback(t, port, url.Values{
+		"state":             {testState},
+		"error":             {"access_denied"},
+		"error_description": {"not allowed"},
+	})
+	if status != http.StatusUnauthorized {
+		t.Errorf("status = %d, want %d", status, http.StatusUnauthorized)
+	}
+
+	result := awaitLogin(t, outcome)
+	if result.err == nil || result.err.Error() != "access_denied: not allowed" {
+		t.Fatalf("login = %q, %v; want the provider error", result.code, result.err)
+	}
+}
+
+func TestCallbackServerEndsTheLoginWhenAValidCallbackHasNoCode(t *testing.T) {
+	port, outcome := startLogin(t)
+
+	if status := mustCallback(t, port, url.Values{"state": {testState}}); status != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", status, http.StatusBadRequest)
+	}
+
+	result := awaitLogin(t, outcome)
+	if result.err == nil || !strings.Contains(result.err.Error(), "no code") {
+		t.Fatalf("login = %q, %v; want a missing code error", result.code, result.err)
+	}
+}
+
+func TestCallbackServerFailsWhenThePortIsTaken(t *testing.T) {
+	hosts := []string{"127.0.0.1"}
+	if ipv6LoopbackAvailable() {
+		hosts = append(hosts, "::1")
+	}
+	for _, host := range hosts {
+		t.Run(host, func(t *testing.T) {
+			port := freeCallbackPort(t)
+			taken, err := net.Listen("tcp", net.JoinHostPort(host, port))
+			if err != nil {
+				t.Fatalf("failed to take the port: %v", err)
+			}
+			defer taken.Close()
+
+			outcome := make(chan loginOutcome, 1)
+			go func() {
+				code, err := StartCallbackServer(testState)
+				outcome <- loginOutcome{code: code, err: err}
+			}()
+
+			result := awaitLogin(t, outcome)
+			if result.err == nil || !strings.Contains(result.err.Error(), port) {
+				t.Fatalf("login = %q, %v; want an error naming port %s", result.code, result.err, port)
+			}
+		})
+	}
+}
