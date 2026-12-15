@@ -8,7 +8,11 @@ from datetime import datetime
 from typing import Dict, Literal, Optional, TypeGuard, Union
 
 from . import _gen
-from .desktop import ComputerUseResolution
+
+# The redundant alias re-exports it to type checkers: it was defined here
+# before, and `from daytona.v2.computer_use_types import ComputerUseResolution`
+# stays a public import.
+from .desktop import ComputerUseResolution as ComputerUseResolution  # noqa: PLC0414
 from .types import JsonValue
 
 ComputerUseMouseButton = Literal["left", "right", "middle"]
