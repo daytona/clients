@@ -80,6 +80,27 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
 
   let(:server) { PathIdsServer.new }
 
+  describe 'whitespace rule (the same set in every SDK)' do
+    # Python's str.isspace() set.
+    space = [0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680,
+             0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
+             0x2028, 0x2029, 0x202f, 0x205f, 0x3000]
+
+    (space.map { |c| c.chr(Encoding::UTF_8) } + ["\u3000\u2028\t"]).each do |id|
+      it "refuses #{id.inspect}" do
+        expect { Daytona::Util.path_segment(id, 'id') }
+          .to raise_error(Daytona::Sdk::BadRequestError, 'id must be a non-empty string')
+      end
+    end
+
+    { "\uFEFF" => '%EF%BB%BF', "\u200B" => '%E2%80%8B', "\u180E" => '%E1%A0%8E',
+      " x\u0085" => '%20x%C2%85' }.each do |id, encoded|
+      it "encodes #{id.inspect}" do
+        expect(Daytona::Util.path_segment(id, 'id')).to eq(encoded)
+      end
+    end
+  end
+
   it 'percent-encodes every reserved character, spaces as %20' do
     expect(Daytona::Util.path_segment('a b+/?#%~', 'id')).to eq('a%20b%2B%2F%3F%23%25~')
   end

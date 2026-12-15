@@ -105,6 +105,11 @@ module Daytona
       end
     end
 
+    # Python's `str.isspace()` set, the whitespace rule every Daytona SDK uses
+    # for blank ids (`[[:space:]]` differs: it omits U+001C-U+001F).
+    BLANK_ID = /\A[\t\n\v\f\r\u001C-\u001F \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*\z/
+    private_constant :BLANK_ID
+
     # Encodes an id for a hand-built toolbox URL as exactly one path segment.
     #
     # `/`, `?`, `#`, `%` and every other reserved character are percent-encoded,
@@ -121,7 +126,7 @@ module Daytona
 
       utf8 = utf8_text(value)
       raise Sdk::BadRequestError, "#{name} must be valid UTF-8" unless utf8&.valid_encoding?
-      raise Sdk::BadRequestError, "#{name} must be a non-empty string" if utf8.match?(/\A[[:space:]]*\z/)
+      raise Sdk::BadRequestError, "#{name} must be a non-empty string" if utf8.match?(BLANK_ID)
       raise Sdk::BadRequestError, "#{name} must not be '.' or '..'" if ['.', '..'].include?(utf8)
 
       ERB::Util.url_encode(utf8)

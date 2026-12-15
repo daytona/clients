@@ -225,6 +225,31 @@ func TestPathSegmentEncodesReservedCharacters(t *testing.T) {
 	assert.Equal(t, "a%20b+%2F%3F%23%25~", got)
 }
 
+func TestPathSegmentWhitespaceRule(t *testing.T) {
+	// Python's str.isspace() set, the same in every SDK.
+	space := []rune{0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680,
+		0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a,
+		0x2028, 0x2029, 0x202f, 0x205f, 0x3000}
+	refused := []string{"\u3000\u2028\t"}
+	for _, r := range space {
+		refused = append(refused, string(r))
+	}
+	for _, id := range refused {
+		_, err := pathSegment(id, "id")
+		assertBadRequest(t, err)
+	}
+	for id, want := range map[string]string{
+		"\ufeff":   "%EF%BB%BF",
+		"\u200b":   "%E2%80%8B",
+		"\u180e":   "%E1%A0%8E",
+		" x\u0085": "%20x%C2%85",
+	} {
+		got, err := pathSegment(id, "id")
+		require.NoError(t, err, "%q", id)
+		assert.Equal(t, want, got, "%q", id)
+	}
+}
+
 func TestHandBuiltToolboxURLsKeepPlainIDs(t *testing.T) {
 	tb := newPathIDsToolbox(t, map[string]any{})
 	service := tb.service()

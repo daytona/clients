@@ -21,10 +21,22 @@ import { DaytonaInvalidArgumentError } from '../errors/DaytonaError'
  */
 export function pathSegment(value: unknown, name: string): string {
   if (typeof value !== 'string') throw new DaytonaInvalidArgumentError(`${name} must be a string`)
-  if (value.trim() === '') throw new DaytonaInvalidArgumentError(`${name} must be a non-empty string`)
+  if (isBlank(value)) throw new DaytonaInvalidArgumentError(`${name} must be a non-empty string`)
   if (value === '.' || value === '..') throw new DaytonaInvalidArgumentError(`${name} must not be '.' or '..'`)
   if (hasLoneSurrogate(value)) throw new DaytonaInvalidArgumentError(`${name} must not contain a surrogate code point`)
   return encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`)
+}
+
+// Python's `str.isspace()` set, the whitespace rule every Daytona SDK uses for
+// blank ids (`trim()` differs: it strips U+FEFF and keeps U+001C-U+001F, U+0085).
+const SPACE = new Set([
+  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x1c, 0x1d, 0x1e, 0x1f, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003,
+  0x2004, 0x2005, 0x2006, 0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
+])
+
+function isBlank(value: string): boolean {
+  for (let index = 0; index < value.length; index++) if (!SPACE.has(value.charCodeAt(index))) return false
+  return true
 }
 
 function hasLoneSurrogate(value: string): boolean {
