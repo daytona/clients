@@ -61,10 +61,12 @@ func TestCreateFromBuild_whenReadinessReturnsServerError(t *testing.T) {
 				},
 			})
 			client := newTestClient(t, fake.Server)
+			createTimeout := time.Minute
 
 			// When a finite build budget is in effect.
-			sandbox, err := client.CreateFromBuild(t.Context(), NewImageBuilder("alpine"), &CreateFromBuildOptions{
-				BuildTimeout: time.Minute,
+			sandbox, err := client.CreateFromBuild(t.Context(), ImageFromDockerfile("FROM alpine"), &CreateFromBuildOptions{
+				CreateOptions: CreateOptions{CreateTimeout: &createTimeout},
+				BuildTimeout:  time.Minute,
 			})
 
 			// Then server errors retain their source rather than becoming SDK timeouts.

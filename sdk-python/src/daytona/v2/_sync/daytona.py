@@ -335,15 +335,31 @@ class Daytona:
         ``build_timeout`` raises :class:`ImageBuildTimeoutError` (a
         :class:`RequestTimeoutError`); both carry the image's ``image_id``, and
         in both cases no sandbox exists (the timed-out build keeps running).
+        Exhausting ``create_timeout_seconds`` while the image is pending, or
+        finding less than one second left when it is ready, also raises
+        :class:`ImageBuildTimeoutError` with ``image_id`` and creates no sandbox.
         A suspended organization (:class:`OrgSuspendedError`) or a project at
         its monthly budget (:class:`ProjectBudgetExceededError`) refuses a new
         Dockerfile build; a bare registry builder is an import, not refused
-        there, and only the sandbox create can refuse it. Then the sandbox is created exactly as by :meth:`create` with the same
-        keywords — ``wait_seconds`` is the create's
-        own wait, and the create never raises because of how that wait ended.
+        there, and only the sandbox create can refuse it. Then the sandbox is
+        created as by :meth:`create`, except that an explicit positive
+        ``create_timeout_seconds`` on a Dockerfile build is replaced by the
+        remaining budget. ``wait_seconds`` is the create's own wait, and the
+        create never raises because of how that wait ended.
         Only the sandbox create retries HTTP 503 and 429 other than
         ``LIMIT_EXCEEDED``, within ``wait_seconds`` with the same key and body
         as on :meth:`create`; the build submission is not capacity-retried.
+
+        For a Dockerfile build, an explicit positive ``create_timeout_seconds``
+        is one budget for waiting for a builder and then for sandbox capacity.
+        The build's reported run time is not counted; when the image reports
+        no last build, the whole image wait counts. The clock starts after the
+        build is submitted and its first status is read. Omitted or ``None`` leaves
+        the server default, and ``-1`` the server maximum, for the sandbox step
+        only. An explicit ``0`` raises :class:`BadRequestError` before build
+        submission, for any builder.
+        For a bare registry import, only ``build_timeout`` bounds the image
+        wait; the full create timeout applies to the sandbox step.
 
         ``persistent=True`` keeps disk across stop/start and memory and processes
         across pause/resume. Linux stop/start, pause/resume and fork

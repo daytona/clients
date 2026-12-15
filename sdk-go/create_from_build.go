@@ -30,7 +30,25 @@ type CreateFromBuildOptions struct {
 // Region and CPUArch select both build and sandbox placement.
 //
 // BuildTimeout has its own readiness budget; it never consumes the sandbox's
-// Wait budget. A failed build returns ImageBuildFailedError, including its image
+// Wait budget. For a Dockerfile build, a positive CreateTimeout covers builder
+// queueing and sandbox capacity waiting, excluding the build's reported run time
+// (with no LastBuild reported, the whole image wait counts). Its clock starts after build
+// submission and the initial lookup. While the image is pending, it also bounds
+// readiness polls. Once any non-pending state is observed, including an unknown
+// state, only BuildTimeout bounds readiness, even if a later report is pending.
+// At readiness, elapsed time less LastBuild.Duration (zero when absent), clamped to zero,
+// is deducted from CreateTimeout, rounding the remainder down to whole seconds.
+// That remaining budget replaces the positive CreateTimeout for sandbox create;
+// the sandbox's Wait budget is unchanged.
+// Spending the budget while pending or finding less than one second left at
+// readiness returns ImageBuildTimeoutError with ImageID and creates no sandbox.
+// An explicit zero CreateTimeout returns ErrBadRequest before build submission,
+// for any builder. An omitted
+// CreateTimeout leaves the server default for the sandbox step only;
+// WaitForever (-1 on the wire) selects its server maximum for that step only.
+// For a bare registry import, only BuildTimeout bounds the image wait; the full
+// create timeout applies to the sandbox step.
+// A failed build returns ImageBuildFailedError, including its image
 // ID; an exhausted build budget returns ImageBuildTimeoutError, which names
 // the still-building image and matches ErrRequestTimeout. Neither creates a
 // sandbox. A suspended organization (ErrOrgSuspended) or a project at its
@@ -64,6 +82,9 @@ func (c *Client) CreateFromBuild(
 	if err != nil {
 		return nil, err
 	}
+	if prepared.body.CreateTimeout != nil && *prepared.body.CreateTimeout == 0 {
+		return nil, badRequest("CreateTimeout must not be 0")
+	}
 	prepared.body.Key = createIdempotencyKey(prepared.body.Name, prepared.body.Key)
 	buildOptions := BuildImageWaitOptions{
 		BuildImageOptions: BuildImageOptions{
@@ -71,7 +92,30 @@ func (c *Client) CreateFromBuild(
 		},
 		Timeout: options.BuildTimeout,
 	}
-	image, err := c.Images().BuildAndWait(ctx, builder, &buildOptions)
+	images := c.Images()
+	var image *Image
+	_, registryImport := builder.registrySource()
+	if !registryImport && prepared.body.CreateTimeout != nil && *prepared.body.CreateTimeout > 0 {
+		if err = imageWaitDuration(buildOptions.Timeout); err != nil {
+			return nil, err
+		}
+		image, err = images.Build(ctx, builder, &buildOptions.BuildImageOptions)
+		if err != nil {
+			return nil, err
+		}
+		budget := imageCreateBudget{
+			started: time.Now(), timeout: time.Duration(*prepared.body.CreateTimeout) * time.Second,
+			buildTimeout: buildOptions.Timeout,
+		}
+		var remaining int64
+		image, remaining, err = budget.ready(ctx, images, image)
+		if err != nil {
+			return nil, err
+		}
+		prepared.body.CreateTimeout = &remaining
+	} else {
+		image, err = images.BuildAndWait(ctx, builder, &buildOptions)
+	}
 	if err != nil {
 		return nil, err
 	}

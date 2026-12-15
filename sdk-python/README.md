@@ -960,13 +960,26 @@ from the image id. The build submission is an ordinary request, bounded by
 raises `ImageBuildFailedError` and a
 build that outlasts `build_timeout` raises `ImageBuildTimeoutError` (a
 `RequestTimeoutError`); both carry the image's `image_id`, and in both cases
-no sandbox exists. A timed-out build keeps running: follow, wait on or delete
+no sandbox exists. Exhausting the create budget while the image is pending,
+or finding less than one second left when it is ready, also raises
+`ImageBuildTimeoutError` with `image_id` and creates no sandbox.
+A timed-out build keeps running: follow, wait on or delete
 it by that id. A suspended organization or a project at its monthly budget
 refuses a new Dockerfile build (`OrgSuspendedError` /
 `ProjectBudgetExceededError`); a bare registry builder is an import, which only
 the sandbox create can refuse. The
 create then gets the full, independent
 `wait_seconds` budget and takes the same keywords as `create()`.
+
+For a Dockerfile build, an explicit positive `create_timeout_seconds` is one
+budget for the image's wait for a builder plus the sandbox's wait for capacity.
+The build's reported run time is not counted; when the image reports no last
+build, the whole image wait counts. The clock starts after the build is submitted and its first status is read. Omitted or `None` leaves the server default, and `-1` the
+server maximum, for the sandbox step only. If the image's wait uses up that
+budget, `ImageBuildTimeoutError` is raised without creating a sandbox.
+An explicit `0` raises `BadRequestError` before build submission, for any builder.
+For a bare registry import, only `build_timeout` bounds the image wait; the
+full create timeout applies to the sandbox step.
 
 ```python
 from daytona.v2 import ImageBuilder, Resources

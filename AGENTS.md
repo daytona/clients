@@ -1121,8 +1121,16 @@ TypeScript tool).
   default); `create_from_snapshot` / `createFromSnapshot` takes a snapshot and
   no sizing (the snapshot carries it); `create_from_build` / `createFromBuild`
   builds an `ImageBuilder`, bounded by its own `build_timeout` /
-  `buildTimeoutSeconds`, then creates from the image with the full create
-  wait; `create_macos` / `createMacos` creates a macOS sandbox;
+  `buildTimeoutSeconds`, then creates from the image. An explicit positive
+  create timeout covers the image's wait for a builder and the sandbox's
+  wait for capacity for Dockerfile builds, excluding the build's reported run
+  time (with no last build reported, the whole image wait counts); omitted or
+  `-1` leaves the server default or maximum for the sandbox step only.
+  An explicit zero create timeout is refused before build submission.
+  For a bare registry import, only `build_timeout` / `buildTimeoutSeconds`
+  (Go `BuildTimeout`) bounds the image wait; the full create timeout applies
+  to the sandbox step.
+  `create_macos` / `createMacos` creates a macOS sandbox;
   `create_gpu` / `createGpu` / `CreateGPU` (CLI `sandbox create-gpu`)
   creates a GPU sandbox from a registered image and leaves the handle's
   class unset until a read reports it (a GB10 sandbox is expected to report
