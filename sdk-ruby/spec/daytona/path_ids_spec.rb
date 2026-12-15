@@ -107,6 +107,22 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
     end
   end
 
+  describe 'string encodings' do
+    it 'refuses non-ASCII text that is not UTF-8, which would be validated in one form and sent in another' do
+      ['é'.encode('ISO-8859-1'), 'ab'.encode('UTF-16LE'), 'あ'.encode('Shift_JIS'), 'é'.encode('UTF-32BE')].each do |id|
+        expect { Daytona::Util.path_segment(id, 'id') }
+          .to raise_error(Daytona::Sdk::BadRequestError, 'id must be valid UTF-8'), id.encoding.name
+      end
+    end
+
+    it 'accepts UTF-8 text, UTF-8 bytes in a binary string and ASCII-only text in any ASCII-compatible encoding' do
+      expect(Daytona::Util.path_segment('é', 'id')).to eq('%C3%A9')
+      expect(Daytona::Util.path_segment('é'.b, 'id')).to eq('%C3%A9')
+      expect(Daytona::Util.path_segment('a b'.encode('ISO-8859-1'), 'id')).to eq('a%20b')
+      expect(Daytona::Util.path_segment('a b'.encode('US-ASCII'), 'id')).to eq('a%20b')
+    end
+  end
+
   it 'percent-encodes every reserved character, spaces as %20' do
     expect(Daytona::Util.path_segment('a b+/?#%~', 'id')).to eq('a%20b%2B%2F%3F%23%25~')
   end
@@ -298,6 +314,18 @@ RSpec.describe 'Ids in hand-built toolbox URLs' do
     let(:process) do
       preview_link = double('PreviewUrl', url: "http://127.0.0.1:#{server.port}", token: 'tok')
       Daytona::Process.new(sandbox_id: 'sandbox-a', toolbox_api:, get_preview_link: proc { |_port| preview_link })
+    end
+
+    it 'sends connect, resize and kill for a non-UTF-8 text id the same way or not at all' do
+      handle = process.connect_pty_session('my sessión'.encode('ISO-8859-1'))
+    rescue Daytona::Sdk::BadRequestError
+      expect(server.targets(1, wait: 0.2)).to be_empty
+    else
+      handle.resize(Daytona::PtySize.new(cols: 100, rows: 30))
+      handle.kill
+      handle.disconnect
+      ids = server.targets(3).map { |target| target.split('/process/pty/').last.sub(%r{/(connect|resize)\z}, '') }
+      expect(ids.uniq.size).to eq(1)
     end
 
     it 'sends resize and kill for an id with a space to the same id as connect' do

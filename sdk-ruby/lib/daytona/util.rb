@@ -119,26 +119,32 @@ module Daytona
     # @param name [String] Argument name used in the error message.
     # @return [String] The encoded segment.
     # @raise [Daytona::Sdk::BadRequestError] Before any request, if the value is
-    #   not a string, has no UTF-8 form, is empty or whitespace only, or is `.`
-    #   or `..` (URL resolution would drop or collapse it).
+    #   not a string, is not UTF-8 text (its bytes must be its UTF-8 form, as
+    #   the generated client sends the bytes as they are), is empty or
+    #   whitespace only, or is `.` or `..` (URL resolution would drop or
+    #   collapse it).
     def self.path_segment(value, name)
       raise Sdk::BadRequestError, "#{name} must be a string" unless value.is_a?(String)
 
       utf8 = utf8_text(value)
-      raise Sdk::BadRequestError, "#{name} must be valid UTF-8" unless utf8&.valid_encoding?
+      raise Sdk::BadRequestError, "#{name} must be valid UTF-8" unless utf8
       raise Sdk::BadRequestError, "#{name} must be a non-empty string" if utf8.match?(BLANK_ID)
       raise Sdk::BadRequestError, "#{name} must not be '.' or '..'" if ['.', '..'].include?(utf8)
 
       ERB::Util.url_encode(utf8)
     end
 
-    # Binary strings are taken as UTF-8 bytes; text in another encoding is
-    # transcoded. Returns nil when the value has no UTF-8 form.
+    # The value's bytes as UTF-8 text, or nil. The generated client sends an id's
+    # own bytes, so only strings whose bytes already are their UTF-8 form are
+    # accepted: UTF-8 and binary strings with valid UTF-8 bytes, and ASCII-only
+    # text in any ASCII-compatible encoding. Other text (ISO-8859-1 "é", any
+    # UTF-16 string) is refused instead of being validated in one form and sent
+    # in another.
     def self.utf8_text(value)
-      return value.dup.force_encoding(Encoding::UTF_8) if value.encoding == Encoding::BINARY
+      bytes = value.b.force_encoding(Encoding::UTF_8)
+      return nil unless bytes.valid_encoding?
+      return bytes if [Encoding::UTF_8, Encoding::BINARY].include?(value.encoding) || value.ascii_only?
 
-      value.encode(Encoding::UTF_8)
-    rescue EncodingError
       nil
     end
     private_class_method :utf8_text
