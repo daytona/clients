@@ -532,7 +532,9 @@ class AsyncSandbox:
 
     @property
     def desktop(self) -> DesktopSettings | None:
-        """The desktop settings the sandbox was created with (:class:`DesktopSettings`).
+        """The desktop settings the sandbox was created with, or for a forked or
+        snapshot-restored sandbox the ones captured from its source
+        (:class:`DesktopSettings`).
 
         Not live state: ``computer_use.display.info()`` reports the live
         display size. Read from every response that carries it: ``get()``,

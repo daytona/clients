@@ -369,7 +369,9 @@ export class Sandbox {
    * across pause/resume; undefined until known. */
   public get persistent(): boolean | undefined { return this.observed.persistent }
   /**
-   * The desktop settings the sandbox was created with (`DesktopSettings`).
+   * The desktop settings the sandbox was created with, or for a forked or
+   * snapshot-restored sandbox the ones captured from its source
+   * (`DesktopSettings`).
    * Not live state: `computerUse.display.info()` reports the live display size.
    * Read from every response that carries it: `get()`, `refreshData()` and
    * `list()` / `search()` items. Undefined for a sandbox without a desktop, and
