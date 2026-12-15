@@ -22,20 +22,37 @@ type loginOutcome struct {
 	err  error
 }
 
-// freeCallbackPort returns a port that is free on the loopback addresses and makes it the
-// callback port, as the build-time constant would be.
+// freeCallbackPort returns a port that is free on both loopback addresses the receiver
+// listens on, and makes it the callback port, as the build-time constant would be.
 func freeCallbackPort(t *testing.T) string {
 	t.Helper()
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("failed to find a free port: %v", err)
-	}
-	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
-	_ = listener.Close()
+	for range 20 {
+		listener, err := net.Listen("tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatalf("failed to find a free port: %v", err)
+		}
+		port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 
-	t.Setenv("DAYTONA_AUTH0_CALLBACK_PORT", port)
-	return port
+		freeOnIPv6 := true
+		if ipv6LoopbackAvailable() {
+			ipv6, err := net.Listen("tcp", net.JoinHostPort("::1", port))
+			if err != nil {
+				freeOnIPv6 = false
+			} else {
+				_ = ipv6.Close()
+			}
+		}
+		_ = listener.Close()
+
+		if freeOnIPv6 {
+			t.Setenv("DAYTONA_AUTH0_CALLBACK_PORT", port)
+			return port
+		}
+	}
+
+	t.Fatal("found no port free on both loopback addresses")
+	return ""
 }
 
 // startLogin runs StartCallbackServer as the login command does and returns once the
@@ -254,24 +271,13 @@ func TestCallbackServerKeepsTheCodeWhenAWrongStateRequestFollows(t *testing.T) {
 func TestCallbackServerKeepsTheFirstOfTwoValidCallbacks(t *testing.T) {
 	port, outcome := startLogin(t)
 
-	var wg sync.WaitGroup
-	statuses := make([]int, 2)
-	for i, code := range []string{"first", "second"} {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			statuses[i], _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), valid(code))
-		}()
-		if i == 0 {
-			// Let the first callback land before the second one, as a reload of the page would.
-			time.Sleep(50 * time.Millisecond)
-		}
+	// The first callback is answered before the second is sent, as when the page is reloaded.
+	if status := mustCallback(t, port, valid("first")); status != http.StatusOK {
+		t.Errorf("first callback: status = %d, want %d", status, http.StatusOK)
 	}
-	wg.Wait()
+	// The receiver may already be shutting down; either way the request must not change the outcome.
+	_, _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), valid("second"))
 
-	if statuses[0] != http.StatusOK {
-		t.Errorf("first callback: status = %d, want %d", statuses[0], http.StatusOK)
-	}
 	if result := awaitLogin(t, outcome); result.err != nil || result.code != "first" {
 		t.Fatalf("login = %q, %v; want the first code", result.code, result.err)
 	}
