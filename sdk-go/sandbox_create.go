@@ -16,17 +16,24 @@ import (
 // once with client.Images().Pull and create from the returned image's name or
 // ID (an unknown image returns ErrImageNotFound). Whitespace-only images return
 // ErrBadRequest, as do invalid UTF-8 image identifiers.
-// Once accepted, a wait that times out, fails a read, or ends in a terminal
-// state returns the last observed handle with a nil error; check State() or
-// Info() before using it. If the server accepted the request, the returned
-// *Sandbox is non-nil even when err is non-nil: delete it or keep it. Caller cancellation
-// or deadline expiry remains reachable through errors.Is. A lost POST response
+// Once accepted, error, destroying or destroyed returns *SandboxTerminalStateError
+// with Operation "create", SandboxID, the raw status and any server reason.
+// A terminal create response fails immediately, even with NoWait or a spent hold.
+// A sandbox not found during the wait reports destroyed with no raw status.
+// A wait that times out or otherwise fails a read returns the last observed
+// handle with a nil error; check State() or Info() before using it. If the server
+// accepted the request, the returned *Sandbox is non-nil even when err is non-nil:
+// delete it or keep it. Caller cancellation or deadline expiry remains reachable
+// through errors.Is. A lost POST response
 // returns SandboxCreateConnectionError or SandboxCreateRequestTimeoutError,
 // carrying the idempotency key to reuse with identical options, including when
 // the caller's context interrupted the POST.
 // SandboxCreateConnectionError can also report a failure before the POST was
 // sent, such as bearer exchange failure or client closure. Retrying with the
 // carried key and identical options is safe in either case.
+// A name derives a stable idempotency key: repeating it returns the same sandbox,
+// even after failure, until that sandbox is deleted. Use the non-nil handle or
+// SandboxTerminalStateError.SandboxID to recover it with Get or delete it.
 //
 // The handle holds what the create response reports (ID, name, state, image,
 // reservation and, when reported, the lifecycle policy) plus what the request
@@ -48,9 +55,9 @@ import (
 // A plain read it makes (a confirming read made alone) refreshes every detail
 // field; a batched read (confirming reads made together included) updates
 // only the fields its item carries, so detail fields it omits stay
-// unknown. A wait that ends with an SDK error (a terminal state, a spent
-// budget or a failed read) returns the handle rather than the error. The
-// fallback batch rounds retry a transient failure within the budget; the
+// unknown. A spent budget or a failed read other than a missing sandbox returns
+// the handle with a nil error; a terminal state returns the handle and its error.
+// The fallback batch rounds retry a transient failure within the budget; the
 // confirming reads and the final check's read do not. The caller's
 // cancellation or context deadline is returned.
 // Call Refresh before reading Info().Resources, Info().Labels or other detail
@@ -116,9 +123,9 @@ func prepareLinuxCreate(image string, options CreateOptions) (preparedCreate, er
 // CreateFromSnapshot restores a Linux sandbox from a snapshot name or ID.
 // Snapshot cannot be blank or invalid UTF-8. Wait and uncertain-request errors behave as on Create;
 // resource sizing is carried by the snapshot.
-// Once accepted, a wait that times out, fails a read, or ends in a terminal
-// state returns a nil error; check the returned sandbox's State() or Info().
-// Caller cancellation and deadline expiry remain errors.
+// Terminal states and a missing sandbox return *SandboxTerminalStateError and
+// the accepted handle, as on Create. Other read failures and a spent wait budget
+// return the handle with a nil error. Caller cancellation and deadline expiry remain errors.
 func (c *Client) CreateFromSnapshot(
 	ctx context.Context, snapshot string, opts *CreateFromSnapshotOptions,
 ) (*Sandbox, error) {
