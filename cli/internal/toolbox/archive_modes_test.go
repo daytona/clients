@@ -159,7 +159,13 @@ func TestUnsafeLinkTarget(t *testing.T) {
 		`C:dir\x`:       windows,
 		`C:\Windows`:    windows,
 		`\\server\s\x`:  windows,
-		"name:with:col": false,
+		"name:with:col": windows,
+		`.\C:..`:        windows,
+		"./D:x":         windows,
+		`\C:..`:         windows,
+		"/C:..":         true,
+		`.\C:dir\x`:     windows,
+		"x:stream":      windows,
 	}
 	for target, want := range cases {
 		if got := unsafeLinkTarget(target); got != want {

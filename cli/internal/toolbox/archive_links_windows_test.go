@@ -14,7 +14,13 @@ import (
 	"testing"
 )
 
-var volumeQualifiedLinkTargets = []string{"C:..", `C:..\x`, "D:x", `C:dir\x`}
+var volumeQualifiedLinkTargets = []string{
+	"C:..", `C:..\x`, "D:x", `C:dir\x`,
+	// A leading `.\` or separator is cleaned away before the link is written.
+	`.\C:..`, "./D:x", `\C:..`, "/C:..", `.\C:dir\x`, `\D:x`,
+	// An alternate data stream of a file inside the destination.
+	"x:stream",
+}
 
 // requireLinkSupportOrSkip skips where links cannot be created or are not
 // reported as links (no symlink privilege, some Windows emulators).
@@ -108,5 +114,32 @@ func TestExtractArchive_keepsRelativeLinksInsideDestination(t *testing.T) {
 	}
 	if target, err := os.Readlink(filepath.Join(dst, "dir", "link")); err != nil || target != "x" {
 		t.Fatalf("relative link not kept: %q %v", target, err)
+	}
+}
+
+func TestWrittenLinkTarget_refusesAVolumeNameLeftByCleaning(t *testing.T) {
+	t.Parallel()
+
+	// Given a destination path whose last element is drive-relative once the
+	// link directory is taken off it.
+	for resolved, want := range map[string]string{
+		`C:\dst\x`:        "x",
+		`C:\dst\sub\x`:    `sub\x`,
+		`C:\dst\C:..`:     "",
+		`C:\dst\D:x`:      "",
+		`C:\dst\C:dir\x`:  "",
+		`C:\dst\x:stream`: "",
+	} {
+		// When the written target is computed, then a volume name is refused.
+		got, err := writtenLinkTarget(`C:\dst`, resolved)
+		if want == "" {
+			if err == nil {
+				t.Errorf("writtenLinkTarget(%q) = %q, want a refusal", resolved, got)
+			}
+			continue
+		}
+		if err != nil || got != want {
+			t.Errorf("writtenLinkTarget(%q) = %q, %v, want %q", resolved, got, err, want)
+		}
 	}
 }

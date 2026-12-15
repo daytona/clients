@@ -103,8 +103,14 @@ func within(root string, p string) bool {
 // unsafeLinkTarget reports whether a link target can name something outside
 // the directory holding the link: an absolute target, one with a volume name
 // (`C:..`, `D:x` on Windows, resolved against that drive's current
-// directory), or one with a `..` component.
+// directory), or one with a `..` component. On Windows any colon is refused:
+// an element such as `C:..` becomes a volume name once a `.\` or `\` before
+// it is cleaned away, and an element with a colon is never a plain file name
+// there (otherwise it names an alternate data stream).
 func unsafeLinkTarget(target string) bool {
+	if filepath.Separator == '\\' && strings.ContainsRune(target, ':') {
+		return true
+	}
 	return filepath.IsAbs(target) || filepath.VolumeName(target) != "" || hasParentPathComponent(target)
 }
 

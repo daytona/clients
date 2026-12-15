@@ -136,9 +136,9 @@ func (e *windowsArchiveExtractor) ExtractSymlink(header *tar.Header, relPath str
 	if !within(root, resolvedDest) {
 		return fmt.Errorf("tar symlink %s -> %s escapes destination", header.Name, header.Linkname)
 	}
-	safeLink, err := filepath.Rel(linkDir, resolvedDest)
+	safeLink, err := writtenLinkTarget(linkDir, resolvedDest)
 	if err != nil {
-		return fmt.Errorf("tar symlink %s: %w", header.Name, err)
+		return fmt.Errorf("tar symlink %s -> %s: %w", header.Name, header.Linkname, err)
 	}
 	if err := removeNonDirectoryIn(parent, base, target); err != nil {
 		return err
@@ -175,4 +175,18 @@ func closeUnlessRoot(root *os.Root, r *os.Root) {
 	if r != nil && r != root {
 		_ = r.Close()
 	}
+}
+
+// writtenLinkTarget is the relative target written for a link in linkDir to
+// resolvedDest. It is checked again, as written: os.Root.Symlink expands a
+// volume-relative target (`C:..`) against that drive's current directory.
+func writtenLinkTarget(linkDir string, resolvedDest string) (string, error) {
+	link, err := filepath.Rel(linkDir, resolvedDest)
+	if err != nil {
+		return "", err
+	}
+	if unsafeLinkTarget(link) {
+		return "", fmt.Errorf("link target %s is refused", link)
+	}
+	return link, nil
 }
