@@ -320,6 +320,11 @@ class Daytona:
         keywords — ``wait_seconds`` is the create's
         own wait, and the create never raises because of how that wait ended.
 
+        An explicit positive ``create_timeout_seconds`` is one budget for
+        waiting for a builder and then for sandbox capacity. The build's run
+        time is not counted. Omitted or ``None`` leaves the server default,
+        and ``-1`` the server maximum, for the sandbox step only.
+
         ``persistent=True`` keeps disk across stop/start and memory and processes
         across pause/resume. Linux stop/start, pause/resume and fork
         require persistence; forks inherit it. Persistent Linux creation accepts

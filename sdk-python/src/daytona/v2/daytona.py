@@ -44,6 +44,7 @@ from ._api_core import (
 )
 from ._auth import ProjectTokenAuth
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES, validated_max_response_bytes
+from ._build_budget import BuildQueueBudget
 from ._core import (
     INT32_MAX,
     MAX_BOUNDED_TIMEOUT_SECONDS,
@@ -815,6 +816,11 @@ class AsyncDaytona:
         keywords — ``wait_seconds`` is the create's
         own wait, and the create never raises because of how that wait ended.
 
+        An explicit positive ``create_timeout_seconds`` is one budget for
+        waiting for a builder and then for sandbox capacity. The build's run
+        time is not counted. Omitted or ``None`` leaves the server default,
+        and ``-1`` the server maximum, for the sandbox step only.
+
         ``persistent=True`` keeps disk across stop/start and memory and processes
         across pause/resume. Linux stop/start, pause/resume and fork
         require persistence; forks inherit it. Persistent Linux creation accepts
@@ -883,7 +889,13 @@ class AsyncDaytona:
             cpu_arch=cpu_arch,
         )
         # The build budget starts once the submission (an ordinary request) is accepted.
-        deadline = None if not build_timeout else _clock.monotonic() + build_timeout
+        started = _clock.monotonic()
+        deadline = None if not build_timeout else started + build_timeout
+        queue_budget = (
+            BuildQueueBudget(create_timeout_seconds, started, image.id)
+            if create_timeout_seconds is not None and create_timeout_seconds > 0
+            else None
+        )
         while image.status not in ("ready", "failed", "error"):
             remaining = None if deadline is None else deadline - _clock.monotonic()
             if remaining is not None and remaining <= 0:
@@ -893,10 +905,14 @@ class AsyncDaytona:
                 # Without a build budget, holds repeat without a deadline (a
                 # value above the timer maximum), retrying transient reads,
                 # never the single hold a ``None`` timeout makes.
-                image = await self.images.get(
-                    image.id, wait="ready", timeout=_UNBOUNDED_WAIT_S if remaining is None else remaining
-                )
+                timeout = _UNBOUNDED_WAIT_S if remaining is None else remaining
+                if queue_budget is None:
+                    image = await self.images.get(image.id, wait="ready", timeout=timeout)
+                else:
+                    image = await self.images._wait_for_build(image, timeout, queue_budget)
             except DaytonaError as error:
+                if isinstance(error, ImageBuildTimeoutError):
+                    raise
                 # Only the client's own deadline is the build timeout; a server
                 # 408 keeps its source, as in TypeScript.
                 own_timeout = error.source == "SDK" and error.code == "REQUEST_TIMEOUT"
@@ -924,6 +940,10 @@ class AsyncDaytona:
                 image_id=image.id,
                 build_error=image.error,
             )
+        create_budget = create_timeout_seconds
+        if queue_budget is not None:
+            run = image.last_build.duration_seconds if image.last_build is not None else 0
+            create_budget = queue_budget.remaining(run)
         return await self.create(
             image.id,
             name=name,
@@ -943,7 +963,7 @@ class AsyncDaytona:
             region=region,
             idempotency_key=idempotency_key,
             wait_seconds=wait_seconds,
-            create_timeout_seconds=create_timeout_seconds,
+            create_timeout_seconds=create_budget,
         )
 
     async def _create_with_wait(
