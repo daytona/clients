@@ -772,7 +772,7 @@ sandbox then gets the full, independent
 For a Dockerfile build, an explicit positive `createTimeoutSeconds` is one
 budget for the image's wait for a builder plus the sandbox's wait for capacity.
 The build's reported run time is not counted; when the image reports no last
-build, the whole image wait counts. Omitting it leaves the server default, and `-1` the server
+build, the whole image wait counts. The clock starts after the build is submitted and its first status is read. Omitting it leaves the server default, and `-1` the server
 maximum, for the sandbox step only. If the image's wait uses up that budget,
 `ImageBuildTimeoutError` is thrown without creating a sandbox.
 An explicit `0` throws `BadRequestError` before build submission, for any builder.

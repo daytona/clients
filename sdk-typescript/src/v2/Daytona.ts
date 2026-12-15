@@ -350,13 +350,11 @@ export class Daytona {
    * in one region and can only boot there, so it is built where the
    * sandbox will run. `buildTimeoutSeconds` bounds the image build separately;
    * the sandbox create always receives the caller's full `waitSeconds`.
-   * Exhausting the create budget while the image is pending, or finding less
-   * than one second left when it is ready, throws `ImageBuildTimeoutError`
-   * with the image's `imageId` and creates no sandbox.
    * For a Dockerfile build, an explicit positive `createTimeoutSeconds` budgets
    * waiting for a builder and then sandbox capacity, excluding the build's
    * reported run time (with no last build reported, the whole image wait counts). It starts
-   * after build submission, not during local uploads. A pending image that
+   * after build submission and the first status read of the image, not during
+   * local uploads. A pending image that
    * spends that budget, or a ready image with less than one second remaining,
    * throws `ImageBuildTimeoutError`; no sandbox is created. At sandbox create,
    * `createTimeoutSeconds` is replaced by the remaining budget; `waitSeconds`

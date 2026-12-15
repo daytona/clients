@@ -824,7 +824,8 @@ class AsyncDaytona:
         For a Dockerfile build, an explicit positive ``create_timeout_seconds``
         is one budget for waiting for a builder and then for sandbox capacity.
         The build's reported run time is not counted; when the image reports
-        no last build, the whole image wait counts. Omitted or ``None`` leaves
+        no last build, the whole image wait counts. The clock starts after the
+        build is submitted and its first status is read. Omitted or ``None`` leaves
         the server default, and ``-1`` the server maximum, for the sandbox step
         only. An explicit ``0`` raises :class:`BadRequestError` before build
         submission, for any builder.
