@@ -60,20 +60,24 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 		wait.deadline, wait.contextDeadline = waitDeadline(ctx, budget)
 		err = wait.run(ctx)
 	}
-	return sandbox, acceptedCreateWaitError(ctx, sandbox, err)
+	return sandbox, sandbox.acceptedCreateWaitError(ctx, info.Error, err)
 }
 
-func acceptedCreateWaitError(ctx context.Context, sandbox *Sandbox, err error) error {
+func (s *Sandbox) acceptedCreateWaitError(ctx context.Context, responseReason string, err error) error {
 	if stopped := acceptedWaitError(ctx, nil); stopped != nil {
 		return stopped
 	}
-	wait := sandboxWait{sandbox: sandbox, operation: "create"}
+	wait := sandboxWait{sandbox: s, operation: "create"}
 	var terminal *SandboxTerminalStateError
 	switch {
 	case errors.As(err, &terminal):
 		return err
 	case errors.Is(err, ErrNotFound):
-		return wait.terminalError(stateObservation{State: SandboxStateDestroyed, Reason: sandbox.Info().Error})
+		reason := s.Info().Error
+		if reason == "" {
+			reason = responseReason
+		}
+		return wait.terminalError(stateObservation{State: SandboxStateDestroyed, Reason: reason})
 	default:
 		return acceptedWaitError(ctx, err)
 	}
