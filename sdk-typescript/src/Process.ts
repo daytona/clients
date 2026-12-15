@@ -19,6 +19,7 @@ import { stdDemuxStream } from './utils/Stream'
 import { PtyHandle } from './PtyHandle'
 import type { PtyCreateOptions, PtyConnectOptions } from './types/Pty'
 import { createSandboxWebSocket } from './utils/WebSocket'
+import { pathSegment } from './utils/PathSegment'
 import { toBuffer } from './utils/Binary'
 import { WithInstrumentation } from './utils/otel.decorator'
 
@@ -434,7 +435,7 @@ export class Process {
       }
     }
 
-    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/session/${sessionId}/command/${commandId}/logs?follow=true`
+    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/session/${pathSegment(sessionId, 'sessionId')}/command/${pathSegment(commandId, 'commandId')}/logs?follow=true`
 
     const ws = await createSandboxWebSocket(url, this.clientConfig.baseOptions?.headers || {}, this.getPreviewToken)
 
@@ -665,7 +666,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async connectPty(sessionId: string, options?: PtyConnectOptions): Promise<PtyHandle> {
-    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/pty/${sessionId}/connect`
+    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/pty/${pathSegment(sessionId, 'sessionId')}/connect`
 
     const ws = await createSandboxWebSocket(url, this.clientConfig.baseOptions?.headers || {}, this.getPreviewToken, [
       PTY_EXIT_CONTROL_SUBPROTOCOL,

@@ -1,0 +1,212 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+import * as http from 'http'
+import type { AddressInfo } from 'net'
+import { WebSocketServer } from 'ws'
+
+import { Configuration, ProcessApi } from '@daytona/toolbox-api-client'
+
+import { Process } from '../Process'
+import { DaytonaInvalidArgumentError } from '../errors/DaytonaError'
+
+const SANDBOX = 'sandbox-a'
+const PREFIX = `/toolbox/${SANDBOX}/`
+
+type Toolbox = {
+  basePath: string
+  /** Request targets (path and query) as received, WebSocket upgrades included. */
+  requests: string[]
+  close: () => Promise<void>
+}
+
+/**
+ * Loopback toolbox proxy: records every request target, answers WebSocket
+ * upgrades (a PTY `connected` control message, or an empty log stream) and
+ * plain requests with `body`.
+ */
+function startToolbox(body: object = {}): Promise<Toolbox> {
+  const requests: string[] = []
+  const server = http.createServer((req, res) => {
+    requests.push(req.url ?? '')
+    req.resume()
+    req.on('end', () => {
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      res.end(JSON.stringify(body))
+    })
+  })
+  const wss = new WebSocketServer({ server })
+  wss.on('connection', (socket, req) => {
+    requests.push(req.url ?? '')
+    if ((req.url ?? '').endsWith('/connect')) {
+      socket.send(JSON.stringify({ type: 'control', status: 'connected' }))
+    } else {
+      socket.close(1000)
+    }
+  })
+  return new Promise((resolve) => {
+    server.listen(0, '127.0.0.1', () => {
+      const { port } = server.address() as AddressInfo
+      resolve({
+        basePath: `http://127.0.0.1:${port}/toolbox/${SANDBOX}`,
+        requests,
+        close: () =>
+          new Promise((done) => {
+            for (const client of wss.clients) client.terminate()
+            wss.close()
+            server.close(() => done())
+          }),
+      })
+    })
+  })
+}
+
+function processFor(basePath: string): Process {
+  const cfg = new Configuration({ basePath, baseOptions: { headers: {} } })
+  return new Process(cfg, new ProcessApi(cfg), async () => 'preview-token', 'python')
+}
+
+const encoded = (id: string) =>
+  encodeURIComponent(id).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)
+
+// Ids that a resolving client would turn into another route or another sandbox.
+const unsafeIds = [
+  '../../../sandbox-b/process/pty/x',
+  '../../../../../sandbox-b/process/session/s/command/c',
+  '..%2F..%2F..%2Fsandbox-b',
+  'x/../../..',
+  'x?follow=false',
+  'x#frag',
+  'a b',
+]
+const refusedIds = ['', '.', '..', ' ']
+
+describe('Process hand-built toolbox URLs keep ids in one path segment', () => {
+  let toolbox: Toolbox
+
+  afterEach(async () => {
+    await toolbox?.close()
+  })
+
+  it.each(unsafeIds)('connectPty(%j) stays under the sandbox prefix and resize/kill reuse the id', async (id) => {
+    toolbox = await startToolbox({ id, cols: 100, rows: 30 })
+    const process = processFor(toolbox.basePath)
+
+    const handle = await process.connectPty(id, { onData: () => undefined })
+    await handle.resize(100, 30)
+    await handle.kill()
+    await handle.disconnect()
+
+    expect(toolbox.requests).toEqual([
+      `${PREFIX}process/pty/${encoded(id)}/connect`,
+      `${PREFIX}process/pty/${encoded(id)}/resize`,
+      `${PREFIX}process/pty/${encoded(id)}`,
+    ])
+  })
+
+  it.each(unsafeIds)('streaming getSessionCommandLogs(%j, …) stays under the sandbox prefix', async (id) => {
+    toolbox = await startToolbox()
+    const process = processFor(toolbox.basePath)
+
+    await process.getSessionCommandLogs(
+      id,
+      id,
+      () => undefined,
+      () => undefined,
+    )
+
+    expect(toolbox.requests).toEqual([
+      `${PREFIX}process/session/${encoded(id)}/command/${encoded(id)}/logs?follow=true`,
+    ])
+  })
+
+  it.each(unsafeIds)(
+    'a command id returned by the toolbox (%j) is streamed under the sandbox prefix',
+    async (cmdId) => {
+      toolbox = await startToolbox({ cmdId })
+      const process = processFor(toolbox.basePath)
+
+      const { cmdId: returned } = await process.executeSessionCommand('s1', { command: 'echo', runAsync: true })
+      await process.getSessionCommandLogs(
+        's1',
+        returned as string,
+        () => undefined,
+        () => undefined,
+      )
+
+      expect(toolbox.requests).toEqual([
+        `${PREFIX}process/session/s1/exec`,
+        `${PREFIX}process/session/s1/command/${encoded(cmdId)}/logs?follow=true`,
+      ])
+    },
+  )
+
+  it.each(unsafeIds)('a PTY id listed by the toolbox (%j) is connected under the sandbox prefix', async (id) => {
+    toolbox = await startToolbox({ sessions: [{ id }] })
+    const process = processFor(toolbox.basePath)
+
+    const [session] = await process.listPtySessions()
+    const handle = await process.connectPty(session.id, { onData: () => undefined })
+    await handle.disconnect()
+
+    expect(toolbox.requests).toEqual([`${PREFIX}process/pty`, `${PREFIX}process/pty/${encoded(id)}/connect`])
+  })
+
+  it.each(refusedIds)('refuses %j before any request', async (id) => {
+    toolbox = await startToolbox()
+    const process = processFor(toolbox.basePath)
+
+    await expect(process.connectPty(id, { onData: () => undefined })).rejects.toBeInstanceOf(
+      DaytonaInvalidArgumentError,
+    )
+    await expect(
+      process.getSessionCommandLogs(
+        id,
+        'c1',
+        () => undefined,
+        () => undefined,
+      ),
+    ).rejects.toBeInstanceOf(DaytonaInvalidArgumentError)
+    await expect(
+      process.getSessionCommandLogs(
+        's1',
+        id,
+        () => undefined,
+        () => undefined,
+      ),
+    ).rejects.toBeInstanceOf(DaytonaInvalidArgumentError)
+    expect(toolbox.requests).toEqual([])
+  })
+
+  it('refuses a non-string id and an unpaired surrogate before any request', async () => {
+    toolbox = await startToolbox()
+    const process = processFor(toolbox.basePath)
+
+    await expect(process.connectPty(undefined as unknown as string, { onData: () => undefined })).rejects.toThrow(
+      'sessionId must be a string',
+    )
+    await expect(process.connectPty('a\ud800', { onData: () => undefined })).rejects.toThrow(
+      'sessionId must not contain a surrogate code point',
+    )
+    expect(toolbox.requests).toEqual([])
+  })
+
+  it('keeps plain ids unchanged', async () => {
+    toolbox = await startToolbox()
+    const process = processFor(toolbox.basePath)
+
+    const handle = await process.connectPty('my-pty_1.0~x', { onData: () => undefined })
+    await handle.disconnect()
+    await process.getSessionCommandLogs(
+      'sess-1',
+      '3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b',
+      () => undefined,
+      () => undefined,
+    )
+
+    expect(toolbox.requests).toEqual([
+      `${PREFIX}process/pty/my-pty_1.0~x/connect`,
+      `${PREFIX}process/session/sess-1/command/3f2c9a1e-0b7d-4a43-9f0e-1c2d3e4f5a6b/logs?follow=true`,
+    ])
+  })
+})
