@@ -60,8 +60,8 @@ async function bundle(outfile: string, options: { esm: boolean; config?: string 
       } catch (e) {
         outcome = { constructed: false, daytonaError: e instanceof DaytonaError, message: String((e as Error).message) }
       }
-      console.log('OUTCOME ' + JSON.stringify(outcome))
-      process.exit(0)
+      // Exit only once the line is written: stdout to a pipe is asynchronous on some platforms.
+      process.stdout.write('OUTCOME ' + JSON.stringify(outcome) + '\\n', () => process.exit(0))
     }
     void main()
   `

@@ -108,7 +108,9 @@ function packagesDirBase(packagesDir: string | undefined): string | undefined {
   if (!isAbsoluteDir(packagesDir)) {
     throw new DaytonaError(`otelPackagesDir must be an absolute directory path, got ${JSON.stringify(packagesDir)}`)
   }
-  return /[\\/]$/.test(packagesDir) ? packagesDir : `${packagesDir}/`
+  // A backslash ends the directory only in a Windows path; in a POSIX path it is part of the name.
+  const separators = packagesDir.startsWith('/') ? /\/$/ : /[\\/]$/
+  return separators.test(packagesDir) ? packagesDir : `${packagesDir}/`
 }
 
 /**

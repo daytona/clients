@@ -193,6 +193,35 @@ describe('requireUntraced', () => {
     expect(loadedFrom).toBe(`${packagesDir}/`)
   })
 
+  // A backslash is a separator only in a Windows path; on POSIX it is part of a directory name.
+  it.each([
+    ['/opt/otel', '/opt/otel/'],
+    ['/opt/otel/', '/opt/otel/'],
+    ['/opt/odd\\', '/opt/odd\\/'],
+    ['C:\\otel', 'C:\\otel/'],
+    ['C:\\otel\\', 'C:\\otel\\'],
+    ['\\\\host\\share\\otel', '\\\\host\\share\\otel/'],
+  ])('resolves from the otelPackagesDir %j as the directory %j', (packagesDir, expected) => {
+    const bases: string[] = []
+    const spy = mockGetBuiltinModule({
+      createRequire: (base: string) => {
+        bases.push(base)
+        return requireFunction(
+          () => 'loaded',
+          (id) => {
+            throw notFound(id)
+          },
+        )
+      },
+    })
+    try {
+      expect(() => requireUntraced('@opentelemetry/api', { packagesDir })).toThrow(DaytonaError)
+    } finally {
+      spy.mockRestore()
+    }
+    expect(bases[1]).toBe(expected)
+  })
+
   it.each(['', '.', 'node_modules', './app', '../app', 'C:app'])('rejects the relative otelPackagesDir %j', (dir) => {
     expect(() => requireUntraced('@opentelemetry/api', { packagesDir: dir })).toThrow(
       new DaytonaError(`otelPackagesDir must be an absolute directory path, got ${JSON.stringify(dir)}`),

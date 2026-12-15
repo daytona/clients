@@ -85,9 +85,12 @@ export interface VolumeMount extends SandboxVolume {
  * @property {string} target - Default region for Sandboxes and Snapshots. A per-call `target` / `regionId` overrides it
  * @property {boolean} otelEnabled - OpenTelemetry tracing enabled.
  * If set, all SDK operations will be traced.
- * @property {string} [otelPackagesDir] - Absolute path of a directory whose `node_modules` holds the
- * OpenTelemetry packages, for apps whose bundle does not keep the location of the SDK and that are
- * started from another directory.
+ * @property {string} [otelPackagesDir] - Absolute path of a directory to resolve the OpenTelemetry
+ * packages from, as if a file in it required them: its `node_modules`, then those of its parent
+ * directories, so a hoisted install is found too. Tried after the SDK's own location and before the
+ * app's entry script. Read only from this configuration object, never from the environment or a
+ * `.env` file. For apps whose bundle does not keep the location of the SDK and that are started
+ * from another directory.
  *
  * @example
  * const config: DaytonaConfig = {

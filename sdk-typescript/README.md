@@ -268,7 +268,7 @@ The paths assume npm or Yarn with a hoisted `node_modules` next to `next.config.
 
 Leaving `@daytona/sdk` unbundled (for example webpack `externals`) helps only when the deployment installs the SDK's dependencies, such as a server shipped with a full `node_modules`.
 
-Next.js standalone output needs no other setting: `server.js` is the entry script and the include above puts the packages in the `node_modules` next to it. The same holds for any bundle started directly with `node` from a directory that has the packages in its `node_modules` (or a parent's).
+Next.js standalone output needs no other setting: `server.js` is the entry script and the include above puts the packages in the `node_modules` next to it. The same holds for any bundle started directly with `node` (`node /path/to/bundle.js`) when the bundle's own directory, or one of its parents, has the packages in its `node_modules`. Which directory the process is started in does not matter.
 
 A bundle that does not keep the location of `@daytona/sdk` and is started by a launcher in another directory has to name the directory. This is the case when an app that imports the SDK as an ES module is bundled to CommonJS (for example `esbuild --format=cjs`, which leaves `import.meta.url` empty) or by webpack (which fixes the SDK's location at build time), and the bundle then runs under a function runtime such as AWS Lambda or Azure Functions, or under a process manager, whose own entry script lives elsewhere. Install the packages next to the bundle and set `otelPackagesDir` in code to that directory:
 
