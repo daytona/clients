@@ -8,6 +8,28 @@ import { clientAt } from './helpers/client'
 import { startFakeApi } from './networkPolicyTestServer'
 
 describe('create wait error ownership', () => {
+  it.each([undefined, 'newer diagnostic'])('preserves the create reason when the sandbox disappears with wait reason %s', async (reason) => {
+    // Given a create diagnostic and a wait read with an optional newer reason.
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'pending', error: 'placement interrupted' } },
+      { status: 200, body: { id: 'sbx', class: 'linux', status: 'booting', error: reason ?? null, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } },
+      { status: 200, body: { sandboxes: [] } },
+    ])
+    const client = clientAt(api.url)
+    try {
+      // When the sandbox disappears during the accepted create wait.
+      const pending = client.v2.create()
+      // Then the latest known reason wins, falling back to the create response.
+      await expect(pending).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      await expect(pending).rejects.toMatchObject({
+        sandboxId: 'sbx', operation: 'create', state: 'destroyed', reason: reason ?? 'placement interrupted',
+      })
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
   it.each(['create', 'createFromSnapshot', 'createMacos'] as const)('returns the handle when %s encounters a server 408 while waiting', async (route) => {
     // Given an accepted create followed by a failed API read.
     const api = await startFakeApi([

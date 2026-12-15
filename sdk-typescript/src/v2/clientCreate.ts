@@ -126,7 +126,7 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
     if (error instanceof SandboxTerminalStateError) {
       throw new SandboxTerminalStateError(sandbox.id, error.state, { rawState: error.rawState, reason: error.reason, operation: 'create' })
     }
-    if (error instanceof NotFoundError) throw new SandboxTerminalStateError(sandbox.id, 'destroyed', { reason: sandbox.error, operation: 'create' })
+    if (error instanceof NotFoundError) throw new SandboxTerminalStateError(sandbox.id, 'destroyed', { reason: sandbox.error || text(created, 'error'), operation: 'create' })
     if (error instanceof DaytonaError && !(error instanceof TransferCancelledError)) return sandbox
     throw error
   }
