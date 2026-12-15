@@ -363,6 +363,13 @@ An exhausted `BuildTimeout` returns `*ImageBuildTimeoutError` (it matches
 `ErrRequestTimeout`), whose `ImageID` names the image that keeps building.
 Anonymous images expire under their idle-retention policy.
 
+An explicit positive `CreateTimeout` is one budget for the image's wait for a
+builder plus the sandbox's wait for capacity. The build's run time is not
+counted. Omitting it leaves the server default, and `WaitForever` the server
+maximum, for the sandbox step only. If the image's wait
+uses up that budget, `*ImageBuildTimeoutError` is returned without creating a
+sandbox.
+
 To keep the image for reuse, use `Images().BuildAndWait` instead. You can also
 import a registry image once with `Images().Pull`, then create from its name or ID:
 
