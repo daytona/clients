@@ -11,7 +11,7 @@ import os
 import stat
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal
+from typing import Final, Literal
 
 from typing_extensions import assert_never
 
@@ -36,6 +36,34 @@ def expand_home(path: str) -> str:
     if path == "~" or path.startswith("~/") or (os.name == "nt" and path.startswith("~\\")):
         return os.path.expanduser(path)
     return path
+
+
+_FILE_ATTRIBUTE_REPARSE_POINT: Final = 0x400
+# The name-surrogate bit of a Windows reparse tag (IsReparseTagNameSurrogate):
+# the entry stands for another path, as a symbolic link or a junction does.
+_NAME_SURROGATE: Final = 0x20000000
+# Only Windows stat results carry reparse attributes; elsewhere the walk skips
+# the extra lstat a directory entry would otherwise cost.
+_REPARSE_POINTS: Final = hasattr(os.stat_result, "st_reparse_tag")
+
+
+def names_other_path(metadata: object) -> bool:
+    """Whether an lstat result is a Windows reparse point that names another path.
+
+    CPython reports only symbolic links as links: a directory junction, and any
+    other name-surrogate reparse point, reads as a directory or a regular file.
+    """
+    attributes = getattr(metadata, "st_file_attributes", 0)
+    tag = getattr(metadata, "st_reparse_tag", 0)
+    return bool(attributes & _FILE_ATTRIBUTE_REPARSE_POINT) and bool(tag & _NAME_SURROGATE)
+
+
+def is_walkable_directory(entry: os.DirEntry[str]) -> bool:
+    """A directory the walk may list: never a link, junctions included."""
+    if not entry.is_dir(follow_symlinks=False):
+        return False
+    # On Windows the entry's lstat comes from the directory listing (no call).
+    return not (_REPARSE_POINTS and names_other_path(entry.stat(follow_symlinks=False)))
 
 
 def utf8_path(path: str) -> None:

@@ -73,8 +73,8 @@ func (e *windowsArchiveExtractor) OpenRegular(relPath string, target string, mod
 }
 
 func (e *windowsArchiveExtractor) ExtractHardLink(header *tar.Header, relPath string, target string) error {
-	if filepath.IsAbs(header.Linkname) || hasParentPathComponent(header.Linkname) {
-		return fmt.Errorf("tar hard link %s -> %s: absolute or parent-relative link targets are refused", header.Name, header.Linkname)
+	if unsafeLinkTarget(header.Linkname) {
+		return fmt.Errorf("tar hard link %s -> %s: absolute, volume-qualified or parent-relative link targets are refused", header.Name, header.Linkname)
 	}
 	source, err := resolveArchiveTarget(e.rootPath, header.Linkname)
 	if err != nil {
@@ -105,7 +105,7 @@ func (e *windowsArchiveExtractor) ExtractHardLink(header *tar.Header, relPath st
 	if err := e.root.Link(source.relPath, relPath); err == nil {
 		return nil
 	}
-	return copyHardLinkTargetIn(sourceParent, sourceBase, destParent, destBase, source.target, target, os.FileMode(header.Mode))
+	return copyHardLinkTargetIn(sourceParent, sourceBase, destParent, destBase, source.target, target, archivePermissions(header))
 }
 
 func (e *windowsArchiveExtractor) ExtractSymlink(header *tar.Header, relPath string, target string) error {
@@ -113,8 +113,8 @@ func (e *windowsArchiveExtractor) ExtractSymlink(header *tar.Header, relPath str
 	if err != nil {
 		return fmt.Errorf("resolve destination %s: %w", e.rootPath, err)
 	}
-	if filepath.IsAbs(header.Linkname) || hasParentPathComponent(header.Linkname) {
-		return fmt.Errorf("tar symlink %s -> %s: absolute or parent-relative link targets are refused", header.Name, header.Linkname)
+	if unsafeLinkTarget(header.Linkname) {
+		return fmt.Errorf("tar symlink %s -> %s: absolute, volume-qualified or parent-relative link targets are refused", header.Name, header.Linkname)
 	}
 	parent, base, err := e.openParent(relPath, true)
 	if err != nil {
@@ -136,9 +136,9 @@ func (e *windowsArchiveExtractor) ExtractSymlink(header *tar.Header, relPath str
 	if !within(root, resolvedDest) {
 		return fmt.Errorf("tar symlink %s -> %s escapes destination", header.Name, header.Linkname)
 	}
-	safeLink, err := filepath.Rel(linkDir, resolvedDest)
+	safeLink, err := writtenLinkTarget(linkDir, resolvedDest)
 	if err != nil {
-		return fmt.Errorf("tar symlink %s: %w", header.Name, err)
+		return fmt.Errorf("tar symlink %s -> %s: %w", header.Name, header.Linkname, err)
 	}
 	if err := removeNonDirectoryIn(parent, base, target); err != nil {
 		return err
@@ -175,4 +175,18 @@ func closeUnlessRoot(root *os.Root, r *os.Root) {
 	if r != nil && r != root {
 		_ = r.Close()
 	}
+}
+
+// writtenLinkTarget is the relative target written for a link in linkDir to
+// resolvedDest. It is checked again, as written: os.Root.Symlink expands a
+// volume-relative target (`C:..`) against that drive's current directory.
+func writtenLinkTarget(linkDir string, resolvedDest string) (string, error) {
+	link, err := filepath.Rel(linkDir, resolvedDest)
+	if err != nil {
+		return "", err
+	}
+	if unsafeLinkTarget(link) {
+		return "", fmt.Errorf("link target %s is refused", link)
+	}
+	return link, nil
 }

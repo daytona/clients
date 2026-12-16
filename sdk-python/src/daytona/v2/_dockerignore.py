@@ -17,7 +17,7 @@ from typing import Final
 
 from ._dockerignore_error import PatternError
 from ._dockerignore_pattern import Pattern, clean, compile_pattern, validate_pattern
-from ._image_source import utf8_path
+from ._image_source import is_walkable_directory, utf8_path
 from .errors import TransferCancelledError, create_error
 
 _SPACE: Final = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
@@ -173,8 +173,9 @@ def walk_archive_entries(
     """Yield sorted archive entries (directory names end in '/'), never root.
 
     Excluded parents appear immediately before their first kept descendant.
-    Symlinks are entries, never traversal roots. Pattern failures become SDK
-    bad-request errors here, as do permission failures on kept directories.
+    Symlinks and Windows junctions are entries, never traversal roots. Pattern
+    failures become SDK bad-request errors here, as do permission failures on
+    kept directories.
     """
     if not stat.S_ISDIR(root.lstat().st_mode):
         return
@@ -212,7 +213,7 @@ def walk_archive_entries(
             utf8_path(entry.path)
             path = Path(entry.path)
             rel = path.relative_to(root).as_posix()
-            is_dir = entry.is_dir(follow_symlinks=False)
+            is_dir = is_walkable_directory(entry)
             keep, descend, state = filter.keep(rel, directory.state)
             if is_dir and not keep and not descend:
                 continue
