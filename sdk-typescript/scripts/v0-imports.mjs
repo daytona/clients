@@ -26,13 +26,14 @@ const UNTRACED_LITERAL = /requireUntraced\s*\(\s*(['"])([^'"\n]+)\1\s*[,)]/y
 const REGEX_AFTER_WORD = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await'])
 
 /**
- * Blanks `source` to the same length: `stripped` replaces comments with
+ * Blanks `source` to the same length in UTF-16 code units (the unit of every
+ * index and match offset here): `stripped` replaces comments with
  * spaces; `code` also blanks the contents of strings, template text and
  * regular expressions, so only code is left where it was. Line breaks are kept.
  */
 export function lexSource(source) {
-  const stripped = [...source]
-  const code = [...source]
+  const stripped = source.split('')
+  const code = source.split('')
   const blank = (array, from, to) => {
     for (let index = from; index < to; index++) if (array[index] !== '\n') array[index] = ' '
   }

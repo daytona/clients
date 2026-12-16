@@ -94,3 +94,18 @@ test('keeps quotes in regular expressions and divisions from opening a string', 
   assert.equal(code.length, source.length)
   assert.match(code, /total \/ 2 \/ 1/)
 })
+
+test('keeps UTF-16 offsets when astral characters come before a call', () => {
+  const source = [
+    "const banner = '🚀 ready'",
+    'const shown = `📦 ${count} packages`',
+    'const emoji = /😀/u',
+    '// 🎉 comment',
+    "const api = requireUntraced('@opentelemetry/api')",
+    "const sdk = requireUntraced('@opentelemetry/sdk-node', options)",
+  ].join('\n')
+  assert.deepEqual(sourceSpecifiers(source).sort(), ['@opentelemetry/api', '@opentelemetry/sdk-node'])
+  const { code, stripped } = lexSource(source)
+  assert.equal(code.length, source.length)
+  assert.equal(stripped.length, source.length)
+})
