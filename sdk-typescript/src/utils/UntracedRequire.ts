@@ -61,6 +61,9 @@ function missingPackageError(id: string, cause: unknown): DaytonaError {
     `The "${id}" package could not be loaded at runtime (${detail}). ` +
       'The SDK loads the OpenTelemetry packages at runtime, so bundlers do not copy them into the build output. ' +
       'Install them next to your app. ' +
+      'If your app is started from another directory (a function runtime, a process manager) and its bundle ' +
+      'does not keep the location of @daytona/sdk, pass the directory that holds their node_modules as ' +
+      '`otelPackagesDir` (for example `__dirname`). ' +
       "With Next.js (`output: 'standalone'` and other traced deployments), add them to the output in next.config.js; " +
       'this is needed even with serverExternalPackages, because output tracing cannot follow this runtime load:\n' +
       OUTPUT_FILE_TRACING_SNIPPET,
@@ -83,14 +86,46 @@ function nodeModuleApi(): NodeModuleApi | undefined {
   }
 }
 
+/** Where {@link requireUntraced} may look besides the SDK's own location and the entry script. */
+export interface UntracedRequireOptions {
+  /**
+   * Absolute path of a directory to resolve the package from, as if a file in it required the
+   * package (its `node_modules`, then those of its parents). Set by the application in code.
+   */
+  packagesDir?: string
+}
+
+type RequireFunction = ((id: string) => unknown) & { resolve(id: string): string }
+
+// A POSIX path, a Windows drive path or a UNC path. A relative path would be resolved against
+// the working directory, which is exactly what the option must not fall back to.
+function isAbsoluteDir(dir: unknown): dir is string {
+  return typeof dir === 'string' && /^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(dir)
+}
+
+function packagesDirBase(packagesDir: string | undefined): string | undefined {
+  if (packagesDir === undefined) return undefined
+  if (!isAbsoluteDir(packagesDir)) {
+    throw new DaytonaError(`otelPackagesDir must be an absolute directory path, got ${JSON.stringify(packagesDir)}`)
+  }
+  // A backslash ends the directory only in a Windows path; in a POSIX path it is part of the name.
+  const separators = packagesDir.startsWith('/') ? /\/$/ : /[\\/]$/
+  return separators.test(packagesDir) ? packagesDir : `${packagesDir}/`
+}
+
 /**
  * Loads `id` without exposing it to bundlers. It is resolved from this file first, then from
- * the working directory and the entry script, so a bundled server finds the package in the
- * node_modules deployed next to it.
+ * `options.packagesDir` when the application sets it, then from the entry script, so a bundled
+ * server finds the package in the node_modules deployed next to it. The process working
+ * directory is not a base of its own.
  *
- * @throws {DaytonaError} If the package cannot be found, naming it and how to include it.
+ * A base where the package itself cannot be found is skipped. Once the package is found, any
+ * error while loading it, including a missing dependency of its own, is final.
+ *
+ * @throws {DaytonaError} If the package or one of its dependencies cannot be found, naming it and
+ * how to include it, or if `options.packagesDir` is not an absolute path.
  */
-export function requireUntraced(id: string): unknown {
+export function requireUntraced(id: string, options?: UntracedRequireOptions): unknown {
   const nodeModule = nodeModuleApi()
   if (!nodeModule?.createRequire) {
     throw new DaytonaError(
@@ -99,24 +134,31 @@ export function requireUntraced(id: string): unknown {
     )
   }
 
-  const process = globalThis.process
-  const bases = [ownLocation(), `${process.cwd()}/`, process.argv?.[1]]
+  const bases = [ownLocation(), packagesDirBase(options?.packagesDir), globalThis.process?.argv?.[1]]
   let notFound: unknown
   for (const base of bases) {
     if (!base) continue
-    let requireFrom: (id: string) => unknown
+    let requireFrom: RequireFunction
     try {
-      requireFrom = nodeModule.createRequire(base)
+      requireFrom = nodeModule.createRequire(base) as RequireFunction
     } catch (error) {
       // An unusable base, e.g. an empty import.meta.url after re-bundling to CommonJS.
       if (isUnusableBase(error)) continue
       throw error
     }
+    let resolved: string
     try {
-      return requireFrom(id)
+      resolved = requireFrom.resolve(id)
     } catch (error) {
       if (!isModuleNotFound(error)) throw error
       notFound ??= error
+      continue
+    }
+    try {
+      return requireFrom(resolved)
+    } catch (error) {
+      if (isModuleNotFound(error)) throw missingPackageError(id, error)
+      throw error
     }
   }
   throw missingPackageError(id, notFound ?? new Error(`Cannot find module '${id}'`))

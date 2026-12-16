@@ -11,7 +11,15 @@ npm install --silent expand-tilde
 npm run build >/dev/null
 node dist/test.js
 # The bundle must also run with no node_modules in reach, and explain the missing OpenTelemetry packages.
+# It runs from a working directory that has its own copy of @opentelemetry/api, which must not be loaded.
 isolated="$(mktemp -d)"
 trap 'rm -rf "$isolated"' EXIT
-cp dist/isolated.js "$isolated/"
-(cd "$isolated" && env -u NODE_PATH node isolated.js)
+mkdir -p "$isolated/app" "$isolated/cwd/node_modules/@opentelemetry/api"
+cp dist/isolated.js "$isolated/app/"
+echo '{"name":"@opentelemetry/api","version":"0.0.0","main":"index.js"}' >"$isolated/cwd/node_modules/@opentelemetry/api/package.json"
+echo "require('fs').writeFileSync('$isolated/loaded', 'x'); module.exports = {}" >"$isolated/cwd/node_modules/@opentelemetry/api/index.js"
+(cd "$isolated/cwd" && env -u NODE_PATH node ../app/isolated.js)
+if [ -e "$isolated/loaded" ]; then
+  echo "FAIL: @opentelemetry/api was loaded from the working directory"
+  exit 1
+fi
