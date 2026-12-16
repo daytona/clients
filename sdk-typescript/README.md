@@ -50,7 +50,7 @@ const daytona = new Daytona({
   // organizationId: 'org-id', // v0 only
   // target: 'eu', // deprecated, v0 only: pass `target` per d.v0 create instead
   // otelEnabled: true,
-  // otelPackagesDir: __dirname, // v0 only: where d.v0 also loads OpenTelemetry from
+  // otelPackagesDir: import.meta.dirname, // v0 only: where d.v0 also loads OpenTelemetry from (`__dirname` in CommonJS)
   // connectionPoolMaxsize: 32,
 })
 
@@ -253,7 +253,11 @@ manager. It is read only from this object; a relative path is refused when
 `daytona.v0` is first used.
 
 ```ts
-const daytona = new Daytona({ otelEnabled: true, otelPackagesDir: __dirname })
+const daytona = new Daytona({
+  otelEnabled: true,
+  // The directory whose node_modules holds the OpenTelemetry packages (here: next to the bundle).
+  otelPackagesDir: import.meta.dirname, // `__dirname` in a CommonJS bundle
+})
 ```
 
 ### Regions and safe create retries

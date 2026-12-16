@@ -72,7 +72,8 @@ export type DaytonaConfig = {
    * The v0 client looks where the SDK is installed first, then here, then
    * where the app's entry script resolves its dependencies; the process
    * working directory is never a location of its own. Set it, for example to
-   * `__dirname`, when the app is bundled without keeping the SDK's location
+   * `import.meta.dirname` (`__dirname` in CommonJS), when the app is bundled
+   * without keeping the SDK's location
    * and is started from another directory (a function runtime, a process
    * manager). Read only from this object, never from the environment. A
    * relative path is a `BadRequestError` when `d.v0` is built. `undefined` or
