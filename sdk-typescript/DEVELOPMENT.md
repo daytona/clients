@@ -306,7 +306,8 @@ wire carries `null`; only the public result reads it as `undefined`).
   60 s `toolbox:exec` token minted for that connection in `daytona_token`
   (`SandboxAuth.urlToken`), or the caller's own token when the handle cannot
   mint. Whichever it is, it must pass `shortLivedSandboxToken` (a JWT whose
-  header names its `alg`, no `dtn*_` prefix, numeric `iat` and `exp` with
+  header names its `alg`, none of the `dtn_`, `dtn1_`, `dtnv_`, `dtno_` or
+  `dtnf_` API credential prefixes, numeric `iat` and `exp` with
   `0 < exp - iat <= 300`; the token's own lifetime, so the local clock plays
   no part), else attach throws `UnsupportedOperationError`. Each browser
   attach mints once, with no reuse, and that request counts against the API's
