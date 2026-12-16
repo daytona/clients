@@ -869,6 +869,19 @@ class Sandbox:
         return self._impl.gpu_count
 
     @property
+    def gpu_type(self) -> Optional[str]:
+        """The GPU type the API reports for the sandbox, such as ``"h100"``, or
+        ``"gb10"`` for a DGX Spark; compare it with :class:`GpuType`
+        (``sandbox.gpu_type == GpuType.GB10``). A type this SDK does not list is
+        kept as reported.
+
+        ``None`` when no read has reported it (a create response does not carry
+        it), for a sandbox without GPUs, and while the platform does not know a
+        GPU sandbox's type yet (before it is placed on a machine).
+        """
+        return self._impl.gpu_type
+
+    @property
     def id(self) -> str:
         return self._impl.id
 

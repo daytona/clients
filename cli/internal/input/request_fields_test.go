@@ -190,7 +190,7 @@ func unionMember(t reflect.Type, i int, raw any, depth int) (*Fields, bool) {
 func scalarOrObjectFields(t reflect.Type, oneOf []any, depth int) (*Fields, bool) {
 	c := &Choice{}
 	for i, raw := range oneOf {
-		memberSchema := resolveSchema(raw)
+		memberSchema := sameKindAnyOf(resolveSchema(raw))
 		switch kind, _ := memberSchema["type"].(string); kind {
 		case "string", "integer", "number", "boolean":
 			c.Scalars = append(c.Scalars, kind)
@@ -243,6 +243,31 @@ func scalarOrObjectFields(t reflect.Type, oneOf []any, depth int) (*Fields, bool
 	}
 	sort.Strings(c.Scalars)
 	return &Fields{Choice: c}, true
+}
+
+// sameKindAnyOf returns the first anyOf member of schema when every member has
+// the same JSON type (and, for arrays, the same item type), such as an open
+// enum or any other string: every member then decodes the same JSON. It
+// returns schema unchanged otherwise (a schema with its own type, no anyOf,
+// object members, or members of different types).
+func sameKindAnyOf(schema map[string]any) map[string]any {
+	anyOf, _ := schema["anyOf"].([]any)
+	if _, typed := schema["type"]; typed || len(anyOf) == 0 {
+		return schema
+	}
+	first := resolveSchema(anyOf[0])
+	kinds := strings.Join(schemaKinds(first), ",")
+	items := strings.Join(schemaKinds(resolveSchema(first["items"])), ",")
+	if kinds == "" || kinds == "object" {
+		return schema
+	}
+	for _, raw := range anyOf[1:] {
+		member := resolveSchema(raw)
+		if strings.Join(schemaKinds(member), ",") != kinds || strings.Join(schemaKinds(resolveSchema(member["items"])), ",") != items {
+			return schema
+		}
+	}
+	return first
 }
 
 // schemaKinds is a property schema's JSON types (`type` as a string or a

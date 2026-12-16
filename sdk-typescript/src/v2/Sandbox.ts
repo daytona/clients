@@ -65,6 +65,7 @@ import type {
   LifecyclePolicyOptions,
   LifecycleWaitOptions,
   ForkOptions,
+  GpuType,
   NetworkPolicyInfo,
   NetworkPolicyInput,
   SandboxSecretAttachment,
@@ -405,6 +406,15 @@ export class Sandbox {
    * reported count, as a Linux or macOS sandbox may report it.
    */
   public get gpuCount(): number | undefined { return this.observed.gpuCount }
+  /**
+   * The GPU type the API reports for the sandbox, such as `'h100'`, or
+   * `'gb10'` for a DGX Spark (a {@link GpuType}; a type this SDK does not list
+   * is kept as reported). `undefined` when no read has reported it (a create
+   * response does not carry it), for a sandbox without GPUs, and while the
+   * platform does not know a GPU sandbox's type yet (before it is placed on a
+   * machine).
+   */
+  public get gpuType(): GpuType | (string & {}) | undefined { return this.observed.gpuType }
   public get lifecyclePolicy(): SandboxLifecycle | undefined { return this.observed.lifecyclePolicy }
   public get forkedFrom(): string | undefined { return this.observed.forkedFrom }
   /**
@@ -724,6 +734,8 @@ export class Sandbox {
     // field's presence, then the normalised value.
     if (sandbox.ssh_gateway_host !== undefined && sandbox.ssh_gateway_host !== null) merged['sshGatewayHost'] = fresh.sshGatewayHost
     if (sandbox.ssh_gateway_port !== undefined && sandbox.ssh_gateway_port !== null) merged['sshGatewayPort'] = fresh.sshGatewayPort
+    // Likewise a carried GPU type, an empty one (no type) included.
+    if (sandbox.gpu_type !== undefined && sandbox.gpu_type !== null) merged['gpuType'] = fresh.gpuType
     merged['state'] = fresh.state
     merged['rawState'] = fresh.rawState
     // The API sends `error` on every item, null when no failure is recorded,

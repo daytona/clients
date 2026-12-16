@@ -57,6 +57,8 @@ async def test_async_get_and_fork_serialize_the_shared_fixture_byte_for_byte(api
     expected = _canonical(_FIXTURE["handleJson"])
     # A reported zero is a count, not an absent one.
     assert sandbox.gpu_count == 0
+    # An absent type stays absent.
+    assert sandbox.gpu_type is None
     assert _canonical(sandbox.to_json()) == expected
     assert _canonical(forked.to_json()) == expected
     # Lifecycle actions are plain strings, never the generated enum.
@@ -117,7 +119,7 @@ async def test_a_handle_from_a_create_response_serializes_the_shared_fixture(
 
 
 @pytest.mark.anyio
-async def test_a_gpu_sandbox_serializes_the_shared_fixture_with_its_gpu_count(
+async def test_a_gpu_sandbox_serializes_the_shared_fixture_with_its_gpu_count_and_type(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("DAYTONA_V2_API_URL", _API)
@@ -129,5 +131,5 @@ async def test_a_gpu_sandbox_serializes_the_shared_fixture_with_its_gpu_count(
         async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
             sandbox = await root.v2.get("sbx-gpu")
     assert sandbox.sandbox_class == "gpu"
-    assert sandbox.gpu_count == 1
+    assert (sandbox.gpu_count, sandbox.gpu_type) == (1, "h100")
     assert _canonical(sandbox.to_json()) == _canonical(_FIXTURE["gpuHandleJson"])

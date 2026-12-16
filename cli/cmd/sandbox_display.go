@@ -51,6 +51,9 @@ func sandboxDetailKV(detail gen.Sandbox) [][2]string {
 	if detail.GpuCount != nil {
 		kv = append(kv, [2]string{"gpu_count", strconv.Itoa(int(*detail.GpuCount))})
 	}
+	if gpuType := sandboxGpuType(detail.GpuType); gpuType != "" {
+		kv = append(kv, [2]string{"gpu_type", gpuType})
+	}
 	if detail.LifecyclePolicy != nil {
 		kv = append(kv, [2]string{"lifecycle_policy.wake_on_request", strconv.FormatBool(detail.LifecyclePolicy.WakeOnRequest)})
 	}
@@ -98,4 +101,17 @@ func sandboxArtifactSummary(image *gen.ImageReference, snapshot *gen.SnapshotRef
 		return *imageRef
 	}
 	return ""
+}
+
+// sandboxGpuType is the GPU type a sandbox reports (any string, a type the
+// CLI does not list included), or "" when it reports none.
+func sandboxGpuType(value *gen.Sandbox_GpuType) string {
+	if value == nil {
+		return ""
+	}
+	name, err := value.AsSandboxGpuType1()
+	if err != nil {
+		return ""
+	}
+	return name
 }

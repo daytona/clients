@@ -214,9 +214,15 @@ no closed validator on an open inline enum), and every public SDK field backed b
 a contract enum is CLOSED known values + `'unknown'`, normalized at the
 boundary, with the raw string on a `raw<Field>` / `raw_<field>` sibling.
 Vocabularies the contract does not declare as an enum (`ImageStatus`,
-`MacBootMode`, …) stay open until it does, as do the two the
+`MacBootMode`, …) stay open until it does, as do the three the
 SDKs leave open on purpose (`LifecycleAction` on `lifecycle`, the interpreter
-`language`). Known lists come from `sdk-typescript/src/v2/gen/*-enums.ts` / the
+`language`, and the GPU type: a sandbox's `gpu_type` / `gpuType` / `GPUType`
+reads the reported type as it is, a value the caller passes back to the GPU
+create, whose `GpuType` / `GPUType` input is open; ADR 0001 records the
+three). Python's generator turns a contract union of an open enum and any
+other string (`anyOf: [{$ref: E}, {type: string}]`, or lists of them) into
+its string member, bounds kept, when every enum value meets those bounds
+(`sdk-python/gen/open_enum_unions.py`). Known lists come from `sdk-typescript/src/v2/gen/*-enums.ts` / the
 `daytona/v2/_gen` enums; never cast an open wire value into a closed public type.
 
 TypeScript: consumers import the alias layers as namespaces (`import type *
@@ -1133,8 +1139,9 @@ TypeScript tool).
   `create_macos` / `createMacos` creates a macOS sandbox;
   `create_gpu` / `createGpu` / `CreateGPU` (CLI `sandbox create-gpu`)
   creates a GPU sandbox from a registered image and leaves the handle's
-  class unset until a read reports it (a GB10 sandbox is expected to report
-  `linux`). Sizing is one
+  class, GPU count and GPU type unset until a read reports them (a GB10
+  sandbox is expected to report class `linux`, GPU count 1 and GPU type
+  `gb10`). Sizing is one
   `resources` entry (`Resources`, `MacosResources`) in MiB (`memory_mib`,
   `memory_max_mib`, `disk_mib`, `disk_max_mib`, the API's unit); the GiB
   fields (`memory`, `memory_max`, `disk`, `disk_max`) are deprecated in 2.x

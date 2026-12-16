@@ -215,6 +215,12 @@ export interface SandboxHandleJSON {
   readonly spotEvictedAt?: string
   /** The number of GPUs the API reports; absent when no read has reported it, while `0` is a reported count. */
   readonly gpuCount?: number
+  /**
+   * The GPU type the API reports (a {@link GpuType}, or a type this SDK does
+   * not list, kept as reported); absent when no read has reported it, for a
+   * sandbox without GPUs, and while a GPU sandbox is not yet placed.
+   */
+  readonly gpuType?: GpuType | (string & {})
   readonly lifecyclePolicy?: SandboxLifecycleJSON
   readonly forkedFrom?: string
   readonly reservationId?: string
@@ -299,10 +305,11 @@ export type SnapshotKind = (typeof API_SNAPSHOT_KINDS)[number] | 'unknown'
 export type SandboxClass = 'linux' | 'macos' | 'gpu'
 
 /**
- * GPU types the platform offers, for `createGpu()`: `'gb10'` (a
- * whole NVIDIA DGX Spark, one GPU) and `'h100'` (NVIDIA H100). Open:
- * `createGpu` also takes any other type name, sent unchanged, so a type the
- * platform adds later works before this SDK lists it.
+ * GPU types the platform offers, for `createGpu()` and a sandbox's
+ * `gpuType`: `'gb10'` (a whole NVIDIA DGX Spark, one GPU) and `'h100'`
+ * (NVIDIA H100). Open: `createGpu` also takes any other type name, sent
+ * unchanged, so a type the platform adds later works before this SDK lists
+ * it, and a sandbox reports such a type as the string it is.
  */
 export type GpuType = 'gb10' | 'h100'
 
@@ -881,6 +888,7 @@ export interface SandboxDto {
   spot?: boolean | null
   spot_evicted_at?: string | null
   gpu_count?: number | null
+  gpu_type?: string | null
   toolboxProxyUrl?: string
   toolbox_proxy_url?: string | null
   region_id?: string

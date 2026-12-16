@@ -194,4 +194,9 @@ func TestCompletionValuesFollowTheContractEnums(t *testing.T) {
 		require.NotEmpty(t, tc.want, "%s --%s", tc.path, tc.flag)
 		require.ElementsMatch(t, tc.want, values(tc.path, tc.flag), "%s --%s", tc.path, tc.flag)
 	}
+	// --gpu-type completes through its own function, which takes a
+	// comma-separated list.
+	require.NotEmpty(t, api["GpuType"])
+	completed, _ := completeGpuTypes(nil, nil, "")
+	require.ElementsMatch(t, api["GpuType"], completed, "create-gpu --gpu-type")
 }

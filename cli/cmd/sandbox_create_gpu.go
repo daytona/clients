@@ -13,9 +13,9 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// gpuTypes are the GPU types completion offers; --gpu-type accepts any name
-// and the API validates it.
-var gpuTypes = []string{"gb10", "h100"}
+// gpuTypes are the GPU types completion offers, the contract's GpuType
+// values; --gpu-type accepts any name and the API validates it.
+var gpuTypes = []string{string(gen.Gb10), string(gen.H100)}
 
 func newSandboxCreateGpuCommand() *cobra.Command {
 	return newCreateSurfaceCommand(createSurface{
@@ -24,7 +24,7 @@ func newSandboxCreateGpuCommand() *cobra.Command {
 			"GPU sandboxes must be enabled for the organization (otherwise the API answers 403 FEATURE_NOT_ENABLED, exit 4). They are never persistent: stop, start, pause and resume do not apply, the only lifecycle action is delete, and a GPU sandbox cannot be forked. Delete it when you are done with it.\n" +
 			"--gpu-type lists the GPU types in order of preference: gb10 (a whole NVIDIA DGX Spark), h100, or any other type name, sent as given; without it the platform picks its default type. The API validates the types and the count, and names the valid values when it refuses one.\n" +
 			"A gb10 create takes --gpu-count 1, an image imported from a registry, and no other type beside gb10, and takes no --env, --secret, --user, --port or --volume yet. A DGX Spark runs one sandbox at a time: when every Spark in the region holds one, the create is refused with 503 SERVICE_UNAVAILABLE; retry after one is deleted.\n" +
-			"The sandbox detail shows the class the platform reports (gpu, or linux for a DGX Spark sandbox) and gpu_count.\n" +
+			"The sandbox detail shows the class the platform reports (gpu, or linux for a DGX Spark sandbox), gpu_count and gpu_type (the type the sandbox was placed on, such as h100 or gb10).\n" +
 			"Examples:\n" +
 			"  daytona sandbox create-gpu cuda-image --gpu-type h100 --gpu-count 2\n" +
 			"  daytona sandbox create-gpu cuda-image --gpu-type gb10\n" +

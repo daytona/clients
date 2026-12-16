@@ -57,6 +57,7 @@ class Sandbox(BaseModel):
     error: Optional[StrictStr] = Field(default=None, description="Failure detail, or null when no failure is recorded.")
     forked_from: Optional[StrictStr] = Field(default=None, description="Source sandbox ID when this sandbox is a fork.")
     gpu_count: Optional[StrictInt] = Field(default=None, description="Number of attached GPUs.")
+    gpu_type: Optional[StrictStr] = Field(default=None, description="The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.")
     id: StrictStr = Field(description="The sandbox ID.")
     image: Optional[ImageReference] = Field(default=None, description="The image the sandbox was created from; absent when it was created from a snapshot.")
     image_build_id: Optional[StrictStr] = Field(default=None, description="Build ID associated with the sandbox image.")
@@ -86,7 +87,7 @@ class Sandbox(BaseModel):
     updated_at: Optional[datetime] = Field(default=None, description="When the sandbox was last updated.")
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user"]
+    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -318,6 +319,7 @@ class Sandbox(BaseModel):
             **({"error": obj["error"]} if "error" in obj else {}),
             **({"forked_from": obj["forked_from"]} if "forked_from" in obj else {}),
             **({"gpu_count": obj["gpu_count"]} if "gpu_count" in obj else {}),
+            **({"gpu_type": obj["gpu_type"]} if "gpu_type" in obj else {}),
             "id": obj.get("id"),
             **({"image": ImageReference.from_dict(obj["image"]) if obj["image"] is not None else None} if "image" in obj else {}),
             **({"image_build_id": obj["image_build_id"]} if "image_build_id" in obj else {}),

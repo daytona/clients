@@ -39,4 +39,10 @@ func ExampleClient_CreateGPU() {
 		return
 	}
 	log.Print(result.Stdout)
+	// A read reports the class and the GPU type the sandbox was placed on.
+	if refreshErr := sandbox.Refresh(ctx); refreshErr != nil {
+		log.Print(refreshErr)
+		return
+	}
+	log.Print(sandbox.Info().Class, " ", sandbox.Info().GPUType)
 }

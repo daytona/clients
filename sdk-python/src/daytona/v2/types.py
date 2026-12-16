@@ -164,11 +164,13 @@ SandboxClass = Literal["linux", "macos", "gpu"]
 
 
 class GpuType(str, Enum):
-    """GPU types the platform offers, for :meth:`AsyncDaytona.create_gpu`.
+    """GPU types the platform offers, for :meth:`AsyncDaytona.create_gpu` and
+    to compare with a sandbox's ``gpu_type``.
 
     Open: a ``str`` enum, so ``GpuType.GB10 == "gb10"``, and ``create_gpu``
     also takes any other type name as a plain string, sent unchanged. A type
-    the platform adds later works before this SDK lists it.
+    the platform adds later works before this SDK lists it, and a sandbox
+    reports it as the plain string.
     """
 
     GB10 = "gb10"
@@ -689,6 +691,7 @@ class _SandboxInfo:
     spot: Optional[bool] = None
     spot_evicted_at: Optional[datetime] = None
     gpu_count: Optional[int] = None
+    gpu_type: Optional[str] = None
     lifecycle_policy: Optional[SandboxLifecycle] = None
     forked_from: Optional[str] = None
     reservation_id: Optional[str] = None
@@ -783,6 +786,7 @@ class SandboxHandleJSON(TypedDict, total=False):
     spot: bool
     spotEvictedAt: str
     gpuCount: int
+    gpuType: str
     lifecyclePolicy: SandboxLifecycleJSON
     forkedFrom: str
     reservationId: str

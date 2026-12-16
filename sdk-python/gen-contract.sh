@@ -89,6 +89,7 @@ python3 gen/mark_sensitive.py gen/.toolbox-3.0.json gen/.api-3.0.json
 # Nullable references keep their nullability when inherited through allOf
 # (gen/nullable_refs.py).
 python3 gen/nullable_refs.py gen/.toolbox-3.0.json gen/.api-3.0.json
+python3 gen/open_enum_unions.py gen/.toolbox-3.0.json gen/.api-3.0.json
 
 export OPENAPI_GENERATOR_CLI_SEARCH_URL=""
 for key in toolbox api; do

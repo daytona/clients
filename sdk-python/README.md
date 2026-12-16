@@ -1327,7 +1327,7 @@ d = Daytona()
 sandbox = d.v2.create_gpu("img_abc", gpu_type=GpuType.GB10, region="<region>")
 print(sandbox.exec("nvidia-smi").stdout)
 sandbox.refresh_data()
-print(sandbox.sandbox_class, sandbox.gpu_count)
+print(sandbox.sandbox_class, sandbox.gpu_count, sandbox.gpu_type)  # linux 1 gb10
 sandbox.delete()
 ```
 
@@ -1348,7 +1348,14 @@ class `"gpu"` cannot be forked, so a waiting `fork()` reads the class first
 when it is not known and refuses `"gpu"`, while `fork(wait_seconds=0)` sends
 the request unchecked and the API decides. `gpu_count` is `None` until a read
 reports it, and `0` is a reported count, which Linux and macOS sandboxes may
-report. Search filters by class with `sandbox_class="gpu"`.
+report; a DGX Spark sandbox reports `1`. `gpu_type` is the type the sandbox
+was placed on, as a string (`"h100"`, or `"gb10"` for a DGX Spark; with a
+preference list, the type it got), which compares equal to the `GpuType`
+member (`sandbox.gpu_type == GpuType.GB10`); a type this SDK does not list is
+kept as reported. It is `None` until a read reports it, for a sandbox without
+GPUs, while a GPU sandbox is not yet placed on a machine, and when the API
+reports an empty type. Search filters
+by class with `sandbox_class="gpu"`.
 
 GPU sandboxes must be enabled for the organization; otherwise the API answers
 `403` `FEATURE_NOT_ENABLED` (`FeatureNotEnabledError`). While the

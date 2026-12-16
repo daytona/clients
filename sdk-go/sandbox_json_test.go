@@ -56,6 +56,7 @@ func TestSandboxToJSON_whenDetailRead_matchesSharedFixtureByteForByte(t *testing
 	require.NoError(t, err)
 	require.NotNil(t, sandbox.Info().GPUCount)
 	require.Equal(t, 0, *sandbox.Info().GPUCount)
+	require.Empty(t, sandbox.Info().GPUType)
 	want := sandboxJSONWithMiBCapacity(t, fixture.HandleJSON, fixture.Detail)
 	require.Equal(t, canonicalSandboxJSON(t, want), canonicalSandboxJSON(t, encoded))
 	var restored SandboxHandleJSON
@@ -81,6 +82,7 @@ func TestSandboxToJSON_whenGPUSandboxRead_matchesSharedFixtureByteForByte(t *tes
 	require.Equal(t, SandboxClassGPU, sandbox.Info().Class)
 	require.NotNil(t, sandbox.Info().GPUCount)
 	require.Equal(t, 1, *sandbox.Info().GPUCount)
+	require.Equal(t, GPUTypeH100, sandbox.Info().GPUType)
 	want := sandboxJSONWithMiBCapacity(t, fixture.GPUHandleJSON, fixture.GPUDetail)
 	require.Equal(t, canonicalSandboxJSON(t, want), canonicalSandboxJSON(t, encoded))
 }

@@ -9,9 +9,10 @@ import (
 	"unicode/utf8"
 )
 
-// GPUType names a GPU type for CreateGPU. The type is open: any other type
-// name converts to GPUType and is sent unchanged, so a type the platform adds
-// later works before this SDK lists it.
+// GPUType names a GPU type for CreateGPU and SandboxInfo.GPUType. The type is
+// open: any other type name converts to GPUType and is sent unchanged, so a
+// type the platform adds later works before this SDK lists it, and a sandbox
+// reports such a type as it is.
 type GPUType string
 
 const (

@@ -264,6 +264,7 @@ class AsyncSandbox:
             "spot",
             "spot_evicted_at",
             "gpu_count",
+            "gpu_type",
             "lifecycle_policy",
             "forked_from",
             "reservation_id",
@@ -592,6 +593,18 @@ class AsyncSandbox:
         carry it); ``0`` is a reported count, as a Linux or macOS sandbox may
         report it."""
         return self._info.gpu_count
+
+    @property
+    def gpu_type(self) -> Optional[str]:
+        """The GPU type the API reports for the sandbox, such as ``"h100"``, or
+        ``"gb10"`` for a DGX Spark; compare it with :class:`GpuType`
+        (``sandbox.gpu_type == GpuType.GB10``). A type this SDK does not list is
+        kept as reported.
+
+        ``None`` when no read has reported it (a create response does not carry
+        it), for a sandbox without GPUs, and while the platform does not know a
+        GPU sandbox's type yet (before it is placed on a machine)."""
+        return self._info.gpu_type
 
     @property
     def lifecycle_policy(self) -> Optional[SandboxLifecycle]:
@@ -988,6 +1001,8 @@ class AsyncSandbox:
             )
         if info.gpu_count is not None:
             payload["gpuCount"] = info.gpu_count
+        if info.gpu_type is not None:
+            payload["gpuType"] = info.gpu_type
         if info.lifecycle_policy is not None:
             payload["lifecyclePolicy"] = _sandbox_lifecycle_handle_json(
                 info.lifecycle_policy, info.wire_timestamps
@@ -2735,6 +2750,7 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "spot": ("spot",),
     "spot_evicted_at": ("spot_evicted_at",),
     "gpu_count": ("gpu_count",),
+    "gpu_type": ("gpu_type",),
     "lifecycle_policy": ("lifecycle_policy",),
     "forked_from": ("forked_from",),
     "reservation_id": ("reservation_id",),
@@ -2782,6 +2798,8 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         spot=spot if isinstance(spot, bool) else None,
         spot_evicted_at=parse_timestamp(data.get("spot_evicted_at")),
         gpu_count=gpu_count if isinstance(gpu_count, int) and not isinstance(gpu_count, bool) else None,
+        # An empty type names no type: absent, as an omitted one.
+        gpu_type=_wire_text(data.get("gpu_type")) or None,
         lifecycle_policy=parse_lifecycle(lifecycle) if isinstance(lifecycle, dict) else None,
         forked_from=_wire_text(data.get("forked_from")),
         reservation_id=_wire_text(data.get("reservation_id")),

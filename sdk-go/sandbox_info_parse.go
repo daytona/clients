@@ -97,6 +97,11 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 		}
 		*entry.target = value
 	}
+	gpuType, err := field[string](object, "gpu_type", false)
+	if err != nil {
+		return err
+	}
+	result.info.GPUType = GPUType(gpuType)
 	// A blank host is no host, as an absent one (Python's whitespace set, as
 	// the other SDKs read it). Port 0 is no port, as the CLI reads it.
 	if strings.TrimFunc(result.info.SSHGatewayHost, isPythonSpace) == "" {

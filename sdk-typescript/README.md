@@ -1051,7 +1051,7 @@ const daytona = new Daytona()
 const sandbox = await daytona.v2.createGpu('img_abc', { gpuType: 'gb10', region: '<region>' })
 console.log((await sandbox.exec('nvidia-smi')).stdout)
 await sandbox.refreshData()
-console.log(sandbox.sandboxClass, sandbox.gpuCount)
+console.log(sandbox.sandboxClass, sandbox.gpuCount, sandbox.gpuType) // linux 1 gb10
 await sandbox.delete()
 ```
 
@@ -1072,8 +1072,14 @@ sandbox of class `'gpu'` cannot be forked, so a waiting `fork()` reads the
 class first when it is not known and refuses `'gpu'`, while
 `fork({ waitSeconds: 0 })` sends the request unchecked and the API decides.
 `gpuCount` is `undefined` until a read reports it, and `0` is a reported
-count, which Linux and macOS sandboxes may report. Search filters by class
-with `sandboxClass: 'gpu'`.
+count, which Linux and macOS sandboxes may report; a DGX Spark sandbox
+reports `1`. `gpuType` is the type the sandbox was placed on (`'h100'`, or
+`'gb10'` for a DGX Spark; with a preference list, the type it got), a
+`GpuType` or a type this SDK does not list, kept as reported. It is
+`undefined` until a read reports it, for a sandbox without GPUs, while a GPU
+sandbox is not yet placed on a machine, and when the API reports an empty
+type. Search filters by class with
+`sandboxClass: 'gpu'`.
 
 GPU sandboxes must be enabled for the organization; otherwise the API answers
 `403` `FEATURE_NOT_ENABLED` (`FeatureNotEnabledError`). While the
