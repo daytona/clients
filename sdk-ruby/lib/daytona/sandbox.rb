@@ -234,7 +234,7 @@ module Daytona
         client.default_headers['Authorization'] = "Bearer #{config.api_key || config.jwt_token}"
         client.default_headers['X-Daytona-Source'] = 'sdk-ruby'
         client.default_headers['X-Daytona-SDK-Version'] = Sdk::VERSION
-        client.default_headers['X-Daytona-Organization-ID'] = config.organization_id if config.jwt_token
+        client.default_headers['X-Daytona-Organization-ID'] = config.organization_id if config.jwt_auth?
         client.user_agent = "sdk-ruby/#{Sdk::VERSION}"
         client
       end

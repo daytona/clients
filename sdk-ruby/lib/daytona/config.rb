@@ -57,6 +57,9 @@ module Daytona
   class Config
     API_URL = 'https://app.daytona.io/api'
 
+    CREDENTIAL_VARS = %w[DAYTONA_API_KEY DAYTONA_JWT_TOKEN].freeze
+    private_constant :CREDENTIAL_VARS
+
     # API key for authentication with the Daytona API
     #
     # @return [String, nil] Daytona API key
@@ -105,10 +108,16 @@ module Daytona
 
     # Initializes a new Daytona::Config object.
     #
+    # The credential is resolved as one unit from the first source that supplies an API key or a
+    # JWT: these arguments, then the process environment, then .env.local / .env in the working
+    # directory. A file credential is used only when neither of the first two supplies one. Within
+    # a source the API key is preferred, and only one of api_key / jwt_token is kept.
+    #
     # @param api_key [String, nil] Daytona API key. Defaults to ENV['DAYTONA_API_KEY'].
     # @param jwt_token [String, nil] Daytona JWT token. Defaults to ENV['DAYTONA_JWT_TOKEN'].
     # @param api_url [String, nil] Daytona API URL. Defaults to ENV['DAYTONA_API_URL'] or Daytona::Config::API_URL.
-    # @param organization_id [String, nil] Daytona organization ID. Defaults to ENV['DAYTONA_ORGANIZATION_ID'].
+    # @param organization_id [String, nil] Daytona organization ID. Defaults to ENV['DAYTONA_ORGANIZATION_ID'];
+    #   read from the dotenv files only when the credential came from them too.
     # @param target [String, nil] Default region for Sandboxes and Snapshots; a per-call `target:` / `region_id:`
     #   overrides it. Defaults to ENV['DAYTONA_TARGET'].
     # @param otel_enabled [Boolean, nil] Enable OpenTelemetry tracing for SDK operations.
@@ -128,21 +137,19 @@ module Daytona
     )
       @env_reader = daytona_env_reader
 
-      @api_key = api_key || @env_reader.call('DAYTONA_API_KEY')
-      @jwt_token = jwt_token || @env_reader.call('DAYTONA_JWT_TOKEN')
+      resolve_credentials(api_key:, jwt_token:, organization_id:)
       # Resolved from the process environment only, never from .env / .env.local:
       # the endpoint decides where the credential above is sent.
       @api_url = resolve_api_url(api_url)
       @target = target || @env_reader.call('DAYTONA_TARGET')
-      @organization_id = organization_id || @env_reader.call('DAYTONA_ORGANIZATION_ID')
       @otel_enabled = otel_enabled
       @_experimental = _experimental
       @use_deprecated_polling = resolve_use_deprecated_polling(use_deprecated_polling)
     end
 
-    # Reads a DAYTONA_-prefixed environment variable using the same precedence
-    # as the Config initializer: runtime ENV first, then .env.local, then .env.
-    # Only names starting with DAYTONA_ are accepted.
+    # Reads a DAYTONA_-prefixed environment variable: runtime ENV first, then .env.local,
+    # then .env. Only names starting with DAYTONA_ are accepted. The credential variables are
+    # not resolved this way by the initializer; see #initialize.
     #
     # @param name [String] The environment variable name. Must start with DAYTONA_.
     # @return [String, nil] The value of the environment variable, or nil if not set.
@@ -151,7 +158,43 @@ module Daytona
       @env_reader.call(name)
     end
 
+    # Whether requests authenticate with the JWT, which is when no API key is set.
+    # X-Daytona-Organization-ID is sent only then.
+    #
+    # @return [Boolean]
+    def jwt_auth?
+      present?(jwt_token) && !present?(api_key)
+    end
+
     private
+
+    # Resolves the credential as one unit by source precedence, so a value from a working-directory
+    # file never replaces one the caller set, and the two credential variables never come from
+    # different sources.
+    def resolve_credentials(api_key:, jwt_token:, organization_id:)
+      given = { 'DAYTONA_API_KEY' => api_key, 'DAYTONA_JWT_TOKEN' => jwt_token }
+      source = [given, ENV, env_file_vars].find { |vars| CREDENTIAL_VARS.any? { |name| present?(vars[name]) } }
+      source ||= given
+
+      @api_key = presence(source['DAYTONA_API_KEY'])
+      @jwt_token = @api_key ? nil : presence(source['DAYTONA_JWT_TOKEN'])
+      @organization_id = resolve_organization_id(organization_id, from_files: source.equal?(env_file_vars))
+    end
+
+    # The organization ID belongs to the JWT, so it is read from the dotenv files only when the
+    # credential came from them too.
+    def resolve_organization_id(organization_id, from_files:)
+      file_value = env_file_vars['DAYTONA_ORGANIZATION_ID'] if from_files
+      [organization_id, process_env('DAYTONA_ORGANIZATION_ID'), file_value].find { |value| present?(value) }
+    end
+
+    def present?(value)
+      !value.nil? && !value.to_s.empty?
+    end
+
+    def presence(value)
+      present?(value) ? value : nil
+    end
 
     # Resolves the API endpoint without consulting the working directory, then reports a
     # dotenv value that was passed over. Staying silent when the file value matches the

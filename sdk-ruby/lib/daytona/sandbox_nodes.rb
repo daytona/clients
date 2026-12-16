@@ -112,7 +112,7 @@ module Daytona
       client.default_headers['Authorization'] = "Bearer #{parent.config.api_key || parent.config.jwt_token}"
       client.default_headers['X-Daytona-Source'] = 'sdk-ruby'
       client.default_headers['X-Daytona-SDK-Version'] = Sdk::VERSION
-      client.default_headers['X-Daytona-Organization-ID'] = parent.config.organization_id if parent.config.jwt_token
+      client.default_headers['X-Daytona-Organization-ID'] = parent.config.organization_id if parent.config.jwt_auth?
       client.user_agent = "sdk-ruby/#{Sdk::VERSION}"
       @process_api = DaytonaToolboxApiClient::ProcessApi.new(client)
       @process = Process.new(sandbox_id: id, toolbox_api: process_api,

@@ -23,6 +23,8 @@ This directory contains example scripts demonstrating how to use the Daytona Rub
 
    The SDK automatically loads only Daytona-specific variables from `.env` and `.env.local` files in the current working directory, where `.env.local` overrides `.env`. Runtime environment variables always take precedence over `.env` files.
 
+   The credential is resolved as a whole: an API key or JWT passed to `Daytona::Config.new` or set in the environment of the process always wins, and the credential in `.env` / `.env.local` is used only when neither supplies one. `DAYTONA_ORGANIZATION_ID` is read from a dotenv file only together with a JWT from the same files.
+
    `DAYTONA_API_URL` is the exception: the API endpoint is never read from `.env` or `.env.local`, because the working directory is not always authored by whoever runs the code. Set it with the `api_url:` argument to `Daytona::Config.new` or in the environment of the process (Option B). A value in a dotenv file is ignored, and reported on stderr if it differs from the endpoint in use.
 
    **Option B: Export manually**
