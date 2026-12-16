@@ -33,7 +33,7 @@ from daytona_api_client.exceptions import NotFoundException
 from daytona_toolbox_api_client import ApiClient as ToolboxApiClient
 
 from .._utils.enum import to_enum
-from .._utils.env import DaytonaEnvReader, warn_if_dotenv_api_url_ignored
+from .._utils.env import DaytonaEnvReader, resolve_credentials, warn_if_dotenv_api_url_ignored
 from .._utils.errors import intercept_errors
 from .._utils.otel_decorator import with_instrumentation
 from .._utils.stream import process_streaming_response
@@ -158,7 +158,7 @@ class Daytona:
         api_url = None
 
         if config:
-            self._api_key = None if (not config.api_key and config.jwt_token) else config.api_key
+            self._api_key = config.api_key
             self._jwt_token = config.jwt_token
             self._organization_id = config.organization_id
             api_url = config.api_url or config.server_url
@@ -178,11 +178,8 @@ class Daytona:
             )
         ):
             env_reader = DaytonaEnvReader()
-            self._api_key = self._api_key or (env_reader.get("DAYTONA_API_KEY") if not self._jwt_token else None)
-            self._jwt_token = self._jwt_token or env_reader.get("DAYTONA_JWT_TOKEN")
-            self._organization_id = self._organization_id or env_reader.get("DAYTONA_ORGANIZATION_ID")
             # Resolved from the process environment only, never from .env / .env.local:
-            # the endpoint decides where the credential above is sent.
+            # the endpoint decides where the credential is sent.
             api_url = (
                 api_url
                 or env_reader.get_from_process_env("DAYTONA_API_URL")
@@ -199,6 +196,13 @@ class Daytona:
                     DeprecationWarning,
                     stacklevel=2,
                 )
+
+        # A credential set in code or in the process environment always wins over one in
+        # .env / .env.local; see resolve_credentials.
+        credentials = resolve_credentials(self._api_key, self._jwt_token, self._organization_id, env_reader)
+        self._api_key = credentials.api_key
+        self._jwt_token = credentials.jwt_token
+        self._organization_id = credentials.organization_id
 
         self._api_url = api_url or default_api_url
 
