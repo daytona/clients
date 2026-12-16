@@ -86,7 +86,13 @@ const (
 
 // Env is the trusted context of one sandbox call.
 type Env struct {
+	// SandboxID and Route identify the sandbox State keeps cached metadata
+	// and scheduled process cleanup for: one canonical ID of the sandbox, as
+	// the platform resolved or a verified credential names it (never the
+	// caller's spelling of it), and the toolbox route that reaches it, so a
+	// different sandbox, or the same one after it moved, shares nothing.
 	SandboxID string
+	Route     string
 	Daemon    Daemon
 	OS        OS
 	Grant     Grant

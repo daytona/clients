@@ -50,13 +50,13 @@ func TestWorkingDirectoryInvalidationDiscardsLateRefresh(t *testing.T) {
 				assert.NoError(t, err)
 			}()
 			<-started
-			other := &Runtime{Credentials: fixture.runtime.Credentials, Workdirs: fixture.runtime.Workdirs}
+			other := &Runtime{Credentials: fixture.runtime.Credentials, State: fixture.runtime.State, Workdirs: fixture.runtime.Workdirs}
 			client, definitions := projectClient(t, fixture.runtime)
 			call := func() *mcp.CallToolResult {
 				return callProject(t, client, definitions["sandbox_download_url"], map[string]any{"sandbox": "s1", "path": "file"})
 			}
 			// When: the newer read finishes before the old response arrives.
-			other.forgetSandbox("s1")
+			other.forgetSandbox("s1", "s1")
 			fresh := call()
 			require.False(t, fresh.IsError)
 			unblock()
