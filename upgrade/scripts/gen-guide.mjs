@@ -202,7 +202,7 @@ const lines = [
   '| `auto_stop_interval=0` | `"idle_expiry_seconds": -1`, and `"timeout_seconds"` for the longest run you allow |',
   '| `auto_stop_interval` not passed | 0.x stopped the sandbox after 15 idle minutes (or paused it after 60 on classes that pause). v2 sets no idle timeout unless the project does, and ends the sandbox 300 seconds after it starts unless you or the project set a lifetime timeout. Set both |',
   '| `auto_pause_interval=N` | `persistent=True` (Linux), `"idle_expiry_seconds": N * 60, "on_idle_timeout": "pause"` |',
-  '| `ephemeral=True` or `auto_delete_interval=0`, with auto-stop N | `"idle_expiry_seconds": N * 60, "on_idle_timeout": "delete"`, with no `persistent`: the sandbox is deleted where 0.x stopped it and deleted it at once |',
+  '| `ephemeral=True` or `auto_delete_interval=0`, with auto-stop N | `"idle_expiry_seconds": N * 60, "on_idle_timeout": "delete"`, with no `persistent`: the sandbox is deleted where 0.x stopped it and deleted it at once. N is 15 when `auto_stop_interval` was not passed (the 0.x default), and with `auto_stop_interval=0` there is nothing to set |',
   '| `auto_delete_interval=-1` (the 0.x default) | Nothing to set |',
   '| `auto_stop_interval=X` with `auto_delete_interval=Y` (both > 0) | No single setting: choose a pattern below |',
   '| `auto_delete_interval=Y` on a sandbox your code stops | Delete it yourself, or after `stop()` set `"on_idle_timeout": "delete"` with `"idle_expiry_seconds"` equal to the idle time at the stop plus `Y * 60`: the idle clock counts from the last activity, not from the stop, so `Y * 60` alone can delete it sooner |',

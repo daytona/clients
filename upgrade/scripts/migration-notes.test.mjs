@@ -87,6 +87,17 @@ for (const language of ['py', 'ts']) {
     assert.match(gpu, /delete as the only action/);
     assert.match(gpu, language === 'py' ? /"on_idle_timeout": "delete"/ : /onIdleTimeout: 'delete'/);
     assert.doesNotMatch(gpu, language === 'py' ? /"on_idle_timeout": "stop"/ : /onIdleTimeout: 'stop'/);
+    assert.ok(gpu.includes(language === 'py' ? 'auto_pause_interval' : 'autoPauseInterval'), 'GPU: auto-pause has a translation');
+    assert.match(gpu, /no idle timeout unless the project does/);
+    // And: every form gives the idle deadline an idle delete needs, and minutes become seconds.
+    for (const notes of [create.notes[language], create.dockerfileImage.notes[language], create.gpu.notes[language]]) {
+      const text = notes.join(' ');
+      assert.match(text, /-1/);
+      assert.match(text, language === 'py' ? /"timeout_seconds": N \* 60/ : /timeoutSeconds: N \* 60/);
+    }
+    for (const notes of [create.notes[language], create.dockerfileImage.notes[language]]) {
+      assert.match(notes.join(' '), /\(15 \* 60, the 0\.x default/);
+    }
   });
 
   test(`${language} commit guidance identifies the result-field migration`, () => {
