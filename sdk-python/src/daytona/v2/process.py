@@ -77,8 +77,14 @@ from .types import (
     _is_process_info_kind_known,
 )
 
-INTERRUPT_GRACE_MS = 10_000
-INTERRUPT_GRACE_SECONDS = INTERRUPT_GRACE_MS / 1000
+# How long the SDK waits for a code execution to stop after interrupting it.
+# Longer than the sandbox's own 10 s grace before it kills a TypeScript or
+# JavaScript kernel that ignores the interrupt, so the caller gets that
+# ``signaled`` result rather than a ``timed_out`` one.
+INTERRUPT_GRACE_SECONDS = 15.0
+# How long an interrupt the sandbox refuses (an older sandbox, before the
+# execution reached its kernel) keeps being retried.
+INTERRUPT_RETRY_WINDOW_SECONDS = 10.0
 INTERRUPT_RETRY_SECONDS = 0.25
 WAIT_TRANSPORT_RETRY_LIMIT = 3
 
@@ -826,7 +832,7 @@ async def wait_or_interrupt(
     if wait.reason != "timed_out" or wait.exit_code is not None:
         return wait
     if wait.reason == "timed_out" and wait.exit_code is None:
-        interrupt_deadline = _clock.monotonic() + INTERRUPT_GRACE_SECONDS
+        interrupt_deadline = _clock.monotonic() + INTERRUPT_RETRY_WINDOW_SECONDS
         interrupted = False
         while not interrupted and _clock.monotonic() < interrupt_deadline:
             try:

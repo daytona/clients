@@ -75,7 +75,8 @@ class InterpreterService:
         :class:`~daytona.v2.errors.KernelUnavailableError` (503) means a
         supported language's kernel failed to install or start (see
         :meth:`run` for what the first use of a language installs). ``cwd``
-        and ``env`` apply to every run in the context.
+        and ``env`` apply to every run in the context and are fixed for its
+        life: a run cannot change them.
         """
         return InterpreterContext(
             self._bridge.call(
@@ -111,7 +112,19 @@ class InterpreterService:
         context by handle, ``to_json()`` identity or id; an id needs
         ``language``. ``isolated=True`` runs in a throwaway context. ``env``
         applies to context-free and isolated runs; a context takes its
-        environment when it is created. For a context-free or isolated run, an
+        environment when it is created.
+
+        A context's working directory is fixed when it is created, like its
+        environment: ``cwd`` sets it for an isolated run's throwaway context,
+        and for a context-free run only when that run starts the language's
+        shared context (its first run in the sandbox). Against a context that
+        already exists, ``cwd`` must be omitted or name that context's
+        directory: a different one raises
+        :class:`~daytona.v2.errors.UnsupportedOperationError` (400) and the
+        code does not run. For another directory, create a context with
+        ``create_context(cwd=...)``.
+
+        For a context-free or isolated run, an
         unsupported ``language`` raises
         :class:`~daytona.v2.errors.UnsupportedOperationError`, as in
         :meth:`create_context`. With a context handle or ``to_json()``
@@ -124,7 +137,11 @@ class InterpreterService:
         A rehydrated ``kind='code'`` process handle can still replay logs and
         wait/kill, but it does not reconstruct this decomposed result on
         another worker. A vanished explicit context surfaces the API's typed
-        ``SESSION_NOT_FOUND`` error; callers decide whether to recreate the
+        ``SESSION_NOT_FOUND`` error
+        (:class:`~daytona.v2.errors.SessionNotFoundError`, 404), and one whose
+        kernel exited raises ``SESSION_ENDED``
+        (:class:`~daytona.v2.errors.SessionEndedError`, 410) until it is
+        deleted and created again; callers decide whether to recreate the
         context and what to rerun.
 
         **Timeout.** ``timeout`` is the caller wait budget in seconds; ``0``
@@ -144,11 +161,17 @@ class InterpreterService:
           ``REQUEST_TIMEOUT``) without running the code. The throwaway context
           is deleted (best effort) either way.
         - When the budget runs out during the run, the SDK interrupts the
-          kernel (like ^C) and waits up to about 10 more seconds for the run
+          kernel (like ^C) and waits up to about 15 more seconds for the run
           to stop before returning the interrupted result, so a run can take
-          up to about 10 seconds longer than ``timeout`` (up to about 20 when
-          the sandbox cannot take the interrupt at once and the SDK keeps
-          retrying it).
+          up to about 15 seconds longer than ``timeout`` (up to about 25 when
+          an older sandbox cannot take the interrupt at once and the SDK keeps
+          retrying it). A run that has not reached its kernel yet (the kernel
+          is still starting, or the run is queued) ends at once with
+          ``process.reason == "signaled"`` and does not run. A TypeScript or
+          JavaScript kernel that has not stopped the run 10 seconds after the
+          interrupt is killed by the sandbox: the run ends ``signaled``, the
+          kernel's state is lost, and its context follows the rule for a
+          kernel that stopped (below).
 
         **First run of a language.** The sandbox starts the language's kernel
         on its first run, installing it when the image does not ship it:
@@ -163,14 +186,16 @@ class InterpreterService:
         code reaches a kernel (most often a kernel that could not be installed
         or started), this raises
         :class:`~daytona.v2.errors.KernelUnavailableError` (503, source
-        ``SDK``) carrying the sandbox's setup diagnostic. The sandbox reports
-        no error code for such a run: a context that is already gone when the
-        run is submitted raises ``SESSION_NOT_FOUND`` as above, but one
-        deleted while the run waits behind another run in it ends the run
-        this way and raises this error. A kernel that stops
+        ``SDK``) carrying the sandbox's setup diagnostic. A run that waited
+        behind another run in an explicit context that ended meanwhile (its
+        kernel exited, or the context was deleted) raises
+        :class:`~daytona.v2.errors.SessionEndedError` (410, source ``SDK``)
+        carrying the sandbox's diagnostic instead. A kernel that stops
         during the run returns the output produced so far with
-        ``process.reason == "lost"``; its state is gone and the next run starts
-        a new kernel.
+        ``process.reason == "lost"``; its state is gone. Context-free runs
+        start a new kernel on the next run; an explicit context has ended, and
+        every later run in it raises ``SESSION_ENDED`` until it is deleted and
+        created again.
         """
         return self._bridge.call(
             lambda: self._impl.run(

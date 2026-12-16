@@ -38,7 +38,13 @@ type RunCodeOptions struct {
 	ContextID string
 	// Isolated creates a throwaway context and deletes it best-effort after execution.
 	Isolated bool
-	// Cwd overrides the execution's working directory.
+	// Cwd is the working directory of the context the run creates: an Isolated
+	// run's throwaway context, or the language's shared context when this
+	// context-free run starts it (its first run in the sandbox). A context's
+	// directory is fixed when it is created: against one that already exists,
+	// leave Cwd empty or name that context's directory; a different one returns
+	// ErrUnsupportedOperation (400) and the code does not run. For another
+	// directory, use Interpreter.CreateContext with CreateInterpreterContextOptions.Cwd.
 	Cwd string
 	// Env sets environment variables for implicit or isolated runs. Nil omits env;
 	// an empty non-nil map sends {}. An explicit context takes its environment
@@ -55,9 +61,15 @@ type RunCodeOptions struct {
 	// ErrRequestTimeout without running the code (both 408 REQUEST_TIMEOUT); the
 	// throwaway context is deleted best-effort either way. When the Timeout ends
 	// during the run, the SDK interrupts the kernel (like ^C) and waits up to
-	// about 10 more seconds for the run to stop, so a run can take about 10
-	// seconds longer than Timeout (up to about 20 when the sandbox cannot take
-	// the interrupt at once and the SDK keeps retrying it).
+	// about 15 more seconds for the run to stop, so a run can take about 15
+	// seconds longer than Timeout (up to about 25 when an older sandbox cannot
+	// take the interrupt at once and the SDK keeps retrying it). A run that has
+	// not reached its kernel yet (the kernel is still starting, or the run is
+	// queued) ends at once with ProcessReasonSignaled and does not run. A
+	// TypeScript or JavaScript kernel that has not stopped the run 10 seconds
+	// after the interrupt is killed by the sandbox: the run ends
+	// ProcessReasonSignaled, the kernel's state is lost, and its context
+	// follows the rule for a kernel that stopped (see Sandbox.RunCode).
 	Timeout time.Duration
 	// Stdout receives stdout frames as they arrive, while still retaining Logs.
 	Stdout io.Writer
@@ -73,7 +85,9 @@ type RunCodeOptions struct {
 }
 
 // RunCode executes code through Interpreter.Run. Context-free runs share state
-// per language. Explicit context loss returns ErrSessionNotFound without retry.
+// per language. Explicit context loss returns ErrSessionNotFound without retry,
+// and an explicit context whose kernel exited returns ErrSessionEnded (410)
+// until it is deleted and created again.
 //
 // The first run of a language starts its kernel and installs it when the image
 // does not ship it: Python installs ipykernel from PyPI (pypi.org,
@@ -85,12 +99,14 @@ type RunCodeOptions struct {
 // the sandbox ends the run before the code reaches a kernel (most often a kernel
 // that could not be installed or started), RunCode returns ErrKernelUnavailable
 // (source SDK) carrying the sandbox's setup diagnostic, alongside the partial
-// result with ProcessReasonFailed. The sandbox reports no error code for such a
-// run: a context already gone when the run is submitted returns
-// ErrSessionNotFound, but one deleted while the run waits behind another run in
-// it ends the run this way and returns ErrKernelUnavailable. A kernel lost
-// mid-run returns its partial output with ProcessReasonLost and a nil error; the
-// next run starts a new kernel.
+// result with ProcessReasonFailed. A run that waited behind another run in an
+// explicit context that ended meanwhile (its kernel exited, or the context was
+// deleted) returns ErrSessionEnded (410, source SDK) carrying the sandbox's
+// diagnostic instead, with the same partial result. A kernel lost mid-run
+// returns its partial output with ProcessReasonLost and a nil error; its state
+// is gone. Context-free runs start a new kernel on the next run; an explicit
+// context has ended, and every later run in it returns ErrSessionEnded until it
+// is deleted and created again.
 func (s *Sandbox) RunCode(ctx context.Context, code string, opts *RunCodeOptions) (*RunCodeResult, error) {
 	return s.Interpreter().Run(ctx, code, opts)
 }
@@ -99,8 +115,9 @@ func (s *Sandbox) RunCode(ctx context.Context, code string, opts *RunCodeOptions
 // Timeout includes time queued behind another run in the same context. An
 // expired queued run returns ProcessReasonTimedOut with an empty ProcessID.
 // Callbacks must not synchronously run more code in the same context. A run the
-// sandbox ended before the code reached a kernel returns ErrKernelUnavailable
-// with the partial result, as described on Sandbox.RunCode.
+// sandbox ended before the code reached a kernel returns ErrKernelUnavailable,
+// or ErrSessionEnded when its context ended while it waited, with the partial
+// result, as described on Sandbox.RunCode.
 func (s *Interpreter) Run(ctx context.Context, code string, opts *RunCodeOptions) (*RunCodeResult, error) {
 	options := RunCodeOptions{}
 	if opts != nil {

@@ -1607,6 +1607,15 @@ export interface InterpreterRunOptions {
   readonly language?: 'python' | 'typescript' | 'javascript' | (string & {})
   readonly context?: string | InterpreterContextReference | InterpreterContextJSON
   readonly isolated?: boolean
+  /**
+   * The working directory of the context the run creates: an `isolated`
+   * run's throwaway context, or the language's shared context when this
+   * context-free run starts it (its first run in the sandbox). A context's
+   * directory is fixed when it is created: against one that already exists,
+   * omit `cwd` or pass that context's directory; a different one throws
+   * `UnsupportedOperationError` (400) and the code does not run. For another
+   * directory, use `createContext({ cwd })`.
+   */
   readonly cwd?: string
   readonly env?: Readonly<Record<string, string>>
   /**
@@ -1623,11 +1632,17 @@ export interface InterpreterRunOptions {
    *   `RequestTimeoutError` (408, `REQUEST_TIMEOUT`) without running the code.
    *   The throwaway context is deleted (best effort) either way.
    * - When the budget runs out during the run, the SDK interrupts the kernel
-   *   (like ^C) and waits up to about 10 more seconds for the run to stop
+   *   (like ^C) and waits up to about 15 more seconds for the run to stop
    *   before returning the interrupted result, so a run can take up to about
-   *   10 seconds longer than `timeoutSeconds` (up to about 20 when the
+   *   15 seconds longer than `timeoutSeconds` (up to about 25 when an older
    *   sandbox cannot take the interrupt at once and the SDK keeps retrying
-   *   it).
+   *   it). A run that has not reached its kernel yet (the kernel is still
+   *   starting, or the run is queued) ends at once with `process.reason`
+   *   `'signaled'` and does not run. A TypeScript or JavaScript kernel that
+   *   has not stopped the run 10 seconds after the interrupt is killed by the
+   *   sandbox: the run ends `'signaled'`, the kernel's state is lost, and its
+   *   context follows the rule for a kernel that stopped (see
+   *   `interpreter.run()`).
    */
   readonly timeoutSeconds?: number
   /**
@@ -1643,8 +1658,13 @@ export interface InterpreterRunOptions {
   readonly signal?: AbortSignal
 }
 
-/** Options of `context.run()`: the context fixes the language and environment. */
+/** Options of `context.run()`: the context fixes the language, working directory and environment. */
 export interface InterpreterContextRunOptions {
+  /**
+   * The context's working directory is fixed when it is created: omit `cwd`
+   * or pass that directory. A different one throws
+   * `UnsupportedOperationError` (400) and the code does not run.
+   */
   readonly cwd?: string
   /**
    * Caller wait budget in seconds; omitted or `0` waits unbounded. A run
@@ -1652,8 +1672,8 @@ export interface InterpreterContextRunOptions {
    * returns a result with `process.reason` `'timed_out'` without starting; a
    * code submission that outlives the budget left throws `ClientTimeoutError`
    * (408, `REQUEST_TIMEOUT`); a run whose budget runs out while it runs is
-   * interrupted, and the SDK waits up to about 10 more seconds (up to about
-   * 20 when the interrupt has to be retried) for it to stop, as for
+   * interrupted, and the SDK waits up to about 15 more seconds (up to about
+   * 25 when the interrupt has to be retried) for it to stop, as for
    * `interpreter.run()`.
    */
   readonly timeoutSeconds?: number
@@ -1690,6 +1710,7 @@ export interface InterpreterContextOptions {
    */
   readonly language: 'python' | 'typescript' | 'javascript' | (string & {})
   readonly contextId?: string
+  /** The context's working directory, fixed for its life. */
   readonly cwd?: string
   readonly env?: Readonly<Record<string, string>>
 }
