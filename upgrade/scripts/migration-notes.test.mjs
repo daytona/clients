@@ -89,10 +89,13 @@ for (const language of ['py', 'ts']) {
     assert.doesNotMatch(gpu, language === 'py' ? /"on_idle_timeout": "stop"/ : /onIdleTimeout: 'stop'/);
     assert.ok(gpu.includes(language === 'py' ? 'auto_pause_interval' : 'autoPauseInterval'), 'GPU: auto-pause has a translation');
     assert.match(gpu, /no idle timeout unless the project does/);
+    assert.match(gpu, /always ephemeral and its idle action is already/);
+    assert.match(gpu, /use 15 \* 60/);
     // And: every form gives the idle deadline an idle delete needs, and minutes become seconds.
     for (const notes of [create.notes[language], create.dockerfileImage.notes[language], create.gpu.notes[language]]) {
       const text = notes.join(' ');
-      assert.match(text, /-1/);
+      assert.ok(text.includes(language === 'py' ? '"idle_expiry_seconds": -1' : 'idleExpirySeconds: -1'), 'auto-stop 0 translation');
+      assert.match(text, language === 'py' ? /ttl_minutes=0 .*no equivalent/ : /ttlMinutes: 0 .*no equivalent/);
       assert.match(text, language === 'py' ? /"timeout_seconds": N \* 60/ : /timeoutSeconds: N \* 60/);
     }
     for (const notes of [create.notes[language], create.dockerfileImage.notes[language]]) {
