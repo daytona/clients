@@ -96,7 +96,13 @@ local files (`add_local_file` / `addLocalFile` and the rest, ADR 0006) need a
 file system: TypeScript raises `NotSupportedError` for them outside Node.js.
 TypeScript's config also has `otelApi` (the caller's
 `@opentelemetry/api` module, for bundled browser apps), which Python, whose
-OpenTelemetry package is a plain import, does not need. Both roots copy the config's fields once, when the client is
+OpenTelemetry package is a plain import, does not need, and the v0-only
+`otelPackagesDir` (an absolute directory the bundled 0.x client also loads its
+OpenTelemetry packages from, through its `node_modules` and those of its
+parents, after the SDK's own location and before the entry script's; read
+only from the config object, never the environment; refused before v0 loads
+when relative), which
+Python's 0.x client, importing them as usual, has no counterpart for. Both roots copy the config's fields once, when the client is
 built (TS `snapshotConfig`, Python `_snapshot_config`): later edits to the
 caller's object have no effect, and URL fields are refused before and after
 the copy (a getter or property could otherwise add one while it is read).
@@ -350,13 +356,14 @@ major version; Go uses its module path's `/v2` suffix instead:
   the package self-reference `@daytona/sdk/v0`, which `tsconfig.json` `paths`
   map to the built declarations or, unbundled, to `src/v0-unbundled.ts`.
   v0's root manifest declares `@opentelemetry/resources` and
-  `@opentelemetry/otlp-exporter-base` (`^3.1.1` / `^0.301.2` at `v0.240.0`, as
-  its published package does), so the bundle takes those ranges; a runtime
+  `@opentelemetry/otlp-exporter-base` (`^3.1.1` / `>=0.301.2 <0.303.0` at
+  `v0.241.0`, as its published package does), so the bundle takes those ranges; a runtime
   import no v0 manifest declares is pinned to the single version v0's
   `yarn.lock` resolves, so strict layouts (pnpm) resolve it; an ambiguous
   lockfile fails the bundle. The dependency
-  scan also reads v0's `requireUntraced('…')` calls, through which v0 loads
-  the OpenTelemetry SDK at run time. The bundle also
+  scan also reads v0's `requireUntraced('…')` calls (with or without
+  v0's lookup options), through which v0 loads the OpenTelemetry SDK at run
+  time, and fails when one does not name its package as a string literal. The bundle also
   rewrites v0's `getPackageInfo()` to the bundled release, so its
   `X-Daytona-SDK-Version` / `User-Agent` report it (bundled one directory
   deeper, v0's `../../package.json` would be `dist/cjs/package.json`).

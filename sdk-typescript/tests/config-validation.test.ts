@@ -183,7 +183,7 @@ describe('null config fields', () => {
     try {
       const root = new Daytona({
         apiKey: 'key', jwtToken: null, organizationId: null, target: null, projectId: null, requestTimeoutSeconds: null, maxResponseBytes: null,
-        otelEnabled: null, otelApi: null, connectionPoolMaxsize: null, sharedHub: null, events: null,
+        otelEnabled: null, otelApi: null, otelPackagesDir: null, connectionPoolMaxsize: null, sharedHub: null, events: null,
       })
       expect(root.v2).toBeDefined()
       expect(emit).not.toHaveBeenCalled()

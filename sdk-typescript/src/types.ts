@@ -9,7 +9,7 @@ import type { SandboxEventsConfig } from './v2/types.js'
 /**
  * Configuration shared by both namespaces. Routing per field (also
  * `ROOT_CONFIG_ROUTING`): `apiKey`, `jwtToken`, `otelEnabled` reach v0 and v2;
- * `organizationId` and the deprecated `target` are v0-only; `projectId`,
+ * `organizationId`, `otelPackagesDir` and the deprecated `target` are v0-only; `projectId`,
  * `requestTimeoutSeconds`, `maxResponseBytes`, `otelApi`,
  * `connectionPoolMaxsize`, `sharedHub` and `events` are v2-only.
  *
@@ -65,6 +65,23 @@ export type DaytonaConfig = {
    * browser app with `otelEnabled` must pass it.
    */
   readonly otelApi?: OtelApiLike | null
+  /**
+   * v0 only: the absolute path of a directory the v0 client also loads the
+   * OpenTelemetry packages from when `otelEnabled` is on, as if a file in it
+   * required them (its `node_modules`, then those of its parent directories).
+   * The v0 client looks where the SDK is installed first, then here, then
+   * from the app's entry script (the file passed to `node`: its directory's
+   * `node_modules` and those of its parents); the process working directory
+   * is never a location of its own. So a bundle started directly with `node`
+   * finds packages installed next to it, or in a parent directory, whatever
+   * directory it is started from. Set this, for example to
+   * `import.meta.dirname` (`__dirname` in CommonJS), when the app is bundled
+   * without keeping the SDK's location and is started by a launcher whose
+   * own entry script lives elsewhere (a function runtime, a process manager). Read only from this object, never from the environment. A
+   * relative path is a `BadRequestError` when `d.v0` is built. `undefined` or
+   * `null` is unset.
+   */
+  readonly otelPackagesDir?: string | null
   /** v2 only (v0 at the pinned release has no pool-size setting). `undefined` or `null` keep the default. */
   readonly connectionPoolMaxsize?: number | null
   /**

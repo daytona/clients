@@ -7,6 +7,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, write
 import { isBuiltin } from 'node:module'
 import { dirname, join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { sourceSpecifiers } from './v0-imports.mjs'
 
 const [, , sourceDirArg, v0Version, tag, rootPackagePathArg] = process.argv
 
@@ -102,27 +103,20 @@ function parseExportBlocks(indexPath) {
 
 function bareImports(root) {
   const imports = new Set()
-  const patterns = [
-    /\bimport\s+(?!type\b)(?:[^'"]*?\s+from\s+)?['"]([^'"]+)['"]/g,
-    /\bexport\s+(?!type\b)[^'"]*?\s+from\s+['"]([^'"]+)['"]/g,
-    /\brequire\(\s*['"]([^'"]+)['"]\s*\)/g,
-    /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g,
-    // v0 (from 0.234.1) loads the OpenTelemetry SDK through requireUntraced('…'),
-    // which no import form above matches; its own post-build declares them too.
-    /\brequireUntraced\(\s*['"]([^'"]+)['"]\s*\)/g,
-  ]
-
   for (const file of walkFiles(root)) {
     if (!file.endsWith('.ts')) continue
-    const source = readFileSync(file, 'utf8')
-    for (const pattern of patterns) {
-      for (const match of source.matchAll(pattern)) {
-        const specifier = match[1]
-        if (!specifier || specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('node:')) continue
-        const name = basePackageName(specifier)
-        if (isBuiltin(name)) continue
-        imports.add(name)
-      }
+    let specifiers
+    try {
+      specifiers = sourceSpecifiers(readFileSync(file, 'utf8'), relative(root, file))
+    } catch (error) {
+      console.error(`v0 bundle: ${error.message}`)
+      process.exit(1)
+    }
+    for (const specifier of specifiers) {
+      if (specifier.startsWith('.') || specifier.startsWith('/') || specifier.startsWith('node:')) continue
+      const name = basePackageName(specifier)
+      if (isBuiltin(name)) continue
+      imports.add(name)
     }
   }
 
