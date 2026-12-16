@@ -70,12 +70,14 @@ export type DaytonaConfig = {
    * OpenTelemetry packages from when `otelEnabled` is on, as if a file in it
    * required them (its `node_modules`, then those of its parent directories).
    * The v0 client looks where the SDK is installed first, then here, then
-   * where the app's entry script resolves its dependencies; the process
-   * working directory is never a location of its own. Set it, for example to
+   * from the app's entry script (the file passed to `node`: its directory's
+   * `node_modules` and those of its parents); the process working directory
+   * is never a location of its own. So a bundle started directly with `node`
+   * finds packages installed next to it, or in a parent directory, whatever
+   * directory it is started from. Set this, for example to
    * `import.meta.dirname` (`__dirname` in CommonJS), when the app is bundled
-   * without keeping the SDK's location
-   * and is started from another directory (a function runtime, a process
-   * manager). Read only from this object, never from the environment. A
+   * without keeping the SDK's location and is started by a launcher whose
+   * own entry script lives elsewhere (a function runtime, a process manager). Read only from this object, never from the environment. A
    * relative path is a `BadRequestError` when `d.v0` is built. `undefined` or
    * `null` is unset.
    */

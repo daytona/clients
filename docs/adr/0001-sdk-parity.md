@@ -108,7 +108,9 @@ which keep mutable fields until their area adopts it. The configuration
 types differ only where recorded (TypeScript's `otelApi`, which takes the
 caller's `@opentelemetry/api` module and has no Python counterpart, and
 TypeScript's v0-only `otelPackagesDir`, the absolute directory the bundled 0.x
-client also loads its OpenTelemetry packages from, which has no Python
+client also loads its OpenTelemetry packages from (its `node_modules` and those
+of its parents, after the SDK's own location and before the entry script's,
+read only from the configuration object), which has no Python
 counterpart because the Python 0.x client imports OpenTelemetry as usual). Two Python
 configuration classes are the exceptions to keyword-only: `DaytonaConfig`
 takes `api_key` positionally and `SandboxEventsConfig` takes its fields

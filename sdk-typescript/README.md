@@ -244,12 +244,15 @@ const daytona = new Daytona({ otelEnabled: true, otelApi: otel })
 
 With `otelEnabled`, `daytona.v0` (the 0.x client) loads the OpenTelemetry
 SDK at run time: from where `@daytona/sdk` is installed, then from
-`otelPackagesDir` when you set it, then from where your app's entry script
-resolves its dependencies, never from the working directory on its own. Set
+`otelPackagesDir` when you set it, then from your app's entry script (the file
+passed to `node`: its directory's `node_modules` and those of its parents),
+never from the working directory on its own. A bundle started directly with
+`node /path/to/bundle.js` therefore finds packages installed next to it or in a
+parent directory, whatever directory the process starts in. Set
 `otelPackagesDir` to an absolute directory whose `node_modules` (or a parent's)
-holds those packages when your bundle does not keep the SDK's location and runs
-from another directory, for example under a function runtime or a process
-manager. It is read only from this object; a relative path is refused when
+holds those packages when your bundle does not keep the SDK's location and is
+started by a launcher whose own entry script lives elsewhere, for example a
+function runtime or a process manager. It is read only from this object; a relative path is refused when
 `daytona.v0` is first used.
 
 ```ts

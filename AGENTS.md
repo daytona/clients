@@ -98,7 +98,10 @@ TypeScript's config also has `otelApi` (the caller's
 `@opentelemetry/api` module, for bundled browser apps), which Python, whose
 OpenTelemetry package is a plain import, does not need, and the v0-only
 `otelPackagesDir` (an absolute directory the bundled 0.x client also loads its
-OpenTelemetry packages from, refused before v0 loads when relative), which
+OpenTelemetry packages from, through its `node_modules` and those of its
+parents, after the SDK's own location and before the entry script's; read
+only from the config object, never the environment; refused before v0 loads
+when relative), which
 Python's 0.x client, importing them as usual, has no counterpart for. Both roots copy the config's fields once, when the client is
 built (TS `snapshotConfig`, Python `_snapshot_config`): later edits to the
 caller's object have no effect, and URL fields are refused before and after
