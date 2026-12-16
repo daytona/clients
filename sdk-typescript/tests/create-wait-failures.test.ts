@@ -3,11 +3,33 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { RequestTimeoutError } from '../src/v2/index'
+import { RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/index'
 import { clientAt } from './helpers/client'
 import { startFakeApi } from './networkPolicyTestServer'
 
 describe('create wait error ownership', () => {
+  it.each([undefined, 'newer diagnostic'])('preserves the create reason when the sandbox disappears with wait reason %s', async (reason) => {
+    // Given a create diagnostic and a wait read with an optional newer reason.
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'pending', error: 'placement interrupted' } },
+      { status: 200, body: { id: 'sbx', class: 'linux', status: 'booting', error: reason ?? null, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } },
+      { status: 200, body: { sandboxes: [] } },
+    ])
+    const client = clientAt(api.url)
+    try {
+      // When the sandbox disappears during the accepted create wait.
+      const pending = client.v2.create()
+      // Then the latest known reason wins, falling back to the create response.
+      await expect(pending).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      await expect(pending).rejects.toMatchObject({
+        sandboxId: 'sbx', operation: 'create', state: 'destroyed', reason: reason ?? 'placement interrupted',
+      })
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
   it.each(['create', 'createFromSnapshot', 'createMacos'] as const)('returns the handle when %s encounters a server 408 while waiting', async (route) => {
     // Given an accepted create followed by a failed API read.
     const api = await startFakeApi([
@@ -27,6 +49,29 @@ describe('create wait error ownership', () => {
       expect(sandbox).toMatchObject({ id: 'sbx', state: 'creating' })
       expect(api.requests.map((request) => [request.method, request.path.split('?')[0]])).toEqual([
         ['POST', { create: '/sandboxes', createFromSnapshot: '/sandboxes/from-snapshot', createMacos: '/sandboxes/macos' }[route]],
+        ['GET', '/sandboxes/batch-wait'],
+      ])
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it('returns the handle when the batch read itself answers 404 while create waits', async () => {
+    // Given an accepted create whose batched read is refused with 404.
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', class: 'linux', status: 'pending', wait_cap_seconds: 0, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } },
+      { status: 404, body: { code: 'NOT_FOUND', source: 'DAYTONA_API', message: 'route not found' } },
+    ])
+    const client = clientAt(api.url)
+    try {
+      // When the wait's batch request fails for good (the SDK reads the
+      // route's 404 as batched reads not being served).
+      const sandbox = await client.v2.create()
+      // Then the failed batch request is not read as the sandbox being gone.
+      expect(sandbox).toMatchObject({ id: 'sbx', state: 'creating' })
+      expect(api.requests.map((request) => [request.method, request.path.split('?')[0]])).toEqual([
+        ['POST', '/sandboxes'],
         ['GET', '/sandboxes/batch-wait'],
       ])
     } finally {
@@ -56,7 +101,7 @@ describe('create wait error ownership', () => {
     }
   })
 
-  it.each(['create', 'createFromSnapshot', 'createMacos'] as const)('returns the handle when %s observes a terminal sandbox state', async (route) => {
+  it.each(['create', 'createFromSnapshot', 'createMacos'] as const)('throws when %s observes a terminal sandbox state', async (route) => {
     // Given an accepted create whose sandbox fails during provisioning.
     const api = await startFakeApi([
       { status: 202, body: { id: 'sbx', class: 'linux', status: 'pending', wait_cap_seconds: 0, name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } },
@@ -70,10 +115,12 @@ describe('create wait error ownership', () => {
         createMacos: () => client.v2.createMacos('macos'),
       }
       // When the wait observes the terminal state.
-      const sandbox = await acquire[route]()
-      // Then the caller receives the failed handle to inspect.
-      expect(sandbox.state).toBe('error')
-      expect(sandbox.error).toBe('provisioning failed')
+      const pending = acquire[route]()
+      // Then the error identifies the failed sandbox for recovery.
+      await expect(pending).rejects.toBeInstanceOf(SandboxTerminalStateError)
+      await expect(pending).rejects.toMatchObject({
+        sandboxId: 'sbx', operation: 'create', state: 'error', rawState: 'failed', reason: 'provisioning failed',
+      })
     } finally {
       await client.close()
       await api.close()

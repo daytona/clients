@@ -38,6 +38,16 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 	if err = acceptedWaitError(ctx, nil); err != nil {
 		return sandbox, err
 	}
+	info := sandbox.Info()
+	switch info.State {
+	case SandboxStateError, SandboxStateDestroying, SandboxStateDestroyed:
+		return sandbox, (&sandboxWait{sandbox: sandbox, operation: "create"}).terminalError(stateObservation{
+			State: info.State, RawState: info.RawState, Reason: info.Error,
+		})
+	case SandboxStateUnknown, SandboxStateQueued, SandboxStateCreating, SandboxStateStarting,
+		SandboxStateStarted, SandboxStatePausing, SandboxStatePaused, SandboxStateStopping, SandboxStateStopped:
+		// Non-terminal observations retain the requested wait behavior.
+	}
 	if prepared.wait == NoWait || sandbox.State() == SandboxStateStarted {
 		return sandbox, nil
 	}
@@ -50,8 +60,33 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 		}
 		budget -= time.Duration(capSeconds * float64(time.Second))
 	}
-	err = sandbox.wait(ctx, &WaitOptions{Until: []SandboxState{SandboxStateStarted}, Timeout: budget}, true)
-	return sandbox, acceptedWaitError(ctx, err)
+	wait, err := sandbox.newWait("create", []SandboxState{SandboxStateStarted})
+	if err == nil {
+		wait.readAfterMacOSTarget = true
+		wait.deadline, wait.contextDeadline = waitDeadline(ctx, budget)
+		err = wait.run(ctx)
+	}
+	return sandbox, sandbox.acceptedCreateWaitError(ctx, info.Error, err)
+}
+
+func (s *Sandbox) acceptedCreateWaitError(ctx context.Context, responseReason string, err error) error {
+	if stopped := acceptedWaitError(ctx, nil); stopped != nil {
+		return stopped
+	}
+	wait := sandboxWait{sandbox: s, operation: "create"}
+	var terminal *SandboxTerminalStateError
+	switch {
+	case errors.As(err, &terminal):
+		return err
+	case errors.Is(err, ErrNotFound):
+		reason := s.Info().Error
+		if reason == "" {
+			reason = responseReason
+		}
+		return wait.terminalError(stateObservation{State: SandboxStateDestroyed, Reason: reason})
+	default:
+		return acceptedWaitError(ctx, err)
+	}
 }
 
 func createHoldTimeout(requestTimeout, wait time.Duration) time.Duration {
@@ -131,6 +166,7 @@ func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox,
 		Info: SandboxInfo{
 			ID: id, Name: createResponseText(object, "name"),
 			State: sandboxState(status), RawState: status,
+			Error: createResponseText(object, "error"),
 			Class: prepared.class, RawClass: string(prepared.class), Region: prepared.body.Region,
 			ReservationID: createResponseText(object, "reservation_id"),
 			Persistent:    clonePointer(prepared.body.Persistent),

@@ -69,6 +69,17 @@ pointer last; `nil` means all defaults.
 Once a create or fork is accepted, its handle is returned even if the caller's
 context ends the wait with an error. Delete the non-nil handle or keep it;
 cleanup needs a context that has not been cancelled.
+An accepted `Create*` that reports `error`, `destroying` or `destroyed` also
+returns `*daytona.SandboxTerminalStateError`, even with `daytona.NoWait`.
+The caller's cancellation or context deadline is returned instead if it ends
+the call.
+It carries `SandboxID`, `Operation` (`"create"`), `State`, `RawState` and
+`Reason`; all operations' terminal-state errors carry `SandboxID`.
+Use the non-nil handle or recover it with `client.Get(ctx, failure.SandboxID, nil)`.
+A name derives a stable idempotency key: repeating the same request (same
+options) at the same regional API endpoint returns the same sandbox, even
+after failure, until it is deleted. Changed options give 409; an explicit
+idempotency key wins over the name-derived key.
 
 ## Resources
 
@@ -850,7 +861,7 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   `destroyed`, which it confirms) and a response that breaks the API
   contract (`daytona.ErrBadRequest`) end every wait on the report; the caller's cancellation or context deadline
   during the read ends the wait with the context's error. `Create*` and
-  `Fork` return their handle instead, as below. A wait whose
+  `Fork` keep the accepted handle, with their error rules below. A wait whose
   target is `destroyed` (`Delete`) ends on a reported `destroyed` with no
   read, and `destroying` is not terminal for it.
   Confirming reads that fall due within 20 ms of each other for sandboxes on
@@ -1007,10 +1018,20 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   `daytona.ErrBadRequest`, whether or not a region tag follows, by every wait and
   lifecycle call before any request: such an id never shares a batched read
   with other waits.
-- **`Create*` and `Fork`** return the handle when their wait ends with an SDK error (a terminal
-  state, a spent budget or a failed read), instead of failing; wait on the handle (for
-  example `Sandbox.Wait`) to get the error. The caller's cancellation or context deadline is
-  returned.
+- **`Create*`** return the accepted handle and `*daytona.SandboxTerminalStateError`
+  when the create response or wait reports `error`, `destroying` or `destroyed`.
+  A terminal response fails at once, even with `NoWait` or a spent server hold,
+  unless the caller's cancellation or context deadline ends the call; that
+  context error is returned instead.
+  A sandbox not found during the wait reports `destroyed` with an empty
+  `RawState`, since no final wire status is known. The error's `Operation` is
+  `"create"` and its `SandboxID` identifies the accepted sandbox. A spent
+  budget or any other SDK read error still returns the last observed handle
+  with a nil error; check `State()` or `Info()` before using it.
+- **`Fork`** keeps returning its handle with a nil error when its wait ends
+  with an SDK error (a terminal state, a spent budget or a failed read).
+  Wait on the handle (for example `Sandbox.Wait`) to get the error.
+  Both create and fork preserve the caller's cancellation or context deadline.
 
 The handle takes a reported error message verbatim (a report without one
 clears it); its other fields, the timestamps and lifecycle-policy deadlines

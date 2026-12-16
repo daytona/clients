@@ -115,8 +115,13 @@ public and can't change in 2.x. The
 and aren't iterable: `.items` is the one way to the entries. Lifecycle methods
 wait for the state they ask for (`stop()` for `stopped`, `delete()` for
 `destroyed`) with a 60-second default budget, `0` meaning no deadline;
-`create*()` and `fork()` return their handle however their wait ends and
-leave reading the state to the caller. A sandbox handle serializes to the
+`create*()` raises `SandboxTerminalStateError` if the accepted sandbox fails
+before it starts, including a terminal create response with no wait. It also
+raises if the sandbox disappears during the accepted create wait.
+Go returns the accepted handle together with the error. A wait that ends
+without a terminal outcome (a spent budget, or a failed read with no terminal
+report pending) still returns the handle. `fork()` returns its
+handle however its wait ends with an SDK error. A sandbox handle serializes to the
 same camelCase `SandboxHandleJSON` in both SDKs, so a snapshot written by one
 reads the same in the other.
 

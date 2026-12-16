@@ -199,7 +199,10 @@ export class Daytona {
 
   /**
    * Create a Linux sandbox from a registered image name or `img_…` id.
-   * Repeating the same `name` and request is a permanent get-or-create operation.
+   * Repeating the same `name` and request (same options) at the same regional
+   * API endpoint is a permanent get-or-create operation, including a failed
+   * sandbox until it is deleted. Changed options give 409; an explicit
+   * `idempotencyKey` wins over the name-derived key.
    * Capacity refusals (HTTP 503, or 429 except `LIMIT_EXCEEDED`) retry with
    * the same body and idempotency key. `waitSeconds` (default 60) is one
    * admission/readiness budget; 0 disables retries and readiness, and a value
@@ -221,7 +224,10 @@ export class Daytona {
    * response carries one) plus what the request fixed (the class, the region,
    * an `img_` / `snap_` id you passed). The rest (`cpu`, `memory`, `disk` and their limits, `labels`,
    * `user`, ...) is `undefined` (unknown, not empty) until a detail read.
-   * A create returns with no wait and no read when its response already
+   * A terminal response (wire statuses `failed`, `lost`, `deleting` or `deleted`)
+   * throws `SandboxTerminalStateError`, even with `waitSeconds: 0`. The error
+   * exposes mapped `state`, wire `rawState`, and the server's `reason`.
+   * Otherwise a create returns with no wait and no read when its response already
    * reports the sandbox started, when `waitSeconds` is 0, or when refused
    * attempts, retry pauses and the server's hold used up a finite `waitSeconds`. Otherwise it
    * waits as every wait does (the README's "How waits work"): a target state
@@ -241,17 +247,18 @@ export class Daytona {
    * or the API's own error, with no batched reads; a plain read it makes (a confirming read made alone) fills
    * these fields in, while a batched read (confirming reads made together
    * included) updates only the fields its item carries.
-   * Once the create request has been accepted, the call returns the handle
-   * whenever the wait ends with an SDK error (a `DaytonaError`): a terminal
-   * state, a spent budget or a failed read (refused credentials, a closed
-   * client and a missing sandbox included); the error is not thrown. The
+   * A terminal state during the wait, or a sandbox no longer found, throws
+   * `SandboxTerminalStateError` with `operation: 'create'` and `sandboxId`
+   * for recovery (`get()` or `delete()`). Otherwise, once accepted, the call
+   * returns the handle on a spent budget or an SDK or API read failure, with
+   * no terminal report pending (refused
+   * credentials and a closed client included). The
    * fallback batch rounds retry a transient failure within the budget; the
    * confirming reads and the final check's read do not. An unexpected error
-   * that is not a `DaytonaError` propagates; otherwise only the create
-   * request's own failures throw. So call
+   * that is not a `DaytonaError` and cancellation propagate. So call
    * `sandbox.refreshData()` before reading them. The
-   * same holds for {@link createFromSnapshot}, {@link createFromBuild} and
-   * {@link createMacos}.
+   * same holds for {@link createFromSnapshot}, {@link createFromBuild},
+   * {@link createMacos} and {@link createGpu}.
    *
    * When Linux sandboxes are not enabled for the organization, the API answers
    * `403` `FEATURE_NOT_ENABLED` (thrown as `FeatureNotEnabledError`).

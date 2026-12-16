@@ -169,18 +169,25 @@ image or snapshot will succeed without a conflict. Callers must still handle
 
 ### Create, fork and public metadata
 
-Once the create or fork request has succeeded, create and fork return their
-handle however the wait ends: budget spent, terminal state or a failed read
-(any `DaytonaError`; `_wait_without_raising_for_its_end`). Non-SDK errors and
-cancellation propagate; a cancelled create may already have created a
-sandbox. A raised create or fork means the request itself failed, except for
-`SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
-carry the idempotency key because a sandbox may exist), caller cancellation,
-and an unexpected non-SDK error during the wait. The fork's detail read counts
+All create sources use `_create_with_wait`: a terminal response is checked
+before any early return, including `wait_seconds=0`. A terminal wait outcome
+or a sandbox no longer found during the wait also raises
+`SandboxTerminalStateError`, with `operation="create"` and `sandbox_id` for
+recovery. A not-found has public state `destroyed` without an invented wire
+status, keeping only a known sandbox error as its reason; a failed batch
+request is not a missing sandbox. A spent budget or
+another SDK read error still returns the accepted handle.
+Fork alone uses `_wait_without_raising_for_its_end`: it returns the handle
+for every SDK wait error, including a terminal state or a missing sandbox.
+Non-SDK errors and cancellation propagate in both cases; a cancelled create
+may already have created a sandbox. The request itself can fail, including
+`SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError`, which
+carry the idempotency key because a sandbox may exist. A named create retains
+its failed sandbox until deletion releases the key. The fork's detail read counts
 against `wait_seconds`; if it fails, the handle is built from the fork
 response (id, status, `forked_from`, class) and no wait follows.
 
-A create returns with no wait and no read when its response already reports
+A create first checks for terminal failure, then returns with no wait and no read when its response already reports
 the sandbox started, when `wait_seconds=0`, or when the server's hold and any
 retry time used up a finite budget; otherwise it waits with the
 rules below. A fork's handle keeps its detail read, made before its wait.

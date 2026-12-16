@@ -1153,7 +1153,7 @@ TypeScript tool).
   `deprecatedResourcesInput`, Go `resourceAxis.markDeprecated`), so the API
   can record which organizations still use GiB; a size in both units (a Go
   `Resources` read back) is not reported. `sandbox.fork()` is the only fork entrypoint.
-- **Lifecycle methods wait; create and fork hand back what they observed.**
+- **Lifecycle methods wait; create raises for sandbox failure; fork keeps its handle.**
   `start`, `stop`, `pause`, `resume` and `delete` wait for their state
   (`stop` → `stopped`, `delete` → `destroyed`, a 404 during the delete wait
   included) with `timeout` / `timeoutSeconds` (default 60, `0` = no deadline;
@@ -1678,8 +1678,11 @@ TypeScript tool).
   sandbox <id> is <state>[: <reason>]`: the hub raises it without one, and
   the handle's call rebuilds it with its name (Python `_with_operation`,
   TypeScript `waitForState`'s `operation`; Go `sandboxWait.operation`, set by
-  `newWait`). Create and fork keep the handle on any SDK wait error, so they
-  raise none.
+  `newWait`). Every terminal-state error also carries the sandbox id as
+  Python `sandbox_id`, TypeScript `sandboxId` and Go `SandboxID`.
+  Create raises if the sandbox fails before it starts, or disappears during
+  the accepted create wait;
+  fork keeps the handle on any SDK wait error.
   A wait for `destroyed` whose terminal states are only `destroyed` / `error`
   (`delete()`, `wait(until="destroyed")`) holds its batched reads with
   `wait_exact=deleted` (Python `wait_query_key`, TypeScript `waitQueryKey`, Go
@@ -1759,13 +1762,23 @@ TypeScript tool).
   answers `stopped` at once, so a lagging `stopped` row can still fail a
   resume or restart's last step (an accepted residual risk). A closed client's waits raise `ClientClosedError` (Go
   `ErrClientClosed`), the events hub's included.
-  Once the create or fork REQUEST has succeeded, `create*()` and `fork()`
-  return the handle however their `wait_seconds` / `waitSeconds` wait ends
-  with an SDK error: budget spent, terminal state, or a failed read (any
-  `DaytonaError`). The fallback batch rounds retry a transient failure
+  Once the create REQUEST has succeeded, `create*()` raises
+  `SandboxTerminalStateError` with operation `create` for `error`,
+  `destroying` or `destroyed`, including a terminal create response with
+  `wait_seconds` / `waitSeconds` set to zero. Not found during the wait counts
+  as `destroyed`. Go returns the accepted non-nil handle together with the
+  error. A spent budget or a failed SDK read still returns the handle.
+  A failed sandbox retains its name-derived idempotency key until deleted,
+  so the same named create request (same options) at the same regional API
+  endpoint returns the same failure until the caller deletes it. Changed
+  options give 409; an explicit idempotency key wins over the name-derived key.
+  `fork()` returns the handle however its wait ends with an SDK error:
+  budget spent, terminal state, or a failed read (any `DaytonaError`).
+  The fallback batch rounds retry a transient failure
   within the budget; the confirming reads and the final check's read do
   not. A
   raised create or fork means the request itself failed, except for
+  a create's `SandboxTerminalStateError`,
   `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
   carry the idempotency key because a sandbox may exist), caller
   cancellation (Python and Go; TypeScript's create and fork take no

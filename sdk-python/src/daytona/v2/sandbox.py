@@ -2701,7 +2701,7 @@ async def _wait_without_raising_for_its_end(
 ) -> None:
     """Wait for ``states``; however the wait ends, the handle is kept.
 
-    The create and fork contract: once the create or fork request succeeded,
+    The fork contract: once the fork request succeeded,
     the sandbox exists, so a spent budget, a terminal state or a failed read
     during the wait (any :class:`DaytonaError`) is not an error. How the wait
     ended is the caller's to read from ``sandbox.state``. Cancellation still

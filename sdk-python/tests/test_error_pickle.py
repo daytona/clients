@@ -105,6 +105,7 @@ def test_terminal_state_error_keeps_state_fields() -> None:
         )
     )
     assert (restored.state, restored.raw_state, restored.reason) == ("error", "failed", "no capacity")
+    assert restored.sandbox_id == "sb-1"
     assert restored.status_code == 409 and restored.code == "CONFLICT" and restored.source == "SDK"
 
 
