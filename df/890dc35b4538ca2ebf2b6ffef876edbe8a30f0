@@ -1,0 +1,73 @@
+cli/cmd/sandbox_create_gpu_test.go
+  s_8950219af6f8a8::t_6bf8d5d36f8ec4 209
+  s_8950219af6f8a8::t_5e3a29bfbcc4e2 51,61,91,110
+  s_8950219af6f8a8::t_d07488315b729e 1-50,52-60,62-90,92-109,111-208,210-256
+cli/internal/input/request_fields_test.go
+  s_8950219af6f8a8::t_c815b9f5874087 184-187,223-236,241,371-374
+  s_8950219af6f8a8::t_e832448627bbb2 567-611
+  s_8950219af6f8a8::t_ff4b61aa5a1bc1 28
+cli/internal/input/request_fields_gen.go
+  s_8950219af6f8a8::t_c815b9f5874087 11-62
+cli/cmd/sandbox_create.go
+  s_8950219af6f8a8::t_0cc5aa1beec874 54-55,64,69-71,139-142,144,147,160-161,163-164,166,185,189-192,202-203,205-207,219,240-243,245
+  s_8950219af6f8a8::t_c3335322043e50 84-95
+cli/cmd/sandbox_lifecycle.go
+  s_8950219af6f8a8::t_877f1420b9fcc8 30,103-104,106-107
+cli/internal/workload/sandbox.go
+  s_8950219af6f8a8::t_877f1420b9fcc8 26
+cli/cmd/completion_test.go
+  s_8950219af6f8a8::t_95446b9b1baeb6 56-61
+cli/internal/mcp/tools/sandboxes_gpu_test.go
+  s_8950219af6f8a8::t_6ec715a25783cb 1-41
+cli/README.md
+  s_8950219af6f8a8::t_3f50c4ee576989 107,454-496,611,1213-1214,1432
+cli/cmd/sandbox_create_gpu.go
+  s_8950219af6f8a8::t_6bf8d5d36f8ec4 74-76
+  s_8950219af6f8a8::t_bef3e9ec5777f9 1-42,46-73,77-99
+  s_8950219af6f8a8::t_16f5001397f6e9 43-45
+cli/cmd/sandbox_create_helpers.go
+  s_8950219af6f8a8::t_877f1420b9fcc8 108-111
+  s_8950219af6f8a8::t_762aeb66e12dc9 19-23,107,112-113,123
+AGENTS.md
+  s_8950219af6f8a8::t_32323ad32100ca 1077
+  s_8950219af6f8a8::t_168ccdbedd0d52 1078-1080
+cli/cmd/command_flags.go
+  s_8950219af6f8a8::t_877f1420b9fcc8 134,149,237
+changelog.d/cli-create-gpu.added.md
+  s_8950219af6f8a8::t_32323ad32100ca 1-11
+cli/cmd/completion.go
+  s_8950219af6f8a8::t_877f1420b9fcc8 45-46,87-89
+cli/cmd/sandbox_exec.go
+  s_8950219af6f8a8::t_877f1420b9fcc8 37
+cli/cmd/sandbox_display.go
+  s_8950219af6f8a8::t_ff4b61aa5a1bc1 51-53
+cli/internal/mcp/tools/sandboxes.go
+  s_8950219af6f8a8::t_ff4b61aa5a1bc1 27,39
+cli/internal/input/fields.go
+  s_8950219af6f8a8::t_c815b9f5874087 32-41,48,171-183,188,298-326
+  s_8950219af6f8a8::t_508f288370d619 327
+cli/cmd/cli_contract_test.go
+  s_8950219af6f8a8::t_95446b9b1baeb6 375,539,893
+cli/cmd/sandbox_fork.go
+  s_8950219af6f8a8::t_ff4b61aa5a1bc1 25-27
+cli/cmd/sandbox_create_retry_test.go
+  s_8950219af6f8a8::t_61527fbae7f548 94
+cli/cmd/sandbox_unknown_input_test.go
+  s_8950219af6f8a8::t_61527fbae7f548 33,38-39,41-42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "df890dc35b4538ca2ebf2b6ffef876edbe8a30f0",
+  "prompts": {},
+  "sessions": {
+    "s_8950219af6f8a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9a354a80ffeBCci3l390Tghwf",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

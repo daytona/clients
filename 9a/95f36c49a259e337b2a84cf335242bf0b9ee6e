@@ -1,0 +1,30 @@
+sdk-typescript/tests/build-create-import.test.ts
+  s_d29069ef052923::t_5c7acff58a0b3b 6,12-30
+  s_dfc7a0ebe795ed::t_fd1328b7f34060 31
+sdk-typescript/src/v2/clientCreate.ts
+  s_d29069ef052923::t_549ac00a45b65b 148
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9a95f36c49a259e337b2a84cf335242bf0b9ee6e",
+  "prompts": {},
+  "sessions": {
+    "s_d29069ef052923": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d864038fcffeYD2DB7RYwnVELi",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_dfc7a0ebe795ed": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86567110ffeOaeQzF7FgF0h44",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

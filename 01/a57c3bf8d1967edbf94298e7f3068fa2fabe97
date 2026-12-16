@@ -1,0 +1,19 @@
+sdk-python/tests/test_build_create_budget.py
+  s_8898cd8a2a49aa::t_ea83bf51fc97d3 63
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "01a57c3bf8d1967edbf94298e7f3068fa2fabe97",
+  "prompts": {},
+  "sessions": {
+    "s_8898cd8a2a49aa": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af5bcdffeKEqq0Dk3PUmsea",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

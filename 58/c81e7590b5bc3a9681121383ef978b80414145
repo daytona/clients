@@ -1,0 +1,25 @@
+sdk-go/README.md
+  s_1440d40b492e34::t_911076a6726037 491-534
+sdk-typescript/README.md
+  s_1440d40b492e34::t_911076a6726037 981-1024
+AGENTS.md
+  s_1440d40b492e34::t_b0ce204dfb0d4d 762
+changelog.d/gpu-sandboxes.added.md
+  s_1440d40b492e34::t_412e5006a1efec 1-15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "58c81e7590b5bc3a9681121383ef978b80414145",
+  "prompts": {},
+  "sessions": {
+    "s_1440d40b492e34": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9ace88b4ffeALfBK52apeet43",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

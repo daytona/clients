@@ -1,0 +1,19 @@
+sdk-python/src/daytona/v2/sandbox.py
+  s_7fb15a6befddee::t_47f9afcffab8f5 2596
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f2a3cfc0071c4eb17ead11a4a8441e55e435ccc8",
+  "prompts": {},
+  "sessions": {
+    "s_7fb15a6befddee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86aeb136ffeEkVhxlTRD7jo1z",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

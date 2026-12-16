@@ -1,0 +1,28 @@
+sdk-python/src/daytona/v2/_capacity_retry.py
+  s_5c7374d24969a0::t_34c96e888949b9 1-7,9-15,17-27,29-34,37-42
+  s_5c7374d24969a0::t_58b6b5661e3143 8,16,28,35-36
+sdk-python/src/daytona/v2/_read_retry.py
+  s_5c7374d24969a0::t_58b6b5661e3143 73-74,78-84
+sdk-python/tests/test_capacity_retry.py
+  s_5c7374d24969a0::t_ab4d6bbf303d57 201
+  s_5c7374d24969a0::t_76acc2b9fa3363 1-11,13-21,23-79,82-200,202-217
+  s_5c7374d24969a0::t_45e040ba05f1ca 80-81
+  s_5c7374d24969a0::t_0835bd01ea5d6e 12,22
+  s_5c7374d24969a0::t_5065c2405ab521 218-275
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bfb3b5259157e70e0ac098f8346a1f13704cd3af",
+  "prompts": {},
+  "sessions": {
+    "s_5c7374d24969a0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af2b10ffeGZNMTz3zI535JD",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

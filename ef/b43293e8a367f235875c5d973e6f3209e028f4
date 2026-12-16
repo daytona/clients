@@ -1,0 +1,30 @@
+sdk-typescript/src/__tests__/UntracedRequire.layout.test.ts
+  s_a2bd01b3edef05::t_045f315228c654 63
+  s_a2bd01b3edef05::t_89ab3c4570702a 64
+sdk-typescript/src/__tests__/UntracedRequire.test.ts
+  s_a2bd01b3edef05::t_3091ce85eecbb8 196-224
+sdk-typescript/src/utils/UntracedRequire.ts
+  s_a2bd01b3edef05::t_6903be113690df 111-113
+artifacts/sdk-docs/typescript-sdk/daytona.mdx
+  s_a2bd01b3edef05::t_045f315228c654 524-529
+sdk-typescript/README.md
+  s_a2bd01b3edef05::t_045f315228c654 271
+sdk-typescript/src/Daytona.ts
+  s_a2bd01b3edef05::t_045f315228c654 88-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "efb43293e8a367f235875c5d973e6f3209e028f4",
+  "prompts": {},
+  "sessions": {
+    "s_a2bd01b3edef05": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d863d4ac7ffepJLDNfrBvL5GDk",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

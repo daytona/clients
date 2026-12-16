@@ -1,0 +1,26 @@
+changelog.d/v0-object-store-environment.fixed.md
+  s_369c2502586dbd::t_1baa114667cab1 18-20
+sdk-python/tests/test_v0_bundle.py
+  s_369c2502586dbd::t_dad46d6681c9fe 726,730,738,778,783
+sdk-python/tests/test_v0_bundle_environment.py
+  s_369c2502586dbd::t_276c5385e9bff8 283-286,346-399
+  s_369c2502586dbd::t_de1e9e63ee20e5 400-401
+AGENTS.md
+  s_369c2502586dbd::t_1baa114667cab1 329-330
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5a75789de5df9e3f2a3a974690d1b54a7a5bc465",
+  "prompts": {},
+  "sessions": {
+    "s_369c2502586dbd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8aa2627affdi3qGY0c4Ag8JUV",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

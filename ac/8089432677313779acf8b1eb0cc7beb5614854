@@ -1,0 +1,55 @@
+sdk-python/tests/test_create_terminal_failures.py
+  s_d211af74f3a688::t_a05eef63620700 142,148
+  s_7fb15a6befddee::t_caa335f9947ca8 37-39,67-71,74-77,97-101,111-115,128-131,194-197,201-203,209-211
+  s_7fb15a6befddee::t_dac8423840d08d 1-36,40-66,72-73,78-86,88-96,102-105,108,117-118,120-127,132,134-141,143-147,149-152,154-168,171,173-176,178-185,187-192,199-200,204-208,212-216,218-225
+  s_7fb15a6befddee::t_8c348e96429c4c 87,217
+  s_7fb15a6befddee::t_809579e3c6f8ba 153
+  s_7fb15a6befddee::t_9622dfa53f03df 193,198
+  s_7fb15a6befddee::t_7cc33b96ca8d94 106-107,133
+  s_7fb15a6befddee::t_fff0730edd1331 110,116,119
+  s_7fb15a6befddee::t_63bafb6b9b82cd 109
+  s_7fb15a6befddee::t_54d6870494dfe2 169-170,172,177,186
+sdk-python/src/daytona/v2/daytona.py
+  s_7fb15a6befddee::t_683948c3a751d4 343-349,360-362,390-391,412-415,419-420,534-535,612-613,824-826
+  s_7fb15a6befddee::t_7cc33b96ca8d94 1124
+  s_7fb15a6befddee::t_1dfdd600f1c4ce 341
+  s_7fb15a6befddee::t_47f9afcffab8f5 82,96,99,1037-1046,1072,1113-1123,1125-1127
+  s_a61f756aca97dd::t_257066ec27a2bb 1128
+sdk-python/tests/test_client_lifecycle_contract.py
+  s_7fb15a6befddee::t_47f9afcffab8f5 6,191,199-203,207
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_7fb15a6befddee::t_4065ea92aaa968 156
+  s_7fb15a6befddee::t_880aed40f77499 158-164,175-177,205-206,227-230,234-235,327-329,393-394,553-554
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac8089432677313779acf8b1eb0cc7beb5614854",
+  "prompts": {},
+  "sessions": {
+    "s_7fb15a6befddee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86aeb136ffeEkVhxlTRD7jo1z",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_a61f756aca97dd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8a4b51eaffexmfUxkfmZcks2R",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_d211af74f3a688": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af9eaaffeMEYL5qzgSuZ8Kw",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

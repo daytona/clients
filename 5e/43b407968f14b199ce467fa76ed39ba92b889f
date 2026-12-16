@@ -1,0 +1,31 @@
+cli/internal/mcp/apitools/errors.go
+  s_51ce47bd84a824::t_599f66b9c400dd 35-36,167,173,179,181-187
+cli/internal/mcp/apitools/integration_idempotency_test.go
+  s_51ce47bd84a824::t_6cead85115fd0f 10,95,157-158,162-247,249-276
+  s_51ce47bd84a824::t_dba5e2ac66d1be 248
+cli/internal/mcp/apitools/request.go
+  s_51ce47bd84a824::t_599f66b9c400dd 9-10,35-40,114-117,127-134,137-138,142-157,160,163
+cli/internal/mcp/apitools/lifecycle.go
+  s_51ce47bd84a824::t_599f66b9c400dd 97-105
+  s_51ce47bd84a824::t_a6cdf8c532dd38 106
+changelog.d/mcp-create-idempotency.fixed.md
+  s_51ce47bd84a824::t_ddd337ff8e152f 3-13
+cli/README.md
+  s_51ce47bd84a824::t_8b144d98dd1506 710-723
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5e43b407968f14b199ce467fa76ed39ba92b889f",
+  "prompts": {},
+  "sessions": {
+    "s_51ce47bd84a824": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8aa2627affepWShIPPPYcCFuO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

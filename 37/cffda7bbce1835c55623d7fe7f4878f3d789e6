@@ -1,0 +1,21 @@
+AGENTS.md
+  s_1cb2133fbef6d9::t_9678c74febbabd 1089-1093,1679-1680
+  s_1cb2133fbef6d9::t_45c55d5e44c6d8 1081-1088,1094-1095
+  s_1cb2133fbef6d9::t_41b6dceeec4a50 1671
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "37cffda7bbce1835c55623d7fe7f4878f3d789e6",
+  "prompts": {},
+  "sessions": {
+    "s_1cb2133fbef6d9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af7a55ffek3SCYb7CAEHL1G",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

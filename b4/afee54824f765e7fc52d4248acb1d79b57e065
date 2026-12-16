@@ -1,0 +1,53 @@
+upgrade/MIGRATION.md
+  s_4e32ac63a3d5ac::t_69536b4bc82512 119,132
+upgrade/scripts/gen-guide.mjs
+  s_4e32ac63a3d5ac::t_69536b4bc82512 61
+upgrade/typescript/src/mapping.ts
+  s_4e32ac63a3d5ac::t_0001b84aaeb9a7 44-45
+changelog.d/upgrade-gpu-type-reads.added.md
+  s_4e32ac63a3d5ac::t_2412ba4e539f0a 1-7
+upgrade/typescript/tests/gpu-create-suggestions.test.ts
+  s_4e32ac63a3d5ac::t_69536b4bc82512 129-145
+  s_4e32ac63a3d5ac::t_3c9a5380b4e007 116-117,119-120,125
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_4e32ac63a3d5ac::t_0001b84aaeb9a7 218-220,230-232
+upgrade/typescript/src/suggestions.ts
+  s_4e32ac63a3d5ac::t_465cbfa2a5a77e 22,49,53-55,205,236
+upgrade/typescript/src/mapping.json
+  s_4e32ac63a3d5ac::t_0001b84aaeb9a7 218-220,230-232
+upgrade/python/src/daytona_upgrade/gpu_creates.py
+  s_4e32ac63a3d5ac::t_9ab09ee11a0e79 129-162
+upgrade/typescript/src/model.ts
+  s_4e32ac63a3d5ac::t_0001b84aaeb9a7 31
+upgrade/python/src/daytona_upgrade/suggestions.py
+  s_4e32ac63a3d5ac::t_9ab09ee11a0e79 13,61-63,65-66,77-82,120-121,260-266,327-342
+  s_4e32ac63a3d5ac::t_9b303829a9bfd8 343-344
+upgrade/python/tests/test_gpu_create_suggestions.py
+  s_4e32ac63a3d5ac::t_3c9a5380b4e007 153-154,164-165,171,174
+  s_4e32ac63a3d5ac::t_69536b4bc82512 182-209
+upgrade/mapping/mapping.schema.json
+  s_4e32ac63a3d5ac::t_0001b84aaeb9a7 207
+  s_4e32ac63a3d5ac::t_5da3b533cfcc77 673-675,709-716
+upgrade/typescript/src/gpu-create.ts
+  s_4e32ac63a3d5ac::t_465cbfa2a5a77e 142-162
+upgrade/python/src/daytona_upgrade/models.py
+  s_4e32ac63a3d5ac::t_0001b84aaeb9a7 110-111,287-288
+upgrade/mapping/mapping.json
+  s_4e32ac63a3d5ac::t_5da3b533cfcc77 218-220,230-232
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b4afee54824f765e7fc52d4248acb1d79b57e065",
+  "prompts": {},
+  "sessions": {
+    "s_4e32ac63a3d5ac": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9a354a64ffezriJej3i4ofr6R",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

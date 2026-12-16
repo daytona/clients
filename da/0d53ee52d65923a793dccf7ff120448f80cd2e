@@ -1,0 +1,23 @@
+AGENTS.md
+  s_ece58d2efdecae::t_5653fdd3a9cb14 315-320
+changelog.d/v0-pin-0-240-0.changed.md
+  s_ece58d2efdecae::t_f70534cb5ca030 3-14
+sdk-typescript/scripts/bundle-v0.mjs
+  s_ece58d2efdecae::t_b0af1885d41e25 348-349
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "da0d53ee52d65923a793dccf7ff120448f80cd2e",
+  "prompts": {},
+  "sessions": {
+    "s_ece58d2efdecae": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbdd3ab75ffen6jkOoHlJiRzMT",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

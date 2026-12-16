@@ -1,0 +1,19 @@
+cli/internal/mcp/tools/sandbox_state_key_test.go
+  s_8ba8f055d97f68::t_fa211648a03d61 68,71,74
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d2a2b69555c7e50f585451a531652b6d3fec16fc",
+  "prompts": {},
+  "sessions": {
+    "s_8ba8f055d97f68": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca0ffeF5Qxtl7fYjI2hK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

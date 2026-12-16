@@ -1,0 +1,42 @@
+cli/cmd/sandbox_create_result.go
+  s_798d06786275a8::t_8e713efce06903 10,22,24,57-59
+  s_798d06786275a8::t_450d192c669569 48-51
+cli/cmd/sandbox_capacity_failures_test.go
+  s_798d06786275a8::t_84e888bc26c73e 25,28-29,44-45,47-55,58,60-63,70-72,75,79-80,82,84-87,89-91,97,100,102-105,107-111,123-128,133,136,139,142-145,147-149,153-157
+  s_798d06786275a8::t_fc9a85b08c6702 1-24,26-27,30-43,46,56-57,59,64-69,73-74,76-78,81,83,88,92-96,98-99,101,106,112-122,129-132,134-135,137-138,140-141,146,150-152,158
+cli/cmd/sandbox_create_retry_test.go
+  s_798d06786275a8::t_450d192c669569 31,34,37
+cli/cmd/ga2_contract_test.go
+  s_798d06786275a8::t_450d192c669569 46,93-94
+cli/cmd/sandbox_create_more_test.go
+  s_798d06786275a8::t_450d192c669569 159,288
+cli/cmd/sandbox_capacity_commands_test.go
+  s_798d06786275a8::t_6fdc1bbaf13eb6 10,22,56,59
+  s_798d06786275a8::t_d2c754e5ac91d6 1-9,11,13-21,24-55,57-58,60-63,87-89
+  s_798d06786275a8::t_29234f52271047 23
+  s_798d06786275a8::t_1505fb6d102b89 64-78,80-86
+  s_798d06786275a8::t_84e888bc26c73e 79
+  s_798d06786275a8::t_bc61ee19bf4450 12
+cli/cmd/sandbox_create.go
+  s_798d06786275a8::t_8e713efce06903 8,137-152,155
+  s_798d06786275a8::t_29234f52271047 118-122,235
+cli/cmd/sandbox_actions.go
+  s_798d06786275a8::t_8e713efce06903 154-169
+  s_798d06786275a8::t_450d192c669569 119-121
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2761e4b07582e48c9c3dc6c3ea7a9aa30ce3b9f5",
+  "prompts": {},
+  "sessions": {
+    "s_798d06786275a8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae87acffephTAp6sRjks6Nt",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

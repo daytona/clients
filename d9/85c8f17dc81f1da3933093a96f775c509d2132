@@ -1,0 +1,20 @@
+changelog.d/create-raises-on-failure.breaking.md
+  s_d211af74f3a688::t_b1e5fbefa8e719 1-4
+  s_d211af74f3a688::t_d5aabcff8f74da 5-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d985c8f17dc81f1da3933093a96f775c509d2132",
+  "prompts": {},
+  "sessions": {
+    "s_d211af74f3a688": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af9eaaffeMEYL5qzgSuZ8Kw",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

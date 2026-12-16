@@ -1,0 +1,19 @@
+sdk-typescript/src/v2/Daytona.ts
+  s_dafda186a16a12::t_aa739375965eca 208-210,225-226,517,525
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb0d5977699576a534ee11b09755cc9a58b19f25",
+  "prompts": {},
+  "sessions": {
+    "s_dafda186a16a12": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867f2a65ffevkFIxieOunfIN1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
