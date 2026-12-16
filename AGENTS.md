@@ -350,13 +350,14 @@ major version; Go uses its module path's `/v2` suffix instead:
   the package self-reference `@daytona/sdk/v0`, which `tsconfig.json` `paths`
   map to the built declarations or, unbundled, to `src/v0-unbundled.ts`.
   v0's root manifest declares `@opentelemetry/resources` and
-  `@opentelemetry/otlp-exporter-base` (`^3.1.1` / `^0.301.2` at `v0.240.0`, as
-  its published package does), so the bundle takes those ranges; a runtime
+  `@opentelemetry/otlp-exporter-base` (`^3.1.1` / `>=0.301.2 <0.303.0` at
+  `v0.241.0`, as its published package does), so the bundle takes those ranges; a runtime
   import no v0 manifest declares is pinned to the single version v0's
   `yarn.lock` resolves, so strict layouts (pnpm) resolve it; an ambiguous
   lockfile fails the bundle. The dependency
-  scan also reads v0's `requireUntraced('…')` calls, through which v0 loads
-  the OpenTelemetry SDK at run time. The bundle also
+  scan also reads v0's `requireUntraced('…')` calls (with or without
+  v0's lookup options), through which v0 loads the OpenTelemetry SDK at run
+  time, and fails when one does not name its package as a string literal. The bundle also
   rewrites v0's `getPackageInfo()` to the bundled release, so its
   `X-Daytona-SDK-Version` / `User-Agent` report it (bundled one directory
   deeper, v0's `../../package.json` would be `dist/cjs/package.json`).

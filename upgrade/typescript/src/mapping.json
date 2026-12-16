@@ -4,7 +4,7 @@
     "base": "https://github.com/daytona/clients/blob/main/upgrade/MIGRATION.md",
     "placeholder": false
   },
-  "v0Version": "0.240.0",
+  "v0Version": "0.241.0",
   "packages": {
     "py": {
       "old": [
@@ -158,6 +158,7 @@
       "jwtToken": "keep",
       "organizationId": "keep",
       "otelEnabled": "keep",
+      "otelPackagesDir": "keep",
       "target": "deprecated",
       "apiUrl": "url",
       "serverUrl": "url",
