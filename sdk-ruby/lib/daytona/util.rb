@@ -3,6 +3,7 @@
 
 # frozen_string_literal: true
 
+require 'erb'
 require 'net/http'
 
 module Daytona
@@ -103,6 +104,50 @@ module Daytona
         output
       end
     end
+
+    # Python's `str.isspace()` set, the whitespace rule every Daytona SDK uses
+    # for blank ids (`[[:space:]]` differs: it omits U+001C-U+001F).
+    BLANK_ID = /\A[\t\n\v\f\r\u001C-\u001F \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]*\z/
+    private_constant :BLANK_ID
+
+    # Encodes an id for a hand-built toolbox URL as exactly one path segment.
+    #
+    # `/`, `?`, `#`, `%` and every other reserved character are percent-encoded,
+    # so the id cannot add segments, a query or a fragment.
+    #
+    # @param value [String] The id to place in the path.
+    # @param name [String] Argument name used in the error message.
+    # @return [String] The encoded segment.
+    # @raise [Daytona::Sdk::BadRequestError] Before any request, if the value is
+    #   not a string, is not UTF-8 text (its bytes must be its UTF-8 form, as
+    #   the generated client sends the bytes as they are), is empty or
+    #   whitespace only, or is `.` or `..` (URL resolution would drop or
+    #   collapse it).
+    def self.path_segment(value, name)
+      raise Sdk::BadRequestError, "#{name} must be a string" unless value.is_a?(String)
+
+      utf8 = utf8_text(value)
+      raise Sdk::BadRequestError, "#{name} must be valid UTF-8" unless utf8
+      raise Sdk::BadRequestError, "#{name} must be a non-empty string" if utf8.match?(BLANK_ID)
+      raise Sdk::BadRequestError, "#{name} must not be '.' or '..'" if ['.', '..'].include?(utf8)
+
+      ERB::Util.url_encode(utf8)
+    end
+
+    # The value's bytes as UTF-8 text, or nil. The generated client sends an id's
+    # own bytes, so only strings whose bytes already are their UTF-8 form are
+    # accepted: UTF-8 and binary strings with valid UTF-8 bytes, and ASCII-only
+    # text in any ASCII-compatible encoding. Other text (ISO-8859-1 "é", any
+    # UTF-16 string) is refused instead of being validated in one form and sent
+    # in another.
+    def self.utf8_text(value)
+      bytes = value.b.force_encoding(Encoding::UTF_8)
+      return nil unless bytes.valid_encoding?
+      return bytes if [Encoding::UTF_8, Encoding::BINARY].include?(value.encoding) || value.ascii_only?
+
+      nil
+    end
+    private_class_method :utf8_text
 
     # @param uri [URI]
     # @param on_chunk [Proc]

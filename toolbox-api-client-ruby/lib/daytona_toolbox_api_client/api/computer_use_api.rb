@@ -111,7 +111,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'id' when calling ComputerUseApi.delete_recording"
       end
       # resource path
-      local_var_path = '/computeruse/recordings/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s))
+      local_var_path = '/computeruse/recordings/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -174,7 +174,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'id' when calling ComputerUseApi.download_recording"
       end
       # resource path
-      local_var_path = '/computeruse/recordings/{id}/download'.sub('{' + 'id' + '}', CGI.escape(id.to_s))
+      local_var_path = '/computeruse/recordings/{id}/download'.sub('{' + 'id' + '}', CGI.escape(id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -735,7 +735,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'process_name' when calling ComputerUseApi.get_process_errors"
       end
       # resource path
-      local_var_path = '/computeruse/process/{processName}/errors'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s))
+      local_var_path = '/computeruse/process/{processName}/errors'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -798,7 +798,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'process_name' when calling ComputerUseApi.get_process_logs"
       end
       # resource path
-      local_var_path = '/computeruse/process/{processName}/logs'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s))
+      local_var_path = '/computeruse/process/{processName}/logs'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -861,7 +861,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'process_name' when calling ComputerUseApi.get_process_status"
       end
       # resource path
-      local_var_path = '/computeruse/process/{processName}/status'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s))
+      local_var_path = '/computeruse/process/{processName}/status'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -924,7 +924,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'id' when calling ComputerUseApi.get_recording"
       end
       # resource path
-      local_var_path = '/computeruse/recordings/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s))
+      local_var_path = '/computeruse/recordings/{id}'.sub('{' + 'id' + '}', CGI.escape(id.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}
@@ -1645,7 +1645,7 @@ module DaytonaToolboxApiClient
         fail ArgumentError, "Missing the required parameter 'process_name' when calling ComputerUseApi.restart_process"
       end
       # resource path
-      local_var_path = '/computeruse/process/{processName}/restart'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s))
+      local_var_path = '/computeruse/process/{processName}/restart'.sub('{' + 'processName' + '}', CGI.escape(process_name.to_s).gsub('+', '%20'))
 
       # query parameters
       query_params = opts[:query_params] || {}

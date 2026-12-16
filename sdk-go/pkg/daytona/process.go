@@ -320,6 +320,9 @@ func convertCodeRunCharts(charts []toolbox.Chart) []types.Chart {
 // Returns an error if session creation fails.
 func (p *ProcessService) CreateSession(ctx context.Context, sessionID string) error {
 	return withInstrumentationVoid(ctx, p.otel, "Process", "CreateSession", func(ctx context.Context) error {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return err
+		}
 		req := toolbox.NewCreateSessionRequest(sessionID)
 		httpResp, err := p.toolboxClient.ProcessAPI.CreateSession(ctx).Request(*req).Execute()
 		if err != nil {
@@ -349,6 +352,9 @@ func (p *ProcessService) CreateSession(ctx context.Context, sessionID string) er
 // Returns an error if the session doesn't exist.
 func (p *ProcessService) GetSession(ctx context.Context, sessionID string) (map[string]any, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "GetSession", func(ctx context.Context) (map[string]any, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.GetSession(ctx, sessionID).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -400,6 +406,9 @@ func (p *ProcessService) GetEntrypointSession(ctx context.Context) (*toolbox.Ses
 // Returns an error if the session doesn't exist or deletion fails.
 func (p *ProcessService) DeleteSession(ctx context.Context, sessionID string) error {
 	return withInstrumentationVoid(ctx, p.otel, "Process", "DeleteSession", func(ctx context.Context) error {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return err
+		}
 		httpResp, err := p.toolboxClient.ProcessAPI.DeleteSession(ctx, sessionID).Execute()
 		if err != nil {
 			return errors.ConvertToolboxError(err, httpResp)
@@ -470,6 +479,9 @@ func (p *ProcessService) ListSessions(ctx context.Context) ([]map[string]any, er
 // Returns command result including id, exitCode (if completed), stdout, and stderr.
 func (p *ProcessService) ExecuteSessionCommand(ctx context.Context, sessionID, command string, runAsync bool, suppressInputEcho bool) (map[string]any, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "ExecuteSessionCommand", func(ctx context.Context) (map[string]any, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
 		req := toolbox.NewSessionExecuteRequest(command)
 		req.SetRunAsync(runAsync)
 		req.SetSuppressInputEcho(suppressInputEcho)
@@ -517,6 +529,12 @@ func (p *ProcessService) ExecuteSessionCommand(ctx context.Context, sessionID, c
 // Returns command status including id, command text, and exitCode (if completed).
 func (p *ProcessService) GetSessionCommand(ctx context.Context, sessionID, commandID string) (map[string]any, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "GetSessionCommand", func(ctx context.Context) (map[string]any, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
+		if _, err := pathSegment(commandID, "commandID"); err != nil {
+			return nil, err
+		}
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.GetSessionCommand(ctx, sessionID, commandID).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -552,6 +570,12 @@ func (p *ProcessService) GetSessionCommand(ctx context.Context, sessionID, comma
 // Returns a map containing the "logs" key with command output.
 func (p *ProcessService) GetSessionCommandLogs(ctx context.Context, sessionID, commandID string) (*toolbox.SessionCommandLogsResponse, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "GetSessionCommandLogs", func(ctx context.Context) (*toolbox.SessionCommandLogsResponse, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
+		if _, err := pathSegment(commandID, "commandID"); err != nil {
+			return nil, err
+		}
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.GetSessionCommandLogs(ctx, sessionID, commandID).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -614,6 +638,15 @@ func (p *ProcessService) GetSessionCommandLogsStream(ctx context.Context, sessio
 			close(stderr)
 		}()
 
+		sessionSegment, err := pathSegment(sessionID, "sessionID")
+		if err != nil {
+			return err
+		}
+		commandSegment, err := pathSegment(commandID, "commandID")
+		if err != nil {
+			return err
+		}
+
 		// Convert HTTP URL to WebSocket URL
 		httpURL := p.toolboxClient.GetConfig().Servers[0].URL
 		wsURL := common.ConvertToWebSocketURL(httpURL)
@@ -626,7 +659,7 @@ func (p *ProcessService) GetSessionCommandLogsStream(ctx context.Context, sessio
 		}
 
 		// Connect to WebSocket with follow=true to stream logs
-		wsEndpoint := fmt.Sprintf("%s/process/session/%s/command/%s/logs?follow=true", wsURL, sessionID, commandID)
+		wsEndpoint := fmt.Sprintf("%s/process/session/%s/command/%s/logs?follow=true", wsURL, sessionSegment, commandSegment)
 		conn, _, err := websocket.DefaultDialer.DialContext(ctx, wsEndpoint, headers)
 		if err != nil {
 			return errors.WrapDaytonaError(err, fmt.Sprintf("Failed to connect to log stream: %v", err), 0, nil)
@@ -851,6 +884,11 @@ func flushToChannel(data []byte, dataType string, stdout, stderr chan<- string) 
 // Returns [types.PtySessionInfo] containing session details, or an error.
 func (p *ProcessService) CreatePtySession(ctx context.Context, id string, opts ...func(*options.PtySession)) (*types.PtySessionInfo, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "CreatePtySession", func(ctx context.Context) (*types.PtySessionInfo, error) {
+		if id != "" {
+			if _, err := pathSegment(id, "id"); err != nil {
+				return nil, err
+			}
+		}
 		sessionOpts := options.Apply(opts...)
 
 		req := toolbox.NewPtyCreateRequest()
@@ -933,6 +971,9 @@ func (p *ProcessService) ListPtySessions(ctx context.Context) ([]*types.PtySessi
 // Returns [types.PtySessionInfo] with session details, or an error.
 func (p *ProcessService) GetPtySessionInfo(ctx context.Context, sessionID string) (*types.PtySessionInfo, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "GetPtySessionInfo", func(ctx context.Context) (*types.PtySessionInfo, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.GetPtySession(ctx, sessionID).Execute()
 		if err != nil {
 			return nil, errors.ConvertToolboxError(err, httpResp)
@@ -960,6 +1001,9 @@ func (p *ProcessService) GetPtySessionInfo(ctx context.Context, sessionID string
 // Returns an error if the session doesn't exist or termination fails.
 func (p *ProcessService) KillPtySession(ctx context.Context, sessionID string) error {
 	return withInstrumentationVoid(ctx, p.otel, "Process", "KillPtySession", func(ctx context.Context) error {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return err
+		}
 		_, httpResp, err := p.toolboxClient.ProcessAPI.DeletePtySession(ctx, sessionID).Execute()
 		if err != nil {
 			return errors.ConvertToolboxError(err, httpResp)
@@ -989,6 +1033,9 @@ func (p *ProcessService) KillPtySession(ctx context.Context, sessionID string) e
 // Returns updated [types.PtySessionInfo], or an error.
 func (p *ProcessService) ResizePtySession(ctx context.Context, sessionID string, ptySize types.PtySize) (*types.PtySessionInfo, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "ResizePtySession", func(ctx context.Context) (*types.PtySessionInfo, error) {
+		if _, err := pathSegment(sessionID, "sessionID"); err != nil {
+			return nil, err
+		}
 		req := toolbox.NewPtyResizeRequest(int32(ptySize.Cols), int32(ptySize.Rows))
 		resp, httpResp, err := p.toolboxClient.ProcessAPI.ResizePtySession(ctx, sessionID).Request(*req).Execute()
 		if err != nil {
@@ -1035,6 +1082,11 @@ func (p *ProcessService) ResizePtySession(ctx context.Context, sessionID string,
 // Returns a [PtyHandle] for terminal interaction, or an error.
 func (p *ProcessService) ConnectPty(ctx context.Context, sessionID string) (*PtyHandle, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "ConnectPty", func(ctx context.Context) (*PtyHandle, error) {
+		sessionSegment, err := pathSegment(sessionID, "sessionID")
+		if err != nil {
+			return nil, err
+		}
+
 		// Convert HTTP URL to WebSocket URL
 		httpURL := p.toolboxClient.GetConfig().Servers[0].URL
 		wsURL := common.ConvertToWebSocketURL(httpURL)
@@ -1050,7 +1102,7 @@ func (p *ProcessService) ConnectPty(ctx context.Context, sessionID string) (*Pty
 		dialer := *websocket.DefaultDialer
 		dialer.Subprotocols = []string{ptyExitControlSubprotocol}
 
-		conn, _, err := dialer.DialContext(ctx, fmt.Sprintf("%s/process/pty/%s/connect", wsURL, sessionID), headers)
+		conn, _, err := dialer.DialContext(ctx, fmt.Sprintf("%s/process/pty/%s/connect", wsURL, sessionSegment), headers)
 		if err != nil {
 			return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to connect to PTY: %v", err), 0, nil)
 		}
@@ -1111,6 +1163,9 @@ func (p *ProcessService) ConnectPty(ctx context.Context, sessionID string) (*Pty
 // Returns a [PtyHandle] for terminal interaction, or an error.
 func (p *ProcessService) CreatePty(ctx context.Context, id string, opts ...func(*options.CreatePty)) (*PtyHandle, error) {
 	return withInstrumentation(ctx, p.otel, "Process", "CreatePty", func(ctx context.Context) (*PtyHandle, error) {
+		if _, err := pathSegment(id, "id"); err != nil {
+			return nil, err
+		}
 		createOpts := options.Apply(opts...)
 
 		// Build query params for single-roundtrip create-connect endpoint

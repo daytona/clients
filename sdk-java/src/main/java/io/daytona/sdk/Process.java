@@ -163,6 +163,7 @@ public class Process {
      * @throws DaytonaException if session creation fails
      */
     public void createSession(String sessionId) {
+        PathSegment.encode(sessionId, "sessionId");
         ExceptionMapper.runToolbox(() -> processApi.createSession(new CreateSessionRequest().sessionId(sessionId)));
     }
 
@@ -174,6 +175,7 @@ public class Process {
      * @throws DaytonaException if retrieval fails
      */
     public Session getSession(String sessionId) {
+        PathSegment.encode(sessionId, "sessionId");
         io.daytona.toolbox.client.model.Session session = ExceptionMapper.callToolbox(() -> processApi.getSession(sessionId));
         return toSession(session);
     }
@@ -198,6 +200,7 @@ public class Process {
      * @throws DaytonaException if execution fails
      */
     public SessionExecuteResponse executeSessionCommand(String sessionId, SessionExecuteRequest req) {
+        PathSegment.encode(sessionId, "sessionId");
         io.daytona.toolbox.client.model.SessionExecuteRequest request = new io.daytona.toolbox.client.model.SessionExecuteRequest()
                 .command(req.getCommand())
                 .runAsync(req.getRunAsync());
@@ -214,6 +217,8 @@ public class Process {
      * @throws DaytonaException if retrieval fails
      */
     public Command getSessionCommand(String sessionId, String commandId) {
+        PathSegment.encode(sessionId, "sessionId");
+        PathSegment.encode(commandId, "commandId");
         io.daytona.toolbox.client.model.Command command = ExceptionMapper.callToolbox(() -> processApi.getSessionCommand(sessionId, commandId));
         return new Command(command);
     }
@@ -227,6 +232,8 @@ public class Process {
      * @throws DaytonaException if retrieval fails
      */
     public SessionCommandLogsResponse getSessionCommandLogs(String sessionId, String commandId) {
+        PathSegment.encode(sessionId, "sessionId");
+        PathSegment.encode(commandId, "commandId");
         return SessionCommandLogsResponse.from(ExceptionMapper.callToolbox(() -> processApi.getSessionCommandLogs(sessionId, commandId, null)));
     }
 
@@ -250,8 +257,10 @@ public class Process {
 
     void getSessionCommandLogs(String sessionId, String commandId,
             Consumer<String> onStdout, Consumer<String> onStderr, long timeoutMillis) {
+        String sessionSegment = PathSegment.encode(sessionId, "sessionId");
+        String commandSegment = PathSegment.encode(commandId, "commandId");
         String wsUrl = buildWsUrl(toolboxClient.get().getBasePath(),
-                "/process/session/" + sessionId + "/command/" + commandId + "/logs?follow=true");
+                "/process/session/" + sessionSegment + "/command/" + commandSegment + "/logs?follow=true");
         streamDemuxedLogsViaWebSocket(wsUrl, onStdout, onStderr, timeoutMillis);
     }
 
@@ -287,6 +296,8 @@ public class Process {
      * @throws DaytonaException if sending input fails
      */
     public void sendSessionCommandInput(String sessionId, String commandId, String data) {
+        PathSegment.encode(sessionId, "sessionId");
+        PathSegment.encode(commandId, "commandId");
         ExceptionMapper.runToolbox(() -> processApi.sendInput(
                 sessionId,
                 commandId,
@@ -301,6 +312,7 @@ public class Process {
      * @throws DaytonaException if deletion fails
      */
     public void deleteSession(String sessionId) {
+        PathSegment.encode(sessionId, "sessionId");
         ExceptionMapper.runToolbox(() -> processApi.deleteSession(sessionId));
     }
 
@@ -336,6 +348,7 @@ public class Process {
             // legacy server-generated/default id flow).
             id = "pty-" + UUID.randomUUID();
         }
+        PathSegment.encode(id, "id");
 
         String wsUrl = buildPtyCreateConnectUrl(
                 toolboxClient.get().getBasePath(),
@@ -448,6 +461,7 @@ public class Process {
      * @throws DaytonaException if retrieval fails
      */
     public PtySessionInfo getPtySessionInfo(String sessionId) {
+        PathSegment.encode(sessionId, "sessionId");
         return ExceptionMapper.callToolbox(() -> processApi.getPtySession(sessionId));
     }
 
@@ -460,6 +474,7 @@ public class Process {
      * @throws DaytonaException if resize fails
      */
     public void resizePtySession(String sessionId, int cols, int rows) {
+        PathSegment.encode(sessionId, "sessionId");
         ExceptionMapper.callToolbox(() -> processApi.resizePtySession(
                 sessionId,
                 new PtyResizeRequest().cols(cols).rows(rows)
@@ -473,17 +488,19 @@ public class Process {
      * @throws DaytonaException if termination fails
      */
     public void killPtySession(String sessionId) {
+        PathSegment.encode(sessionId, "sessionId");
         ExceptionMapper.callToolbox(() -> processApi.deletePtySession(sessionId));
     }
 
     private String buildPtyWebSocketUrl(String toolboxBaseUrl, String sessionId) {
+        String sessionSegment = PathSegment.encode(sessionId, "sessionId");
         if (toolboxBaseUrl == null || toolboxBaseUrl.isEmpty()) {
             throw new DaytonaException("Toolbox base URL is not available");
         }
         String wsBase = toolboxBaseUrl
                 .replaceFirst("^https://", "wss://")
                 .replaceFirst("^http://", "ws://");
-        return wsBase + "/process/pty/" + sessionId + "/connect";
+        return wsBase + "/process/pty/" + sessionSegment + "/connect";
     }
 
     private String buildPtyCreateConnectUrl(String toolboxBaseUrl, String id, int cols, int rows, String cwd) {

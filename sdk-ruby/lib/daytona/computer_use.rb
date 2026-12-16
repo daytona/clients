@@ -852,6 +852,15 @@ module Daytona
       #   sandbox.computer_use.recording.download(id: recording_id, local_path: "local_recording.mp4")
       #   puts "Recording downloaded"
       def download(id:, local_path:)
+        recording_segment = Util.path_segment(id, 'id')
+        download_to(recording_segment, local_path)
+      end
+
+      instrument :start, :stop, :list, :get, :delete, :download, component: 'Recording'
+
+      private
+
+      def download_to(recording_segment, local_path) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
         require 'fileutils'
         require 'typhoeus'
 
@@ -859,7 +868,7 @@ module Daytona
         api_client = toolbox_api.api_client
         config = api_client.config
         base_url = config.base_url
-        download_url = "#{base_url}/computeruse/recordings/#{id}/download"
+        download_url = "#{base_url}/computeruse/recordings/#{recording_segment}/download"
 
         # Create parent directory if it doesn't exist
         parent_dir = File.dirname(local_path)
@@ -895,10 +904,6 @@ module Daytona
         File.delete(local_path) if File.exist?(local_path)
         raise Sdk::Error, "Failed to download recording: #{e.message}"
       end
-
-      instrument :start, :stop, :list, :get, :delete, :download, component: 'Recording'
-
-      private
 
       # @return [Daytona::OtelState, nil]
       attr_reader :otel_state

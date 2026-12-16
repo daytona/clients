@@ -19,6 +19,7 @@ import { stdDemuxStream } from './utils/Stream'
 import { PtyHandle } from './PtyHandle'
 import type { PtyCreateOptions, PtyConnectOptions } from './types/Pty'
 import { createSandboxWebSocket } from './utils/WebSocket'
+import { pathSegment } from './utils/PathSegment'
 import { toBuffer } from './utils/Binary'
 import { WithInstrumentation } from './utils/otel.decorator'
 
@@ -266,6 +267,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async createSession(sessionId: string): Promise<void> {
+    pathSegment(sessionId, 'sessionId')
     await this.apiClient.createSession({
       sessionId,
     })
@@ -286,6 +288,7 @@ export class Process {
    * });
    */
   public async getSession(sessionId: string): Promise<Session> {
+    pathSegment(sessionId, 'sessionId')
     const response = await this.apiClient.getSession(sessionId)
     return response.data
   }
@@ -326,6 +329,8 @@ export class Process {
    */
   @WithInstrumentation()
   public async getSessionCommand(sessionId: string, commandId: string): Promise<Command> {
+    pathSegment(sessionId, 'sessionId')
+    pathSegment(commandId, 'commandId')
     const response = await this.apiClient.getSessionCommand(sessionId, commandId)
     return response.data
   }
@@ -368,6 +373,7 @@ export class Process {
     req: SessionExecuteRequest,
     timeout?: number,
   ): Promise<SessionExecuteResponse> {
+    pathSegment(sessionId, 'sessionId')
     const response = await this.apiClient.sessionExecuteCommand(
       sessionId,
       req,
@@ -424,6 +430,8 @@ export class Process {
     onStdout?: (chunk: string) => void,
     onStderr?: (chunk: string) => void,
   ): Promise<SessionCommandLogsResponse | void> {
+    const sessionSegment = pathSegment(sessionId, 'sessionId')
+    const commandSegment = pathSegment(commandId, 'commandId')
     if (!onStdout && !onStderr) {
       const response = await this.apiClient.getSessionCommandLogs(sessionId, commandId)
 
@@ -434,7 +442,7 @@ export class Process {
       }
     }
 
-    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/session/${sessionId}/command/${commandId}/logs?follow=true`
+    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/session/${sessionSegment}/command/${commandSegment}/logs?follow=true`
 
     const ws = await createSandboxWebSocket(url, this.clientConfig.baseOptions?.headers || {}, this.getPreviewToken)
 
@@ -499,6 +507,8 @@ export class Process {
    * @returns {Promise<void>}
    */
   public async sendSessionCommandInput(sessionId: string, commandId: string, data: string): Promise<void> {
+    pathSegment(sessionId, 'sessionId')
+    pathSegment(commandId, 'commandId')
     await this.apiClient.sendInput(sessionId, commandId, { data })
   }
 
@@ -534,6 +544,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async deleteSession(sessionId: string): Promise<void> {
+    pathSegment(sessionId, 'sessionId')
     await this.apiClient.deleteSession(sessionId)
   }
 
@@ -579,6 +590,7 @@ export class Process {
   @WithInstrumentation()
   public async createPty(options?: PtyCreateOptions & PtyConnectOptions): Promise<PtyHandle> {
     const id = options.id
+    pathSegment(id, 'id')
     const cols = options.cols ?? 80
     const rows = options.rows ?? 24
 
@@ -665,7 +677,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async connectPty(sessionId: string, options?: PtyConnectOptions): Promise<PtyHandle> {
-    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/pty/${sessionId}/connect`
+    const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/pty/${pathSegment(sessionId, 'sessionId')}/connect`
 
     const ws = await createSandboxWebSocket(url, this.clientConfig.baseOptions?.headers || {}, this.getPreviewToken, [
       PTY_EXIT_CONTROL_SUBPROTOCOL,
@@ -738,6 +750,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async getPtySessionInfo(sessionId: string): Promise<PtySessionInfo> {
+    pathSegment(sessionId, 'sessionId')
     return (await this.apiClient.getPtySession(sessionId)).data
   }
 
@@ -768,6 +781,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async killPtySession(sessionId: string): Promise<void> {
+    pathSegment(sessionId, 'sessionId')
     await this.apiClient.deletePtySession(sessionId)
   }
 
@@ -798,6 +812,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async resizePtySession(sessionId: string, cols: number, rows: number): Promise<PtySessionInfo> {
+    pathSegment(sessionId, 'sessionId')
     return (await this.apiClient.resizePtySession(sessionId, { cols, rows })).data
   }
 }

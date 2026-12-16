@@ -485,6 +485,8 @@ module Daytona
       command_id = deadline.call(@api, :session_execute_command, @session, req).cmd_id
       raise Sdk::Error, 'Session execution returned no command ID' if command_id.nil? || command_id.empty?
 
+      Util.path_segment(command_id, 'command_id')
+
       stream(command_id, deadline) if @callbacks.values.any?
       completed = wait_for_command(command_id, deadline)
       logs = deadline.call(@api, :get_session_command_logs, @session, command_id)
@@ -530,7 +532,9 @@ module Daytona
       @headers = client.default_headers.dup
       @url = URI.parse(client.config.base_url)
       @url.scheme = @url.scheme == 'https' ? 'wss' : 'ws'
-      @url.path = "#{@url.path.sub(%r{/+$}, '')}/process/session/#{session}/command/#{command}/logs"
+      session_segment = Util.path_segment(session, 'session_id')
+      command_segment = Util.path_segment(command, 'command_id')
+      @url.path = "#{@url.path.sub(%r{/+$}, '')}/process/session/#{session_segment}/command/#{command_segment}/logs"
       @url.query = 'follow=true'
       @completion = Queue.new
       @lock = Mutex.new

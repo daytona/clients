@@ -374,6 +374,34 @@ class SandboxNodesTest {
         }
     }
 
+    @Test void unusableReturnedCommandIdIsRefusedBeforeFollowUpRequests() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            AtomicInteger deletes = new AtomicInteger();
+            List<String> paths = new java.util.concurrent.CopyOnWriteArrayList<>();
+            server.setDispatcher(new Dispatcher() {
+                @Override public MockResponse dispatch(RecordedRequest request) {
+                    String path = request.getPath();
+                    paths.add(path);
+                    if ("DELETE".equals(request.getMethod())) { deletes.incrementAndGet(); return json("{}"); }
+                    if (path.endsWith("/execute")) return json("{\"exitCode\":0,\"result\":\"\"}");
+                    if (path.endsWith("/exec")) return json("{\"cmdId\":\"..\"}");
+                    return json("{\"sessionId\":\"session\",\"commands\":[]}");
+                }
+            });
+            server.start();
+            Sandbox sandbox = sandbox(mock(SandboxApi.class), dto(server.url("/toolbox").toString(), 2, 1));
+
+            assertThatThrownBy(() -> sandbox.getNodes().getProcess().executeCommand("echo ok"))
+                    .isInstanceOfSatisfying(DaytonaNodeOperationException.class, e -> {
+                        assertThat(e.getFailures()).containsOnlyKeys(0, 1);
+                        assertThat(e.getFailures().values())
+                                .allSatisfy(f -> assertThat(f).isInstanceOf(io.daytona.sdk.exception.DaytonaBadRequestException.class));
+                    });
+            assertThat(paths).noneMatch(path -> path.contains("/command/"));
+            assertThat(deletes).hasValue(2);
+        }
+    }
+
     @Test void streamingSuccessTagsRanksAndKeepsAdvisoryWarnings() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             AtomicInteger deletes = new AtomicInteger();
