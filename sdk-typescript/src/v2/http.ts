@@ -297,6 +297,7 @@ interface RuntimeGlobals {
   readonly EdgeRuntime?: unknown
   readonly navigator?: { readonly userAgent?: string }
   readonly process?: { readonly release?: { readonly name?: string } }
+  readonly WebSocketPair?: unknown
 }
 
 /**
@@ -313,13 +314,51 @@ export function websocketHeadersSupported(): boolean {
     return major > 2 || (major === 2 && minor >= 5)
   }
   if (runtime.Bun !== undefined) return true
-  if (runtime.EdgeRuntime !== undefined || runtime.navigator?.userAgent === 'Cloudflare-Workers') return false
+  // `WebSocketPair` is workerd's own global.
+  if (runtime.EdgeRuntime !== undefined || typeof runtime.WebSocketPair === 'function') return false
   return runtime.process?.release?.name === 'node'
 }
 
-/** A project API key (`dtn_…` / `dtn1_…`), which is never put in a URL. */
-function isProjectApiKey(token: string): boolean {
-  return /^dtn1?_/.test(token)
+/**
+ * The longest remaining lifetime a token put in a WebSocket URL may have, in
+ * seconds. The SDK's own URL tokens live 60 s, so this leaves room for a
+ * client clock that runs behind.
+ */
+export const URL_TOKEN_MAX_REMAINING_SECONDS = 300
+
+/** The API credential families (`dtn_`, `dtn1_`, `dtnv_`, `dtno_`, `dtnf_`), never a sandbox access token JWT. */
+const API_CREDENTIAL_PREFIX = /^dtn(?:1|v|o|f)?_/
+const JWT_SEGMENT = /^[A-Za-z0-9_-]+$/
+
+/** A base64url JWT segment decoded as a JSON object, else undefined. */
+function jwtSegmentObject(segment: string): object | undefined {
+  let value: unknown
+  try {
+    const encoded = segment.replace(/-/g, '+').replace(/_/g, '/')
+    value = JSON.parse(atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, '=')))
+  } catch {
+    return undefined
+  }
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+}
+
+/**
+ * Whether `token` may go in a WebSocket URL: a sandbox access token JWT
+ * (three base64url segments, a header naming its `alg`, none of the API
+ * credential prefixes) whose `exp` claim is at most
+ * `URL_TOKEN_MAX_REMAINING_SECONDS` away. The claims are read to keep other
+ * credentials out of URLs, never to authorize.
+ */
+export function shortLivedSandboxToken(token: string, nowMs: number = Date.now()): boolean {
+  if (API_CREDENTIAL_PREFIX.test(token)) return false
+  const segments = token.split('.')
+  if (segments.length !== 3 || !segments.every((segment) => JWT_SEGMENT.test(segment))) return false
+  const header = jwtSegmentObject(segments[0])
+  const payload = jwtSegmentObject(segments[1])
+  if (header === undefined || payload === undefined) return false
+  if (typeof Object.getOwnPropertyDescriptor(header, 'alg')?.value !== 'string') return false
+  const exp: unknown = Object.getOwnPropertyDescriptor(payload, 'exp')?.value
+  return typeof exp === 'number' && Number.isFinite(exp) && exp * 1000 - nowMs <= URL_TOKEN_MAX_REMAINING_SECONDS * 1000
 }
 
 /** What an aborted signal's waits reject with: its reason, or an `AbortError`. */
@@ -1628,17 +1667,22 @@ export class HttpTransport {
 
   /**
    * The credential for a WebSocket URL, for runtimes that cannot send an
-   * Authorization header on the upgrade: a short-lived sandbox token minted
-   * for it, else the sandbox token the transport holds. An API credential
-   * (a project API key, or the client's own auth provider) is refused.
+   * Authorization header on the upgrade: a sandbox token minted for it, else
+   * the sandbox token the transport holds. Only a short-lived sandbox access
+   * token JWT (`shortLivedSandboxToken`) is returned; anything else (an API
+   * key, a create token, a long-lived JWT, the client's auth provider) is
+   * refused with `UnsupportedOperationError`.
    */
-  public async resolveUrlToken(): Promise<string | undefined> {
+  public async resolveUrlToken(): Promise<string> {
     this.options?.ensureOpen?.()
-    if (this.options?.auth?.urlToken) return this.options.auth.urlToken()
-    const token = this.options?.auth ? await this.options.auth.bearer() : this.apiKey
-    if (this.options?.authProvider !== undefined || (token !== undefined && isProjectApiKey(token))) {
+    let token: string | undefined
+    if (this.options?.auth?.urlToken) token = await this.options.auth.urlToken()
+    else if (this.options?.authProvider === undefined) token = this.options?.auth ? await this.options.auth.bearer() : this.apiKey
+    if (token === undefined || !shortLivedSandboxToken(token)) {
       throw createDaytonaError(
-        'an API credential is never sent in a URL, and this runtime cannot send it as a WebSocket header: connect with a sandbox access token',
+        'this runtime cannot send a WebSocket header, so the credential would go in the URL, which takes only a sandbox access token '
+        + `that expires within ${URL_TOKEN_MAX_REMAINING_SECONDS} seconds: connect with an API key or JWT client that may mint `
+        + `sandbox access tokens, or pass one minted with ttlSeconds of at most ${URL_TOKEN_MAX_REMAINING_SECONDS}`,
         400, 'UNSUPPORTED_OPERATION', 'SDK',
       )
     }

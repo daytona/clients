@@ -337,10 +337,9 @@ export class ProcessHandle {
       const token = await this.transport.resolveToken()
       socket = new ctor(webSocketUrl(url), token ? { headers: { Authorization: `Bearer ${token}` } } : undefined)
     } else {
-      // A browser WebSocket cannot send headers: the URL carries a sandbox
-      // token minted for this connection alone, never an API credential.
-      const token = await this.transport.resolveUrlToken()
-      if (token) url.searchParams.set('daytona_token', token)
+      // A browser WebSocket cannot send headers: the URL carries only a
+      // short-lived sandbox token, never an API credential.
+      url.searchParams.set('daytona_token', await this.transport.resolveUrlToken())
       if (cursor !== undefined) url.searchParams.set('cursor', cursor)
       socket = new ctor(webSocketUrl(url))
     }

@@ -149,7 +149,7 @@ import {
   SearchNotConfiguredError,
   SearchUnavailableError,
 } from '../src/v2/errors/DaytonaError'
-import { routeTemplate, HttpTransport, sandboxState, sseMessages, boundedRequestTimeout, parseSandboxLifecycle, lifecycleBody, assertLifecycleClassSupport, authHeaders, LIFECYCLE_MAX_SECS, createPlatformTokenProvider, websocketHeadersSupported } from '../src/v2/http'
+import { routeTemplate, HttpTransport, sandboxState, sseMessages, boundedRequestTimeout, parseSandboxLifecycle, lifecycleBody, assertLifecycleClassSupport, authHeaders, LIFECYCLE_MAX_SECS, createPlatformTokenProvider, websocketHeadersSupported, shortLivedSandboxToken, URL_TOKEN_MAX_REMAINING_SECONDS } from '../src/v2/http'
 import { gibToMib, mibToGib } from '../src/v2/resources'
 import { WaitHub, targetPredicate, type WebSocketFactory } from '../src/v2/events'
 import { WAIT_FOR_STATE_MIN_INTERVAL_MS } from '../src/v2/waitConstants'
@@ -6051,6 +6051,10 @@ describe('toolbox service request shaping', () => {
       Reflect.deleteProperty(globalThis, 'window')
     })
 
+    const segment = (text: string): string => Buffer.from(text).toString('base64url')
+    const sandboxJwt = (lifetimeSeconds: number): string =>
+      `${segment('{"alg":"ES256","typ":"JWT"}')}.${segment(JSON.stringify({ sub: 'sbx', exp: Math.floor(Date.now() / 1000) + lifetimeSeconds }))}.${segment('signature')}`
+
     const mintResponse = (token: string): { data: Record<string, unknown> } => ({
       data: { access_token: token, token_type: 'Bearer', expires_at: '2040-01-01T00:00:00Z', operations: ['toolbox:exec'] },
     })
@@ -6077,7 +6081,8 @@ describe('toolbox service request shaping', () => {
       // Given a browser, and a handle holding the token its create returned.
       Reflect.set(globalThis, 'window', {})
       const client = new Daytona({ apiKey: 'dtn_' + 'projectkey' })
-      const mint = jest.spyOn(clientInstance(client), 'post').mockResolvedValue(mintResponse('url-token'))
+      const urlToken = sandboxJwt(60)
+      const mint = jest.spyOn(clientInstance(client), 'post').mockResolvedValue(mintResponse(urlToken))
       const sandbox = lazySandbox(client, 'sbx', {
         toolboxUrl: 'http://toolbox.invalid/sandbox-api/sbx', accessToken: 'dtnv_' + 'createtoken', accessTokenFromCreate: true,
       } as SandboxConnectOptionsFromCreate)
@@ -6087,7 +6092,7 @@ describe('toolbox service request shaping', () => {
       // Then the URL carries a 60 s, process-only token minted for it.
       expect(mint.mock.calls).toEqual([['/sandboxes/sbx/access-token', { operations: ['toolbox:exec'], ports: [], ttl_seconds: URL_TOKEN_TTL_SECONDS }]])
       expect(URL_TOKEN_TTL_SECONDS).toBe(60)
-      expect(opened).toEqual([{ url: 'ws://toolbox.invalid/sandbox-api/sbx/processes/proc/attach?daytona_token=url-token', options: undefined }])
+      expect(opened).toEqual([{ url: `ws://toolbox.invalid/sandbox-api/sbx/processes/proc/attach?daytona_token=${urlToken}`, options: undefined }])
       expect(opened[0].url).not.toContain('projectkey')
       expect(opened[0].url).not.toContain('createtoken')
     })
@@ -6102,16 +6107,64 @@ describe('toolbox service request shaping', () => {
       expect(opened).toEqual([])
     })
 
-    it('in a browser, keeps a caller-supplied sandbox token, which it cannot re-mint', async () => {
+    it('in a browser, keeps a short-lived caller-supplied sandbox token, which it cannot re-mint', async () => {
       Reflect.set(globalThis, 'window', {})
       const client = new Daytona({ apiKey: 'dtn_' + 'projectkey' })
       const mint = jest.spyOn(clientInstance(client), 'post')
-      const sandbox = lazySandbox(client, 'sbx', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/sbx', accessToken: 'caller-sandbox-token' })
+      const callerToken = sandboxJwt(URL_TOKEN_MAX_REMAINING_SECONDS)
+      const sandbox = lazySandbox(client, 'sbx', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/sbx', accessToken: callerToken })
       const duplex = await sandbox.process.connect('proc').attach()
       duplex.close()
       expect(mint).not.toHaveBeenCalled()
-      expect(opened.map((socket) => socket.url)).toEqual(['ws://toolbox.invalid/sandbox-api/sbx/processes/proc/attach?daytona_token=caller-sandbox-token'])
+      expect(opened.map((socket) => socket.url)).toEqual([`ws://toolbox.invalid/sandbox-api/sbx/processes/proc/attach?daytona_token=${callerToken}`])
     })
+
+    it.each([
+      ['a create token', (): string => 'dtnv_' + 'ab'.repeat(16)],
+      ['an organization key', (): string => 'dtno_' + 'ab'.repeat(16)],
+      ['a dtnf_ credential', (): string => 'dtnf_' + 'ab'.repeat(16)],
+      ['a credential of another family prefixed to a JWT', (): string => `xyz_${sandboxJwt(60)}`],
+      ['a prefixed credential shaped like a JWT', (): string => `dtnv_${sandboxJwt(60)}`],
+      ['a long-lived sandbox JWT', (): string => sandboxJwt(3600)],
+      ['a JWT with no exp', (): string => `${segment('{"alg":"ES256"}')}.${segment('{"sub":"sbx"}')}.${segment('signature')}`],
+      ['an opaque token', (): string => 'caller-sandbox-token'],
+    ])('in a browser, refuses to put %s held by the handle in the URL', async (_name, token) => {
+      // Given a browser and a handle that cannot mint, holding that credential.
+      Reflect.set(globalThis, 'window', {})
+      const client = new Daytona({ apiKey: 'dtn_' + 'projectkey' })
+      const held = token()
+      const sandbox = lazySandbox(client, 'sbx', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/sbx', accessToken: held })
+      // When it attaches, then nothing is opened.
+      await expect(sandbox.process.connect('proc').attach()).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
+      expect(opened).toEqual([])
+    })
+
+    it('in a browser, refuses a minted token the API answers with that is not a short-lived JWT', async () => {
+      Reflect.set(globalThis, 'window', {})
+      const client = new Daytona({ apiKey: 'dtn_' + 'projectkey' })
+      jest.spyOn(clientInstance(client), 'post').mockResolvedValue(mintResponse('dtnv_' + 'ab'.repeat(16)))
+      const sandbox = lazySandbox(client, 'sbx', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/sbx' })
+      await expect(sandbox.process.connect('proc').attach()).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
+      expect(opened).toEqual([])
+    })
+  })
+
+  it('shortLivedSandboxToken takes only a JWT whose exp is at most the URL limit away', () => {
+    const segment = (text: string): string => Buffer.from(text).toString('base64url')
+    const jwt = (payload: string): string => `${segment('{"alg":"ES256"}')}.${segment(payload)}.${segment('s')}`
+    const now = 1_900_000_000_000
+    const exp = now / 1000
+    expect(shortLivedSandboxToken(jwt(`{"exp":${exp + URL_TOKEN_MAX_REMAINING_SECONDS}}`), now)).toBe(true)
+    expect(shortLivedSandboxToken(jwt(`{"exp":${exp + URL_TOKEN_MAX_REMAINING_SECONDS + 1}}`), now)).toBe(false)
+    expect(shortLivedSandboxToken(jwt(`{"exp":${exp - 10}}`), now)).toBe(true)
+    expect(shortLivedSandboxToken(jwt(`{"exp":"${exp}"}`), now)).toBe(false)
+    expect(shortLivedSandboxToken(jwt('[1]'), now)).toBe(false)
+    expect(shortLivedSandboxToken(jwt('not json'), now)).toBe(false)
+    expect(shortLivedSandboxToken(`${jwt(`{"exp":${exp}}`)}.extra`, now)).toBe(false)
+    expect(shortLivedSandboxToken(`${segment('{"typ":"JWT"}')}.${segment(`{"exp":${exp}}`)}.${segment('s')}`, now)).toBe(false)
+    for (const prefix of ['dtn_', 'dtn1_', 'dtnv_', 'dtno_', 'dtnf_', 'abc_', 'abc1_']) {
+      expect(shortLivedSandboxToken(prefix + jwt(`{"exp":${exp}}`), now)).toBe(false)
+    }
   })
 
   it.each([
@@ -6122,10 +6175,10 @@ describe('toolbox service request shaping', () => {
     ['Deno 2.4', { Deno: { version: { deno: '2.4.9' } } }, false],
     ['a browser', { window: {}, process: { release: { name: 'node' } } }, false],
     ['a web worker', { importScripts: () => undefined }, false],
-    ['workerd', { navigator: { userAgent: 'Cloudflare-Workers' } }, false],
+    ['workerd', { WebSocketPair: class {}, process: { release: { name: 'node' } } }, false],
     ['an edge runtime', { EdgeRuntime: 'edge-runtime', process: { release: { name: 'node' } } }, false],
   ])('websocketHeadersSupported in %s is %s', (_name, globals, expected) => {
-    const names = ['process', 'Bun', 'Deno', 'window', 'importScripts', 'navigator', 'EdgeRuntime']
+    const names = ['process', 'Bun', 'Deno', 'window', 'importScripts', 'WebSocketPair', 'EdgeRuntime']
     const saved = names.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const)
     try {
       for (const name of names) Reflect.deleteProperty(globalThis, name)

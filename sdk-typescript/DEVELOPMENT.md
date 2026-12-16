@@ -304,7 +304,10 @@ wire carries `null`; only the public result reads it as `undefined`).
   `http.ts`: Node.js, Bun, Deno 2.5+) the bearer goes in the upgrade's
   `Authorization` header; elsewhere `HttpTransport.resolveUrlToken()` puts a
   60 s `toolbox:exec` token minted for that connection in `daytona_token`
-  (`SandboxAuth.urlToken`), and refuses an API credential. Public
+  (`SandboxAuth.urlToken`), or the caller's own token when the handle cannot
+  mint. Whichever it is, it must pass `shortLivedSandboxToken` (a JWT whose
+  header names its `alg`, no `dtn*_` prefix, `exp` at most 300 s away), else attach throws
+  `UnsupportedOperationError`. Public
   `executionTimeoutSeconds` is translated to the API's `timeoutMs` (whole
   milliseconds, rounded up, by `exactMs` in `ProcessWire.ts`; a value above
   the timer maximum, checked first by `aboveTimerMaximum`, omits it: no
