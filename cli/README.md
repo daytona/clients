@@ -701,8 +701,8 @@ either one may be the local endpoint.
 ## MCP
 
 Most people want the **Daytona MCP**, hosted at
-`https://mcp.daytona.com/mcp` once the platform rolls it out (until then, run
-`daytona mcp` locally, below): connect with OAuth, or send a project API key
+`https://mcp.daytona.com/mcp` (or run `daytona mcp` locally, below): connect
+with OAuth, or send a project API key
 in the `Authorization: Bearer <API key>` header. OAuth uses the organization
 chosen at sign-in and its default project; add `?project=<project-id>` to
 choose another project in that organization. An API key stays in its own
