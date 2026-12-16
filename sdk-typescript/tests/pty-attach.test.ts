@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { INTERNAL } from '../src/v2/internal'
 import { HttpTransport } from '../src/v2/http'
 import { createDaytonaError } from '../src/v2/errors/DaytonaError'
@@ -82,6 +85,38 @@ async function nextSocket(): Promise<FakeSocket> {
   }
   throw new Error('no socket was opened')
 }
+
+const runtimeWebSocket: unknown = Reflect.get(globalThis, 'WebSocket')
+const withRuntimeWebSocket = typeof runtimeWebSocket === 'function' ? it : it.skip
+
+describe("PTY attach on the runtime's own WebSocket", () => {
+  withRuntimeWebSocket('sends the credential in the Authorization header of the upgrade', async () => {
+    // Given a server that accepts the upgrade and records it.
+    let upgrade: { url?: string; authorization?: string } = {}
+    const sockets: Array<{ destroy(): void }> = []
+    const server = createServer()
+    server.on('upgrade', (request, socket) => {
+      sockets.push(socket)
+      upgrade = { url: request.url, authorization: request.headers.authorization }
+      const accept = createHash('sha1').update(`${String(request.headers['sec-websocket-key'])}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const transport = new HttpTransport(`http://127.0.0.1:${(server.address() as AddressInfo).port}/sbx`)
+      jest.spyOn(transport, 'resolveToken').mockResolvedValue('sandbox-token')
+      // When
+      const connection = await new ProcessService(INTERNAL, transport, 'sbx').connect({ sandboxId: 'sbx', processId: 'p', kind: 'pty' }).attach()
+      connection.close()
+      // Then
+      expect(upgrade).toEqual({ url: '/sbx/processes/p/attach', authorization: 'Bearer sandbox-token' })
+    } finally {
+      jest.restoreAllMocks()
+      for (const socket of sockets) socket.destroy()
+      await new Promise((resolve) => server.close(resolve))
+    }
+  })
+})
 
 describe('PTY attach', () => {
   let originalWebSocket: unknown
