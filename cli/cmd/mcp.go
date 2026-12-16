@@ -24,10 +24,7 @@ const mcpSetup = `Connect with:
   ChatGPT: Add custom MCP server → https://mcp.daytona.com/mcp
   VS Code: MCP: Add Server → HTTP → https://mcp.daytona.com/mcp
   Cursor: {"mcpServers":{"daytona":{"url":"https://mcp.daytona.com/mcp"}}}
-  Local clients: command daytona, arguments mcp
-
-The hosted URL answers once the platform rolls it out; until then, connect
-clients locally with the command above.`
+  Local clients: command daytona, arguments mcp`
 
 func init() { Register(newMCPCommand) }
 
