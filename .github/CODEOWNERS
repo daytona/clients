@@ -3,9 +3,13 @@
 # listed files. Multiple owners = OR semantics (any one can approve).
 # Enforcement: classic branch protection on main requires code owner review.
 #
-# Only release, publishing, supply-chain and legal paths are owned here; the
-# SDK, CLI and upgrade-tool sources are left to the regular two-approval rule.
-# Paths are anchored to the repository root. The last matching line wins.
+# Every path needs a maintainer approval: the catch-all below assigns the
+# whole repository, and the specific entries after it override it where
+# other owners may approve. Paths are anchored to the repository root. The
+# last matching line wins, so the catch-all must stay first.
+
+# Default owner for everything not matched below
+*                                          @MDzaja
 
 # CI/CD pipelines: publishing workflows are bound to Trusted Publishing by file
 # name, and several job names are required status checks.
