@@ -21,7 +21,7 @@ class FakeSocket {
   public readonly sent: unknown[] = []
   public closedByClient = false
   private readonly listeners: Record<string, Listener[]> = {}
-  constructor(public readonly url: string) {
+  constructor(public readonly url: string, public readonly options?: unknown) {
     FakeSocket.created.push(this)
   }
   public addEventListener(type: string, listener: Listener): void {
@@ -109,6 +109,45 @@ describe('PTY attach', () => {
 
   const process = (): ProcessService => new ProcessService(INTERNAL, transport, 'sbx')
   const pty = (): PtyService => new PtyService(INTERNAL, process(), transport)
+
+  const segment = (text: string): string => Buffer.from(text).toString('base64url')
+  const credentials: ReadonlyArray<readonly [string, string]> = [
+    ['a JWT', `${segment('{"alg":"HS256","typ":"JWT"}')}.${segment('{"sub":"sbx","exp":4102444800}')}.${segment('signature')}`],
+    ['an API key', 'dtn' + '_' + 'a1'.repeat(16)],
+  ]
+
+  it.each(credentials)('sends %s in the Authorization header of the upgrade, never in the URL', async (_name, credential) => {
+    // Given
+    jest.spyOn(transport, 'resolveToken').mockResolvedValue(credential)
+    get.mockResolvedValueOnce(page('c1', false))
+    // When
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    connection.close()
+    // Then
+    expect(socket.options).toEqual({ headers: { Authorization: `Bearer ${credential}` } })
+    expect(socket.url).toBe('ws://toolbox.invalid/sbx/processes/p/attach?cursor=c1')
+    expect(socket.url).not.toContain('daytona_token')
+    expect(socket.url).not.toContain(credential)
+  })
+
+  it('in a browser, refuses an API key held by the transport before opening anything', async () => {
+    // Given
+    Reflect.set(globalThis, 'window', {})
+    try {
+      const keyed = new HttpTransport('http://toolbox.invalid/sbx', credentials[1][1])
+      jest.spyOn(keyed, 'post').mockResolvedValue(ptyRecord())
+      // When
+      const attached = new ProcessService(INTERNAL, keyed, 'sbx').connect({ sandboxId: 'sbx', processId: 'p', kind: 'pty' }).attach()
+      // Then
+      await expect(attached).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
+      expect(FakeSocket.created).toEqual([])
+    } finally {
+      Reflect.deleteProperty(globalThis, 'window')
+    }
+  })
 
   it('replays the output a started PTY wrote before its connection opened', async () => {
     // Given

@@ -299,7 +299,12 @@ wire carries `null`; only the public result reads it as `undefined`).
 - `process`: cursor-replayable `logs()`, SSE `streamLogs()` with
   `Last-Event-ID` resume, `wait()` long-poll; PTY `attach()` relies on Node's
   built-in global `WebSocket` (Node 22.4+); the package's floor is Node 22.15,
-  which the bundled v0's OpenTelemetry 3.x dependencies declare. Public
+  which the bundled v0's OpenTelemetry 3.x dependencies declare. Where the
+  runtime's `WebSocket` takes `{ headers }` (`websocketHeadersSupported` in
+  `http.ts`: Node.js, Bun, Deno 2.5+) the bearer goes in the upgrade's
+  `Authorization` header; elsewhere `HttpTransport.resolveUrlToken()` puts a
+  60 s `toolbox:exec` token minted for that connection in `daytona_token`
+  (`SandboxAuth.urlToken`), and refuses an API credential. Public
   `executionTimeoutSeconds` is translated to the API's `timeoutMs` (whole
   milliseconds, rounded up, by `exactMs` in `ProcessWire.ts`; a value above
   the timer maximum, checked first by `aboveTimerMaximum`, omits it: no

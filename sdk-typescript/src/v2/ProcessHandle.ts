@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { encodeQuery, HttpTransport, sseMessages, streamEventTooLarge } from './http.js'
+import { encodeQuery, HttpTransport, sseMessages, streamEventTooLarge, websocketHeadersSupported } from './http.js'
 import type {
   KillOptions, LogPage, LogsOptions, ProcessHandleJSON, ProcessInfo, ProcessKind, PtyAttachOptions, StreamLogEvent, StreamLogsOptions,
   WaitProcessOptions, WaitResult,
@@ -38,7 +38,7 @@ const KILL_OPTION_KEYS = optionKeys<KillOptions>()({ signal: true, escalateAfter
 const ATTACH_OPTION_KEYS = optionKeys<PtyAttachOptions>()({ cursor: true })
 
 interface WebSocketCtor {
-  new (url: string, protocols?: string | string[]): WebSocketLike
+  new (url: string, options?: string | string[] | { readonly headers: Readonly<Record<string, string>> }): WebSocketLike
 }
 interface WebSocketLike {
   binaryType: string
@@ -330,11 +330,20 @@ export class ProcessHandle {
     const ctor = (globalThis as { WebSocket?: WebSocketCtor }).WebSocket
     if (!ctor) throw new UnsupportedOperationError('WebSocket is not available in this runtime', { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
     const url = new URL(`${this.transport.baseUrl}/processes/${pathSegment(this.id, 'process id')}/attach`)
-    const token = await this.transport.resolveToken()
-    if (token) url.searchParams.set('daytona_token', token)
-    if (cursor !== undefined) url.searchParams.set('cursor', cursor)
-    const wsUrl = url.toString().replace(/^http:/, 'ws:').replace(/^https:/, 'wss:')
-    const socket = new ctor(wsUrl)
+    let socket: WebSocketLike
+    if (websocketHeadersSupported()) {
+      // The credential rides the upgrade's Authorization header; the URL never carries it.
+      if (cursor !== undefined) url.searchParams.set('cursor', cursor)
+      const token = await this.transport.resolveToken()
+      socket = new ctor(webSocketUrl(url), token ? { headers: { Authorization: `Bearer ${token}` } } : undefined)
+    } else {
+      // A browser WebSocket cannot send headers: the URL carries a sandbox
+      // token minted for this connection alone, never an API credential.
+      const token = await this.transport.resolveUrlToken()
+      if (token) url.searchParams.set('daytona_token', token)
+      if (cursor !== undefined) url.searchParams.set('cursor', cursor)
+      socket = new ctor(webSocketUrl(url))
+    }
     socket.binaryType = 'arraybuffer'
     await new Promise<void>((resolve, reject) => {
       let settled = false
@@ -399,6 +408,10 @@ export class ProcessHandle {
   }
 }
 inspectAsString(ProcessHandle.prototype)
+
+function webSocketUrl(url: URL): string {
+  return url.toString().replace(/^http:/, 'ws:').replace(/^https:/, 'wss:')
+}
 
 /**
  * For a `CURSOR_EXPIRED` refusal, the first position the log still has

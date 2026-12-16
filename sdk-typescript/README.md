@@ -1217,7 +1217,13 @@ after a log cursor (from `logs()` or `streamLogs()`). The connection's
 `readable` ends when the terminal closes and throws `ConnectionError` when the
 connection is lost or the cursor is refused; a refused connection rejects with
 the process's own error where there is one (`ProcessNotFoundError` for a
-process that does not exist). `pty.list()` is the PTY-only view of
+process that does not exist). In Node.js, Bun and Deno 2.5 or later the
+connection sends its credential in the `Authorization` header. A browser
+WebSocket cannot send headers, so there the SDK mints a sandbox access token
+for each connection (process access only, valid for 60 seconds, which needs an
+API key or JWT client) and puts it in the URL; a sandbox given its own
+`accessToken` uses that token. An API key is never put in a URL: such an
+attach throws `UnsupportedOperationError`. `pty.list()` is the PTY-only view of
 `process.list({ kind: 'pty' })`, and `pty.delete(id)` kills then cleans up that
 PTY record.
 

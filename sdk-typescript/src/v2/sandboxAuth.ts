@@ -20,6 +20,11 @@ import type { CreateAccessTokenOptions, SandboxAccessToken } from './types.js'
 const ACCESS_TOKEN_KEYS = optionKeys<CreateAccessTokenOptions>()({ operations: true, ports: true, ttlSeconds: true })
 const REFRESH_LEAD_MS = 60_000
 /**
+ * The lifetime of a token minted for a WebSocket URL: the proxy checks it
+ * when the connection opens, so it only has to outlive the handshake.
+ */
+export const URL_TOKEN_TTL_SECONDS = 60
+/**
  * After a failed proactive refresh of a still-valid token, how long requests
  * keep using that token before the refresh is tried again (longer when the
  * API's retry hint says so).
@@ -104,7 +109,13 @@ export class SandboxAuth {
     // of a JWT client (its project token authenticates the mint).
     const hasApiCredential = (apiKey !== undefined && apiKey.length > 0) || httpOptions?.authProvider !== undefined
     this.mintable = !callerSupplied && api !== undefined && hasApiCredential
-    if (this.mintable) this.transportAuth = { bearer: () => this.bearer(), onUnauthorized: (failedToken) => this.remint(failedToken) }
+    if (this.mintable) {
+      this.transportAuth = {
+        bearer: () => this.bearer(),
+        onUnauthorized: (failedToken) => this.remint(failedToken),
+        urlToken: () => this.urlToken(),
+      }
+    }
     concealFields(this, ['init', 'token', 'mint'])
   }
 
@@ -138,6 +149,16 @@ export class SandboxAuth {
     if (!this.init.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const response = await this.init.api.post<TokenPayload>(`/sandboxes/${strictUriEncode(this.init.id)}/access-token`, body)
     return response.data
+  }
+
+  /**
+   * A sandbox token for one WebSocket URL, minted for it alone and short-lived,
+   * so neither the API credential nor the handle's own token is put in a URL.
+   */
+  private async urlToken(): Promise<string> {
+    // What a PTY attach needs: process access, no preview ports.
+    const body = { operations: ['toolbox:exec'], ports: [], ttl_seconds: URL_TOKEN_TTL_SECONDS }
+    return checkedToken(await this.postAccessToken(body)).access_token
   }
 
   private fresh(): boolean {

@@ -291,6 +291,37 @@ export function inBrowser(): boolean {
       typeof (globalThis as { importScripts?: unknown }).importScripts === 'function')
 }
 
+interface RuntimeGlobals {
+  readonly Bun?: unknown
+  readonly Deno?: { readonly version?: { readonly deno?: string } }
+  readonly EdgeRuntime?: unknown
+  readonly navigator?: { readonly userAgent?: string }
+  readonly process?: { readonly release?: { readonly name?: string } }
+}
+
+/**
+ * Whether the runtime's `WebSocket` takes handshake headers
+ * (`new WebSocket(url, { headers })`): Node.js, Bun and Deno 2.5 or later.
+ * Browsers cannot set them, and other server runtimes (workerd, edge
+ * runtimes) read the second argument as subprotocols.
+ */
+export function websocketHeadersSupported(): boolean {
+  if (inBrowser()) return false
+  const runtime = globalThis as RuntimeGlobals
+  if (runtime.Deno !== undefined) {
+    const [major = 0, minor = 0] = (runtime.Deno.version?.deno ?? '').split('.').map(Number)
+    return major > 2 || (major === 2 && minor >= 5)
+  }
+  if (runtime.Bun !== undefined) return true
+  if (runtime.EdgeRuntime !== undefined || runtime.navigator?.userAgent === 'Cloudflare-Workers') return false
+  return runtime.process?.release?.name === 'node'
+}
+
+/** A project API key (`dtn_…` / `dtn1_…`), which is never put in a URL. */
+function isProjectApiKey(token: string): boolean {
+  return /^dtn1?_/.test(token)
+}
+
 /** What an aborted signal's waits reject with: its reason, or an `AbortError`. */
 function abortReasonOf(signal: AbortSignalLike): Error {
   return signal.reason instanceof Error ? signal.reason : new DOMException('aborted', 'AbortError')
@@ -1519,6 +1550,8 @@ export function boundedRequestTimeout(deadline: number | undefined, configuredTi
 export interface TransportAuth {
   bearer(): Promise<string | undefined>
   onUnauthorized(failedToken: string | undefined): Promise<string | undefined>
+  /** A short-lived sandbox token minted for one WebSocket URL. */
+  urlToken?(): Promise<string>
 }
 
 /**
@@ -1591,6 +1624,25 @@ export class HttpTransport {
       return bearerCredentialFromAuthorizationHeader(await this.options.authProvider.authorizationHeader())
     }
     return this.apiKey
+  }
+
+  /**
+   * The credential for a WebSocket URL, for runtimes that cannot send an
+   * Authorization header on the upgrade: a short-lived sandbox token minted
+   * for it, else the sandbox token the transport holds. An API credential
+   * (a project API key, or the client's own auth provider) is refused.
+   */
+  public async resolveUrlToken(): Promise<string | undefined> {
+    this.options?.ensureOpen?.()
+    if (this.options?.auth?.urlToken) return this.options.auth.urlToken()
+    const token = this.options?.auth ? await this.options.auth.bearer() : this.apiKey
+    if (this.options?.authProvider !== undefined || (token !== undefined && isProjectApiKey(token))) {
+      throw createDaytonaError(
+        'an API credential is never sent in a URL, and this runtime cannot send it as a WebSocket header: connect with a sandbox access token',
+        400, 'UNSUPPORTED_OPERATION', 'SDK',
+      )
+    }
+    return token
   }
 
   public withBaseUrl(baseUrl: string): HttpTransport {
