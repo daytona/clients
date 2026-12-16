@@ -1720,7 +1720,9 @@ keeps retrying it). A run already submitted to the sandbox but interrupted
 before it reached its kernel (the kernel still starting, or the run waiting in
 the sandbox behind a run from another client) ends at once with `process.reason == "signaled"` and does
 not run; a TypeScript or JavaScript kernel that ignores the interrupt for 10
-seconds is killed, and the run ends `signaled` with the kernel's state lost.
+seconds is killed, and the run normally ends `signaled` with the kernel's
+state lost (it can still return `timed_out` when the sandbox is slow to clean
+up the killed kernel).
 Cancelling the task that awaits a run (`AsyncDaytona`) closes the request in flight without
 interrupting the kernel, so code that started keeps running there; a run
 waiting behind another in the same context leaves the queue without starting.

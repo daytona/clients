@@ -174,9 +174,10 @@ class InterpreterService:
           waits in the sandbox behind a run from another client) ends at once
           with ``process.reason == "signaled"`` and does not run. A TypeScript or
           JavaScript kernel that has not stopped the run 10 seconds after the
-          interrupt is killed by the sandbox: the run ends ``signaled``, the
-          kernel's state is lost, and its context follows the rule for a
-          kernel that stopped (below).
+          interrupt is killed by the sandbox: the run normally ends
+          ``signaled`` (it can still return ``timed_out`` when the sandbox is
+          slow to clean up the killed kernel), the kernel's state is lost, and
+          its context follows the rule for a kernel that stopped (below).
 
         **First run of a language.** The sandbox starts the language's kernel
         on its first run, installing it when the image does not ship it:

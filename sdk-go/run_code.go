@@ -72,9 +72,11 @@ type RunCodeOptions struct {
 	// is still starting, or the run waits in the sandbox behind a run from
 	// another client) ends at once with ProcessReasonSignaled and does not run. A
 	// TypeScript or JavaScript kernel that has not stopped the run 10 seconds
-	// after the interrupt is killed by the sandbox: the run ends
-	// ProcessReasonSignaled, the kernel's state is lost, and its context
-	// follows the rule for a kernel that stopped (see Sandbox.RunCode).
+	// after the interrupt is killed by the sandbox: the run normally ends
+	// ProcessReasonSignaled (it can still return ProcessReasonTimedOut when the
+	// sandbox is slow to clean up the killed kernel), the kernel's state is
+	// lost, and its context follows the rule for a kernel that stopped (see
+	// Sandbox.RunCode).
 	Timeout time.Duration
 	// Stdout receives stdout frames as they arrive, while still retaining Logs.
 	Stdout io.Writer
