@@ -1617,7 +1617,8 @@ A command that keeps sending toolbox requests for longer than that (`process
 wait`, the stdin and resize requests of `exec`, the resize requests of `process
 attach`) mints a new token a minute before the current one's `expires_at`. An output stream or
 an attach connection is authorized once, when it opens, and keeps running after
-that token expires. When the toolbox refuses a token, the CLI mints a new one
+that token expires; the connection sends the token in its `Authorization`
+header, never in its URL. When the toolbox refuses a token, the CLI mints a new one
 and sends the request (or opens the connection) once more. If the API refuses
 the mint, the command fails with the API's error; the CLI does not fall back to
 the API credential. Your credential therefore needs permission to mint sandbox

@@ -134,13 +134,18 @@ func (c *Client) dialAttach(ctx context.Context, processID, cursor, token string
 	if cursor != "" {
 		values.Set("cursor", cursor)
 	}
-	if token = strings.TrimSpace(token); token != "" {
-		values.Set("daytona_token", token)
-	}
 	if encoded := values.Encode(); encoded != "" {
 		attachURL += "?" + encoded
 	}
-	return dialWebSocket(ctx, attachURL, c.inner.SetIdentityHeaders)
+	// The credential rides the upgrade request's Authorization header, as on
+	// every other toolbox request; the URL never carries it.
+	token = strings.TrimSpace(token)
+	return dialWebSocket(ctx, attachURL, func(req *http.Request) {
+		c.inner.SetIdentityHeaders(req)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+	})
 }
 
 // isUnauthorized reports whether err is the toolbox's 401.

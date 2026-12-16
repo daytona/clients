@@ -310,7 +310,8 @@ func TestProcessAttach_sendsTheSandboxAccessTokenOnTheAttachSocket(t *testing.T)
 		case "/sandboxes/sbx":
 			_, _ = io.WriteString(w, strings.ReplaceAll(toolboxSandboxDetailFixture("sbx", "linux", "running"), "__SERVER__", serverURL))
 		case "/test-tools/sbx/processes/p1/attach":
-			attachToken = r.URL.Query().Get("daytona_token")
+			attachToken = r.Header.Get("Authorization")
+			assert.Empty(t, r.URL.RawQuery, "the attach URL carries no credential")
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = io.WriteString(w, `{"code":"PROCESS_NOT_FOUND","message":"missing"}`)
 		case "/test-tools/sbx/processes/p1":
@@ -325,11 +326,12 @@ func TestProcessAttach_sendsTheSandboxAccessTokenOnTheAttachSocket(t *testing.T)
 	serverURL = srv.URL
 	// When attaching.
 	_, stderr, code := run(t, cfgDir(t), nil, "--api-url", srv.URL, "--api-key", "k", "-o", "json", "sandbox", "process", "attach", "sbx", "p1")
-	// Then the socket carried the sandbox access token, not the API key, and
+	// Then the socket's upgrade carried the sandbox access token in its
+	// Authorization header, not the API key and not in the URL, and
 	// the toolbox's not-found answer to it is what ended the command.
 	require.Equal(t, cerr.ExitNotFound, code, stderr)
 	require.Contains(t, stderr, "PROCESS_NOT_FOUND")
-	require.Equal(t, testSandboxAccessToken, attachToken)
+	require.Equal(t, "Bearer "+testSandboxAccessToken, attachToken)
 	// One token serves the process read and the socket.
 	require.Equal(t, 1, mints)
 }

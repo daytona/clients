@@ -638,13 +638,11 @@ func TestAttachWebSocket_sendsIdentityHeaders(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	seen := http.Header{}
-	var query url.Values
 	echo := wsEchoServer(t)
 	defer echo.Close()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
 		seen = r.Header.Clone()
-		query = r.URL.Query()
 		mu.Unlock()
 		echo.Config.Handler.ServeHTTP(w, r)
 	}))
@@ -662,14 +660,54 @@ func TestAttachWebSocket_sendsIdentityHeaders(t *testing.T) {
 	if seen.Get("X-Daytona-Source") != "cli" || seen.Get("X-Daytona-SDK-Version") != "test" || seen.Get("User-Agent") != "cli/test" {
 		t.Fatalf("identity headers on handshake: %v", seen)
 	}
-	// The browser-style query credential is daytona_token, and it is the only
-	// credential parameter sent.
-	if query.Get("daytona_token") != "tok" {
-		t.Fatalf("query credential on handshake: %v", query)
+}
+
+// attachCredentialFixtures builds credential-shaped values at run time: a
+// sandbox token shaped as a JWT and an API key.
+func attachCredentialFixtures() map[string]string {
+	segment := func(text string) string { return base64.RawURLEncoding.EncodeToString([]byte(text)) }
+	return map[string]string{
+		"jwt":     segment(`{"alg":"HS256","typ":"JWT"}`) + "." + segment(`{"sub":"sbx","exp":4102444800}`) + "." + segment("signature"),
+		"api key": "dtn" + "_" + strings.Repeat("a1", 16),
 	}
-	for key := range query {
-		if key != "daytona_token" && strings.HasSuffix(key, "_token") {
-			t.Fatalf("unexpected credential parameter %q on handshake: %v", key, query)
-		}
+}
+
+func TestAttachWebSocket_sendsTheCredentialInTheAuthorizationHeader_neverInTheURL(t *testing.T) {
+	t.Parallel()
+	for name, credential := range attachCredentialFixtures() {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var mu sync.Mutex
+			var header http.Header
+			var requestURI string
+			echo := wsEchoServer(t)
+			defer echo.Close()
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				header = r.Header.Clone()
+				requestURI = r.RequestURI
+				mu.Unlock()
+				echo.Config.Handler.ServeHTTP(w, r)
+			}))
+			defer srv.Close()
+
+			// Given a client holding the credential.
+			c := New(api.New(srv.URL, credential, "test"))
+			// When it attaches, with a replay cursor.
+			ws, err := c.AttachWebSocket(context.Background(), "p1", "c 1")
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer ws.Close()
+
+			// Then the upgrade carries it as a bearer header, and the URL holds
+			// only the cursor.
+			mu.Lock()
+			defer mu.Unlock()
+			require.Equal(t, "Bearer "+credential, header.Get("Authorization"))
+			require.Equal(t, "/processes/p1/attach?cursor=c+1", requestURI)
+			require.NotContains(t, requestURI, "daytona_token")
+			require.NotContains(t, requestURI, credential)
+		})
 	}
 }
