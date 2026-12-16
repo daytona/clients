@@ -141,25 +141,25 @@ class TestRetryAfter:
         assert wait_poll.retry_after_seconds({"Retry-After": "Fri, 01 Jan 2027 12:00:00 GMT"}, now=now) == 60.0
 
 
-class TestRateLimitedPollInterval:
+class TestRetryPollInterval:
     @pytest.mark.parametrize(("value", "factor"), [(0.0, 1.0), (1.0, 1.2)])
     def test_retry_after_gets_upward_jitter_only(self, stub_random, value, factor):
         stub_random(value)
-        assert wait_poll.rate_limited_poll_interval(0.1, 1.0, 30.0) == pytest.approx(30.0 * factor)
+        assert wait_poll.retry_poll_interval(0.1, 1.0, 30.0) == pytest.approx(30.0 * factor)
 
     def test_cap_applies_before_the_jitter(self, stub_random):
         stub_random(1.0)
         capped = wait_poll.retry_after_seconds({"Retry-After": "600"})
-        assert wait_poll.rate_limited_poll_interval(0.1, 1.0, capped) == pytest.approx(72.0)
+        assert wait_poll.retry_poll_interval(0.1, 1.0, capped) == pytest.approx(72.0)
 
     @pytest.mark.parametrize(("value", "jitter"), [(0.0, 0.8), (1.0, 1.2)])
     def test_without_retry_after_the_fallback_backoff_applies_in_any_mode(self, stub_random, value, jitter):
         stub_random(value)
         # Fast cadence (unsubscribed): the backoff still applies.
-        assert wait_poll.rate_limited_poll_interval(0.1, 2.25, None) == pytest.approx(2.25 * jitter)
+        assert wait_poll.retry_poll_interval(0.1, 2.25, None) == pytest.approx(2.25 * jitter)
         # Event-backed: the 5 s interval is longer than an early backoff.
-        assert wait_poll.rate_limited_poll_interval(5.0, 1.0, None) == 5.0
+        assert wait_poll.retry_poll_interval(5.0, 1.0, None) == 5.0
 
     def test_a_shorter_retry_after_does_not_shorten_the_interval(self, stub_random):
         stub_random(0.5)
-        assert wait_poll.rate_limited_poll_interval(5.0, 1.0, 2.0) == 5.0
+        assert wait_poll.retry_poll_interval(5.0, 1.0, 2.0) == 5.0

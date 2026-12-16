@@ -214,20 +214,30 @@ const lsp = await sandbox.createLspServer('typescript', 'workspace/project');
 #### createSnapshot()
 
 ```ts
-createSnapshot(name: string, timeout?: number): Promise<void>;
+createSnapshot(
+   name: string, 
+   timeout?: number, 
+   includeMemory?: boolean
+): Promise<void>;
 ```
 
 Creates a snapshot from the current state of the Sandbox.
 
-This captures the Sandbox's filesystem into a reusable snapshot that can be
-used to create new Sandboxes. The Sandbox will temporarily enter a
-'snapshotting' state and return to its previous state when complete.
+The snapshot captures the Sandbox's filesystem and can be used to create new
+Sandboxes. With `includeMemory`, it also captures the Sandbox's memory.
+The Sandbox temporarily enters the 'snapshotting' state and returns to
+its previous state when complete.
+
+Memory snapshots require a running Windows or Linux VM Sandbox without a GPU.
+Container Sandboxes do not support memory snapshots. For a filesystem-only
+snapshot (the default), a VM Sandbox generally has to be stopped first.
 
 **Parameters**:
 
 - `name` _string_ - Name for the new snapshot
 - `timeout?` _number = 60_ - Maximum time to wait in seconds. 0 means no timeout.
     Defaults to 60-second timeout.
+- `includeMemory?` _boolean = false_ - Whether to also capture the Sandbox's memory. Defaults to false.
 
 
 **Returns**:
@@ -240,12 +250,17 @@ used to create new Sandboxes. The Sandbox will temporarily enter a
 
 - If the snapshot operation fails or times out
 
-**Example:**
+**Examples:**
 
 ```ts
 const sandbox = await daytona.get('my-sandbox');
 await sandbox.createSnapshot('my-snapshot');
 console.log('Snapshot created successfully');
+```
+
+```ts
+// Running VM Sandbox, with memory
+await sandbox.createSnapshot('my-memory-snapshot', 300, true);
 ```
 
 #### createSshAccess()
@@ -988,6 +1003,8 @@ start(timeout?: number): Promise<void>;
 Start the Sandbox.
 
 This method starts the Sandbox and waits for it to be ready.
+Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+default 60-second timeout. Pass a longer timeout for VM Sandboxes.
 
 **Parameters**:
 
@@ -1006,8 +1023,8 @@ This method starts the Sandbox and waits for it to be ready.
 **Example:**
 
 ```ts
-const sandbox = await daytona.getCurrentSandbox('my-sandbox');
-await sandbox.start(40);  // Wait up to 40 seconds
+const sandbox = await daytona.get('my-sandbox');
+await sandbox.start(300);  // VM Sandboxes can take minutes to resume
 console.log('Sandbox started successfully');
 ```
 

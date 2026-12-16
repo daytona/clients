@@ -8,6 +8,7 @@ import { io } from 'socket.io-client'
 import { EventDispatcher, SUBSCRIPTION_REJECTED_EVENT } from '../utils/EventDispatcher'
 import { EventSubscriptionManager } from '../utils/EventSubscriptionManager'
 import {
+  createAxiosDaytonaError,
   DaytonaConflictError,
   DaytonaError,
   DaytonaInternalServerError,
@@ -16,8 +17,13 @@ import {
   DaytonaSpotEvictedError,
   DaytonaTimeoutError,
 } from '../errors/DaytonaError'
-import { AxiosHeaders } from 'axios'
-import { FALLBACK_POLL_MAX_INTERVAL_MS, WaitPollCadence, isRateLimitError, retryAfterMs } from '../utils/WaitPolling'
+import { AxiosError, AxiosHeaders } from 'axios'
+import {
+  FALLBACK_POLL_MAX_INTERVAL_MS,
+  WaitPollCadence,
+  isRetryablePollError,
+  retryAfterMs,
+} from '../utils/WaitPolling'
 
 jest.mock(
   '@daytona/api-client',
@@ -110,6 +116,7 @@ const makeSandbox = (
   const sandboxApi = {
     startSandbox: jest.fn(),
     recoverSandbox: jest.fn(),
+    pauseSandbox: jest.fn(),
     stopSandbox: jest.fn(),
     deleteSandbox: jest.fn(),
     getSandbox: jest.fn(),
@@ -876,15 +883,33 @@ describe('Sandbox', () => {
   })
 
   it('creates sandbox snapshots and waits for completion', async () => {
-    const { sandbox, sandboxApi } = makeSandbox({ state: 'snapshotting' })
-    sandboxApi.createSandboxSnapshot.mockResolvedValue(createApiResponse({ ...baseDto, state: 'started' }))
+    const { sandbox, sandboxApi } = makeSandbox({ state: 'started' })
+    sandboxApi.createSandboxSnapshot.mockResolvedValue(createApiResponse({ ...baseDto, state: 'snapshotting' }))
     sandboxApi.getSandbox.mockResolvedValue(createApiResponse({ ...baseDto, state: 'started' }))
 
     await sandbox.createSnapshot('snap-1', 5)
 
-    expect(sandboxApi.createSandboxSnapshot).toHaveBeenCalledWith('sb-1', { name: 'snap-1' }, undefined, {
-      timeout: 5000,
-    })
+    expect(sandbox.state).toBe('started')
+    expect(sandboxApi.createSandboxSnapshot).toHaveBeenCalledWith(
+      baseDto.id,
+      { name: 'snap-1', includeMemory: false },
+      undefined,
+      { timeout: 5000 },
+    )
+  })
+
+  it('includes memory in a snapshot when requested', async () => {
+    const { sandbox, sandboxApi } = makeSandbox({ state: 'started' })
+    sandboxApi.createSandboxSnapshot.mockResolvedValue(createApiResponse({ ...baseDto, state: 'started' }))
+
+    await sandbox.createSnapshot('with-memory', 300, true)
+
+    expect(sandboxApi.createSandboxSnapshot).toHaveBeenCalledWith(
+      baseDto.id,
+      { name: 'with-memory', includeMemory: true },
+      undefined,
+      { timeout: 300_000 },
+    )
   })
 
   it('_experimental_createSnapshot delegates to createSnapshot', async () => {
@@ -1977,14 +2002,15 @@ describe('retryAfterMs', () => {
     expect(retryAfterMs(rateLimited({ 'retry-after': 'Wed, 21 Oct 2026 09:00:00 GMT' }), now)).toBe(60_000)
   })
 
-  it('treats any 429 as a rate limit', () => {
-    expect(isRateLimitError(rateLimited())).toBe(true)
-    expect(isRateLimitError(new DaytonaError('Too Many Requests', 429))).toBe(true)
-    expect(isRateLimitError(new DaytonaInternalServerError('boom', 500))).toBe(false)
+  it('retries any 429 but not a 500 or a timeout without an HTTP status', () => {
+    expect(isRetryablePollError(rateLimited())).toBe(true)
+    expect(isRetryablePollError(new DaytonaError('Too Many Requests', 429))).toBe(true)
+    expect(isRetryablePollError(new DaytonaInternalServerError('boom', 500))).toBe(false)
+    expect(isRetryablePollError(new DaytonaTimeoutError('Timed out'))).toBe(false)
   })
 })
 
-describe('Sandbox wait polls that hit a rate limit', () => {
+describe('Sandbox wait polls that hit a rate limit or gateway error', () => {
   const rateLimited = (retryAfter?: string) =>
     new DaytonaRateLimitError(
       'Too Many Requests',
@@ -2099,6 +2125,41 @@ describe('Sandbox wait polls that hit a rate limit', () => {
     await jest.advanceTimersByTimeAsync(5000)
     await expect(outcome).resolves.toBe('resolved')
     expect(gaps(times)).toEqual([1000, 100])
+  })
+
+  test.each([
+    ['start' as const, 'starting', 'started', [1000, 3300, 2250]],
+    ['pause' as const, 'pausing', 'paused', [1000]],
+    ['stop' as const, 'stopping', 'stopped', [1000]],
+  ])('%s backs off after gateway errors and retries only the state read', async (method, pending, target, delays) => {
+    const { sandbox, sandboxApi } = makeSandbox({ state: method === 'start' ? 'stopped' : 'started' }, '')
+    const request = sandboxApi[`${method}Sandbox`]
+    request.mockResolvedValue(createApiResponse({ ...baseDto, state: pending }))
+    const gateway = new AxiosError('Bad Gateway', 'ERR_BAD_RESPONSE', undefined, undefined, {
+      status: 502,
+      statusText: 'Bad Gateway',
+      data: '<html>Bad Gateway</html>',
+      headers: new AxiosHeaders(),
+      config: { headers: new AxiosHeaders() },
+    })
+    const failures = [createAxiosDaytonaError(gateway)]
+    if (method === 'start') {
+      failures.push(
+        new DaytonaError('Service Unavailable', 503, new AxiosHeaders({ 'retry-after': '3' })),
+        new DaytonaTimeoutError('Gateway Timeout', 504),
+      )
+    }
+    const times: number[] = []
+    sandboxApi.getSandbox.mockImplementation(async () => {
+      times.push(Date.now())
+      const failure = failures.shift()
+      if (failure) throw failure
+      return createApiResponse({ ...baseDto, state: target })
+    })
+
+    await Promise.all([sandbox[method](), jest.advanceTimersByTimeAsync(10_000)])
+    expect(gaps(times)).toEqual(delays)
+    expect(request).toHaveBeenCalledTimes(1)
   })
 
   it('a 500 fails the wait exactly as before', async () => {

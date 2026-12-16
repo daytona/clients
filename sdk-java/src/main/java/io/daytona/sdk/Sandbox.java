@@ -103,7 +103,7 @@ public class Sandbox {
     static final long FALLBACK_POLL_INTERVAL_MILLIS = 1000;
     static final double FALLBACK_POLL_GROWTH = 1.5;
     static final long FALLBACK_POLL_MAX_INTERVAL_MILLIS = 10_000;
-    // The longest Retry-After a rate-limited poll honours.
+    // The longest Retry-After a retryable poll error honours.
     static final long MAX_RETRY_AFTER_MILLIS = 60_000;
     // Spreads the polls of concurrent waits apart.
     private static final double POLL_JITTER = 0.2;
@@ -318,7 +318,10 @@ public class Sandbox {
     }
 
     /**
-     * Starts this Sandbox with default timeout.
+     * Starts this Sandbox with the default timeout of 60 seconds.
+     *
+     * <p>Resuming a Windows or Linux VM Sandbox can take minutes. Use {@link #start(long)}
+     * to allow more time than the default.
      *
      * @throws DaytonaException if the Sandbox fails to start
      */
@@ -328,6 +331,14 @@ public class Sandbox {
 
     /**
      * Starts this Sandbox and waits for readiness.
+     *
+     * <p>Resuming a Windows or Linux VM Sandbox can take minutes, longer than the default
+     * timeout of 60 seconds. Pass a longer timeout for VM Sandboxes.
+     *
+     * <p>Example usage:
+     * <pre>{@code
+     * sandbox.start(300); // VM Sandboxes can take minutes to resume
+     * }</pre>
      *
      * @param timeoutSeconds maximum seconds to wait; {@code 0} disables timeout
      * @throws DaytonaException if start fails or times out
@@ -1327,11 +1338,11 @@ public class Sandbox {
         }
 
         /**
-         * Delay after a rate-limited poll, in any mode: the longest of the mode's interval, the fallback
-         * backoff and Retry-After, then one backoff step, so repeated 429s slow every wait down. When
+         * Delay after a retryable poll error, in any mode: the longest of the mode's interval, the fallback
+         * backoff and Retry-After, then one backoff step, so repeated errors slow every wait down. When
          * Retry-After decides, it gets upward jitter only, so waits told the same never retry together nor early.
          */
-        long rateLimitedMillis(boolean subscribed, boolean eventBacked, long retryAfterMillis) {
+        long retryMillis(boolean subscribed, boolean eventBacked, long retryAfterMillis) {
             double factor = 1 + POLL_JITTER * (2 * random.getAsDouble() - 1);
             double mode = !subscribed ? POLL_ONLY_INTERVAL_MILLIS : eventBacked ? EVENT_BACKED_POLL_INTERVAL_MILLIS * factor : 0;
             double delay = Math.max(mode, fallbackIntervalMillis * factor);
@@ -1352,7 +1363,7 @@ public class Sandbox {
     }
 
     /**
-     * The {@code Retry-After} of a rate-limit error in milliseconds (seconds or an HTTP date), at most
+     * The {@code Retry-After} of a retryable poll error in milliseconds (seconds or an HTTP date), at most
      * {@link #MAX_RETRY_AFTER_MILLIS}; 0 when absent, negative, non-finite or unparseable.
      */
     static long retryAfterMillis(DaytonaException error, long nowMillis) {
@@ -1380,9 +1391,9 @@ public class Sandbox {
         }
     }
 
-    static boolean isRateLimit(Throwable error) {
-        return error instanceof DaytonaRateLimitException
-                || (error instanceof DaytonaException && ((DaytonaException) error).getStatusCode() == 429);
+    static boolean isRetryablePollError(DaytonaException error) {
+        int status = error.getStatusCode();
+        return status == 429 || status == 502 || status == 503 || status == 504;
     }
 
     /**
@@ -1489,31 +1500,31 @@ public class Sandbox {
                 reading = true;
             }
             REFRESH_EXECUTOR.submit(() -> {
-                Long rateLimitedRetryAfter = null;
+                Long retryAfter = null;
                 try {
-                    rateLimitedRetryAfter = runPollingRefresh(waiter, safeRefresh);
+                    retryAfter = runPollingRefresh(waiter, safeRefresh);
                 } finally {
-                    afterRead(rateLimitedRetryAfter);
+                    afterRead(retryAfter);
                 }
             });
         }
 
-        private void afterRead(Long rateLimitedRetryAfter) {
+        private void afterRead(Long retryAfter) {
             synchronized (pollLock) {
                 reading = false;
                 if (stopped || waiter.isResolved()) {
                     return;
                 }
                 // Chosen now, after the read: a rejection that came during it already switched the mode.
-                scheduleNext(rateLimitedRetryAfter);
+                scheduleNext(retryAfter);
             }
         }
 
         /**
          * Keeps the wait's subscription alive (subscribing again if it expired) and schedules the next poll
-         * at the cadence, or after a rate-limited read when {@code rateLimitedRetryAfter} is set.
+         * at the normal cadence, or with backoff when {@code retryAfter} is set.
          */
-        private void scheduleNext(Long rateLimitedRetryAfter) {
+        private void scheduleNext(Long retryAfter) {
             synchronized (pollLock) {
                 if (stopped) {
                     return;
@@ -1523,9 +1534,9 @@ public class Sandbox {
                 }
                 boolean subscribed = subId != null;
                 boolean eventBacked = subscribed && subscriptionManager.isEventBacked(id);
-                long delay = rateLimitedRetryAfter == null
+                long delay = retryAfter == null
                         ? cadence.millis(subscribed, eventBacked)
-                        : cadence.rateLimitedMillis(subscribed, eventBacked, rateLimitedRetryAfter);
+                        : cadence.retryMillis(subscribed, eventBacked, retryAfter);
                 schedule(scheduleHook == null ? delay : scheduleHook.schedule(delay, subscribed, eventBacked));
             }
         }
@@ -1541,7 +1552,7 @@ public class Sandbox {
         }
     }
 
-    /** One poll of a wait; returns the Retry-After (0 when absent) if it was rate limited, else null. */
+    /** One poll of a wait; returns Retry-After (0 when absent) for a retryable error, else null. */
     private Long runPollingRefresh(StateWaiter waiter, boolean safeRefresh) {
         try {
             if (safeRefresh) {
@@ -1553,8 +1564,7 @@ public class Sandbox {
             // notify the waiter after each successful refresh.
             notifyWaiterOfCurrentState(waiter);
         } catch (Exception e) {
-            if (isRateLimit(e)) {
-                // A rate-limited poll backs off instead of failing the wait.
+            if (e instanceof DaytonaException && isRetryablePollError((DaytonaException) e)) {
                 return retryAfterMillis((DaytonaException) e, System.currentTimeMillis());
             }
             waiter.onPollError(e instanceof RuntimeException ? (RuntimeException) e : new DaytonaException(e.getMessage(), e));
@@ -1753,8 +1763,8 @@ public class Sandbox {
     }
 
     /**
-     * Creates a snapshot from the current state of this Sandbox.
-     * Uses default timeout of 60 seconds.
+     * Creates a filesystem-only snapshot of this Sandbox with a 60-second timeout.
+     * A VM Sandbox generally has to be stopped first.
      *
      * <p>Example usage:
      * <pre>{@code
@@ -1765,12 +1775,12 @@ public class Sandbox {
      * @throws DaytonaException if the snapshot operation fails
      */
     public void createSnapshot(String name) {
-        createSnapshot(name, 60);
+        createSnapshot(name, 60, false);
     }
 
     /**
-     * Creates a snapshot from the current state of this Sandbox.
-     * The Sandbox will temporarily enter a 'snapshotting' state and return to its previous state when complete.
+     * Creates a filesystem-only snapshot of this Sandbox. A VM Sandbox generally has to be
+     * stopped first. To include memory, use {@link #createSnapshot(String, long, boolean)}.
      *
      * <p>Example usage:
      * <pre>{@code
@@ -1782,11 +1792,38 @@ public class Sandbox {
      * @throws DaytonaException if the snapshot operation fails
      */
     public void createSnapshot(String name, long timeoutSeconds) {
+        createSnapshot(name, timeoutSeconds, false);
+    }
+
+    /**
+     * Creates a snapshot from the current state of this Sandbox.
+     *
+     * <p>The snapshot captures the Sandbox's filesystem and can be used to create new Sandboxes.
+     * With {@code includeMemory} enabled, it also captures the Sandbox's memory. The Sandbox
+     * temporarily enters the {@code snapshotting} state and returns to its previous state when complete.
+     *
+     * <p>Memory snapshots require a running Windows or Linux VM Sandbox without a GPU.
+     * Container Sandboxes do not support memory snapshots. For a filesystem-only snapshot,
+     * a VM Sandbox generally has to be stopped first.
+     *
+     * <p>Example usage:
+     * <pre>{@code
+     * sandbox.createSnapshot("my-snapshot", 120);
+     * sandbox.createSnapshot("my-memory-snapshot", 300, true); // running VM Sandbox, with memory
+     * }</pre>
+     *
+     * @param name name for the new snapshot
+     * @param timeoutSeconds maximum seconds to wait for the snapshot operation to complete; {@code 0} disables timeout
+     * @param includeMemory whether to also capture the Sandbox's memory; defaults to {@code false}
+     * @throws DaytonaException if the snapshot operation fails
+     */
+    public void createSnapshot(String name, long timeoutSeconds, boolean includeMemory) {
         if (timeoutSeconds < 0) {
             throw new DaytonaException("Timeout must be non-negative");
         }
         CreateSandboxSnapshot req = new CreateSandboxSnapshot();
         req.setName(name);
+        req.setIncludeMemory(includeMemory);
         io.daytona.api.client.model.Sandbox response = ExceptionMapper.callMain(
             () -> sandboxApi.createSandboxSnapshot(id, req, null)
         );

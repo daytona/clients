@@ -13,6 +13,8 @@ from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from typing import Any, Callable
 
+from ..common.errors import DaytonaError, DaytonaRateLimitError
+
 # Events are flowing, so the poll only guards against a missed event.
 EVENT_BACKED_POLL_INTERVAL = 5.0
 # Subscribed but not event-backed (the connection is connecting, reconnecting or failed, or the server
@@ -65,12 +67,12 @@ def poll_interval(
 
 
 def next_fallback_poll_interval(fallback_poll_interval: float) -> float:
-    """Returns the fallback interval after one more poll that was not event-backed (or was rate limited)."""
+    """Returns the fallback interval after a poll without event support or a retryable failure."""
     return min(fallback_poll_interval * FALLBACK_POLL_GROWTH, FALLBACK_POLL_MAX_INTERVAL)
 
 
 def retry_after_seconds(headers: Mapping[str, Any] | None, now: datetime | None = None) -> float | None:
-    """Returns the delay a rate-limited response asks for in ``Retry-After``, at most MAX_RETRY_AFTER.
+    """Returns the delay a response asks for in ``Retry-After``, at most MAX_RETRY_AFTER.
 
     Returns None when the header is missing or unusable: unparseable, negative or not finite.
 
@@ -101,16 +103,16 @@ def retry_after_seconds(headers: Mapping[str, Any] | None, now: datetime | None 
     return min(seconds, MAX_RETRY_AFTER)
 
 
-def rate_limited_poll_interval(mode_interval: float, fallback_poll_interval: float, retry_after: float | None) -> float:
-    """Returns the delay after a rate-limited poll, in any mode.
+def retry_poll_interval(mode_interval: float, fallback_poll_interval: float, retry_after: float | None) -> float:
+    """Returns the delay after a retryable poll failure, in any mode.
 
     The longest of the current mode's interval, the fallback backoff (with jitter) and Retry-After, so
-    repeated rate limits back off even without a subscription. When Retry-After decides, it gets upward
+    repeated failures back off even without a subscription. When Retry-After decides, it gets upward
     jitter only, so waits that got the same header do not retry together and none retries early.
 
     Args:
         mode_interval: The interval the wait's current mode chose, jitter included.
-        fallback_poll_interval: The fallback backoff before this rate limit advances it.
+        fallback_poll_interval: The fallback backoff before this failure advances it.
         retry_after: The (capped) Retry-After delay, or None without one.
     """
     interval = max(mode_interval, fallback_poll_interval * (1 - POLL_JITTER + 2 * POLL_JITTER * random_unit()))
@@ -120,14 +122,19 @@ def rate_limited_poll_interval(mode_interval: float, fallback_poll_interval: flo
 
 
 @dataclass(frozen=True)
-class RateLimited:
-    """A wait's poll was rate limited (HTTP 429).
+class PollRetry:
+    """A state read failed with a rate limit or transient gateway error.
 
     Attributes:
         retry_after: The delay Retry-After asks for (capped), or None without a usable header.
     """
 
     retry_after: float | None
+
+
+def is_retryable(error: DaytonaError) -> bool:
+    """Retry rate limits and gateway errors, but not client-side timeouts without an HTTP 504."""
+    return isinstance(error, DaytonaRateLimitError) or error.status_code in (502, 503, 504)
 
 
 def next_fast_poll_interval(fast_poll_interval: float) -> float:

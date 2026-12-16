@@ -21,6 +21,7 @@ import (
 	apiclient "github.com/daytona/clients/api-client-go"
 	"github.com/daytona/clients/sdk-go/pkg/common"
 	"github.com/daytona/clients/sdk-go/pkg/errors"
+	"github.com/daytona/clients/sdk-go/pkg/options"
 	"github.com/daytona/clients/sdk-go/pkg/types"
 	"github.com/daytona/clients/toolbox-api-client-go"
 )
@@ -712,10 +713,10 @@ func (p *waitPollSchedule) next(mode waitPollMode) time.Duration {
 	return p.fast
 }
 
-// nextRateLimited returns the delay after a poll that got a 429, in any mode:
+// nextRateLimited returns the delay after a rate limit or gateway error:
 // no sooner than the mode's interval, the current fallback interval or the
 // server's Retry-After, and the fallback backoff advances one step, so repeated
-// 429s back off even without a subscription. When Retry-After decides, it gets
+// failures back off even without a subscription. When Retry-After decides, it gets
 // up to 20 % more, so waits that got the same header do not retry together.
 func (p *waitPollSchedule) nextRateLimited(mode waitPollMode, retryAfter time.Duration) time.Duration {
 	fallback := p.fallback
@@ -730,15 +731,20 @@ func (p *waitPollSchedule) nextRateLimited(mode waitPollMode, retryAfter time.Du
 	return delay
 }
 
-// rateLimitRetryAfter reports whether err is a 429, and the delay its
+// pollRetryAfter reports whether a state read should be retried and the delay its
 // Retry-After header asks for: whole seconds or an HTTP date, capped at
 // waitForStateMaxRetryAfter; 0 when absent, negative or unparseable.
-func rateLimitRetryAfter(err error) (time.Duration, bool) {
+func pollRetryAfter(err error) (time.Duration, bool) {
 	var de *errors.DaytonaError
-	if !stderrors.As(err, &de) || de.StatusCode != http.StatusTooManyRequests {
+	if !stderrors.As(err, &de) {
 		return 0, false
 	}
-	return parseRetryAfter(de.Headers.Get("Retry-After")), true
+	switch de.StatusCode {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return parseRetryAfter(de.Headers.Get("Retry-After")), true
+	default:
+		return 0, false
+	}
 }
 
 func parseRetryAfter(value string) time.Duration {
@@ -997,11 +1003,10 @@ func (s *Sandbox) waitForStateWith(
 		return evaluate()
 	}
 
-	// A 429 on a poll does not end the wait: the next poll comes no sooner than
-	// the server's Retry-After, nor than the regular interval.
+	// Rate limits and gateway errors confirm no state. Back off before polling again.
 	schedule := newWaitPollSchedule()
 	var retryAfter time.Duration
-	rateLimited := false
+	retry := false
 	poll := func() (done bool, err error) {
 		done, err = refresh(ctx)
 		// A rejection that arrived during this read needs no read of its own:
@@ -1010,15 +1015,14 @@ func (s *Sandbox) waitForStateWith(
 		case <-rejectedCh:
 		default:
 		}
-		if wait, limited := rateLimitRetryAfter(err); limited {
-			retryAfter, rateLimited = wait, true
+		retryAfter, retry = pollRetryAfter(err)
+		if retry {
 			return false, nil
 		}
 		return done, err
 	}
 	nextPoll := func() time.Duration {
-		if rateLimited {
-			rateLimited = false
+		if retry {
 			return schedule.nextRateLimited(sub.pollMode(), retryAfter)
 		}
 		return waitForStateNextPoll(schedule, sub.pollMode())
@@ -1477,7 +1481,8 @@ func (s *Sandbox) CreateLspServer(languageID types.LspLanguageID, pathToProject 
 // Start starts the sandbox with a default timeout of 60 seconds.
 //
 // If the sandbox is already running, this is a no-op.
-// For custom timeout, use [Sandbox.StartWithTimeout].
+// Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+// 60-second default. Use [Sandbox.StartWithTimeout] with a longer timeout for VMs.
 //
 // Example:
 //
@@ -1495,11 +1500,13 @@ func (s *Sandbox) Start(ctx context.Context) error {
 // StartWithTimeout starts the sandbox with a custom timeout.
 //
 // The method blocks until the sandbox reaches the "started" state or the timeout
-// is exceeded. 0 means no timeout.
+// is exceeded. 0 means no timeout. Resuming a Windows or Linux VM Sandbox can
+// take minutes, so pass a longer timeout than the 60-second default of [Sandbox.Start].
 //
 // Example:
 //
-//	err := sandbox.StartWithTimeout(ctx, 2*time.Minute)
+//	// VM Sandboxes can take minutes to resume.
+//	err := sandbox.StartWithTimeout(ctx, 5*time.Minute)
 //	if err != nil {
 //	    return err
 //	}
@@ -2364,9 +2371,14 @@ func (s *Sandbox) ExperimentalForkWithTimeout(ctx context.Context, name *string,
 // CreateSnapshot creates a snapshot from the current state of the sandbox
 // with a default timeout of 60 seconds.
 //
-// This captures the sandbox's filesystem into a reusable snapshot that can be
-// used to create new sandboxes. The sandbox will temporarily enter a
-// 'snapshotting' state and return to its previous state when complete.
+// The snapshot captures the Sandbox's filesystem and can be used to create new
+// Sandboxes. The Sandbox temporarily enters the "snapshotting" state and returns
+// to its previous state when complete.
+//
+// By default, the snapshot captures only the filesystem, and a VM Sandbox
+// generally needs to be stopped first. Set [options.WithIncludeMemory] to true
+// to also capture memory. This requires a running Windows or Linux VM Sandbox
+// without a GPU. Container Sandboxes do not support memory snapshots.
 //
 // Example:
 //
@@ -2374,21 +2386,34 @@ func (s *Sandbox) ExperimentalForkWithTimeout(ctx context.Context, name *string,
 //	if err != nil {
 //	    return err
 //	}
-func (s *Sandbox) CreateSnapshot(ctx context.Context, name string) error {
+func (s *Sandbox) CreateSnapshot(ctx context.Context, name string, opts ...func(*options.CreateSnapshot)) error {
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "CreateSnapshot", func(ctx context.Context) error {
-		return s.CreateSnapshotWithTimeout(ctx, name, 60*time.Second)
+		return s.CreateSnapshotWithTimeout(ctx, name, 60*time.Second, opts...)
 	})
 }
 
 // CreateSnapshotWithTimeout creates a snapshot from the current state of the sandbox
 // with a custom timeout. 0 means no timeout.
 //
+// As with [Sandbox.CreateSnapshot], memory is excluded by default. Use
+// [options.WithIncludeMemory] only for a running Windows or Linux VM Sandbox
+// without a GPU.
+//
 // Example:
 //
 //	err := sandbox.CreateSnapshotWithTimeout(ctx, "my-snapshot", 2*time.Minute)
-func (s *Sandbox) CreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration) error {
+//	if err != nil {
+//	    return err
+//	}
+//
+//	// Running VM Sandbox, with memory
+//	err = sandbox.CreateSnapshotWithTimeout(ctx, "with-memory", 5*time.Minute, options.WithIncludeMemory(true))
+//	if err != nil {
+//	    return err
+//	}
+func (s *Sandbox) CreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration, opts ...func(*options.CreateSnapshot)) error {
 	return withInstrumentationVoid(ctx, s.otel, "Sandbox", "CreateSnapshotWithTimeout", func(ctx context.Context) error {
-		return s.doCreateSnapshotWithTimeout(ctx, name, timeout)
+		return s.doCreateSnapshotWithTimeout(ctx, name, timeout, opts...)
 	})
 }
 
@@ -2406,7 +2431,7 @@ func (s *Sandbox) ExperimentalCreateSnapshotWithTimeout(ctx context.Context, nam
 	return s.CreateSnapshotWithTimeout(ctx, name, timeout)
 }
 
-func (s *Sandbox) doCreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration) error {
+func (s *Sandbox) doCreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration, opts ...func(*options.CreateSnapshot)) error {
 	if timeout < 0 {
 		return errors.NewDaytonaError("Timeout must be a non-negative number", 0, nil)
 	}
@@ -2418,6 +2443,7 @@ func (s *Sandbox) doCreateSnapshotWithTimeout(ctx context.Context, name string, 
 	}
 
 	req := apiclient.NewCreateSandboxSnapshot(name)
+	req.SetIncludeMemory(options.Apply(opts...).IncludeMemory)
 
 	authCtx := s.client.getAuthContext(ctx)
 	resp, httpResp, err := s.client.apiClient.SandboxAPI.CreateSandboxSnapshot(authCtx, s.ID).CreateSandboxSnapshot(*req).Execute()
