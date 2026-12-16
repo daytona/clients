@@ -158,7 +158,7 @@ module Daytona
       @env_reader.call(name)
     end
 
-    # Whether requests authenticate with the JWT, which is when no API key is set.
+    # Whether requests authenticate with the JWT: a JWT is set and no API key is.
     # X-Daytona-Organization-ID is sent only then.
     #
     # @return [Boolean]
