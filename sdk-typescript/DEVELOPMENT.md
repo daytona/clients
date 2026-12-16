@@ -306,8 +306,12 @@ wire carries `null`; only the public result reads it as `undefined`).
   60 s `toolbox:exec` token minted for that connection in `daytona_token`
   (`SandboxAuth.urlToken`), or the caller's own token when the handle cannot
   mint. Whichever it is, it must pass `shortLivedSandboxToken` (a JWT whose
-  header names its `alg`, no `dtn*_` prefix, `exp` at most 300 s away), else attach throws
-  `UnsupportedOperationError`. Public
+  header names its `alg`, no `dtn*_` prefix, numeric `iat` and `exp` with
+  `0 < exp - iat <= 300`; the token's own lifetime, so the local clock plays
+  no part), else attach throws `UnsupportedOperationError`. Each browser
+  attach mints once, with no reuse, and that request counts against the API's
+  rate limit like any other: code that opens many attaches in a loop pays one
+  mint per attach. Public
   `executionTimeoutSeconds` is translated to the API's `timeoutMs` (whole
   milliseconds, rounded up, by `exactMs` in `ProcessWire.ts`; a value above
   the timer maximum, checked first by `aboveTimerMaximum`, omits it: no

@@ -295,7 +295,6 @@ interface RuntimeGlobals {
   readonly Bun?: unknown
   readonly Deno?: { readonly version?: { readonly deno?: string } }
   readonly EdgeRuntime?: unknown
-  readonly navigator?: { readonly userAgent?: string }
   readonly process?: { readonly release?: { readonly name?: string } }
   readonly WebSocketPair?: unknown
 }
@@ -320,11 +319,10 @@ export function websocketHeadersSupported(): boolean {
 }
 
 /**
- * The longest remaining lifetime a token put in a WebSocket URL may have, in
- * seconds. The SDK's own URL tokens live 60 s, so this leaves room for a
- * client clock that runs behind.
+ * The longest lifetime (`exp` − `iat`) a token put in a WebSocket URL may
+ * have, in seconds. The SDK's own URL tokens live 60 s.
  */
-export const URL_TOKEN_MAX_REMAINING_SECONDS = 300
+export const URL_TOKEN_MAX_LIFETIME_SECONDS = 300
 
 /** The API credential families (`dtn_`, `dtn1_`, `dtnv_`, `dtno_`, `dtnf_`), never a sandbox access token JWT. */
 const API_CREDENTIAL_PREFIX = /^dtn(?:1|v|o|f)?_/
@@ -345,11 +343,12 @@ function jwtSegmentObject(segment: string): object | undefined {
 /**
  * Whether `token` may go in a WebSocket URL: a sandbox access token JWT
  * (three base64url segments, a header naming its `alg`, none of the API
- * credential prefixes) whose `exp` claim is at most
- * `URL_TOKEN_MAX_REMAINING_SECONDS` away. The claims are read to keep other
- * credentials out of URLs, never to authorize.
+ * credential prefixes) whose numeric `iat` and `exp` claims give it a
+ * lifetime of at most `URL_TOKEN_MAX_LIFETIME_SECONDS`. The bound is the
+ * token's own lifetime, so the local clock plays no part. The claims are read
+ * to keep other credentials out of URLs, never to authorize.
  */
-export function shortLivedSandboxToken(token: string, nowMs: number = Date.now()): boolean {
+export function shortLivedSandboxToken(token: string): boolean {
   if (API_CREDENTIAL_PREFIX.test(token)) return false
   const segments = token.split('.')
   if (segments.length !== 3 || !segments.every((segment) => JWT_SEGMENT.test(segment))) return false
@@ -357,8 +356,11 @@ export function shortLivedSandboxToken(token: string, nowMs: number = Date.now()
   const payload = jwtSegmentObject(segments[1])
   if (header === undefined || payload === undefined) return false
   if (typeof Object.getOwnPropertyDescriptor(header, 'alg')?.value !== 'string') return false
+  const iat: unknown = Object.getOwnPropertyDescriptor(payload, 'iat')?.value
   const exp: unknown = Object.getOwnPropertyDescriptor(payload, 'exp')?.value
-  return typeof exp === 'number' && Number.isFinite(exp) && exp * 1000 - nowMs <= URL_TOKEN_MAX_REMAINING_SECONDS * 1000
+  if (typeof iat !== 'number' || typeof exp !== 'number' || !Number.isFinite(iat) || !Number.isFinite(exp)) return false
+  const lifetime = exp - iat
+  return lifetime > 0 && lifetime <= URL_TOKEN_MAX_LIFETIME_SECONDS
 }
 
 /** What an aborted signal's waits reject with: its reason, or an `AbortError`. */
@@ -1668,10 +1670,10 @@ export class HttpTransport {
   /**
    * The credential for a WebSocket URL, for runtimes that cannot send an
    * Authorization header on the upgrade: a sandbox token minted for it, else
-   * the sandbox token the transport holds. Only a short-lived sandbox access
-   * token JWT (`shortLivedSandboxToken`) is returned; anything else (an API
-   * key, a create token, a long-lived JWT, the client's auth provider) is
-   * refused with `UnsupportedOperationError`.
+   * the sandbox token the transport holds. Only a sandbox access token JWT
+   * with a short lifetime (`shortLivedSandboxToken`) is returned; anything
+   * else (an API key, a create token, a long-lived JWT, the client's auth
+   * provider) is refused with `UnsupportedOperationError`.
    */
   public async resolveUrlToken(): Promise<string> {
     this.options?.ensureOpen?.()
@@ -1681,8 +1683,8 @@ export class HttpTransport {
     if (token === undefined || !shortLivedSandboxToken(token)) {
       throw createDaytonaError(
         'this runtime cannot send a WebSocket header, so the credential would go in the URL, which takes only a sandbox access token '
-        + `that expires within ${URL_TOKEN_MAX_REMAINING_SECONDS} seconds: connect with an API key or JWT client that may mint `
-        + `sandbox access tokens, or pass one minted with ttlSeconds of at most ${URL_TOKEN_MAX_REMAINING_SECONDS}`,
+        + `with a lifetime of at most ${URL_TOKEN_MAX_LIFETIME_SECONDS} seconds: connect with an API key or JWT client that may mint `
+        + `sandbox access tokens, or pass one minted with ttlSeconds of at most ${URL_TOKEN_MAX_LIFETIME_SECONDS}`,
         400, 'UNSUPPORTED_OPERATION', 'SDK',
       )
     }

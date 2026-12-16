@@ -1220,7 +1220,7 @@ the process's own error where there is one (`ProcessNotFoundError` for a
 process that does not exist). In Node.js, Bun and Deno 2.5 or later the
 connection sends its credential in the `Authorization` header. A browser
 WebSocket cannot send headers, so there the credential goes in the URL, and
-only a sandbox access token that expires within 300 seconds is put there: with
+only a sandbox access token whose lifetime is at most 300 seconds is put there: with
 an API key or JWT client the SDK mints one for each connection (process access
 only, valid for 60 seconds; the credential needs permission to mint sandbox
 access tokens), and a sandbox given its own `accessToken` uses it only if it is

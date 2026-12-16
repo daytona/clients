@@ -149,7 +149,7 @@ import {
   SearchNotConfiguredError,
   SearchUnavailableError,
 } from '../src/v2/errors/DaytonaError'
-import { routeTemplate, HttpTransport, sandboxState, sseMessages, boundedRequestTimeout, parseSandboxLifecycle, lifecycleBody, assertLifecycleClassSupport, authHeaders, LIFECYCLE_MAX_SECS, createPlatformTokenProvider, websocketHeadersSupported, shortLivedSandboxToken, URL_TOKEN_MAX_REMAINING_SECONDS } from '../src/v2/http'
+import { routeTemplate, HttpTransport, sandboxState, sseMessages, boundedRequestTimeout, parseSandboxLifecycle, lifecycleBody, assertLifecycleClassSupport, authHeaders, LIFECYCLE_MAX_SECS, createPlatformTokenProvider, websocketHeadersSupported, shortLivedSandboxToken, URL_TOKEN_MAX_LIFETIME_SECONDS } from '../src/v2/http'
 import { gibToMib, mibToGib } from '../src/v2/resources'
 import { WaitHub, targetPredicate, type WebSocketFactory } from '../src/v2/events'
 import { WAIT_FOR_STATE_MIN_INTERVAL_MS } from '../src/v2/waitConstants'
@@ -6052,8 +6052,10 @@ describe('toolbox service request shaping', () => {
     })
 
     const segment = (text: string): string => Buffer.from(text).toString('base64url')
-    const sandboxJwt = (lifetimeSeconds: number): string =>
-      `${segment('{"alg":"ES256","typ":"JWT"}')}.${segment(JSON.stringify({ sub: 'sbx', exp: Math.floor(Date.now() / 1000) + lifetimeSeconds }))}.${segment('signature')}`
+    const sandboxJwt = (lifetimeSeconds: number): string => {
+      const iat = Math.floor(Date.now() / 1000)
+      return `${segment('{"alg":"ES256","typ":"JWT"}')}.${segment(JSON.stringify({ sub: 'sbx', iat, exp: iat + lifetimeSeconds }))}.${segment('signature')}`
+    }
 
     const mintResponse = (token: string): { data: Record<string, unknown> } => ({
       data: { access_token: token, token_type: 'Bearer', expires_at: '2040-01-01T00:00:00Z', operations: ['toolbox:exec'] },
@@ -6111,7 +6113,7 @@ describe('toolbox service request shaping', () => {
       Reflect.set(globalThis, 'window', {})
       const client = new Daytona({ apiKey: 'dtn_' + 'projectkey' })
       const mint = jest.spyOn(clientInstance(client), 'post')
-      const callerToken = sandboxJwt(URL_TOKEN_MAX_REMAINING_SECONDS)
+      const callerToken = sandboxJwt(URL_TOKEN_MAX_LIFETIME_SECONDS)
       const sandbox = lazySandbox(client, 'sbx', { toolboxUrl: 'http://toolbox.invalid/sandbox-api/sbx', accessToken: callerToken })
       const duplex = await sandbox.process.connect('proc').attach()
       duplex.close()
@@ -6126,7 +6128,8 @@ describe('toolbox service request shaping', () => {
       ['a credential of another family prefixed to a JWT', (): string => `xyz_${sandboxJwt(60)}`],
       ['a prefixed credential shaped like a JWT', (): string => `dtnv_${sandboxJwt(60)}`],
       ['a long-lived sandbox JWT', (): string => sandboxJwt(3600)],
-      ['a JWT with no exp', (): string => `${segment('{"alg":"ES256"}')}.${segment('{"sub":"sbx"}')}.${segment('signature')}`],
+      ['a JWT with no exp', (): string => `${segment('{"alg":"ES256"}')}.${segment('{"sub":"sbx","iat":1900000000}')}.${segment('signature')}`],
+      ['a JWT with no iat', (): string => `${segment('{"alg":"ES256"}')}.${segment(`{"sub":"sbx","exp":${Math.floor(Date.now() / 1000) + 60}}`)}.${segment('signature')}`],
       ['an opaque token', (): string => 'caller-sandbox-token'],
     ])('in a browser, refuses to put %s held by the handle in the URL', async (_name, token) => {
       // Given a browser and a handle that cannot mint, holding that credential.
@@ -6149,22 +6152,47 @@ describe('toolbox service request shaping', () => {
     })
   })
 
-  it('shortLivedSandboxToken takes only a JWT whose exp is at most the URL limit away', () => {
+  describe('shortLivedSandboxToken', () => {
     const segment = (text: string): string => Buffer.from(text).toString('base64url')
     const jwt = (payload: string): string => `${segment('{"alg":"ES256"}')}.${segment(payload)}.${segment('s')}`
-    const now = 1_900_000_000_000
-    const exp = now / 1000
-    expect(shortLivedSandboxToken(jwt(`{"exp":${exp + URL_TOKEN_MAX_REMAINING_SECONDS}}`), now)).toBe(true)
-    expect(shortLivedSandboxToken(jwt(`{"exp":${exp + URL_TOKEN_MAX_REMAINING_SECONDS + 1}}`), now)).toBe(false)
-    expect(shortLivedSandboxToken(jwt(`{"exp":${exp - 10}}`), now)).toBe(true)
-    expect(shortLivedSandboxToken(jwt(`{"exp":"${exp}"}`), now)).toBe(false)
-    expect(shortLivedSandboxToken(jwt('[1]'), now)).toBe(false)
-    expect(shortLivedSandboxToken(jwt('not json'), now)).toBe(false)
-    expect(shortLivedSandboxToken(`${jwt(`{"exp":${exp}}`)}.extra`, now)).toBe(false)
-    expect(shortLivedSandboxToken(`${segment('{"typ":"JWT"}')}.${segment(`{"exp":${exp}}`)}.${segment('s')}`, now)).toBe(false)
-    for (const prefix of ['dtn_', 'dtn1_', 'dtnv_', 'dtno_', 'dtnf_', 'abc_', 'abc1_']) {
-      expect(shortLivedSandboxToken(prefix + jwt(`{"exp":${exp}}`), now)).toBe(false)
-    }
+    const iat = 1_900_000_000
+    const minted = (lifetime: number): string => jwt(`{"iat":${iat},"exp":${iat + lifetime}}`)
+
+    afterEach(() => jest.restoreAllMocks())
+
+    it('bounds the lifetime exp - iat, inclusive at the URL limit', () => {
+      expect(shortLivedSandboxToken(minted(60))).toBe(true)
+      expect(shortLivedSandboxToken(minted(URL_TOKEN_MAX_LIFETIME_SECONDS))).toBe(true)
+      expect(shortLivedSandboxToken(minted(URL_TOKEN_MAX_LIFETIME_SECONDS + 1))).toBe(false)
+      expect(shortLivedSandboxToken(minted(0))).toBe(false)
+      expect(shortLivedSandboxToken(minted(-60))).toBe(false)
+    })
+
+    it('refuses a 24 h token in its last 200 seconds', () => {
+      // Given a token minted for 24 h, with the local clock 200 s before its expiry.
+      jest.spyOn(Date, 'now').mockReturnValue((iat + 86_400 - 200) * 1000)
+      // Then its remaining time does not make it short-lived.
+      expect(shortLivedSandboxToken(minted(86_400))).toBe(false)
+    })
+
+    it.each([['10 minutes behind', -600], ['10 minutes ahead', 600]])('accepts a 60 s token with the local clock %s', (_name, skewSeconds) => {
+      jest.spyOn(Date, 'now').mockReturnValue((iat + skewSeconds) * 1000)
+      expect(shortLivedSandboxToken(minted(60))).toBe(true)
+    })
+
+    it('refuses a token without numeric iat and exp, a malformed one, and every API credential prefix', () => {
+      expect(shortLivedSandboxToken(jwt(`{"exp":${iat + 60}}`))).toBe(false)
+      expect(shortLivedSandboxToken(jwt(`{"iat":${iat}}`))).toBe(false)
+      expect(shortLivedSandboxToken(jwt(`{"iat":"${iat}","exp":${iat + 60}}`))).toBe(false)
+      expect(shortLivedSandboxToken(jwt(`{"iat":${iat},"exp":"${iat + 60}"}`))).toBe(false)
+      expect(shortLivedSandboxToken(jwt('[1]'))).toBe(false)
+      expect(shortLivedSandboxToken(jwt('not json'))).toBe(false)
+      expect(shortLivedSandboxToken(`${minted(60)}.extra`)).toBe(false)
+      expect(shortLivedSandboxToken(`${segment('{"typ":"JWT"}')}.${segment(`{"iat":${iat},"exp":${iat + 60}}`)}.${segment('s')}`)).toBe(false)
+      for (const prefix of ['dtn_', 'dtn1_', 'dtnv_', 'dtno_', 'dtnf_', 'abc_', 'abc1_']) {
+        expect(shortLivedSandboxToken(prefix + minted(60))).toBe(false)
+      }
+    })
   })
 
   it.each([
