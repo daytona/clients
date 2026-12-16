@@ -1,0 +1,38 @@
+sdk-typescript/tests/create-wait-outcomes.test.ts
+  s_fe55f8bcfce54b::t_2fe3228a739b4b 1-16,18-21,23-41
+  s_d211af74f3a688::t_00a87c03db7092 17,22
+sdk-typescript/src/v2/clientCreate.ts
+  s_d211af74f3a688::t_a3e926f9ae90f6 129
+  s_fe55f8bcfce54b::t_0e1283c5d54fac 6,74-77,103,126-128
+sdk-typescript/tests/create-terminal-state.test.ts
+  s_d211af74f3a688::t_a3e926f9ae90f6 150-171
+  s_fe55f8bcfce54b::t_c7eacd609006d4 1-111,129-149,172-176,178-180,182-207
+  s_d211af74f3a688::t_00a87c03db7092 177,181
+  s_fe55f8bcfce54b::t_2fe3228a739b4b 112-128
+sdk-typescript/tests/create-wait-failures.test.ts
+  s_fe55f8bcfce54b::t_c7eacd609006d4 6,59,73-78
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1b70951263e581e7474df819e794b03dc3f3c475",
+  "prompts": {},
+  "sessions": {
+    "s_d211af74f3a688": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af9eaaffeMEYL5qzgSuZ8Kw",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_fe55f8bcfce54b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae917affe6kFB6Z7X5JEBEZ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

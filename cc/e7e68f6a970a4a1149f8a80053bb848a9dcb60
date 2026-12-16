@@ -1,0 +1,29 @@
+upgrade/python/src/daytona_upgrade/gpu_creates.py
+  s_4e32ac63a3d5ac::t_fc29c4d0578968 40
+  s_4e32ac63a3d5ac::t_ac3871368a30b9 41-43
+upgrade/scripts/gen-guide.mjs
+  s_4e32ac63a3d5ac::t_fc29c4d0578968 58
+changelog.d/upgrade-gpu-create.added.md
+  s_4e32ac63a3d5ac::t_ac3871368a30b9 4-5
+  s_4e32ac63a3d5ac::t_fc29c4d0578968 3
+upgrade/MIGRATION.md
+  s_4e32ac63a3d5ac::t_fc29c4d0578968 119,132
+upgrade/typescript/src/gpu-create.ts
+  s_4e32ac63a3d5ac::t_fc29c4d0578968 92-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cce7e68f6a970a4a1149f8a80053bb848a9dcb60",
+  "prompts": {},
+  "sessions": {
+    "s_4e32ac63a3d5ac": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9a354a64ffezriJej3i4ofr6R",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

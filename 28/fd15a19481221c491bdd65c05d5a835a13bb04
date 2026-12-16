@@ -1,0 +1,51 @@
+sdk-go/create_from_build.go
+  s_2d53c3b9c6eb68::t_46445c9d55a626 93,95-96
+  s_2d53c3b9c6eb68::t_5cf95cbd3e95e3 38
+  s_2d53c3b9c6eb68::t_c491d702294bfe 33-35,39-40,43,81-90,98-103
+  s_2d53c3b9c6eb68::t_d0ae71ed4d6d23 97
+  s_2d53c3b9c6eb68::t_08b8b91975256a 36-37
+  s_2d53c3b9c6eb68::t_0e479254cae591 41-42
+  s_2d53c3b9c6eb68::t_4ad0d8a6ccc024 91-92,94
+sdk-go/create_from_build_wait_test.go
+  s_2d53c3b9c6eb68::t_9a5576948b6973 64,68-69
+sdk-go/create_from_build_budget_errors_test.go
+  s_2d53c3b9c6eb68::t_64d5e93cca45e8 133-136
+  s_2d53c3b9c6eb68::t_d82ad9d1f50920 8,18-95
+  s_2d53c3b9c6eb68::t_9a5576948b6973 1-6,9-17,124-132,137-194
+  s_2d53c3b9c6eb68::t_ff9fd9b8e6f9ec 7,96-123
+sdk-go/create_from_build_budget.go
+  s_2d53c3b9c6eb68::t_29871dd2a41375 63-65
+  s_2d53c3b9c6eb68::t_c491d702294bfe 1-9,11-16,21-22,50-53,57-62,66-67,70-71,74,76-82,85-88
+  s_2d53c3b9c6eb68::t_46445c9d55a626 10,23-49,68-69
+  s_2d53c3b9c6eb68::t_08b8b91975256a 17-20,54-56
+  s_2d53c3b9c6eb68::t_0e479254cae591 83-84
+  s_2d53c3b9c6eb68::t_3e7714a04e6446 72-73,75
+sdk-go/create_from_build_budget_test.go
+  s_2d53c3b9c6eb68::t_d0ae71ed4d6d23 108-112,119-122
+  s_2d53c3b9c6eb68::t_07fc41302bdbe7 221
+  s_2d53c3b9c6eb68::t_4c9d0ca9a33f3f 1-23,25-36,38-46,48-49,55-64,66-86,92-107,123-155,160-161,167-201,206-220,222-242,248-252
+  s_2d53c3b9c6eb68::t_e546268dbe9927 24,65
+  s_2d53c3b9c6eb68::t_46445c9d55a626 156-159,202-205
+  s_2d53c3b9c6eb68::t_ac4fe391998e43 162-166
+  s_2d53c3b9c6eb68::t_a8e05aa17898ae 37,47,50-54,87-91,243-247
+  s_2d53c3b9c6eb68::t_9a5576948b6973 113-118
+sdk-go/images_ready.go
+  s_2d53c3b9c6eb68::t_46445c9d55a626 104,106,109,125,127,130-144,146-171,174
+  s_2d53c3b9c6eb68::t_c491d702294bfe 99-103,145
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "28fd15a19481221c491bdd65c05d5a835a13bb04",
+  "prompts": {},
+  "sessions": {
+    "s_2d53c3b9c6eb68": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae4317ffeCzlm5nsZPewCHH",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

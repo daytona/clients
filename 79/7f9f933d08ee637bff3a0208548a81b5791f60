@@ -1,0 +1,31 @@
+upgrade/MIGRATION.md
+  s_60f09fdc50f530::t_1d11a61df47362 119,132
+upgrade/typescript/src/gpu-create.ts
+  s_60f09fdc50f530::t_35dacb9bf10f88 113-114,132-134,136
+upgrade/python/src/daytona_upgrade/gpu_creates.py
+  s_60f09fdc50f530::t_1d11a61df47362 39-42
+  s_60f09fdc50f530::t_35dacb9bf10f88 75-77,79
+upgrade/mapping/gpu-parity-cases.json
+  s_60f09fdc50f530::t_35dacb9bf10f88 59-63
+  s_60f09fdc50f530::t_3e89ca1a88d002 58
+upgrade/scripts/gen-guide.mjs
+  s_60f09fdc50f530::t_1d11a61df47362 57
+changelog.d/upgrade-gpu-create.added.md
+  s_60f09fdc50f530::t_1d11a61df47362 3
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "797f9f933d08ee637bff3a0208548a81b5791f60",
+  "prompts": {},
+  "sessions": {
+    "s_60f09fdc50f530": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99c8aa00ffezshLDdx2Q4D4fO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

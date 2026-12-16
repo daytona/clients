@@ -1,0 +1,32 @@
+sdk-ruby/lib/daytona/util.rb
+  s_c5ce68ac930bf2::t_cd43e88d4e6121 108-126
+  s_c5ce68ac930bf2::t_1f40666a5bc1ca 6,127
+  s_c5ce68ac930bf2::t_d4151d51a19632 128-129
+sdk-ruby/lib/daytona/computer_use.rb
+  s_c5ce68ac930bf2::t_37da9c4bbe5511 855-863,871
+sdk-ruby/lib/daytona/process.rb
+  s_c5ce68ac930bf2::t_d75bad1f2ff5fa 269-270,274,532,536
+sdk-ruby/lib/daytona/sandbox_nodes.rb
+  s_c5ce68ac930bf2::t_d75bad1f2ff5fa 533-535
+sdk-ruby/spec/daytona/path_ids_spec.rb
+  s_c5ce68ac930bf2::t_7a05889680b1cb 155-165
+  s_c5ce68ac930bf2::t_5b90906d7142da 1-78,80-137,139-154,166-207
+  s_c5ce68ac930bf2::t_e5619ef8b7a666 138
+  s_c5ce68ac930bf2::t_1f40666a5bc1ca 79
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "20395bbe1457543de3638626542269cac33661fb",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

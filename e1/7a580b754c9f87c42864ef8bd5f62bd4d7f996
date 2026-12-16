@@ -1,0 +1,39 @@
+sdk-python/tests/test_gpu_create.py
+  s_1440d40b492e34::t_ac66f778687ea9 27-44,48,63-65,219-248
+  s_1440d40b492e34::t_d079e70911c16b 161
+sdk-go/sandbox_json_test.go
+  s_1440d40b492e34::t_c773b043556338 24,54-55,57-58,95,107-110
+sdk-python/src/daytona/v2/sandbox.py
+  s_1440d40b492e34::t_bf2b6ec1ebed9d 548-552
+sdk-python/tests/fixtures/sandbox-handle-json.json
+  s_1440d40b492e34::t_a49a39fe39c1dd 2,19,56,183-201
+  s_1440d40b492e34::t_bbc4df94164ac4 202
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_1440d40b492e34::t_43aee71c08b9ab 821-826
+sdk-python/src/daytona/v2/daytona.py
+  s_1440d40b492e34::t_bf2b6ec1ebed9d 702-714,752-753,943,1045-1046
+sdk-python/README.md
+  s_1440d40b492e34::t_911076a6726037 1233-1277
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_1440d40b492e34::t_43aee71c08b9ab 442-454
+sdk-typescript/tests/handle-json-fixture.test.ts
+  s_1440d40b492e34::t_8e7704dcb94da6 14,16,53-54,94-95,105-106
+sdk-python/tests/test_handle_json_fixture.py
+  s_1440d40b492e34::t_4ec19880973202 58-59,82,94-95,111,113-115
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e17a580b754c9f87c42864ef8bd5f62bd4d7f996",
+  "prompts": {},
+  "sessions": {
+    "s_1440d40b492e34": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9ace88b4ffeALfBK52apeet43",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

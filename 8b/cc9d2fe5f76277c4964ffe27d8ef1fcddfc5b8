@@ -1,0 +1,22 @@
+upgrade/typescript/src/gpu-create.ts
+  s_60f09fdc50f530::t_77fe53777f370b 152-157
+  s_60f09fdc50f530::t_5ebadca2dcaa20 158
+upgrade/typescript/tests/gpu-create-suggestions.test.ts
+  s_60f09fdc50f530::t_2fdf0e18956f9f 194-207
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8bcc9d2fe5f76277c4964ffe27d8ef1fcddfc5b8",
+  "prompts": {},
+  "sessions": {
+    "s_60f09fdc50f530": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99c8aa00ffezshLDdx2Q4D4fO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+sdk-go/pkg/daytona/process.go
+  s_c5ce68ac930bf2::t_203591fee1b0c2 555-560,873,1139-1141
+  s_c5ce68ac930bf2::t_054e64caee1677 869-872
+sdk-go/pkg/daytona/process_path_ids_test.go
+  s_c5ce68ac930bf2::t_c1ae915528519d 252-253
+  s_c5ce68ac930bf2::t_db0cfec2b77f6e 236-241,251,254-281
+  s_c5ce68ac930bf2::t_b1ac9abcbd3496 92-97,150-151,153-155,171,196,215,283
+  s_c5ce68ac930bf2::t_a22036ace61dbb 111-125,130,286,288
+  s_c5ce68ac930bf2::t_054e64caee1677 242-245
+  s_c5ce68ac930bf2::t_0a731f1c9f44d2 282,284
+sdk-go/pkg/daytona/path_segment.go
+  s_c5ce68ac930bf2::t_a22036ace61dbb 10,17-19,33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "810dd99fd74fab6d1beae32a84e4ed57728f099f",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

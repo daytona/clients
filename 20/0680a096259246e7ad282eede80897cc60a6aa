@@ -1,0 +1,19 @@
+sdk-python/tests/test_build_create_budget_errors.py
+  s_d29069ef052923::t_f98c498d26ddff 12-18
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "200680a096259246e7ad282eede80897cc60a6aa",
+  "prompts": {},
+  "sessions": {
+    "s_d29069ef052923": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d864038fcffeYD2DB7RYwnVELi",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

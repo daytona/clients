@@ -1,0 +1,77 @@
+AGENTS.md
+  s_f0a2e6f866a838::t_ab9a30556b4ed0 1124-1133
+changelog.d/build-wait-in-create-budget.changed.md
+  s_f0a2e6f866a838::t_c70b61e8352d4b 1-11
+sdk-go/README.md
+  s_f0a2e6f866a838::t_f8631185cdefa3 396-398,401-412
+sdk-go/create_from_build.go
+  s_f0a2e6f866a838::t_6732769d567ea2 33-51,85-87,95-118
+sdk-go/create_from_build_budget.go
+  s_f0a2e6f866a838::t_ebefb715638390 1-88
+sdk-go/create_from_build_budget_errors_test.go
+  s_f0a2e6f866a838::t_458cb6d2b7d6b7 1-221
+sdk-go/create_from_build_budget_test.go
+  s_f0a2e6f866a838::t_d46fb7c64711c4 1-258
+sdk-go/create_from_build_import_test.go
+  s_f0a2e6f866a838::t_86ee16399e6109 1-79
+sdk-go/create_from_build_wait_test.go
+  s_f0a2e6f866a838::t_126f9bcc0861c9 64,67-69
+sdk-go/images_ready.go
+  s_f0a2e6f866a838::t_c591348692bc46 99-104,106,109,125,127,130-171,174
+sdk-python/README.md
+  s_f0a2e6f866a838::t_a30f710775b625 963-966,974-983
+sdk-python/src/daytona/v2/_build_budget.py
+  s_f0a2e6f866a838::t_fecf65fad0eac0 1-47
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_833c1eb8994dda::t_b2c8f0ce325bb1 338-340,344-348,353-363
+sdk-python/src/daytona/v2/daytona.py
+  s_833c1eb8994dda::t_de3b17b050e43e 47,849-851,855-859,864-874,916-917,945-953,963-967,969-970,998-1001,1022
+sdk-python/src/daytona/v2/services.py
+  s_f0a2e6f866a838::t_aabc6d383dc7ac 44,257-267,686-687,717,720-721,726-729,758,760,766,771-774,779-780
+sdk-python/tests/test_build_create_budget.py
+  s_f0a2e6f866a838::t_467d88fddc74a3 1-225
+sdk-python/tests/test_build_create_budget_errors.py
+  s_f0a2e6f866a838::t_c6bacb5ce77b0f 1-118
+sdk-typescript/README.md
+  s_f0a2e6f866a838::t_65d70801ca8738 789-792,800-809
+sdk-typescript/src/v2/Daytona.ts
+  s_f0a2e6f866a838::t_67fd72b53a30e7 369-382
+sdk-typescript/src/v2/Images.ts
+  s_f0a2e6f866a838::t_76241e70b80e07 282-293
+sdk-typescript/src/v2/artifactOptions.ts
+  s_f0a2e6f866a838::t_4a41c7a1696b8a 47,49-53,56,66,92-93
+sdk-typescript/src/v2/clientCreate.ts
+  s_f0a2e6f866a838::t_f39caff0c8e670 156,162,165-173,182-185,189-197,199,206-214,217-221,223-224,230-232
+sdk-typescript/tests/artifact-deadlines.test.ts
+  s_f0a2e6f866a838::t_6f33da35225caa 15,24,56-79
+sdk-typescript/tests/artifact-observations.test.ts
+  s_f0a2e6f866a838::t_c5db85f2c46e4d 1-48
+sdk-typescript/tests/build-create-budget.test.ts
+  s_f0a2e6f866a838::t_c1c30a87de6e61 1-292
+sdk-typescript/tests/build-create-import.test.ts
+  s_f0a2e6f866a838::t_0a49d798f6cf85 1-64
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "6986636e57df8914fe359d43252b3535fca238be",
+  "prompts": {},
+  "sessions": {
+    "s_833c1eb8994dda": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_da0286099ffeYFSjpIyImYSekL",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_f0a2e6f866a838": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85eba61effeNzvM1rDHgd1b4e",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

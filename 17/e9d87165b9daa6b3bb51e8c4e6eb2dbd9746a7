@@ -1,0 +1,25 @@
+upgrade/mapping/gpu-parity-cases.json
+  s_60f09fdc50f530::t_77fe53777f370b 82-85
+  s_60f09fdc50f530::t_e77cf9dcae2a03 86-87
+upgrade/python/src/daytona_upgrade/gpu_creates.py
+  s_60f09fdc50f530::t_77fe53777f370b 130-133,136-145
+  s_60f09fdc50f530::t_76601fd85a2470 146
+upgrade/python/tests/test_gpu_create_suggestions.py
+  s_60f09fdc50f530::t_2fdf0e18956f9f 263-270
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "17e9d87165b9daa6b3bb51e8c4e6eb2dbd9746a7",
+  "prompts": {},
+  "sessions": {
+    "s_60f09fdc50f530": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99c8aa00ffezshLDdx2Q4D4fO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

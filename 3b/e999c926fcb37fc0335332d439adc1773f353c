@@ -1,0 +1,23 @@
+sdk-typescript/src/Process.ts
+  s_c5ce68ac930bf2::t_186aa206ca03a8 428-429,440,585
+sdk-typescript/src/__tests__/Process.pathIds.server.test.ts
+  s_c5ce68ac930bf2::t_8bcea8181436ee 181
+  s_c5ce68ac930bf2::t_be7f0422a468c2 179-180,185-206
+  s_c5ce68ac930bf2::t_87ae394ad7f14e 207-208
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3be999c926fcb37fc0335332d439adc1773f353c",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

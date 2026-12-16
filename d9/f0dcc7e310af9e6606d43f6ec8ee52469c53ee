@@ -1,0 +1,21 @@
+AGENTS.md
+  s_b6f582e1b85723::t_d6cebda1b9f362 221-224
+docs/adr/0001-sdk-parity.md
+  s_b6f582e1b85723::t_78198875ca9c71 147-154
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d9f0dcc7e310af9e6606d43f6ec8ee52469c53ee",
+  "prompts": {},
+  "sessions": {
+    "s_b6f582e1b85723": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d865461f8ffeKYbYO4QYollM4u",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

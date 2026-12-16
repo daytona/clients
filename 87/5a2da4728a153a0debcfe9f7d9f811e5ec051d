@@ -1,0 +1,26 @@
+cli/internal/mcp/apitools/request.go
+  s_51ce47bd84a824::t_b38787f9c5dfa8 105,136
+cli/README.md
+  s_51ce47bd84a824::t_54c28b10c4ebfa 714-717
+cli/internal/mcp/apitools/errors.go
+  s_51ce47bd84a824::t_699eddb1f38268 114,116
+  s_51ce47bd84a824::t_b38787f9c5dfa8 30-35,168-172
+cli/internal/mcp/apitools/integration_idempotency_test.go
+  s_51ce47bd84a824::t_7aeb40d704d8a9 7,13,79-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "875a2da4728a153a0debcfe9f7d9f811e5ec051d",
+  "prompts": {},
+  "sessions": {
+    "s_51ce47bd84a824": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8aa2627affepWShIPPPYcCFuO",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

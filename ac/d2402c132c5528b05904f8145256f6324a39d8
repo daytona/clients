@@ -1,0 +1,25 @@
+sdk-typescript/package.json
+  s_f57e787c201cb7::t_a72490b51db170 112
+sdk-typescript/scripts/v0-imports.mjs
+  s_f57e787c201cb7::t_43ea69e0c76cbf 1-46
+sdk-typescript/scripts/v0-imports.test.mjs
+  s_f57e787c201cb7::t_6755d553cda95d 1-58
+sdk-typescript/scripts/bundle-v0.mjs
+  s_f57e787c201cb7::t_c7854272bed366 10,108-112,115-119
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "acd2402c132c5528b05904f8145256f6324a39d8",
+  "prompts": {},
+  "sessions": {
+    "s_f57e787c201cb7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d81cf101effejMquPL6dyUXKVk",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

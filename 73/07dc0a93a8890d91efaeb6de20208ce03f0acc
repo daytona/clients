@@ -1,0 +1,34 @@
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_2f1591aeca2ba5::t_4ae36e4899960b 327-328
+sdk-python/src/daytona/v2/daytona.py
+  s_8898cd8a2a49aa::t_5fe2a00bf9b1f2 823-824
+  s_8898cd8a2a49aa::t_cae2edd3d00db2 898-900
+sdk-python/tests/test_build_create_budget.py
+  s_8898cd8a2a49aa::t_37183aca4df83b 86,155,172-209,211,221,225
+sdk-python/tests/test_build_create_budget_errors.py
+  s_8898cd8a2a49aa::t_37183aca4df83b 67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7307dc0a93a8890d91efaeb6de20208ce03f0acc",
+  "prompts": {},
+  "sessions": {
+    "s_2f1591aeca2ba5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867f15bbffeOhc6ja1mHVB3kl",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_8898cd8a2a49aa": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af5bcdffeKEqq0Dk3PUmsea",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

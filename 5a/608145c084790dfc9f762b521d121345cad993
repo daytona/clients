@@ -1,0 +1,40 @@
+sdk-typescript/tests/sandbox-capacity-retry.test.ts
+  s_06d70df979b6e4::t_480b5860861a96 6-7,54-55
+  s_06d70df979b6e4::t_640908937501c7 22-27,36,40,44-46,83-105
+  s_06d70df979b6e4::t_fe05cc98dd0808 8-10,17
+  s_06d70df979b6e4::t_2802ed7f1173ec 1-5,11-16,18-21,28-35,37-39,41-43,47-53,56-82,106
+sdk-typescript/tests/create-hold.test.ts
+  s_06d70df979b6e4::t_877a3550eacd15 12,35,39
+sdk-typescript/tests/sandbox-capacity-budget.test.ts
+  s_06d70df979b6e4::t_51742c3667a594 1-116
+sdk-typescript/tests/unit.test.ts
+  s_06d70df979b6e4::t_f07b16bb781e74 885,1010,1013,1016,3577,3622,3694,10349,10684-10685,10703-10704
+  s_06d70df979b6e4::t_20b0b6d7a8388a 10378
+sdk-typescript/src/v2/sandboxCapacityRetry.ts
+  s_06d70df979b6e4::t_abcd13f5783673 24
+  s_06d70df979b6e4::t_0bcd49d39f3a16 1-23,25-50
+sdk-typescript/tests/malformed-responses.test.ts
+  s_06d70df979b6e4::t_f07b16bb781e74 309-310,312
+sdk-typescript/tests/gpu-create.test.ts
+  s_06d70df979b6e4::t_f07b16bb781e74 54
+  s_06d70df979b6e4::t_fc83160e98ce78 108
+sdk-typescript/src/v2/clientCreate.ts
+  s_06d70df979b6e4::t_0bcd49d39f3a16 24,30
+  s_06d70df979b6e4::t_abcd13f5783673 39-41,45-46,48-49,51,113-114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5a608145c084790dfc9f762b521d121345cad993",
+  "prompts": {},
+  "sessions": {
+    "s_06d70df979b6e4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86aeb198ffeZg7M6KuMa47IPK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

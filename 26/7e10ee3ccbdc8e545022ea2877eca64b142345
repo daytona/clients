@@ -1,0 +1,35 @@
+sdk-python/src/daytona/v2/computer_use_types.py
+  s_23e8dea06bdbc8::t_d8194cc8862f2d 204-209
+sdk-typescript/src/v2/ComputerUseTypes.ts
+  s_23e8dea06bdbc8::t_d8194cc8862f2d 361-365
+sdk-go/desktop.go
+  s_23e8dea06bdbc8::t_d8194cc8862f2d 44-49
+sdk-go/desktop_test.go
+  s_23e8dea06bdbc8::t_0d09989b5ef6dd 47-49,54
+  s_23e8dea06bdbc8::t_d997a70dab9844 50-53
+sdk-typescript/tests/desktop-create.test.ts
+  s_23e8dea06bdbc8::t_0d09989b5ef6dd 7,240-249
+  s_23e8dea06bdbc8::t_161e0c94fbed91 250-255
+sdk-go/computer_use.go
+  s_23e8dea06bdbc8::t_d8194cc8862f2d 42-44
+sdk-typescript/src/v2/desktop.ts
+  s_23e8dea06bdbc8::t_d8194cc8862f2d 40-45
+sdk-python/src/daytona/v2/desktop.py
+  s_23e8dea06bdbc8::t_d8194cc8862f2d 42-48
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "267e10ee3ccbdc8e545022ea2877eca64b142345",
+  "prompts": {},
+  "sessions": {
+    "s_23e8dea06bdbc8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d99fe08c9ffeADUoKQbMgJCWcz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

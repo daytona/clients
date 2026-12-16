@@ -1,0 +1,19 @@
+cli/cmd/sandbox_actions.go
+  s_f2c69f08312cfe::t_85620b9ca746fe 120
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5f20dac1773cc2c296720ac52dea4f62eaf3c29b",
+  "prompts": {},
+  "sessions": {
+    "s_f2c69f08312cfe": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867ed84effejfvQslS6Jczgt2",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

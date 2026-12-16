@@ -1,0 +1,29 @@
+sdk-go/README.md
+  s_d75f7e3e9eaefa::t_05b0a7973a413c 353-355
+changelog.d/image-build-history.added.md
+  s_d75f7e3e9eaefa::t_05b0a7973a413c 4-13
+cli/README.md
+  s_d75f7e3e9eaefa::t_05b0a7973a413c 268-269
+sdk-typescript/README.md
+  s_d75f7e3e9eaefa::t_05b0a7973a413c 407-409
+changelog.d/cli-image-builds.added.md
+  s_d75f7e3e9eaefa::t_05b0a7973a413c 2-5
+sdk-python/README.md
+  s_d75f7e3e9eaefa::t_05b0a7973a413c 474-476
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d229fa197c85b0ab5e1758ac460c9eee74cebd28",
+  "prompts": {},
+  "sessions": {
+    "s_d75f7e3e9eaefa": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daadf6126ffe3keSVxi6JeSEk6",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

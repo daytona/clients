@@ -1,0 +1,21 @@
+sdk-typescript/src/v2/sandboxTransitionRetry.ts
+  s_06d70df979b6e4::t_0bcd49d39f3a16 7,16-23,58
+sdk-typescript/src/v2/readRetry.ts
+  s_06d70df979b6e4::t_0bcd49d39f3a16 28-32,36
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ba267a77c4cdae2027e5135a3cb6b867c1183389",
+  "prompts": {},
+  "sessions": {
+    "s_06d70df979b6e4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86aeb198ffeZg7M6KuMa47IPK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

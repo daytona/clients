@@ -1,0 +1,30 @@
+changelog.d/mcp-state-resolved-sandbox.fixed.md
+  s_8ba8f055d97f68::t_915f95a2a48cd3 8-10
+cli/internal/mcp/httpserve/sandbox_test.go
+  s_8ba8f055d97f68::t_c40146206497fe 112-117,127,183-204
+  s_8ba8f055d97f68::t_58780b0b2d374a 205
+cli/internal/mcp/tools/metadata.go
+  s_8ba8f055d97f68::t_9185185b9f555d 99
+cli/internal/mcp/httpserve/sandbox.go
+  s_8ba8f055d97f68::t_75bcb887cd173e 230-231,233
+cli/internal/mcp/tools/runtime.go
+  s_8ba8f055d97f68::t_9185185b9f555d 145-150
+mcp/sandboxtools/api.go
+  s_8ba8f055d97f68::t_468931308e411f 90-93
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "202b0e9614c822ac4fa8421e21418a6b4eaf6866",
+  "prompts": {},
+  "sessions": {
+    "s_8ba8f055d97f68": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca0ffeF5Qxtl7fYjI2hK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

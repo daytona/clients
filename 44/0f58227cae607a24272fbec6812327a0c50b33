@@ -1,0 +1,27 @@
+sdk-go/create_from_build.go
+  s_2f1591aeca2ba5::t_3b37657afd284c 43-44,85-86
+sdk-go/create_from_build_import_test.go
+  s_2f1591aeca2ba5::t_936ea2c06bfde5 1-79
+sdk-go/create_from_build_budget_test.go
+  s_2f1591aeca2ba5::t_3b37657afd284c 218
+sdk-go/create_from_build_budget_errors_test.go
+  s_2f1591aeca2ba5::t_3b37657afd284c 81,172
+sdk-go/create_from_build_wait_test.go
+  s_2f1591aeca2ba5::t_b4fc44224efcc1 67
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "440f58227cae607a24272fbec6812327a0c50b33",
+  "prompts": {},
+  "sessions": {
+    "s_2f1591aeca2ba5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d867f15bbffeOhc6ja1mHVB3kl",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

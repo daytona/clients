@@ -1,0 +1,14 @@
+changelog.d/cli-no-redirects.changed.md
+  h_e7759ddd73fa65 3-4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d809214bc6c7695e5c7dca9f520a786a361e8b08",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
