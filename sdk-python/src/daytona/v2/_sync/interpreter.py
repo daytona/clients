@@ -112,7 +112,11 @@ class InterpreterService:
         context by handle, ``to_json()`` identity or id; an id needs
         ``language``. ``isolated=True`` runs in a throwaway context. ``env``
         applies to context-free and isolated runs; a context takes its
-        environment when it is created.
+        environment when it is created. The language's shared context keeps
+        the environment of the run that started it: a later context-free run
+        with a different non-empty ``env`` raises
+        :class:`~daytona.v2.errors.UnsupportedOperationError` (400) and the
+        code does not run.
 
         A context's working directory is fixed when it is created, like its
         environment: ``cwd`` sets it for an isolated run's throwaway context,

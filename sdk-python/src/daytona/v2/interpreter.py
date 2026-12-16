@@ -24,7 +24,13 @@ from ._core import (
     wait_budget,
 )
 from ._transport import AsyncTransport
-from .errors import DaytonaError, KernelUnavailableError, SessionEndedError, create_error
+from .errors import (
+    DaytonaError,
+    KernelUnavailableError,
+    SessionEndedError,
+    UnsupportedOperationError,
+    create_error,
+)
 from .process import (
     TIMED_OUT_LOG_PAGE_LIMIT,
     AsyncProcessHandle,
@@ -92,30 +98,33 @@ def _session_identity(value: object, *, requested_id: Optional[str] = None) -> t
     return context_id, kernel
 
 
+# The sandbox reports no error code for a code run it ends ``failed``, only
+# the reason on its ``setup`` channel. These are the reasons that are not a
+# kernel that could not be provisioned or started.
 _CONTEXT_ENDED_LINE = re.compile(
     r"^code run failed: (?:interpreter context .+ has ended: |session .+ was deleted)"
 )
+_FIXED_BY_CONTEXT_LINE = re.compile(r"^code run failed: (?:cwd|env) on code executions is fixed when ")
 
 
-def _context_ended(setup: str) -> bool:
-    """Whether a failed run's ``setup`` channel says its context had ended.
-
-    The sandbox reports no error code for a run it ends ``failed``, only the
-    reason on ``setup``: a run queued in an explicit context whose kernel
-    exited, or that was deleted, ends there with its ``SESSION_ENDED`` message.
-    """
-    return any(_CONTEXT_ENDED_LINE.match(line.strip()) for line in setup.splitlines())
-
-
-def _setup_failure(process_id: str, setup: str) -> KernelUnavailableError | SessionEndedError:
+def _setup_failure(
+    process_id: str, setup: str
+) -> KernelUnavailableError | SessionEndedError | UnsupportedOperationError:
     """A code run that ended ``failed``: the code did not run. Its ``setup``
     channel carries the reason (as TypeScript's ``setupFailure``): its context
-    had ended (``SESSION_ENDED``), or the sandbox could not provision, start
-    or reach the kernel (``KERNEL_UNAVAILABLE``)."""
+    had ended (``SESSION_ENDED``); its ``cwd`` or ``env`` differed from the
+    context's, found once a concurrent run had created the language's shared
+    context (``UNSUPPORTED_OPERATION``); or the sandbox could not provision,
+    start or reach the kernel (``KERNEL_UNAVAILABLE``)."""
     diagnostic = setup.strip() or "the sandbox reported no setup diagnostic"
     message = f"the interpreter did not run the code (process {process_id}): {diagnostic}"
-    if _context_ended(setup):
+    lines = [line.strip() for line in setup.splitlines()]
+    if any(_CONTEXT_ENDED_LINE.match(line) for line in lines):
         return SessionEndedError(message, status_code=410, code=codes.SESSION_ENDED, source="SDK")
+    if any(_FIXED_BY_CONTEXT_LINE.match(line) for line in lines):
+        return UnsupportedOperationError(
+            message, status_code=400, code=codes.UNSUPPORTED_OPERATION, source="SDK"
+        )
     return KernelUnavailableError(message, status_code=503, code=codes.KERNEL_UNAVAILABLE, source="SDK")
 
 
@@ -390,7 +399,11 @@ class AsyncInterpreterService:
         context by handle, ``to_json()`` identity or id; an id needs
         ``language``. ``isolated=True`` runs in a throwaway context. ``env``
         applies to context-free and isolated runs; a context takes its
-        environment when it is created.
+        environment when it is created. The language's shared context keeps
+        the environment of the run that started it: a later context-free run
+        with a different non-empty ``env`` raises
+        :class:`~daytona.v2.errors.UnsupportedOperationError` (400) and the
+        code does not run.
 
         A context's working directory is fixed when it is created, like its
         environment: ``cwd`` sets it for an isolated run's throwaway context,

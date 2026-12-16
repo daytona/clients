@@ -90,7 +90,10 @@ const (
 	// codeInterruptGrace is how long a run is waited for after its interrupt:
 	// longer than the sandbox's own 10 s grace before it kills a TypeScript or
 	// JavaScript kernel that ignores the interrupt, so the caller gets that
-	// signaled result rather than a timed-out one.
+	// signaled result rather than a timed-out one. The sandbox ends the run only
+	// once the killed kernel is reaped, which usually takes a second or two but
+	// is bounded only at about 12 s more, so a stalled reap can still outlast
+	// this wait and the run is then reported timed out.
 	codeInterruptGrace = 15 * time.Second
 	// codeInterruptRetryWindow is how long an interrupt the sandbox refuses
 	// (an older sandbox, before the run reached its kernel) is retried.

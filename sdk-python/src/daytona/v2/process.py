@@ -80,7 +80,10 @@ from .types import (
 # How long the SDK waits for a code execution to stop after interrupting it.
 # Longer than the sandbox's own 10 s grace before it kills a TypeScript or
 # JavaScript kernel that ignores the interrupt, so the caller gets that
-# ``signaled`` result rather than a ``timed_out`` one.
+# ``signaled`` result rather than a ``timed_out`` one. The sandbox ends the run
+# only once the killed kernel is reaped, which usually takes a second or two
+# but is bounded only at about 12 s more, so a stalled reap can still outlast
+# this wait and the run is then reported ``timed_out``.
 INTERRUPT_GRACE_SECONDS = 15.0
 # How long an interrupt the sandbox refuses (an older sandbox, before the
 # execution reached its kernel) keeps being retried.

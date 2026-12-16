@@ -1415,7 +1415,8 @@ one.
 
 `sandbox.runCode()` is the root alias of `interpreter.run()`. Runs without an
 explicit context share one per-language interpreter state inside the sandbox,
-and that state's `env` is fixed when it is first created. Pass `isolated: true`
+and that state's `env` is fixed when it is first created (a later run with a
+different non-empty `env` throws `UnsupportedOperationError`). Pass `isolated: true`
 for a throwaway run or use `createContext({ language, contextId, cwd, env })` /
 `connectContext()` / `listContexts()` for an independent named context. Select a
 context with `run(code, { context })`: a handle, its `toJSON()` identity (an

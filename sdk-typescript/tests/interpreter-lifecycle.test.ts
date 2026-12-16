@@ -90,6 +90,25 @@ describe('a run queued in an explicit context that ended', () => {
   })
 })
 
+const CWD_FIXED = 'cwd on code executions is fixed when the kernel session is created; create an explicit session for a different cwd'
+const ENV_FIXED = 'env on code executions is fixed when the implicit kernel session is created; create an explicit session for a different env'
+
+describe('a run refused for a cwd or env its context does not have', () => {
+  // The shared context was created by a concurrent first run after this run
+  // was submitted: the sandbox refuses it with a setup line, not a 400.
+  it.each([CWD_FIXED, ENV_FIXED])('throws UnsupportedOperationError for %s', async (reason) => {
+    const { interpreter } = service([{ reason: 'failed' }], [frame('1', 'setup', `code run failed: ${reason}\n`)])
+
+    const error = await rejection(interpreter.run('print(1)', { cwd: '/elsewhere' }))
+
+    expect(error).toBeInstanceOf(UnsupportedOperationError)
+    expect(error).not.toBeInstanceOf(KernelUnavailableError)
+    expect(error).toMatchObject({ statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
+    expect(error.message).toContain(reason)
+    expect(error.message).toContain('proc-1')
+  })
+})
+
 describe('the working directory of a code run', () => {
   it('is set on an isolated run\'s context, not on the run', async () => {
     const { transport, interpreter } = service([{ reason: 'exited', exitCode: 0 }], [])

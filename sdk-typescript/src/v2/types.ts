@@ -1617,6 +1617,13 @@ export interface InterpreterRunOptions {
    * directory, use `createContext({ cwd })`.
    */
   readonly cwd?: string
+  /**
+   * Environment of a context-free or isolated run; a context takes its
+   * environment when it is created. The language's shared context keeps the
+   * environment of the run that started it: a later context-free run with a
+   * different non-empty `env` throws `UnsupportedOperationError` (400) and
+   * the code does not run.
+   */
   readonly env?: Readonly<Record<string, string>>
   /**
    * Caller wait budget in seconds; omitted or `0` waits unbounded. It is

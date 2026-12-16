@@ -1687,7 +1687,8 @@ partial-success contract and reports those entries in the returned `errors`
 
 `sandbox.run_code()` is the root alias of `interpreter.run()`. Runs without an
 explicit context share one per-language interpreter state inside the sandbox,
-and that state's `env` is fixed when it is first created. Pass `isolated=True`
+and that state's `env` is fixed when it is first created (a later run with a
+different non-empty `env` raises `UnsupportedOperationError`). Pass `isolated=True`
 for a throwaway run or use `create_context(language=..., context_id=None,
 cwd=None, env=None)` / `connect_context()` / `list_contexts()` for an
 independent named context. Select a context with `run(..., context=...)`: a

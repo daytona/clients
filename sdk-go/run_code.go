@@ -48,7 +48,10 @@ type RunCodeOptions struct {
 	Cwd string
 	// Env sets environment variables for implicit or isolated runs. Nil omits env;
 	// an empty non-nil map sends {}. An explicit context takes its environment
-	// at creation and rejects even an empty Env map.
+	// at creation and rejects even an empty Env map. The language's shared
+	// context keeps the environment of the run that started it: a later
+	// context-free run with a different non-empty Env returns
+	// ErrUnsupportedOperation (400) and the code does not run.
 	Env map[string]string
 	// Timeout bounds queueing, setup and execution; expiry interrupts the kernel.
 	// Zero waits indefinitely while keeping the client's setup request timeout.

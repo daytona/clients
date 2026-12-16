@@ -92,8 +92,14 @@ func (o *runCodeOutput) appendError(payload string) error {
 var contextEndedLine = regexp.MustCompile(
 	`^code run failed: (?:interpreter context .+ has ended: |session .+ was deleted)`)
 
+// fixedByContextLine is the setup line of a run the sandbox ended failed
+// because its cwd or env differed from its context's, found once a concurrent
+// run had created the language's shared context.
+var fixedByContextLine = regexp.MustCompile(`^code run failed: (?:cwd|env) on code executions is fixed when `)
+
 // setupFailure is the error of a run that ended failed, so the code did not
-// run: ErrSessionEnded when its context had ended, else ErrKernelUnavailable
+// run: ErrSessionEnded when its context had ended, ErrUnsupportedOperation
+// when its cwd or env differed from the context's, else ErrKernelUnavailable
 // (the sandbox could not provision, start or reach the kernel).
 func (o *runCodeOutput) setupFailure(processID string) error {
 	setup := o.setup.String()
@@ -102,10 +108,15 @@ func (o *runCodeOutput) setupFailure(processID string) error {
 		diagnostic = "the sandbox reported no setup diagnostic"
 	}
 	message := "the interpreter did not run the code (process " + processID + "): " + diagnostic
+	var lines []string
 	for line := range strings.Lines(setup) {
-		if contextEndedLine.MatchString(strings.TrimSpace(line)) {
-			return newSDKError(CodeSessionEnded, 410, message)
-		}
+		lines = append(lines, strings.TrimSpace(line))
+	}
+	if slices.ContainsFunc(lines, contextEndedLine.MatchString) {
+		return newSDKError(CodeSessionEnded, 410, message)
+	}
+	if slices.ContainsFunc(lines, fixedByContextLine.MatchString) {
+		return newSDKError(CodeUnsupportedOperation, 400, message)
 	}
 	return newSDKError(CodeKernelUnavailable, 503, message)
 }

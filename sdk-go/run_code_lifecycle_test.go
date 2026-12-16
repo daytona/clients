@@ -139,3 +139,36 @@ func TestRunCode_whenInterruptedWaitsPastTheKernelKillGrace(t *testing.T) {
 	require.Equal(t, "/processes/p/wait", requests[2].Path)
 	require.Equal(t, "15000", requests[2].Query.Get("timeoutMs"))
 }
+
+func TestRunCode_whenRefusedForACwdOrEnvItsContextDoesNotHave(t *testing.T) {
+	// The shared context was created by a concurrent first run after this run
+	// was submitted: the sandbox refuses it with a setup line, not a 400.
+	for _, reason := range []string{
+		"cwd on code executions is fixed when the kernel session is created; " +
+			"create an explicit session for a different cwd",
+		"env on code executions is fixed when the implicit kernel session is created; " +
+			"create an explicit session for a different env",
+	} {
+		t.Run(reason, func(t *testing.T) {
+			// Given
+			fake := newFakeServer(t, interpreterSetupFailedRoutes(t, []any{
+				map[string]any{
+					"cursor": "1", "timestamp": 1, "channel": "setup", "data": "code run failed: " + reason + "\n",
+				},
+			}))
+			sandbox := interpreterTestSandbox(t, fake)
+			// When
+			result, err := sandbox.RunCode(t.Context(), "print(1)", &RunCodeOptions{Cwd: "/elsewhere"})
+			// Then
+			require.ErrorIs(t, err, ErrUnsupportedOperation)
+			require.NotErrorIs(t, err, ErrKernelUnavailable)
+			var sdkErr *Error
+			require.ErrorAs(t, err, &sdkErr)
+			require.Equal(t, SourceSDK, sdkErr.Source)
+			require.Equal(t, http.StatusBadRequest, sdkErr.StatusCode)
+			require.Contains(t, sdkErr.Message, reason)
+			require.Contains(t, sdkErr.Message, "process p")
+			require.Equal(t, ProcessReasonFailed, result.Process.Reason)
+		})
+	}
+}

@@ -278,3 +278,51 @@ async def test_a_cwd_other_than_the_contexts_surfaces_the_sandboxs_refusal() -> 
     assert len(transport.specs) == 1
     body = transport.specs[0].json_body
     assert isinstance(body, dict) and body["cwd"] == "/elsewhere"
+
+
+CWD_FIXED = (
+    "cwd on code executions is fixed when the kernel session is created; "
+    "create an explicit session for a different cwd"
+)
+ENV_FIXED = (
+    "env on code executions is fixed when the implicit kernel session is created; "
+    "create an explicit session for a different env"
+)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("reason", [CWD_FIXED, ENV_FIXED])
+async def test_a_run_refused_for_a_cwd_or_env_its_context_does_not_have_raises_unsupported_operation(
+    reason: str,
+) -> None:
+    # The shared context was created by a concurrent first run after this
+    # run was submitted: the sandbox refuses it with a setup line, not a 400.
+    interpreter, _ = _service(
+        _setup_failed_run(frames=[_frame("1", "setup", f"code run failed: {reason}\n")])
+    )
+
+    with pytest.raises(UnsupportedOperationError) as raised:
+        await interpreter.run("print(1)", cwd="/elsewhere")
+
+    error = raised.value
+    assert not isinstance(error, KernelUnavailableError)
+    assert (error.status_code, error.code, error.source) == (400, "UNSUPPORTED_OPERATION", "SDK")
+    assert reason in error.message
+    assert "proc-1" in error.message
+
+
+def test_the_sync_client_raises_unsupported_operation_too() -> None:
+    from daytona.v2._bridge import SyncBridge
+    from daytona.v2._sync.interpreter import InterpreterService
+
+    async_service, _ = _service(
+        _setup_failed_run(frames=[_frame("1", "setup", f"code run failed: {CWD_FIXED}\n")])
+    )
+    bridge = SyncBridge(name="InterpreterService")
+    try:
+        with pytest.raises(UnsupportedOperationError) as raised:
+            InterpreterService(async_service, bridge).run("print(1)", cwd="/elsewhere")  # type: ignore[arg-type]
+    finally:
+        bridge.close()
+
+    assert CWD_FIXED in raised.value.message

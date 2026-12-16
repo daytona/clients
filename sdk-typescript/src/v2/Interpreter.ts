@@ -18,7 +18,7 @@ import type {
   WaitResult,
 } from './types.js'
 import type * as toolbox from './gen/toolbox-types.js'
-import { DaytonaError, KernelUnavailableError, SessionEndedError, createDaytonaError } from './errors/DaytonaError.js'
+import { DaytonaError, KernelUnavailableError, SessionEndedError, UnsupportedOperationError, createDaytonaError } from './errors/DaytonaError.js'
 import { interpreterCode, interpreterLanguage, secondsToMs } from './ProcessWire.js'
 import { envelopeList, interpreterSessionFromWire, malformedResponse } from './toolboxModels.js'
 import { assertInternal, INTERNAL } from './internal.js'
@@ -42,7 +42,10 @@ const SHELL_SESSION_KERNEL = 'shell'
  * How long the SDK waits for a code execution to stop after interrupting it:
  * longer than the sandbox's own 10 s grace before it kills a TypeScript or
  * JavaScript kernel that ignores the interrupt, so the caller gets that
- * `signaled` result rather than a `timed_out` one.
+ * `signaled` result rather than a `timed_out` one. The sandbox ends the run
+ * only once the killed kernel is reaped, which usually takes a second or two
+ * but is bounded only at about 12 s more, so a stalled reap can still outlast
+ * this wait and the run is then reported `timed_out`.
  */
 const INTERRUPT_GRACE_MS = 15_000
 /** How long an interrupt the sandbox refuses (an older sandbox, before the execution reached its kernel) keeps being retried. */
@@ -54,6 +57,12 @@ const INTERRUPT_RETRY_MS = 250
  * deleted. The sandbox reports no error code for such a run, only this line.
  */
 const CONTEXT_ENDED_LINE = /^code run failed: (?:interpreter context .+ has ended: |session .+ was deleted)/
+/**
+ * The setup line of a run the sandbox ended `failed` because its `cwd` or
+ * `env` differed from its context's, found once a concurrent run had created
+ * the language's shared context.
+ */
+const FIXED_BY_CONTEXT_LINE = /^code run failed: (?:cwd|env) on code executions is fixed when /
 
 type InterpreterTask<T> = (timeout: number | undefined) => Promise<T>
 
@@ -313,14 +322,19 @@ async function collectResult(
 /**
  * A code run that ended `failed`: the code did not run. Its `setup` channel
  * carries the reason (as Python's `_setup_failure`): its context had ended
- * (`SESSION_ENDED`), or the sandbox could not provision, start or reach the
- * kernel (`KERNEL_UNAVAILABLE`).
+ * (`SESSION_ENDED`); its `cwd` or `env` differed from the context's
+ * (`UNSUPPORTED_OPERATION`); or the sandbox could not provision, start or
+ * reach the kernel (`KERNEL_UNAVAILABLE`).
  */
-function setupFailure(processId: string, setup: string): KernelUnavailableError | SessionEndedError {
+function setupFailure(processId: string, setup: string): KernelUnavailableError | SessionEndedError | UnsupportedOperationError {
   const diagnostic = setup.trim() || 'the sandbox reported no setup diagnostic'
   const message = `the interpreter did not run the code (process ${processId}): ${diagnostic}`
-  if (setup.split(/\r?\n/).some((line) => CONTEXT_ENDED_LINE.test(line.trim()))) {
+  const lines = setup.split(/\r?\n/).map((line) => line.trim())
+  if (lines.some((line) => CONTEXT_ENDED_LINE.test(line))) {
     return new SessionEndedError(message, { statusCode: 410, code: 'SESSION_ENDED', source: 'SDK' })
+  }
+  if (lines.some((line) => FIXED_BY_CONTEXT_LINE.test(line))) {
+    return new UnsupportedOperationError(message, { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
   }
   return new KernelUnavailableError(message, { statusCode: 503, code: 'KERNEL_UNAVAILABLE', source: 'SDK' })
 }
