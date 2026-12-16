@@ -154,5 +154,27 @@ RSpec.describe 'credential precedence', :real_dotenv do
       expect(headers['Authorization']).to eq("Bearer #{caller_key}")
       expect(headers).not_to have_key('X-Daytona-Organization-ID')
     end
+
+    context 'when authenticating with a JWT' do
+      let(:config) { Daytona::Config.new(jwt_token: caller_jwt, organization_id: caller_org, api_url:) }
+
+      it 'is sent on API requests' do
+        expect(wire(jwt_token: caller_jwt, organization_id: caller_org)).to eq(["Bearer #{caller_jwt}", caller_org])
+      end
+
+      it 'is sent on toolbox requests' do
+        headers = sandbox.process.toolbox_api.api_client.default_headers
+
+        expect(headers['Authorization']).to eq("Bearer #{caller_jwt}")
+        expect(headers['X-Daytona-Organization-ID']).to eq(caller_org)
+      end
+
+      it 'is sent on node toolbox requests' do
+        headers = sandbox.nodes[1].process.toolbox_api.api_client.default_headers
+
+        expect(headers['Authorization']).to eq("Bearer #{caller_jwt}")
+        expect(headers['X-Daytona-Organization-ID']).to eq(caller_org)
+      end
+    end
   end
 end
