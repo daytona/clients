@@ -1716,8 +1716,9 @@ runs out during the run, the SDK interrupts the kernel (like ^C) and waits up
 to about 15 more seconds for the run to stop before returning the interrupted
 result, so a run can take up to about 15 seconds longer than `timeout` (up to
 about 25 when an older sandbox cannot take the interrupt at once and the SDK
-keeps retrying it). A run interrupted before it reached its kernel (still
-starting, or queued) ends at once with `process.reason == "signaled"` and does
+keeps retrying it). A run already submitted to the sandbox but interrupted
+before it reached its kernel (the kernel still starting, or the run waiting in
+the sandbox behind a run from another client) ends at once with `process.reason == "signaled"` and does
 not run; a TypeScript or JavaScript kernel that ignores the interrupt for 10
 seconds is killed, and the run ends `signaled` with the kernel's state lost.
 Cancelling the task that awaits a run (`AsyncDaytona`) closes the request in flight without

@@ -1610,7 +1610,7 @@ export interface InterpreterRunOptions {
   /**
    * The working directory of the context the run creates: an `isolated`
    * run's throwaway context, or the language's shared context when this
-   * context-free run starts it (its first run in the sandbox). A context's
+   * context-free run starts it (the language's first context-free run). A context's
    * directory is fixed when it is created: against one that already exists,
    * omit `cwd` or pass that context's directory; a different one throws
    * `UnsupportedOperationError` (400) and the code does not run. For another
@@ -1629,9 +1629,10 @@ export interface InterpreterRunOptions {
    * Caller wait budget in seconds; omitted or `0` waits unbounded. It is
    * enforced client-side and covers the whole run:
    *
-   * - Time queued behind another run in the same context counts. A run whose
-   *   budget runs out while queued returns a result with `process.reason`
-   *   `'timed_out'` without starting, and nothing is interrupted.
+   * - Time queued in the SDK behind another run of this client in the same
+   *   context counts. A run whose budget runs out while queued in the SDK
+   *   returns a result with `process.reason` `'timed_out'` without being
+   *   submitted, and nothing is interrupted.
    * - The setup requests (creating an `isolated` run's throwaway context, then
    *   submitting the code) are bounded by the budget left. One that outlives
    *   it throws `ClientTimeoutError` (408, `REQUEST_TIMEOUT`), and an isolated
@@ -1643,9 +1644,10 @@ export interface InterpreterRunOptions {
    *   before returning the interrupted result, so a run can take up to about
    *   15 seconds longer than `timeoutSeconds` (up to about 25 when an older
    *   sandbox cannot take the interrupt at once and the SDK keeps retrying
-   *   it). A run that has not reached its kernel yet (the kernel is still
-   *   starting, or the run is queued) ends at once with `process.reason`
-   *   `'signaled'` and does not run. A TypeScript or JavaScript kernel that
+   *   it). A run already submitted to the sandbox that has not reached its
+   *   kernel yet (the kernel is still starting, or the run waits in the
+   *   sandbox behind a run from another client) ends at once with
+   *   `process.reason` `'signaled'` and does not run. A TypeScript or JavaScript kernel that
    *   has not stopped the run 10 seconds after the interrupt is killed by the
    *   sandbox: the run ends `'signaled'`, the kernel's state is lost, and its
    *   context follows the rule for a kernel that stopped (see

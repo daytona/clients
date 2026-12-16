@@ -40,7 +40,7 @@ type RunCodeOptions struct {
 	Isolated bool
 	// Cwd is the working directory of the context the run creates: an Isolated
 	// run's throwaway context, or the language's shared context when this
-	// context-free run starts it (its first run in the sandbox). A context's
+	// context-free run starts it (the language's first context-free run). A context's
 	// directory is fixed when it is created: against one that already exists,
 	// leave Cwd empty or name that context's directory; a different one returns
 	// ErrUnsupportedOperation (400) and the code does not run. For another
@@ -56,8 +56,9 @@ type RunCodeOptions struct {
 	// Timeout bounds queueing, setup and execution; expiry interrupts the kernel.
 	// Zero waits indefinitely while keeping the client's setup request timeout.
 	// WaitForever, NoTimeout and durations above the timer maximum remove both bounds.
-	// A run whose Timeout ends while it is queued returns ProcessReasonTimedOut
-	// without starting, and nothing is interrupted. The setup requests (creating
+	// A run whose Timeout ends while it is queued in the SDK, behind another run
+	// of this client in the same context, returns ProcessReasonTimedOut without
+	// being submitted, and nothing is interrupted. The setup requests (creating
 	// an Isolated run's throwaway context, then submitting the code) are bounded
 	// by the Timeout left: one that outlives it returns ErrClientTimeout, and an
 	// Isolated run whose context creation used up the Timeout returns
@@ -66,9 +67,10 @@ type RunCodeOptions struct {
 	// during the run, the SDK interrupts the kernel (like ^C) and waits up to
 	// about 15 more seconds for the run to stop, so a run can take about 15
 	// seconds longer than Timeout (up to about 25 when an older sandbox cannot
-	// take the interrupt at once and the SDK keeps retrying it). A run that has
-	// not reached its kernel yet (the kernel is still starting, or the run is
-	// queued) ends at once with ProcessReasonSignaled and does not run. A
+	// take the interrupt at once and the SDK keeps retrying it). A run already
+	// submitted to the sandbox that has not reached its kernel yet (the kernel
+	// is still starting, or the run waits in the sandbox behind a run from
+	// another client) ends at once with ProcessReasonSignaled and does not run. A
 	// TypeScript or JavaScript kernel that has not stopped the run 10 seconds
 	// after the interrupt is killed by the sandbox: the run ends
 	// ProcessReasonSignaled, the kernel's state is lost, and its context

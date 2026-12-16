@@ -685,7 +685,7 @@ export class InterpreterService {
    * A context's working directory is fixed when it is created, like its
    * environment: `cwd` sets it for an isolated run's throwaway context, and
    * for a context-free run only when that run starts the language's shared
-   * context (its first run in the sandbox). Against a context that already
+   * context (the language's first context-free run). Against a context that already
    * exists, `cwd` must be omitted or name that context's directory: a
    * different one throws `UnsupportedOperationError` (400) and the code does
    * not run. For another directory, create a context with
