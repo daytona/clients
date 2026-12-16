@@ -41,9 +41,25 @@ export const ROOT_CONFIG_ROUTING: { readonly [TKey in keyof Required<DaytonaConf
   maxResponseBytes: 'v2',
   otelEnabled: 'both',
   otelApi: 'v2',
+  otelPackagesDir: 'v0',
   connectionPoolMaxsize: 'v2',
   sharedHub: 'v2',
   events: 'v2',
+}
+
+/**
+ * `otelPackagesDir` as the v0 client takes it: unset, or an absolute directory
+ * path (POSIX, a Windows drive path or a UNC path, the 0.x SDK's own rule). A
+ * relative path would resolve against the working directory, which the 0.x
+ * SDK's OpenTelemetry lookup never uses, so it is refused before v0 loads.
+ */
+export function v0OtelPackagesDir(config: DaytonaConfig): string | undefined {
+  const dir: unknown = config.otelPackagesDir
+  if (dir === undefined || dir === null) return undefined
+  if (typeof dir !== 'string' || !/^(?:\/|[A-Za-z]:[\\/]|\\\\)/.test(dir)) {
+    throw badRequest('otelPackagesDir must be an absolute directory path')
+  }
+  return dir
 }
 
 /** The same text as the Python SDK's DeprecationWarning (parity). */
@@ -87,6 +103,7 @@ export const ROOT_CONFIG_KEYS = optionKeys<DaytonaConfig>()({
   maxResponseBytes: true,
   otelEnabled: true,
   otelApi: true,
+  otelPackagesDir: true,
   connectionPoolMaxsize: true,
   sharedHub: true,
   events: true,

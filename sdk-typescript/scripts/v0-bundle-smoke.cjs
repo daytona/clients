@@ -16,6 +16,7 @@
 //   - `Daytona().v0` is the bundled v0 `Daytona` itself, loaded synchronously on
 //     first access and the same instance after, from CJS and ESM consumers;
 //   - `otelEnabled` reaches v0 and the OpenTelemetry SDK v0 loads is installed;
+//   - `otelPackagesDir` reaches v0, which loads OpenTelemetry from that directory;
 //   - `@daytona/sdk/v0` does not export the client: `require` gets an
 //     error naming the root form, and ESM sees no `Daytona` export;
 //   - the bundle is the pinned release (when a tag is given);
@@ -68,6 +69,39 @@ for (const [otelEnabled, expected] of [
     child(['-e', `const { Daytona } = require('@daytona/sdk'); const d = new Daytona({ apiKey: 'k', otelEnabled: ${otelEnabled} }); console.log(d.v0.volume.constructor.name, ${OTEL_LOADED}); d.close().then(() => process.exit(0))`]),
     expected,
     `d.v0 with otelEnabled: ${otelEnabled}: the OpenTelemetry SDK did not load as expected (not forwarded to v0, or not installed with @daytona/sdk)`,
+  )
+}
+// `otelPackagesDir` reaches v0 too. The child hides the OpenTelemetry packages
+// from the installed SDK's own location (as a bundle that drops that location
+// would), so v0 finds them only through the directory the root passes on:
+// this project's, whose node_modules holds them. Without it, building d.v0
+// fails naming the missing package.
+const HIDE_OTEL_FROM_SDK = [
+  "const Module = require('node:module'); const createRequire = Module.createRequire;",
+  "const missing = (id) => Object.assign(new Error(`Cannot find module '${id}'`), { code: 'MODULE_NOT_FOUND' });",
+  'Module.createRequire = (base) => {',
+  '  const from = createRequire(base);',
+  "  if (!String(base).includes('/node_modules/@daytona/sdk/')) return from;",
+  "  const hidden = (id) => { if (String(id).startsWith('@opentelemetry/')) throw missing(id); return from(id) };",
+  "  hidden.resolve = (id, options) => { if (String(id).startsWith('@opentelemetry/')) throw missing(id); return from.resolve(id, options) };",
+  '  return hidden;',
+  '};',
+].join('\n')
+for (const [packagesDir, expected] of [
+  [true, 'built true'],
+  [false, 'refused'],
+]) {
+  assert.equal(
+    child(['-e', [
+      HIDE_OTEL_FROM_SDK,
+      "const { Daytona } = require('@daytona/sdk');",
+      `const d = new Daytona({ apiKey: 'k', otelEnabled: true${packagesDir ? ', otelPackagesDir: process.cwd()' : ''} });`,
+      `try { void d.v0.volume; console.log('built', ${OTEL_LOADED}) }`,
+      "catch (error) { console.log(/could not be loaded at runtime/.test(String(error && error.message)) ? 'refused' : String(error)) }",
+      'd.close().then(() => process.exit(0))',
+    ].join('\n')]),
+    expected,
+    `d.v0 with otelPackagesDir ${packagesDir ? 'set' : 'unset'}: the OpenTelemetry SDK did not load from the expected location (otelPackagesDir not forwarded to v0?)`,
   )
 }
 

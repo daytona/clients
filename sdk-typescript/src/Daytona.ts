@@ -28,7 +28,7 @@ import {
   registerErrorClasses,
 } from './errors.js'
 import type { DaytonaConfig } from './types.js'
-import { V0_API_URL, snapshotConfig, v0ApiUrl, warnTargetDeprecated } from './root-config.js'
+import { V0_API_URL, snapshotConfig, v0ApiUrl, v0OtelPackagesDir, warnTargetDeprecated } from './root-config.js'
 
 export { DEFAULT_V2_API_URL }
 export { V0_API_URL, ROOT_CONFIG_ROUTING, TARGET_DEPRECATION, resetTargetDeprecationWarningForTests } from './root-config.js'
@@ -271,6 +271,7 @@ export class Daytona {
     // v0 truth-tests it; refused here as the v2 client refuses it.
     const otelEnabled: unknown = this.config.otelEnabled
     if (otelEnabled != null && typeof otelEnabled !== 'boolean') throw badRequest('otelEnabled must be a boolean')
+    const otelPackagesDir = v0OtelPackagesDir(this.config)
     let V0Daytona: V0DaytonaConstructor | undefined
     try {
       const module = this.loadV0Module()
@@ -289,10 +290,13 @@ export class Daytona {
       organizationId: this.config.organizationId,
       target: this.config.target,
       apiUrl: v0ApiUrl(),
-      // Python parity (`otel_enabled` reaches v0 too). v0 at v0.240.0 has no
+      // Python parity (`otel_enabled` reaches v0 too). v0 at v0.241.0 has no
       // pool-size field and takes its timeout in its own unit, so
       // connectionPoolMaxsize / requestTimeoutSeconds stay v2-only (ROOT_CONFIG_ROUTING).
       ...(this.config.otelEnabled === undefined ? {} : { otelEnabled: this.config.otelEnabled }),
+      // TypeScript only: where v0 also looks for the OpenTelemetry packages it
+      // loads at run time (Python's v0 imports them as usual).
+      ...(otelPackagesDir === undefined ? {} : { otelPackagesDir }),
     })
   }
 }

@@ -299,6 +299,7 @@ describe('root Daytona client', () => {
         projectId: 'proj',
         requestTimeoutSeconds: 5,
         otelEnabled: true,
+        otelPackagesDir: '/srv/app',
         connectionPoolMaxsize: 4,
       }), () => ({ RootOnlyClientV0: FakeV0Daytona }))
     void root.v0
@@ -313,6 +314,41 @@ describe('root Daytona client', () => {
     }
     expect(instance.config.otelEnabled).toBe(true)
   })
+
+  it('passes otelPackagesDir to the v0 client as given, and leaves it out when unset', () => {
+    for (const dir of ['/srv/app', '/srv/app/', 'C:\\app', 'D:/app', '\\\\server\\share\\app']) {
+      const root = setV0ModuleLoaderForTests(new Daytona({ apiKey: 'key', otelPackagesDir: dir }), () => ({ RootOnlyClientV0: FakeV0Daytona }))
+      expect((root.v0 as unknown as FakeV0Daytona).config.otelPackagesDir).toBe(dir)
+    }
+    for (const config of [{ apiKey: 'key' }, { apiKey: 'key', otelPackagesDir: null }, { apiKey: 'key', otelPackagesDir: undefined }]) {
+      const root = setV0ModuleLoaderForTests(new Daytona(config), () => ({ RootOnlyClientV0: FakeV0Daytona }))
+      expect(Object.keys((root.v0 as unknown as FakeV0Daytona).config)).not.toContain('otelPackagesDir')
+    }
+  })
+
+  it('reads otelPackagesDir once, when the client is built: later edits to the config object have no effect', () => {
+    const config = { apiKey: 'key', otelPackagesDir: '/srv/app' }
+    const root = setV0ModuleLoaderForTests(new Daytona(config), () => ({ RootOnlyClientV0: FakeV0Daytona }))
+    config.otelPackagesDir = 'relative'
+    expect((root.v0 as unknown as FakeV0Daytona).config.otelPackagesDir).toBe('/srv/app')
+  })
+
+  it.each([['relative'], ['./node_modules'], [''], ['~/app'], ['app\\dir'], [42], [true], [{ path: '/srv/app' }]])(
+    'refuses otelPackagesDir %j as BadRequestError before loading v0',
+    (dir) => {
+      const loader = jest.fn(() => ({ RootOnlyClientV0: FakeV0Daytona }))
+      const root = setV0ModuleLoaderForTests(new Daytona({ apiKey: 'key', otelPackagesDir: dir as string }), loader)
+      expect(() => root.v0).toThrow(expect.objectContaining({
+        name: 'BadRequestError',
+        message: 'otelPackagesDir must be an absolute directory path',
+        statusCode: 400,
+        code: 'BAD_REQUEST',
+        source: 'SDK',
+      }) as Error)
+      expect(loader).not.toHaveBeenCalled()
+      expect(FakeV0Daytona.instances).toHaveLength(0)
+    },
+  )
 
   it('d.v0 is the real v0 client: loaded synchronously on first access, the same instance after', () => {
     process.env.DAYTONA_API_URL = 'https://ignored.example'

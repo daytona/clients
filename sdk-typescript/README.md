@@ -50,6 +50,7 @@ const daytona = new Daytona({
   // organizationId: 'org-id', // v0 only
   // target: 'eu', // deprecated, v0 only: pass `target` per d.v0 create instead
   // otelEnabled: true,
+  // otelPackagesDir: __dirname, // v0 only: where d.v0 also loads OpenTelemetry from
   // connectionPoolMaxsize: 32,
 })
 
@@ -239,6 +240,20 @@ your own module so the bundler can resolve it:
 ```ts
 import * as otel from '@opentelemetry/api'
 const daytona = new Daytona({ otelEnabled: true, otelApi: otel })
+```
+
+With `otelEnabled`, `daytona.v0` (the 0.x client) loads the OpenTelemetry
+SDK at run time: from where `@daytona/sdk` is installed, then from
+`otelPackagesDir` when you set it, then from where your app's entry script
+resolves its dependencies, never from the working directory on its own. Set
+`otelPackagesDir` to an absolute directory whose `node_modules` (or a parent's)
+holds those packages when your bundle does not keep the SDK's location and runs
+from another directory, for example under a function runtime or a process
+manager. It is read only from this object; a relative path is refused when
+`daytona.v0` is first used.
+
+```ts
+const daytona = new Daytona({ otelEnabled: true, otelPackagesDir: __dirname })
 ```
 
 ### Regions and safe create retries
