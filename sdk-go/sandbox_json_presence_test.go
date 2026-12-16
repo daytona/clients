@@ -40,6 +40,7 @@ func TestSandboxToJSON_whenDetailReportsEmptyValues_preservesPresence(t *testing
 	require.JSONEq(t, `{
 		"sandboxId":"sbx", "name":"", "cpu":0, "cpuMax":2, "memory":0, "memoryMax":2,
 		"disk":0, "diskMax":4, "labels":{}, "persistent":false, "region":"region-a",
+		"memoryMib":0, "memoryMaxMib":2048, "diskMib":0, "diskMaxMib":4096,
 		"sandboxClass":"unknown", "rawSandboxClass":"future-class", "state":"unknown", "rawState":"future-status",
 		"image":{"id":"img_1","name":""}, "snapshot":{"id":"snap_1"},
 		"user":"", "error":"", "forkedFrom":"", "reservationId":"", "imageBuildId":"",

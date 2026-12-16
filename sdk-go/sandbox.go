@@ -173,6 +173,8 @@ func cloneSandboxInfo(info SandboxInfo) SandboxInfo {
 	out.Resources.CPUMax = clonePointer(info.Resources.CPUMax)
 	out.Resources.MemoryMaxGiB = clonePointer(info.Resources.MemoryMaxGiB)
 	out.Resources.DiskMaxGiB = clonePointer(info.Resources.DiskMaxGiB)
+	out.Resources.MemoryMaxMiB = clonePointer(info.Resources.MemoryMaxMiB)
+	out.Resources.DiskMaxMiB = clonePointer(info.Resources.DiskMaxMiB)
 	out.LifecyclePolicy = clonePointer(info.LifecyclePolicy)
 	if out.LifecyclePolicy != nil {
 		out.LifecyclePolicy.Timeout = clonePointer(info.LifecyclePolicy.Timeout)

@@ -257,7 +257,13 @@ pattern could re-include something inside it; an unreadable excluded
 directory is skipped. As with `docker build`, a pattern with a syntax error
 (`[a-`) fails the build up front, and one that cannot be compiled into a
 matcher (`foo\q`) fails it only when a path reaches it (exit 2, naming the
-ignore file). The Dockerfile and the ignore file are always uploaded,
+ignore file). The ignore file may be a symbolic link, but it must resolve to
+a regular file inside the context. One that resolves outside it (directly,
+through a linked directory, or as a link that dangles outside it), a link
+loop, or an ignore file that is not a regular file (such as a directory named
+`.dockerignore`) fails the build before it is read (exit 2). A missing ignore
+file, or a link that dangles inside the context, counts as absent: the next
+candidate is used. The Dockerfile and the ignore file are always uploaded,
 even when a pattern matches them. The 1 GiB context limit counts what is
 uploaded. Before any request, a directory context must contain the selected
 Dockerfile (`Dockerfile` by default, or `--dockerfile` inside the context).
@@ -494,9 +500,13 @@ Spark in the region holds one, the create is refused with 503
 The detail view of one sandbox (`sandbox get`, and `create`, `wait` and the
 lifecycle actions when they print the sandbox) shows the class the platform
 reports (`gpu` for passed-through cards; a DGX Spark sandbox is
-expected to report `linux`) and `gpu_count` whenever the API reports a GPU
-count, `0` included; the MCP server's sandbox summaries carry it too. The
-JSON output is the API's, with `gpu_count` as sent.
+expected to report `linux`), `gpu_count` whenever the API reports a GPU
+count, `0` included (a DGX Spark sandbox reports `1`), and `gpu_type`, the
+type the sandbox was placed on (`h100`, or `gb10` for a DGX Spark; with a
+preference list, the type it got), whenever the API reports one: a sandbox
+without GPUs, or a GPU sandbox not yet placed on a machine, has none. The MCP
+server's sandbox summaries carry both. The JSON output is the API's, with
+`gpu_count` and `gpu_type` as sent.
 
 ### Custom roles
 
@@ -801,6 +811,13 @@ Hosted OAuth uses operator settings `DAYTONA_MCP_OAUTH_ISSUER`,
 `DAYTONA_MCP_RELAY_SECRET`. These are
 deployment settings, not ordinary client configuration or part of the
 2.x stability promise. Never put their secret values in client setup.
+`DAYTONA_MCP_POSTHOG_TOKEN` (a PostHog project token) turns on tool-call
+analytics: one `$mcp_tool_call` event per call with the tool name, outcome,
+error category, duration, client name and version, and the caller's user or
+API key ID and organization. It never sends tool arguments, results or error
+text, creates no person profile, and adds no arguments to the tools.
+`DAYTONA_MCP_POSTHOG_HOST` overrides the ingestion host
+(default `https://us.i.posthog.com`). Unset, nothing is sent.
 `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` (exactly `true` or `false`) lists the
 sandbox access scope, `sandboxes-access`, with `offline_access` in the
 protected resource metadata's `scopes_supported` and in the `401` challenge's
@@ -949,7 +966,8 @@ daytona mcp serve --listen 0.0.0.0:8099 \
   mode, and so is every hosted Daytona MCP setting
   (`DAYTONA_MCP_OAUTH_ISSUER`, `DAYTONA_MCP_OAUTH_CLIENT_ID`,
   `DAYTONA_MCP_OAUTH_CLIENT_SECRET`, `DAYTONA_MCP_API_RESOURCE`,
-  `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE`, `DAYTONA_MCP_RELAY_SECRET`): the
+  `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE`, `DAYTONA_MCP_RELAY_SECRET`,
+  `DAYTONA_MCP_POSTHOG_TOKEN`, `DAYTONA_MCP_POSTHOG_HOST`): the
   server exits at startup with an error that names the variable, so an
   environment shared with a hosted Daytona MCP needs those unset here.
 - `--toolbox-upstream HOST=URL` sends a toolbox host's requests to its own
@@ -1079,8 +1097,9 @@ never prompts:
   reference that image was pulled or built from. `--spot`
   selects spot sandboxes and `--spot=false` on-demand ones.
 - Sizes are MiB in the CLI (`--memory`, `--disk`, `--memory-max`,
-  `--disk-max`, and `sandbox search --min-memory` / `--max-disk` …), while
-  the SDKs take GiB (`--memory 2048` is `memory=2` / `memory: 2`). Volume
+  `--disk-max`, and `sandbox search --min-memory` / `--max-disk` …), as in
+  the API, the SDKs and the MCP tools (`--memory 2048` is `memory_mib=2048` /
+  `memoryMib: 2048`). Volume
   sizes are GiB everywhere (`volume create --size-gib`). Linux sandboxes take
   `--cpu` (cores, 1 core = 2 vCPUs); macOS sandboxes take `--cores` (one Mac
   CPU each).

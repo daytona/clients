@@ -1,5 +1,5 @@
 {
-  "_comment": "Shared by the Python, TypeScript and Go suites (sdk-python/tests/test_handle_json_fixture.py, sdk-typescript/tests/handle-json-fixture.test.ts, sdk-go/sandbox_json_test.go): every SDK must serialize this sandbox detail and the GPU sandbox detail, and these create responses (wait 0), to exactly their SandboxHandleJSON (timestamp strings verbatim). A reported gpu_count of 0 (the Linux detail) is kept as 0; an absent one stays absent. A GPU create leaves the class unset until a read reports it.",
+  "_comment": "Shared by the Python, TypeScript and Go suites (sdk-python/tests/test_handle_json_fixture.py, sdk-typescript/tests/handle-json-fixture.test.ts, sdk-go/sandbox_json_test.go): every SDK must serialize this sandbox detail and the GPU sandbox detail, and these create responses (wait 0), to exactly their SandboxHandleJSON (timestamp strings verbatim). A reported gpu_count of 0 (the Linux detail) is kept as 0; an absent one stays absent. A reported gpu_type is kept as given; an absent one (the Linux detail) stays absent. A GPU create leaves the class unset until a read reports it.",
   "detail": {
     "id": "sbx-ts",
     "class": "linux",
@@ -56,6 +56,8 @@
     "cpuMax": 2,
     "memory": 1.5,
     "disk": 2,
+    "memoryMib": 1536,
+    "diskMib": 2048,
     "sandboxClass": "linux",
     "rawSandboxClass": "linux",
     "spot": true,
@@ -100,6 +102,7 @@
     "labels": {},
     "persistent": false,
     "gpu_count": 1,
+    "gpu_type": "h100",
     "toolbox_proxy_url": "https://proxy.example/sandboxes"
   },
   "gpuHandleJson": {
@@ -113,10 +116,13 @@
     "cpuMax": 8,
     "memory": 64,
     "disk": 100,
+    "memoryMib": 65536,
+    "diskMib": 102400,
     "sandboxClass": "gpu",
     "rawSandboxClass": "gpu",
     "persistent": false,
-    "gpuCount": 1
+    "gpuCount": 1,
+    "gpuType": "h100"
   },
   "createResponses": [
     {

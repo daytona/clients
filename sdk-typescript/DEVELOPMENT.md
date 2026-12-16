@@ -179,9 +179,17 @@ the read allows the hold plus a few seconds of slack. Positive artifact-get
 budgets repeat holds capped at 60 seconds and pause up to one second after an early
 non-terminal response; omitted or zero budgets send one default hold.
 
-All create sizing lives in `resources`. GiB values must convert to whole MiB
-without rounding, and sandbox readback divides MiB by 1024 exactly. Public
-models use readonly camelCase fields and SDK-owned types. Construction of
+All create sizing lives in `resources` (`Resources`, `MacosResources`).
+Memory and disk use integer MiB (`memoryMib`, `memoryMaxMib`, `diskMib`,
+`diskMaxMib`), from 1 to 2147483647. macOS has only `memoryMib` and `diskMib`,
+with minimums of 4096 and 81920 respectively. MiB range and unit-agreement
+checks raise `BadRequestError` in the SDK before any request, including before
+a build; desktop resource floors are enforced by the API, which returns a
+server `BadRequestError` when they are not met.
+Sandbox reads expose the exact MiB sizes reported by the API.
+`SandboxHandleJSON` includes known MiB fields and omits unreported sizes.
+Public models use readonly
+camelCase fields and SDK-owned types. Construction of
 `Sandbox`, `Image`, `Snapshot`, `ImagesService`, `SnapshotsService`,
 `VolumesService`, `SecretsService`, `ReservationsService`, `MacModelsService`,
 `PortsService`, `DockerService` and `SandboxVolumesService` requires the

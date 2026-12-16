@@ -18,7 +18,7 @@ from pathlib import Path
 from threading import Event
 
 from . import _context_upload
-from ._image_source import utf8_path
+from ._image_source import names_other_path, utf8_path
 from .errors import TransferCancelledError, create_error
 
 
@@ -52,7 +52,9 @@ class _Entry:
                         "SDK",
                     )
                 object.__setattr__(self, "link_target", target)
-            elif not (stat.S_ISDIR(metadata.st_mode) or stat.S_ISREG(metadata.st_mode)):
+            elif names_other_path(metadata) or not (
+                stat.S_ISDIR(metadata.st_mode) or stat.S_ISREG(metadata.st_mode)
+            ):
                 raise create_error(
                     f"unsupported file type in build context: {json.dumps(str(self.path), ensure_ascii=False)}",
                     400,

@@ -9,7 +9,10 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
+	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -203,4 +206,115 @@ func TestImageBuildContext_unmatchablePatternFailsOnlyWhenEvaluated(t *testing.T
 	require.NoError(t, err, "an exception that is never evaluated is harmless")
 	names, _ := uploadedEntries(t, upload)
 	require.Equal(t, []string{".dockerignore", "Dockerfile", "b"}, names)
+}
+
+// An ignore file is read only when it resolves to a regular file inside the
+// context: a link that leaves it, directly or through a linked directory,
+// fails as a usage error before a pattern is parsed, naming no line of the
+// file it reaches, and nothing is uploaded.
+func TestImageBuild_refusesAnIgnoreFileOutsideTheContext(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need extra privileges on Windows")
+	}
+	for _, ignore := range []string{".dockerignore", "Dockerfile.dockerignore"} {
+		for _, shape := range []string{"direct", "absolute", "through a directory link"} {
+			t.Run(ignore+" "+shape, func(t *testing.T) {
+				root := t.TempDir()
+				outside := filepath.Join(root, "outside")
+				// An invalid first line: parsing it would print it.
+				writeContextFiles(t, outside, map[string]string{"list": "[outside-line\nb.txt\n"})
+				contextDir := filepath.Join(root, "context")
+				writeContextFiles(t, contextDir, map[string]string{"Dockerfile": "FROM scratch\n", "b.txt": "b"})
+				link := filepath.Join(contextDir, ignore)
+				switch shape {
+				case "direct":
+					require.NoError(t, os.Symlink(filepath.Join("..", "outside", "list"), link))
+				case "absolute":
+					require.NoError(t, os.Symlink(filepath.Join(outside, "list"), link))
+				default:
+					require.NoError(t, os.Symlink(filepath.Join("..", "outside"), filepath.Join(contextDir, "linked")))
+					require.NoError(t, os.Symlink(filepath.Join("linked", "list"), link))
+				}
+
+				_, err := imageContextUploadForPath(contextDir, "Dockerfile")
+				require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+				require.ErrorContains(t, err, ignore)
+				require.NotContains(t, err.Error(), "outside-line")
+
+				f := newFakeAPI(t)
+				stdout, stderr, code := run(t, cfgDir(t), nil,
+					"--api-url", f.srv.URL,
+					"--api-key", "k",
+					"image", "build", "img", "--dockerfile", "Dockerfile", "--context", contextDir, "--no-wait",
+				)
+				require.Equal(t, cerr.ExitUsage, code)
+				require.Empty(t, stdout)
+				require.Contains(t, stderr, ignore)
+				require.NotContains(t, stderr, "outside-line")
+				require.Empty(t, f.requests)
+			})
+		}
+	}
+}
+
+// The same holds for a link loop and for an ignore file that is not a
+// regular file; a link inside the context, or one that dangles inside it,
+// keeps working as before.
+func TestImageBuildContext_ignoreFileLinksInsideTheContext(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("symlinks need extra privileges on Windows")
+	}
+	root := t.TempDir()
+	writeContextFiles(t, root, map[string]string{"Dockerfile": "FROM scratch\n", "lists/ignore": "a.txt\n", "a.txt": "a", "b.txt": "b"})
+	require.NoError(t, os.Symlink(filepath.Join("lists", "ignore"), filepath.Join(root, ".dockerignore")))
+	upload, err := imageContextUploadForPath(root, "Dockerfile")
+	require.NoError(t, err)
+	names, _ := uploadedEntries(t, upload)
+	require.Equal(t, []string{".dockerignore", "Dockerfile", "b.txt", "lists/", "lists/ignore"}, names)
+
+	root = t.TempDir()
+	writeContextFiles(t, root, map[string]string{"Dockerfile": "FROM scratch\n", ".dockerignore": "a.txt\n", "a.txt": "a"})
+	require.NoError(t, os.Symlink("missing", filepath.Join(root, "Dockerfile.dockerignore")))
+	upload, err = imageContextUploadForPath(root, "Dockerfile")
+	require.NoError(t, err, "a dangling Dockerfile-specific ignore file falls through to .dockerignore")
+	names, _ = uploadedEntries(t, upload)
+	require.Equal(t, []string{".dockerignore", "Dockerfile", "Dockerfile.dockerignore"}, names)
+
+	for _, target := range []string{filepath.Join("..", "missing"), filepath.Join(t.TempDir(), "missing"), filepath.Join("linked", "missing")} {
+		root = t.TempDir()
+		writeContextFiles(t, root, map[string]string{"Dockerfile": "FROM scratch\n", ".dockerignore": "a.txt\n"})
+		require.NoError(t, os.Symlink(t.TempDir(), filepath.Join(root, "linked")))
+		require.NoError(t, os.Symlink(target, filepath.Join(root, "Dockerfile.dockerignore")))
+		_, err = imageContextUploadForPath(root, "Dockerfile")
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "a link that dangles outside the context: %s", target)
+		require.ErrorContains(t, err, "Dockerfile.dockerignore")
+	}
+
+	root = t.TempDir()
+	writeContextFiles(t, root, map[string]string{"Dockerfile": "FROM scratch\n"})
+	require.NoError(t, os.Symlink(".dockerignore", filepath.Join(root, ".dockerignore")))
+	_, err = imageContextUploadForPath(root, "Dockerfile")
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "a link loop")
+
+	root = t.TempDir()
+	writeContextFiles(t, root, map[string]string{"Dockerfile": "FROM scratch\n", ".dockerignore/x": "x"})
+	_, err = imageContextUploadForPath(root, "Dockerfile")
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "a directory")
+	require.ErrorContains(t, err, ".dockerignore")
+}
+
+// A failure to read the ignore file that is not about where it resolves
+// keeps its cause.
+func TestImageBuildContext_ignoreFileReadFailureKeepsItsCause(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("name length limits differ on Windows")
+	}
+	root := t.TempDir()
+	// The Dockerfile name fits a file name; with ".dockerignore" it does not.
+	dockerfile := strings.Repeat("d", 250)
+	writeContextFiles(t, root, map[string]string{dockerfile: "FROM scratch\n"})
+	_, err := imageContextUploadForPath(root, dockerfile)
+	require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
+	require.ErrorIs(t, err, syscall.ENAMETOOLONG)
+	require.NotContains(t, err.Error(), "inside the build context")
 }

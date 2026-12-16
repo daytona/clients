@@ -157,8 +157,8 @@ class Daytona:
         creates are available depends on the deployment: where they are not,
         the create raises :class:`FeatureNotEnabledError` (403
         ``FEATURE_NOT_ENABLED``). The sandbox's limits (``Resources.cpu_max`` /
-        ``memory_max``, or their defaults) must be at least 1 core and 2 GiB
-        for XFCE, 2 cores and 8 GiB for GNOME; lower limits raise
+        ``memory_max_mib``, or their defaults) must be at least 1 core and 2048 MiB
+        for XFCE, 2 cores and 8192 MiB for GNOME; lower limits raise
         :class:`BadRequestError`. Read the settings back with
         ``sandbox.desktop`` after :meth:`Sandbox.refresh_data`.
 
@@ -202,17 +202,17 @@ class Daytona:
         arguments is a 409, never a silent replay of the first sandbox's
         parameters. An explicit ``idempotency_key`` always wins.
 
-        **Visible resources.** ``resources`` sizes the sandbox (cores and GiB;
+        **Visible resources.** ``resources`` sizes the sandbox (cores and integer MiB;
         see :class:`Resources`). A sandbox boots with its CPU limit,
         ``resources.cpu_max * 2`` vCPUs (the deployment cap when omitted), so
         ``nproc`` reports that, not the guaranteed ``cpu``. Tools that
         size themselves from the CPU count (``pytest -n auto``,
         ``make -j$(nproc)``) start one worker per visible CPU; pass an explicit
         worker count when you need the guarantee instead of the limit. Memory
-        can instead start small and grow on demand up to ``memory_max`` (the
+        can instead start small and grow on demand up to ``memory_max_mib`` (the
         deployment cap when omitted):
         ``/proc/meminfo`` and ``free`` then show the memory present now (about
-        the guaranteed ``memory`` plus some headroom at first), not the limit,
+        the guaranteed ``memory_mib`` plus some headroom at first), not the limit,
         while :meth:`Sandbox.metrics` reports the limit as the total.
         Programs that size themselves from total memory at startup (a JVM's
         default heap, for example) see the smaller figure; size them
@@ -222,7 +222,7 @@ class Daytona:
         reports (id, name, state, image, reservation, and the lifecycle policy
         when the response carries one) plus what the request fixed (the class,
         the region, an ``img_`` / ``snap_`` id you passed). The rest (``cpu``,
-        ``memory``, ``disk`` and their limits, ``labels``, ``user``, ...) is
+        ``memory_mib``, ``disk_mib`` and their limits, ``labels``, ``user``, ...) is
         ``None`` (unknown, not empty) until a detail read. After checking for
         terminal failure, a create returns
         with no wait and no read when its response already reports the sandbox
@@ -574,11 +574,11 @@ class Daytona:
         """Create a macOS sandbox on a reserved Mac from a macOS image name.
 
         ``resources`` sizes the sandbox (:class:`MacosResources`: physical CPU
-        cores, at least 4; memory in GiB, at least 4; disk in GiB, at least 80,
-        macOS included; memory and disk must convert to whole MiB). Each
+        cores, at least 4; ``memory_mib`` at least 4096; ``disk_mib`` at least 81920,
+        macOS included; both integer MiB). Each
         omitted value uses the Mac model's default size (``default_size`` in
-        ``mac_models.list()``); a create from a captured image that omits ``disk`` gets the
-        image's disk size, and a smaller ``disk`` is refused. The size is fixed
+        ``mac_models.list()``); a create from a captured image that omits ``disk_mib`` gets the
+        image's disk size, and a smaller ``disk_mib`` is refused. The size is fixed
         at creation, and the sandbox reports it once a Mac takes the sandbox.
 
         ``persistent`` keeps the sandbox's disk and machine across stop and start, and its memory across pause and resume. A start can run on any Mac of the organization; after a start on a different Mac, iCloud asks the user to sign in again. Delete erases the disk. A reservation end or a Mac failure stops a persistent sandbox that has started and never deletes it; a Mac failure can lose its most recent writes. An ephemeral sandbox ends with its reservation, or with its Mac when that Mac fails.

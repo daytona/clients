@@ -21,18 +21,18 @@ const (
 )
 
 type cleanupEntry struct {
-	sandboxID string
-	used      uint64
-	last      *time.Time
-	timer     *time.Timer
-	cancel    context.CancelFunc
-	opts      DoOptions
-	cleanup   cleanupFunc
+	sandbox sandboxKey
+	used    uint64
+	last    *time.Time
+	timer   *time.Timer
+	cancel  context.CancelFunc
+	opts    DoOptions
+	cleanup cleanupFunc
 }
 
 type cleanupScheduler struct {
 	mu       sync.Mutex
-	entries  map[string]*cleanupEntry
+	entries  map[sandboxKey]*cleanupEntry
 	capacity int
 	sequence uint64
 	closed   bool
@@ -40,7 +40,7 @@ type cleanupScheduler struct {
 }
 
 func newCleanupScheduler(capacity int) *cleanupScheduler {
-	return &cleanupScheduler{entries: make(map[string]*cleanupEntry), capacity: capacity}
+	return &cleanupScheduler{entries: make(map[sandboxKey]*cleanupEntry), capacity: capacity}
 }
 
 // afterProcessCall is called only after the response is sent. A process handler
@@ -53,11 +53,12 @@ func (s *State) afterProcessCall(ctx context.Context, env Env, cleanup cleanupFu
 		return
 	}
 	scheduler.sequence++
-	entry, ok := scheduler.entries[env.SandboxID]
+	key := env.sandboxKey()
+	entry, ok := scheduler.entries[key]
 	if !ok {
 		scheduler.evict()
-		entry = &cleanupEntry{sandboxID: env.SandboxID, opts: DoOptions{Quiet: env.Daemon.QuietReads()}}
-		scheduler.entries[env.SandboxID] = entry
+		entry = &cleanupEntry{sandbox: key, opts: DoOptions{Quiet: env.Daemon.QuietReads()}}
+		scheduler.entries[key] = entry
 	}
 	entry.used = scheduler.sequence
 	entry.opts = DoOptions{Quiet: env.Daemon.QuietReads()}
@@ -84,7 +85,7 @@ func (s *State) afterProcessCall(ctx context.Context, env Env, cleanup cleanupFu
 			scheduler.mu.Lock()
 			defer scheduler.mu.Unlock()
 			entry.timer = nil
-			if !scheduler.closed && entry.opts.Quiet && scheduler.entries[env.SandboxID] == entry {
+			if !scheduler.closed && entry.opts.Quiet && scheduler.entries[key] == entry {
 				s.launchCleanup(ctx, entry)
 			}
 		})
@@ -112,7 +113,7 @@ func (s *State) launchCleanup(ctx context.Context, entry *cleanupEntry) {
 			}
 			// Guest error text can echo commands or file contents.
 			s.logger.WarnContext(readCtx, "Process cleanup failed",
-				slog.String(cleanupReasonKey, reason), slog.String(cleanupSandboxKey, entry.sandboxID))
+				slog.String(cleanupReasonKey, reason), slog.String(cleanupSandboxKey, entry.sandbox.id))
 		}
 		s.cleanup.mu.Lock()
 		defer s.cleanup.mu.Unlock()
@@ -133,13 +134,27 @@ func (s *cleanupScheduler) evict() {
 	if len(s.entries) < s.capacity {
 		return
 	}
-	var key string
+	var key sandboxKey
 	oldest := ^uint64(0)
 	for candidate, entry := range s.entries {
 		if entry.used < oldest {
 			key, oldest = candidate, entry.used
 		}
 	}
+	s.drop(key)
+}
+
+func (s *cleanupScheduler) forget(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for key := range s.entries {
+		if key.id == id {
+			s.drop(key)
+		}
+	}
+}
+
+func (s *cleanupScheduler) drop(key sandboxKey) {
 	entry := s.entries[key]
 	if entry.timer != nil {
 		entry.timer.Stop()

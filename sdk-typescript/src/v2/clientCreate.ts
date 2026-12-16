@@ -53,7 +53,7 @@ export async function createSandbox(context: SandboxClientContext, request: Prep
     : unbounded ? 0 : Math.max(rootMs, wait * 1000 + WAIT_READ_SLACK_MS)
   const created = await budget.submit(context.api, () => context.api.post<CreateSandboxResponse>(path, wireBody, {
     ...(holdTimeout === undefined ? {} : { timeout: holdTimeout }),
-    headers: { 'Idempotency-Key': idempotencyKey, ...(region ? { 'x-daytona-region': region } : {}) },
+    headers: { 'Idempotency-Key': idempotencyKey, ...(region ? { 'x-daytona-region': region } : {}), ...(metadata.deprecated ? { 'X-Daytona-Deprecated': metadata.deprecated } : {}) },
   })).then((response) => {
     createdEventDestination = eventDestinationFromHeaders(response.headers) || undefined
     return response.data

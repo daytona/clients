@@ -912,7 +912,7 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: { id: 'sbx', class: 'linux', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     jest.spyOn(clientInstance(client), 'get').mockResolvedValue({ data: { id: 'sbx', name: 'n', status: 'running', class: 'linux', memory_mib: 2048, disk_mib: 3072, cpu: 1, cores_max: 1, region_id: '', port_map: [] } })
-    const sandbox = await client.create('python:3.12', { resources: { cpu: 1.5, memory: 2, disk: 3 } })
+    const sandbox = await client.create('python:3.12', { resources: { cpu: 1.5, memoryMib: 2048, diskMib: 3072 } })
     expect(sandbox.id).toBe('sbx')
     expect(post.mock.calls[0]?.[0]).toBe('/sandboxes')
     expect(post.mock.calls[0]?.[1]).toMatchObject({ cpu: 1.5, memory_mib: 2048, disk_mib: 3072 })
@@ -953,7 +953,7 @@ describe('V2 model', () => {
     })
     const get = jest.spyOn(clientInstance(client), 'get')
 
-    const sandbox = await client.create('python:3.12', { labels: { team: 'a' }, resources: { memory: 8 }, waitSeconds: 0 })
+    const sandbox = await client.create('python:3.12', { labels: { team: 'a' }, resources: { memoryMib: 8192 }, waitSeconds: 0 })
 
     expect(get).not.toHaveBeenCalled()
     expect(sandbox.memory).toBeUndefined()
@@ -1147,7 +1147,7 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: { id: 'sbx', class: 'linux', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     jest.spyOn(clientInstance(client), 'get').mockResolvedValue({ data: { id: 'sbx', class: 'linux', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
-    await client.create('python:3.12', { resources: { cpu: 0.5, cpuMax: 4, memory: 1, memoryMax: 0.25, diskMax: 20 } })
+    await client.create('python:3.12', { resources: { cpu: 0.5, cpuMax: 4, memoryMib: 1024, memoryMaxMib: 256, diskMaxMib: 20480 } })
     expect(post.mock.calls[0]?.[1]).toMatchObject({ cores_max: 4, memory_max_mib: 256, disk_max_mib: 20480 })
     // Fractional GiB limits convert to integer MiB values.
     await client.create('python:3.12', { resources: { diskMax: 0.5 } })
@@ -1159,7 +1159,7 @@ describe('V2 model', () => {
     const client = new Daytona({ apiKey: 'key' })
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: { id: 'sbx', class: 'linux', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
     jest.spyOn(clientInstance(client), 'get').mockResolvedValue({ data: { id: 'sbx', class: 'linux', status: 'running', name: 'sbx', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
-    await client.create('python:3.12', { resources: { cpu: 2, cpuMax: 2, memory: 4, memoryMax: 4, disk: 10, diskMax: 10 } })
+    await client.create('python:3.12', { resources: { cpu: 2, cpuMax: 2, memoryMib: 4096, memoryMaxMib: 4096, diskMib: 10240, diskMaxMib: 10240 } })
     expect(post.mock.calls[0]?.[0]).toBe('/sandboxes')
     expect(post.mock.calls[0]?.[1]).toMatchObject({ cpu: 2, cores_max: 2, memory_mib: 4096, memory_max_mib: 4096, disk_mib: 10240, disk_max_mib: 10240 })
   })
@@ -3571,7 +3571,7 @@ describe('creation shape', () => {
     const client = newClient()
     const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: { id: 'sbx', class: 'linux', name: 'sandbox', status: 'running', wait_cap_seconds: 3, cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] } })
 
-    const sandbox = await client.create('python:3.12', { resources: { cpu: 2, memory: 4 }, createTimeoutSeconds: 90, waitSeconds: 60 })
+    const sandbox = await client.create('python:3.12', { resources: { cpu: 2, memoryMib: 4096 }, createTimeoutSeconds: 90, waitSeconds: 60 })
 
     expect(sandbox.id).toBe('sbx')
     expect(post).toHaveBeenCalledWith('/sandboxes', expect.objectContaining({ image: 'python:3.12', cpu: 2, memory_mib: 4096, create_timeout_seconds: 90, wait_seconds: 60 }), expect.any(Object))

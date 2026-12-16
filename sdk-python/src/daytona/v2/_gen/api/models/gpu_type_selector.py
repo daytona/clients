@@ -29,9 +29,9 @@ class GpuTypeSelector(BaseModel):
     A GPU type slug, or several slugs in order of preference.
     """
     # data type: str
-    oneof_schema_1_validator: Optional[Annotated[str, Field(strict=True, max_length=32)]] = Field(default=None, description="One GPU type slug, for example `h100`.")
+    oneof_schema_1_validator: Optional[Annotated[str, Field(strict=True, max_length=32)]] = Field(default=None, description="One GPU type slug: a `GpuType` value, or another type the platform accepts.")
     # data type: List[str]
-    oneof_schema_2_validator: Optional[Annotated[List[Annotated[str, Field(strict=True, max_length=32)]], Field(max_length=8)]] = Field(default=None, description="GPU type slugs in order of preference.")
+    oneof_schema_2_validator: Optional[Annotated[List[Annotated[str, Field(strict=True, max_length=32)]], Field(max_length=8)]] = Field(default=None, description="GPU type slugs in order of preference: `GpuType` values, or other types the platform accepts.")
     actual_instance: Optional[Union[List[str], str]] = None
     one_of_schemas: Set[str] = { "List[str]", "str" }
 

@@ -153,6 +153,24 @@ absolute or lexically leaves the directory with `..` is a `BadRequestError` nami
 path. Anything that is not a regular
 file, a directory or a symbolic link (a socket, a device, a FIFO) is a
 `BadRequestError` naming the path.
+On Windows, a directory junction, and any other reparse point that names
+another path (a name surrogate), is a link, never a directory: the walk
+reports it as an entry but never descends into it or reads through it, also
+when it is excluded and an ignore-file negation would otherwise look inside
+it, on every supported Python version. A junction given as the source or
+context path itself is followed, as a symbolic link given there is.
+A Windows symbolic link is archived under the symbolic-link rules above in
+every SDK. Python and Go refuse a kept junction, or any other name surrogate
+that is not a symbolic link, as
+`unsupported file type in build context: "<path>"` (Python reads the reparse
+attribute and tag of its `lstat()`, which reports a junction as a directory);
+TypeScript, whose runtime lists it as a symbolic link, refuses a junction
+because its target is absolute (`symbolic link leaves its local source`).
+A reparse point that does not name another path (a cloud-file placeholder, a
+deduplicated file) is not a link, and here the SDKs differ: Python archives it
+as the file or directory its `lstat()` reports, while Go reports such a file,
+other than a deduplicated one, as irregular, so the Go SDK and the CLI refuse
+it as an unsupported file type (such a directory is walked).
 
 Regular files retain their device and inode identity from entry collection.
 Opening uses no-follow and nonblocking flags where supported, and checks the

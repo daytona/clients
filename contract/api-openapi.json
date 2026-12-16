@@ -4056,22 +4056,49 @@
         ],
         "type": "object"
       },
+      "GpuType": {
+        "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
+        "enum": [
+          "gb10",
+          "h100"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
       "GpuTypeSelector": {
         "description": "A GPU type slug, or several slugs in order of preference.",
         "oneOf": [
           {
-            "description": "One GPU type slug, for example `h100`.",
-            "maxLength": 32,
-            "type": "string"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GpuType"
+              },
+              {
+                "maxLength": 32,
+                "type": "string"
+              }
+            ],
+            "description": "One GPU type slug: a `GpuType` value, or another type the platform accepts."
           },
           {
-            "description": "GPU type slugs in order of preference.",
-            "items": {
-              "maxLength": 32,
-              "type": "string"
-            },
-            "maxItems": 8,
-            "type": "array"
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/GpuType"
+                },
+                "maxItems": 8,
+                "type": "array"
+              },
+              {
+                "items": {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                "maxItems": 8,
+                "type": "array"
+              }
+            ],
+            "description": "GPU type slugs in order of preference: `GpuType` values, or other types the platform accepts."
           }
         ]
       },
@@ -9257,6 +9284,17 @@
               "integer",
               "null"
             ]
+          },
+          "gpu_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/GpuType"
+              },
+              {
+                "type": "string"
+              }
+            ],
+            "description": "The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type."
           },
           "id": {
             "description": "The sandbox ID.",

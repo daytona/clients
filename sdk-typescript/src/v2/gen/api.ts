@@ -5329,8 +5329,10 @@ export interface components {
             /** @description The concurrent GPU limit and current usage, counted in GPU cards: every running GPU sandbox counts its GPU count. */
             concurrent: components["schemas"]["UsageLimit"];
         };
+        /** @description A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here. */
+        GpuType: ("gb10" | "h100") | (string & {});
         /** @description A GPU type slug, or several slugs in order of preference. */
-        GpuTypeSelector: string | string[];
+        GpuTypeSelector: (components["schemas"]["GpuType"] | string) | (components["schemas"]["GpuType"][] | string[]);
         /** @description API health and build identity. */
         Health: {
             /**
@@ -7933,6 +7935,8 @@ export interface components {
              * @description Number of attached GPUs.
              */
             gpu_count?: number | null;
+            /** @description The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type. */
+            gpu_type?: components["schemas"]["GpuType"] | string;
             /** @description The sandbox ID. */
             id: string;
             /**

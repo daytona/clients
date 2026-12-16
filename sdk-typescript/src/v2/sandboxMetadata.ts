@@ -8,7 +8,7 @@ import { checkDesktopResponse, parseDesktop } from './desktop.js'
 import { regionOf } from './events.js'
 import { SandboxClass as SANDBOX_CLASSES } from './gen/api-enums.js'
 import { parseSandboxLifecycle, sandboxState } from './http.js'
-import { mibToGib } from './resources.js'
+import { mibToGib, observedMib } from './resources.js'
 import { badRequest } from './options.js'
 import { isBlank } from './pyText.js'
 import { usablePathId } from './pathSegment.js'
@@ -18,7 +18,7 @@ import type { ImageRef, MacBootMode, SandboxClass, SandboxDto, SandboxHandleJSON
 
 /** The handle's current observation; only the handle updates this storage. */
 export type SandboxMetadata = {
-  -readonly [K in keyof Omit<SandboxHandleJSON, 'sandboxId'>]: SandboxHandleJSON[K]
+  -readonly [K in keyof Omit<SandboxHandleJSON, 'sandboxId' | 'memoryMib' | 'memoryMaxMib' | 'diskMib' | 'diskMaxMib'>]: SandboxHandleJSON[K]
 } & { macBootMode: MacBootMode | undefined; sshGatewayHost: string | undefined; sshGatewayPort: number | undefined }
 
 export function isSandboxInfo(value: SandboxDto | SandboxInfo): value is SandboxInfo {
@@ -70,7 +70,7 @@ const SANDBOX: ResponseFields = {
   port_map: arrayOf(nested({ host_port: 'integer', vm_port: 'integer', proto: 'string' })),
   region_id: 'string', memory_max_mib: 'integer?', disk_max_mib: 'integer?', labels: 'object?',
   image: nested(ARTIFACT_REF, true), snapshot: nested(ARTIFACT_REF, true), error: 'string?', mac_boot_mode: 'string?',
-  image_build_id: 'string?', persistent: 'boolean?', user: 'string?', spot: 'boolean?', spot_evicted_at: 'timestamp?', gpu_count: 'int32?',
+  image_build_id: 'string?', persistent: 'boolean?', user: 'string?', spot: 'boolean?', spot_evicted_at: 'timestamp?', gpu_count: 'int32?', gpu_type: 'string?',
   lifecycle_policy: nested(LIFECYCLE_POLICY, true), forked_from: 'string?', reservation_id: 'string?', toolbox_proxy_url: 'string?',
   created_at: 'timestamp?', updated_at: 'timestamp?', started_at: 'timestamp?', stopped_at: 'timestamp?',
   last_activity_at: 'timestamp?', create_timeout_at: 'timestamp?', ssh_gateway_host: 'string?', ssh_gateway_port: 'int32?',
@@ -124,6 +124,8 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     spot: sandbox.spot ?? undefined,
     spotEvictedAt: sandbox.spot_evicted_at ?? undefined,
     gpuCount: sandbox.gpu_count ?? undefined,
+    // An empty type names no type: absent, as an omitted one.
+    gpuType: sandbox.gpu_type || undefined,
     lifecyclePolicy: sandbox.lifecycle_policy ? Object.freeze(parseSandboxLifecycle(sandbox.lifecycle_policy)) : undefined,
     forkedFrom: sandbox.forked_from ?? undefined,
     reservationId: sandbox.reservation_id ?? undefined,
@@ -165,6 +167,7 @@ export function metadataFromInfo(info: SandboxInfo): SandboxMetadata {
     spot: info.spot,
     spotEvictedAt: info.spotEvictedAt,
     gpuCount: info.gpuCount,
+    gpuType: info.gpuType,
     lifecyclePolicy: info.lifecyclePolicy ? Object.freeze({ ...info.lifecyclePolicy }) : undefined,
     forkedFrom: info.forkedFrom,
     reservationId: info.reservationId,
@@ -225,6 +228,10 @@ export function sandboxHandleJSON(id: string, data: SandboxMetadata): SandboxHan
     memoryMax: data.memoryMax,
     disk: data.disk,
     diskMax: data.diskMax,
+    memoryMib: observedMib(data.memory),
+    memoryMaxMib: observedMib(data.memoryMax),
+    diskMib: observedMib(data.disk),
+    diskMaxMib: observedMib(data.diskMax),
     sandboxClass: data.sandboxClass,
     rawSandboxClass: data.rawSandboxClass,
     persistent: data.persistent,
@@ -232,6 +239,7 @@ export function sandboxHandleJSON(id: string, data: SandboxMetadata): SandboxHan
     spot: data.spot,
     spotEvictedAt: data.spotEvictedAt,
     gpuCount: data.gpuCount,
+    gpuType: data.gpuType,
     lifecyclePolicy: lifecycleJSON(data.lifecyclePolicy),
     forkedFrom: data.forkedFrom,
     reservationId: data.reservationId,

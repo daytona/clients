@@ -56,7 +56,9 @@ func TestSandboxToJSON_whenDetailRead_matchesSharedFixtureByteForByte(t *testing
 	require.NoError(t, err)
 	require.NotNil(t, sandbox.Info().GPUCount)
 	require.Equal(t, 0, *sandbox.Info().GPUCount)
-	require.Equal(t, canonicalSandboxJSON(t, fixture.HandleJSON), canonicalSandboxJSON(t, encoded))
+	require.Empty(t, sandbox.Info().GPUType)
+	want := sandboxJSONWithMiBCapacity(t, fixture.HandleJSON, fixture.Detail)
+	require.Equal(t, canonicalSandboxJSON(t, want), canonicalSandboxJSON(t, encoded))
 	var restored SandboxHandleJSON
 	require.NoError(t, json.Unmarshal(encoded, &restored))
 	roundTrip, err := json.Marshal(restored)
@@ -80,7 +82,34 @@ func TestSandboxToJSON_whenGPUSandboxRead_matchesSharedFixtureByteForByte(t *tes
 	require.Equal(t, SandboxClassGPU, sandbox.Info().Class)
 	require.NotNil(t, sandbox.Info().GPUCount)
 	require.Equal(t, 1, *sandbox.Info().GPUCount)
-	require.Equal(t, canonicalSandboxJSON(t, fixture.GPUHandleJSON), canonicalSandboxJSON(t, encoded))
+	require.Equal(t, GPUTypeH100, sandbox.Info().GPUType)
+	want := sandboxJSONWithMiBCapacity(t, fixture.GPUHandleJSON, fixture.GPUDetail)
+	require.Equal(t, canonicalSandboxJSON(t, want), canonicalSandboxJSON(t, encoded))
+}
+
+// Extend older shared fixtures from their API inputs, independently of the
+// SDK output, while the language implementations migrate in parallel.
+func sandboxJSONWithMiBCapacity(t *testing.T, expected, detail json.RawMessage) json.RawMessage {
+	t.Helper()
+	var snapshot, input map[string]json.RawMessage
+	require.NoError(t, json.Unmarshal(expected, &snapshot))
+	require.NoError(t, json.Unmarshal(detail, &input))
+	for _, axis := range []struct{ gib, mib, wire string }{
+		{"memory", "memoryMib", "memory_mib"},
+		{"memoryMax", "memoryMaxMib", "memory_max_mib"},
+		{"disk", "diskMib", "disk_mib"},
+		{"diskMax", "diskMaxMib", "disk_max_mib"},
+	} {
+		if _, exists := snapshot[axis.mib]; exists {
+			continue
+		}
+		if _, exists := snapshot[axis.gib]; exists {
+			snapshot[axis.mib] = input[axis.wire]
+		}
+	}
+	encoded, err := json.Marshal(snapshot)
+	require.NoError(t, err)
+	return encoded
 }
 
 func TestSandboxToJSON_whenCreateDoesNotWait_matchesSharedFixture(t *testing.T) {

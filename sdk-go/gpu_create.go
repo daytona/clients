@@ -9,9 +9,10 @@ import (
 	"unicode/utf8"
 )
 
-// GPUType names a GPU type for CreateGPU. The type is open: any other type
-// name converts to GPUType and is sent unchanged, so a type the platform adds
-// later works before this SDK lists it.
+// GPUType names a GPU type for CreateGPU and SandboxInfo.GPUType. The type is
+// open: any other type name converts to GPUType and is sent unchanged, so a
+// type the platform adds later works before this SDK lists it, and a sandbox
+// reports such a type as it is.
 type GPUType string
 
 const (
@@ -63,7 +64,7 @@ type CreateGPUOptions struct {
 	Volumes []VolumeMount
 	// Env sets environment variables; nil omits it and an empty map sends {}.
 	Env map[string]string
-	// Resources requests CPU cores and GiB capacity; zero axes use defaults.
+	// Resources requests CPU cores and MiB capacity; zero axes use defaults.
 	Resources *Resources
 	// Secrets lists project secret names; nil omits it and an empty slice sends [].
 	// It cannot accompany SecretAttachments.

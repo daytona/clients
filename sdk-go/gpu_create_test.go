@@ -5,25 +5,36 @@ package daytona
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
+	"os"
 	"strconv"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	wire "go.daytona.com/sdk/v2/internal/gen/api"
 )
 
-// GPU creation: POST /sandboxes/gpu, GPUType, and the GPUCount / GPUType
-// options. Mirrors sdk-python/tests/test_gpu_create.py.
+// GPU creation: POST /sandboxes/gpu, GPUType, the GPUCount / GPUType options
+// and the GPUCount / GPUType reads. Mirrors sdk-python/tests/test_gpu_create.py.
 
 var gpuCreated = map[string]any{"id": "sbx", "status": "running", "wait_cap_seconds": 3}
 
 // sparkDetail is a DGX Spark (GB10) sandbox as the API reports it: class
-// linux, no passed-through cards.
+// linux, one GPU of type gb10.
 func sparkDetail(id string) map[string]any {
 	detail := sandboxFixture(id)
-	detail["region_id"], detail["gpu_count"] = "spark-region", 0
+	detail["region_id"], detail["gpu_count"], detail["gpu_type"] = "spark-region", 1, "gb10"
+	return detail
+}
+
+// gpuDetail is a sandbox with one passed-through H100.
+func gpuDetail(id string) map[string]any {
+	detail := sandboxFixture(id)
+	detail["class"], detail["region_id"], detail["gpu_count"], detail["gpu_type"] = "gpu", "gpu-region", 1, "h100"
 	return detail
 }
 
@@ -59,6 +70,7 @@ func TestCreateGPU_postsTheGPURouteWithOneGPUByDefault(t *testing.T) {
 	require.Equal(t, SandboxClass(""), sandbox.Info().Class)
 	require.Empty(t, sandbox.Info().RawClass)
 	require.Nil(t, sandbox.Info().GPUCount)
+	require.Empty(t, sandbox.Info().GPUType)
 	// Never persistent, which the request fixes (its body has no such field).
 	require.NotNil(t, sandbox.Info().Persistent)
 	require.False(t, *sandbox.Info().Persistent)
@@ -160,6 +172,154 @@ func TestGPUType_isAnOpenString(t *testing.T) {
 	require.Equal(t, "h100", string(GPUTypeH100))
 }
 
+func TestGPUType_namesEveryContractValue(t *testing.T) {
+	// The named constants are the contract's GpuType values, no more, no fewer.
+	named := []GPUType{GPUTypeGB10, GPUTypeH100}
+	for _, value := range named {
+		require.True(t, wire.GpuType(value).Valid(), value)
+	}
+	data, err := os.ReadFile("../contract/api-openapi.json")
+	if errors.Is(err, os.ErrNotExist) && os.Getenv("DAYTONA_SDK_GO_REQUIRE_FIXTURES") == "" {
+		t.Skip("GPU type drift requires the repository's contract fixture")
+	}
+	require.NoError(t, err)
+	var contract struct {
+		Components struct {
+			Schemas struct {
+				GpuType struct {
+					Enum []GPUType `json:"enum"`
+				} `json:"GpuType"`
+			} `json:"schemas"`
+		} `json:"components"`
+	}
+	require.NoError(t, json.Unmarshal(data, &contract))
+	require.ElementsMatch(t, contract.Components.Schemas.GpuType.Enum, named)
+}
+
+func TestGet_readsTheGPUType(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value    any
+		absent   bool
+		expected GPUType
+	}{
+		"h100": {value: "h100", expected: GPUTypeH100},
+		"gb10": {value: "gb10", expected: GPUTypeGB10},
+		// Open: a type this SDK does not list is kept as reported.
+		"unlisted": {value: "future-gpu", expected: "future-gpu"},
+		// Absent: no GPUs, or a GPU sandbox not placed on a machine yet.
+		"absent": {absent: true},
+		"null":   {value: nil},
+		// An empty type names no type.
+		"empty": {value: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			detail := gpuDetail("sbx")
+			if tc.absent {
+				delete(detail, "gpu_type")
+			} else {
+				detail["gpu_type"] = tc.value
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, detail)})
+			client := newTestClient(t, fake.Server)
+			// When
+			sandbox, err := client.Get(t.Context(), "sbx", nil)
+			// Then
+			require.NoError(t, err)
+			require.Equal(t, tc.expected, sandbox.Info().GPUType)
+			require.Equal(t, tc.expected, sandbox.ToJSON().GPUType)
+			encoded, err := json.Marshal(sandbox.ToJSON())
+			require.NoError(t, err)
+			var keys map[string]any
+			require.NoError(t, json.Unmarshal(encoded, &keys))
+			_, written := keys["gpuType"]
+			require.Equal(t, tc.expected != "", written)
+		})
+	}
+}
+
+func TestGet_whenGPUTypeIsNotAString_isAMalformedResponse(t *testing.T) {
+	for name, value := range map[string]any{"number": 10, "bool": true, "list": []any{"h100"}, "object": map[string]any{"type": "h100"}} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			detail := gpuDetail("sbx")
+			detail["gpu_type"] = value
+			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, detail)})
+			client := newTestClient(t, fake.Server)
+			// When
+			_, err := client.Get(t.Context(), "sbx", nil)
+			// Then
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.ErrorContains(t, err, "gpu_type")
+		})
+	}
+}
+
+func TestWait_whenABatchedReadCarriesTheGPUType_takesIt(t *testing.T) {
+	for name, tc := range map[string]struct {
+		value    any
+		omitted  bool
+		expected GPUType
+	}{
+		"carried": {value: "gb10", expected: GPUTypeGB10},
+		// Omitted or null: batch-wait items leave it out; the handle keeps its own.
+		"omitted": {omitted: true, expected: GPUTypeH100},
+		"null":    {value: nil, expected: GPUTypeH100},
+		// Carried empty: no type, which clears the handle's.
+		"empty": {value: "", expected: ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a handle that knows its GPU type, and a batched wait read.
+			starting := gpuDetail("sbx")
+			starting["status"] = "starting"
+			item := gpuDetail("sbx")
+			delete(item, "toolbox_proxy_url")
+			if tc.omitted {
+				delete(item, "gpu_type")
+			} else {
+				item["gpu_type"] = tc.value
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx":        jsonHandler(t, starting),
+				"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+			})
+			client := newTestClient(t, fake.Server)
+			sandbox, err := client.Get(t.Context(), "sbx", nil)
+			require.NoError(t, err)
+			require.Equal(t, GPUTypeH100, sandbox.Info().GPUType)
+			// When the wait is decided by the batched read.
+			require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second}))
+			// Then
+			require.Equal(t, SandboxStateStarted, sandbox.Info().State)
+			require.Equal(t, tc.expected, sandbox.Info().GPUType)
+		})
+	}
+}
+
+func TestListAndSearch_readTheGPUTypeOfEachItem(t *testing.T) {
+	// Given
+	cpu := sandboxFixture("sbx-cpu")
+	page := map[string]any{
+		"sandboxes": []any{gpuDetail("sbx-h100"), sparkDetail("sbx-spark"), cpu},
+		"total":     3, "total_relation": "eq",
+	}
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/search": jsonHandler(t, page)})
+	client := newTestClient(t, fake.Server)
+	// When: List reads the search route too.
+	listed, listErr := client.List(t.Context(), nil)
+	found, searchErr := client.Search(t.Context(), &SearchSandboxesOptions{Classes: []SandboxClass{SandboxClassGPU}})
+	// Then
+	require.NoError(t, listErr)
+	require.NoError(t, searchErr)
+	for _, items := range [][]*Sandbox{listed.Items, found.Items} {
+		types := make(map[string]GPUType, len(items))
+		for _, item := range items {
+			types[item.ID()] = item.Info().GPUType
+		}
+		require.Equal(t, map[string]GPUType{"sbx-h100": GPUTypeH100, "sbx-spark": GPUTypeGB10, "sbx-cpu": ""}, types)
+	}
+}
+
 func TestCreateGPU_sendsLinuxSizingAndNeverLinuxOnlyFields(t *testing.T) {
 	// Given
 	fake := newFakeServer(t, map[string]http.HandlerFunc{"POST /sandboxes/gpu": jsonHandler(t, gpuCreated)})
@@ -168,7 +328,7 @@ func TestCreateGPU_sendsLinuxSizingAndNeverLinuxOnlyFields(t *testing.T) {
 	blockAll := true
 	// When
 	_, err := client.CreateGPU(t.Context(), "img_abc", &CreateGPUOptions{
-		Resources:     &Resources{CPU: 4, CPUMax: &cpuMax, MemoryGiB: 16, DiskGiB: 50},
+		Resources:     &Resources{CPU: 4, CPUMax: &cpuMax, MemoryMiB: 16384, DiskMiB: 51200},
 		User:          "root",
 		NetworkPolicy: &NetworkPolicySpec{BlockAll: &blockAll},
 	})
@@ -228,7 +388,8 @@ func TestCreateGPU_gb10TakesItsClassFromTheFirstRead(t *testing.T) {
 				require.NoError(t, sandbox.Refresh(t.Context()))
 				require.Equal(t, SandboxClassLinux, sandbox.Info().Class)
 				require.NotNil(t, sandbox.Info().GPUCount)
-				require.Equal(t, 0, *sandbox.Info().GPUCount)
+				require.Equal(t, 1, *sandbox.Info().GPUCount)
+				require.Equal(t, GPUTypeGB10, sandbox.Info().GPUType)
 			}
 			// When
 			fork, err := sandbox.Fork(t.Context(), &ForkOptions{Wait: 5 * time.Second})
@@ -243,6 +404,7 @@ func TestCreateGPU_gb10TakesItsClassFromTheFirstRead(t *testing.T) {
 			}
 			require.Equal(t, 1, forks)
 			require.Equal(t, SandboxClassLinux, sandbox.Info().Class)
+			require.Equal(t, GPUTypeGB10, sandbox.Info().GPUType)
 		})
 	}
 }

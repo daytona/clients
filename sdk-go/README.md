@@ -81,23 +81,38 @@ options) at the same regional API endpoint returns the same sandbox, even
 after failure, until it is deleted. Changed options give 409; an explicit
 idempotency key wins over the name-derived key.
 
+## Resources
+
+Use `Resources.MemoryMiB`, `MemoryMaxMiB`, `DiskMiB` and `DiskMaxMiB` for
+integer MiB capacity on Linux and GPU creates (including creates from builds).
+Linux/GPU scalar `MemoryMiB` and `DiskMiB` accept 0 (server default) or
+1..2147483647. Pointer maxima accept 1..2147483647 when set; nil leaves them
+unset. `MacOSResources.MemoryMiB` and `DiskMiB` have minimums of 4096 MiB and
+81920 MiB respectively when set, and the same 2147483647 upper bound;
+0 uses the Mac model's default size, except that `DiskMiB` 0 on a create
+from a captured image uses that image's disk size.
+
+Read capacity in MiB through `sandbox.Info().Resources`.
+`sandbox.ToJSON()` includes matching `memoryMib`, `memoryMaxMib`, `diskMib`
+and `diskMaxMib` fields when reported.
+
 ## Desktop
 
 `CreateOptions.Desktop` (also through `CreateFromBuildOptions.CreateOptions`)
 provisions a Linux desktop: `Environment` is `DesktopEnvironmentXFCE` or
 `DesktopEnvironmentGNOME`, and `Resolution` is 1024x768, 1280x720 or
 1920x1080. A zero `DesktopConfig` gives the default, XFCE at 1280x720. GNOME
-needs limits of at least 2 cores and 8 GiB (XFCE: 1 core and 2 GiB); lower
+needs limits of at least 2 cores and 8192 MiB (XFCE: 1 core and 2048 MiB); lower
 limits return `ErrBadRequest`.
 
 ```go
-cpuMax, memoryMax := 2.0, 8.0
+cpuMax, memoryMax := 2.0, int64(8192)
 sandbox, err := client.Create(ctx, "", &daytona.CreateOptions{
 	Desktop: &daytona.DesktopConfig{
 		Environment: daytona.DesktopEnvironmentGNOME,
 		Resolution:  &daytona.DesktopResolution{Width: 1920, Height: 1080},
 	},
-	Resources: &daytona.Resources{CPUMax: &cpuMax, MemoryMaxGiB: &memoryMax},
+	Resources: &daytona.Resources{CPUMax: &cpuMax, MemoryMaxMiB: &memoryMax},
 })
 ```
 
@@ -580,6 +595,11 @@ func runOnGPU(ctx context.Context, client *daytona.Client) error {
 		return err
 	}
 	fmt.Println(result.Stdout)
+	if err = sandbox.Refresh(ctx); err != nil {
+		return err
+	}
+	info := sandbox.Info()
+	fmt.Println(info.Class, info.GPUType) // linux gb10
 	return nil
 }
 ```
@@ -602,7 +622,12 @@ class: a sandbox of class `SandboxClassGPU` cannot be forked, so a waiting
 `Fork` reads the class first when it is not known and refuses a GPU one,
 while `Wait: NoWait` sends the request unchecked and the API decides.
 `Info().GPUCount` is nil until a read reports it, and 0 is a reported count,
-which Linux and macOS sandboxes may report.
+which Linux and macOS sandboxes may report; a DGX Spark sandbox reports 1.
+`Info().GPUType` is the type the sandbox was placed on (`GPUTypeH100`, or
+`GPUTypeGB10` for a DGX Spark; with a preference list, the type it got); a type
+this SDK does not list is kept as reported. It is empty until a read reports
+it, for a sandbox without GPUs, while a GPU sandbox is not yet placed on a
+machine, and when the API reports an empty type.
 
 GPU sandboxes must be enabled for the organization; otherwise the API returns
 `ErrFeatureNotEnabled`. While the organization's GPU access is under review

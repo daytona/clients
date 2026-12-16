@@ -24,8 +24,8 @@ BASE = "https://api.invalid"
 CREATED = {"id": "sbx", "status": "running", "wait_cap_seconds": 3}
 
 
-# A DGX Spark (GB10) sandbox as the API is expected to report it: class linux, no
-# passed-through cards.
+# A DGX Spark (GB10) sandbox as the API reports it: class linux, one GPU of type
+# gb10.
 SPARK_DETAIL = {
     "id": "sbx",
     "name": "sbx",
@@ -37,7 +37,8 @@ SPARK_DETAIL = {
     "memory_mib": 16384,
     "disk_mib": 51200,
     "port_map": [],
-    "gpu_count": 0,
+    "gpu_count": 1,
+    "gpu_type": "gb10",
     "toolbox_proxy_url": "https://proxy.invalid/sandboxes",
 }
 
@@ -62,7 +63,7 @@ async def test_create_gpu_posts_the_gpu_route_with_one_gpu_by_default() -> None:
     assert route.calls[0].request.headers["x-daytona-region"] == "gpu-region"
     # The class depends on the type the API picked: unknown until a read reports it.
     assert (sandbox.sandbox_class, sandbox.raw_sandbox_class) == (None, None)
-    assert sandbox.gpu_count is None
+    assert (sandbox.gpu_count, sandbox.gpu_type) == (None, None)
     # Never persistent, which the request fixes (its body has no such field).
     assert sandbox.persistent is False
 
@@ -134,6 +135,14 @@ def test_gpu_type_is_an_open_str_enum() -> None:
     assert GpuTypeV2 is GpuType
 
 
+def test_gpu_type_lists_the_contract_types() -> None:
+    # The named members are the contract's GpuType values, no more, no fewer.
+    from daytona.v2._gen.api import GpuType as WireGpuType
+
+    wire = {member.value for member in WireGpuType if member.name != "UNKNOWN_DEFAULT_OPEN_API"}
+    assert {member.value for member in GpuType} == wire
+
+
 @pytest.mark.anyio
 @respx.mock
 async def test_create_gpu_sends_linux_sizing_and_never_linux_only_fields() -> None:
@@ -141,7 +150,7 @@ async def test_create_gpu_sends_linux_sizing_and_never_linux_only_fields() -> No
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         await root.v2.create_gpu(
             "img_abc",
-            resources=Resources(cpu=4, cpu_max=8, memory=16, disk=50),
+            resources=Resources(cpu=4, cpu_max=8, memory_mib=16384, disk_mib=51200),
             user="root",
             network_policy={"block_all": True},
         )
@@ -201,6 +210,141 @@ async def test_gpu_sandbox_detail_reports_class_and_gpu_count() -> None:
     assert (sandbox.sandbox_class, sandbox.gpu_count) == ("gpu", 1)
 
 
+GPU_DETAIL = {
+    "id": "sbx",
+    "name": "sbx",
+    "class": "gpu",
+    "status": "running",
+    "region_id": "gpu-region",
+    "cpu": 4,
+    "cores_max": 8,
+    "memory_mib": 16384,
+    "disk_mib": 51200,
+    "port_map": [],
+    "gpu_count": 1,
+    "gpu_type": "h100",
+    "toolbox_proxy_url": "https://proxy.invalid/sandboxes",
+}
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize(
+    ("fields", "expected"),
+    [
+        ({"gpu_type": "h100"}, "h100"),
+        ({"gpu_type": "gb10"}, "gb10"),
+        # Open: a type this SDK does not list is kept as reported.
+        ({"gpu_type": "future-gpu"}, "future-gpu"),
+        # Absent: no GPUs, or a GPU sandbox not placed on a machine yet.
+        ({"gpu_type": None}, None),
+        ({}, None),
+        # An empty type names no type.
+        ({"gpu_type": ""}, None),
+    ],
+)
+async def test_a_sandbox_read_reports_its_gpu_type(fields: dict[str, Any], expected: Optional[str]) -> None:
+    detail = {key: value for key, value in GPU_DETAIL.items() if key != "gpu_type"}
+    detail.update({key: value for key, value in fields.items() if value is not None})
+    respx.get(f"{BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=detail))
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = await root.v2.get("sbx")
+    assert sandbox.gpu_type == expected
+    assert sandbox.to_json().get("gpuType") == expected
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_the_gpu_type_compares_with_gpu_type_members() -> None:
+    respx.get(f"{BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=SPARK_DETAIL))
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = await root.v2.get("sbx")
+    assert sandbox.gpu_type == GpuType.GB10
+    assert type(sandbox.gpu_type) is str
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize("value", [10, True, ["h100"], {"type": "h100"}])
+async def test_a_gpu_type_that_is_not_a_string_is_a_malformed_response(value: object) -> None:
+    respx.get(f"{BASE}/sandboxes/sbx").mock(
+        return_value=httpx.Response(200, json={**GPU_DETAIL, "gpu_type": value})
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(BadRequestError) as raised:
+            await root.v2.get("sbx")
+    assert (raised.value.code, raised.value.source) == ("BAD_REQUEST", "SDK")
+
+
+@pytest.mark.anyio
+@respx.mock
+async def test_list_and_search_items_report_their_gpu_type() -> None:
+    # list() reads the search route too.
+    items = [
+        {**GPU_DETAIL, "id": "sbx-h100"},
+        {**SPARK_DETAIL, "id": "sbx-spark"},
+        {
+            **{key: value for key, value in GPU_DETAIL.items() if key not in ("gpu_type", "gpu_count")},
+            "class": "linux",
+            "id": "sbx-cpu",
+        },
+    ]
+    respx.get(f"{BASE}/sandboxes/search").mock(
+        return_value=httpx.Response(
+            200, json={"sandboxes": items, "next_cursor": None, "total": 3, "total_relation": "eq"}
+        )
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        listed = await root.v2.list()
+        found = await root.v2.search(sandbox_class="gpu")
+    for page in (listed, found):
+        assert [(item.id, item.gpu_type) for item in page.items] == [
+            ("sbx-h100", "h100"),
+            ("sbx-spark", "gb10"),
+            ("sbx-cpu", None),
+        ]
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize(
+    ("carried", "expected"),
+    [
+        ({"gpu_type": "gb10"}, "gb10"),
+        # Omitted or null: batch-wait items leave it out; the handle keeps its own.
+        ({}, "h100"),
+        ({"gpu_type": None}, "h100"),
+        # Carried empty: no type, which clears the handle's.
+        ({"gpu_type": ""}, None),
+    ],
+)
+async def test_a_batched_wait_read_takes_the_gpu_type_it_carries(
+    carried: dict[str, Any], expected: Optional[str]
+) -> None:
+    item = {key: value for key, value in GPU_DETAIL.items() if key not in ("gpu_type", "toolbox_proxy_url")}
+    item.update(carried)
+    respx.get(f"{BASE}/sandboxes/sbx").mock(
+        return_value=httpx.Response(200, json={**GPU_DETAIL, "status": "starting"})
+    )
+    respx.get(f"{BASE}/sandboxes/batch-wait").mock(
+        return_value=httpx.Response(200, json={"sandboxes": [item]})
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = await root.v2.get("sbx")
+        assert sandbox.gpu_type == "h100"
+        await sandbox.wait(timeout=5)
+    assert sandbox.state == "started"
+    assert sandbox.gpu_type == expected
+
+
+@respx.mock
+def test_the_sync_handle_reports_the_gpu_type() -> None:
+    respx.get(f"{BASE}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=GPU_DETAIL))
+    with Daytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = root.v2.get("sbx")
+    assert (sandbox.gpu_count, sandbox.gpu_type) == (1, "h100")
+
+
 @pytest.mark.anyio
 @respx.mock
 async def test_search_accepts_the_gpu_class() -> None:
@@ -250,10 +394,10 @@ async def test_a_gb10_create_takes_its_class_from_the_first_read(refresh_first: 
         assert sandbox.sandbox_class is None
         if refresh_first:
             await sandbox.refresh_data()
-            assert (sandbox.sandbox_class, sandbox.gpu_count) == ("linux", 0)
+            assert (sandbox.sandbox_class, sandbox.gpu_count, sandbox.gpu_type) == ("linux", 1, "gb10")
         forked = await sandbox.fork(wait_seconds=5)
     assert fork_route.call_count == 1
-    assert (sandbox.sandbox_class, sandbox.gpu_count) == ("linux", 0)
+    assert (sandbox.sandbox_class, sandbox.gpu_count, sandbox.gpu_type) == ("linux", 1, "gb10")
     assert forked.id == "sbx-fork"
 
 

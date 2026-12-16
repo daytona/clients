@@ -17,7 +17,7 @@ func (s *State) sandboxInfo(ctx context.Context, env Env) sandboxInfo {
 	// One answer for the key and the read, so a quiet entry is filled only by
 	// a quiet read.
 	quiet := env.Daemon.QuietReads()
-	key := infoKey{env.SandboxID, env.OS, quiet}
+	key := infoKey{env.sandboxKey(), env.OS, quiet}
 	entry, start, ready := s.reserveInfo(key)
 	if start {
 		// One caller cannot cancel another's read. The final departing waiter

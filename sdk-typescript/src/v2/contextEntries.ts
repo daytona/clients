@@ -8,12 +8,33 @@ import type { TarEntry } from './contextTar.js'
 import { badRequest } from './options.js'
 import { decodeContextPath, utf8ContextPath } from './contextPath.js'
 
-/** Resolve Docker's ignore-file precedence and validate entries without following links. @internal */
-export async function contextEntries(root: string, dockerfile?: string): Promise<readonly TarEntry[]> {
+/**
+ * Whether `target` lies outside `root`. On Windows `relative()` returns an
+ * absolute path when the two are on different drives or shares.
+ * @internal
+ */
+export function leavesRoot(path: Pick<typeof import('node:path'), 'relative' | 'isAbsolute' | 'sep'>, root: string, target: string): boolean {
+  const inside = path.relative(root, target)
+  return inside === '..' || inside.startsWith(`..${path.sep}`) || path.isAbsolute(inside)
+}
+
+/** The file system and path rules a context is read with; tests pass another platform's. @internal */
+export interface ContextHost {
+  readonly fs: typeof import('node:fs/promises')
+  readonly path: typeof import('node:path')
+}
+
+async function nodeHost(): Promise<ContextHost> {
   const fsSpecifier = 'node:fs/promises'
   const pathSpecifier = 'node:path'
   const fs: typeof import('node:fs/promises') = await import(/* @vite-ignore */ /* webpackIgnore: true */ fsSpecifier)
   const path: typeof import('node:path') = await import(/* @vite-ignore */ /* webpackIgnore: true */ pathSpecifier)
+  return { fs, path }
+}
+
+/** Resolve Docker's ignore-file precedence and validate entries without following links. @internal */
+export async function contextEntries(root: string, dockerfile?: string, host?: ContextHost): Promise<readonly TarEntry[]> {
+  const { fs, path } = host ?? await nodeHost()
   const denied = (error: unknown): boolean => typeof error === 'object' && error !== null && 'code' in error && (error.code === 'EACCES' || error.code === 'EPERM')
   const given = path.resolve(utf8ContextPath(root))
   let absolute: string
@@ -36,8 +57,7 @@ export async function contextEntries(root: string, dockerfile?: string): Promise
       throw error
     }
     const resolved = decodeContextPath(await fs.realpath(filename, { encoding: 'buffer' }))
-    const inside = path.relative(realRoot, resolved)
-    if (inside === '..' || inside.startsWith(`..${path.sep}`)) throw badRequest(`build context file leaves its local source: ${JSON.stringify(filename)}`)
+    if (leavesRoot(path, realRoot, resolved)) throw badRequest(`build context file leaves its local source: ${JSON.stringify(filename)}`)
     if (!(await fs.stat(filename)).isFile()) throw badRequest(`build context path is not a regular file: ${JSON.stringify(filename)}`)
     return filename
   }
@@ -48,8 +68,9 @@ export async function contextEntries(root: string, dockerfile?: string): Promise
     // root would let `../<root name>/Dockerfile` re-enter through its name.
     const lexical = path.posix.normalize(dockerfile.split(path.sep).join('/'))
     if (lexical === '.' || lexical === '..' || lexical.startsWith('../')) throw badRequest('dockerfile must be a relative path inside the build context')
-    const relative = path.relative(absolute, path.resolve(absolute, dockerfile))
-    if (relative === '..' || relative.startsWith(`..${path.sep}`) || relative === '') throw badRequest('dockerfile must be a relative path inside the build context')
+    const resolvedDockerfile = path.resolve(absolute, dockerfile)
+    const relative = path.relative(absolute, resolvedDockerfile)
+    if (leavesRoot(path, absolute, resolvedDockerfile) || relative === '') throw badRequest('dockerfile must be a relative path inside the build context')
     dockerfileName = relative.split(path.sep).join('/')
     try { await regularFile(relative) }
     catch (error) {

@@ -17,6 +17,9 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 	if prepared.body.Region != "" {
 		headers.Set("X-Daytona-Region", prepared.body.Region)
 	}
+	if prepared.body.Deprecated != "" {
+		headers.Set("X-Daytona-Deprecated", prepared.body.Deprecated)
+	}
 	var raw JSONValue
 	// A late retry may overrun the budget by one short server hold; keeping
 	// the same body and key across retries preserves the create's identity.

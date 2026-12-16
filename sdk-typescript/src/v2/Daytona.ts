@@ -294,11 +294,11 @@ export class Daytona {
    * with `ConflictError` (`NO_ACTIVE_RESERVATION`, `NO_FREE_SLOT`,
    * `MAC_DISK_FULL`, `AUTO_RESERVE_LIMIT_REACHED`, `NO_MAC_AVAILABLE`).
    * A reservation it buys (`reservation: 'new'` or auto-reserve) throws `LimitExceededError` (a `RateLimitError`) with `limit === 'max_mac_reservations'` when the organization holds its Mac reservation limit.
-    * `resources.cpu` (cores), `resources.memory` (GiB) and `resources.disk` (GiB)
-    * size the sandbox; each omitted
+   * `resources.cpu` (cores), `resources.memoryMib` and `resources.diskMib` (integer MiB)
+   * size the sandbox; each omitted
    * axis uses the Mac model's default size (`defaultSize` in `macModels.list()`);
-   * a create from a captured image that omits `disk` gets the image's disk size, and a smaller
-   * `disk` is refused. The size is fixed at creation, and the sandbox reports
+   * a create from a captured image that omits `diskMib` gets the image's disk size, and a smaller
+   * `diskMib` is refused. The size is fixed at creation, and the sandbox reports
    * it once a Mac takes the sandbox. `name`,
    * `idempotencyKey`, `waitSeconds` and `createTimeoutSeconds` behave as on
    * {@link create}. `networkPolicy` sets the outbound network policy as on

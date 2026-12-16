@@ -4,6 +4,7 @@
  */
 
 import { LIFECYCLE_POLICY_KEYS, withoutNullOptions } from './clientOptionKeys.js'
+import { observedMib } from './resources.js'
 import { acknowledgedId, checkResponse } from './responseFields.js'
 import { pathSegment, usablePathId } from './pathSegment.js'
 import type { ResponseFields } from './responseFields.js'
@@ -64,6 +65,7 @@ import type {
   LifecyclePolicyOptions,
   LifecycleWaitOptions,
   ForkOptions,
+  GpuType,
   NetworkPolicyInfo,
   NetworkPolicyInput,
   SandboxSecretAttachment,
@@ -345,9 +347,21 @@ export class Sandbox {
   public get cpu(): number | undefined { return this.observed.cpu }
   /** CPU limit (the boot shape), in cores; undefined when the API did not report it. */
   public get cpuMax(): number | undefined { return this.observed.cpuMax }
+  /** Memory in MiB; undefined until reported by the API. */
+  public get memoryMib(): number | undefined { return observedMib(this.observed.memory) }
+  /** Memory limit in MiB; undefined when not reported. */
+  public get memoryMaxMib(): number | undefined { return observedMib(this.observed.memoryMax) }
+  /** Scratch disk in MiB; undefined until reported by the API. */
+  public get diskMib(): number | undefined { return observedMib(this.observed.disk) }
+  /** Scratch disk limit in MiB; undefined when not reported. */
+  public get diskMaxMib(): number | undefined { return observedMib(this.observed.diskMax) }
+  /** @deprecated GiB; use memoryMib. */
   public get memory(): number | undefined { return this.observed.memory }
+  /** @deprecated GiB; use memoryMaxMib. */
   public get memoryMax(): number | undefined { return this.observed.memoryMax }
+  /** @deprecated GiB; use diskMib. */
   public get disk(): number | undefined { return this.observed.disk }
+  /** @deprecated GiB; use diskMaxMib. */
   public get diskMax(): number | undefined { return this.observed.diskMax }
   /** The last observed state; `unknown` before any read and for a state this SDK does not know. */
   public get state(): SandboxState { return this.observed.state ?? 'unknown' }
@@ -392,6 +406,15 @@ export class Sandbox {
    * reported count, as a Linux or macOS sandbox may report it.
    */
   public get gpuCount(): number | undefined { return this.observed.gpuCount }
+  /**
+   * The GPU type the API reports for the sandbox, such as `'h100'`, or
+   * `'gb10'` for a DGX Spark (a {@link GpuType}; a type this SDK does not list
+   * is kept as reported). `undefined` when no read has reported it (a create
+   * response does not carry it), for a sandbox without GPUs, and while the
+   * platform does not know a GPU sandbox's type yet (before it is placed on a
+   * machine).
+   */
+  public get gpuType(): GpuType | (string & {}) | undefined { return this.observed.gpuType }
   public get lifecyclePolicy(): SandboxLifecycle | undefined { return this.observed.lifecyclePolicy }
   public get forkedFrom(): string | undefined { return this.observed.forkedFrom }
   /**
@@ -711,6 +734,8 @@ export class Sandbox {
     // field's presence, then the normalised value.
     if (sandbox.ssh_gateway_host !== undefined && sandbox.ssh_gateway_host !== null) merged['sshGatewayHost'] = fresh.sshGatewayHost
     if (sandbox.ssh_gateway_port !== undefined && sandbox.ssh_gateway_port !== null) merged['sshGatewayPort'] = fresh.sshGatewayPort
+    // Likewise a carried GPU type, an empty one (no type) included.
+    if (sandbox.gpu_type !== undefined && sandbox.gpu_type !== null) merged['gpuType'] = fresh.gpuType
     merged['state'] = fresh.state
     merged['rawState'] = fresh.rawState
     // The API sends `error` on every item, null when no failure is recorded,

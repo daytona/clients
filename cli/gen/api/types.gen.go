@@ -977,6 +977,24 @@ func (e ExternalBucketOrigin) Valid() bool {
 	}
 }
 
+// Defines values for GpuType.
+const (
+	Gb10 GpuType = "gb10"
+	H100 GpuType = "h100"
+)
+
+// Valid indicates whether the value is a known member of the GpuType enum.
+func (e GpuType) Valid() bool {
+	switch e {
+	case Gb10:
+		return true
+	case H100:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ImageBuildCause.
 const (
 	ImageBuildCauseBuildCommand  ImageBuildCause = "build_command"
@@ -3981,16 +3999,32 @@ type GpuLimits struct {
 	Concurrent UsageLimit `json:"concurrent"`
 }
 
+// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
+type GpuType string
+
 // GpuTypeSelector A GPU type slug, or several slugs in order of preference.
 type GpuTypeSelector struct {
 	union json.RawMessage
 }
 
-// GpuTypeSelector0 One GPU type slug, for example `h100`.
-type GpuTypeSelector0 = string
+// GpuTypeSelector0 One GPU type slug: a `GpuType` value, or another type the platform accepts.
+type GpuTypeSelector0 struct {
+	union json.RawMessage
+}
 
-// GpuTypeSelector1 GPU type slugs in order of preference.
-type GpuTypeSelector1 = []string
+// GpuTypeSelector01 defines model for GpuTypeSelector.0.1.
+type GpuTypeSelector01 = string
+
+// GpuTypeSelector1 GPU type slugs in order of preference: `GpuType` values, or other types the platform accepts.
+type GpuTypeSelector1 struct {
+	union json.RawMessage
+}
+
+// GpuTypeSelector10 defines model for GpuTypeSelector.1.0.
+type GpuTypeSelector10 = []GpuType
+
+// GpuTypeSelector11 defines model for GpuTypeSelector.1.1.
+type GpuTypeSelector11 = []string
 
 // Health API health and build identity.
 type Health struct {
@@ -6689,6 +6723,9 @@ type Sandbox struct {
 	// GpuCount Number of attached GPUs.
 	GpuCount *int32 `json:"gpu_count,omitempty"`
 
+	// GpuType The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.
+	GpuType *Sandbox_GpuType `json:"gpu_type,omitempty"`
+
 	// Id The sandbox ID.
 	Id string `json:"id"`
 
@@ -6779,6 +6816,14 @@ type Sandbox struct {
 
 	// User Default operating-system user.
 	User *string `json:"user,omitempty"`
+}
+
+// SandboxGpuType1 defines model for Sandbox.GpuType.1.
+type SandboxGpuType1 = string
+
+// Sandbox_GpuType The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.
+type Sandbox_GpuType struct {
+	union json.RawMessage
 }
 
 // SandboxAccessToken `POST …/access-token` response.
@@ -6953,6 +6998,9 @@ type SandboxListItem struct {
 	// GpuCount Number of attached GPUs.
 	GpuCount *int32 `json:"gpu_count,omitempty"`
 
+	// GpuType The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.
+	GpuType *SandboxListItem_GpuType `json:"gpu_type,omitempty"`
+
 	// Id The sandbox ID.
 	Id string `json:"id"`
 
@@ -7043,6 +7091,14 @@ type SandboxListItem struct {
 
 	// User Default operating-system user.
 	User *string `json:"user,omitempty"`
+}
+
+// SandboxListItemGpuType1 defines model for SandboxListItem.GpuType.1.
+type SandboxListItemGpuType1 = string
+
+// SandboxListItem_GpuType The GPU type the sandbox was placed on, for example `h100`, or `gb10` for a DGX Spark. With a `gpu_type` preference list, this is the type the sandbox got. Absent for a sandbox without GPUs, and while a GPU sandbox's type is not known: before it is placed on a machine (again, after a placement is undone), or when its machine reports no GPU type.
+type SandboxListItem_GpuType struct {
+	union json.RawMessage
 }
 
 // SandboxPage A page of sandboxes.
@@ -10042,6 +10098,130 @@ func (t *GpuTypeSelector) UnmarshalJSON(b []byte) error {
 	return err
 }
 
+// AsGpuType returns the union data inside the GpuTypeSelector0 as a GpuType
+func (t GpuTypeSelector0) AsGpuType() (GpuType, error) {
+	var body GpuType
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuType overwrites any union data inside the GpuTypeSelector0 as the provided GpuType
+func (t *GpuTypeSelector0) FromGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuType performs a merge with any union data inside the GpuTypeSelector0, using the provided GpuType
+func (t *GpuTypeSelector0) MergeGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGpuTypeSelector01 returns the union data inside the GpuTypeSelector0 as a GpuTypeSelector01
+func (t GpuTypeSelector0) AsGpuTypeSelector01() (GpuTypeSelector01, error) {
+	var body GpuTypeSelector01
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuTypeSelector01 overwrites any union data inside the GpuTypeSelector0 as the provided GpuTypeSelector01
+func (t *GpuTypeSelector0) FromGpuTypeSelector01(v GpuTypeSelector01) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuTypeSelector01 performs a merge with any union data inside the GpuTypeSelector0, using the provided GpuTypeSelector01
+func (t *GpuTypeSelector0) MergeGpuTypeSelector01(v GpuTypeSelector01) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GpuTypeSelector0) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GpuTypeSelector0) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGpuTypeSelector10 returns the union data inside the GpuTypeSelector1 as a GpuTypeSelector10
+func (t GpuTypeSelector1) AsGpuTypeSelector10() (GpuTypeSelector10, error) {
+	var body GpuTypeSelector10
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuTypeSelector10 overwrites any union data inside the GpuTypeSelector1 as the provided GpuTypeSelector10
+func (t *GpuTypeSelector1) FromGpuTypeSelector10(v GpuTypeSelector10) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuTypeSelector10 performs a merge with any union data inside the GpuTypeSelector1, using the provided GpuTypeSelector10
+func (t *GpuTypeSelector1) MergeGpuTypeSelector10(v GpuTypeSelector10) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsGpuTypeSelector11 returns the union data inside the GpuTypeSelector1 as a GpuTypeSelector11
+func (t GpuTypeSelector1) AsGpuTypeSelector11() (GpuTypeSelector11, error) {
+	var body GpuTypeSelector11
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuTypeSelector11 overwrites any union data inside the GpuTypeSelector1 as the provided GpuTypeSelector11
+func (t *GpuTypeSelector1) FromGpuTypeSelector11(v GpuTypeSelector11) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuTypeSelector11 performs a merge with any union data inside the GpuTypeSelector1, using the provided GpuTypeSelector11
+func (t *GpuTypeSelector1) MergeGpuTypeSelector11(v GpuTypeSelector11) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t GpuTypeSelector1) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *GpuTypeSelector1) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
 // AsImageSourceValue0 returns the union data inside the ImageSourceValue as a ImageSourceValue0
 func (t ImageSourceValue) AsImageSourceValue0() (ImageSourceValue0, error) {
 	var body ImageSourceValue0
@@ -10214,6 +10394,130 @@ func (t PublicImageSource) MarshalJSON() ([]byte, error) {
 }
 
 func (t *PublicImageSource) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGpuType returns the union data inside the Sandbox_GpuType as a GpuType
+func (t Sandbox_GpuType) AsGpuType() (GpuType, error) {
+	var body GpuType
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuType overwrites any union data inside the Sandbox_GpuType as the provided GpuType
+func (t *Sandbox_GpuType) FromGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuType performs a merge with any union data inside the Sandbox_GpuType, using the provided GpuType
+func (t *Sandbox_GpuType) MergeGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSandboxGpuType1 returns the union data inside the Sandbox_GpuType as a SandboxGpuType1
+func (t Sandbox_GpuType) AsSandboxGpuType1() (SandboxGpuType1, error) {
+	var body SandboxGpuType1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSandboxGpuType1 overwrites any union data inside the Sandbox_GpuType as the provided SandboxGpuType1
+func (t *Sandbox_GpuType) FromSandboxGpuType1(v SandboxGpuType1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSandboxGpuType1 performs a merge with any union data inside the Sandbox_GpuType, using the provided SandboxGpuType1
+func (t *Sandbox_GpuType) MergeSandboxGpuType1(v SandboxGpuType1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t Sandbox_GpuType) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *Sandbox_GpuType) UnmarshalJSON(b []byte) error {
+	err := t.union.UnmarshalJSON(b)
+	return err
+}
+
+// AsGpuType returns the union data inside the SandboxListItem_GpuType as a GpuType
+func (t SandboxListItem_GpuType) AsGpuType() (GpuType, error) {
+	var body GpuType
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromGpuType overwrites any union data inside the SandboxListItem_GpuType as the provided GpuType
+func (t *SandboxListItem_GpuType) FromGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeGpuType performs a merge with any union data inside the SandboxListItem_GpuType, using the provided GpuType
+func (t *SandboxListItem_GpuType) MergeGpuType(v GpuType) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+// AsSandboxListItemGpuType1 returns the union data inside the SandboxListItem_GpuType as a SandboxListItemGpuType1
+func (t SandboxListItem_GpuType) AsSandboxListItemGpuType1() (SandboxListItemGpuType1, error) {
+	var body SandboxListItemGpuType1
+	err := json.Unmarshal(t.union, &body)
+	return body, err
+}
+
+// FromSandboxListItemGpuType1 overwrites any union data inside the SandboxListItem_GpuType as the provided SandboxListItemGpuType1
+func (t *SandboxListItem_GpuType) FromSandboxListItemGpuType1(v SandboxListItemGpuType1) error {
+	b, err := json.Marshal(v)
+	t.union = b
+	return err
+}
+
+// MergeSandboxListItemGpuType1 performs a merge with any union data inside the SandboxListItem_GpuType, using the provided SandboxListItemGpuType1
+func (t *SandboxListItem_GpuType) MergeSandboxListItemGpuType1(v SandboxListItemGpuType1) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return err
+	}
+
+	merged, err := runtime.JSONMerge(t.union, b)
+	t.union = merged
+	return err
+}
+
+func (t SandboxListItem_GpuType) MarshalJSON() ([]byte, error) {
+	b, err := t.union.MarshalJSON()
+	return b, err
+}
+
+func (t *SandboxListItem_GpuType) UnmarshalJSON(b []byte) error {
 	err := t.union.UnmarshalJSON(b)
 	return err
 }

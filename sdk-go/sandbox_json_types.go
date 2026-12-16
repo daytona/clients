@@ -5,7 +5,7 @@ package daytona
 
 // SandboxHandleJSON is a credential- and URL-free camelCase metadata snapshot,
 // shared with the other SDKs. Nil optional fields are omitted, including unknown
-// capacity on a create handle. Memory and disk are GiB; CPU is cores.
+// capacity on a create handle. Use MiB capacity fields; CPU is cores.
 // This is not reconnectable data: resume with client.Get(ctx, json.SandboxID, nil).
 type SandboxHandleJSON struct {
 	// SandboxID is the stable sandbox identity.
@@ -28,13 +28,21 @@ type SandboxHandleJSON struct {
 	CPU *float64 `json:"cpu,omitempty"`
 	// CPUMax is the CPU limit in cores.
 	CPUMax *float64 `json:"cpuMax,omitempty"`
-	// Memory is reserved memory in GiB.
+	// MemoryMiB is reserved memory in MiB.
+	MemoryMiB *int64 `json:"memoryMib,omitempty"`
+	// MemoryMaxMiB is the memory limit in MiB.
+	MemoryMaxMiB *int64 `json:"memoryMaxMib,omitempty"`
+	// DiskMiB is writable capacity in MiB.
+	DiskMiB *int64 `json:"diskMib,omitempty"`
+	// DiskMaxMiB is the disk limit in MiB.
+	DiskMaxMiB *int64 `json:"diskMaxMib,omitempty"`
+	// Deprecated: GiB; use MemoryMiB.
 	Memory *float64 `json:"memory,omitempty"`
-	// MemoryMax is the memory limit in GiB.
+	// Deprecated: GiB; use MemoryMaxMiB.
 	MemoryMax *float64 `json:"memoryMax,omitempty"`
-	// Disk is writable capacity in GiB.
+	// Deprecated: GiB; use DiskMiB.
 	Disk *float64 `json:"disk,omitempty"`
-	// DiskMax is the disk limit in GiB.
+	// Deprecated: GiB; use DiskMaxMiB.
 	DiskMax *float64 `json:"diskMax,omitempty"`
 	// SandboxClass is the normalized operating-system class.
 	SandboxClass SandboxClass `json:"sandboxClass,omitempty"`
@@ -53,6 +61,8 @@ type SandboxHandleJSON struct {
 	// GPUCount is the number of GPUs the API reported; nil when none was
 	// reported, while 0 is a reported count.
 	GPUCount *int `json:"gpuCount,omitempty"`
+	// GPUType is the GPU type the API reported; empty when none was reported.
+	GPUType GPUType `json:"gpuType,omitempty"`
 	// LifecyclePolicy is the observed automatic expiry policy.
 	LifecyclePolicy *SandboxLifecycleJSON `json:"lifecyclePolicy,omitempty"`
 	// ForkedFrom identifies the source sandbox.

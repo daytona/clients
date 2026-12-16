@@ -433,8 +433,16 @@ with `image_id` and `build_error`; build timeout raises `ImageBuildTimeoutError`
 (a `RequestTimeoutError`) with `image_id`.
 
 All create sizing lives in `resources` (`Resources` / `MacosResources`).
-`_core.gib_to_mib` refuses GiB values that do not convert to whole MiB, and
-`mib_to_gib` reads back exactly. Public models are frozen keyword-only
+Use integer `memory_mib`, `memory_max_mib`, `disk_mib`, `disk_max_mib`
+(macOS has no `*_max_mib` fields). `_resource_mib` checks the 1..2147483647
+int32 range and unit agreement before a create or build request. macOS
+minimums are 4096 MiB memory and 81920 MiB disk: smaller values are refused,
+not raised to a floor, and the same int32 upper bound applies. Desktop
+resource floors are enforced by the API (a server `BadRequestError`): GNOME
+needs at least 2 cores and 8192 MiB, XFCE at least 1 core and 2048 MiB.
+Resource metadata and handle JSON report
+the exact integer MiB sizes, including after refreshes and batch merges.
+Public models are frozen keyword-only
 dataclasses with tuples and timezone-aware datetimes, mapped from the
 generated wire models in `_api_core.py`. The handle's metadata is read-only
 properties over an immutable `_SandboxInfo` snapshot that `_update(...)`

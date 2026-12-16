@@ -149,6 +149,14 @@ an older SDK has to survive values it has never seen:
   string on a sibling field (`raw_<field>` in Python, `raw<Field>` in
   TypeScript). See
   [`../../sdk-typescript/src/v2/knownValue.ts`](../../sdk-typescript/src/v2/knownValue.ts).
+  Three kinds of public field stay open on purpose: they carry the server's
+  string as it is, a value the SDK does not list included, with no
+  `'unknown'` and no raw sibling. They are the actions of a sandbox's
+  lifecycle policy as read back (`on_timeout` / `on_idle_timeout`,
+  `onTimeout` / `onIdleTimeout`), the interpreter `language`, and a sandbox's
+  GPU type (Python `gpu_type`, TypeScript `gpuType`, Go `GPUType`). The GPU
+  type is open because callers pass it back to the GPU create, whose GPU
+  type input is open too.
 
 Callers get exhaustive `match` and `switch` over a closed set, and still see
 what the server actually sent.

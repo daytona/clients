@@ -206,7 +206,7 @@ func TestSandboxCreateGpu_helpIsPublicAndComplete(t *testing.T) {
 		"--on-lifecycle-timeout ACTION action when --lifecycle-timeout elapses: delete (a GPU sandbox is never persistent)",
 		"--on-idle-timeout ACTION action when --idle-timeout elapses: delete (a GPU sandbox is never persistent)",
 		"GPU sandboxes must be enabled for the organization (otherwise the API answers 403 FEATURE_NOT_ENABLED, exit 4).",
-		"The sandbox detail shows the class the platform reports (gpu, or linux for a DGX Spark sandbox) and gpu_count.",
+		"The sandbox detail shows the class the platform reports (gpu, or linux for a DGX Spark sandbox), gpu_count and gpu_type (the type the sandbox was placed on, such as h100 or gb10).",
 		"daytona sandbox create-gpu cuda-image --gpu-type h100 --gpu-count 2",
 		"daytona sandbox create-gpu cuda-image --gpu-type gb10",
 		"--block-all network policy: deny all egress not explicitly allowed",
@@ -240,6 +240,43 @@ func TestSandboxGet_displaysGpuCount_whenReported(t *testing.T) {
 		require.Contains(t, text, "class "+tc.class)
 		if tc.want == "" {
 			require.NotContains(t, out, "gpu_count")
+		} else {
+			require.Contains(t, text, tc.want)
+		}
+
+		out, _, err = runCLI(t, []string{"sandbox", "get", gpuSandboxID}, []expectedRequest{
+			{method: http.MethodGet, path: "/sandboxes/" + gpuSandboxID, status: 200, response: detail},
+		})
+		require.NoError(t, err)
+		require.JSONEq(t, detail, out)
+	}
+}
+
+// The sandbox detail shows the GPU type when the API reports one, a type the
+// CLI does not list included, and nothing when it does not.
+func TestSandboxGet_displaysGpuType_whenReported(t *testing.T) {
+	for _, tc := range []struct {
+		class, gpuType string
+		want           string
+	}{
+		{"gpu", `"h100"`, "gpu_type h100"},
+		{"linux", `"gb10"`, "gpu_type gb10"},
+		{"gpu", `"future-gpu"`, "gpu_type future-gpu"},
+		{"gpu", `""`, ""},
+		{"linux", "", ""},
+	} {
+		detail := gpuDetail(tc.class, "1")
+		if tc.gpuType != "" {
+			detail = strings.Replace(detail, `"gpu_count":1,`, `"gpu_count":1,"gpu_type":`+tc.gpuType+`,`, 1)
+		}
+		out, _, err := runCLIWithOutput(t, "table", []string{"sandbox", "get", gpuSandboxID}, []expectedRequest{
+			{method: http.MethodGet, path: "/sandboxes/" + gpuSandboxID, status: 200, response: detail},
+		})
+		require.NoError(t, err)
+		text := squashSpaces(out)
+		require.Contains(t, text, "gpu_count 1")
+		if tc.want == "" {
+			require.NotContains(t, out, "gpu_type", tc.gpuType)
 		} else {
 			require.Contains(t, text, tc.want)
 		}

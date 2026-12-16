@@ -48,7 +48,7 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 					}
 				}
 			}
-			r.forgetSandbox(id)
+			r.forgetSandbox(id, resolved.Detail.Id)
 			status = resolved.Detail.Status
 		}
 		action := ""
@@ -71,7 +71,7 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			if err := resolved.Client.Do(ctx, http.MethodPost, sandboxPath(id)+"/"+action, nil, nil, nil); err != nil {
 				return "", err
 			}
-			r.forgetSandbox(id)
+			r.forgetSandbox(id, resolved.Detail.Id)
 		case "queued", "pending", "assigned", "booting", "starting", "creating", "resuming", "waking":
 			action = "wait for"
 		default:
@@ -91,7 +91,7 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			}
 			switch detail.Status {
 			case "running":
-				r.forgetSandbox(id)
+				r.forgetSandbox(id, resolved.Detail.Id)
 				switch action {
 				case "resume":
 					return "The sandbox was resumed before this call.", nil

@@ -3,9 +3,11 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-// GPU creation: POST /sandboxes/gpu, GpuType, and the gpuCount / gpuType
-// options. Mirrors sdk-python/tests/test_gpu_create.py.
+// GPU creation: POST /sandboxes/gpu, GpuType, the gpuCount / gpuType
+// options and the gpuCount / gpuType reads. Mirrors
+// sdk-python/tests/test_gpu_create.py.
 
+import { GpuType as API_GPU_TYPES } from '../src/v2/gen/api-enums'
 import { BadRequestError, FeatureNotEnabledError, Sandbox, ServiceUnavailableError } from '../src/v2/index'
 import type { CreateGpuSandboxOptions, GpuType } from '../src/v2/index'
 import { clientAt } from './helpers/client'
@@ -14,8 +16,8 @@ import type { FakeApi, PlannedResponse } from './networkPolicyTestServer'
 
 const CREATED = { id: 'sbx', status: 'running', wait_cap_seconds: 3 }
 
-// A DGX Spark (GB10) sandbox as the API is expected to report it: class linux, no
-// passed-through cards.
+// A DGX Spark (GB10) sandbox as the API reports it: class linux, one GPU of type
+// gb10.
 const SPARK_DETAIL = {
   id: 'sbx',
   name: 'sbx',
@@ -27,8 +29,17 @@ const SPARK_DETAIL = {
   memory_mib: 16384,
   disk_mib: 51200,
   port_map: [],
-  gpu_count: 0,
+  gpu_count: 1,
+  gpu_type: 'gb10',
   toolbox_proxy_url: 'https://proxy.invalid/sandboxes',
+}
+
+const GPU_DETAIL = {
+  ...SPARK_DETAIL,
+  class: 'gpu',
+  region_id: 'gpu-region',
+  gpu_count: 1,
+  gpu_type: 'h100',
 }
 
 async function withApi<T>(responses: PlannedResponse[], run: (api: FakeApi, client: ReturnType<typeof clientAt>) => Promise<T>): Promise<T> {
@@ -57,6 +68,7 @@ it('posts the GPU route with one GPU by default and leaves the class unknown', a
     expect(sandbox.sandboxClass).toBeUndefined()
     expect(sandbox.rawSandboxClass).toBeUndefined()
     expect(sandbox.gpuCount).toBeUndefined()
+    expect(sandbox.gpuType).toBeUndefined()
     // Never persistent, which the request fixes (its body has no such field).
     expect(sandbox.persistent).toBe(false)
   })
@@ -112,12 +124,20 @@ it.each([
 it('types GpuType as the offered slugs', () => {
   const offered: GpuType[] = ['gb10', 'h100']
   expect(offered).toEqual(['gb10', 'h100'])
+  // @ts-expect-error GpuType names only the offered slugs
+  const unlisted: GpuType = 'future-gpu'
+  void unlisted
+})
+
+it('lists the contract GpuType values, no more, no fewer', () => {
+  const offered: Record<GpuType, true> = { gb10: true, h100: true }
+  expect(Object.keys(offered).sort()).toEqual([...API_GPU_TYPES].sort())
 })
 
 it('sends Linux sizing and never Linux-only fields', async () => {
   await withApi([{ status: 202, body: CREATED }], async (api, client) => {
     await client.v2.createGpu('img_abc', {
-      resources: { cpu: 4, cpuMax: 8, memory: 16, disk: 50 },
+      resources: { cpu: 4, cpuMax: 8, memoryMib: 16384, diskMib: 51200 },
       user: 'root',
       networkPolicy: { blockAll: true },
     })
@@ -176,12 +196,89 @@ it.each([false, true])('a GB10 create takes its class from the first read (refre
     expect(sandbox.sandboxClass).toBeUndefined()
     if (refreshFirst) {
       await sandbox.refreshData()
-      expect([sandbox.sandboxClass, sandbox.gpuCount]).toEqual(['linux', 0])
+      expect([sandbox.sandboxClass, sandbox.gpuCount, sandbox.gpuType]).toEqual(['linux', 1, 'gb10'])
     }
     const forked = await sandbox.fork({ waitSeconds: 5 })
     expect(forked.id).toBe('sbx-fork')
     expect(api.requests.filter((request) => request.method === 'POST' && request.path === '/sandboxes/sbx/fork')).toHaveLength(1)
-    expect([sandbox.sandboxClass, sandbox.gpuCount]).toEqual(['linux', 0])
+    expect([sandbox.sandboxClass, sandbox.gpuCount, sandbox.gpuType]).toEqual(['linux', 1, 'gb10'])
+  })
+})
+
+it.each<[Record<string, unknown>, string | undefined]>([
+  [{ gpu_type: 'h100' }, 'h100'],
+  [{ gpu_type: 'gb10' }, 'gb10'],
+  // Open: a type this SDK does not list is kept as reported.
+  [{ gpu_type: 'future-gpu' }, 'future-gpu'],
+  // Absent: no GPUs, or a GPU sandbox not placed on a machine yet.
+  [{}, undefined],
+  [{ gpu_type: null }, undefined],
+  // An empty type names no type.
+  [{ gpu_type: '' }, undefined],
+])('reads the gpuType of %j', async (fields, expected) => {
+  const { gpu_type: _omitted, ...rest } = GPU_DETAIL
+  await withApi([{ status: 200, body: { ...rest, ...fields } }], async (_api, client) => {
+    const sandbox = await client.v2.get('sbx')
+    expect(sandbox.gpuType).toBe(expected)
+    expect(sandbox.toJSON().gpuType).toBe(expected)
+    expect('gpuType' in sandbox.toJSON()).toBe(expected !== undefined)
+  })
+})
+
+it('compares the gpuType with GpuType values', async () => {
+  await withApi([{ status: 200, body: SPARK_DETAIL }], async (_api, client) => {
+    const sandbox = await client.v2.get('sbx')
+    const spark: GpuType = 'gb10'
+    expect(sandbox.gpuType === spark).toBe(true)
+  })
+})
+
+it.each([10, true, ['h100'], { type: 'h100' }])('refuses a gpu_type of %j as a malformed response', async (value) => {
+  await withApi([{ status: 200, body: { ...GPU_DETAIL, gpu_type: value } }], async (_api, client) => {
+    await expect(client.v2.get('sbx')).rejects.toMatchObject({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringMatching(/gpu_type/),
+    })
+  })
+})
+
+it.each<[string, Record<string, unknown>, string | undefined]>([
+  ['carried', { gpu_type: 'gb10' }, 'gb10'],
+  // Omitted or null: batch-wait items leave it out; the handle keeps its own.
+  ['omitted', {}, 'h100'],
+  ['null', { gpu_type: null }, 'h100'],
+  // Carried empty: no type, which clears the handle's, as in Python and Go.
+  ['empty', { gpu_type: '' }, undefined],
+])('a batched wait read takes the gpuType it carries (%s)', async (_name, carried, expected) => {
+  const { gpu_type: _type, toolbox_proxy_url: _url, ...rest } = GPU_DETAIL
+  const item = { ...rest, ...carried }
+  await withApi([
+    { status: 200, body: { ...GPU_DETAIL, status: 'starting' } },
+    { status: 200, body: { sandboxes: [item] } },
+  ], async (api, client) => {
+    const sandbox = await client.v2.get('sbx')
+    expect(sandbox.gpuType).toBe('h100')
+    await sandbox.wait({ timeoutSeconds: 5 })
+    expect(api.requests[1].path).toMatch(/^\/sandboxes\/batch-wait\?/)
+    expect(sandbox.state).toBe('started')
+    expect(sandbox.gpuType).toBe(expected)
+  })
+})
+
+it('reads the gpuType of list and search items', async () => {
+  const { gpu_type: _type, gpu_count: _count, ...cpu } = GPU_DETAIL
+  const items = [{ ...GPU_DETAIL, id: 'sbx-h100' }, { ...SPARK_DETAIL, id: 'sbx-spark' }, { ...cpu, class: 'linux', id: 'sbx-cpu' }]
+  const page = { sandboxes: items, next_cursor: null, total: 3, total_relation: 'eq' }
+  // list() reads the search route too.
+  await withApi([{ status: 200, body: page }, { status: 200, body: page }], async (_api, client) => {
+    const listed = await client.v2.list()
+    const found = await client.v2.search({ sandboxClass: 'gpu' })
+    for (const result of [listed, found]) {
+      expect(result.items.map((item) => [item.id, item.gpuType])).toEqual([
+        ['sbx-h100', 'h100'],
+        ['sbx-spark', 'gb10'],
+        ['sbx-cpu', undefined],
+      ])
+    }
   })
 })
 

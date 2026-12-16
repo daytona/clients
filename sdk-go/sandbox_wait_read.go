@@ -180,6 +180,7 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	take("desktop", func() { out.Desktop = clonePointer(fresh.Desktop) })
 	take("spot", func() { out.Spot = clonePointer(fresh.Spot) })
 	take("gpu_count", func() { out.GPUCount = clonePointer(fresh.GPUCount) })
+	take("gpu_type", func() { out.GPUType = fresh.GPUType })
 	take("lifecycle_policy", func() { out.LifecyclePolicy = clonePointer(fresh.LifecyclePolicy) })
 	// A present labels object replaces the handle's, an empty one included.
 	// Batch items carry no labels today, so this only matters if they do.
@@ -208,15 +209,19 @@ func mergeBatchResources(out *SandboxInfo, fresh SandboxInfo, carried map[string
 	}
 	if carried["memory_mib"] {
 		resources.MemoryGiB = fresh.Resources.MemoryGiB
+		resources.MemoryMiB = fresh.Resources.MemoryMiB
 	}
 	if carried["disk_mib"] {
 		resources.DiskGiB = fresh.Resources.DiskGiB
+		resources.DiskMiB = fresh.Resources.DiskMiB
 	}
 	if carried["memory_max_mib"] {
 		resources.MemoryMaxGiB = clonePointer(fresh.Resources.MemoryMaxGiB)
+		resources.MemoryMaxMiB = clonePointer(fresh.Resources.MemoryMaxMiB)
 	}
 	if carried["disk_max_mib"] {
 		resources.DiskMaxGiB = clonePointer(fresh.Resources.DiskMaxGiB)
+		resources.DiskMaxMiB = clonePointer(fresh.Resources.DiskMaxMiB)
 	}
 	if carried["cpu"] || carried["memory_mib"] || carried["disk_mib"] {
 		out.jsonKnown.resources = true

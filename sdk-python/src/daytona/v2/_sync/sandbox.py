@@ -818,12 +818,23 @@ class Sandbox:
 
     @property
     def disk(self) -> Optional[float]:
-        """Disk in GiB, exactly the API's MiB / 1024."""
+        """Deprecated: GiB; use disk_mib."""
         return self._impl.disk
 
     @property
     def disk_max(self) -> Optional[float]:
+        """Deprecated: GiB; use disk_max_mib."""
         return self._impl.disk_max
+
+    @property
+    def disk_max_mib(self) -> Optional[int]:
+        """Disk limit in MiB; None when absent."""
+        return self._impl.disk_max_mib
+
+    @property
+    def disk_mib(self) -> Optional[int]:
+        """Reserved disk in MiB; None until reported."""
+        return self._impl.disk_mib
 
     @property
     def docker(self) -> DockerService:
@@ -856,6 +867,19 @@ class Sandbox:
         report it.
         """
         return self._impl.gpu_count
+
+    @property
+    def gpu_type(self) -> Optional[str]:
+        """The GPU type the API reports for the sandbox, such as ``"h100"``, or
+        ``"gb10"`` for a DGX Spark; compare it with :class:`GpuType`
+        (``sandbox.gpu_type == GpuType.GB10``). A type this SDK does not list is
+        kept as reported.
+
+        ``None`` when no read has reported it (a create response does not carry
+        it), for a sandbox without GPUs, and while the platform does not know a
+        GPU sandbox's type yet (before it is placed on a machine).
+        """
+        return self._impl.gpu_type
 
     @property
     def id(self) -> str:
@@ -902,12 +926,23 @@ class Sandbox:
 
     @property
     def memory(self) -> Optional[float]:
-        """Memory in GiB, exactly the API's MiB / 1024 (4608 MiB -> 4.5)."""
+        """Deprecated: GiB; use memory_mib."""
         return self._impl.memory
 
     @property
     def memory_max(self) -> Optional[float]:
+        """Deprecated: GiB; use memory_max_mib."""
         return self._impl.memory_max
+
+    @property
+    def memory_max_mib(self) -> Optional[int]:
+        """Memory limit in MiB; None when absent."""
+        return self._impl.memory_max_mib
+
+    @property
+    def memory_mib(self) -> Optional[int]:
+        """Reserved memory in MiB; None until reported."""
+        return self._impl.memory_mib
 
     @property
     def name(self) -> Optional[str]:

@@ -97,6 +97,11 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 		}
 		*entry.target = value
 	}
+	gpuType, err := field[string](object, "gpu_type", false)
+	if err != nil {
+		return err
+	}
+	result.info.GPUType = GPUType(gpuType)
 	// A blank host is no host, as an absent one (Python's whitespace set, as
 	// the other SDKs read it). Port 0 is no port, as the CLI reads it.
 	if strings.TrimFunc(result.info.SSHGatewayHost, isPythonSpace) == "" {
@@ -152,11 +157,14 @@ func sandboxResources(object jsonObject, resources *Resources) error {
 		return err
 	}
 	resources.MemoryGiB, resources.DiskGiB = float64(memory)/1024, float64(disk)/1024
+	resources.MemoryMiB, resources.DiskMiB = memory, disk
 	for _, entry := range []struct {
 		name   string
 		target **float64
+		mib    **int64
 	}{
-		{"memory_max_mib", &resources.MemoryMaxGiB}, {"disk_max_mib", &resources.DiskMaxGiB},
+		{"memory_max_mib", &resources.MemoryMaxGiB, &resources.MemoryMaxMiB},
+		{"disk_max_mib", &resources.DiskMaxGiB, &resources.DiskMaxMiB},
 	} {
 		if !present(object[entry.name]) {
 			continue
@@ -167,6 +175,7 @@ func sandboxResources(object jsonObject, resources *Resources) error {
 		}
 		gib := float64(value) / 1024
 		*entry.target = &gib
+		*entry.mib = &value
 	}
 	return nil
 }

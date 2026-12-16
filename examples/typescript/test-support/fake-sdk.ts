@@ -257,7 +257,7 @@ function sandbox(name: string, env: { [name: string]: string }, dockerfile: stri
     name,
     state: scenario.sandboxStates?.[record.sandboxes.length - 1] ?? 'started',
     cpu: 1,
-    memory: 1,
+    memoryMib: 1024,
     process: { run: async (command: string) => {
       record.commands.push({ sandboxId: id, command })
       return run(command, env, dockerfile, mounts, disk, name)
