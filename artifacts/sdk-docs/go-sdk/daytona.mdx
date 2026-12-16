@@ -1254,7 +1254,7 @@ Unlike [FromDockerfile](<#FromDockerfile>), which takes Dockerfile text, this re
 
 Optional parameters can be configured using functional options:
 
-- \[options.WithStrictContext\]: Reject COPY sources that resolve outside the build context
+- \[options.WithStrictContext\]: Reject COPY sources, and the Dockerfile itself, when they resolve outside the build context
 
 Example:
 

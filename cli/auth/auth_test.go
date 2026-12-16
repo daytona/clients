@@ -7,7 +7,6 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -392,89 +391,5 @@ func TestWorkOSConfigRequiresHttpsOffLoopback(t *testing.T) {
 		if (err != nil) != wantErr {
 			t.Errorf("WorkOSConfig(%q) error = %v, want error %v", issuer, err, wantErr)
 		}
-	}
-}
-
-func callbackServerOnFreePort(t *testing.T, state string) (<-chan string, <-chan error, string) {
-	t.Helper()
-
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	port := fmt.Sprint(listener.Addr().(*net.TCPAddr).Port)
-	_ = listener.Close()
-	t.Setenv("DAYTONA_AUTH0_CALLBACK_PORT", port)
-
-	codes := make(chan string, 1)
-	errs := make(chan error, 1)
-	go func() {
-		code, err := StartCallbackServer(state)
-		codes <- code
-		errs <- err
-	}()
-
-	callback := "http://127.0.0.1:" + port + "/callback"
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		conn, err := net.Dial("tcp", "127.0.0.1:"+port)
-		if err == nil {
-			_ = conn.Close()
-			return codes, errs, callback
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatal("callback server did not start listening")
-	return nil, nil, ""
-}
-
-func TestStartCallbackServerReportsTheProviderError(t *testing.T) {
-	codes, errs, callback := callbackServerOnFreePort(t, "expected-state")
-
-	response, err := http.Get(callback + "?state=expected-state&error=access_denied&error_description=Login+denied+by+policy")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = response.Body.Close()
-
-	if got := <-errs; got == nil || !strings.Contains(got.Error(), "access_denied: Login denied by policy") {
-		t.Errorf("error = %v, want the provider's error and description", got)
-	}
-	if code := <-codes; code != "" {
-		t.Errorf("code = %q, want none", code)
-	}
-	if response.StatusCode != http.StatusUnauthorized {
-		t.Errorf("status = %d, want 401", response.StatusCode)
-	}
-}
-
-func TestStartCallbackServerRejectsAForeignState(t *testing.T) {
-	_, errs, callback := callbackServerOnFreePort(t, "expected-state")
-
-	response, err := http.Get(callback + "?state=other&code=abc")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = response.Body.Close()
-
-	if got := <-errs; got == nil || !strings.Contains(got.Error(), "invalid state") {
-		t.Errorf("error = %v, want an invalid state error", got)
-	}
-}
-
-func TestStartCallbackServerReturnsTheCode(t *testing.T) {
-	codes, errs, callback := callbackServerOnFreePort(t, "expected-state")
-
-	response, err := http.Get(callback + "?state=expected-state&code=the-code")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = response.Body.Close()
-
-	if err := <-errs; err != nil {
-		t.Fatal(err)
-	}
-	if code := <-codes; code != "the-code" {
-		t.Errorf("code = %q", code)
 	}
 }

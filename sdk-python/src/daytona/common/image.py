@@ -453,7 +453,9 @@ class Image(BaseModel):
             path: str | Path: The path to the Dockerfile.
             strict_context: bool: When True, a COPY source that resolves outside the Dockerfile's
                 directory is rejected instead of read. Sources that legitimately live elsewhere
-                belong in add_local_file or add_local_dir.
+                belong in add_local_file or add_local_dir. The Dockerfile itself is covered too:
+                a Dockerfile that resolves outside its own directory, for example a symbolic link
+                to a file elsewhere, is rejected before it is read.
 
         Returns:
             Image: The image with the Dockerfile added.
@@ -469,6 +471,11 @@ class Image(BaseModel):
         if not path.is_file():
             raise DaytonaValidationError(f"Dockerfile path {path} exists but is not a file")
 
+        # remove dockerfile filename from path
+        path_prefix = str(path).removesuffix(path.name)
+        real_root = os.path.realpath(path_prefix) if strict_context else None
+        Image.__ensure_within_build_context(real_root, str(path))
+
         dockerfile = path.read_text()
         img = Image()
         img._dockerfile = dockerfile
@@ -476,10 +483,6 @@ class Image(BaseModel):
         dockerignore_path = path.with_name(f"{path.name}.dockerignore")
         if not dockerignore_path.is_file():
             dockerignore_path = path.parent / ".dockerignore"
-
-        # remove dockerfile filename from path
-        path_prefix = str(path).removesuffix(path.name)
-        real_root = os.path.realpath(path_prefix) if strict_context else None
 
         for context_path, original_path in Image.__extract_copy_sources(dockerfile, path_prefix, real_root):
             archive_base_path = context_path

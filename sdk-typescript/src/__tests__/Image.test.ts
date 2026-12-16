@@ -885,6 +885,48 @@ describe('Image', () => {
     }
   })
 
+  it('fromDockerfile with strictContext rejects a Dockerfile that resolves outside its directory', async () => {
+    const { Image } = await import('../Image')
+    const fs = jest.requireActual<typeof import('fs')>('fs')
+    const os = jest.requireActual<typeof import('os')>('os')
+    const path = jest.requireActual<typeof import('path')>('path')
+    const realModules: Record<string, unknown> = {
+      fs,
+      tinyglobby: jest.requireActual('tinyglobby'),
+      'expand-tilde': jest.requireActual('expand-tilde'),
+    }
+    mockDynamicRequire.mockImplementation((moduleName: string) => realModules[moduleName])
+
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'daytona-image-')))
+    try {
+      fs.mkdirSync(path.join(dir, 'ctx'))
+      fs.writeFileSync(path.join(dir, 'outside.txt'), 'FROM alpine\n')
+      const dockerfile = path.join(dir, 'ctx', 'Dockerfile')
+
+      for (const target of ['../outside.txt', path.join(dir, 'outside.txt')]) {
+        fs.rmSync(dockerfile, { force: true })
+        fs.symlinkSync(target, dockerfile)
+
+        expect(() => Image.fromDockerfile(dockerfile, { strictContext: true })).toThrow(
+          'forbidden path outside the build context',
+        )
+        // Without strictContext the link is read as before
+        expect(Image.fromDockerfile(dockerfile).dockerfile).toBe('FROM alpine\n')
+      }
+
+      // A link to a file inside the directory, and a directory reached through a link, stay accepted
+      fs.writeFileSync(path.join(dir, 'ctx', 'build.Dockerfile'), 'FROM debian\n')
+      fs.rmSync(dockerfile)
+      fs.symlinkSync('build.Dockerfile', dockerfile)
+      fs.symlinkSync(path.join(dir, 'ctx'), path.join(dir, 'ctx-link'))
+      for (const target of [dockerfile, path.join(dir, 'ctx-link', 'Dockerfile')]) {
+        expect(Image.fromDockerfile(target, { strictContext: true }).dockerfile).toBe('FROM debian\n')
+      }
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('COPY lines keep every build context entry they had before shell-form globs were kept', async () => {
     const { Image } = await import('../Image')
     const fs = jest.requireActual<typeof import('fs')>('fs')

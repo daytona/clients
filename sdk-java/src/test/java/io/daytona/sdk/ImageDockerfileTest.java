@@ -235,6 +235,41 @@ class ImageDockerfileTest {
                 .hasMessageContaining("forbidden path outside the build context");
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void fromDockerfileRejectsADockerfileLinkedOutsideItsDirectoryWhenStrict(boolean absoluteTarget)
+            throws IOException {
+        write(dir.resolve("outside.txt"), "FROM alpine\n");
+        Files.createDirectories(dir.resolve("repo"));
+        Path link = dir.resolve("repo/Dockerfile");
+        Path target = absoluteTarget ? dir.resolve("outside.txt") : Path.of("..", "outside.txt");
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (UnsupportedOperationException | IOException e) {
+            assumeTrue(false, "symlinks are not available");
+        }
+
+        assertThatThrownBy(() -> Image.fromDockerfile(link.toString(), true))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("forbidden path outside the build context");
+        assertThat(Image.fromDockerfile(link.toString()).getDockerfile()).isEqualTo("FROM alpine\n");
+    }
+
+    @Test
+    void fromDockerfileAllowsADockerfileLinkedInsideItsDirectoryWhenStrict() throws IOException {
+        write(dir.resolve("repo/build.Dockerfile"), "FROM debian\n");
+        try {
+            Files.createSymbolicLink(dir.resolve("repo/Dockerfile"), Path.of("build.Dockerfile"));
+            Files.createSymbolicLink(dir.resolve("repo-link"), dir.resolve("repo"));
+        } catch (UnsupportedOperationException | IOException e) {
+            assumeTrue(false, "symlinks are not available");
+        }
+
+        for (Path path : new Path[] {dir.resolve("repo/Dockerfile"), dir.resolve("repo-link/Dockerfile")}) {
+            assertThat(Image.fromDockerfile(path.toString(), true).getDockerfile()).isEqualTo("FROM debian\n");
+        }
+    }
+
     @Test
     void fromDockerfileAllowsASourceInsideTheContextWhenStrict() throws IOException {
         write(dir.resolve("a.txt"), "a");
