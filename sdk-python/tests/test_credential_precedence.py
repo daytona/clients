@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import os
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -50,23 +51,29 @@ def _write(path: Path, **values: str) -> None:
     path.write_text("".join(f"DAYTONA_{name.upper()}={value}\n" for name, value in values.items()))
 
 
-def _send(flavor: str, config: DaytonaConfig | None = None) -> object:
-    """Construct a client, send one API request through its real transport and return the client."""
+def _send(flavor: str, config: DaytonaConfig | None = None) -> str | None:
+    """Construct a client and send one API request through its real transport.
+
+    Returns the organization ID the client handed to its event stream.
+    """
     if flavor == "async":
         from daytona._async.daytona import AsyncDaytona
+        from daytona.internal.event_dispatcher import AsyncEventDispatcher
 
-        async def run() -> AsyncDaytona:
+        async def run() -> None:
             async with AsyncDaytona(config) as daytona:
                 _ = await daytona.volume.list()
-            return daytona
 
-        return asyncio.run(run())
+        with patch("daytona._async.daytona.AsyncEventDispatcher", wraps=AsyncEventDispatcher) as dispatcher:
+            asyncio.run(run())
+        return dispatcher.call_args.args[2]
 
     from daytona._sync.daytona import Daytona
+    from daytona.internal.event_dispatcher import SyncEventDispatcher
 
-    daytona = Daytona(config)
-    _ = daytona.volume.list()
-    return daytona
+    with patch("daytona._sync.daytona.SyncEventDispatcher", wraps=SyncEventDispatcher) as dispatcher:
+        _ = Daytona(config).volume.list()
+    return dispatcher.call_args.args[2]
 
 
 def _wire(server: RecordingHttpServer) -> tuple[str | None, str | None]:
@@ -146,11 +153,11 @@ class TestCredentialPrecedence:
         else:
             config = DaytonaConfig(api_key=CALLER_KEY)
 
-        daytona = _send(flavor, config)
+        event_stream_organization_id = _send(flavor, config)
 
         assert _wire(recording_http_server) == (f"Bearer {CALLER_KEY}", None)
         # The organization ID also feeds the event stream; a file's value must not reach it.
-        assert getattr(daytona, "_organization_id") is None
+        assert event_stream_organization_id is None
 
     def test_constructor_jwt_wins_over_a_process_env_key(
         self, flavor: str, workdir: Path, recording_http_server: RecordingHttpServer, monkeypatch: pytest.MonkeyPatch
@@ -181,3 +188,72 @@ class TestCredentialPrecedence:
         _ = _send(flavor, DaytonaConfig(jwt_token=CALLER_JWT))
 
         assert _wire(recording_http_server) == (f"Bearer {CALLER_JWT}", CALLER_ORG)
+
+
+class TestEmptyCredentialValues:
+    """An empty credential variable counts as unset, wherever it is set."""
+
+    @pytest.mark.parametrize("name", ["DAYTONA_API_KEY", "DAYTONA_JWT_TOKEN"])
+    def test_empty_process_env_credential_does_not_block_a_file_key(
+        self,
+        flavor: str,
+        workdir: Path,
+        recording_http_server: RecordingHttpServer,
+        monkeypatch: pytest.MonkeyPatch,
+        name: str,
+    ):
+        _write(workdir / ".env", api_key=FILE_KEY)
+        monkeypatch.setenv(name, "")
+
+        _ = _send(flavor)
+
+        assert _wire(recording_http_server) == (f"Bearer {FILE_KEY}", None)
+
+    def test_empty_process_env_jwt_does_not_block_a_file_jwt(
+        self, flavor: str, workdir: Path, recording_http_server: RecordingHttpServer, monkeypatch: pytest.MonkeyPatch
+    ):
+        _write(workdir / ".env", jwt_token=FILE_JWT, organization_id=FILE_ORG)
+        monkeypatch.setenv("DAYTONA_JWT_TOKEN", "")
+
+        _ = _send(flavor)
+
+        assert _wire(recording_http_server) == (f"Bearer {FILE_JWT}", FILE_ORG)
+
+    def test_empty_constructor_key_does_not_block_a_file_key(
+        self, flavor: str, workdir: Path, recording_http_server: RecordingHttpServer
+    ):
+        _write(workdir / ".env", api_key=FILE_KEY)
+
+        _ = _send(flavor, DaytonaConfig(api_key=""))
+
+        assert _wire(recording_http_server) == (f"Bearer {FILE_KEY}", None)
+
+    def test_empty_process_env_organization_does_not_block_the_file_organization(
+        self, flavor: str, workdir: Path, recording_http_server: RecordingHttpServer, monkeypatch: pytest.MonkeyPatch
+    ):
+        _write(workdir / ".env", jwt_token=FILE_JWT, organization_id=FILE_ORG)
+        monkeypatch.setenv("DAYTONA_ORGANIZATION_ID", "")
+
+        _ = _send(flavor)
+
+        assert _wire(recording_http_server) == (f"Bearer {FILE_JWT}", FILE_ORG)
+
+    def test_empty_env_local_key_does_not_hide_the_env_key(
+        self, flavor: str, workdir: Path, recording_http_server: RecordingHttpServer
+    ):
+        _write(workdir / ".env", api_key=FILE_KEY)
+        _write(workdir / ".env.local", api_key="")
+
+        _ = _send(flavor)
+
+        assert _wire(recording_http_server) == (f"Bearer {FILE_KEY}", None)
+
+    def test_empty_env_local_jwt_does_not_hide_the_env_jwt(
+        self, flavor: str, workdir: Path, recording_http_server: RecordingHttpServer
+    ):
+        _write(workdir / ".env", jwt_token=FILE_JWT, organization_id=FILE_ORG)
+        _write(workdir / ".env.local", jwt_token="", organization_id="")
+
+        _ = _send(flavor)
+
+        assert _wire(recording_http_server) == (f"Bearer {FILE_JWT}", FILE_ORG)

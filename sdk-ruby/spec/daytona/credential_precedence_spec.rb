@@ -111,6 +111,51 @@ RSpec.describe 'credential precedence', :real_dotenv do
       .to raise_error(Daytona::Sdk::Error, /DAYTONA_ORGANIZATION_ID is required/)
   end
 
+  describe 'empty credential values count as unset' do
+    %w[DAYTONA_API_KEY DAYTONA_JWT_TOKEN].each do |name|
+      it "lets a file key win over an empty process-env #{name}" do
+        write_dotenv('.env', api_key: file_key)
+        ENV[name] = ''
+
+        expect(wire).to eq(["Bearer #{file_key}", nil])
+      end
+    end
+
+    it 'lets a file JWT win over an empty process-env JWT' do
+      write_dotenv('.env', jwt_token: file_jwt, organization_id: file_org)
+      ENV['DAYTONA_JWT_TOKEN'] = ''
+
+      expect(wire).to eq(["Bearer #{file_jwt}", file_org])
+    end
+
+    it 'lets a file key win over an empty constructor key' do
+      write_dotenv('.env', api_key: file_key)
+
+      expect(wire(api_key: '')).to eq(["Bearer #{file_key}", nil])
+    end
+
+    it 'lets the file organization ID win over an empty process-env one' do
+      write_dotenv('.env', jwt_token: file_jwt, organization_id: file_org)
+      ENV['DAYTONA_ORGANIZATION_ID'] = ''
+
+      expect(wire).to eq(["Bearer #{file_jwt}", file_org])
+    end
+
+    it 'does not let an empty key in .env.local hide the key in .env' do
+      write_dotenv('.env', api_key: file_key)
+      write_dotenv('.env.local', api_key: '')
+
+      expect(wire).to eq(["Bearer #{file_key}", nil])
+    end
+
+    it 'does not let an empty JWT in .env.local hide the JWT in .env' do
+      write_dotenv('.env', jwt_token: file_jwt, organization_id: file_org)
+      write_dotenv('.env.local', jwt_token: '', organization_id: '')
+
+      expect(wire).to eq(["Bearer #{file_jwt}", file_org])
+    end
+  end
+
   describe 'organization header' do
     # A config whose fields were set after construction can hold both credentials; requests
     # then authenticate with the API key, so no organization header belongs on them.

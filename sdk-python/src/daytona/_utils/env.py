@@ -59,8 +59,9 @@ class DaytonaEnvReader:
 
     @staticmethod
     def _load(path: str) -> dict[str, str]:
+        # An empty value counts as unset, so an empty line in .env.local does not hide .env.
         parsed = dotenv_values(path)
-        return {k: v for k, v in parsed.items() if k.startswith("DAYTONA_") and v is not None}
+        return {k: v for k, v in parsed.items() if k.startswith("DAYTONA_") and v}
 
 
 @dataclass(frozen=True)

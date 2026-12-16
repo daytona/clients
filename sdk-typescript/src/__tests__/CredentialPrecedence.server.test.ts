@@ -54,6 +54,9 @@ function startListener(): Promise<Listener> {
 
 type Install = 'dotenv resolvable' | 'plain install'
 
+// The organization ID each client handed to its event stream, in construction order.
+const eventStreamOrganizationIds: (string | undefined)[] = []
+
 /** Loads the SDK in its own module registry, with or without a resolvable `dotenv`. */
 function loadDaytona(install: Install): typeof DaytonaClass {
   let loaded: typeof DaytonaClass | undefined
@@ -63,6 +66,16 @@ function loadDaytona(install: Install): typeof DaytonaClass {
         throw new Error("Cannot find module 'dotenv'")
       })
     }
+    jest.doMock('../utils/EventDispatcher', () => {
+      const actual = jest.requireActual('../utils/EventDispatcher') as typeof import('../utils/EventDispatcher')
+      class RecordingEventDispatcher extends actual.EventDispatcher {
+        constructor(...args: ConstructorParameters<typeof actual.EventDispatcher>) {
+          super(...args)
+          eventStreamOrganizationIds.push(args[2])
+        }
+      }
+      return { ...actual, EventDispatcher: RecordingEventDispatcher }
+    })
     loaded = (require('../Daytona') as typeof import('../Daytona')).Daytona
   })
   if (!loaded) throw new Error('the SDK did not load')
@@ -93,6 +106,7 @@ describe.each<Install>(['dotenv resolvable', 'plain install'])('credential prece
       if (key.startsWith('DAYTONA_')) delete process.env[key]
     }
     listener = await startListener()
+    eventStreamOrganizationIds.length = 0
     process.env.DAYTONA_API_URL = listener.url
     workdir = fs.mkdtempSync(path.join(os.tmpdir(), 'daytona-credentials-'))
     process.chdir(workdir)
@@ -176,7 +190,7 @@ describe.each<Install>(['dotenv resolvable', 'plain install'])('credential prece
 
       expect(await send(config)).toEqual({ authorization: `Bearer ${CALLER_KEY}` })
       // The organization ID also feeds the event stream; a file's value must not reach it.
-      expect((new Daytona(config) as unknown as { organizationId?: string }).organizationId).toBeUndefined()
+      expect(eventStreamOrganizationIds).toEqual([undefined])
     },
   )
 
@@ -204,6 +218,76 @@ describe.each<Install>(['dotenv resolvable', 'plain install'])('credential prece
     expect(await send({ jwtToken: CALLER_JWT })).toEqual({
       authorization: `Bearer ${CALLER_JWT}`,
       organizationId: CALLER_ORG,
+    })
+  })
+
+  describe('empty credential values count as unset', () => {
+    it.each(['DAYTONA_API_KEY', 'DAYTONA_JWT_TOKEN'])(
+      'an empty process-env %s does not block a file key',
+      async (name) => {
+        writeDotenv(workdir, '.env', { API_KEY: FILE_KEY })
+        process.env[name] = ''
+
+        if (readsFiles) {
+          expect(await send()).toEqual({ authorization: `Bearer ${FILE_KEY}` })
+        } else {
+          expect(() => new Daytona()).toThrow('Authentication credentials not found.')
+        }
+      },
+    )
+
+    it('an empty process-env JWT does not block a file JWT', async () => {
+      writeDotenv(workdir, '.env', { JWT_TOKEN: FILE_JWT, ORGANIZATION_ID: FILE_ORG })
+      process.env.DAYTONA_JWT_TOKEN = ''
+
+      if (readsFiles) {
+        expect(await send()).toEqual({ authorization: `Bearer ${FILE_JWT}`, organizationId: FILE_ORG })
+      } else {
+        expect(() => new Daytona()).toThrow('Authentication credentials not found.')
+      }
+    })
+
+    it('an empty constructor key does not block a file key', async () => {
+      writeDotenv(workdir, '.env', { API_KEY: FILE_KEY })
+
+      if (readsFiles) {
+        expect(await send({ apiKey: '' })).toEqual({ authorization: `Bearer ${FILE_KEY}` })
+      } else {
+        expect(() => new Daytona({ apiKey: '' })).toThrow('Authentication credentials not found.')
+      }
+    })
+
+    it('an empty process-env organization ID does not block the file organization ID', async () => {
+      writeDotenv(workdir, '.env', { JWT_TOKEN: FILE_JWT, ORGANIZATION_ID: FILE_ORG })
+      process.env.DAYTONA_ORGANIZATION_ID = ''
+
+      if (readsFiles) {
+        expect(await send()).toEqual({ authorization: `Bearer ${FILE_JWT}`, organizationId: FILE_ORG })
+      } else {
+        expect(() => new Daytona()).toThrow('Authentication credentials not found.')
+      }
+    })
+
+    it('an empty key in .env.local does not hide the key in .env', async () => {
+      writeDotenv(workdir, '.env', { API_KEY: FILE_KEY })
+      writeDotenv(workdir, '.env.local', { API_KEY: '' })
+
+      if (readsFiles) {
+        expect(await send()).toEqual({ authorization: `Bearer ${FILE_KEY}` })
+      } else {
+        expect(() => new Daytona()).toThrow('Authentication credentials not found.')
+      }
+    })
+
+    it('an empty JWT in .env.local does not hide the JWT in .env', async () => {
+      writeDotenv(workdir, '.env', { JWT_TOKEN: FILE_JWT, ORGANIZATION_ID: FILE_ORG })
+      writeDotenv(workdir, '.env.local', { JWT_TOKEN: '', ORGANIZATION_ID: '' })
+
+      if (readsFiles) {
+        expect(await send()).toEqual({ authorization: `Bearer ${FILE_JWT}`, organizationId: FILE_ORG })
+      } else {
+        expect(() => new Daytona()).toThrow('Authentication credentials not found.')
+      }
     })
   })
 })

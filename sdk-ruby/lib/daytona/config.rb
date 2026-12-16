@@ -249,8 +249,9 @@ module Daytona
       ENV.fetch(name, nil)
     end
 
+    # An empty value counts as unset, so an empty line in .env.local does not hide .env.
     def daytona_filter(env_hash)
-      env_hash.select { |k, _| k.start_with?('DAYTONA_') }
+      env_hash.select { |k, v| k.start_with?('DAYTONA_') && present?(v) }
     end
 
     def resolve_use_deprecated_polling(use_deprecated_polling)
