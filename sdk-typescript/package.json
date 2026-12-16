@@ -109,7 +109,7 @@
     "gen:contract": "node scripts/gen-contract.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.tests.json",
     "lint": "oxlint .",
-    "pretest": "node --test scripts/gen-contract.test.mjs",
+    "pretest": "node --test scripts/gen-contract.test.mjs scripts/v0-imports.test.mjs",
     "test": "jest",
     "test:runtime": "bash runtime-tests/run-all.sh",
     "clean": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\"",
