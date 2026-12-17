@@ -170,11 +170,12 @@ func TestCreateGPU_returnsTheTypedAPIErrors(t *testing.T) {
 func TestGPUType_isAnOpenString(t *testing.T) {
 	require.Equal(t, "gb10", string(GPUTypeGB10))
 	require.Equal(t, "h100", string(GPUTypeH100))
+	require.Equal(t, "rtx-pro-6000", string(GPUTypeRTXPro6000))
 }
 
 func TestGPUType_namesEveryContractValue(t *testing.T) {
 	// The named constants are the contract's GpuType values, no more, no fewer.
-	named := []GPUType{GPUTypeGB10, GPUTypeH100}
+	named := []GPUType{GPUTypeGB10, GPUTypeH100, GPUTypeRTXPro6000}
 	for _, value := range named {
 		require.True(t, wire.GpuType(value).Valid(), value)
 	}
@@ -202,8 +203,9 @@ func TestGet_readsTheGPUType(t *testing.T) {
 		absent   bool
 		expected GPUType
 	}{
-		"h100": {value: "h100", expected: GPUTypeH100},
-		"gb10": {value: "gb10", expected: GPUTypeGB10},
+		"h100":         {value: "h100", expected: GPUTypeH100},
+		"gb10":         {value: "gb10", expected: GPUTypeGB10},
+		"rtx-pro-6000": {value: "rtx-pro-6000", expected: GPUTypeRTXPro6000},
 		// Open: a type this SDK does not list is kept as reported.
 		"unlisted": {value: "future-gpu", expected: "future-gpu"},
 		// Absent: no GPUs, or a GPU sandbox not placed on a machine yet.
