@@ -26,19 +26,20 @@ import (
 const restartInPlaceStatus = "running"
 
 // restartsInPlace reports whether the restart's acceptance names a reboot in
-// place. An acceptance without a status string breaks the contract and is
-// refused, since it does not say which wait applies.
+// place. An acceptance without a status string (missing, null or another
+// type) breaks the contract and is refused, as in the SDKs, since it does not
+// say which wait applies.
 func restartsInPlace(result any) (bool, error) {
 	accepted, ok := result.(api.Raw[gen.AsyncOperation])
 	if !ok {
 		return false, nil
 	}
 	var fields map[string]json.RawMessage
-	var status string
-	if json.Unmarshal(accepted.JSON, &fields) != nil || json.Unmarshal(fields["status"], &status) != nil {
+	var status *string
+	if json.Unmarshal(accepted.JSON, &fields) != nil || json.Unmarshal(fields["status"], &status) != nil || status == nil {
 		return false, cerr.New(cerr.ExitFailure, "the restart response has no status")
 	}
-	return status == restartInPlaceStatus, nil
+	return *status == restartInPlaceStatus, nil
 }
 
 // restartFailedCodes are the toolbox answers that end the wait of a reboot in

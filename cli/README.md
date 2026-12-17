@@ -168,8 +168,9 @@ every five seconds while the guest is unreachable; the read of the sandbox
 that follows shares `--timeout`. A toolbox that answers that the sandbox is
 not running, or that it failed to start (the answer after a reboot that
 failed), is checked with one read: a status other than `running` (a reboot
-that failed leaves it `failed`) exits with code 6 with the reason. An
-acceptance without a `status` exits with code 1. A macOS sandbox, a GPU
+that failed leaves it `failed`) exits with code 6 with the reason. Unless
+`--no-wait` is given (which reads nothing back), an acceptance without a
+string `status` exits with code 1. A macOS sandbox, a GPU
 sandbox that does not run in a virtual machine, or one that is not
 persistent, not running or already restarting, is refused with 409 (exit
 code 6). A suspended organization, or a project at its monthly budget, is
