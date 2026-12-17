@@ -130,17 +130,40 @@ func TestOrgKeyMint_unknownAssignablePermissionIsRefusedBeforeTheCreate(t *testi
 	}
 }
 
-// When the permission catalog cannot be read, the API checks the
-// permissions instead.
-func TestOrgKeyMint_unreadableCatalogLeavesTheCheckToTheAPI(t *testing.T) {
-	f := newFakeAPI(t)
-	f.on("GET", "/orgs/"+testOrgP+"/service-accounts", 200, map[string]any{"service_accounts": []map[string]any{serviceAccountFixture(testOrgKeySAID, testOrgP, "provisioner")}})
-	f.on("GET", "/permissions", 500, map[string]any{"code": "INTERNAL_ERROR", "message": "boom", "source": "DAYTONA_API"})
-	f.on("POST", testOrgKeysPath, 201, serviceAccountOrgKeyFixture(true))
-	_, errb, code := runMgmt(t, f, cfgDir(t), "--org", testOrgP, "org-key", "mint", "--name", "provisioner", "--permission", "write:projects",
-		"--service-account", "provisioner", "--assignable-project-permissions", "read:sandboxes", "--expires", "720h")
-	require.Equal(t, 0, code, errb)
-	findRequest(t, f, http.MethodPost, testOrgKeysPath)
+// When the permission catalog is unavailable, the API checks the
+// permissions instead; a refused catalog read is the command's error.
+func TestOrgKeyMint_unavailableCatalogLeavesTheCheckToTheAPI(t *testing.T) {
+	for _, tc := range []struct {
+		status  int
+		code    string
+		created bool
+	}{
+		{500, "INTERNAL_ERROR", true},
+		{404, "NOT_FOUND", true},
+		{429, "RATE_LIMITED", true},
+		{401, "UNAUTHORIZED", false},
+	} {
+		f := newFakeAPI(t)
+		f.on("GET", "/orgs/"+testOrgP+"/service-accounts", 200, map[string]any{"service_accounts": []map[string]any{serviceAccountFixture(testOrgKeySAID, testOrgP, "provisioner")}})
+		f.handle("GET", "/permissions", func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(`{"code":"` + tc.code + `","message":"refused","source":"DAYTONA_API"}`))
+		})
+		f.on("POST", testOrgKeysPath, 201, serviceAccountOrgKeyFixture(true))
+		_, errb, code := runMgmt(t, f, cfgDir(t), "--org", testOrgP, "org-key", "mint", "--name", "provisioner", "--permission", "write:projects",
+			"--service-account", "provisioner", "--assignable-project-permissions", "read:sandboxes", "--expires", "720h")
+		posted := false
+		for _, r := range f.requests {
+			posted = posted || (r.Method == http.MethodPost && r.Path == testOrgKeysPath)
+		}
+		require.Equal(t, tc.created, posted, "%d: %s", tc.status, errb)
+		if tc.created {
+			require.Equal(t, 0, code, "%d: %s", tc.status, errb)
+		} else {
+			require.Equal(t, cerr.ExitAuth, code, "%d: %s", tc.status, errb)
+		}
+	}
 }
 
 func TestOrgKeyRevoke_revokeMintedKeys(t *testing.T) {
