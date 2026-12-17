@@ -60,22 +60,19 @@ func BuildSSHInvocation(target SSHTarget, command SSHCommand) (SSHInvocation, er
 // The private directory argument lets parallel tests isolate persistent state
 // without changing the process environment.
 func buildSSHInvocation(configDir string, target SSHTarget, command SSHCommand) (SSHInvocation, error) {
-	// The host is validated as received, so only ASCII reaches the
+	if err := ValidateSSHGateway(target.Host, target.Port, target.SandboxID); err != nil {
+		return SSHInvocation{}, err
+	}
+	if !isSSHUserPart(target.Credential) {
+		return SSHInvocation{}, errUnsafeSSHUser
+	}
+	// The host was validated as received, so only ASCII reaches the
 	// lower-casing (strings.ToLower maps some non-ASCII letters, such as
 	// U+212A KELVIN SIGN, to ASCII ones). The lower-cased value is written as
 	// HostName and keyed in the known-hosts database, so OpenSSH dials the
 	// host whose pin it consults.
-	if !isBareHost(target.Host) {
-		return SSHInvocation{}, fmt.Errorf("invalid ssh gateway host")
-	}
 	host, port := strings.ToLower(target.Host), target.Port
 	sandboxID, credential := target.SandboxID, target.Credential
-	if port < 1 || port > 65535 {
-		return SSHInvocation{}, fmt.Errorf("invalid ssh gateway port")
-	}
-	if !isSSHUserPart(sandboxID) || !isSSHUserPart(credential) {
-		return SSHInvocation{}, fmt.Errorf("ssh username contains unsafe config characters")
-	}
 	knownHosts, err := sshKnownHosts(configDir, host, port)
 	if err != nil {
 		return SSHInvocation{}, err
@@ -109,6 +106,24 @@ func buildSSHInvocation(configDir string, target SSHTarget, command SSHCommand) 
 	args = append(args, "daytona-sandbox")
 	args = append(args, command.Args...)
 	return SSHInvocation{Args: args, ConfigPath: f.Name()}, nil
+}
+
+var errUnsafeSSHUser = errors.New("ssh username contains unsafe config characters")
+
+// ValidateSSHGateway checks the gateway host and port and the sandbox id part
+// of the username as BuildSSHInvocation does, so a caller can refuse them
+// before it mints the access token that completes the username.
+func ValidateSSHGateway(host string, port int, sandboxID string) error {
+	if !isBareHost(host) {
+		return errors.New("invalid ssh gateway host")
+	}
+	if port < 1 || port > 65535 {
+		return errors.New("invalid ssh gateway port")
+	}
+	if !isSSHUserPart(sandboxID) {
+		return errUnsafeSSHUser
+	}
+	return nil
 }
 
 // isBareHost reports whether host is an IP literal (IPv6 without brackets or

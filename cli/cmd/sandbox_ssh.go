@@ -56,6 +56,9 @@ func newSandboxSSHSubcommand() *cobra.Command {
 			if target.SSHHost == "" || target.SSHPort == 0 {
 				return cerr.New(cerr.ExitConflict, "sandbox %s has no SSH gateway", args[0])
 			}
+			if err := toolboxclient.ValidateSSHGateway(target.SSHHost, target.SSHPort, target.Detail.Id); err != nil {
+				return err
+			}
 			token, err := toolboxclient.MintSSHAccessToken(cmd.Context(), apiClient, target.Detail.Id)
 			if err != nil {
 				return err
