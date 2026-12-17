@@ -450,7 +450,8 @@ class Sandbox:
         again, and the wait ends when it is ``started`` again. A GPU sandbox that runs
         in a virtual machine reboots in place instead, keeping its GPUs, address and
         disk: it stays ``started`` throughout, and the wait ends once its toolbox
-        answers again (the rebooted guest is up). Either way running processes and
+        answers again (the sandbox's own setup, such as its user and environment, may
+        still be finishing for a moment). Either way running processes and
         memory are not kept. ``timeout`` is the wait budget in seconds, counted from the
         restart's acceptance (default 60; ``0``, or a value above about 24.8 days, = no
         deadline); there is no option to return without waiting.
@@ -463,10 +464,11 @@ class Sandbox:
         with back-off within the budget, and the timeout
         (:class:`RequestTimeoutError`) then carries the last failure as its cause. A
         toolbox that answers that the sandbox is not running
-        (:class:`SandboxNotRunningError`) ends the wait with one read of the
-        sandbox: a state other than ``started`` (the reboot failed and the sandbox
-        is ``error``, say) raises :class:`SandboxTerminalStateError`, else the
-        toolbox's error is raised. Any other failure is raised at once. A handle with
+        (:class:`SandboxNotRunningError`) or that it failed to start
+        (:class:`SandboxStartFailedError`, the answer after a reboot that failed)
+        ends the wait with one read of the sandbox: a state other than ``started``
+        (``error`` after a failed reboot) raises :class:`SandboxTerminalStateError`
+        with the sandbox's reason, else the toolbox's error is raised. Any other failure is raised at once. A handle with
         no toolbox URL (one built from an id) reads the sandbox once first.
 
         For a stop and a start, the wait counts ``started`` only after it has seen the
@@ -506,9 +508,12 @@ class Sandbox:
         (``NOT_SUPPORTED_FOR_CLASS``), a sandbox that is not persistent, not running or
         already restarting :class:`ConflictError` (``CONFLICT``), a suspended
         organization :class:`OrgSuspendedError`, a project at its monthly budget
-        :class:`ProjectBudgetExceededError`, and a restart the platform could not
-        start :class:`ServiceUnavailableError`. An answer without a ``status`` string
-        raises :class:`BadRequestError` (source ``SDK``) with nothing waited for.
+        :class:`ProjectBudgetExceededError`, and :class:`ServiceUnavailableError` (503)
+        a restart the platform could not start or, for a GPU sandbox, a restart that
+        is still under way: check the sandbox (its toolbox answers again once the
+        reboot is done) before retrying, since a retry reboots it again. An answer
+        without a ``status`` string raises :class:`BadRequestError` (source ``SDK``)
+        with nothing waited for.
         """
         return self._bridge.call(lambda: self._impl.restart(timeout=timeout))
 

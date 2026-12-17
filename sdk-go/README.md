@@ -156,14 +156,20 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     memory). The API answers the restart with running, and the sandbox stays
     started throughout, so the wait does not look for a state change: it asks
     the sandbox's toolbox for its version, at most every half second, until
-    it answers (the rebooted guest is up). A failure in transit (no response,
-    a client timeout, HTTP 429 other than `LIMIT_EXCEEDED`, a 5xx other than
-    501) is asked again with backoff within the budget, and the timeout then
+    it answers (the rebooted guest is up; its own setup, such as the sandbox
+    user and environment, may still be finishing for a moment). A failure in
+    transit (no response, a client timeout, HTTP 429 other than
+    `LIMIT_EXCEEDED`, a 5xx other than 501) is asked again with backoff within the budget, and the timeout then
     wraps the last failure. A toolbox that answers that the sandbox is not
-    running (`ErrSandboxNotRunning`) is checked with one read of the sandbox:
-    a state other than started (a reboot that failed leaves it error) returns
-    `*SandboxTerminalStateError`, else the toolbox's error is returned. Any
-    other failure returns at once.
+    running (`ErrSandboxNotRunning`) or that it failed to start
+    (`ErrSandboxStartFailed`, the answer after a reboot that failed) is
+    checked with one read of the sandbox: a state other than started (a
+    reboot that failed leaves it error) returns `*SandboxTerminalStateError`
+    with the sandbox's reason, else the toolbox's error is returned. Any other
+    failure returns at once.
+  - A waiting call refuses an answer without a `status` string with
+    `ErrBadRequest` (source SDK): it does not say which restart was accepted.
+    With `NoWait` the answer is not read.
   - For a stop and a start, it counts started only after it has seen the
     sandbox leave it (stopping, stopped or a start state), so the started
     before the restart never ends it.
@@ -191,8 +197,10 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     returns `ErrNotSupportedForClass`, a sandbox that is not persistent, not
     running or already restarting `ErrConflict`, a suspended organization
     `ErrOrgSuspended`, a project at its monthly budget
-    `ErrProjectBudgetExceeded`, and a restart the platform could not start
-    `ErrServiceUnavailable`.
+    `ErrProjectBudgetExceeded`, and `ErrServiceUnavailable` (503) a restart
+    the platform could not start or, for a GPU sandbox, a restart that is
+    still under way: check the sandbox (its toolbox answers again once the
+    reboot is done) before retrying, since a retry reboots it again.
 - Linux stop, start, pause, resume and fork require persistence; the
   API checks support.
 - Lifecycle policies allow `delete` everywhere, `stop` on persistent non-GPU

@@ -1095,14 +1095,19 @@ How the wait ends:
   The API answers the restart with `running`, and the sandbox stays `started`
   throughout, so the wait does not look for a state change: it asks the
   sandbox's toolbox for its version, at most every half second, until it
-  answers (the rebooted guest is up). A failure in transit (no response, a
+  answers (the rebooted guest is up; its own setup, such as the sandbox user
+  and environment, may still be finishing for a moment). A failure in transit (no response, a
   client timeout, HTTP 429 other than `LIMIT_EXCEEDED`, a 5xx other than
   501) is asked again with back-off within the budget, and the timeout then
   carries the last failure as its cause. A toolbox that answers that the
-  sandbox is not running (`SandboxNotRunningError`) is checked with one read
-  of the sandbox: a state other than `started` (a reboot that failed leaves
-  it `error`) raises `SandboxTerminalStateError`, else the toolbox's error
-  is raised. Any other failure is raised at once.
+  sandbox is not running (`SandboxNotRunningError`) or that it failed to
+  start (`SandboxStartFailedError`, the answer after a reboot that failed) is
+  checked with one read of the sandbox: a state other than `started` (a
+  reboot that failed leaves it `error`) raises `SandboxTerminalStateError`
+  with the sandbox's reason, else the toolbox's error is raised. Any other
+  failure is raised at once.
+- An answer without a `status` string raises `BadRequestError` (source `SDK`) before
+  any wait: it does not say which restart was accepted.
 - For a stop and a start, it counts `started` only after it has seen the sandbox leave it
   (`stopping`, `stopped` or a start state), so the `started` before the
   restart never ends it.
@@ -1123,8 +1128,10 @@ How the wait ends:
   machine, raises `NotSupportedForClassError`, a sandbox that is not
   persistent, not running or already restarting `ConflictError`, a suspended
   organization `OrgSuspendedError`, a project at its monthly budget
-  `ProjectBudgetExceededError`, and a restart the platform could not start
-  `ServiceUnavailableError`.
+  `ProjectBudgetExceededError`, and `ServiceUnavailableError` (503) a restart
+  the platform could not start or, for a GPU sandbox, a restart that is still
+  under way: check the sandbox (its toolbox answers again once the reboot is
+  done) before retrying, since a retry reboots it again.
 
 When neither a per-create policy nor a project lifecycle default overrides it,
 the platform lifetime timeout pauses persistent Linux sandboxes after 300 seconds;

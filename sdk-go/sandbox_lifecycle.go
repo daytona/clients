@@ -70,7 +70,8 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // again, and the wait ends when it is started again. A GPU sandbox that runs in
 // a virtual machine reboots in place instead, keeping its GPUs, address and
 // disk: it stays started throughout, and the wait ends once its toolbox answers
-// again (the rebooted guest is up). Either way running processes and memory are
+// again (the sandbox's own setup, such as its user and environment, may still
+// be finishing for a moment). Either way running processes and memory are
 // not kept. The wait budget, counted from the restart's acceptance, is 60
 // seconds when Timeout is zero; NoWait returns once the restart is accepted, and
 // WaitForever waits with no deadline (the context still applies).
@@ -82,10 +83,11 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // 429 other than LIMIT_EXCEEDED, a 5xx other than 501: the rebooting guest) is
 // asked again with backoff within the budget, and the timeout
 // (ErrRequestTimeout) then wraps the last failure. A toolbox that answers that
-// the sandbox is not running (ErrSandboxNotRunning) ends the wait with one read
-// of the sandbox: a state other than started (the reboot failed and the sandbox
-// is error, say) returns *SandboxTerminalStateError, else the toolbox's error is
-// returned. Any other failure returns at once. A handle with no toolbox URL (one
+// the sandbox is not running (ErrSandboxNotRunning) or that it failed to start
+// (ErrSandboxStartFailed, the answer after a reboot that failed) ends the wait
+// with one read of the sandbox: a state other than started (error after a
+// failed reboot) returns *SandboxTerminalStateError with the sandbox's reason,
+// else the toolbox's error is returned. Any other failure returns at once. A handle with no toolbox URL (one
 // built from an id) reads the sandbox once first. An answer without a status
 // string returns ErrBadRequest (source SDK) with nothing waited for; with
 // NoWait the answer is not read.
@@ -116,8 +118,11 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // that does not run in a virtual machine) returns ErrNotSupportedForClass, a
 // sandbox that is not persistent, not running or already restarting
 // ErrConflict with CodeConflict, a suspended organization ErrOrgSuspended, a
-// project at its monthly budget ErrProjectBudgetExceeded, and a restart the
-// platform could not start ErrServiceUnavailable.
+// project at its monthly budget ErrProjectBudgetExceeded, and
+// ErrServiceUnavailable (503) a restart the platform could not start or, for a
+// GPU sandbox, a restart that is still under way: check the sandbox (its
+// toolbox answers again once the reboot is done) before retrying, since a
+// retry reboots it again.
 func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err

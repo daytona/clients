@@ -12,7 +12,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { WaitHub, targetPredicate } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxNotRunningError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
 import type { SandboxState } from '../src/v2/types'
 import { DEFAULT_SANDBOX_TERMINAL_STATES, RESTART_START_STATES, RESTART_START_TERMINAL_STATES } from '../src/v2/sandboxWait'
 import { createSandbox } from './helpers/sandbox'
@@ -486,7 +486,8 @@ describe('a restart in place', () => {
   })
 
   it('cuts a stalled probe at its deadline', async () => {
-    const stalled = createServer(() => { /* never answers */ })
+    const probes: string[] = []
+    const stalled = createServer((request) => { probes.push(`${request.method} ${request.url}`) })
     await new Promise<void>((resolve) => stalled.listen(0, '127.0.0.1', resolve))
     const api = await startFakeApi([IN_PLACE])
     const toolboxUrl = `http://127.0.0.1:${(stalled.address() as AddressInfo).port}`
@@ -498,6 +499,8 @@ describe('a restart in place', () => {
       expect(error).toMatchObject({ source: 'SDK' })
       expect(Date.now() - began).toBeLessThan(2000)
       expect(api.requests.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /sandboxes/sbx/restart'])
+      // The probe went out and stalled; the deadline cut it.
+      expect(probes).toEqual(['GET /version'])
     } finally {
       stalled.closeAllConnections()
       await new Promise<void>((resolve) => stalled.close(() => resolve()))
@@ -505,10 +508,13 @@ describe('a restart in place', () => {
     }
   })
 
-  it('throws the sandbox state when the reboot failed', async () => {
+  // A reboot that failed leaves the sandbox failed, and the toolbox proxy then
+  // answers SANDBOX_START_FAILED; SANDBOX_NOT_RUNNING is the answer for a
+  // sandbox that is not running.
+  it.each(['SANDBOX_START_FAILED', 'SANDBOX_NOT_RUNNING'])('throws the sandbox state when the reboot failed (%s)', async (code) => {
     const { api, sandbox, paths } = await inPlace([
       proxyError(502, 'BAD_GATEWAY'),
-      proxyError(409, 'SANDBOX_NOT_RUNNING'),
+      proxyError(409, code),
       { status: 200, body: { ...detail('failed'), error: 'the guest did not boot' } },
     ])
     try {
@@ -522,10 +528,13 @@ describe('a restart in place', () => {
     }
   })
 
-  it('throws a not-running toolbox the API still runs', async () => {
-    const { api, sandbox, paths } = await inPlace([proxyError(409, 'SANDBOX_NOT_RUNNING'), { status: 200, body: detail('running') }])
+  it.each([
+    { code: 'SANDBOX_NOT_RUNNING', errorClass: SandboxNotRunningError },
+    { code: 'SANDBOX_START_FAILED', errorClass: SandboxStartFailedError },
+  ])('throws a $code toolbox refusal the API still runs', async ({ code, errorClass }) => {
+    const { api, sandbox, paths } = await inPlace([proxyError(409, code), { status: 200, body: detail('running') }])
     try {
-      await expect(sandbox.restart({ timeoutSeconds: 30 })).rejects.toBeInstanceOf(SandboxNotRunningError)
+      await expect(sandbox.restart({ timeoutSeconds: 30 })).rejects.toBeInstanceOf(errorClass)
       expect(paths()).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version', 'GET /sandboxes/sbx'])
     } finally {
       await api.close()

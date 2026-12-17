@@ -57,14 +57,16 @@ func (s *Sandbox) awaitRebootedToolbox(ctx context.Context, w *sandboxWait) erro
 			return err
 		}
 		probeStarted := time.Now()
-		if !w.deadline.IsZero() && !probeStarted.Before(w.deadline) {
-			return w.probeExpired(ctx, retry.lastErr)
-		}
 		timeout := restartProbeTimeout
 		if !w.deadline.IsZero() {
-			// Zero would mean the client's request timeout, and a negative
-			// value is refused: the probe gets at least a millisecond.
-			timeout = max(time.Millisecond, min(timeout, time.Until(w.deadline)))
+			// The probe ends by the deadline, so an answer never arrives after
+			// it; a spent budget sends none (zero would mean the client's
+			// request timeout).
+			left := w.deadline.Sub(probeStarted)
+			if left <= 0 {
+				return w.probeExpired(ctx, retry.lastErr)
+			}
+			timeout = min(timeout, left)
 		}
 		err := s.toolbox().do(ctx, toolboxRequest{Method: http.MethodGet, Path: "/version", Timeout: timeout})
 		if err == nil {
@@ -89,11 +91,12 @@ func (s *Sandbox) awaitRebootedToolbox(ctx context.Context, w *sandboxWait) erro
 }
 
 // probeFailed decides a failed probe that ends the wait: a toolbox that
-// answers that the sandbox is not running (one read of the sandbox decides
-// between a reboot that failed and the toolbox's own error), and a probe the
-// wait's deadline cut. Nil leaves the failure to the retry policy.
+// answers that the sandbox is not running, or that it failed to start (the
+// answer after a reboot that failed): one read of the sandbox decides between
+// a reboot that failed and the toolbox's own error; and a probe the wait's
+// deadline cut. Nil leaves the failure to the retry policy.
 func (s *Sandbox) probeFailed(ctx context.Context, w *sandboxWait, err error) error {
-	if errors.Is(err, ErrSandboxNotRunning) {
+	if errors.Is(err, ErrSandboxNotRunning) || errors.Is(err, ErrSandboxStartFailed) {
 		if refreshErr := s.refreshWithin(ctx, w); refreshErr != nil {
 			return refreshErr
 		}
