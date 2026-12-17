@@ -5,6 +5,7 @@ package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -132,27 +133,38 @@ func TestCreatePreservesCallerCreatedByLabel(t *testing.T) {
 }
 
 func TestCreateBudgetFailureRetainsCreatedSandboxID(t *testing.T) {
-	// Given: the create succeeded but its returned labels exceed the output budget.
-	runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
-		switch req.URL.Path {
-		case "/orgs/org/limits":
-			_, _ = io.WriteString(w, `{"sandbox_timeout":{"max_seconds":86400}}`)
-		case "/sandboxes":
-			_, _ = io.WriteString(w, `{"id":"createdid","status":"running"}`)
-		case "/sandboxes/createdid":
-			labels := map[string]string{"large": strings.Repeat("界", 21000)}
-			assert.NoError(t, json.NewEncoder(w).Encode(gen.Sandbox{Id: "createdid", Status: "running", Class: "linux", Labels: &labels}))
-		default:
-			t.Errorf("unexpected request: %s", req.URL.Path)
-			w.WriteHeader(500)
-		}
-	})
-	client, definitions := projectClient(t, runtime)
-	// When.
-	result := callProject(t, client, definitions["sandbox_create"], map[string]any{})
-	// Then: the model can inspect the existing sandbox rather than repeat creation.
-	require.True(t, result.IsError)
-	require.Equal(t, "RESULT_TOO_LARGE", result.Meta["com.daytona/error_code"])
-	require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "createdid")
-	require.Contains(t, result.Content[0].(*mcp.TextContent).Text, "daytona_api_read")
+	for _, noAPI := range []bool{false, true} {
+		t.Run(fmt.Sprint("no-api=", noAPI), func(t *testing.T) {
+			// Given: the create succeeded but its returned labels exceed the output budget.
+			runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+				switch req.URL.Path {
+				case "/orgs/org/limits":
+					_, _ = io.WriteString(w, `{"sandbox_timeout":{"max_seconds":86400}}`)
+				case "/sandboxes":
+					_, _ = io.WriteString(w, `{"id":"createdid","status":"running"}`)
+				case "/sandboxes/createdid":
+					labels := map[string]string{"large": strings.Repeat("界", 21000)}
+					assert.NoError(t, json.NewEncoder(w).Encode(gen.Sandbox{Id: "createdid", Status: "running", Class: "linux", Labels: &labels}))
+				default:
+					t.Errorf("unexpected request: %s", req.URL.Path)
+					w.WriteHeader(500)
+				}
+			})
+			runtime.NoAPI = noAPI
+			client, definitions := projectClient(t, runtime)
+			// When.
+			result := callProject(t, client, definitions["sandbox_create"], map[string]any{})
+			// Then: the model can use the existing sandbox rather than repeat
+			// creation, and is pointed only at tools the connection lists.
+			require.True(t, result.IsError)
+			require.Equal(t, "RESULT_TOO_LARGE", result.Meta["com.daytona/error_code"])
+			text := result.Content[0].(*mcp.TextContent).Text
+			require.Contains(t, text, "createdid")
+			if noAPI {
+				require.NotContains(t, text, "daytona_api")
+			} else {
+				require.Contains(t, text, "daytona_api_read")
+			}
+		})
+	}
 }

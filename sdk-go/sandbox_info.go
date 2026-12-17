@@ -38,6 +38,12 @@ type SandboxInfo struct {
 	MacBootMode MacBootMode
 	// Persistent reports disk persistence; nil means not reported.
 	Persistent *bool
+	// KVM reports whether the sandbox was created with nested
+	// virtualization, so it has /dev/kvm; nil means not reported. A Create
+	// or CreateFromBuild handle holds the requested value (nil when the
+	// create left it to the server default) until a read reports it. A read
+	// that omits it keeps the value the handle already knows.
+	KVM *bool
 	// Desktop is the desktop the sandbox was created with, or for a forked
 	// or snapshot-restored sandbox the one captured from its source (see
 	// DesktopSettings), read from every response that carries it: Get,

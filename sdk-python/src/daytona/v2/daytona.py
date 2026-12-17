@@ -107,6 +107,7 @@ from .image import ImageBuilder
 from .network_policy import serialize_network_policy_input
 from .sandbox import (
     AsyncSandbox,
+    _check_api_toolbox_url,
     _check_toolbox_override_url,
     _lifecycle_wire_timestamps,
     _scoped_toolbox_url,
@@ -311,6 +312,7 @@ class AsyncDaytona:
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         spot: Optional[bool] = None,
         persistent: Optional[bool] = None,
+        kvm: Optional[bool] = None,
         user: Optional[str] = None,
         lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
@@ -350,6 +352,16 @@ class AsyncDaytona:
         for XFCE, 2 cores and 8192 MiB for GNOME; lower limits raise
         :class:`BadRequestError`. Read the settings back with
         ``sandbox.desktop`` after :meth:`AsyncSandbox.refresh_data`.
+
+        ``kvm=True`` creates the sandbox with nested virtualization: it boots
+        with ``/dev/kvm``, so it can run virtual machines of its own (an
+        Android emulator, a nested hypervisor). Omitted or ``None`` uses the
+        server default (false). The organization must have kvm sandboxes
+        enabled; otherwise the create raises :class:`FeatureNotEnabledError`
+        (403 ``FEATURE_NOT_ENABLED``). A kvm sandbox cannot be persistent and
+        cannot have volumes, project secrets, a desktop or a network policy;
+        the API refuses such a create with :class:`BadRequestError`.
+        ``sandbox.kvm`` reports the setting.
 
         **Waiting.** The server holds this create briefly, so a sandbox that
         reaches ``started`` within that hold returns in one round trip; the SDK
@@ -472,6 +484,7 @@ class AsyncDaytona:
             secrets=secrets,
             spot=spot,
             persistent=persistent,
+            kvm=kvm,
             user=user,
             lifecycle_policy=lifecycle_policy,
             network_policy=network_policy,
@@ -503,6 +516,7 @@ class AsyncDaytona:
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]],
         spot: Optional[bool],
         persistent: Optional[bool],
+        kvm: Optional[bool],
         user: Optional[str],
         lifecycle_policy: Optional[LifecyclePolicyOptions],
         network_policy: Optional[NetworkPolicyInput],
@@ -527,6 +541,7 @@ class AsyncDaytona:
             secrets=secrets,
             spot=spot,
             persistent=persistent,
+            kvm=kvm,
             user=user,
             lifecycle_policy=lifecycle_policy,
             cpu_arch=cpu_arch,
@@ -842,6 +857,7 @@ class AsyncDaytona:
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         spot: Optional[bool] = None,
         persistent: Optional[bool] = None,
+        kvm: Optional[bool] = None,
         user: Optional[str] = None,
         lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
@@ -910,7 +926,8 @@ class AsyncDaytona:
         ``idle_expiry_seconds`` is the anonymous image's idle-retention window
         (see ``images.build``). ``region`` and ``cpu_arch`` apply to both the
         build and the create: a Dockerfile-built image boots only in its own
-        region, so it is built where the sandbox will run.
+        region, so it is built where the sandbox will run. ``desktop`` and
+        ``kvm`` behave as on :meth:`create`.
         """
         if not isinstance(builder, ImageBuilder):
             raise create_error("create_from_build() takes an ImageBuilder", 400, "BAD_REQUEST", "SDK")
@@ -928,6 +945,7 @@ class AsyncDaytona:
             secrets=secrets,
             spot=spot,
             persistent=persistent,
+            kvm=kvm,
             user=user,
             lifecycle_policy=lifecycle_policy,
             network_policy=network_policy,
@@ -1038,6 +1056,7 @@ class AsyncDaytona:
             secrets=secrets,
             spot=spot,
             persistent=persistent,
+            kvm=kvm,
             user=user,
             lifecycle_policy=lifecycle_policy,
             network_policy=network_policy,
@@ -1171,6 +1190,9 @@ class AsyncDaytona:
         persistent = data.get("persistent")
         if not isinstance(persistent, bool):
             persistent = config.get("persistent")
+        # The create response has no `kvm`: the handle holds the requested
+        # value, unknown when the create left it to the server default.
+        kvm = config.get("kvm")
         info = _SandboxInfo(
             id=sandbox_id,
             name=str(data.get("name")) if isinstance(data.get("name"), str) else None,
@@ -1184,6 +1206,7 @@ class AsyncDaytona:
             sandbox_class=sandbox_class,
             raw_sandbox_class=sandbox_class,
             persistent=persistent if isinstance(persistent, bool) else None,
+            kvm=kvm if isinstance(kvm, bool) else None,
             # Read before the early return: a create a Mac claims within its hold
             # answers running with the reservation.
             reservation_id=str(data.get("reservation_id"))
@@ -1901,6 +1924,8 @@ class AsyncDaytona:
         base_url = base.rstrip("/") if base else None
         resolved = _scoped_toolbox_url(sandbox_id, direct=direct, base=base_url)
         transport = self._toolbox.scoped(resolved, access_token) if resolved else None
+        if transport is not None and not direct:
+            _check_api_toolbox_url(transport, self._api_url)
         return transport, resolved, base_url
 
 
@@ -2312,6 +2337,7 @@ def _create_body(config: CreateConfig) -> CreateBody:
         ("name", str, "a string"),
         ("spot", bool, "a boolean"),
         ("persistent", bool, "a boolean"),
+        ("kvm", bool, "a boolean"),
         ("user", str, "a string"),
         ("cpu_arch", str, "a string"),
         ("cpu_type", str, "a string"),
@@ -2353,6 +2379,9 @@ def _create_body(config: CreateConfig) -> CreateBody:
         desktop = desktop_config_body(config.get("desktop"))
         if desktop is not None:
             body["desktop"] = desktop
+        kvm = config.get("kvm")
+        if isinstance(kvm, bool):
+            body["kvm"] = kvm
         cpu_arch = config.get("cpu_arch")
         if isinstance(cpu_arch, str):
             body["cpu_arch"] = cpu_arch

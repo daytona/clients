@@ -54,6 +54,12 @@ call's wait ends. Results are bounded so logs cannot fill the conversation.
 has a destructive annotation, so approval remembered for the read tool
 never becomes approval to write.
 
+`?api=0` over HTTP or `--no-api` over stdio lists neither API tool, and
+leaves out the paragraph of the instructions about them, for clients that
+should see only the dedicated tools. It cannot be combined with API writes
+or one-sandbox mode. Both tools stay listed by default: within 2.x a tool is
+not removed from a connection.
+
 The toggle does not disable ordinary sandbox writes such as execution,
 file edits, creation or deletion. It prevents model mistakes, not a
 malicious client using the permissions its credential already grants.
@@ -124,6 +130,6 @@ command, and no gateway for third-party MCP servers inside a sandbox.
   Private proxies require local or self-hosted use with an explicit private
   dial range; keeping sandbox data inside that network requires running the
   server there rather than using the hosted service.
-- API-write and one-sandbox selectors are usability controls, not
+- API, API-write and one-sandbox selectors are usability controls, not
   authorization boundaries. Approval policy remains the client's job.
 - New output fields and tools must be safe for existing clients to ignore.

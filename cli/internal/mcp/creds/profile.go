@@ -88,6 +88,7 @@ func (p *Profile) API(ctx context.Context) (*api.Client, error) {
 		p.rejected = ""
 	}
 	fresh := api.New(c.BaseURL, token, app.Version)
+	fresh.ConfiguredURL = c.ConfiguredURL
 	httpClient := *c.HTTP
 	httpClient.Timeout = 0
 	fresh.HTTP = &httpClient

@@ -826,7 +826,11 @@ export class FileSystemService {
     // Validate before any network: the server would answer 400 for an
     // out-of-range `expires` anyway, but a bad argument is the caller's bug
     // and should not cost a round trip or depend on clock skew.
-    const signed = await this.requireFileUrlSigner()(method, path, expiresAt(expiresInSeconds))
+    const expires = expiresAt(expiresInSeconds)
+    // The link is built on the toolbox URL, so a toolbox URL the client
+    // refuses is refused here too, before the signing request.
+    this.transport.assertUsable()
+    const signed = await this.requireFileUrlSigner()(method, path, expires)
     const signedExpires = Math.floor(Date.parse(signed.expiresAt) / 1000)
     // The URL is composed from the handle's OWN toolbox base, not the server's
     // `url` field: a client configured with an explicit `toolboxUrl` keeps

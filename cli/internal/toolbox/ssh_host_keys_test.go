@@ -158,3 +158,86 @@ func TestBuildSSHInvocationUsesConfiguredDirectory(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, files, 1)
 }
+
+func TestSSHInvocationAcceptsOnlyBareGatewayHosts(t *testing.T) {
+	t.Parallel()
+	for _, host := range []string{
+		"=ssh.example.com", "ssh.example.com.", "ssh.example.com:22", "user@ssh.example.com",
+		"-ssh.example.com", "ssh`id`.example.com", "ssh.example.com/x", "ssh;x.example.com",
+		"a|b.example.com", "a&b.example.com", "a(b).example.com", "a<b>.example.com",
+		"ssh-.example.com", "ssh..example.com", "ssh_x.example.com", "[2001:db8::1]",
+		"fe80::1%eth0", "1.2.3", "999.1.1.1", "ssh.example.123", "ssh.example.0x1f",
+		"", strings.Repeat("a.", 127) + "aa", "\u212Aey.example.com", "ssh.example.\u212Aom",
+		"ssh.ex\u0130mple.com",
+	} {
+		t.Run(host, func(t *testing.T) {
+			// Given a gateway host that is not an IP literal or a bare DNS name.
+			dir := t.TempDir()
+			// When SSH is prepared for it.
+			_, err := buildSSHInvocation(dir, SSHTarget{Host: host, Port: 22, SandboxID: "sbx", Credential: "test-key"}, SSHCommand{})
+			// Then the invalid-host error stops it before any state is written.
+			require.EqualError(t, err, "invalid ssh gateway host")
+			_, statErr := os.Stat(filepath.Join(dir, "ssh"))
+			require.True(t, os.IsNotExist(statErr))
+		})
+	}
+	for _, host := range []string{"ssh.example.com", "SSH.Example.COM", "localhost", "ssh.edge-1.us-east.example.com", "192.0.2.10", "2001:db8::1", "::1"} {
+		t.Run(host, func(t *testing.T) {
+			// Given an IP literal or a bare DNS name.
+			dir := t.TempDir()
+			// When SSH is prepared for it.
+			inv, err := buildSSHInvocation(dir, SSHTarget{Host: host, Port: 2222, SandboxID: "sbx", Credential: "test-key"}, SSHCommand{})
+			require.NoError(t, err)
+			t.Cleanup(inv.Cleanup)
+			// Then the known-hosts database is the one for the exact value
+			// written as HostName.
+			cfg, err := os.ReadFile(inv.ConfigPath)
+			require.NoError(t, err)
+			written := ""
+			for line := range strings.SplitSeq(string(cfg), "\n") {
+				if value, ok := strings.CutPrefix(strings.TrimSpace(line), "HostName "); ok {
+					written = value
+				}
+			}
+			require.Equal(t, strings.ToLower(host), written)
+			want, err := sshKnownHosts(dir, written, 2222)
+			require.NoError(t, err)
+			require.Contains(t, string(cfg), `UserKnownHostsFile "`+want+`"`)
+		})
+	}
+}
+
+func TestSSHInvocationAcceptsOnlyIssuedUsernameCharacters(t *testing.T) {
+	t.Parallel()
+	for _, field := range []string{"sandbox", "credential"} {
+		for _, payload := range []string{"tok-${HOME}", "tok_%h", "tok %p", "tok$HOME", "tok#x", "tok'x", "tok\tx", "", "tök"} {
+			t.Run(field+"/"+payload, func(t *testing.T) {
+				// Given a username part OpenSSH would expand or split.
+				sandbox, credential := "sbx", "test-key"
+				if field == "sandbox" {
+					sandbox = payload
+				} else {
+					credential = payload
+				}
+				// When SSH is prepared with it.
+				_, err := buildSSHInvocation(t.TempDir(), SSHTarget{Host: "ssh.example.com", Port: 22, SandboxID: sandbox, Credential: credential}, SSHCommand{})
+				// Then the unsafe-username error names neither value.
+				require.EqualError(t, err, "ssh username contains unsafe config characters")
+			})
+		}
+	}
+	jwt := "eyJhbGciOiJFZERTQSIsInR5cCI6IkpXVCJ9.eyJzdWIiOiJzYngifQ.c2lnbmF0dXJlLWJ5dGVz_-A"
+	for _, sandbox := range []string{"0f8fad5b-d9cb-469f-a165-70867728950e", "sbx_7Hq2xYbNcVd3kLmPq9RsTu-us-east", "sbx_7Hq2xYbNcVd3kLmPq9RsTu-byoc-abcdefghij"} {
+		t.Run(sandbox, func(t *testing.T) {
+			// Given the id and token shapes the API issues.
+			// When SSH is prepared with them.
+			inv, err := buildSSHInvocation(t.TempDir(), SSHTarget{Host: "ssh.example.com", Port: 22, SandboxID: sandbox, Credential: jwt}, SSHCommand{})
+			// Then the username is written unchanged.
+			require.NoError(t, err)
+			t.Cleanup(inv.Cleanup)
+			cfg, err := os.ReadFile(inv.ConfigPath)
+			require.NoError(t, err)
+			require.Contains(t, string(cfg), `User "`+sandbox+"#"+jwt+`"`)
+		})
+	}
+}

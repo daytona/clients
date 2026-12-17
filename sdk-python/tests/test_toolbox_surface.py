@@ -79,6 +79,9 @@ class Transport:
 
     max_response_bytes = 0  # the client's cap (0 = no limit)
 
+    def check_base_url(self) -> None:
+        """The toolbox URL is accepted (see ``AsyncTransport.check_base_url``)."""
+
     async def stream_bytes(self, spec: RequestSpec, *, failure_message: str | None = None):
         """The bytes of stream_lines, one LF per line."""
         async for line in self.stream_lines(spec):
@@ -2290,14 +2293,16 @@ async def test_a_stream_number_that_decodes_to_infinity_is_judged_by_its_field()
 def test_an_interpreter_output_carrying_a_non_standard_json_constant_is_dropped_like_invalid_json(
     constant: str,
 ) -> None:
-    from daytona.v2.interpreter import _parse_error, _parse_output
+    from daytona.v2.interpreter import _UNREADABLE, _decode_payload, _output_from_json
 
     # As the TypeScript SDK does (JSON.parse refuses the constant): an output
     # that is not JSON is no output.
-    assert _parse_output(f'{{"text/plain": "x", "v": {constant}}}', is_main_result=True) is None
-    assert _parse_error(f'{{"ename": "E", "evalue": {constant}}}') is None
+    assert _decode_payload(f'{{"text/plain": "x", "v": {constant}}}', "interpreter output") is _UNREADABLE
+    assert _decode_payload(f'{{"ename": "E", "evalue": {constant}}}', "interpreter error") is _UNREADABLE
     # 1e400 is JSON: it decodes (to inf) and is kept, as JSON.parse keeps Infinity.
-    output = _parse_output('{"text/plain": "x", "v": 1e400}', is_main_result=True)
+    output = _output_from_json(
+        _decode_payload('{"text/plain": "x", "v": 1e400}', "interpreter output"), is_main_result=True
+    )
     assert output is not None and output.data["v"] == float("inf")
 
 

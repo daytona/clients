@@ -109,7 +109,7 @@ func (u *contextUploader) upload(ctx context.Context, region string) (buildConte
 	if declaration.ready {
 		return declaration.upload, nil
 	}
-	parts, err := contextUploadLayout(declaration.parts, u.archive.Size)
+	parts, err := contextUploadLayout(declaration.parts, u.archive.Size, u.client.config.baseURL)
 	if err != nil {
 		return buildContextUpload{}, err
 	}

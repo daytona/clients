@@ -52,6 +52,15 @@ type CreateOptions struct {
 	// Volumes are accepted, but attached volumes prevent Pause and Fork.
 	// Persistent Linux defaults to pausing after a 300-second lifetime.
 	Persistent *bool
+	// KVM creates the sandbox with nested virtualization: it boots with
+	// /dev/kvm, so it can run virtual machines of its own (an Android
+	// emulator, a nested hypervisor). Nil uses the server default (false).
+	// The organization must have kvm sandboxes enabled; otherwise the create
+	// returns ErrFeatureNotEnabled (403 FEATURE_NOT_ENABLED). A kvm sandbox
+	// cannot be persistent and cannot have volumes, project secrets, a
+	// desktop or a network policy; the API refuses such a create with
+	// ErrBadRequest. SandboxInfo.KVM reports the setting.
+	KVM *bool
 	// User selects the default operating-system user.
 	User string
 	// Desktop provisions a Linux desktop; nil omits it and a zero DesktopConfig

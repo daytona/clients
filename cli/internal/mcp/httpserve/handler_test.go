@@ -79,7 +79,8 @@ func rpcBody(t *testing.T, recorder *httptest.ResponseRecorder) []byte {
 }
 
 func TestConfigurationErrorsRemainMCPResponsesAcrossRevisions(t *testing.T) {
-	for _, query := range []string{"?unknown=1", "?api_writes=1&sandbox=s1", "?project=another", "?api_writes=invalid", "?sandbox=", "?project=x&project=y"} {
+	for _, query := range []string{"?unknown=1", "?api_writes=1&sandbox=s1", "?project=another", "?api_writes=invalid", "?sandbox=", "?project=x&project=y",
+		"?api=2", "?api=0&api_writes=1", "?api=0&sandbox=s1"} {
 		for _, method := range []string{"initialize", "server/discover", "tools/list"} {
 			t.Run(query+"/"+method, func(t *testing.T) {
 				// Given.
@@ -149,6 +150,28 @@ func TestHTTPServesStatelessToolDiscovery(t *testing.T) {
 	}
 }
 
+func TestHTTPLeavesOutTheAPIToolsWithAPI0(t *testing.T) {
+	// Given.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	recorder := httptest.NewRecorder()
+	// When.
+	handler.ServeHTTP(recorder, protocolRequest("https://mcp.example/mcp?api=0", "tools/list", "2026-07-28"))
+	// Then: the default's 16 tools without daytona_api_search and daytona_api_read.
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var reply struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(rpcBody(t, recorder), &reply))
+	require.Len(t, reply.Result.Tools, 14)
+	for _, tool := range reply.Result.Tools {
+		require.False(t, strings.HasPrefix(tool.Name, "daytona_api_"), tool.Name)
+	}
+}
+
 func TestHTTPResourceMetadataAliasesAndHealth(t *testing.T) {
 	// Given.
 	handler := testHandler(t, http.HandlerFunc(keyAPI))
@@ -163,6 +186,74 @@ func TestHTTPResourceMetadataAliasesAndHealth(t *testing.T) {
 			require.Equal(t, "https://mcp.example/mcp", document.Resource)
 			require.Equal(t, []string{"header"}, document.BearerMethods)
 		}
+	}
+}
+
+func TestHTTPServesTheOpenAIAppsChallengeExactly(t *testing.T) {
+	for _, token := range []string{"oai_challenge-0123.ABC~", strings.Repeat("a", maxAppsChallenge)} {
+		t.Run(fmt.Sprint(len(token)), func(t *testing.T) {
+			// Given.
+			api := httptest.NewServer(http.HandlerFunc(keyAPI))
+			t.Cleanup(api.Close)
+			config := testConfig(api.URL)
+			config.OpenAIAppsChallenge = token
+			handler, err := New(t.Context(), config)
+			require.NoError(t, err)
+			t.Cleanup(handler.Close)
+			recorder := httptest.NewRecorder()
+			// When: requested without a bearer, as the verifier does.
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://mcp.example/.well-known/openai-apps-challenge", nil))
+			// Then: the token alone, without a trailing newline.
+			require.Equal(t, http.StatusOK, recorder.Code)
+			require.Equal(t, token, recorder.Body.String())
+			require.Equal(t, "text/plain; charset=utf-8", recorder.Header().Get("Content-Type"))
+			require.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
+		})
+	}
+}
+
+func TestHTTPOpenAIAppsChallengeIsAbsentWhenUnset(t *testing.T) {
+	// Given.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	recorder := httptest.NewRecorder()
+	// When.
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://mcp.example/.well-known/openai-apps-challenge", nil))
+	// Then.
+	require.Equal(t, http.StatusNotFound, recorder.Code)
+}
+
+func TestHTTPOpenAIAppsChallengeKeepsTheHostPolicy(t *testing.T) {
+	// Given.
+	api := httptest.NewServer(http.HandlerFunc(keyAPI))
+	t.Cleanup(api.Close)
+	config := testConfig(api.URL)
+	config.OpenAIAppsChallenge = "token"
+	handler, err := New(t.Context(), config)
+	require.NoError(t, err)
+	t.Cleanup(handler.Close)
+	recorder := httptest.NewRecorder()
+	// When: the request names a host the policy does not serve.
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://elsewhere.example/.well-known/openai-apps-challenge", nil))
+	// Then.
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+	require.NotContains(t, recorder.Body.String(), "token")
+}
+
+func TestNewRefusesAMalformedOpenAIAppsChallenge(t *testing.T) {
+	for _, token := range []string{"two words", "line\nbreak", "tab\tseparated", "caf\u00e9", strings.Repeat("a", maxAppsChallenge+1)} {
+		t.Run(fmt.Sprintf("%q", token[:min(len(token), 16)]), func(t *testing.T) {
+			// Given.
+			api := httptest.NewServer(http.HandlerFunc(keyAPI))
+			t.Cleanup(api.Close)
+			config := testConfig(api.URL)
+			config.OpenAIAppsChallenge = token
+			// When.
+			_, err := New(t.Context(), config)
+			// Then: refused at startup, naming the setting and not the value.
+			require.ErrorIs(t, err, ErrConfiguration)
+			require.ErrorContains(t, err, "DAYTONA_MCP_OPENAI_APPS_CHALLENGE")
+			require.NotContains(t, err.Error(), token)
+		})
 	}
 }
 

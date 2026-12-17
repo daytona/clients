@@ -117,7 +117,7 @@ func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string)
 			s.catalogs.DeleteIf(org, func(current *workload.CatalogCache) bool { return current == catalog })
 			return SandboxAccess{}, err
 		}
-		target, err := clitoolbox.TargetFromDetail(resolved.Detail)
+		target, err := clitoolbox.TargetFromDetail(resolved.Detail, resolved.Client.ConfiguredURL)
 		if err != nil {
 			return SandboxAccess{}, err
 		}

@@ -86,7 +86,9 @@ func Dir(getenv func(string) string) (string, error) {
 		}
 		return abs, nil
 	}
-	if x := getenv("XDG_CONFIG_HOME"); x != "" {
+	// The XDG Base Directory Specification makes a relative value invalid,
+	// to be ignored, so the directory never depends on the working directory.
+	if x := getenv("XDG_CONFIG_HOME"); x != "" && filepath.IsAbs(x) {
 		return filepath.Join(x, "daytona"), nil
 	}
 	home, err := os.UserHomeDir()

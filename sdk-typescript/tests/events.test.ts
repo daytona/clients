@@ -23,6 +23,7 @@ import {
 import { sandboxState } from '../src/v2/http'
 import {
   AuthenticationError,
+  BadRequestError,
   ClientClosedError,
   ForbiddenError,
   DaytonaError,
@@ -317,6 +318,53 @@ describe('toWsUrl keeps the API base path', () => {
     ['https://host/platform/api#frag', 'regiona', 'wss://host/platform/api/events/regiona'],
   ])('%s + %s -> %s', (apiUrl, region, expected) => {
     expect(toWsUrl(apiUrl, region)).toBe(expected)
+  })
+
+  test.each([
+    ['a/b', 'a%2Fb'], ['a?b', 'a%3Fb'], ['a#b', 'a%23b'], ['a/../b', 'a%2F..%2Fb'], ['a b', 'a%20b'],
+  ])('carries the region %s as one segment', (region, segment) => {
+    expect(toWsUrl('https://host/api', region)).toBe(`wss://host/api/events/${segment}`)
+  })
+
+  test.each(['.', '..', '', ' '])('refuses the region %j, which no segment can carry', (region) => {
+    let failure: unknown
+    try {
+      toWsUrl('https://host/api', region)
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeInstanceOf(BadRequestError)
+    expect(failure).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringMatching(/^events region /) })
+  })
+})
+
+// The region of a sandbox id reaches the ticket request as one percent-encoded
+// path segment; a region no segment can carry (blank, `.`, `..`) mints nothing
+// and its waits are read in batches. Same cases as the Python twin.
+describe('events region as one path segment', () => {
+  test.each([
+    ['abc-a/b', '/events/a%2Fb/ticket'],
+    ['abc-a?b', '/events/a%3Fb/ticket'],
+    ['abc-a#b', '/events/a%23b/ticket'],
+    ['abc-a/../b', '/events/a%2F..%2Fb/ticket'],
+  ])('%s mints at %s', async (sandboxId, path) => {
+    const fc = makeFakeConnector()
+    const api = mockAxios({ ticketStatus: 404, sandboxStatus: 'running' })
+    const hub = new WaitHub(API_URL, API_KEY, { enabled: true, reconcileIntervalMs: 0 }, fc.factory.bind(fc) as never, api)
+    const result = await hub.wait(sandboxId, startedPredicate(), { timeout: 5000 })
+    expect(result.state).toBe('started')
+    expect((api.post as jest.Mock).mock.calls.map((call) => call[0])).toEqual([path])
+  })
+
+  test.each(['abc-.', 'abc-..', 'abc- '])('%s mints nothing and is read in batches', async (sandboxId) => {
+    const fc = makeFakeConnector()
+    const api = mockAxios({ sandboxStatus: 'running' })
+    const hub = new WaitHub(API_URL, API_KEY, { enabled: true, reconcileIntervalMs: 0 }, fc.factory.bind(fc) as never, api)
+    const result = await hub.wait(sandboxId, startedPredicate(), { timeout: 5000 })
+    expect(result.state).toBe('started')
+    expect(api.post).not.toHaveBeenCalled()
+    expect(fc.count).toBe(0)
+    expect((api.get as jest.Mock).mock.calls.map((call) => call[0])).toEqual(['/sandboxes/batch-wait'])
   })
 })
 

@@ -48,6 +48,9 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 			// text from upstream cannot carry one back to the client.
 			ctx = creds.WithTokenRedaction(ctx, "")
 			instructions := Instructions
+			if opts.NoAPI {
+				instructions = instructionsWithoutAPI
+			}
 			if opts.Sandbox != "" && (method == "initialize" || method == "server/discover") {
 				resolveCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 				defer cancel()

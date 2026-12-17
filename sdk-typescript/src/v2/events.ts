@@ -448,6 +448,7 @@ export function regionOf(sandboxId: string): string {
  * was minted through the full path.
  */
 export function toWsUrl(apiUrl: string, region: string): string {
+  const segment = eventsRegionSegment(region)
   // Parsed, not concatenated: an apiUrl carrying a query or fragment would
   // otherwise put the route inside it (`?x=1/events/region-a`) and the socket
   // would never reach the endpoint.
@@ -455,12 +456,21 @@ export function toWsUrl(apiUrl: string, region: string): string {
     const parsed = new URL(apiUrl)
     const scheme = parsed.protocol === 'https:' ? 'wss' : 'ws'
     const base = parsed.pathname.replace(/\/$/, '')
-    return `${scheme}://${parsed.host}${base}/events/${region}`
+    return `${scheme}://${parsed.host}${base}/events/${segment}`
   } catch {
     const stripped = apiUrl.replace(/\/$/, '')
     const scheme = /^https/i.test(stripped) ? 'wss' : 'ws'
-    return `${scheme}://${stripped.replace(/^https?:\/\//i, '')}/events/${region}`
+    return `${scheme}://${stripped.replace(/^https?:\/\//i, '')}/events/${segment}`
   }
+}
+
+/**
+ * The region as the one path segment of the events routes (the ticket mint
+ * and the socket): blank, `.` and `..` are refused with `BadRequestError`, and
+ * everything else is percent-encoded, as every path id (`pathSegment`).
+ */
+function eventsRegionSegment(region: string): string {
+  return pathSegment(region, 'events region')
 }
 
 function normalizeHubUrlIdentity(rawUrl: string): string {
@@ -2863,9 +2873,16 @@ export class WaitHub {
   // ------------------------------------------------------------------
 
   private async mintTicket(sock: SocketState): Promise<string> {
-    const region = sock.region
+    let segment: string
     try {
-      const resp = await this.api.post<{ ticket?: unknown }>(`/events/${region}/ticket`)
+      segment = eventsRegionSegment(sock.region)
+    } catch {
+      // No events route can carry this region: its waiters are read in
+      // batches, as for a region the API serves no socket for.
+      throw new PermanentFallbackError()
+    }
+    try {
+      const resp = await this.api.post<{ ticket?: unknown }>(`/events/${segment}/ticket`)
       const data = resp.data
       if (!data || typeof data !== 'object') throw new Error('ticket response is not JSON object')
       const ticket = String((data as Record<string, unknown>)['ticket'] ?? '')

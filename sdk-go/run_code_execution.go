@@ -44,7 +44,7 @@ func (s *Interpreter) runQueued(
 	}, execution.budget.setupTimeout(s.now()))
 	if err != nil {
 		if handle != nil {
-			return newRunCodeOutput(execution.options).finish(InterpreterProcess{
+			return newRunCodeOutput(execution.options, handle.ID(), s.logger()).finish(InterpreterProcess{
 				ProcessID: handle.ID(), WaitResult: WaitResult{Reason: ProcessReasonUnknown},
 			}), err
 		}

@@ -82,7 +82,9 @@ type RunCodeOptions struct {
 	Stdout io.Writer
 	// Stderr receives stderr frames as they arrive, while still retaining Logs.
 	Stderr io.Writer
-	// OnOutput receives rich outputs serially; an error ends delivery.
+	// OnOutput receives rich outputs serially, each once its last log frame
+	// has arrived (the sandbox splits a large one across frames); an error ends
+	// delivery.
 	OnOutput func(InterpreterOutput) error
 	// OnError receives kernel exceptions serially; an error ends delivery.
 	OnError func(InterpreterError) error

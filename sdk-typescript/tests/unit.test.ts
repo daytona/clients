@@ -356,7 +356,6 @@ const HTTP_METHODS = {
 const SDK_TOOLBOX_ROUTE_ALLOWLIST = {
   'GET /info': 'No public SDK method exposes this metadata endpoint.',
   'GET /sessions/{id}': 'Session handles expose operations without a separate metadata lookup.',
-  'GET /version': 'No public SDK method exposes this version endpoint.',
 } as const satisfies Record<string, string>
 
 const CONTRACT_ROUTE_PREFIXES = [
@@ -2803,7 +2802,7 @@ describe('V2 model', () => {
       throw shared
     })
     const sandbox = createSandbox({ id: 'sbx', status: 'running' }, api, 'http://toolbox/{sandboxId}', 'key', undefined, {}, undefined, undefined, hub)
-    jest.spyOn(api, 'post').mockResolvedValue({ data: {}, headers: {} })
+    jest.spyOn(api, 'post').mockResolvedValue({ data: call === 'restart' ? { id: 'sbx', status: 'stopping' } : {}, headers: {} })
     jest.spyOn(api, 'delete').mockResolvedValue({ data: {}, headers: {} })
     const get = jest.spyOn(api, 'get')
     get.mockResolvedValue(wire('failed', { error: 'the host failed' }))

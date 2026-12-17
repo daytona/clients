@@ -204,6 +204,8 @@ export interface SandboxHandleJSON {
   readonly labels?: Readonly<Record<string, string>>
   readonly region?: string
   readonly persistent?: boolean
+  /** Whether the sandbox was created with nested virtualization (`/dev/kvm`); absent until known. */
+  readonly kvm?: boolean
   /**
    * The stored desktop settings, once a response carried them (create and fork
    * responses have no such field): those of the create, or for a sandbox
@@ -698,6 +700,17 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
    */
   readonly persistent?: boolean
   /**
+   * Create the sandbox with nested virtualization: it boots with `/dev/kvm`,
+   * so it can run virtual machines of its own (an Android emulator, a nested
+   * hypervisor). Omitted or null uses the server default (false). The
+   * organization must have kvm sandboxes enabled; otherwise the create
+   * rejects with `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`). A kvm
+   * sandbox cannot be persistent and cannot have volumes, project secrets, a
+   * desktop or a network policy; the API rejects such a create with
+   * `BadRequestError`. `sandbox.kvm` reports the setting.
+   */
+  readonly kvm?: boolean
+  /**
    * Provision a Linux desktop ({@link DesktopConfig}); `{}` asks for the
    * server's default, XFCE at 1280x720. Whether desktop creates are available
    * depends on the deployment: where they are not, the create rejects with
@@ -887,6 +900,7 @@ export interface SandboxDto {
   labels?: unknown
   spot?: boolean | null
   spot_evicted_at?: string | null
+  kvm?: boolean | null
   gpu_count?: number | null
   gpu_type?: string | null
   toolboxProxyUrl?: string

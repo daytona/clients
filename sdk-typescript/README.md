@@ -578,13 +578,19 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   Toolbox calls (files, processes, git, ...) are sent this token only, never
   your API key or project token: when the handle holds no valid token and
   cannot mint one, the call rejects with the mint's error.
+  The toolbox URL the API returns is used over `https` only (plain `http`
+  only for `localhost`, `127.0.0.1` and `[::1]`, or when your API URL itself
+  uses `http`); any other rejects toolbox calls, `fs.presigned*Url()` and
+  `mcp.endpoint()` with `BadRequestError` before anything is sent.
+  Build-context part URLs follow the same rule. A `toolboxUrl` you pass
+  yourself is used as given.
   To hand one sandbox to an agent framework, use
   [`sandbox.mcp.endpoint()`](#sandbox-mcp-for-agent-frameworks).
   Sandbox metadata is read-only: use methods such as `setLabels()` to update it
   and `refreshData()` to reload it. Sandboxes expose `labels`, `cpu`, `cpuMax` (cores; 1 core =
   2 vCPUs; a macOS core is one Mac CPU), `memoryMib`, `memoryMaxMib`,
   `diskMib`, `diskMaxMib` (MiB), `sandboxClass`, `region`,
-  `persistent`, `spot`, `spotEvictedAt`,
+  `persistent`, `kvm`, `spot`, `spotEvictedAt`,
   `lifecyclePolicy`, `forkedFrom`, `user`, `error`, and the `createdAt` / `updatedAt` /
   `startedAt` / `stoppedAt` timestamps (RFC 3339 strings; network policy is read through `getNetworkPolicy()`),
   and `sshGatewayHost` / `sshGatewayPort`, the SSH gateway of the sandbox's region (reported by
@@ -793,6 +799,25 @@ display size. It is read from every response that carries it: `get()`,
 sandbox without a desktop, and on a `create*()` or `fork()` handle until it is
 read (`refreshData()`), since those responses have no such field. A wait's
 batched read omits it and keeps the value the handle has.
+
+`kvm: true` on `create()` or `createFromBuild()` creates the sandbox with
+nested virtualization: it boots with `/dev/kvm`, so it can run virtual
+machines of its own (an Android emulator, a nested hypervisor). Omitted, the
+server default (false) applies.
+
+```ts
+const sandbox = await daytona.v2.create('py312', { kvm: true })
+console.log(sandbox.kvm) // true
+```
+
+The organization must have kvm sandboxes enabled; otherwise the create rejects
+with `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`). A kvm sandbox cannot
+be persistent and cannot have volumes, project secrets, a desktop or a network
+policy; the API rejects such a create with `BadRequestError` (400
+`BAD_REQUEST`). `sandbox.kvm`
+holds the requested value on the `create*()` handle (`undefined` when the
+create left it to the default) and is read from `get()`, `refreshData()` and
+`list()` / `search()` items.
 
 Slow path: build first, then create.
 
@@ -1475,6 +1500,14 @@ interrupt the code. Results are split into
 `results[]`, `logs{stdout,stderr}`, `error`, and `process`. That rich result
 shape comes from the interpreter run path itself; reconnecting a serialized
 code-process handle later does not recreate it.
+Each rich output (a plot, an HTML table, a large `execute_result`) is one
+entry of `results`, up to 32 MiB; a larger one is left out and reported like
+the outputs below. One whose log was cut short (a run that
+timed out before its whole log was read, or a log the sandbox no longer holds
+from the start) cannot be decoded: it is left out of `results` and reported as
+a process warning (`DAYTONA_INTERPRETER_OUTPUT_DROPPED`) where the runtime
+has `process.emitWarning`. When the sandbox no longer holds the start of the
+log, the outputs after the lost part are kept.
 
 The first run of a language in a sandbox starts its kernel and installs it when
 the image does not ship it, which adds a few seconds: Python installs
@@ -1847,7 +1880,25 @@ restart's acceptance: 60 by default, and `0` (or a value above about 24.8
 days) waits with no deadline; there is no option to return without waiting.
 How the wait ends:
 
-- It counts `started` only after it has seen the sandbox leave it
+- A GPU sandbox that runs in a virtual machine reboots in place instead,
+  keeping its GPUs, address and disk (not its running processes or memory).
+  The API answers the restart with `running`, and the sandbox stays `started`
+  throughout, so the wait does not look for a state change: it asks the
+  sandbox's toolbox for its version, at most every half second, until it
+  answers (the rebooted guest is up; its own setup, such as the sandbox user
+  and environment, may still be finishing for a moment). A failure in transit (no response, a
+  client timeout, HTTP 429 other than `LIMIT_EXCEEDED`, a 5xx other than
+  501) is asked again with back-off within the budget, and the timeout then
+  carries the last failure as its `cause`. A toolbox that answers that the
+  sandbox is not running (`SandboxNotRunningError`) or that it failed to
+  start (`SandboxStartFailedError`, the answer after a reboot that failed) is
+  checked with one read of the sandbox: a state other than `started` (a
+  reboot that failed leaves it `error`) throws `SandboxTerminalStateError`
+  with the sandbox's reason, else the toolbox's error is thrown. Any other
+  failure is thrown at once.
+- An answer without a `status` string throws `BadRequestError` (source `SDK`) before
+  any wait: it does not say which restart was accepted.
+- For a stop and a start, it counts `started` only after it has seen the sandbox leave it
   (`stopping`, `stopped` or a start state), so the `started` before the
   restart never ends it.
 - Each step waits as [How waits work](#how-waits-work) describes; a target
@@ -1863,10 +1914,14 @@ How the wait ends:
   again between two of the wait's observations (reads or events). Reads are
   not always in order: a read that shows a start state before the stop can
   let the `started` before the restart end the wait.
-- Refusals: a macOS sandbox throws `NotSupportedForClassError`, a sandbox
-  that is not persistent or not running `ConflictError`, a suspended
+- Refusals: a macOS sandbox, or a GPU sandbox that does not run in a virtual
+  machine, throws `NotSupportedForClassError`, a sandbox that is not
+  persistent, not running or already restarting `ConflictError`, a suspended
   organization `OrgSuspendedError`, and a project at its monthly budget
-  `ProjectBudgetExceededError`.
+  `ProjectBudgetExceededError`. `ServiceUnavailableError` (503) means the
+  platform could not start the restart or, for a GPU sandbox, that a restart
+  is still under way: check the sandbox (its toolbox answers again once the
+  reboot is done) before retrying, since a retry reboots it again.
 
 ### Waiting for lifecycle states
 

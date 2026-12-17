@@ -341,6 +341,7 @@ func hostedSettingsSet(config Config) []string {
 		{"DAYTONA_MCP_RELAY_SECRET", config.RelaySecret != ""},
 		{"DAYTONA_MCP_POSTHOG_TOKEN", config.Analytics.Token != ""},
 		{"DAYTONA_MCP_POSTHOG_HOST", config.Analytics.Host != ""},
+		{"DAYTONA_MCP_OPENAI_APPS_CHALLENGE", config.OpenAIAppsChallenge != ""},
 	} {
 		if setting.present {
 			set = append(set, setting.name)

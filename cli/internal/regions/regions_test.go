@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	gen "github.com/daytona/clients/cli/gen/api"
@@ -193,4 +194,30 @@ func TestClientFor(t *testing.T) {
 	if c := ClientFor(context.Background(), home, nil, "abc-region-c"); c.BaseURL != "https://home" {
 		t.Fatal("nil catalog -> home")
 	}
+}
+
+func TestClientFor_refusesAPlainHTTPRegionAPIURL(t *testing.T) {
+	// Given an https deployment whose catalog lists a region with a plain
+	// http API URL for a public host, and one on a loopback host.
+	var hits atomic.Int32
+	loopback := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		hits.Add(1)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer loopback.Close()
+	cat := &Catalog{Regions: []gen.Region{
+		{Id: "region-c", ApiBaseUrl: str("http://192.0.2.1")},
+		{Id: "region-l", ApiBaseUrl: str(loopback.URL)},
+	}}
+	home := api.New("https://home.example", "secret-key", "t")
+	// When a sandbox of each region is read.
+	err := ClientFor(context.Background(), home, cat, "abc-region-c").Do(context.Background(), http.MethodGet, "/sandboxes/abc-region-c", nil, nil, nil)
+	// Then the public http one fails before any request, naming no URL or key.
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "regional API URL that does not use https")
+	require.NotContains(t, err.Error(), "192.0.2.1")
+	require.NotContains(t, err.Error(), "secret-key")
+	// And the loopback one is used.
+	require.NoError(t, ClientFor(context.Background(), home, cat, "abc-region-l").Do(context.Background(), http.MethodGet, "/sandboxes/abc-region-l", nil, nil, nil))
+	require.Equal(t, int32(1), hits.Load())
 }

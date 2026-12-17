@@ -31,7 +31,7 @@ import { pathSegment, refuseDotSegment } from './pathSegment.js'
 export { ProcessHandle } from './ProcessHandle.js'
 export type { PtyDuplex } from './ProcessHandle.js'
 export { WAIT_READ_SLACK_MS, base64Encode } from './ProcessWire.js'
-export { TIMED_OUT_LOG_PAGE_LIMIT, collectAllLogs, startProcess } from './ProcessRun.js'
+export { TIMED_OUT_LOG_PAGE_LIMIT, collectAllLogs, collectLogPages, startProcess } from './ProcessRun.js'
 
 const START_OPTION_KEYS = optionKeys<ProcessStartOptions>()({
   name: true, tag: true, cwd: true, env: true, user: true, shell: true, login: true, stdin: true,

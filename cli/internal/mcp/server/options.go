@@ -28,9 +28,12 @@ type Options struct {
 	Credentials creds.Credentials
 	Project     creds.Project
 	APIWrites   bool
-	Sandbox     string
-	Transport   Transport
-	State       *sandboxtools.State
+	// NoAPI lists none of the API tools, and instructions that do not
+	// mention them.
+	NoAPI     bool
+	Sandbox   string
+	Transport Transport
+	State     *sandboxtools.State
 	// Results is required for a working server. Stdio uses Results.IOTransport;
 	// HTTP closes it after the request's ServeHTTP returns.
 	Results *ResultReleases
@@ -48,6 +51,7 @@ type Options struct {
 	// ConfigurationError produces application error -31001 on every request.
 	ConfigurationError string
 	// RegisterAPITools adapts apitools.Register to the connection's Runtime.
-	// It is unused in one-sandbox mode, which never offers project API tools.
+	// It is unused in one-sandbox mode, which never offers project API tools,
+	// and with NoAPI.
 	RegisterAPITools func(*mcp.Server, *tools.Runtime) error
 }

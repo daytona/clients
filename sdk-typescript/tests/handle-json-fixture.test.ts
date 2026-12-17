@@ -15,6 +15,7 @@ interface CreateCase {
   readonly source: string
   readonly gpuType?: string
   readonly region?: string
+  readonly kvm?: boolean
   readonly response: Record<string, unknown>
   readonly handleJson: Record<string, unknown>
 }
@@ -102,7 +103,7 @@ it.each(fixture.createResponses.map((testCase) => [`${testCase.call}-${testCase.
     const api = await startFakeApi([{ status: 200, body: testCase.response }])
     const client = clientAt(api.url)
     try {
-      const options = { waitSeconds: 0, ...(testCase.region === undefined ? {} : { region: testCase.region }) }
+      const options = { waitSeconds: 0, ...(testCase.region === undefined ? {} : { region: testCase.region }), ...(testCase.kvm === undefined ? {} : { kvm: testCase.kvm }) }
       const sandbox = testCase.call === 'create' ? await client.v2.create(testCase.source, options)
         : testCase.call === 'createFromSnapshot' ? await client.v2.createFromSnapshot(testCase.source, options)
           : testCase.call === 'createMacos' ? await client.v2.createMacos(testCase.source, options)

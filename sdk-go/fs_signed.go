@@ -105,7 +105,7 @@ func (f *FileSystem) signingBase() (string, error) {
 		return "", err
 	}
 	s.mu.RLock()
-	base, scoped := s.toolboxURL, s.toolboxScoped
+	base, scoped, explicit := s.toolboxURL, s.toolboxScoped, s.explicitToolboxURL
 	s.mu.RUnlock()
 	if base == "" {
 		return "", badRequest("sandbox handle has no toolbox URL")
@@ -113,6 +113,11 @@ func (f *FileSystem) signingBase() (string, error) {
 	if !scoped {
 		return "", newSDKError(CodeUnsupportedOperation, 400,
 			"signed file URLs require a sandbox-scoped toolbox URL")
+	}
+	// The link is built on the toolbox URL, so a toolbox URL the client
+	// refuses is refused here too, before the signing request.
+	if err := s.client.checkToolboxURL(base, explicit); err != nil {
+		return "", err
 	}
 	return base, nil
 }

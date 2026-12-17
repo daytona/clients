@@ -61,13 +61,21 @@ func newSandboxLogsCommand() *cobra.Command {
 	return cmd
 }
 
+// sandboxUsageDeprecation is printed to stderr by `sandbox usage`: the API
+// retired the endpoint and answers 410 GONE, whose message names the
+// analytics routes that replace it.
+const sandboxUsageDeprecation = "daytona sandbox usage is deprecated: the API no longer serves sandbox usage here; read a sandbox's resource use from the analytics API"
+
 func newSandboxUsageCommand() *cobra.Command {
 	return &cobra.Command{
 		Use:   "usage <id>",
-		Short: "Read sandbox usage",
-		Long:  "Read sandbox usage.\nExamples:\n  daytona sandbox usage <id>",
+		Short: "Deprecated: read sandbox usage",
+		Long:  "Deprecated: the API has retired this endpoint and answers 410 GONE, with a message naming the analytics API routes that return a sandbox's resource readings and billed usage. The command is removed in 3.0.\nExamples:\n  daytona sandbox usage <id>",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
+			if _, err := fmt.Fprintln(cmd.ErrOrStderr(), sandboxUsageDeprecation); err != nil {
+				return err
+			}
 			a := FromContext(cmd.Context())
 			home, _, err := a.WorkloadClient(cmd.Context(), pickProject(a))
 			if err != nil {
@@ -78,11 +86,13 @@ func newSandboxUsageCommand() *cobra.Command {
 				return err
 			}
 			path := fmt.Sprintf("/sandboxes/%s/usage", url.PathEscape(resolved.Detail.Id))
-			var usageResp api.Raw[gen.SandboxUsage]
+			// The contract declares no success body any more; if a
+			// deployment still sends one, it is printed as it came.
+			var usageResp api.Raw[any]
 			if err := resolved.Client.Do(cmd.Context(), http.MethodGet, path, nil, nil, &usageResp); err != nil {
 				return err
 			}
-			return a.Printer().Object(usageResp, sandboxUsageKV(&usageResp.V))
+			return a.Printer().Raw(string(usageResp.JSON), usageResp)
 		},
 	}
 }
@@ -290,10 +300,6 @@ func nextSandboxLogsPollInterval(current time.Duration, changed bool) time.Durat
 		return 5 * time.Second
 	}
 	return sandboxLogsPollIntervalMax
-}
-
-func sandboxUsageKV(resp *gen.SandboxUsage) [][2]string {
-	return [][2]string{{"sandbox_id", resp.SandboxId}, {"usage", jsonCell(resp.Usage)}}
 }
 
 func readText(ctx context.Context, client *api.Client, path string, query url.Values) (string, error) {

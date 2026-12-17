@@ -45,6 +45,9 @@ type apiRequest struct {
 }
 
 func (call *apiRequest) send(ctx context.Context) (*http.Response, error) {
+	if err := call.client.BaseURLError(); err != nil {
+		return nil, err
+	}
 	if err := call.client.CheckCredential(); err != nil {
 		return nil, err
 	}

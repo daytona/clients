@@ -82,6 +82,10 @@ func New(ctx context.Context, config Config) (*Handler, error) {
 	if config.OAuth.Issuer != "" && config.RelaySecret == "" {
 		return nil, fmt.Errorf("%w: hosted OAuth requires DAYTONA_MCP_RELAY_SECRET", ErrConfiguration)
 	}
+	if !validAppsChallenge(config.OpenAIAppsChallenge) {
+		return nil, fmt.Errorf("%w: DAYTONA_MCP_OPENAI_APPS_CHALLENGE must be at most %d printable ASCII characters without spaces",
+			ErrConfiguration, maxAppsChallenge)
+	}
 	transport := config.Transport
 	if transport == nil {
 		transport = newHTTPTransport()
@@ -179,6 +183,13 @@ func (h *Handler) mount(resource string) {
 	}))
 	h.mux.Handle("GET /.well-known/oauth-protected-resource/mcp", metadata)
 	h.mux.Handle("GET /.well-known/oauth-protected-resource", metadata)
+	if token := h.config.OpenAIAppsChallenge; token != "" {
+		h.mux.Handle("GET /.well-known/openai-apps-challenge", h.policy.Wrap(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			_, _ = io.WriteString(w, token)
+		})))
+	}
 	h.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
 	h.mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, _ *http.Request) {
 		if !h.auth.Ready() {

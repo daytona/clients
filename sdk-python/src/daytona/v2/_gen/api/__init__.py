@@ -287,8 +287,6 @@ from daytona.v2._gen.api.models.sandbox_secret_binding import SandboxSecretBindi
 from daytona.v2._gen.api.models.sandbox_secrets import SandboxSecrets as SandboxSecrets
 from daytona.v2._gen.api.models.sandbox_status import SandboxStatus as SandboxStatus
 from daytona.v2._gen.api.models.sandbox_timeout_limits import SandboxTimeoutLimits as SandboxTimeoutLimits
-from daytona.v2._gen.api.models.sandbox_usage import SandboxUsage as SandboxUsage
-from daytona.v2._gen.api.models.sandbox_usage_sample import SandboxUsageSample as SandboxUsageSample
 from daytona.v2._gen.api.models.search_total_relation import SearchTotalRelation as SearchTotalRelation
 from daytona.v2._gen.api.models.secret import Secret as Secret
 from daytona.v2._gen.api.models.secret_page import SecretPage as SecretPage

@@ -22,7 +22,11 @@ type Target struct {
 
 var sandboxIDPlaceholders = []string{"{sandboxId}", "{sandbox_id}"}
 
-func TargetFromDetail(detail genapi.Sandbox) (*Target, error) {
+// TargetFromDetail reads the toolbox and SSH gateway addresses of a sandbox
+// response. configuredAPIURL is the API URL the CLI was configured with
+// (api.Client.ConfiguredURL): a toolbox proxy URL with plain http is used only
+// for a loopback host or when that URL uses http too (api.ServedURLAllowed).
+func TargetFromDetail(detail genapi.Sandbox, configuredAPIURL string) (*Target, error) {
 	toolboxProxyURL := ""
 	if detail.ToolboxProxyUrl != nil {
 		toolboxProxyURL = strings.TrimRight(strings.TrimSpace(*detail.ToolboxProxyUrl), "/")
@@ -34,12 +38,24 @@ func TargetFromDetail(detail genapi.Sandbox) (*Target, error) {
 	if err != nil {
 		return nil, err
 	}
+	if !api.ServedURLAllowed(toolboxBaseURL, configuredAPIURL) {
+		return nil, api.ServedURLError("toolbox proxy URL")
+	}
 	target := &Target{
 		Detail:         detail,
 		ToolboxBaseURL: toolboxBaseURL,
 	}
 	target.SSHHost, target.SSHPort = resolveSSHGateway(detail)
 	return target, nil
+}
+
+// SSHTargetFromDetail reads only the SSH gateway address of a sandbox
+// response, for `sandbox ssh`, which never contacts the toolbox proxy: its
+// URL is neither required nor checked.
+func SSHTargetFromDetail(detail genapi.Sandbox) *Target {
+	target := &Target{Detail: detail}
+	target.SSHHost, target.SSHPort = resolveSSHGateway(detail)
+	return target
 }
 
 func scopedToolboxURL(baseURL, sandboxID string) (string, error) {

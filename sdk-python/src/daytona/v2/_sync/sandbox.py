@@ -444,16 +444,35 @@ class Sandbox:
         return self._bridge.call(lambda: self._impl.reset_network_policy(if_match=if_match))
 
     def restart(self, *, timeout: float = 60) -> None:
-        """Restart a running persistent sandbox and wait until it is ``started`` again.
+        """Restart a running sandbox and wait until it is up again.
 
-        The sandbox stops, keeping its disk, then starts again; running processes and
-        memory are not kept. Linux and Windows sandboxes only. ``timeout`` is the wait
-        budget in seconds, counted from the restart's acceptance (default 60; ``0``, or
-        a value above about 24.8 days, = no deadline); there is no option to return
-        without waiting.
+        A persistent Linux or Windows sandbox stops, keeping its disk, then starts
+        again, and the wait ends when it is ``started`` again. A GPU sandbox that runs
+        in a virtual machine reboots in place instead, keeping its GPUs, address and
+        disk: it stays ``started`` throughout, and the wait ends once its toolbox
+        answers again (the sandbox's own setup, such as its user and environment, may
+        still be finishing for a moment). Either way running processes and
+        memory are not kept. ``timeout`` is the wait budget in seconds, counted from the
+        restart's acceptance (default 60; ``0``, or a value above about 24.8 days, = no
+        deadline); there is no option to return without waiting.
 
-        The wait counts ``started`` only after it has seen the sandbox leave it
-        (``stopping``, ``stopped`` or a start state), so the ``started`` before the
+        The API's answer says which restart it is: ``running`` for a reboot in place,
+        ``stopping`` (or any other status) for a stop and a start. For a reboot in place the wait asks
+        the sandbox's toolbox for its version, at most every half second; an answer
+        that fails transiently (no response, a client timeout, HTTP 429 other than
+        ``LIMIT_EXCEEDED``, a 5xx other than 501: the rebooting guest) is asked again
+        with back-off within the budget, and the timeout
+        (:class:`RequestTimeoutError`) then carries the last failure as its cause. A
+        toolbox that answers that the sandbox is not running
+        (:class:`SandboxNotRunningError`) or that it failed to start
+        (:class:`SandboxStartFailedError`, the answer after a reboot that failed)
+        ends the wait with one read of the sandbox: a state other than ``started``
+        (``error`` after a failed reboot) raises :class:`SandboxTerminalStateError`
+        with the sandbox's reason, else the toolbox's error is raised. Any other failure is raised at once. A handle with
+        no toolbox URL (one built from an id) reads the sandbox once first.
+
+        For a stop and a start, the wait counts ``started`` only after it has seen the
+        sandbox leave it (``stopping``, ``stopped`` or a start state), so the ``started`` before the
         restart never ends it. Each step waits as the README's "How waits work"
         describes: a terminal report is confirmed by one read only while budget
         remains, and with the budget spent, or when that read fails, the
@@ -484,11 +503,17 @@ class Sandbox:
         the restart end the wait.
 
         Whether the sandbox can restart is the API's decision; a refusal surfaces as its
-        typed error: a sandbox class that cannot restart (macOS) raises
-        :class:`NotSupportedForClassError` (``NOT_SUPPORTED_FOR_CLASS``), a sandbox that
-        is not persistent or not running :class:`ConflictError` (``CONFLICT``), a
-        suspended organization :class:`OrgSuspendedError`, and a project at its monthly
-        budget :class:`ProjectBudgetExceededError`.
+        typed error: a sandbox class that cannot restart (macOS, or a GPU sandbox that
+        does not run in a virtual machine) raises :class:`NotSupportedForClassError`
+        (``NOT_SUPPORTED_FOR_CLASS``), a sandbox that is not persistent, not running or
+        already restarting :class:`ConflictError` (``CONFLICT``), a suspended
+        organization :class:`OrgSuspendedError`, and a project at its monthly budget
+        :class:`ProjectBudgetExceededError`. :class:`ServiceUnavailableError` (503)
+        means the platform could not start the restart or, for a GPU sandbox, that a
+        restart is still under way: check the sandbox (its toolbox answers again once
+        the reboot is done) before retrying, since a retry reboots it again. An answer
+        without a ``status`` string raises :class:`BadRequestError` (source ``SDK``)
+        with nothing waited for.
         """
         return self._bridge.call(lambda: self._impl.restart(timeout=timeout))
 
@@ -898,6 +923,19 @@ class Sandbox:
     @property
     def interpreter(self) -> InterpreterService:
         return InterpreterService(self._bridge.call_sync(lambda: self._impl.interpreter), self._bridge)
+
+    @property
+    def kvm(self) -> Optional[bool]:
+        """Whether the sandbox was created with nested virtualization, so it
+        has ``/dev/kvm`` (``create(kvm=True)``); ``None`` until known.
+
+        A ``create()`` / ``create_from_build()`` handle holds the requested
+        value (``None`` when the create left it to the server default) until a
+        read reports it; ``get()``, ``refresh_data()`` and ``list()`` /
+        ``search()`` items report it. A read that omits it keeps the value the
+        handle already knows.
+        """
+        return self._impl.kvm
 
     @property
     def labels(self) -> Optional[Mapping[str, str]]:

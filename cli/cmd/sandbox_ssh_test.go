@@ -29,8 +29,8 @@ func TestToolboxSSH_buildsSSHInvocation(t *testing.T) {
 		switch r.URL.EscapedPath() {
 		case "/sandboxes/box":
 			assert.Equal(t, http.MethodGet, r.Method)
-			_, _ = io.WriteString(w, `{"id":"sbx/one","class":"linux","status":"running","toolbox_proxy_url":"https://tb.example","ssh_gateway_host":"ssh.example","ssh_gateway_port":2222}`)
-		case "/sandboxes/sbx%2Fone/access-token":
+			_, _ = io.WriteString(w, `{"id":"sbx_one-us","class":"linux","status":"running","toolbox_proxy_url":"https://tb.example","ssh_gateway_host":"ssh.example","ssh_gateway_port":2222}`)
+		case "/sandboxes/sbx_one-us/access-token":
 			assert.Equal(t, http.MethodPost, r.Method)
 			body, err := io.ReadAll(r.Body)
 			assert.NoError(t, err)
@@ -65,7 +65,7 @@ func TestToolboxSSH_buildsSSHInvocation(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, string(cfg), "HostName ssh.example")
 		require.Contains(t, string(cfg), "Port 2222")
-		require.Contains(t, string(cfg), `User "sbx/one#`+token+`"`)
+		require.Contains(t, string(cfg), `User "sbx_one-us#`+token+`"`)
 		require.NotContains(t, string(cfg), projectKey)
 		return nil
 	}
@@ -73,6 +73,60 @@ func TestToolboxSSH_buildsSSHInvocation(t *testing.T) {
 
 	// When connecting by name, then SSH receives only the minted token.
 	require.NoError(t, cmd.RunE(cmd, []string{"box", "-L", "8080:localhost:80", "--", "uname", "-a"}))
+}
+
+func TestToolboxSSH_ignoresTheToolboxProxyURL(t *testing.T) {
+	for name, proxy := range map[string]string{
+		"plain http proxy": `"toolbox_proxy_url":"http://192.0.2.1/test-tools",`,
+		"no proxy":         ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given an https API whose sandbox has an SSH gateway and a toolbox
+			// proxy URL the CLI would refuse for toolbox requests, or none.
+			const token = "sandbox-ssh-token"
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.EscapedPath() {
+				case "/sandboxes/sbx":
+					_, _ = io.WriteString(w, `{"id":"sbx","class":"linux","status":"running",`+proxy+`"ssh_gateway_host":"ssh.example","ssh_gateway_port":2222}`)
+				case "/sandboxes/sbx/access-token":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = io.WriteString(w, `{"access_token":"`+token+`","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","operations":["ssh"]}`)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			toolboxEnvMu.Lock()
+			defer toolboxEnvMu.Unlock()
+			oldDefault := http.DefaultTransport
+			http.DefaultTransport = server.Client().Transport
+			t.Cleanup(func() { http.DefaultTransport = oldDefault })
+			t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
+			a, err := app.Load(app.Globals{APIURL: server.URL, APIKey: "project-key-fixture", APIKeySet: true, Output: "json"}, &bytes.Buffer{}, &bytes.Buffer{}, nil)
+			require.NoError(t, err)
+			cmd := newSandboxSSHSubcommand()
+			cmd.SetContext(context.WithValue(context.Background(), ctxKey{}, a))
+			oldSSHCommand := runSSHCommand
+			started := false
+			runSSHCommand = func(_ context.Context, _ string, args []string, _ io.Writer) error {
+				started = true
+				cfg, err := os.ReadFile(args[1])
+				require.NoError(t, err)
+				require.Contains(t, string(cfg), "HostName ssh.example")
+				return nil
+			}
+			t.Cleanup(func() { runSSHCommand = oldSSHCommand })
+
+			// When connecting over SSH.
+			err = cmd.RunE(cmd, []string{"sbx"})
+
+			// Then ssh starts: it never contacts the toolbox proxy.
+			require.NoError(t, err)
+			require.True(t, started)
+		})
+	}
 }
 
 func TestToolboxSSH_redactsTheCredentialFromSSHStderr(t *testing.T) {
@@ -190,4 +244,48 @@ func TestSecretRedactor_aStaleFlushDoesNotReleaseALaterPrefix(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, r.Flush())
 	require.Equal(t, "a <redacted> b", out.String())
+}
+
+func TestToolboxSSH_refusesTheGatewayBeforeMintingAToken(t *testing.T) {
+	for name, tc := range map[string]struct{ sandbox, refusal string }{
+		"host with an option prefix": {`{"id":"sbx","class":"linux","status":"running","ssh_gateway_host":"=ssh.example","ssh_gateway_port":2222}`, "invalid ssh gateway host"},
+		"host with a user":           {`{"id":"sbx","class":"linux","status":"running","ssh_gateway_host":"user@ssh.example","ssh_gateway_port":2222}`, "invalid ssh gateway host"},
+		"port out of range":          {`{"id":"sbx","class":"linux","status":"running","ssh_gateway_host":"ssh.example","ssh_gateway_port":70000}`, "invalid ssh gateway port"},
+		"sandbox id with expansion":  {`{"id":"sbx%h","class":"linux","status":"running","ssh_gateway_host":"ssh.example","ssh_gateway_port":2222}`, "ssh username contains unsafe config characters"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a sandbox whose SSH gateway or id the CLI refuses.
+			minted := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.EscapedPath() {
+				case "/sandboxes/box":
+					_, _ = io.WriteString(w, tc.sandbox)
+				default:
+					minted = true
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
+			a, err := app.Load(app.Globals{APIURL: server.URL, APIKey: "project-key-fixture", APIKeySet: true, Output: "json"}, &bytes.Buffer{}, &bytes.Buffer{}, nil)
+			require.NoError(t, err)
+			cmd := newSandboxSSHSubcommand()
+			cmd.SetContext(context.WithValue(context.Background(), ctxKey{}, a))
+			oldSSHCommand := runSSHCommand
+			runSSHCommand = func(context.Context, string, []string, io.Writer) error {
+				t.Error("ssh started")
+				return nil
+			}
+			t.Cleanup(func() { runSSHCommand = oldSSHCommand })
+
+			// When connecting over SSH.
+			err = cmd.RunE(cmd, []string{"box"})
+
+			// Then the CLI refuses it without minting an access token.
+			require.EqualError(t, err, tc.refusal)
+			require.False(t, minted)
+		})
+	}
 }

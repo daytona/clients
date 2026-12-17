@@ -50,6 +50,7 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	workload.SetIfChanged(body, cmd.Flags(), "user", "user", flags.user)
 	workload.SetIfChanged(body, cmd.Flags(), "persistent", "persistent", flags.persistent)
 	workload.SetIfChanged(body, cmd.Flags(), "spot", "spot", flags.spot)
+	workload.SetIfChanged(body, cmd.Flags(), "kvm", "kvm", flags.kvm)
 	workload.SetIfChanged(body, cmd.Flags(), "server-wait", "wait_seconds", flags.wait.seconds)
 	workload.SetIfChanged(body, cmd.Flags(), "create-ttl", "create_timeout_seconds", flags.createTTL.seconds)
 	workload.SetIfChanged(body, cmd.Flags(), "reservation", "reservation", flags.reservation)

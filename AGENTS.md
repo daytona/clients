@@ -1061,7 +1061,23 @@ TypeScript tool).
 - **Output is channel-filtered.** `stdout`/`stderr` come from their frame
   channels; rich interpreter outputs split into `results[]`, `logs`, and
   `error`; `execute_result` alone sets `isMainResult=true`; `setup` frames are
-  provisioning narration, never part of `output`.
+  provisioning narration, never part of `output`. The sandbox splits a rich
+  payload (`display`, `execute_result`, `error`) larger than one log frame
+  into consecutive frames of its channel; every SDK rejoins them until the
+  outermost JSON object closes before decoding (Python `_rich_frames.py`, TS
+  `richFrames.ts`, Go `interpreter_rich_frames.go`). A frame opens a payload
+  only when it starts with `{"` or `{}`. When the log's head is gone
+  (`truncatedHead` on the first page read, or a stream `warning`), each
+  channel resynchronizes: every frame that opens an object is a candidate,
+  and the oldest that closes at the end of a frame as valid JSON is the next
+  payload; the frames before it are dropped. At most 8 candidates are kept
+  per channel (a new one drops the oldest). A payload open past 32 MiB, or
+  one that closes before its frame ends, is dropped and its channel
+  resynchronizes the same way; one that ends with its frame past 32 MiB is
+  dropped too. A payload that yields no output or error is
+  dropped with a warning (Python `RuntimeWarning`, TS `process.emitWarning`
+  code `DAYTONA_INTERPRETER_OUTPUT_DROPPED` where the runtime has it, which
+  browsers do not, Go the client's logger).
 - **Rehydrated code handles are replay/control only.** A serialized
   `ProcessHandle` with `kind=code` still supports `logs`/`wait`/`kill`, but it
   does not yield a decomposed `InterpreterResult` on another worker; document
@@ -1742,7 +1758,22 @@ TypeScript tool).
   Python `timeout`, TypeScript `timeoutSeconds`, default 60 s counted from
   acceptance, `0` = no deadline, no no-wait form; Go `LifecycleWaitOptions`,
   `Timeout` 0 = the 60 s default, `NoWait` returns once accepted,
-  `WaitForever` removes the SDK deadline; CLI `--timeout` / `--no-wait`). Its
+  `WaitForever` removes the SDK deadline; CLI `--timeout` / `--no-wait`)
+  branches on the acceptance's `status` (a waiting call with no `status`
+  string is `BadRequestError` 400 `SDK`, CLI exit 1; Go `NoWait` and CLI
+  `--no-wait` do not read it). `running` is a GPU sandbox that reboots in place and stays
+  `running`: no state wait; the toolbox's `GET /version` is probed (at most
+  every 0.5 s, each probe bounded by 10 s and the time left, none sent once
+  no time is left (TypeScript: under 1 ms), transient
+  failures retried with the read-retry back-off; Python
+  `_await_rebooted_toolbox`, TypeScript `awaitRebootedToolbox`, Go
+  `awaitRebootedToolbox`, CLI `toolbox.WaitReachable`) until it answers; a
+  `SANDBOX_NOT_RUNNING` or `SANDBOX_START_FAILED` answer (the latter after a
+  reboot that failed) gets one read of the sandbox, which raises
+  `SandboxTerminalStateError` (operation `restart`; CLI exit 6) unless it
+  shows the sandbox up (SDK state `started`, the CLI's raw status
+  `running`), else the toolbox's error; a handle with no toolbox URL reads the
+  sandbox first. Any other status is a stop and a start, whose
   steps (left `started`, start begun, `started`), and `start()`'s wait, run
   with Python `confirm_held`, TypeScript `confirmHeld`, Go
   `sandboxWait.confirmHeld`: a target frame received during a step ends it;
@@ -1759,7 +1790,9 @@ TypeScript tool).
   Refusals: 409 is `NotSupportedForClassError` / `ConflictError` (Go
   `ErrNotSupportedForClass` / `ErrConflict`), 402 is `OrgSuspendedError` /
   `ProjectBudgetExceededError` (Go `ErrOrgSuspended` /
-  `ErrProjectBudgetExceeded`). An operation's own failure state (`started`
+  `ErrProjectBudgetExceeded`), 503 is a restart that could not start or, for
+  a GPU sandbox, one still under way (documented as: check the sandbox
+  before retrying, since a retry reboots it again). An operation's own failure state (`started`
   for a pause, `stopped` for a resume, `stopped` / `paused` for restart's
   last step) is also the state
   before it, which a lagging report shows; the confirming read decides it.

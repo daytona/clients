@@ -106,6 +106,8 @@ async def test_a_handle_from_a_create_response_serializes_the_shared_fixture(
             options: dict[str, object] = {"wait_seconds": 0}
             if region is not None:
                 options["region"] = region
+            if "kvm" in case:
+                options["kvm"] = case["kvm"]
             if call == "create":
                 sandbox = await root.v2.create(source, **options)  # type: ignore[arg-type]
             elif call == "createFromSnapshot":
