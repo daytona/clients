@@ -419,7 +419,7 @@ module Daytona
       DaytonaApiClient::ApiClient.new(api_client_config).tap do |client|
         client.default_headers[HEADER_SOURCE] = SOURCE_RUBY
         client.default_headers[HEADER_SDK_VERSION] = Sdk::VERSION
-        client.default_headers[HEADER_ORGANIZATION_ID] = config.organization_id if config.jwt_token
+        client.default_headers[HEADER_ORGANIZATION_ID] = config.organization_id if config.jwt_auth?
         client.user_agent = "sdk-ruby/#{Sdk::VERSION}"
       end
     end

@@ -38,6 +38,8 @@ import { WarmPoolService } from './WarmPool'
 import { getPackageInfo, dynamicRequire } from './utils/Import'
 import { EventDispatcher } from './utils/EventDispatcher'
 import { EventSubscriptionManager } from './utils/EventSubscriptionManager'
+import { resolveCredentials } from './utils/Credentials'
+import type { ResolvedCredentials } from './utils/Credentials'
 import { withConnectionRetry } from './utils/RetryAdapter'
 
 const packageJson = getPackageInfo()
@@ -370,11 +372,13 @@ export class Daytona implements AsyncDisposable {
    */
   constructor(config?: DaytonaConfig) {
     let apiUrl: string | undefined
+    const givenCredentials: ResolvedCredentials = {
+      apiKey: config?.apiKey,
+      jwtToken: config?.jwtToken,
+      organizationId: config?.organizationId,
+    }
     const endpointGivenByCaller = Boolean(config?.apiUrl || config?.serverUrl)
     if (config) {
-      this.apiKey = !config?.apiKey && config?.jwtToken ? undefined : config?.apiKey
-      this.jwtToken = config?.jwtToken
-      this.organizationId = config?.organizationId
       apiUrl = config?.apiUrl || config?.serverUrl
       this.target = config?.target
       if (
@@ -394,17 +398,15 @@ export class Daytona implements AsyncDisposable {
       return _envReader
     }
 
-    if (
+    const readEnv =
       !config ||
-      (!(this.apiKey && apiUrl && this.target) && !(this.jwtToken && this.organizationId && apiUrl && this.target))
-    ) {
+      (!(givenCredentials.apiKey && apiUrl && this.target) &&
+        !(givenCredentials.jwtToken && givenCredentials.organizationId && apiUrl && this.target))
+    if (readEnv) {
       const reader = envReader()
       if (reader) {
-        this.apiKey = this.apiKey || (this.jwtToken ? undefined : reader.get('DAYTONA_API_KEY'))
-        this.jwtToken = this.jwtToken || reader.get('DAYTONA_JWT_TOKEN')
-        this.organizationId = this.organizationId || reader.get('DAYTONA_ORGANIZATION_ID')
         // Resolved from the process environment only, never from .env / .env.local:
-        // the endpoint decides where the credential above is sent.
+        // the endpoint decides where the credential is sent.
         apiUrl = apiUrl || reader.getFromProcessEnv('DAYTONA_API_URL') || reader.getFromProcessEnv('DAYTONA_SERVER_URL')
         this.target = this.target || reader.get('DAYTONA_TARGET')
 
@@ -415,6 +417,13 @@ export class Daytona implements AsyncDisposable {
         }
       }
     }
+
+    // A credential set in code or in the process environment always wins over one in
+    // .env / .env.local; see resolveCredentials.
+    const credentials = resolveCredentials(givenCredentials, readEnv ? envReader() : null)
+    this.apiKey = credentials.apiKey
+    this.jwtToken = credentials.jwtToken
+    this.organizationId = credentials.organizationId
 
     // When no explicit endpoint was given and the process environment names one, a
     // working-directory dotenv file that also names it makes the source ambiguous: the

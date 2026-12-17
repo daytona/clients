@@ -140,7 +140,8 @@ export class DaytonaEnvReader {
     if (!fs || !dotenv) return {}
     if (!fs.existsSync(path)) return {}
     const parsed = dotenv.parse(fs.readFileSync(path)) as Record<string, string>
-    return Object.fromEntries(Object.entries(parsed).filter(([k]) => k.startsWith('DAYTONA_')))
+    // An empty value counts as unset, so an empty line in .env.local does not hide .env.
+    return Object.fromEntries(Object.entries(parsed).filter(([k, v]) => k.startsWith('DAYTONA_') && v !== ''))
   }
 }
 
