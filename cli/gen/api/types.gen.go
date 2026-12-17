@@ -995,6 +995,24 @@ func (e GpuType) Valid() bool {
 	}
 }
 
+// Defines values for IdentityTokenAlgorithm.
+const (
+	ES256   IdentityTokenAlgorithm = "ES256"
+	MLDSA65 IdentityTokenAlgorithm = "ML-DSA-65"
+)
+
+// Valid indicates whether the value is a known member of the IdentityTokenAlgorithm enum.
+func (e IdentityTokenAlgorithm) Valid() bool {
+	switch e {
+	case ES256:
+		return true
+	case MLDSA65:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ImageBuildCause.
 const (
 	ImageBuildCauseBuildCommand  ImageBuildCause = "build_command"
@@ -3176,6 +3194,17 @@ type CreateGpuSandboxRequest struct {
 	// IdempotencyKey Key used to replay the same create operation safely.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
 
+	// Identity The sandbox's identity token fetch endpoint (`fetch`). Requires
+	// permission to read the project's secrets when set.
+	Identity *SandboxIdentitySettings `json:"identity,omitempty"`
+
+	// IdentityTokens Identity token bindings: each puts a placeholder in an environment
+	// variable of the sandbox, which a request to one of the binding's
+	// `allowed_domains` carries replaced by a short-lived identity token.
+	// Requires permission to read the project's secrets. Not supported with
+	// `gpu_type` `gb10`.
+	IdentityTokens *[]SandboxIdentityToken `json:"identity_tokens,omitempty"`
+
 	// Image Image ID or name.
 	Image string `json:"image"`
 
@@ -3222,6 +3251,24 @@ type CreateGpuSandboxRequest struct {
 
 	// WaitSeconds Seconds to wait before returning. Defaults to 3; `0` returns immediately.
 	WaitSeconds *int64 `json:"wait_seconds,omitempty"`
+}
+
+// CreateImageCopyRequest defines model for CreateImageCopyRequest.
+type CreateImageCopyRequest struct {
+	// DestinationProjectId The project that will own the new image.
+	DestinationProjectId openapi_types.UUID `json:"destination_project_id"`
+
+	// Name A permanent image name in the destination project.
+	Name string `json:"name"`
+
+	// RegionId The source image's home region ID.
+	RegionId string `json:"region_id"`
+
+	// SourceImageId The source image ID. Image names are not accepted.
+	SourceImageId string `json:"source_image_id"`
+
+	// SourceProjectId The project that owns the source image.
+	SourceProjectId openapi_types.UUID `json:"source_project_id"`
 }
 
 // CreateImageMultipartRequest The `multipart/form-data` variant of `POST /images`: a Dockerfile build
@@ -3324,6 +3371,17 @@ type CreateMacosSandboxRequest struct {
 	// It also covers a reservation the create buys: a retry never buys two.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
 
+	// Identity The sandbox's identity token fetch endpoint (`fetch`), as on the Linux
+	// create. Requires permission to read the project's secrets when set.
+	Identity *SandboxIdentitySettings `json:"identity,omitempty"`
+
+	// IdentityTokens Identity token bindings, as on the Linux create: each puts a
+	// placeholder in an environment variable of the sandbox, which a request
+	// to one of the binding's `allowed_domains` carries replaced by a
+	// short-lived identity token. Requires permission to read the project's
+	// secrets.
+	IdentityTokens *[]SandboxIdentityToken `json:"identity_tokens,omitempty"`
+
 	// Image The macOS image, by name or `img_…` id: a platform macOS image,
 	// typically `base-macos`, or a macOS image of this project in the
 	// request's region, such as an image captured from a macOS sandbox.
@@ -3380,7 +3438,14 @@ type CreateMacosSandboxRequest struct {
 
 // CreateOrganizationApiKeyRequest defines model for CreateOrganizationApiKeyRequest.
 type CreateOrganizationApiKeyRequest struct {
-	// ExpiresAt Optional expiry; must be in the future. Absent means it never expires.
+	// AssignableProjectPermissions The project permissions the key may grant to the project API keys it
+	// creates. Required with `service_account_id`, and not allowed without
+	// it.
+	AssignableProjectPermissions *[]string `json:"assignable_project_permissions,omitempty"`
+
+	// ExpiresAt Future expiration time. Required for `copy:images` and for keys owned by
+	// service accounts. A service account key must expire within 365 days.
+	// Other keys never expire if omitted.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 
 	// Name The key's display name: at most 128 characters after trimming, with no
@@ -3391,6 +3456,12 @@ type CreateOrganizationApiKeyRequest struct {
 	// one entry: a key never gets a default or implied permission set. A
 	// project permission is not a valid value here.
 	OrgPermissions []string `json:"org_permissions"`
+
+	// ServiceAccountId The service account that owns the key. A key owned by a service account
+	// can also create projects for that service account and manage project
+	// API keys in the projects it is a member of. Creating one also requires
+	// permission to manage service accounts.
+	ServiceAccountId *openapi_types.UUID `json:"service_account_id,omitempty"`
 }
 
 // CreateOrganizationRegionRequest The body of an organization-region create.
@@ -3649,6 +3720,16 @@ type CreateSandboxRequest struct {
 
 	// IdempotencyKey Key used to replay the same create operation safely.
 	IdempotencyKey *string `json:"idempotency_key,omitempty"`
+
+	// Identity The sandbox's identity token fetch endpoint (`fetch`). Requires
+	// permission to read the project's secrets when set.
+	Identity *SandboxIdentitySettings `json:"identity,omitempty"`
+
+	// IdentityTokens Identity token bindings: each puts a placeholder in an environment
+	// variable of the sandbox, which a request to one of the binding's
+	// `allowed_domains` carries replaced by a short-lived identity token.
+	// Requires permission to read the project's secrets.
+	IdentityTokens *[]SandboxIdentityToken `json:"identity_tokens,omitempty"`
 
 	// Image Image name or `img_…` id. Omit to boot the platform default image.
 	Image *string `json:"image,omitempty"`
@@ -4062,6 +4143,9 @@ type Health struct {
 	Version string `json:"version"`
 }
 
+// IdentityTokenAlgorithm The algorithm a token is signed with.
+type IdentityTokenAlgorithm string
+
 // Image defines model for Image.
 type Image struct {
 	// Anonymous Whether the image has no permanent name.
@@ -4261,6 +4345,18 @@ type ImageConversion struct {
 
 	// ToFormat The format the conversion targets: the current one.
 	ToFormat int32 `json:"to_format"`
+}
+
+// ImageCopy defines model for ImageCopy.
+type ImageCopy struct {
+	// Error The reason a copy failed, or null.
+	Error *string `json:"error,omitempty"`
+
+	// Id The destination image ID.
+	Id string `json:"id"`
+
+	// Status The copy status, pending, ready or failed.
+	Status string `json:"status"`
 }
 
 // ImageListItem An image with its pagination cursor.
@@ -5109,7 +5205,8 @@ type NetworkPolicyRules struct {
 	// when egress is not proxied.
 	OutboundProxy *OutboundProxy `json:"outbound_proxy,omitempty"`
 
-	// Version Policy format version: `3` when `outbound_proxy` is set, else `2`.
+	// Version Policy format version: `4` when `outbound_proxy.identity` is true, `3`
+	// when `outbound_proxy` is set otherwise, else `2`.
 	Version int32 `json:"version"`
 }
 
@@ -5192,6 +5289,10 @@ type Organization struct {
 
 // OrganizationApiKey An organization API key without its secret token.
 type OrganizationApiKey struct {
+	// AssignableProjectPermissions The project permissions the API key may grant to the project API keys
+	// it creates, or null for a key a person owns.
+	AssignableProjectPermissions *[]string `json:"assignable_project_permissions,omitempty"`
+
 	// CreatedAt When the API key was created.
 	CreatedAt time.Time `json:"created_at"`
 
@@ -5213,6 +5314,10 @@ type OrganizationApiKey struct {
 	// LastUsedAt When the API key was last used, or null when unknown.
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 
+	// MintedKeyCount How many active project API keys this key created, or null for a key a
+	// person owns.
+	MintedKeyCount *int64 `json:"minted_key_count,omitempty"`
+
 	// Name The API key name.
 	Name string `json:"name"`
 
@@ -5224,6 +5329,11 @@ type OrganizationApiKey struct {
 
 	// RevokedAt When the API key was revoked, or null while active.
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+
+	// ServiceAccountId The service account that owns the API key, or null for a key a person
+	// owns. A key owned by a service account can create projects and API keys
+	// for that service account.
+	ServiceAccountId *openapi_types.UUID `json:"service_account_id,omitempty"`
 }
 
 // OrganizationApiKeyPage A page of organization API keys.
@@ -5237,6 +5347,10 @@ type OrganizationApiKeyPage struct {
 
 // OrganizationApiKeyWithToken A newly created organization API key and its one-time secret token.
 type OrganizationApiKeyWithToken struct {
+	// AssignableProjectPermissions The project permissions the API key may grant to the project API keys
+	// it creates, or null for a key a person owns.
+	AssignableProjectPermissions *[]string `json:"assignable_project_permissions,omitempty"`
+
 	// CreatedAt When the API key was created.
 	CreatedAt time.Time `json:"created_at"`
 
@@ -5258,6 +5372,10 @@ type OrganizationApiKeyWithToken struct {
 	// LastUsedAt When the API key was last used, or null when unknown.
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 
+	// MintedKeyCount How many active project API keys this key created, or null for a key a
+	// person owns.
+	MintedKeyCount *int64 `json:"minted_key_count,omitempty"`
+
 	// Name The API key name.
 	Name string `json:"name"`
 
@@ -5269,6 +5387,11 @@ type OrganizationApiKeyWithToken struct {
 
 	// RevokedAt When the API key was revoked, or null while active.
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+
+	// ServiceAccountId The service account that owns the API key, or null for a key a person
+	// owns. A key owned by a service account can create projects and API keys
+	// for that service account.
+	ServiceAccountId *openapi_types.UUID `json:"service_account_id,omitempty"`
 
 	// Token The secret token, returned only when the key is created.
 	Token string `json:"token"`
@@ -5653,6 +5776,10 @@ type OutboundProxy struct {
 	// omitted when the proxy is used without credentials.
 	CredentialsSecret *string `json:"credentials_secret,omitempty"`
 
+	// Identity Whether the sandbox sends its identity token to the proxy; omitted
+	// when it does not.
+	Identity *bool `json:"identity,omitempty"`
+
 	// Url The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the
 	// host lowercased, an IPv6 address in brackets, and the scheme's default
 	// port filled in.
@@ -5669,6 +5796,13 @@ type OutboundProxySettings struct {
 	// keeps the secret and `url` the current policy already has. Omitted or null
 	// means the proxy is used without credentials.
 	CredentialsSecret *string `json:"credentials_secret,omitempty"`
+
+	// Identity Sends the sandbox's identity token to the proxy on every `CONNECT`,
+	// in the `Daytona-Identity-Token` header, with the proxy URL's origin as
+	// the token's audience. Requires an `https` proxy and permission to read
+	// the project's secrets, except when a policy update keeps `identity`
+	// and the `url` the current policy already has. Defaults to `false`.
+	Identity *bool `json:"identity,omitempty"`
 
 	// Url The proxy URL: `http://` or `https://`, a host, and an optional port
 	// (default 80 for `http`, 443 for `https`). It must not contain
@@ -5943,6 +6077,10 @@ type Project struct {
 
 	// CreatedBy The user who created the project, when visible.
 	CreatedBy *openapi_types.UUID `json:"created_by,omitempty"`
+
+	// CreatedByServiceAccountId The service account whose organization API key created the project,
+	// when visible.
+	CreatedByServiceAccountId *openapi_types.UUID `json:"created_by_service_account_id,omitempty"`
 
 	// DataPolicy The project's own data policy. The policy new sandboxes are created
 	// under is `zdr` when the project or its organization is `zdr`.
@@ -6976,6 +7114,131 @@ type SandboxEventTicket struct {
 	Ticket string `json:"ticket"`
 }
 
+// SandboxIdentity A sandbox's identity bindings and fetch endpoint: the complete desired
+// configuration and how far the sandbox has applied it.
+type SandboxIdentity struct {
+	// AppliedRevision Revision the sandbox has applied, or null before the first one.
+	AppliedRevision *int64 `json:"applied_revision,omitempty"`
+
+	// DesiredRevision Revision of the desired state, shared with the sandbox secrets.
+	DesiredRevision int64 `json:"desired_revision"`
+
+	// Error Failure detail when the desired state could not be applied.
+	Error *string `json:"error,omitempty"`
+
+	// Fetch The sandbox's identity token fetch endpoint, with defaults filled, or
+	// null when it has none.
+	Fetch *SandboxIdentityFetch `json:"fetch,omitempty"`
+
+	// IdentityTokens The sandbox's identity token bindings, with defaults filled.
+	IdentityTokens []SandboxIdentityBinding `json:"identity_tokens"`
+
+	// Status Application status: `pending`, `applied` or `failed`; null before the
+	// first change.
+	Status *string `json:"status,omitempty"`
+}
+
+// SandboxIdentityBinding An identity token binding as the sandbox holds it.
+type SandboxIdentityBinding struct {
+	// Alg The token's signing algorithm.
+	Alg IdentityTokenAlgorithm `json:"alg"`
+
+	// AllowedDomains The hosts the token may be sent to.
+	AllowedDomains []string `json:"allowed_domains"`
+
+	// Audience The token's audience (`aud`).
+	Audience string `json:"audience"`
+
+	// ClaimLabels The sandbox label keys the token carries in its `labels` claim.
+	ClaimLabels []string `json:"claim_labels"`
+
+	// ExpirationSeconds The token's lifetime in seconds.
+	ExpirationSeconds int64 `json:"expiration_seconds"`
+
+	// Header The request header the token is also sent in, or null.
+	Header *string `json:"header,omitempty"`
+
+	// Name The guest environment variable that holds the placeholder.
+	Name string `json:"name"`
+
+	// Prefix The text sent before the token in `header`, or null.
+	Prefix *string `json:"prefix,omitempty"`
+}
+
+// SandboxIdentityFetch The identity token fetch endpoint: the sandbox fetches a short-lived
+// identity token for one of `audiences` from `http://169.254.255.1:15082`
+// (`PUT /v1/identity/session` for a session token, then
+// `GET /v1/identity/token?audience=<audience>` with it in
+// `Daytona-Metadata-Token`).
+type SandboxIdentityFetch struct {
+	// Audiences The audiences the sandbox may fetch a token for: 1 to 5, each listed
+	// once.
+	Audiences []SandboxIdentityFetchAudience `json:"audiences"`
+
+	// ClaimLabels Up to 5 sandbox label keys whose current values the tokens carry in
+	// their `labels` claim.
+	ClaimLabels *[]string `json:"claim_labels,omitempty"`
+
+	// ExpirationSeconds The tokens' lifetime in seconds, 60 to 900.
+	ExpirationSeconds *int64 `json:"expiration_seconds,omitempty"`
+}
+
+// SandboxIdentityFetchAudience One audience of the fetch endpoint and the algorithm its tokens are
+// signed with.
+type SandboxIdentityFetchAudience struct {
+	// Alg The token's signing algorithm.
+	Alg *IdentityTokenAlgorithm `json:"alg,omitempty"`
+
+	// Audience The token's audience (`aud`): 1 to 512 bytes, no control characters,
+	// not starting with `daytona:`.
+	Audience string `json:"audience"`
+}
+
+// SandboxIdentitySettings The sandbox's identity settings beside its `identity_tokens`.
+type SandboxIdentitySettings struct {
+	// Fetch The identity token fetch endpoint. Omit it for none.
+	Fetch *SandboxIdentityFetch `json:"fetch,omitempty"`
+}
+
+// SandboxIdentityToken An identity token binding: the sandbox gets a placeholder in the
+// environment variable `name`, and a request it sends over verified TLS to
+// one of `allowed_domains` carries a short-lived identity token for
+// `audience` in place of the placeholder.
+type SandboxIdentityToken struct {
+	// Alg The token's signing algorithm.
+	Alg *IdentityTokenAlgorithm `json:"alg,omitempty"`
+
+	// AllowedDomains The hosts the token may be sent to: 1 to 50 hostnames or `*.`
+	// wildcards below a public suffix. `*` is not accepted.
+	AllowedDomains []string `json:"allowed_domains"`
+
+	// Audience The token's audience (`aud`): 1 to 512 bytes, no control characters,
+	// not starting with `daytona:`.
+	Audience string `json:"audience"`
+
+	// ClaimLabels Up to 5 sandbox label keys whose current values the token carries in
+	// its `labels` claim.
+	ClaimLabels *[]string `json:"claim_labels,omitempty"`
+
+	// ExpirationSeconds The token's lifetime in seconds, 300 to 3600.
+	ExpirationSeconds *int64 `json:"expiration_seconds,omitempty"`
+
+	// Header A request header the token is also sent in, replacing the header the
+	// sandbox sent.
+	Header *string `json:"header,omitempty"`
+
+	// Name The guest environment variable that holds the placeholder: a letter
+	// or underscore, then letters, digits and underscores, at most 256
+	// characters, not starting with a platform-reserved prefix such as
+	// `DAYTONA_`. Unique within the sandbox, and not one of its secret or
+	// `env` variables.
+	Name string `json:"name"`
+
+	// Prefix Printable ASCII sent before the token in `header`, such as `Bearer `.
+	// Requires `header`.
+	Prefix *string `json:"prefix,omitempty"`
+}
+
 // SandboxLabels Response for `PUT /sandboxes/{id}/labels`.
 type SandboxLabels struct {
 	// Id The sandbox ID.
@@ -7480,6 +7743,18 @@ type SetRegistryRequest struct {
 
 // SetRegistryRequestKind The authentication kind. For `ecr_role`, the username is the role ARN and the password is ignored.
 type SetRegistryRequestKind string
+
+// SetSandboxIdentityRequest defines model for SetSandboxIdentityRequest.
+type SetSandboxIdentityRequest struct {
+	// Fetch The identity token fetch endpoint. Omit it, or send null, to remove
+	// it.
+	Fetch *SandboxIdentityFetch `json:"fetch,omitempty"`
+
+	// IdentityTokens The complete desired set of identity token bindings. A binding that
+	// keeps its name keeps its placeholder. Required; send
+	// `[]` to remove every binding.
+	IdentityTokens []SandboxIdentityToken `json:"identity_tokens"`
+}
 
 // SetSandboxLabelsRequest Request body for `PUT /sandboxes/{id}/labels`: the full replacement label set.
 type SetSandboxLabelsRequest struct {
@@ -9109,6 +9384,14 @@ type ListOrgApiKeysParams struct {
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
 }
 
+// RevokeOrgApiKeyParams defines parameters for RevokeOrgApiKey.
+type RevokeOrgApiKeyParams struct {
+	// RevokeMintedKeys Also revoke every active project API key this key created. Only for a
+	// key owned by a service account, and also requires permission to delete
+	// service accounts. Works on a key that is already revoked or expired.
+	RevokeMintedKeys *bool `form:"revoke_minted_keys,omitempty" json:"revoke_minted_keys,omitempty"`
+}
+
 // ListAuditLogsParams defines parameters for ListAuditLogs.
 type ListAuditLogsParams struct {
 	// Limit Maximum number of items to return, 1–200 (default 100). A value below 1 is treated as 1, and a value above 200 as 200.
@@ -9188,6 +9471,27 @@ type ListUsagePeriodsParams struct {
 
 	// Cursor Opaque continuation token returned as `next_cursor` by a previous request
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// CreateImageCopyParams defines parameters for CreateImageCopy.
+type CreateImageCopyParams struct {
+	// IdempotencyKey A UUID scoped to this organization and region. Reuse it for exact retries. It stays reserved for the lifetime of the destination image and for 24 hours after deletion.
+	IdempotencyKey openapi_types.UUID `json:"Idempotency-Key"`
+}
+
+// GetImageCopyParams defines parameters for GetImageCopy.
+type GetImageCopyParams struct {
+	// DestinationProjectId The destination project ID.
+	DestinationProjectId openapi_types.UUID `form:"destination_project_id" json:"destination_project_id"`
+
+	// RegionId The home region ID supplied when creating the copy.
+	RegionId string `form:"region_id" json:"region_id"`
+
+	// Wait Block until the resource reaches this status or a terminal status. Omit to return immediately.
+	Wait *Wait `form:"wait,omitempty" json:"wait,omitempty"`
+
+	// TimeoutMs Maximum time to block, in milliseconds. Default 30000, maximum 60000.
+	TimeoutMs *TimeoutMs `form:"timeout_ms,omitempty" json:"timeout_ms,omitempty"`
 }
 
 // ListOrgInvitationsParams defines parameters for ListOrgInvitations.
@@ -9530,6 +9834,12 @@ type ForkSandboxParams struct {
 	IdempotencyKey *string `json:"Idempotency-Key,omitempty"`
 }
 
+// SetSandboxIdentityParams defines parameters for SetSandboxIdentity.
+type SetSandboxIdentityParams struct {
+	// IfMatch The `ETag` from the last read or update of these identity tokens or of the sandbox secrets
+	IfMatch string `json:"If-Match"`
+}
+
 // SetSandboxNetworkPolicyJSONBody defines parameters for SetSandboxNetworkPolicy.
 type SetSandboxNetworkPolicyJSONBody = SetSandboxNetworkPolicyRequest
 
@@ -9846,6 +10156,9 @@ type SetPlanJSONRequestBody = SetPlanRequest
 // CreateTopUpSessionJSONRequestBody defines body for CreateTopUpSession for application/json ContentType.
 type CreateTopUpSessionJSONRequestBody = CreateTopUpSessionRequest
 
+// CreateImageCopyJSONRequestBody defines body for CreateImageCopy for application/json ContentType.
+type CreateImageCopyJSONRequestBody = CreateImageCopyRequest
+
 // CreateInvitationJSONRequestBody defines body for CreateInvitation for application/json ContentType.
 type CreateInvitationJSONRequestBody = CreateInvitationRequest
 
@@ -9965,6 +10278,9 @@ type SignSandboxFileUrlJSONRequestBody = SignSandboxFileUrlRequest
 
 // ForkSandboxJSONRequestBody defines body for ForkSandbox for application/json ContentType.
 type ForkSandboxJSONRequestBody = ForkSandboxJSONBody
+
+// SetSandboxIdentityJSONRequestBody defines body for SetSandboxIdentity for application/json ContentType.
+type SetSandboxIdentityJSONRequestBody = SetSandboxIdentityRequest
 
 // CreateSandboxImageJSONRequestBody defines body for CreateSandboxImage for application/json ContentType.
 type CreateSandboxImageJSONRequestBody = CreateSandboxImageRequest

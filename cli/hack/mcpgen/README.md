@@ -46,6 +46,7 @@ Reviewed keeps in the current contract:
 | `SandboxCreateOperation.access_token_expires_at` | Expiration timestamp only. |
 | `SandboxSecrets.secrets`, `SecretPage.secrets`, `SecretSearchPage.secrets`, `V0SandboxImport.secret_env_vars`, `OutboundProxy.credentials_secret` | Secret names, metadata or environment-variable names; never values. |
 | `V0MigrationSummary.api_keys` | Count of keys, not key material. |
+| `SandboxIdentity.identity_tokens` | Identity token bindings (environment variable name, audience, allowed domains, lifetime); never a token. |
 
 `SandboxCreateOperation.access_token` is redacted. `BuildLogsUrl.url` is
 redacted conservatively because a returned log link can carry authorization.

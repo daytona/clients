@@ -22,6 +22,8 @@ from typing import Any, ClassVar, Dict, List, Optional, Union
 from typing_extensions import Annotated
 from daytona.v2._gen.api.models.gpu_type_selector import GpuTypeSelector
 from daytona.v2._gen.api.models.port_mapping import PortMapping
+from daytona.v2._gen.api.models.sandbox_identity_settings import SandboxIdentitySettings
+from daytona.v2._gen.api.models.sandbox_identity_token import SandboxIdentityToken
 from daytona.v2._gen.api.models.sandbox_secret_attachment import SandboxSecretAttachment
 from daytona.v2._gen.api.models.set_sandbox_network_policy_request import SetSandboxNetworkPolicyRequest
 from daytona.v2._gen.api.models.update_sandbox_lifecycle_policy_request import UpdateSandboxLifecyclePolicyRequest
@@ -50,6 +52,8 @@ class CreateGpuSandboxRequest(BaseModel):
     gpu: Annotated[int, Field(le=8, strict=True, ge=1)] = Field(description="Number of GPUs passed through to the sandbox's virtual machine. Each one is a whole card that no other sandbox uses. Must be 1 with `gpu_type` `gb10`, which takes a whole DGX Spark.")
     gpu_type: Optional[GpuTypeSelector] = Field(default=None, description="The GPU type to run on, or several in order of preference. Absent means any type the platform offers by default. An unknown type is a 400 that lists the valid ones. `gb10` takes a whole DGX Spark (one container with its one GPU) and cannot be listed with other types.")
     idempotency_key: Optional[StrictStr] = Field(default=None, description="Key used to replay the same create operation safely.")
+    identity: Optional[SandboxIdentitySettings] = Field(default=None, description="The sandbox's identity token fetch endpoint (`fetch`). Requires permission to read the project's secrets when set.")
+    identity_tokens: Optional[Annotated[List[SandboxIdentityToken], Field(max_length=5)]] = Field(default=None, description="Identity token bindings: each puts a placeholder in an environment variable of the sandbox, which a request to one of the binding's `allowed_domains` carries replaced by a short-lived identity token. Requires permission to read the project's secrets. Not supported with `gpu_type` `gb10`.")
     image: StrictStr = Field(description="Image ID or name.")
     labels: Optional[Dict[str, StrictStr]] = Field(default=None, description="User-defined labels.")
     lifecycle_policy: Optional[UpdateSandboxLifecyclePolicyRequest] = Field(default=None, description="Automatic timeout and idle-expiry behavior.")
@@ -63,7 +67,7 @@ class CreateGpuSandboxRequest(BaseModel):
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
     volumes: Optional[List[VolumeMount]] = Field(default=None, description="Bucket volumes to mount before the sandbox's entrypoint starts. A disk volume is a 400.")
     wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds to wait before returning. Defaults to 3; `0` returns immediately.")
-    __properties: ClassVar[List[str]] = ["cores_max", "cpu", "create_timeout_seconds", "disk_max_mib", "disk_mib", "env", "gpu", "gpu_type", "idempotency_key", "image", "labels", "lifecycle_policy", "memory_max_mib", "memory_mib", "name", "network_policy", "ports", "region_id", "secrets", "user", "volumes", "wait_seconds"]
+    __properties: ClassVar[List[str]] = ["cores_max", "cpu", "create_timeout_seconds", "disk_max_mib", "disk_mib", "env", "gpu", "gpu_type", "idempotency_key", "identity", "identity_tokens", "image", "labels", "lifecycle_policy", "memory_max_mib", "memory_mib", "name", "network_policy", "ports", "region_id", "secrets", "user", "volumes", "wait_seconds"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -109,6 +113,16 @@ class CreateGpuSandboxRequest(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of gpu_type
         if self.gpu_type:
             _dict['gpu_type'] = self.gpu_type.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of identity
+        if self.identity:
+            _dict['identity'] = self.identity.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of each item in identity_tokens (list)
+        _items = []
+        if self.identity_tokens:
+            for _item_identity_tokens in self.identity_tokens:
+                if _item_identity_tokens:
+                    _items.append(_item_identity_tokens.to_dict())
+            _dict['identity_tokens'] = _items
         # override the default output from pydantic by calling `to_dict()` of lifecycle_policy
         if self.lifecycle_policy:
             _dict['lifecycle_policy'] = self.lifecycle_policy.to_dict()
@@ -171,6 +185,11 @@ class CreateGpuSandboxRequest(BaseModel):
         if self.idempotency_key is None and "idempotency_key" in self.model_fields_set:
             _dict['idempotency_key'] = None
 
+        # set to None if identity (nullable) is None
+        # and model_fields_set contains the field
+        if self.identity is None and "identity" in self.model_fields_set:
+            _dict['identity'] = None
+
         # set to None if lifecycle_policy (nullable) is None
         # and model_fields_set contains the field
         if self.lifecycle_policy is None and "lifecycle_policy" in self.model_fields_set:
@@ -232,6 +251,8 @@ class CreateGpuSandboxRequest(BaseModel):
             "gpu": obj.get("gpu"),
             **({"gpu_type": GpuTypeSelector.from_dict(obj["gpu_type"]) if obj["gpu_type"] is not None else None} if "gpu_type" in obj else {}),
             **({"idempotency_key": obj["idempotency_key"]} if "idempotency_key" in obj else {}),
+            **({"identity": SandboxIdentitySettings.from_dict(obj["identity"]) if obj["identity"] is not None else None} if "identity" in obj else {}),
+            **({"identity_tokens": [SandboxIdentityToken.from_dict(_item) for _item in obj["identity_tokens"]] if obj["identity_tokens"] is not None else None} if "identity_tokens" in obj else {}),
             "image": obj.get("image"),
             **({"labels": obj["labels"]} if "labels" in obj else {}),
             **({"lifecycle_policy": UpdateSandboxLifecyclePolicyRequest.from_dict(obj["lifecycle_policy"]) if obj["lifecycle_policy"] is not None else None} if "lifecycle_policy" in obj else {}),

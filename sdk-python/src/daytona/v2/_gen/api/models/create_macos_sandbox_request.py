@@ -21,6 +21,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, Strict
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from daytona.v2._gen.api.models.port_mapping import PortMapping
+from daytona.v2._gen.api.models.sandbox_identity_settings import SandboxIdentitySettings
+from daytona.v2._gen.api.models.sandbox_identity_token import SandboxIdentityToken
 from daytona.v2._gen.api.models.sandbox_secret_attachment import SandboxSecretAttachment
 from daytona.v2._gen.api.models.set_sandbox_network_policy_request import SetSandboxNetworkPolicyRequest
 from daytona.v2._gen.api.models.update_sandbox_lifecycle_policy_request import UpdateSandboxLifecyclePolicyRequest
@@ -46,6 +48,8 @@ class CreateMacosSandboxRequest(BaseModel):
     disk_mib: Optional[Annotated[int, Field(strict=True, ge=81920)]] = Field(default=None, description="Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).")
     env: Optional[Dict[str, StrictStr]] = Field(default=None, description="Sandbox-specific environment variables. Names must be valid environment variable names.")
     idempotency_key: Optional[StrictStr] = Field(default=None, description="Idempotency key; the `Idempotency-Key` header wins if both are set. It also covers a reservation the create buys: a retry never buys two.")
+    identity: Optional[SandboxIdentitySettings] = Field(default=None, description="The sandbox's identity token fetch endpoint (`fetch`), as on the Linux create. Requires permission to read the project's secrets when set.")
+    identity_tokens: Optional[Annotated[List[SandboxIdentityToken], Field(max_length=5)]] = Field(default=None, description="Identity token bindings, as on the Linux create: each puts a placeholder in an environment variable of the sandbox, which a request to one of the binding's `allowed_domains` carries replaced by a short-lived identity token. Requires permission to read the project's secrets.")
     image: StrictStr = Field(description="The macOS image, by name or `img_…` id: a platform macOS image, typically `base-macos`, or a macOS image of this project in the request's region, such as an image captured from a macOS sandbox.")
     labels: Optional[Dict[str, StrictStr]] = Field(default=None, description="User-defined labels. Not visible inside the sandbox.")
     lifecycle_policy: Optional[UpdateSandboxLifecyclePolicyRequest] = Field(default=None, description="Sandbox lifecycle policy: idle stop and delete timeouts and a wall-clock deadline. Use `POST /sandboxes/{id}/pause` to pause a macOS sandbox. Project lifecycle defaults do not apply to macOS: omitted fields use platform defaults.")
@@ -59,7 +63,7 @@ class CreateMacosSandboxRequest(BaseModel):
     secrets: Optional[List[SandboxSecretAttachment]] = Field(default=None, description="Project secrets to attach. Each is a secret name, injected under an environment variable of the same name, or an object that names the variable: `{\"name\": \"tenant-a-openai\", \"env\": \"OPENAI_API_KEY\"}`. Secret values are used only for requests to their allowed hosts.")
     volumes: Optional[List[VolumeMount]] = Field(default=None, description="Disk volumes to attach, as on Linux: at most 8, each read-write. Each volume uses its `size_gib` (100 GiB when omitted) of disk space on the sandbox's Mac, beside the sandbox's disk. A sandbox with volumes cannot be persistent. A bucket volume returns 400.")
     wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds to hold the response until the sandbox is `running`, capped at 3 by default. Omitted uses the cap, `0` returns immediately, and a negative value returns 400. The response carries the status reached when the wait ends.")
-    __properties: ClassVar[List[str]] = ["auto_renew", "cores", "create_timeout_seconds", "disk_mib", "env", "idempotency_key", "image", "labels", "lifecycle_policy", "memory_mib", "name", "network_policy", "persistent", "ports", "region_id", "reservation", "secrets", "volumes", "wait_seconds"]
+    __properties: ClassVar[List[str]] = ["auto_renew", "cores", "create_timeout_seconds", "disk_mib", "env", "idempotency_key", "identity", "identity_tokens", "image", "labels", "lifecycle_policy", "memory_mib", "name", "network_policy", "persistent", "ports", "region_id", "reservation", "secrets", "volumes", "wait_seconds"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -102,6 +106,16 @@ class CreateMacosSandboxRequest(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of identity
+        if self.identity:
+            _dict['identity'] = self.identity.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of each item in identity_tokens (list)
+        _items = []
+        if self.identity_tokens:
+            for _item_identity_tokens in self.identity_tokens:
+                if _item_identity_tokens:
+                    _items.append(_item_identity_tokens.to_dict())
+            _dict['identity_tokens'] = _items
         # override the default output from pydantic by calling `to_dict()` of lifecycle_policy
         if self.lifecycle_policy:
             _dict['lifecycle_policy'] = self.lifecycle_policy.to_dict()
@@ -153,6 +167,11 @@ class CreateMacosSandboxRequest(BaseModel):
         # and model_fields_set contains the field
         if self.idempotency_key is None and "idempotency_key" in self.model_fields_set:
             _dict['idempotency_key'] = None
+
+        # set to None if identity (nullable) is None
+        # and model_fields_set contains the field
+        if self.identity is None and "identity" in self.model_fields_set:
+            _dict['identity'] = None
 
         # set to None if lifecycle_policy (nullable) is None
         # and model_fields_set contains the field
@@ -207,6 +226,8 @@ class CreateMacosSandboxRequest(BaseModel):
             **({"disk_mib": obj["disk_mib"]} if "disk_mib" in obj else {}),
             **({"env": obj["env"]} if "env" in obj else {}),
             **({"idempotency_key": obj["idempotency_key"]} if "idempotency_key" in obj else {}),
+            **({"identity": SandboxIdentitySettings.from_dict(obj["identity"]) if obj["identity"] is not None else None} if "identity" in obj else {}),
+            **({"identity_tokens": [SandboxIdentityToken.from_dict(_item) for _item in obj["identity_tokens"]] if obj["identity_tokens"] is not None else None} if "identity_tokens" in obj else {}),
             "image": obj.get("image"),
             **({"labels": obj["labels"]} if "labels" in obj else {}),
             **({"lifecycle_policy": UpdateSandboxLifecyclePolicyRequest.from_dict(obj["lifecycle_policy"]) if obj["lifecycle_policy"] is not None else None} if "lifecycle_policy" in obj else {}),
