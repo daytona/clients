@@ -1321,7 +1321,7 @@ export class Sandbox {
 
   public async getNetworkPolicy(): Promise<NetworkPolicyInfo> {
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
-    const response = await this.api.get(`/sandboxes/${strictUriEncode(this.id)}/network-policy`)
+    const response = await this.api.get(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/network-policy`)
     return parseNetworkPolicyResponse(response)
   }
 
@@ -1339,7 +1339,7 @@ export class Sandbox {
     assertIfMatchOptions(options)
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const response = await this.api.put(
-      `/sandboxes/${strictUriEncode(this.id)}/network-policy`,
+      `/sandboxes/${pathSegment(this.id, 'sandbox id')}/network-policy`,
       serializeNetworkPolicyInput(networkPolicy),
       { headers: { 'If-Match': options.ifMatch } },
     )
@@ -1349,7 +1349,7 @@ export class Sandbox {
   public async resetNetworkPolicy(options: IfMatchOptions): Promise<NetworkPolicyInfo> {
     assertIfMatchOptions(options)
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
-    const response = await this.api.put(`/sandboxes/${strictUriEncode(this.id)}/network-policy`, 'null', {
+    const response = await this.api.put(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/network-policy`, 'null', {
       headers: { 'If-Match': options.ifMatch, 'Content-Type': 'application/json' },
     })
     return parseNetworkPolicyResponse(response)
@@ -1362,7 +1362,7 @@ export class Sandbox {
    */
   public async getSecrets(): Promise<SandboxSecretsInfo> {
     if (!this.api) throw createDaytonaError('API is not available for this rehydrated sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
-    const response = await this.api.get(`/sandboxes/${strictUriEncode(this.id)}/secrets`)
+    const response = await this.api.get(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/secrets`)
     return parseSandboxSecretsResponse(response)
   }
 
@@ -1378,7 +1378,7 @@ export class Sandbox {
     assertIfMatchOptions(options)
     if (!this.api) throw createDaytonaError('API is not available for this rehydrated sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const response = await this.api.put(
-      `/sandboxes/${strictUriEncode(this.id)}/secrets`,
+      `/sandboxes/${pathSegment(this.id, 'sandbox id')}/secrets`,
       serializeSandboxSecretsInput(secrets),
       { headers: { 'If-Match': options.ifMatch } },
     )

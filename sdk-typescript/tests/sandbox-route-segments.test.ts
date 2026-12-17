@@ -9,15 +9,18 @@ import axios from 'axios'
 import type { InternalAxiosRequestConfig } from 'axios'
 import { Sandbox } from '../src/v2/Sandbox.js'
 import { INTERNAL } from '../src/v2/internal.js'
+import { BadRequestError } from '../src/v2/errors/DaytonaError.js'
+
+const ROUTES: ReadonlyArray<readonly [string, (handle: Sandbox) => Promise<unknown>]> = [
+  ['getNetworkPolicy', (handle) => handle.getNetworkPolicy()],
+  ['updateNetworkPolicy', (handle) => handle.updateNetworkPolicy({ blockAll: true }, { ifMatch: 'e1' })],
+  ['resetNetworkPolicy', (handle) => handle.resetNetworkPolicy({ ifMatch: 'e1' })],
+  ['getSecrets', (handle) => handle.getSecrets()],
+  ['replaceSecrets', (handle) => handle.replaceSecrets([], { ifMatch: 'e1' })],
+]
 
 describe('sandbox routes', () => {
-  test.each([
-    ['getNetworkPolicy', (handle: Sandbox) => handle.getNetworkPolicy()],
-    ['updateNetworkPolicy', (handle: Sandbox) => handle.updateNetworkPolicy({ blockAll: true }, { ifMatch: 'e1' })],
-    ['resetNetworkPolicy', (handle: Sandbox) => handle.resetNetworkPolicy({ ifMatch: 'e1' })],
-    ['getSecrets', (handle: Sandbox) => handle.getSecrets()],
-    ['replaceSecrets', (handle: Sandbox) => handle.replaceSecrets([], { ifMatch: 'e1' })],
-  ])('%s carries the id as one strictly encoded segment', async (_name, call) => {
+  test.each(ROUTES)('%s carries the id as one strictly encoded segment', async (_name, call) => {
     // Given an id with the characters encodeURIComponent leaves bare.
     const urls: string[] = []
     const instance = axios.create({
@@ -33,4 +36,20 @@ describe('sandbox routes', () => {
     expect(urls).toHaveLength(1)
     expect(urls[0]).toMatch(/^\/sandboxes\/a%21b%27%28c%29%2Ad\/(network-policy|secrets)$/)
   })
+
+  test.each(ROUTES.flatMap(([name, call]) => ['.', '..'].map((id) => [name, id, call] as const)))(
+    '%s refuses the id %j before any request', async (_name, id, call) => {
+      const urls: string[] = []
+      const instance = axios.create({
+        adapter: async (config: InternalAxiosRequestConfig) => {
+          urls.push(config.url ?? '')
+          throw new Error('unexpected request')
+        },
+      })
+      const failure = await call(new Sandbox(INTERNAL, { sandbox: id, api: instance })).catch((error: unknown) => error)
+      expect(failure).toBeInstanceOf(BadRequestError)
+      expect(failure).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringMatching(/sandbox id/) })
+      expect(urls).toEqual([])
+    },
+  )
 })
