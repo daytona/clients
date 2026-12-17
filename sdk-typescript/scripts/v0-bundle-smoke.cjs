@@ -28,7 +28,7 @@
 const http = require('node:http')
 const path = require('node:path')
 const assert = require('node:assert/strict')
-const { spawnSync } = require('node:child_process')
+const { spawn, spawnSync } = require('node:child_process')
 
 // Before this process loads anything: a fresh process that uses only d.v2 must
 // leave the v0 SDK unloaded, and a fresh one using d.v0 must get the real v0
@@ -303,6 +303,95 @@ async function main() {
       console.log('dotenv not installed: dotenv warning not exercised')
     }
     fs.rmSync(dir, { recursive: true, force: true })
+  }
+
+  // v0 resolves the credential the root leaves unset as one unit: one set in
+  // code wins over the environment and dotenv files, one in the environment
+  // wins over dotenv, empty values fall through, and a dotenv organization ID
+  // is used only with a dotenv credential. Needs dotenv, like the check above.
+  if (process.env.DAYTONA_SMOKE_REQUIRE_DOTENV) {
+    const fs = require('node:fs')
+    const os = require('node:os')
+    const entry = require.resolve('@daytona/sdk')
+    const v0Request = async (files, vars, config = {}) => {
+      let result
+      await withRecordingApi(async (apiUrl, seen) => {
+        const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'daytona-credentials-'))
+        for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text)
+        const env = { ...process.env, ...vars, DAYTONA_V0_API_URL: apiUrl }
+        for (const name of ['DAYTONA_API_KEY', 'DAYTONA_JWT_TOKEN', 'DAYTONA_ORGANIZATION_ID', 'DAYTONA_API_URL']) {
+          if (!(name in vars)) delete env[name]
+        }
+        const script =
+          `const { Daytona } = require(${JSON.stringify(entry)}); ` +
+          `let v0; try { v0 = new Daytona(${JSON.stringify(config)}).v0 } ` +
+          `catch (e) { console.log('V0_ERROR ' + e.message); process.exit(0) } ` +
+          `v0.create({}, { timeout: 5 }).catch(() => {})`
+        // Asynchronous: the recording API answers from this process.
+        const run = await new Promise((resolve) => {
+          const proc = spawn(process.execPath, ['-e', script], { cwd: dir, env })
+          let stdout = ''
+          let stderr = ''
+          proc.stdout.on('data', (chunk) => (stdout += chunk))
+          proc.stderr.on('data', (chunk) => (stderr += chunk))
+          proc.on('close', (status) => resolve({ status, stdout, stderr }))
+        })
+        fs.rmSync(dir, { recursive: true, force: true })
+        assert.equal(run.status, 0, `credentials child failed: ${run.stderr}`)
+        const error = /^V0_ERROR (.*)$/m.exec(run.stdout)
+        if (error) {
+          result = { error: error[1] }
+          return
+        }
+        const create = seen.find((r) => r.method === 'POST' && r.path.startsWith('/sandbox'))
+        assert.ok(create, `no sandbox create recorded: ${run.stderr}`)
+        result = {
+          authorization: create.headers.authorization,
+          organization: create.headers['x-daytona-organization-id'],
+        }
+      })
+      return result
+    }
+    assert.deepEqual(
+      await v0Request(
+        { '.env': 'DAYTONA_API_KEY=from-dotenv\nDAYTONA_ORGANIZATION_ID=org-from-dotenv\n' },
+        { DAYTONA_JWT_TOKEN: 'jwt-from-env', DAYTONA_ORGANIZATION_ID: 'org-from-env' },
+      ),
+      { authorization: 'Bearer jwt-from-env', organization: 'org-from-env' },
+      'a credential and organization in the environment win over .env',
+    )
+    assert.deepEqual(
+      await v0Request(
+        { '.env': 'DAYTONA_API_KEY=from-dotenv\n' },
+        { DAYTONA_API_KEY: 'from-env', DAYTONA_JWT_TOKEN: 'jwt-from-env' },
+        { apiKey: 'from-config' },
+      ),
+      { authorization: 'Bearer from-config', organization: undefined },
+      'a credential in code wins over the environment and .env',
+    )
+    assert.deepEqual(
+      await v0Request({ '.env': 'DAYTONA_API_KEY=from-dotenv\n' }, { DAYTONA_API_KEY: '', DAYTONA_JWT_TOKEN: '' }),
+      { authorization: 'Bearer from-dotenv', organization: undefined },
+      'an empty credential in the environment falls through to .env',
+    )
+    assert.deepEqual(
+      await v0Request({ '.env.local': 'DAYTONA_API_KEY=\n', '.env': 'DAYTONA_API_KEY=from-dotenv\n' }, {}),
+      { authorization: 'Bearer from-dotenv', organization: undefined },
+      'an empty .env.local value does not hide .env',
+    )
+    assert.deepEqual(
+      await v0Request({ '.env': 'DAYTONA_JWT_TOKEN=jwt-from-dotenv\nDAYTONA_ORGANIZATION_ID=org-from-dotenv\n' }, {}),
+      { authorization: 'Bearer jwt-from-dotenv', organization: 'org-from-dotenv' },
+      'a dotenv organization goes with a dotenv credential',
+    )
+    const refused = await v0Request(
+      { '.env': 'DAYTONA_ORGANIZATION_ID=org-from-dotenv\n' },
+      { DAYTONA_JWT_TOKEN: 'jwt-from-env' },
+    )
+    assert.ok(
+      refused.error && refused.error.includes('DAYTONA_ORGANIZATION_ID is required'),
+      `a dotenv organization is not used with a credential from the environment: ${JSON.stringify(refused)}`,
+    )
   }
 
   console.log(`v0 namespace ok: ${bundle.BUNDLED_FROM}`)
