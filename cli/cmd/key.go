@@ -37,7 +37,7 @@ func newKeyCmd() *cobra.Command {
 		buildMint: func(ctx context.Context, a *app.App, mc *mgmtClient, projectID string, in keyMintInput) (*api.Raw[gen.ProjectApiKeyWithToken], error) {
 			if strings.TrimSpace(in.serviceAccount) != "" && sendsStaticAPIKey(ctx, a) {
 				// The service account lookup admits only a login session.
-				return nil, cerr.Usage("--service-account needs a `daytona login` session").
+				return nil, cerr.New(cerr.ExitAuth, "--service-account needs a `daytona login` session").
 					WithHint("with an organization API key owned by a service account, leave out --service-account: the key it creates belongs to that service account")
 			}
 			serviceAccountID, err := resolveKeyServiceAccountID(ctx, a, mc, in.serviceAccount)

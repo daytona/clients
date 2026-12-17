@@ -186,7 +186,7 @@ func takesOrgKeyOnly(cmd *cobra.Command) bool {
 // project API key and for an organization API key that is invalid, revoked
 // or expired; an organization API key no service account owns gets the
 // API's own 403, which keeps its message.
-const orgKeyRejectedHint = "credential rejected: this command takes a `daytona login` session or an organization API key owned by a service account; a project API key is not accepted here, and an organization API key may be revoked or expired"
+const orgKeyRejectedHint = "credential rejected — this command takes a `daytona login` session or an organization API key owned by a service account; a project API key is not accepted here, and an organization API key may be revoked or expired"
 
 // withOrgKeyHint gives a 401 from the API orgKeyRejectedHint when the
 // command sent a static API key. A login's access token passed as a static

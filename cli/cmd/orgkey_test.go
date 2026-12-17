@@ -331,7 +331,7 @@ func TestKeyMint_serviceAccountNeedsALoginSession(t *testing.T) {
 	f := newFakeAPI(t)
 	_, errb, code := run(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "dtno_provisioning", "--org", testOrgP, "--project", testProjP1,
 		"key", "mint", "--name", "ci", "--permission", "read:sandboxes", "--service-account", "bot")
-	require.Equal(t, cerr.ExitUsage, code, errb)
+	require.Equal(t, cerr.ExitAuth, code, errb)
 	require.Contains(t, errb, "--service-account needs a `daytona login` session")
 	require.Empty(t, f.requests)
 }
@@ -347,4 +347,15 @@ func TestProjectUse_staticKeyWithoutAProfile(t *testing.T) {
 	require.Contains(t, errb, "saves the selection in a profile")
 	require.Contains(t, errb, "daytona login --token")
 	require.NotContains(t, errb, "not logged in")
+}
+
+// A login's access token passed as --api-key with no profile keeps the
+// "not logged in" error, whose fix is `daytona login`.
+func TestProjectUse_loginBearerWithoutAProfile(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET", "/orgs/"+testOrgP+"/projects", 200, projectsFixture(testOrgP, "default", "ci"))
+	_, errb, code := run(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", testLoginBearer, "--org", testOrgP, "project", "use", "ci")
+	require.Equal(t, cerr.ExitAuth, code, errb)
+	require.Contains(t, errb, "not logged in")
+	require.NotContains(t, errb, "daytona login --token")
 }
