@@ -69,26 +69,24 @@ func TestSandboxUsage_historyFlagIsGone(t *testing.T) {
 }
 
 func TestSandboxUsage_macosRoute(t *testing.T) {
-	stdout, _, err := runCLI(t, []string{"sandbox", "usage", "22222222-2222-2222-2222-222222222222"}, []expectedRequest{
+	_, _, err := runCLI(t, []string{"sandbox", "usage", "22222222-2222-2222-2222-222222222222"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "running")},
-		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222/usage", status: 200, response: `{"sandbox_id":"22222222-2222-2222-2222-222222222222","usage":[]}`},
+		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222/usage", status: 410, response: `{"code":"GONE","message":"retired","source":"DAYTONA_API"}`},
 	})
-	require.NoError(t, err)
-	out := requireJSONStdout(t, stdout)
-	require.NotNil(t, out["usage"])
-	require.Equal(t, "22222222-2222-2222-2222-222222222222", out["sandbox_id"])
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "retired")
 }
 
-func TestSandboxUsage_defaultOutputShowsUsageFields(t *testing.T) {
-	f := newFakeAPI(t)
-	f.on("GET", "/sandboxes/22222222-2222-2222-2222-222222222222", 200, mustJSON(t, sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "running")))
-	f.on("GET", "/sandboxes/22222222-2222-2222-2222-222222222222/usage", 200, map[string]any{"sandbox_id": "22222222-2222-2222-2222-222222222222", "usage": []any{}})
-	d := cfgDir(t)
-	stdout, _, code := run(t, d, nil, "--api-url", f.srv.URL, "--api-key", "k", "sandbox", "usage", "22222222-2222-2222-2222-222222222222")
-	require.Equal(t, 0, code)
-	require.Contains(t, stdout, "sandbox_id")
-	require.Contains(t, stdout, "22222222-2222-2222-2222-222222222222")
-	require.Contains(t, stdout, `[]`)
+func TestSandboxUsage_retiredEndpointSurfacesTheAPIGuidance(t *testing.T) {
+	const message = "this endpoint is retired; read the sandbox's resource use from the analytics API"
+	_, stderr, err := runCLI(t, []string{"sandbox", "usage", "11111111-1111-1111-1111-111111111111"}, []expectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")},
+		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111/usage", status: 410, response: `{"code":"GONE","message":"` + message + `","source":"DAYTONA_API"}`},
+	})
+	require.Error(t, err)
+	require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
+	require.Contains(t, err.Error(), message)
+	require.Contains(t, stderr, sandboxUsageDeprecation)
 }
 
 func TestReadSandboxLogs_followStreamsBytesBeforeInterrupt(t *testing.T) {

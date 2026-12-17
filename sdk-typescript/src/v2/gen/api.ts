@@ -252,7 +252,7 @@ export interface paths {
         };
         /**
          * Get an image
-         * @description Optionally waits for the image to reach a requested status.
+         * @description Optionally waits for the image to reach a requested status. A platform image is returned by its ID; a name resolves the project's own images only.
          */
         get: operations["get_image"];
         put?: never;
@@ -2824,7 +2824,15 @@ export interface paths {
         put?: never;
         /**
          * Start a sandbox
-         * @description macOS: Starts the sandbox with its disk and size on any Mac of the organization. After a start on a different Mac, iCloud asks the user to sign in again. If the organization has no Mac reservation in the region and auto-reserve is on, the start buys one.
+         * @description Cold-boots a paused or stopped persistent sandbox from its disk, discarding
+         *     saved memory and processes; use POST /sandboxes/{sandbox_id}/resume to restore
+         *     memory from a paused sandbox.
+         *
+         *     macOS first stops a paused sandbox, then boots its disk on an eligible Mac of
+         *     the organization (sign in to iCloud again on a different Mac).
+         *     macOS buys a reservation when the organization has none in the region and
+         *     auto-reserve is enabled; a legacy disk instead requires its own Mac under its
+         *     own active reservation.
          */
         post: operations["start_sandbox"];
         delete?: never;
@@ -2863,7 +2871,8 @@ export interface paths {
         };
         /**
          * Get current sandbox usage
-         * @description Returns the latest resource measurements for a running sandbox.
+         * @deprecated
+         * @description Deprecated: this endpoint is retired and always answers `410 GONE` for a well-formed sandbox ID. Read a sandbox's resource use from the analytics API instead (its base URL is the `analytics_url` field of `GET /config`), passing a `from` and a `to` RFC 3339 timestamp. `GET /orgs/{org_id}/sandboxes/{sandbox_id}/telemetry/metrics` returns its CPU, memory and disk readings over time where the deployment collects sandbox telemetry, for an organization API key that can read telemetry; `GET /usage/spending/sandboxes/{sandbox_id}` returns its billed usage, for a project API key that can read spending.
          */
         get: operations["get_sandbox_usage"];
         put?: never;
@@ -5370,6 +5379,19 @@ export interface components {
             base_image?: string | null;
             /**
              * Format: int64
+             * @description The storage size the image is billed at, in bytes: its own recorded
+             *     size plus, for an image captured from a sandbox (`origin` is
+             *     `capture`), the measured data of the captured disk it boots from. A
+             *     missing part counts as 0, and the sum saturates at the largest 64-bit
+             *     value. Null when neither part is recorded; `bytes` can still show a
+             *     size then, summed from the image's layers, which is not billed. This
+             *     is the size an image is charged at, not whether it is charged: for
+             *     example, platform images, images that are not `ready`, and images in
+             *     a region your organization runs are not charged.
+             */
+            billed_bytes?: number | null;
+            /**
+             * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
             bytes?: number | null;
@@ -5598,6 +5620,19 @@ export interface components {
              * @example python:3.12-slim
              */
             base_image?: string | null;
+            /**
+             * Format: int64
+             * @description The storage size the image is billed at, in bytes: its own recorded
+             *     size plus, for an image captured from a sandbox (`origin` is
+             *     `capture`), the measured data of the captured disk it boots from. A
+             *     missing part counts as 0, and the sum saturates at the largest 64-bit
+             *     value. Null when neither part is recorded; `bytes` can still show a
+             *     size then, summed from the image's layers, which is not billed. This
+             *     is the size an image is charged at, not whether it is charged: for
+             *     example, platform images, images that are not `ready`, and images in
+             *     a region your organization runs are not charged.
+             */
+            billed_bytes?: number | null;
             /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
@@ -6060,7 +6095,7 @@ export interface components {
             /**
              * Format: double
              * @description The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required.
-             * @example 135.12
+             * @example 134.92
              */
             cents_per_hour: number;
             /**
@@ -6072,7 +6107,7 @@ export interface components {
              * Format: int64
              * @description Price of one reservation period in cents, rounded up to a whole cent.
              *     A purchase or renewal charges for all the periods it buys.
-             * @example 3243
+             * @example 3239
              */
             period_cents: number;
             /**
@@ -8019,6 +8054,13 @@ export interface components {
              */
             ssh_gateway_port?: number | null;
             /**
+             * @description Whether a start this sandbox accepted has not run yet: the start of a
+             *     paused macOS sandbox, which stops it and boots its disk once the disk
+             *     is saved, or a restart. The start runs without another call;
+             *     `POST /sandboxes/{sandbox_id}/stop` cancels it.
+             */
+            start_pending?: boolean | null;
+            /**
              * Format: date-time
              * @description When the sandbox most recently started.
              */
@@ -8356,89 +8398,6 @@ export interface components {
              */
             max_seconds: number;
         };
-        /** @description Current resource use for a sandbox. */
-        SandboxUsage: {
-            /** @description The sandbox ID. */
-            sandbox_id: string;
-            /** @description Latest resource measurements for the sandbox. */
-            usage: components["schemas"]["SandboxUsageSample"][];
-        };
-        SandboxUsageSample: {
-            /**
-             * Format: double
-             * @description Average CPU used over the latest sampling interval, in cores (1 core =
-             *     2 vCPUs; a macOS core is one Mac CPU).
-             */
-            cpu_cores: number;
-            /** @description Whether CPU and memory measurements are available. */
-            cpu_memory_available: boolean;
-            /**
-             * Format: int64
-             * @description CPU time used since the sandbox started, in core-nanoseconds (1 core =
-             *     2 vCPUs; a macOS core is one Mac CPU).
-             */
-            cpu_nanoseconds: number;
-            /**
-             * Format: int64
-             * @description Disk bytes read since the sandbox started.
-             */
-            disk_read_bytes: number;
-            /**
-             * Format: double
-             * @description Disk bytes read per second over the latest sampling interval.
-             */
-            disk_read_bytes_per_second: number;
-            /**
-             * Format: int64
-             * @description Total sandbox disk size, in bytes.
-             */
-            disk_total_bytes: number;
-            /**
-             * Format: int64
-             * @description Current disk space used, in bytes.
-             */
-            disk_used_bytes: number;
-            /**
-             * Format: int64
-             * @description Disk bytes written since the sandbox started.
-             */
-            disk_written_bytes: number;
-            /**
-             * Format: double
-             * @description Disk bytes written per second over the latest sampling interval.
-             */
-            disk_written_bytes_per_second: number;
-            /**
-             * Format: int64
-             * @description Current physical memory use, in bytes.
-             */
-            memory_bytes: number;
-            /**
-             * Format: int64
-             * @description Network bytes received since the sandbox started.
-             */
-            network_received_bytes: number;
-            /**
-             * Format: double
-             * @description Network bytes received per second over the latest sampling interval.
-             */
-            network_received_bytes_per_second: number;
-            /**
-             * Format: int64
-             * @description Network bytes sent since the sandbox started.
-             */
-            network_sent_bytes: number;
-            /**
-             * Format: double
-             * @description Network bytes sent per second over the latest sampling interval.
-             */
-            network_sent_bytes_per_second: number;
-            /**
-             * Format: date-time
-             * @description Time the measurement was taken.
-             */
-            sampled_at: string;
-        };
         SearchTotalRelation: ("eq" | "gte") | (string & {});
         /** @description Secret metadata. The value is write-only. */
         Secret: {
@@ -8702,6 +8661,17 @@ export interface components {
              * @description When the snapshot was created.
              */
             created_at: string;
+            /**
+             * Format: int64
+             * @description The measured disk bytes of a `full` snapshot: the data its disk
+             *     capture stores, as measured when the snapshot became ready. Null when
+             *     no disk data was measured: a snapshot captured before the measurement
+             *     existed, a failed measurement, a measurement of 0, or a snapshot that
+             *     is not `full`. A `full` snapshot's billed storage size is
+             *     `memory_bytes` plus `disk_bytes`, a null counting as 0; `bytes` is not
+             *     part of it.
+             */
+            disk_bytes?: number | null;
             /** @description The failure detail, or null when capture has not failed. */
             error?: string | null;
             /**
@@ -10157,7 +10127,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description Connect user has not signed in to Daytona, requests analytics (`FORBIDDEN`), is suspended (`USER_SUSPENDED`), or is refused by the email access gate (`EMAIL_ACCESS_DENIED`) or closed-beta gate (`SIGNUP_NOT_INVITED`) */
+            /** @description Connect token was not granted sandbox access, or the Connect user has not signed in to Daytona, requests analytics (`FORBIDDEN`), is suspended (`USER_SUSPENDED`), or is refused by the email access gate (`EMAIL_ACCESS_DENIED`) or closed-beta gate (`SIGNUP_NOT_INVITED`) */
             403: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -10657,8 +10627,9 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Free text over the image name. A value that is an image ID matches
-                 *     that image exactly.
+                 * @description Free text over the image name, including any case-insensitive
+                 *     substring of it. A value that is an image ID matches that image
+                 *     exactly.
                  */
                 q?: string;
                 /** @description Match this exact image name. */
@@ -20131,8 +20102,9 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Free text over the sandbox `name` and `image_ref`. A value that is a
-                 *     sandbox ID matches that sandbox exactly.
+                 * @description Free text over the sandbox `name` and `image_ref`, plus any
+                 *     case-insensitive substring of the name. A value that is a sandbox ID
+                 *     matches that sandbox exactly.
                  */
                 q?: string;
                 /** @description `name` starts with this string (case-sensitive). */
@@ -20746,7 +20718,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`). */
+            /** @description The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running (`CONFLICT`), the sandbox was booted from an image this project does not own (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`). */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -20758,6 +20730,17 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+            /** @description The image capture cannot be accepted now, for example while the job queue or the region is unavailable; retry later (`SERVICE_UNAVAILABLE`). The same code answers a sandbox whose image has conflicting owners, which a retry does not fix; contact support. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     set_sandbox_labels: {
@@ -21410,7 +21393,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox is deleted or being deleted (`CONFLICT`) */
+            /** @description The sandbox is deleted, being deleted, failed, or lost (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22233,7 +22216,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description Accepted: the sandbox start */
+            /** @description Accepted: the sandbox start. A paused macOS sandbox stops before its disk is booted and answers with status `stopping`, as does a repeated start while it is still stopping or its disk is still being saved; other accepted starts answer with status `assigned`. A start refused after the asynchronous stop leaves the sandbox stopped with the reason in its error */
             202: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22357,16 +22340,6 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The sandbox usage */
-            200: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SandboxUsage"];
-                };
-            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             /** @description Sandbox not found */
@@ -22379,9 +22352,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            429: components["responses"]["TooManyRequests"];
-            /** @description Current usage is unavailable (`BAD_GATEWAY`) */
-            502: {
+            /** @description The endpoint is retired. The error's message names the analytics routes that replace it, and its replacement field carries the telemetry metrics URL when the deployment advertises an analytics base URL (`GONE`) */
+            410: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
@@ -22390,6 +22362,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_secrets: {
@@ -22900,8 +22873,9 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Free text over the snapshot name. A value that is a snapshot ID
-                 *     matches that snapshot exactly.
+                 * @description Free text over the snapshot name, including any case-insensitive
+                 *     substring of it. A value that is a snapshot ID matches that snapshot
+                 *     exactly.
                  */
                 q?: string;
                 /** @description Match this exact snapshot name. */

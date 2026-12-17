@@ -40,6 +40,7 @@ class Snapshot(BaseModel):
     bytes: Optional[StrictInt] = Field(default=None, description="The disk size in bytes, or null until capture completes.")
     var_class: SnapshotClass = Field(alias="class")
     created_at: datetime = Field(description="When the snapshot was created.")
+    disk_bytes: Optional[StrictInt] = Field(default=None, description="The measured disk bytes of a `full` snapshot: the data its disk capture stores, as measured when the snapshot became ready. Null when no disk data was measured: a snapshot captured before the measurement existed, a failed measurement, a measurement of 0, or a snapshot that is not `full`. A `full` snapshot's billed storage size is `memory_bytes` plus `disk_bytes`, a null counting as 0; `bytes` is not part of it.")
     error: Optional[StrictStr] = Field(default=None, description="The failure detail, or null when capture has not failed.")
     id: StrictStr = Field(description="The snapshot ID.")
     kind: SnapshotKind
@@ -51,7 +52,7 @@ class Snapshot(BaseModel):
     status: StrictStr = Field(description="The snapshot status.")
     updated_at: datetime = Field(description="When the snapshot was last updated.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["bytes", "class", "created_at", "error", "id", "kind", "memory_bytes", "name", "region_id", "region_ids", "sandbox_id", "status", "updated_at"]
+    __properties: ClassVar[List[str]] = ["bytes", "class", "created_at", "disk_bytes", "error", "id", "kind", "memory_bytes", "name", "region_id", "region_ids", "sandbox_id", "status", "updated_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -106,6 +107,11 @@ class Snapshot(BaseModel):
         if self.bytes is None and "bytes" in self.model_fields_set:
             _dict['bytes'] = None
 
+        # set to None if disk_bytes (nullable) is None
+        # and model_fields_set contains the field
+        if self.disk_bytes is None and "disk_bytes" in self.model_fields_set:
+            _dict['disk_bytes'] = None
+
         # set to None if error (nullable) is None
         # and model_fields_set contains the field
         if self.error is None and "error" in self.model_fields_set:
@@ -136,6 +142,7 @@ class Snapshot(BaseModel):
             **({"bytes": obj["bytes"]} if "bytes" in obj else {}),
             "class": obj.get("class"),
             "created_at": obj.get("created_at"),
+            **({"disk_bytes": obj["disk_bytes"]} if "disk_bytes" in obj else {}),
             **({"error": obj["error"]} if "error" in obj else {}),
             "id": obj.get("id"),
             "kind": obj.get("kind"),
