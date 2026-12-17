@@ -54,6 +54,10 @@ func sandboxDetailKV(detail gen.Sandbox) [][2]string {
 	if gpuType := sandboxGpuType(detail.GpuType); gpuType != "" {
 		kv = append(kv, [2]string{"gpu_type", gpuType})
 	}
+	// Shown only for a kvm sandbox: every other sandbox reports false.
+	if detail.Kvm != nil && *detail.Kvm {
+		kv = append(kv, [2]string{"kvm", "true"})
+	}
 	if detail.LifecyclePolicy != nil {
 		kv = append(kv, [2]string{"lifecycle_policy.wake_on_request", strconv.FormatBool(detail.LifecyclePolicy.WakeOnRequest)})
 	}
