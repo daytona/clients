@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -25,30 +26,52 @@ import (
 const restartInPlaceStatus = "running"
 
 // restartsInPlace reports whether the restart's acceptance names a reboot in
-// place.
-func restartsInPlace(result any) bool {
+// place. An acceptance without a status string breaks the contract and is
+// refused, since it does not say which wait applies.
+func restartsInPlace(result any) (bool, error) {
 	accepted, ok := result.(api.Raw[gen.AsyncOperation])
-	return ok && accepted.V.Status == restartInPlaceStatus
+	if !ok {
+		return false, nil
+	}
+	var fields map[string]json.RawMessage
+	var status string
+	if json.Unmarshal(accepted.JSON, &fields) != nil || json.Unmarshal(fields["status"], &status) != nil {
+		return false, cerr.New(cerr.ExitFailure, "the restart response has no status")
+	}
+	return status == restartInPlaceStatus, nil
 }
 
+// restartFailedCodes are the toolbox answers that end the wait of a reboot in
+// place with one read of the sandbox: not running, and failed to start (the
+// answer after a reboot that failed).
+var restartFailedCodes = map[string]bool{api.CodeSandboxNotRunning: true, api.CodeSandboxStartFailed: true}
+
 // waitForRebootedSandbox waits until the toolbox of a sandbox that reboots in
-// place answers again, then reads the sandbox. A toolbox that answers that the
-// sandbox is not running ends the wait with one read: a status other than
-// running (the reboot failed) is a conflict, else the toolbox's error stands.
+// place answers again, then reads the sandbox, all within timeout. A toolbox
+// that answers that the sandbox is not running, or that it failed to start,
+// ends the wait with one read: a status other than running (the reboot
+// failed) is a conflict, else the toolbox's error stands.
 func waitForRebootedSandbox(ctx context.Context, resolved workload.ResolvedSandbox, timeout time.Duration) (api.Raw[gen.Sandbox], error) {
 	target, err := toolboxclient.TargetFromDetail(resolved.Detail)
 	if err != nil {
 		return api.Raw[gen.Sandbox]{}, err
 	}
+	deadline := time.Now().Add(timeout)
 	// GET /version is a metadata route: a token granting no operation reaches it.
 	waitErr := scopedToolboxClient(resolved.Client, target, []string{}).WaitReachable(ctx, timeout)
 	var daemon *toolboxclient.DaemonError
-	if waitErr != nil && !(errors.As(waitErr, &daemon) && daemon.Code == api.CodeSandboxNotRunning) {
+	if waitErr != nil && !(errors.As(waitErr, &daemon) && restartFailedCodes[daemon.Code]) {
 		return api.Raw[gen.Sandbox]{}, waitErr
 	}
+	readCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
 	var detail api.Raw[gen.Sandbox]
 	path := fmt.Sprintf("/sandboxes/%s", url.PathEscape(resolved.Detail.Id))
-	if err := resolved.Client.Do(ctx, http.MethodGet, path, nil, nil, &detail); err != nil {
+	if err := resolved.Client.Do(readCtx, http.MethodGet, path, nil, nil, &detail); err != nil {
+		if ctx.Err() == nil && readCtx.Err() != nil {
+			return api.Raw[gen.Sandbox]{}, cerr.Wrap(cerr.ExitTimeout, err, "timed out after %s reading sandbox %s after its restart", timeout, resolved.Detail.Id).
+				WithHint("the server keeps working; check on it with `daytona sandbox get`, or wait longer with a larger --timeout")
+		}
 		return api.Raw[gen.Sandbox]{}, err
 	}
 	if waitErr == nil {
