@@ -1061,7 +1061,14 @@ TypeScript tool).
 - **Output is channel-filtered.** `stdout`/`stderr` come from their frame
   channels; rich interpreter outputs split into `results[]`, `logs`, and
   `error`; `execute_result` alone sets `isMainResult=true`; `setup` frames are
-  provisioning narration, never part of `output`.
+  provisioning narration, never part of `output`. The sandbox splits a rich
+  payload (`display`, `execute_result`, `error`) larger than one log frame
+  into consecutive frames of its channel; every SDK rejoins them until the
+  outermost JSON object closes before decoding (Python `_rich_frames.py`, TS
+  `richFrames.ts`, Go `interpreter_rich_frames.go`), and a payload that still
+  does not decode is dropped with a warning (Python `RuntimeWarning`, TS
+  `process.emitWarning` code `DAYTONA_INTERPRETER_OUTPUT_DROPPED`, Go the
+  client's logger), never silently.
 - **Rehydrated code handles are replay/control only.** A serialized
   `ProcessHandle` with `kind=code` still supports `logs`/`wait`/`kill`, but it
   does not yield a decomposed `InterpreterResult` on another worker; document
