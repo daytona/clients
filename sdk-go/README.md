@@ -258,6 +258,16 @@ seconds and needs those hosts reachable under a network policy. When the kernel
 cannot be installed or started, `RunCode` returns `ErrKernelUnavailable` with
 the sandbox's setup diagnostic in the message.
 
+A context's working directory and environment are fixed when it is created
+(`Interpreter().CreateContext` with `Cwd` / `Env`). A run's `Cwd` sets the
+directory only for an `Isolated` run and for the context-free run that starts
+the language's shared state; against a context that already exists, a
+different `Cwd` returns `ErrUnsupportedOperation` and the code does not run.
+A kernel that stops during a run returns the output so far with
+`ProcessReasonLost`. Context-free runs start a new kernel on the next run; an
+explicit context has ended, and every later run in it returns
+`ErrSessionEnded` until you delete it (`Close`) and create it again.
+
 **Metadata after create.** A handle from `Create*` holds only what the create
 response reports. A create returns with no wait and no read when the response
 already reports the sandbox started, with `NoWait`, or when refused attempts,

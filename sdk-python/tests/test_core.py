@@ -3974,7 +3974,37 @@ async def test_wait_or_interrupt_returns_final_status_when_interrupt_races_termi
     result = await wait_or_interrupt(handle, timeout=0.001)  # type: ignore[arg-type]
 
     assert result == WaitResult(reason="exited", exit_code=0)
-    assert handle.waits[-1] == 10.0
+    assert handle.waits[-1] == 15.0
+
+
+@pytest.mark.anyio
+async def test_wait_or_interrupt_outwaits_the_sandboxs_kernel_kill_grace_after_an_interrupt(monkeypatch):
+    from daytona.v2.process import wait_or_interrupt
+
+    monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: 0.0)
+
+    class Handle:
+        def __init__(self):
+            self.waits: list[float | None] = []
+            self.kills: list[str] = []
+
+        async def wait(self, *, timeout=None):
+            self.waits.append(timeout)
+            if len(self.waits) == 1:
+                return WaitResult(reason="timed_out")
+            return WaitResult(reason="signaled", signal="INT")
+
+        async def kill(self, *, signal="TERM", escalate_after_ms=None, escalate_to="KILL"):
+            self.kills.append(signal)
+
+    handle = Handle()
+
+    result = await wait_or_interrupt(handle, timeout=0.001)  # type: ignore[arg-type]
+
+    assert result == WaitResult(reason="signaled", signal="INT")
+    assert handle.kills == ["INT"]
+    # Longer than the sandbox's 10 s grace before it kills a TS/JS kernel.
+    assert handle.waits[-1] == 15.0
 
 
 @pytest.mark.anyio

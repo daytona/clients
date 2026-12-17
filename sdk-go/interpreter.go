@@ -58,10 +58,13 @@ func (c *InterpreterContext) Close(ctx context.Context) error {
 	return c.service.DeleteContext(ctx, c.id)
 }
 
-// Run executes code in this context. A lost context returns ErrSessionNotFound;
-// the SDK never recreates it or reruns the code automatically. A run the sandbox
-// ended before the code reached a kernel returns ErrKernelUnavailable, as on
-// Sandbox.RunCode.
+// Run executes code in this context. A lost context returns ErrSessionNotFound,
+// and once its kernel exited (the run that was executing ends with
+// ProcessReasonLost) every later run returns ErrSessionEnded until the context
+// is deleted and created again; the SDK never recreates it or reruns the code
+// automatically. A run the sandbox ended before the code reached a kernel
+// returns ErrKernelUnavailable, or ErrSessionEnded when the context ended while
+// the run waited, as on Sandbox.RunCode.
 func (c *InterpreterContext) Run(
 	ctx context.Context, code string, opts *InterpreterContextRunOptions,
 ) (*RunCodeResult, error) {

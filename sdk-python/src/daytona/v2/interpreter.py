@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import uuid
 from typing import Awaitable, Callable, Mapping, Optional
 
@@ -23,7 +24,13 @@ from ._core import (
     wait_budget,
 )
 from ._transport import AsyncTransport
-from .errors import DaytonaError, KernelUnavailableError, create_error
+from .errors import (
+    DaytonaError,
+    KernelUnavailableError,
+    SessionEndedError,
+    UnsupportedOperationError,
+    create_error,
+)
 from .process import (
     TIMED_OUT_LOG_PAGE_LIMIT,
     AsyncProcessHandle,
@@ -91,17 +98,34 @@ def _session_identity(value: object, *, requested_id: Optional[str] = None) -> t
     return context_id, kernel
 
 
-def _setup_failure(process_id: str, setup: str) -> KernelUnavailableError:
-    """A code run that ended ``failed``: the sandbox could not provision,
-    start or reach the kernel, so the code did not run. Its ``setup`` channel
-    carries the reason (as TypeScript's ``setupFailure``)."""
+# The sandbox reports no error code for a code run it ends ``failed``, only
+# the reason on its ``setup`` channel. These are the reasons that are not a
+# kernel that could not be provisioned or started.
+_CONTEXT_ENDED_LINE = re.compile(
+    r"^code run failed: (?:interpreter context .+ has ended: |session .+ was deleted)"
+)
+_FIXED_BY_CONTEXT_LINE = re.compile(r"^code run failed: (?:cwd|env) on code executions is fixed when ")
+
+
+def _setup_failure(
+    process_id: str, setup: str
+) -> KernelUnavailableError | SessionEndedError | UnsupportedOperationError:
+    """A code run that ended ``failed``: the code did not run. Its ``setup``
+    channel carries the reason (as TypeScript's ``setupFailure``): its context
+    had ended (``SESSION_ENDED``); its ``cwd`` or ``env`` differed from the
+    context's, found once a concurrent run had created the language's shared
+    context (``UNSUPPORTED_OPERATION``); or the sandbox could not provision,
+    start or reach the kernel (``KERNEL_UNAVAILABLE``)."""
     diagnostic = setup.strip() or "the sandbox reported no setup diagnostic"
-    return KernelUnavailableError(
-        f"the interpreter did not run the code (process {process_id}): {diagnostic}",
-        status_code=503,
-        code=codes.KERNEL_UNAVAILABLE,
-        source="SDK",
-    )
+    message = f"the interpreter did not run the code (process {process_id}): {diagnostic}"
+    lines = [line.strip() for line in setup.splitlines()]
+    if any(_CONTEXT_ENDED_LINE.match(line) for line in lines):
+        return SessionEndedError(message, status_code=410, code=codes.SESSION_ENDED, source="SDK")
+    if any(_FIXED_BY_CONTEXT_LINE.match(line) for line in lines):
+        return UnsupportedOperationError(
+            message, status_code=400, code=codes.UNSUPPORTED_OPERATION, source="SDK"
+        )
+    return KernelUnavailableError(message, status_code=503, code=codes.KERNEL_UNAVAILABLE, source="SDK")
 
 
 def _check_context_language(language: Optional[str], context_language: str) -> None:
@@ -244,7 +268,8 @@ class AsyncInterpreterService:
         :class:`~daytona.v2.errors.KernelUnavailableError` (503) means a
         supported language's kernel failed to install or start (see
         :meth:`run` for what the first use of a language installs). ``cwd``
-        and ``env`` apply to every run in the context.
+        and ``env`` apply to every run in the context and are fixed for its
+        life: a run cannot change them.
         """
         return await self._create_context(
             language=interpreter_language(language), context_id=context_id, cwd=cwd, env=env
@@ -374,7 +399,23 @@ class AsyncInterpreterService:
         context by handle, ``to_json()`` identity or id; an id needs
         ``language``. ``isolated=True`` runs in a throwaway context. ``env``
         applies to context-free and isolated runs; a context takes its
-        environment when it is created. For a context-free or isolated run, an
+        environment when it is created. The language's shared context keeps
+        the environment of the run that started it: a later context-free run
+        with a different non-empty ``env`` raises
+        :class:`~daytona.v2.errors.UnsupportedOperationError` (400) and the
+        code does not run.
+
+        A context's working directory is fixed when it is created, like its
+        environment: ``cwd`` sets it for an isolated run's throwaway context,
+        and for a context-free run only when that run starts the language's
+        shared context (the language's first context-free run). Against a context that
+        already exists, ``cwd`` must be omitted or name that context's
+        directory: a different one raises
+        :class:`~daytona.v2.errors.UnsupportedOperationError` (400) and the
+        code does not run. For another directory, create a context with
+        ``create_context(cwd=...)``.
+
+        For a context-free or isolated run, an
         unsupported ``language`` raises
         :class:`~daytona.v2.errors.UnsupportedOperationError`, as in
         :meth:`create_context`. With a context handle or ``to_json()``
@@ -387,16 +428,20 @@ class AsyncInterpreterService:
         A rehydrated ``kind='code'`` process handle can still replay logs and
         wait/kill, but it does not reconstruct this decomposed result on
         another worker. A vanished explicit context surfaces the API's typed
-        ``SESSION_NOT_FOUND`` error; callers decide whether to recreate the
+        ``SESSION_NOT_FOUND`` error
+        (:class:`~daytona.v2.errors.SessionNotFoundError`, 404), and one whose
+        kernel exited raises ``SESSION_ENDED``
+        (:class:`~daytona.v2.errors.SessionEndedError`, 410) until it is
+        deleted and created again; callers decide whether to recreate the
         context and what to rerun.
 
         **Timeout.** ``timeout`` is the caller wait budget in seconds; ``0``
         waits unbounded. It is enforced client-side and covers the whole run:
 
-        - Time queued behind another run in the same context counts. A run
-          whose budget runs out while queued returns a result with
-          ``process.reason == "timed_out"`` without starting, and nothing is
-          interrupted.
+        - Time queued in the SDK behind another run of this client in the same
+          context counts. A run whose budget runs out while queued in the SDK
+          returns a result with ``process.reason == "timed_out"`` without
+          being submitted, and nothing is interrupted.
         - The setup requests (creating an ``isolated=True`` run's throwaway
           context, then submitting the code) are bounded by the budget left.
           One that outlives it raises
@@ -407,11 +452,19 @@ class AsyncInterpreterService:
           ``REQUEST_TIMEOUT``) without running the code. The throwaway context
           is deleted (best effort) either way.
         - When the budget runs out during the run, the SDK interrupts the
-          kernel (like ^C) and waits up to about 10 more seconds for the run
+          kernel (like ^C) and waits up to about 15 more seconds for the run
           to stop before returning the interrupted result, so a run can take
-          up to about 10 seconds longer than ``timeout`` (up to about 20 when
-          the sandbox cannot take the interrupt at once and the SDK keeps
-          retrying it).
+          up to about 15 seconds longer than ``timeout`` (up to about 25 when
+          an older sandbox cannot take the interrupt at once and the SDK keeps
+          retrying it). A run already submitted to the sandbox that has not
+          reached its kernel yet (the kernel is still starting, or the run
+          waits in the sandbox behind a run from another client) ends at once
+          with ``process.reason == "signaled"`` and does not run. A TypeScript or
+          JavaScript kernel that has not stopped the run 10 seconds after the
+          interrupt is killed by the sandbox: the run normally ends
+          ``signaled`` (it can still return ``timed_out`` when the sandbox is
+          slow to clean up the killed kernel), the kernel's state is lost, and
+          its context follows the rule for a kernel that stopped (below).
 
         **First run of a language.** The sandbox starts the language's kernel
         on its first run, installing it when the image does not ship it:
@@ -426,14 +479,16 @@ class AsyncInterpreterService:
         code reaches a kernel (most often a kernel that could not be installed
         or started), this raises
         :class:`~daytona.v2.errors.KernelUnavailableError` (503, source
-        ``SDK``) carrying the sandbox's setup diagnostic. The sandbox reports
-        no error code for such a run: a context that is already gone when the
-        run is submitted raises ``SESSION_NOT_FOUND`` as above, but one
-        deleted while the run waits behind another run in it ends the run
-        this way and raises this error. A kernel that stops
+        ``SDK``) carrying the sandbox's setup diagnostic. A run that waited
+        behind another run in an explicit context that ended meanwhile (its
+        kernel exited, or the context was deleted) raises
+        :class:`~daytona.v2.errors.SessionEndedError` (410, source ``SDK``)
+        carrying the sandbox's diagnostic instead. A kernel that stops
         during the run returns the output produced so far with
-        ``process.reason == "lost"``; its state is gone and the next run starts
-        a new kernel.
+        ``process.reason == "lost"``; its state is gone. Context-free runs
+        start a new kernel on the next run; an explicit context has ended, and
+        every later run in it raises ``SESSION_ENDED`` until it is deleted and
+        created again.
         """
         interpreter_code(code)
         if language is not None:
@@ -488,7 +543,8 @@ class AsyncInterpreterService:
                         "REQUEST_TIMEOUT",
                         "SDK",
                     )
-                return await isolated_context.run(code, cwd=cwd, timeout=remaining)
+                # The context was created in ``cwd``; the run takes it from there.
+                return await isolated_context.run(code, timeout=remaining)
             finally:
                 await self._delete_context_best_effort(cleanup_id)
         gate = self._gate_for(_implicit_context_id(resolved_language))

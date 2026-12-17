@@ -1765,21 +1765,30 @@ class AsyncInterpreterContext:
     ) -> InterpreterResult:
         """Execute code inside this interpreter context.
 
-        Environment variables are set when the context is created. If the
-        context vanished, the API's typed ``SESSION_NOT_FOUND`` error surfaces
-        unchanged so the caller can recreate the context and decide what code,
-        if any, is safe to rerun. A run the sandbox ended before the code
-        reached a kernel raises
-        :class:`~daytona.v2.errors.KernelUnavailableError`, as
-        :meth:`AsyncInterpreterService.run` describes. ``timeout`` is the
-        caller wait budget in seconds; ``0`` waits unbounded. A run whose
-        budget runs out while queued behind another run in this context
-        returns a result with ``process.reason == "timed_out"`` without
-        starting; a code submission that outlives the budget left raises
+        The working directory and environment variables are set when the
+        context is created. ``cwd`` cannot change the directory: omit it, or
+        pass the context's own directory; a different one raises
+        :class:`~daytona.v2.errors.UnsupportedOperationError` (400) and the
+        code does not run. If the context vanished, the API's typed
+        ``SESSION_NOT_FOUND`` error surfaces unchanged, and once its kernel
+        exited (the run that was executing ends with
+        ``process.reason == "lost"``) every later run raises
+        :class:`~daytona.v2.errors.SessionEndedError` (``SESSION_ENDED``,
+        410) until the context is deleted and created again, so the caller can
+        recreate the context and decide what code, if any, is safe to rerun. A
+        run the sandbox ended before the code reached a kernel raises
+        :class:`~daytona.v2.errors.KernelUnavailableError`, or
+        :class:`~daytona.v2.errors.SessionEndedError` when the context ended
+        while the run waited, as :meth:`AsyncInterpreterService.run`
+        describes. ``timeout`` is the caller wait budget in seconds; ``0``
+        waits unbounded. A run whose budget runs out while queued behind
+        another run in this context returns a result with
+        ``process.reason == "timed_out"`` without starting; a code submission
+        that outlives the budget left raises
         :class:`~daytona.v2.errors.ClientTimeoutError` (408,
         ``REQUEST_TIMEOUT``); a run whose budget runs out while it runs is
-        interrupted, and the SDK waits up to about 10 more seconds (up to
-        about 20 when the interrupt has to be retried) for it to stop, as
+        interrupted, and the SDK waits up to about 15 more seconds (up to
+        about 25 when the interrupt has to be retried) for it to stop, as
         :meth:`AsyncInterpreterService.run` describes.
         """
         return await self._require_binding().runner(code, cwd, timeout)

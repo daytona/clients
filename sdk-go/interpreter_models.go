@@ -32,7 +32,8 @@ func (c InterpreterContext) MarshalJSON() ([]byte, error) {
 type CreateInterpreterContextOptions struct {
 	// ContextID optionally requests a specific ID; empty lets the server choose.
 	ContextID string
-	// Cwd sets the default working directory.
+	// Cwd sets the context's working directory, fixed for its life: a run in
+	// the context cannot change it.
 	Cwd string
 	// Env sets the environment for every execution in the context.
 	// Nil omits it; an empty map sends an explicit empty environment override.
@@ -44,14 +45,17 @@ type CreateInterpreterContextOptions struct {
 // and preserve the local error, with the same best-effort detached interrupt
 // semantics as RunCodeOptions.
 type InterpreterContextRunOptions struct {
-	// Cwd overrides the context's working directory for this execution.
+	// Cwd cannot change the context's working directory, which is fixed when
+	// the context is created: leave it empty or name that directory. A
+	// different one returns ErrUnsupportedOperation (400) and the code does not
+	// run.
 	Cwd string
 	// Timeout bounds queueing, submission and execution. Zero waits indefinitely
 	// but keeps the client's request timeout for submission. WaitForever and
 	// NoTimeout also remove the submission timeout. Expiry while queued returns
 	// ProcessReasonTimedOut without starting; a submission that outlives the
 	// Timeout left returns ErrClientTimeout; expiry during the run interrupts
-	// the kernel and waits up to about 10 more seconds (up to about 20 when the
+	// the kernel and waits up to about 15 more seconds (up to about 25 when the
 	// interrupt has to be retried) for it to stop, as on RunCodeOptions.Timeout.
 	Timeout time.Duration
 	// Stdout receives stdout as it arrives. Nil buffers output only.

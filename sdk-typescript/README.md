@@ -1415,12 +1415,18 @@ one.
 
 `sandbox.runCode()` is the root alias of `interpreter.run()`. Runs without an
 explicit context share one per-language interpreter state inside the sandbox,
-and that state's `env` is fixed when it is first created. Pass `isolated: true`
+and that state's `env` is fixed when it is first created (a later run with a
+different non-empty `env` throws `UnsupportedOperationError`). Pass `isolated: true`
 for a throwaway run or use `createContext({ language, contextId, cwd, env })` /
 `connectContext()` / `listContexts()` for an independent named context. Select a
 context with `run(code, { context })`: a handle, its `toJSON()` identity (an
 `InterpreterContextJSON`) or a context id together with `language`. A context's `run(code, { cwd, timeoutSeconds })`
-takes no `env`: set it when the context is created. `await using ctx = await
+takes no `env`: set it when the context is created. A context's working
+directory is fixed when it is created too: a run's `cwd` sets it only for an
+`isolated` run and for the context-free run that starts the language's shared
+state; against a context that already exists, a `cwd` other than the context's
+own directory throws `UnsupportedOperationError` and the code does not run
+(create a context with `createContext({ cwd })` for another directory). `await using ctx = await
 sandbox.interpreter.createContext({ language: 'python' })` deletes the context on
 scope exit, as `ctx.close()` does. If an explicit named context
 vanished, `interpreter.run(..., { context })` / `context.run()` surface the typed
@@ -1435,10 +1441,17 @@ isolated run whose context creation used up the budget throws
 `RequestTimeoutError` without running the code (both 408, `REQUEST_TIMEOUT`;
 the throwaway context is deleted, best effort, either way). When the budget
 runs out during the run, the SDK interrupts the kernel (like ^C) and waits up
-to about 10 more seconds for the run to stop before returning the interrupted
-result, so a run can take up to about 10 seconds longer than `timeoutSeconds`
-(up to about 20 when the sandbox cannot take the interrupt at once and the SDK
-keeps retrying it). `interpreter.run()`, `runCode()` and `context.run()` also
+to about 15 more seconds for the run to stop before returning the interrupted
+result, so a run can take up to about 15 seconds longer than `timeoutSeconds`
+(up to about 25 when an older sandbox cannot take the interrupt at once and the
+SDK keeps retrying it). A run already submitted to the sandbox but interrupted
+before it reached its kernel (the kernel still starting, or the run waiting in
+the sandbox behind a run from another client) ends at once with `process.reason` `'signaled'` and does
+not run; a TypeScript or JavaScript kernel that ignores the interrupt for 10
+seconds is killed, and the run normally ends `'signaled'` with the kernel's
+state lost (it can still return `'timed_out'` when the sandbox is slow to clean
+up the killed kernel).
+`interpreter.run()`, `runCode()` and `context.run()` also
 take a `signal`
 (an `AbortSignal`): aborting it closes the request in flight and rejects with
 the cancellation error (499, `REQUEST_CANCELLED`, see
@@ -1475,8 +1488,23 @@ try {
 ```
 
 A kernel that stops during a run returns the output produced so far with
-`result.process.reason === 'lost'`; its state is gone, and the next run starts
-a new kernel.
+`result.process.reason === 'lost'`; its state is gone. Context-free runs start
+a new kernel on the next run. An explicit context has ended: every later run in
+it, including one already waiting behind the lost run, throws
+`SessionEndedError` (410, `SESSION_ENDED`) until you delete the context and
+create it again:
+
+```ts
+import { SessionEndedError } from '@daytona/sdk/v2'
+
+try {
+  await context.run('console.log(state)')
+} catch (error) {
+  if (!(error instanceof SessionEndedError)) throw error
+  await context.close()
+  context = await sandbox.interpreter.createContext({ language: 'typescript' })
+}
+```
 
 ### Git
 

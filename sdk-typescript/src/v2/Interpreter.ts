@@ -18,7 +18,7 @@ import type {
   WaitResult,
 } from './types.js'
 import type * as toolbox from './gen/toolbox-types.js'
-import { DaytonaError, KernelUnavailableError, createDaytonaError } from './errors/DaytonaError.js'
+import { DaytonaError, KernelUnavailableError, SessionEndedError, UnsupportedOperationError, createDaytonaError } from './errors/DaytonaError.js'
 import { interpreterCode, interpreterLanguage, secondsToMs } from './ProcessWire.js'
 import { envelopeList, interpreterSessionFromWire, malformedResponse } from './toolboxModels.js'
 import { assertInternal, INTERNAL } from './internal.js'
@@ -38,8 +38,31 @@ const CONTEXT_OPTION_KEYS = optionKeys<InterpreterContextOptions>()({ language: 
 /** `/sessions` also lists the legacy shell kernel, which is not an interpreter context. */
 const SHELL_SESSION_KERNEL = 'shell'
 
-const INTERRUPT_GRACE_MS = 10_000
+/**
+ * How long the SDK waits for a code execution to stop after interrupting it:
+ * longer than the sandbox's own 10 s grace before it kills a TypeScript or
+ * JavaScript kernel that ignores the interrupt, so the caller gets that
+ * `signaled` result rather than a `timed_out` one. The sandbox ends the run
+ * only once the killed kernel is reaped, which usually takes a second or two
+ * but is bounded only at about 12 s more, so a stalled reap can still outlast
+ * this wait and the run is then reported `timed_out`.
+ */
+const INTERRUPT_GRACE_MS = 15_000
+/** How long an interrupt the sandbox refuses (an older sandbox, before the execution reached its kernel) keeps being retried. */
+const INTERRUPT_RETRY_WINDOW_MS = 10_000
 const INTERRUPT_RETRY_MS = 250
+/**
+ * The setup line of a run the sandbox ended `failed` because its context had
+ * ended: queued in an explicit context whose kernel exited, or that was
+ * deleted. The sandbox reports no error code for such a run, only this line.
+ */
+const CONTEXT_ENDED_LINE = /^code run failed: (?:interpreter context .+ has ended: |session .+ was deleted)/
+/**
+ * The setup line of a run the sandbox ended `failed` because its `cwd` or
+ * `env` differed from its context's, found once a concurrent run had created
+ * the language's shared context.
+ */
+const FIXED_BY_CONTEXT_LINE = /^code run failed: (?:cwd|env) on code executions is fixed when /
 
 type InterpreterTask<T> = (timeout: number | undefined) => Promise<T>
 
@@ -247,7 +270,7 @@ async function waitOrInterrupt(
   // Past the budget: interrupt the kernel (^C semantics). Whatever terminal
   // result reported by the API is returned as-is, even
   // when it lands after the caller's deadline — same as the Python SDK.
-  const interruptDeadline = Date.now() + INTERRUPT_GRACE_MS
+  const interruptDeadline = Date.now() + INTERRUPT_RETRY_WINDOW_MS
   let interrupted = false
   while (!interrupted && Date.now() < interruptDeadline) {
     throwIfAborted(signal, 'interpreter run')
@@ -297,17 +320,23 @@ async function collectResult(
 }
 
 /**
- * A code run that ended `failed`: the sandbox could not provision, start or
- * reach the kernel, so the code did not run. Its `setup` channel carries the
- * reason (as Python's `_setup_failure`).
+ * A code run that ended `failed`: the code did not run. Its `setup` channel
+ * carries the reason (as Python's `_setup_failure`): its context had ended
+ * (`SESSION_ENDED`); its `cwd` or `env` differed from the context's
+ * (`UNSUPPORTED_OPERATION`); or the sandbox could not provision, start or
+ * reach the kernel (`KERNEL_UNAVAILABLE`).
  */
-function setupFailure(processId: string, setup: string): KernelUnavailableError {
+function setupFailure(processId: string, setup: string): KernelUnavailableError | SessionEndedError | UnsupportedOperationError {
   const diagnostic = setup.trim() || 'the sandbox reported no setup diagnostic'
-  return new KernelUnavailableError(`the interpreter did not run the code (process ${processId}): ${diagnostic}`, {
-    statusCode: 503,
-    code: 'KERNEL_UNAVAILABLE',
-    source: 'SDK',
-  })
+  const message = `the interpreter did not run the code (process ${processId}): ${diagnostic}`
+  const lines = setup.split(/\r?\n/).map((line) => line.trim())
+  if (lines.some((line) => CONTEXT_ENDED_LINE.test(line))) {
+    return new SessionEndedError(message, { statusCode: 410, code: 'SESSION_ENDED', source: 'SDK' })
+  }
+  if (lines.some((line) => FIXED_BY_CONTEXT_LINE.test(line))) {
+    return new UnsupportedOperationError(message, { statusCode: 400, code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
+  }
+  return new KernelUnavailableError(message, { statusCode: 503, code: 'KERNEL_UNAVAILABLE', source: 'SDK' })
 }
 
 function timedOutInterpreterResult(): InterpreterResult {
@@ -448,12 +477,18 @@ export class InterpreterContext {
   }
 
   /**
-   * Execute code inside this interpreter context. Environment variables are
-   * set when the context is created. If the context vanished, the typed
-   * SESSION_NOT_FOUND error surfaces unchanged so the caller can recreate the
-   * context and decide what code, if any, is safe to rerun. A run the
-   * sandbox ended before the code reached a kernel throws
-   * `KernelUnavailableError`, as
+   * Execute code inside this interpreter context. The working directory and
+   * environment variables are set when the context is created: `cwd` cannot
+   * change the directory (omit it, or pass the context's own directory; a
+   * different one throws `UnsupportedOperationError` (400) and the code does
+   * not run). If the context vanished, the typed SESSION_NOT_FOUND error
+   * surfaces unchanged, and once its kernel exited (the run that was
+   * executing ends with `process.reason === 'lost'`) every later run throws
+   * `SessionEndedError` (SESSION_ENDED, 410) until the context is deleted and
+   * created again, so the caller can recreate the context and decide what
+   * code, if any, is safe to rerun. A run the sandbox ended before the code
+   * reached a kernel throws `KernelUnavailableError`, or `SessionEndedError`
+   * when the context ended while the run waited, as
    * {@link InterpreterService.run} describes.
    */
   public async run(code: string, options: InterpreterContextRunOptions = {}): Promise<InterpreterResult> {
@@ -585,8 +620,8 @@ export class InterpreterService {
 
   /**
    * Create an interpreter context: kernel state of its own. `cwd` and `env`
-   * apply to every run in it. See {@link run} for what the first use of a
-   * language installs.
+   * apply to every run in it and are fixed for its life: a run cannot change
+   * them. See {@link run} for what the first use of a language installs.
    */
   public async createContext(options: InterpreterContextOptions): Promise<InterpreterContext> {
     assertKnownOptions('InterpreterContextOptions', options, CONTEXT_OPTION_KEYS)
@@ -643,7 +678,18 @@ export class InterpreterService {
    * Rehydrated `kind:'code'` process handles can replay logs and wait/kill,
    * but they do not recreate this decomposed result on another worker.
    * A vanished explicit context surfaces the typed SESSION_NOT_FOUND
-   * error; callers decide whether to recreate the context and what to rerun.
+   * error (`SessionNotFoundError`, 404), and one whose kernel exited throws
+   * SESSION_ENDED (`SessionEndedError`, 410) until it is deleted and created
+   * again; callers decide whether to recreate the context and what to rerun.
+   *
+   * A context's working directory is fixed when it is created, like its
+   * environment: `cwd` sets it for an isolated run's throwaway context, and
+   * for a context-free run only when that run starts the language's shared
+   * context (the language's first context-free run). Against a context that already
+   * exists, `cwd` must be omitted or name that context's directory: a
+   * different one throws `UnsupportedOperationError` (400) and the code does
+   * not run. For another directory, create a context with
+   * `createContext({ cwd })`.
    *
    * **First run of a language.** The sandbox starts the language's kernel on
    * its first run, installing it when the image does not ship it: Python
@@ -656,13 +702,15 @@ export class InterpreterService {
    * use an image that ships `ipykernel` / `deno`. When the sandbox ends the
    * run before the code reaches a kernel (most often a kernel that could not
    * be installed or started), this throws `KernelUnavailableError` (503,
-   * source `SDK`) carrying the sandbox's setup diagnostic. The sandbox
-   * reports no error code for such a run: a context that is already gone
-   * when the run is submitted throws SESSION_NOT_FOUND as above, but one
-   * deleted while the run waits behind another run in it ends the run this
-   * way and throws this error. A kernel that stops during the run returns
-   * the output produced so far with `process.reason === 'lost'`; its state
-   * is gone and the next run starts a new kernel.
+   * source `SDK`) carrying the sandbox's setup diagnostic. A run that waited
+   * behind another run in an explicit context that ended meanwhile (its
+   * kernel exited, or the context was deleted) throws `SessionEndedError`
+   * (410, source `SDK`) carrying the sandbox's diagnostic instead. A kernel
+   * that stops during the run returns the output produced so far with
+   * `process.reason === 'lost'`; its state is gone. Context-free runs start
+   * a new kernel on the next run; an explicit context has ended, and every
+   * later run in it throws SESSION_ENDED until it is deleted and created
+   * again.
    *
    * A `code` that is not a string, or an empty `language`, throws
    * `BadRequestError` before any request.
@@ -714,7 +762,8 @@ export class InterpreterService {
         if (timeoutMs !== undefined && timeoutMs > 0 && remaining !== undefined && remaining <= 0) {
           throw createDaytonaError('interpreter run timed out while creating its isolated context', 408, 'REQUEST_TIMEOUT', 'SDK')
         }
-        return await runContext(this.bindContext(created.id, language), code, options.cwd, remaining, signal)
+        // The context was created in `cwd`; the run takes it from there.
+        return await runContext(this.bindContext(created.id, language), code, undefined, remaining, signal)
       } finally {
         await this.deleteContextBestEffort(cleanupId, this.queueFor(cleanupId))
       }

@@ -81,8 +81,24 @@ func (s *Interpreter) runIsolated(
 	isolated := execution
 	isolated.selection.id = bound.id
 	isolated.options.Env = nil
+	// The context was created in Cwd; the run takes it from there.
+	isolated.options.Cwd = ""
 	return s.runQueued(ctx, code, isolated)
 }
+
+const (
+	// codeInterruptGrace is how long a run is waited for after its interrupt:
+	// longer than the sandbox's own 10 s grace before it kills a TypeScript or
+	// JavaScript kernel that ignores the interrupt, so the caller gets that
+	// signaled result rather than a timed-out one. The sandbox ends the run only
+	// once the killed kernel is reaped, which usually takes a second or two but
+	// is bounded only at about 12 s more, so a stalled reap can still outlast
+	// this wait and the run is then reported timed out.
+	codeInterruptGrace = 15 * time.Second
+	// codeInterruptRetryWindow is how long an interrupt the sandbox refuses
+	// (an older sandbox, before the run reached its kernel) is retried.
+	codeInterruptRetryWindow = 10 * time.Second
+)
 
 func timedOutRunCodeResult() *RunCodeResult {
 	return &RunCodeResult{
@@ -106,12 +122,12 @@ func (s *Interpreter) waitCode(
 	if result.Reason != ProcessReasonTimedOut || result.ExitCode != nil {
 		return result, nil
 	}
-	deadline := s.now().Add(10 * time.Second)
+	deadline := s.now().Add(codeInterruptRetryWindow)
 	for s.now().Before(deadline) {
 		err := handle.Kill(ctx, &KillProcessOptions{Signal: ProcessSignalInterrupt})
 		switch {
 		case err == nil, errors.Is(err, ErrProcessTerminal):
-			return handle.Wait(ctx, &WaitProcessOptions{Timeout: 10 * time.Second})
+			return handle.Wait(ctx, &WaitProcessOptions{Timeout: codeInterruptGrace})
 		case errors.Is(err, ErrUnsupportedOperation):
 			waited, waitErr := handle.Wait(ctx, &WaitProcessOptions{Timeout: 250 * time.Millisecond})
 			if waitErr != nil {

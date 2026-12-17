@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"io"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -85,15 +86,39 @@ func (o *runCodeOutput) appendError(payload string) error {
 	return nil
 }
 
-// setupFailure is the error of a run that ended failed: the sandbox could not
-// provision, start or reach the kernel, so the code did not run.
+// contextEndedLine is the setup line of a run the sandbox ended failed because
+// its context had ended: queued in an explicit context whose kernel exited, or
+// that was deleted. The sandbox reports no error code for such a run.
+var contextEndedLine = regexp.MustCompile(
+	`^code run failed: (?:interpreter context .+ has ended: |session .+ was deleted)`)
+
+// fixedByContextLine is the setup line of a run the sandbox ended failed
+// because its cwd or env differed from its context's, found once a concurrent
+// run had created the language's shared context.
+var fixedByContextLine = regexp.MustCompile(`^code run failed: (?:cwd|env) on code executions is fixed when `)
+
+// setupFailure is the error of a run that ended failed, so the code did not
+// run: ErrSessionEnded when its context had ended, ErrUnsupportedOperation
+// when its cwd or env differed from the context's, else ErrKernelUnavailable
+// (the sandbox could not provision, start or reach the kernel).
 func (o *runCodeOutput) setupFailure(processID string) error {
-	diagnostic := strings.TrimSpace(o.setup.String())
+	setup := o.setup.String()
+	diagnostic := strings.TrimSpace(setup)
 	if diagnostic == "" {
 		diagnostic = "the sandbox reported no setup diagnostic"
 	}
-	return newSDKError(CodeKernelUnavailable, 503,
-		"the interpreter did not run the code (process "+processID+"): "+diagnostic)
+	message := "the interpreter did not run the code (process " + processID + "): " + diagnostic
+	var lines []string
+	for line := range strings.Lines(setup) {
+		lines = append(lines, strings.TrimSpace(line))
+	}
+	if slices.ContainsFunc(lines, contextEndedLine.MatchString) {
+		return newSDKError(CodeSessionEnded, 410, message)
+	}
+	if slices.ContainsFunc(lines, fixedByContextLine.MatchString) {
+		return newSDKError(CodeUnsupportedOperation, 400, message)
+	}
+	return newSDKError(CodeKernelUnavailable, 503, message)
 }
 
 // complete returns the result of a finished run, with the setup failure of a

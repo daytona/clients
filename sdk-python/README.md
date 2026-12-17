@@ -1687,14 +1687,20 @@ partial-success contract and reports those entries in the returned `errors`
 
 `sandbox.run_code()` is the root alias of `interpreter.run()`. Runs without an
 explicit context share one per-language interpreter state inside the sandbox,
-and that state's `env` is fixed when it is first created. Pass `isolated=True`
+and that state's `env` is fixed when it is first created (a later run with a
+different non-empty `env` raises `UnsupportedOperationError`). Pass `isolated=True`
 for a throwaway run or use `create_context(language=..., context_id=None,
 cwd=None, env=None)` / `connect_context()` / `list_contexts()` for an
 independent named context. Select a context with `run(..., context=...)`: a
 handle, its `to_json()` identity (an `InterpreterContextJSON`) or a context
 id with `language=`.
 A context's `run(code, *, cwd=None, timeout=None)` takes no `env`: set it when
-the context is created. If an explicit named
+the context is created. A context's working directory is fixed when it is
+created too: a run's `cwd` sets it only for an `isolated=True` run and for the
+context-free run that starts the language's shared state; against a context
+that already exists, a `cwd` other than the context's own directory raises
+`UnsupportedOperationError` and the code does not run (create a context with
+`create_context(cwd=...)` for another directory). If an explicit named
 context vanished, `interpreter.run(..., context=...)` / `context.run()` surface
 the typed `SessionNotFoundError`; recreate the context yourself and decide what
 to rerun. `timeout=` is enforced client-side **(seconds)** and covers the
@@ -1707,10 +1713,17 @@ and an isolated run whose context creation used up the budget raises
 `RequestTimeoutError` without running the code (both 408, `REQUEST_TIMEOUT`;
 the throwaway context is deleted, best effort, either way). When the budget
 runs out during the run, the SDK interrupts the kernel (like ^C) and waits up
-to about 10 more seconds for the run to stop before returning the interrupted
-result, so a run can take up to about 10 seconds longer than `timeout` (up to
-about 20 when the sandbox cannot take the interrupt at once and the SDK keeps
-retrying it). Cancelling the task that awaits a run (`AsyncDaytona`) closes the request in flight without
+to about 15 more seconds for the run to stop before returning the interrupted
+result, so a run can take up to about 15 seconds longer than `timeout` (up to
+about 25 when an older sandbox cannot take the interrupt at once and the SDK
+keeps retrying it). A run already submitted to the sandbox but interrupted
+before it reached its kernel (the kernel still starting, or the run waiting in
+the sandbox behind a run from another client) ends at once with `process.reason == "signaled"` and does
+not run; a TypeScript or JavaScript kernel that ignores the interrupt for 10
+seconds is killed, and the run normally ends `signaled` with the kernel's
+state lost (it can still return `timed_out` when the sandbox is slow to clean
+up the killed kernel).
+Cancelling the task that awaits a run (`AsyncDaytona`) closes the request in flight without
 interrupting the kernel, so code that started keeps running there; a run
 waiting behind another in the same context leaves the queue without starting.
 Results are split into `results[]`, `logs{stdout,stderr}`,
@@ -1738,8 +1751,21 @@ except KernelUnavailableError as error:
 ```
 
 A kernel that stops during a run returns the output produced so far with
-`result.process.reason == "lost"`; its state is gone, and the next run starts a
-new kernel.
+`result.process.reason == "lost"`; its state is gone. Context-free runs start a
+new kernel on the next run. An explicit context has ended: every later run in
+it, including one already waiting behind the lost run, raises
+`SessionEndedError` (410, `SESSION_ENDED`) until you delete the context and
+create it again:
+
+```python
+from daytona.v2 import SessionEndedError
+
+try:
+    context.run("print(state)")
+except SessionEndedError:
+    context.close()
+    context = sandbox.interpreter.create_context(language="python")
+```
 
 ### Git
 
