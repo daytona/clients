@@ -76,7 +76,6 @@ from ..common.errors import (
     DaytonaError,
     DaytonaNotFoundError,
     DaytonaQueueTimeoutError,
-    DaytonaRateLimitError,
     DaytonaSpotEvictedError,
     DaytonaTimeoutError,
     DaytonaValidationError,
@@ -965,6 +964,9 @@ class Sandbox(SandboxDto):
     def start(self, timeout: float | None = 60):
         """Starts the Sandbox and waits for it to be ready.
 
+        Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+        default 60-second timeout. Pass a longer timeout for VM Sandboxes.
+
         Args:
             timeout (float | None): Maximum time to wait in seconds. 0 means no timeout. Default is 60 seconds.
 
@@ -974,7 +976,7 @@ class Sandbox(SandboxDto):
         Example:
             ```python
             sandbox = daytona.get("my-sandbox-id")
-            sandbox.start(timeout=40)  # Wait up to 40 seconds
+            sandbox.start(timeout=300)  # VM Sandboxes can take minutes to resume
             print("Sandbox started successfully")
             ```
         """
@@ -1767,16 +1769,22 @@ class Sandbox(SandboxDto):
     @intercept_errors(message_prefix="Failed to create snapshot: ")
     @with_timeout()
     @with_instrumentation()
-    def create_snapshot(self, name: str, timeout: float | None = 60) -> None:
+    def create_snapshot(self, name: str, timeout: float | None = 60, include_memory: bool = False) -> None:
         """Creates a snapshot from the current state of the Sandbox.
 
-        This captures the Sandbox's filesystem into a reusable snapshot that can be
-        used to create new Sandboxes. The Sandbox will temporarily enter a
-        'snapshotting' state and return to its previous state when complete.
+        The snapshot captures the Sandbox's filesystem and can be used to create new
+        Sandboxes. The Sandbox temporarily enters the 'snapshotting' state and
+        returns to its previous state when complete.
+
+        Set `include_memory=True` to also capture memory. This requires a running
+        Windows or Linux VM Sandbox without a GPU. Container Sandboxes do not
+        support memory snapshots. For a filesystem-only snapshot (the default),
+        a VM Sandbox generally has to be stopped first.
 
         Args:
             name (str): Name for the new snapshot.
             timeout (float | None): Maximum time to wait in seconds. 0 means no timeout. Default is 60 seconds.
+            include_memory (bool): Whether to also capture the Sandbox's memory. Defaults to False.
 
         Raises:
             DaytonaError: If the snapshot operation fails or times out.
@@ -1786,11 +1794,14 @@ class Sandbox(SandboxDto):
             sandbox = daytona.get("my-sandbox")
             sandbox.create_snapshot("my-snapshot")
             print("Snapshot created successfully")
+
+            # Running VM Sandbox, with memory
+            sandbox.create_snapshot("my-memory-snapshot", timeout=300, include_memory=True)
             ```
         """
         response = self._sandbox_api.create_sandbox_snapshot(
             self.id,
-            CreateSandboxSnapshot(name=name),
+            CreateSandboxSnapshot(name=name, include_memory=include_memory),
             _request_timeout=http_timeout(timeout),
         )
         self.__process_sandbox_dto(response)
@@ -1997,8 +2008,8 @@ class Sandbox(SandboxDto):
         The wait subscribes to the sandbox's state events for its own duration only. Polls are a safety
         net: slow while events are flowing, backing off from 1 s to 10 s while they are not (connection
         down, or subscription rejected by the server, including past its per-socket limit), and fast
-        only without a subscription (see ``internal.wait_poll``). A rate-limited poll does not fail the wait: the next
-        one waits at least the current interval, the fallback backoff and ``Retry-After``.
+        only without a subscription (see ``internal.wait_poll``). After HTTP 429, 502, 503 or 504,
+        the next poll waits at least the current interval, the fallback backoff and ``Retry-After``.
 
         Args:
             target_states: States that indicate success.
@@ -2042,15 +2053,17 @@ class Sandbox(SandboxDto):
                 state_resolved.set()
                 wake.set()
 
-        def _poll() -> wait_poll.RateLimited | None:
-            """Reads the sandbox; a rate limit does not fail the wait and is returned instead."""
+        def _poll() -> wait_poll.PollRetry | None:
+            """Read the sandbox or return a retry if the read confirmed nothing."""
             try:
                 if safe_refresh:
                     _ = self.__refresh_data_safe()
                 else:
                     self.refresh_data()
-            except DaytonaRateLimitError as e:
-                return wait_poll.RateLimited(wait_poll.retry_after_seconds(e.headers))
+            except DaytonaError as e:
+                if not wait_poll.is_retryable(e):
+                    raise
+                return wait_poll.PollRetry(wait_poll.retry_after_seconds(e.headers))
             return None
 
         def _error_message() -> str:
@@ -2099,11 +2112,11 @@ class Sandbox(SandboxDto):
 
             # Unless skipped, the first poll runs immediately: it closes the race between subscribing
             # and the state change.
-            rate_limited = None if skip_first_read else _poll()
-            if rate_limited is None:
+            retry = None if skip_first_read else _poll()
+            if retry is None:
                 self._raise_destroyed_wait_error(target_states)
                 _waiter(self.state)
-            # else: a rate-limited read confirmed nothing; neither resolve nor fail on the cached state.
+            # A failed read confirmed nothing; neither resolve nor fail on the cached state.
             if not state_resolved.is_set():
                 # A wake (rejection) that came during the read is covered by it.
                 wake.clear()
@@ -2115,16 +2128,15 @@ class Sandbox(SandboxDto):
                 # Re-evaluated every iteration: the connection may come up (or drop) mid-wait.
                 subscribed = bool(sub_id)
                 event_backed = subscribed and self._event_backed()
-                if event_backed and rate_limited is None:
+                if event_backed and retry is None:
                     # Back on events: a later fallback starts its backoff over.
                     fallback_poll_interval = wait_poll.FALLBACK_POLL_INTERVAL
                 poll_interval = wait_poll.poll_interval(
                     subscribed, event_backed, fast_poll_interval, fallback_poll_interval
                 )
-                if rate_limited is not None:
-                    # Rate limited, in any mode: back off, and never sooner than the server asks.
-                    poll_interval = wait_poll.rate_limited_poll_interval(
-                        poll_interval, fallback_poll_interval, rate_limited.retry_after
+                if retry is not None:
+                    poll_interval = wait_poll.retry_poll_interval(
+                        poll_interval, fallback_poll_interval, retry.retry_after
                     )
                     fallback_poll_interval = wait_poll.next_fallback_poll_interval(fallback_poll_interval)
                 _ = _wait_for_wake(wake, poll_interval)
@@ -2132,19 +2144,18 @@ class Sandbox(SandboxDto):
                     break
                 wake.clear()
 
-                rate_limited = _poll()
-                if rate_limited is None:
+                retry = _poll()
+                if retry is None:
                     self._raise_destroyed_wait_error(target_states)
-                    # The cached state may already be a target or error state that only a rate-limited
-                    # first read left unconfirmed; this read confirms it.
+                    # This read confirms any cached target or error the first read could not confirm.
                     _waiter(self.state)
                 if not state_resolved.is_set():
                     # A wake that came during the read is covered by it: the next delay is chosen now, for
                     # whatever the wait's condition is after the read.
                     wake.clear()
 
-                # A rate-limited poll advances the backoff once, when the next delay is chosen.
-                if subscribed and not event_backed and rate_limited is None:
+                # A retry advances the backoff once, when the next delay is chosen.
+                if subscribed and not event_backed and retry is None:
                     fallback_poll_interval = wait_poll.next_fallback_poll_interval(fallback_poll_interval)
                 if time.monotonic() - poll_start > wait_poll.FAST_POLL_PERIOD:
                     fast_poll_interval = wait_poll.next_fast_poll_interval(fast_poll_interval)

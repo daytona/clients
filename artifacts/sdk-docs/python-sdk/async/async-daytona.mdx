@@ -384,6 +384,9 @@ async def start(sandbox: AsyncSandbox, timeout: float = 60) -> None
 
 Starts a Sandbox and waits for it to be ready.
 
+Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+default 60-second timeout. Pass a longer timeout for VM Sandboxes.
+
 **Arguments**:
 
 - `sandbox` _Sandbox_ - The Sandbox to start.
@@ -394,6 +397,14 @@ Starts a Sandbox and waits for it to be ready.
 **Raises**:
 
 - `DaytonaError` - If timeout is negative; If Sandbox fails to start or times out
+  
+
+**Example**:
+
+```python
+sandbox = await daytona.get("my-sandbox-id")
+await daytona.start(sandbox, timeout=300)  # VM Sandboxes can take minutes to resume
+```
 
 #### AsyncDaytona.stop
 

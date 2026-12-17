@@ -735,8 +735,14 @@ module Daytona
 
     # Starts the Sandbox and waits for it to be ready.
     #
+    # Resuming a Windows or Linux VM Sandbox can take minutes, longer than the default 60 seconds.
+    # Pass a longer timeout for VM Sandboxes.
+    #
     # @param timeout [Numeric] Maximum wait time in seconds (defaults to 60 s).
     # @return [void]
+    #
+    # @example
+    #   sandbox.start(300)  # VM Sandboxes can take minutes to resume
     def start(timeout = DEFAULT_TIMEOUT)
       with_timeout(
         timeout:,
@@ -912,18 +918,32 @@ module Daytona
     end
 
     # Creates a snapshot from the current state of the Sandbox.
+    #
+    # The snapshot captures the Sandbox's filesystem and can be used to create new Sandboxes.
+    # With +include_memory+, it also captures the Sandbox's memory.
     # The Sandbox will temporarily enter a 'snapshotting' state and return to its previous state when complete.
+    #
+    # Memory snapshots require a running Windows or Linux VM Sandbox without a GPU.
+    # Container Sandboxes do not support memory snapshots. For a filesystem-only snapshot
+    # (the default), a VM Sandbox generally has to be stopped first.
     #
     # @param name [String] Name for the new snapshot
     # @param timeout [Numeric] Maximum wait time in seconds (defaults to 60 s)
+    # @param include_memory [Boolean] Whether to also capture the Sandbox's memory (defaults to false)
     # @return [void]
-    def create_snapshot(name:, timeout: DEFAULT_TIMEOUT)
+    #
+    # @example Filesystem only
+    #   sandbox.create_snapshot(name: 'my-snapshot')
+    #
+    # @example Running VM Sandbox, with memory
+    #   sandbox.create_snapshot(name: 'my-vm-snapshot', timeout: 300, include_memory: true)
+    def create_snapshot(name:, timeout: DEFAULT_TIMEOUT, include_memory: false)
       with_timeout(
         timeout:,
         message: "Sandbox #{id} snapshot failed within the #{timeout} seconds timeout period",
         setup: proc {
-          response = sandbox_api.create_sandbox_snapshot(id, DaytonaApiClient::CreateSandboxSnapshot.new(name:))
-          process_response(response)
+          request = DaytonaApiClient::CreateSandboxSnapshot.new(name:, include_memory:)
+          process_response(sandbox_api.create_sandbox_snapshot(id, request))
         }
       ) { |deadline| wait_for_snapshot_complete(deadline) }
     end
@@ -1395,13 +1415,13 @@ module Daytona
 
           raise Sdk::TimeoutError, deadline.message if deadline&.expired?
 
-          retry_after = poll_rate_limited do
-            poll_refresh(safe: safe_refresh, http_timeout: deadline&.remaining, deadline:, raise_rate_limit: true)
+          retry_after = poll_with_backoff do
+            poll_refresh(safe: safe_refresh, http_timeout: deadline&.remaining, deadline:, raise_retryable: true)
           end
           # A rejection that arrived during this read needs no read of its own: this one covers it, and the next
           # interval, chosen below, is the fallback.
           mutex.synchronize { read_now = false }
-          # A rate-limited read saw nothing: the cached state (an operation's error response, say) decides nothing.
+          # A retryable failure confirms nothing about the cached state, even if the operation returned an error state.
           raise_destroyed_lifecycle_error_if_needed(target_strings) unless retry_after
 
           mutex.synchronize do
@@ -1464,11 +1484,11 @@ module Daytona
     end
 
     # @param api [DaytonaApiClient::SandboxApi] sandbox_api, or a copy of it with an HTTP timeout
-    # @param raise_rate_limit [Boolean] Raise a 429 instead of swallowing it
-    def refresh_data_safe(api = sandbox_api, raise_rate_limit: false)
+    # @param raise_retryable [Boolean] Propagate retryable poll errors so the wait can back off
+    def refresh_data_safe(api = sandbox_api, raise_retryable: false)
       refresh_through(api)
     rescue DaytonaApiClient::ApiError => e
-      raise if raise_rate_limit && e.code == 429
+      raise if raise_retryable && RETRYABLE_POLL_STATUSES.include?(e.code)
 
       apply_state(DaytonaApiClient::SandboxState::DESTROYED) if e.code == 404
     rescue StandardError # rubocop:disable Lint/SuppressedException
@@ -1491,12 +1511,12 @@ module Daytona
     # @param safe [Boolean] Swallow errors as #refresh_data_safe does, a timed out request included
     # @param http_timeout [Numeric, nil] Most seconds the request may take; nil leaves the API client's timeout
     # @param deadline [WaitDeadline, nil] Deadline that http_timeout is the time left on, if any
-    # @param raise_rate_limit [Boolean] Raise a 429 even when +safe+ (the wait backs off on it)
+    # @param raise_retryable [Boolean] Propagate retryable poll errors even when +safe+
     # @return [void]
     # @raise [Daytona::Sdk::TimeoutError] If safe is false and the request times out at the deadline
-    def poll_refresh(safe:, http_timeout:, deadline: nil, raise_rate_limit: false)
+    def poll_refresh(safe:, http_timeout:, deadline: nil, raise_retryable: false)
       api = http_timeout ? sandbox_api_with_timeout(http_timeout) : sandbox_api
-      safe ? refresh_data_safe(api, raise_rate_limit:) : refresh_through(api)
+      safe ? refresh_data_safe(api, raise_retryable:) : refresh_through(api)
     rescue DaytonaApiClient::ApiError => e
       raise unless deadline && deadline_timed_out?(e, http_timeout)
 
@@ -1573,7 +1593,7 @@ module Daytona
     # @param subscription [Hash] { id: String, nil }
     # @param fast_poll_interval [Float] The polling-only cadence, used as is when the wait holds no subscription
     # @return [Float] Seconds until the next poll
-    # @param retry_after [Float, nil] nil unless the poll was rate limited; then the seconds Retry-After asks
+    # @param retry_after [Float, nil] nil unless the poll failed with a retryable status; then the seconds Retry-After asks
     #   for (0 without one)
     def next_poll_interval(subscription:, fast_poll_interval:, backoff: { interval: FALLBACK_POLL_INTERVAL },
                            retry_after: nil)
@@ -1582,7 +1602,7 @@ module Daytona
       delay = mode_poll_interval(mode, fast_poll_interval, backoff)
       return delay unless retry_after
 
-      rate_limited_poll_interval(mode, delay, fallback, backoff, retry_after)
+      retry_poll_interval(mode, delay, fallback, backoff, retry_after)
     end
 
     # @return [Symbol] :unsubscribed, :event_backed or :fallback (subscribed, but no events come)
@@ -1607,10 +1627,11 @@ module Daytona
       end
     end
 
-    # After a 429, in any mode: no sooner than the mode's interval, the fallback interval or Retry-After, and the
-    # fallback backoff advances one step, so repeated 429s back off even without a subscription. When
-    # Retry-After decides, it gets up to 20 % more, so waits that got the same header do not retry together.
-    def rate_limited_poll_interval(mode, delay, fallback, backoff, retry_after)
+    # After a 429, 502, 503 or 504, in any mode: no sooner than the mode's interval, the fallback interval or
+    # Retry-After, and the fallback backoff advances one step, so repeated failures back off even without a
+    # subscription. When Retry-After decides, it gets up to 20 % more, so waits that got the same header do not
+    # retry together.
+    def retry_poll_interval(mode, delay, fallback, backoff, retry_after)
       delay = [delay, jittered(fallback)].max unless mode == :fallback
       backoff[:interval] = grown_fallback(fallback)
       return delay unless retry_after > delay
@@ -1624,15 +1645,14 @@ module Daytona
     # @return [Float] +interval+ with up to POLL_JITTER either way
     def jittered(interval) = interval * (1 + (POLL_JITTER * ((2 * poll_jitter_random) - 1)))
 
-    # Runs a wait's poll. A 429 does not end the wait: the next poll comes no sooner than the server's
-    # Retry-After, nor than the regular interval.
+    # Rate limits and transient gateway errors trigger backoff instead of ending the wait.
     #
-    # @return [Float, nil] nil unless rate limited; otherwise the seconds Retry-After asks for (0 without one)
-    def poll_rate_limited
+    # @return [Float, nil] nil on success; otherwise the seconds Retry-After asks for (0 without one)
+    def poll_with_backoff
       yield
       nil
     rescue DaytonaApiClient::ApiError => e
-      raise unless e.code == 429
+      raise unless RETRYABLE_POLL_STATUSES.include?(e.code)
 
       retry_after_seconds(e.response_headers)
     end
@@ -1787,6 +1807,9 @@ module Daytona
 
     FALLBACK_POLL_MAX_INTERVAL = 10.0
     private_constant :FALLBACK_POLL_MAX_INTERVAL
+
+    RETRYABLE_POLL_STATUSES = [429, 502, 503, 504].freeze
+    private_constant :RETRYABLE_POLL_STATUSES
 
     # A longer Retry-After is capped: the wait's own timeout still decides.
     MAX_RETRY_AFTER = 60.0

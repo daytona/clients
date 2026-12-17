@@ -201,9 +201,15 @@ module Daytona
 
     # Starts a Sandbox and waits for it to be ready.
     #
+    # Resuming a Windows or Linux VM Sandbox can take minutes, longer than the default 60 seconds.
+    # Pass a longer timeout for VM Sandboxes.
+    #
     # @param sandbox [Daytona::Sandbox]
     # @param timeout [Numeric] Maximum wait time in seconds (defaults to 60 s).
     # @return [void]
+    #
+    # @example
+    #   daytona.start(sandbox, 300)  # VM Sandboxes can take minutes to resume
     def start(sandbox, timeout = Sandbox::DEFAULT_TIMEOUT) = sandbox.start(timeout)
 
     # Stops a Sandbox and waits for it to be stopped.

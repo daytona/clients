@@ -16,11 +16,13 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	apiclient "github.com/daytona/clients/api-client-go"
 	"github.com/daytona/clients/sdk-go/pkg/common"
 	"github.com/daytona/clients/sdk-go/pkg/errors"
+	"github.com/daytona/clients/sdk-go/pkg/options"
 	"github.com/daytona/clients/sdk-go/pkg/types"
 	toolbox "github.com/daytona/clients/toolbox-api-client-go"
 	"github.com/stretchr/testify/assert"
@@ -642,6 +644,61 @@ func TestWaitPollScheduleFallbackBacksOff(t *testing.T) {
 	})
 }
 
+func TestSandboxWaitBacksOffOnGatewayErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		run     func(*Sandbox, context.Context) error
+		pending apiclient.SandboxState
+		target  apiclient.SandboxState
+	}{
+		{"start", (*Sandbox).Start, apiclient.SANDBOXSTATE_STARTING, apiclient.SANDBOXSTATE_STARTED},
+		{"pause", (*Sandbox).Pause, apiclient.SANDBOXSTATE_PAUSING, apiclient.SANDBOXSTATE_PAUSED},
+		{"stop", (*Sandbox).Stop, apiclient.SANDBOXSTATE_ERROR, apiclient.SANDBOXSTATE_STOPPED},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				stubWaitForStatePollRandom(t, 0.5)
+				var posts int
+				var delays []time.Duration
+				last := time.Now()
+				cfg := apiclient.NewConfiguration()
+				cfg.HTTPClient = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+					w := httptest.NewRecorder()
+					if r.Method == http.MethodPost {
+						posts++
+						writeJSONResponse(t, w, http.StatusOK, testSandboxPayload("sb", "sandbox", tc.pending))
+						return w.Result(), nil
+					}
+					delays = append(delays, time.Since(last))
+					last = time.Now()
+					switch len(delays) {
+					case 1:
+						w.Header().Set("Content-Type", "text/html")
+						w.WriteHeader(http.StatusBadGateway)
+						_, err := w.WriteString("<html>Bad Gateway</html>")
+						require.NoError(t, err)
+					case 2:
+						w.Header().Set("Retry-After", "3")
+						w.WriteHeader(http.StatusServiceUnavailable)
+					case 3:
+						w.WriteHeader(http.StatusGatewayTimeout)
+					default:
+						writeJSONResponse(t, w, http.StatusOK, testSandboxPayload("sb", "sandbox", tc.target))
+					}
+					return w.Result(), nil
+				})}
+				client := &Client{apiClient: apiclient.NewAPIClient(cfg)}
+				sandbox := newSandboxForTest(client, "sb", "sandbox", apiclient.SANDBOXSTATE_STARTED, "us", 0, -1, false, nil)
+
+				require.NoError(t, tc.run(sandbox, t.Context()))
+				assert.Equal(t, tc.target, sandbox.currentState())
+				assert.Equal(t, 1, posts)
+				assert.Equal(t, []time.Duration{0, time.Second, 3300 * time.Millisecond, 2250 * time.Millisecond}, delays)
+			})
+		})
+	}
+}
+
 func TestStopAppliesStopResponseWithoutRefresh(t *testing.T) {
 	tests := []struct {
 		name     string
@@ -1038,7 +1095,11 @@ func TestSandboxForkAndSnapshot(t *testing.T) {
 		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			switch r.Method {
 			case http.MethodPost:
-				w.WriteHeader(http.StatusOK)
+				var req apiclient.CreateSandboxSnapshot
+				assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+				assert.Equal(t, "snap-name", req.Name)
+				assert.False(t, req.GetIncludeMemory())
+				writeJSONResponse(t, w, http.StatusOK, testSandboxPayload("sb", "sandbox", apiclient.SANDBOXSTATE_SNAPSHOTTING))
 			case http.MethodGet:
 				getCount++
 				state := apiclient.SANDBOXSTATE_SNAPSHOTTING
@@ -1055,6 +1116,22 @@ func TestSandboxForkAndSnapshot(t *testing.T) {
 		client := createTestClientWithServer(t, server)
 		sandbox := newSandboxForTest(client, "sb", "sandbox", apiclient.SANDBOXSTATE_STARTED, "us", 0, -1, false, nil)
 		require.NoError(t, sandbox.CreateSnapshotWithTimeout(context.Background(), "snap-name", 2*time.Second))
+		assert.Equal(t, apiclient.SANDBOXSTATE_STARTED, sandbox.currentState())
+	})
+
+	t.Run("create snapshot includes memory when requested", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var req apiclient.CreateSandboxSnapshot
+			assert.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+			assert.Equal(t, "with-memory", req.Name)
+			assert.True(t, req.GetIncludeMemory())
+			writeJSONResponse(t, w, http.StatusOK, testSandboxPayload("sb", "sandbox", apiclient.SANDBOXSTATE_STARTED))
+		}))
+		defer server.Close()
+
+		client := createTestClientWithServer(t, server)
+		sandbox := newSandboxForTest(client, "sb", "sandbox", apiclient.SANDBOXSTATE_STARTED, "us", 0, -1, false, nil)
+		require.NoError(t, sandbox.CreateSnapshot(t.Context(), "with-memory", options.WithIncludeMemory(true)))
 	})
 }
 

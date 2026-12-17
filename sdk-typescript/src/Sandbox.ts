@@ -63,7 +63,7 @@ import { WithInstrumentation } from './utils/otel.decorator'
 import { EventSubscriptionManager } from './utils/EventSubscriptionManager'
 import { SUBSCRIPTION_REJECTED_EVENT } from './utils/EventDispatcher'
 import { buildSignedFileUrl } from './utils/fileUrlSigning'
-import { WaitPollCadence, isRateLimitError, retryAfterMs } from './utils/WaitPolling'
+import { WaitPollCadence, isRetryablePollError, retryAfterMs } from './utils/WaitPolling'
 import { checkNodeRdma, SandboxNode } from './SandboxNode'
 import type { ExecuteResponse } from './types/ExecuteResponse'
 
@@ -688,6 +688,8 @@ export class Sandbox {
    * Start the Sandbox.
    *
    * This method starts the Sandbox and waits for it to be ready.
+   * Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+   * default 60-second timeout. Pass a longer timeout for VM Sandboxes.
    *
    * @param {number} [timeout] - Maximum time to wait in seconds. 0 means no timeout.
    *                            Defaults to 60-second timeout.
@@ -695,8 +697,8 @@ export class Sandbox {
    * @throws {DaytonaError} - `DaytonaError` - If Sandbox fails to start or times out
    *
    * @example
-   * const sandbox = await daytona.getCurrentSandbox('my-sandbox');
-   * await sandbox.start(40);  // Wait up to 40 seconds
+   * const sandbox = await daytona.get('my-sandbox');
+   * await sandbox.start(300);  // VM Sandboxes can take minutes to resume
    * console.log('Sandbox started successfully');
    */
   @WithInstrumentation()
@@ -853,13 +855,19 @@ export class Sandbox {
   /**
    * Creates a snapshot from the current state of the Sandbox.
    *
-   * This captures the Sandbox's filesystem into a reusable snapshot that can be
-   * used to create new Sandboxes. The Sandbox will temporarily enter a
-   * 'snapshotting' state and return to its previous state when complete.
+   * The snapshot captures the Sandbox's filesystem and can be used to create new
+   * Sandboxes. With `includeMemory`, it also captures the Sandbox's memory.
+   * The Sandbox temporarily enters the 'snapshotting' state and returns to
+   * its previous state when complete.
+   *
+   * Memory snapshots require a running Windows or Linux VM Sandbox without a GPU.
+   * Container Sandboxes do not support memory snapshots. For a filesystem-only
+   * snapshot (the default), a VM Sandbox generally has to be stopped first.
    *
    * @param {string} name - Name for the new snapshot
    * @param {number} [timeout] - Maximum time to wait in seconds. 0 means no timeout.
    *                            Defaults to 60-second timeout.
+   * @param {boolean} [includeMemory] - Whether to also capture the Sandbox's memory. Defaults to false.
    * @returns {Promise<void>}
    * @throws {DaytonaInvalidArgumentError} - If timeout is a negative number
    * @throws {DaytonaError} - If the snapshot operation fails or times out
@@ -868,15 +876,19 @@ export class Sandbox {
    * const sandbox = await daytona.get('my-sandbox');
    * await sandbox.createSnapshot('my-snapshot');
    * console.log('Snapshot created successfully');
+   *
+   * @example
+   * // Running VM Sandbox, with memory
+   * await sandbox.createSnapshot('my-memory-snapshot', 300, true);
    */
   @WithInstrumentation()
-  public async createSnapshot(name: string, timeout = 60): Promise<void> {
+  public async createSnapshot(name: string, timeout = 60, includeMemory = false): Promise<void> {
     if (timeout < 0) {
       throw new DaytonaInvalidArgumentError('Timeout must be a non-negative number')
     }
 
     const startTime = Date.now()
-    const req: CreateSandboxSnapshot = { name }
+    const req: CreateSandboxSnapshot = { name, includeMemory }
     const response = await this.sandboxApi.createSandboxSnapshot(this.id, req, undefined, {
       timeout: timeout * 1000,
     })
@@ -1902,8 +1914,8 @@ export class Sandbox {
             refreshed = true
           }
         } catch (error) {
-          if (isRateLimitError(error)) {
-            // Rate limited, in any mode: back off (see WaitPollCadence.rateLimited).
+          if (isRetryablePollError(error)) {
+            // Rate limited or a 502/503/504, in any mode: back off (see WaitPollCadence.rateLimited).
             if (!settled) {
               const { subscribed, eventBacked } = pollMode()
               schedulePoll(cadence.rateLimited(subscribed, eventBacked, fastPollInterval, retryAfterMs(error)))
@@ -2119,14 +2131,12 @@ export class Sandbox {
    * Refreshes the Sandbox data from the API, but does not throw an error if the sandbox has been deleted.
    * Instead, it sets the state to destroyed.
    *
-   * @returns {Promise<void>}
-   */
-  /**
+   * @param rethrowRetryable - Let the poll loop back off on rate limits and gateway errors.
    * @returns true when the refresh produced authoritative state (success, or 404
-   *          mapped to DESTROYED); false when a transient error was swallowed and
+   *          mapped to DESTROYED); false when an error was swallowed and
    *          the cached state is stale.
    */
-  private async refreshDataSafe(rethrowRateLimit = false): Promise<boolean> {
+  private async refreshDataSafe(rethrowRetryable = false): Promise<boolean> {
     try {
       await this.refreshData()
       return true
@@ -2135,11 +2145,10 @@ export class Sandbox {
         this.applyState(SandboxState.DESTROYED)
         return true
       }
-      if (rethrowRateLimit && isRateLimitError(error)) {
+      if (rethrowRetryable && isRetryablePollError(error)) {
         throw error
       }
-      // Other errors are deliberately swallowed (parity with main): transient
-      // failures (e.g. 502) mid-poll must not abort stop()/delete() waits.
+      // Other errors must not abort stop()/delete() waits.
       return false
     }
   }

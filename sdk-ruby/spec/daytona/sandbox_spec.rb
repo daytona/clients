@@ -1203,6 +1203,19 @@ RSpec.describe Daytona::Sandbox do
 
       expect(sandbox_api).to have_received(:create_sandbox_snapshot) do |_id, request|
         expect(request.name).to eq('snap-1')
+        expect(request.include_memory).to be(false)
+      end
+    end
+
+    it 'includes memory when requested with a custom timeout' do
+      allow(sandbox_api).to receive(:create_sandbox_snapshot).and_return(build_sandbox_dto(state: 'snapshotting'))
+      allow(sandbox_api).to receive(:get_sandbox).and_return(build_sandbox_dto(state: 'started'))
+
+      sandbox.create_snapshot(name: 'vm-snapshot', timeout: 300, include_memory: true)
+
+      expect(sandbox_api).to have_received(:create_sandbox_snapshot) do |_id, request|
+        expect(request.name).to eq('vm-snapshot')
+        expect(request.include_memory).to be(true)
       end
     end
   end
@@ -1271,6 +1284,81 @@ RSpec.describe Daytona::Sandbox do
         .to output(/DEPRECATION.*experimental_fork/).to_stderr
 
       expect(sandbox).to have_received(:fork).with(name: 'my-fork', timeout: 5)
+    end
+  end
+
+  describe 'transient gateway errors during state waits' do
+    let(:times) { [] }
+    let(:bad_gateway) do
+      DaytonaApiClient::ApiError.new(code: 502, response_headers: { 'Content-Type' => 'text/html' },
+                                     response_body: '<html>Bad Gateway</html>')
+    end
+
+    before do
+      allow(Timeout).to receive(:timeout) { |*_args, &block| block.call }
+      allow(subscription_manager).to receive(:subscribe).and_return(nil)
+      allow(sandbox).to receive(:poll_jitter_random).and_return(0.5)
+    end
+
+    def stub_reads(*responses)
+      clock = stub_wait_clock
+      allow(sandbox_api).to receive(:get_sandbox) do
+        times << clock.call
+        response = responses.shift
+        raise response if response.is_a?(DaytonaApiClient::ApiError)
+
+        build_sandbox_dto(state: response)
+      end
+    end
+
+    it 'backs off on 502, 503 and 504 during start and honors Retry-After' do
+      allow(sandbox_api).to receive(:start_sandbox).and_return(build_sandbox_dto(state: 'pending'))
+      unavailable = DaytonaApiClient::ApiError.new(code: 503, response_headers: { 'Retry-After' => '10' })
+      stub_reads(bad_gateway, unavailable, DaytonaApiClient::ApiError.new(code: 504), 'started')
+
+      sandbox.start(60)
+
+      expect(times).to eq([0.0, 1.0, 12.0, 14.25])
+      expect(sandbox.state).to eq('started')
+      expect(sandbox_api).to have_received(:start_sandbox).once
+    end
+
+    it 'caps backoff at the start deadline and preserves the timeout when the final read fails' do
+      allow(sandbox_api).to receive(:start_sandbox).and_return(build_sandbox_dto(state: 'pending'))
+      stub_reads(bad_gateway, bad_gateway, bad_gateway)
+
+      expect { sandbox.start(2) }.to raise_error(Daytona::Sdk::TimeoutError, /failed to become ready/)
+      expect(times).to eq([0.0, 1.0, 2.0])
+    end
+
+    it 'backs off on a 502 during pause' do
+      allow(sandbox_api).to receive(:pause_sandbox).and_return(build_sandbox_dto(state: 'pausing'))
+      stub_reads(bad_gateway, 'paused')
+
+      sandbox.pause(timeout: 30)
+
+      expect(times).to eq([0.0, 1.0])
+      expect(sandbox.state).to eq('paused')
+    end
+
+    it 'does not act on a cached stop error after a 502' do
+      allow(sandbox_api).to receive(:stop_sandbox).and_return(build_sandbox_dto(state: 'error'))
+      stub_reads(bad_gateway, 'stopped')
+
+      sandbox.stop(30)
+
+      expect(times).to eq([0.0, 1.0])
+      expect(sandbox.state).to eq('stopped')
+    end
+
+    it 'backs off on a 502 during delete and still treats a 404 as destroyed' do
+      allow(sandbox_api).to receive(:delete_sandbox).and_return(build_sandbox_dto(state: 'destroying'))
+      stub_reads(bad_gateway, DaytonaApiClient::ApiError.new(code: 404))
+
+      sandbox.delete(30, wait: true)
+
+      expect(times).to eq([0.0, 1.0])
+      expect(sandbox.state).to eq('destroyed')
     end
   end
 

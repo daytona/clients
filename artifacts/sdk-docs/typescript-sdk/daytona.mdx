@@ -358,6 +358,9 @@ start(sandbox: Sandbox, timeout?: number): Promise<void>;
 
 Starts a Sandbox and waits for it to be ready.
 
+Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+default 60-second timeout. Pass a longer timeout for VM Sandboxes.
+
 **Parameters**:
 
 - `sandbox` _Sandbox_ - The Sandbox to start
@@ -372,8 +375,7 @@ Starts a Sandbox and waits for it to be ready.
 
 ```ts
 const sandbox = await daytona.get('my-sandbox-id');
-// Wait up to 60 seconds for the sandbox to start
-await daytona.start(sandbox, 60);
+await daytona.start(sandbox, 300);  // VM Sandboxes can take minutes to resume
 ```
 
 #### stop()

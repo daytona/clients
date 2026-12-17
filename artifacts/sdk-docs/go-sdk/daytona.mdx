@@ -267,8 +267,8 @@ result, err := sandbox.Process.ExecuteCommand(ctx, "ls -la")
   - [func NewSandbox\(client \*Client, toolboxClient \*toolbox.APIClient, dto sandboxDTO, language types.CodeLanguage, subscriptionManager \*common.EventSubscriptionManager\) \*Sandbox](<#NewSandbox>)
   - [func \(s \*Sandbox\) Archive\(ctx context.Context\) error](<#Sandbox.Archive>)
   - [func \(s \*Sandbox\) CreateLspServer\(languageID types.LspLanguageID, pathToProject string\) \*LspServerService](<#Sandbox.CreateLspServer>)
-  - [func \(s \*Sandbox\) CreateSnapshot\(ctx context.Context, name string\) error](<#Sandbox.CreateSnapshot>)
-  - [func \(s \*Sandbox\) CreateSnapshotWithTimeout\(ctx context.Context, name string, timeout time.Duration\) error](<#Sandbox.CreateSnapshotWithTimeout>)
+  - [func \(s \*Sandbox\) CreateSnapshot\(ctx context.Context, name string, opts ...func\(\*options.CreateSnapshot\)\) error](<#Sandbox.CreateSnapshot>)
+  - [func \(s \*Sandbox\) CreateSnapshotWithTimeout\(ctx context.Context, name string, timeout time.Duration, opts ...func\(\*options.CreateSnapshot\)\) error](<#Sandbox.CreateSnapshotWithTimeout>)
   - [func \(s \*Sandbox\) Delete\(ctx context.Context\) error](<#Sandbox.Delete>)
   - [func \(s \*Sandbox\) DeleteAndWait\(ctx context.Context, timeout time.Duration\) error](<#Sandbox.DeleteAndWait>)
   - [func \(s \*Sandbox\) DeleteWithTimeout\(ctx context.Context, timeout time.Duration\) error](<#Sandbox.DeleteWithTimeout>)
@@ -4806,12 +4806,14 @@ defer lsp.Stop(ctx)
 ### func \(\*Sandbox\) CreateSnapshot
 
 ```go
-func (s *Sandbox) CreateSnapshot(ctx context.Context, name string) error
+func (s *Sandbox) CreateSnapshot(ctx context.Context, name string, opts ...func(*options.CreateSnapshot)) error
 ```
 
 CreateSnapshot creates a snapshot from the current state of the sandbox with a default timeout of 60 seconds.
 
-This captures the sandbox's filesystem into a reusable snapshot that can be used to create new sandboxes. The sandbox will temporarily enter a 'snapshotting' state and return to its previous state when complete.
+The snapshot captures the Sandbox's filesystem and can be used to create new Sandboxes. The Sandbox temporarily enters the "snapshotting" state and returns to its previous state when complete.
+
+By default, the snapshot captures only the filesystem, and a VM Sandbox generally needs to be stopped first. Set \[options.WithIncludeMemory\] to true to also capture memory. This requires a running Windows or Linux VM Sandbox without a GPU. Container Sandboxes do not support memory snapshots.
 
 Example:
 
@@ -4826,15 +4828,26 @@ if err != nil {
 ### func \(\*Sandbox\) CreateSnapshotWithTimeout
 
 ```go
-func (s *Sandbox) CreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration) error
+func (s *Sandbox) CreateSnapshotWithTimeout(ctx context.Context, name string, timeout time.Duration, opts ...func(*options.CreateSnapshot)) error
 ```
 
 CreateSnapshotWithTimeout creates a snapshot from the current state of the sandbox with a custom timeout. 0 means no timeout.
+
+As with [Sandbox.CreateSnapshot](<#Sandbox.CreateSnapshot>), memory is excluded by default. Use \[options.WithIncludeMemory\] only for a running Windows or Linux VM Sandbox without a GPU.
 
 Example:
 
 ```
 err := sandbox.CreateSnapshotWithTimeout(ctx, "my-snapshot", 2*time.Minute)
+if err != nil {
+    return err
+}
+
+// Running VM Sandbox, with memory
+err = sandbox.CreateSnapshotWithTimeout(ctx, "with-memory", 5*time.Minute, options.WithIncludeMemory(true))
+if err != nil {
+    return err
+}
 ```
 
 <a name="Sandbox.Delete"></a>
@@ -5365,7 +5378,7 @@ func (s *Sandbox) Start(ctx context.Context) error
 
 Start starts the sandbox with a default timeout of 60 seconds.
 
-If the sandbox is already running, this is a no\-op. For custom timeout, use [Sandbox.StartWithTimeout](<#Sandbox.StartWithTimeout>).
+If the sandbox is already running, this is a no\-op. Resuming a Windows or Linux VM Sandbox can take minutes, longer than the 60\-second default. Use [Sandbox.StartWithTimeout](<#Sandbox.StartWithTimeout>) with a longer timeout for VMs.
 
 Example:
 
@@ -5386,12 +5399,13 @@ func (s *Sandbox) StartWithTimeout(ctx context.Context, timeout time.Duration) e
 
 StartWithTimeout starts the sandbox with a custom timeout.
 
-The method blocks until the sandbox reaches the "started" state or the timeout is exceeded. 0 means no timeout.
+The method blocks until the sandbox reaches the "started" state or the timeout is exceeded. 0 means no timeout. Resuming a Windows or Linux VM Sandbox can take minutes, so pass a longer timeout than the 60\-second default of [Sandbox.Start](<#Sandbox.Start>).
 
 Example:
 
 ```
-err := sandbox.StartWithTimeout(ctx, 2*time.Minute)
+// VM Sandboxes can take minutes to resume.
+err := sandbox.StartWithTimeout(ctx, 5*time.Minute)
 if err != nil {
     return err
 }

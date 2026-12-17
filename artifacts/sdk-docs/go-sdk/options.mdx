@@ -66,6 +66,7 @@ opts := options.Apply(
 - [func WithFindLinks\(links ...string\) func\(\*PipInstall\)](<#WithFindLinks>)
 - [func WithForce\(force bool\) func\(\*GitDeleteBranch\)](<#WithForce>)
 - [func WithGroup\(group string\) func\(\*SetFilePermissions\)](<#WithGroup>)
+- [func WithIncludeMemory\(includeMemory bool\) func\(\*CreateSnapshot\)](<#WithIncludeMemory>)
 - [func WithIndexURL\(url string\) func\(\*PipInstall\)](<#WithIndexURL>)
 - [func WithInitialBranch\(initialBranch string\) func\(\*GitInit\)](<#WithInitialBranch>)
 - [func WithInsecureSkipTLS\(insecureSkipTLS bool\) func\(\*GitClone\)](<#WithInsecureSkipTLS>)
@@ -103,6 +104,7 @@ opts := options.Apply(
 - [type CreateFolder](<#CreateFolder>)
 - [type CreatePty](<#CreatePty>)
 - [type CreateSandbox](<#CreateSandbox>)
+- [type CreateSnapshot](<#CreateSnapshot>)
 - [type ExecuteCommand](<#ExecuteCommand>)
 - [type FromDockerfilePath](<#FromDockerfilePath>)
 - [type GitAuthenticate](<#GitAuthenticate>)
@@ -533,6 +535,15 @@ err := sandbox.FileSystem.SetFilePermissions(ctx, "/home/user/file.txt",
     options.WithGroup("users"),
 )
 ```
+
+<a name="WithIncludeMemory"></a>
+## func WithIncludeMemory
+
+```go
+func WithIncludeMemory(includeMemory bool) func(*CreateSnapshot)
+```
+
+WithIncludeMemory controls whether the snapshot also captures the Sandbox's memory. Memory snapshots require a running Windows or Linux VM Sandbox without a GPU. It defaults to false: a filesystem\-only snapshot, for which a VM Sandbox generally has to be stopped first.
 
 <a name="WithIndexURL"></a>
 ## func WithIndexURL
@@ -1064,6 +1075,17 @@ type CreateSandbox struct {
     Timeout      *time.Duration // Maximum time to wait for sandbox creation
     WaitForStart bool           // Whether to wait for the sandbox to reach started state
     LogChannel   chan string    // Channel for receiving build logs during image builds
+}
+```
+
+<a name="CreateSnapshot"></a>
+## type CreateSnapshot
+
+CreateSnapshot holds optional parameters for \[daytona.Sandbox.CreateSnapshot\] and \[daytona.Sandbox.CreateSnapshotWithTimeout\].
+
+```go
+type CreateSnapshot struct {
+    IncludeMemory bool
 }
 ```
 

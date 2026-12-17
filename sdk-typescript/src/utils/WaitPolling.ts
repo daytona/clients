@@ -14,7 +14,7 @@ export const FALLBACK_POLL_GROWTH = 1.5
 export const FALLBACK_POLL_MAX_INTERVAL_MS = 10_000
 // Spreads the polls of concurrent waits apart.
 export const POLL_JITTER = 0.2
-// The longest Retry-After a rate-limited poll honours; also keeps the delay within setTimeout's range.
+// The longest Retry-After a poll honours; also keeps the delay within setTimeout's range.
 export const MAX_RETRY_AFTER_MS = 60_000
 
 /** @internal The poll cadence of one wait; it keeps the fallback backoff between polls. */
@@ -39,8 +39,8 @@ export class WaitPollCadence {
   }
 
   /**
-   * Delay after a rate-limited poll, in any mode: the longest of the mode's interval, the fallback
-   * backoff and Retry-After, then one backoff step, so repeated 429s slow every wait down. When
+   * Delay after a rate limit or gateway error: the longest of the mode's interval, the fallback
+   * backoff and Retry-After, then one backoff step, so repeated failures slow every wait down. When
    * Retry-After decides, it gets upward jitter only, so waits told the same never retry together nor early.
    */
   rateLimited(subscribed: boolean, eventBacked: boolean, fastIntervalMs: number, retryAfterMs?: number): number {
@@ -63,13 +63,16 @@ export class WaitPollCadence {
   }
 }
 
-/** @internal Whether a wait's poll failed on a rate limit (HTTP 429). */
-export function isRateLimitError(error: unknown): error is DaytonaError {
-  return error instanceof DaytonaRateLimitError || (error instanceof DaytonaError && error.statusCode === 429)
+/** @internal Whether a state read hit a rate limit or a transient gateway error. */
+export function isRetryablePollError(error: unknown): error is DaytonaError {
+  return (
+    error instanceof DaytonaRateLimitError ||
+    (error instanceof DaytonaError && error.statusCode !== undefined && [429, 502, 503, 504].includes(error.statusCode))
+  )
 }
 
 /**
- * @internal The `Retry-After` of a rate-limit error in ms (seconds or an HTTP date), at most
+ * @internal The `Retry-After` of a poll error in ms (seconds or an HTTP date), at most
  * {@link MAX_RETRY_AFTER_MS}. Negative, non-finite or unparseable values count as absent.
  */
 export function retryAfterMs(error: DaytonaError, now: number = Date.now()): number | undefined {

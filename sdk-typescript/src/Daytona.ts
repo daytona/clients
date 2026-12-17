@@ -1079,14 +1079,16 @@ export class Daytona implements AsyncDisposable {
   /**
    * Starts a Sandbox and waits for it to be ready.
    *
+   * Resuming a Windows or Linux VM Sandbox can take minutes, longer than the
+   * default 60-second timeout. Pass a longer timeout for VM Sandboxes.
+   *
    * @param {Sandbox} sandbox - The Sandbox to start
    * @param {number} [timeout] - Optional timeout in seconds (0 means no timeout)
    * @returns {Promise<void>}
    *
    * @example
    * const sandbox = await daytona.get('my-sandbox-id');
-   * // Wait up to 60 seconds for the sandbox to start
-   * await daytona.start(sandbox, 60);
+   * await daytona.start(sandbox, 300);  // VM Sandboxes can take minutes to resume
    */
   @WithInstrumentation()
   public async start(sandbox: Sandbox, timeout?: number) {

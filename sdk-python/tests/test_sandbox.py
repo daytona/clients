@@ -1160,6 +1160,23 @@ def _record_poll_intervals(monkeypatch, sandbox_api: MagicMock | None = None) ->
 
 
 class TestSandboxOperationResponses:
+    @pytest.mark.parametrize("include_memory", [False, True])
+    def test_create_snapshot_sends_memory_option_and_timeout(
+        self, mock_toolbox_api_client: MagicMock, mock_sandbox_api: MagicMock, include_memory: bool
+    ) -> None:
+        dto = make_sandbox_dto(state=SandboxState.STARTED if include_memory else SandboxState.STOPPED)
+        sandbox = make_sandbox(dto, mock_toolbox_api_client, mock_sandbox_api)
+        mock_sandbox_api.create_sandbox_snapshot.return_value = dto
+
+        if include_memory:
+            sandbox.create_snapshot("snapshot", timeout=300, include_memory=True)
+        else:
+            sandbox.create_snapshot("snapshot", 300)
+
+        request = mock_sandbox_api.create_sandbox_snapshot.call_args
+        assert request.args[1].to_dict() == {"name": "snapshot", "includeMemory": include_memory}
+        assert request.kwargs["_request_timeout"] == 300
+
     def test_stop_applies_the_returned_sandbox_without_a_get(self, mock_toolbox_api_client, mock_sandbox_api):
         sandbox = make_sandbox(make_sandbox_dto(state=SandboxState.STARTED), mock_toolbox_api_client, mock_sandbox_api)
         mock_sandbox_api.stop_sandbox.return_value = make_sandbox_dto(state=SandboxState.STOPPED)
@@ -1881,6 +1898,65 @@ class TestSandboxFallbackBackoffAndRateLimits:
 
         # max(1 s fallback backoff, Retry-After 2 s), Retry-After with upward jitter (x1.1).
         assert [i for i, _ in poll_intervals] == pytest.approx([2.2])
+
+    def test_start_backs_off_on_gateway_errors(
+        self, mock_toolbox_api_client: MagicMock, mock_sandbox_api: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from daytona_api_client.exceptions import ApiException
+
+        intervals = _record_poll_intervals(monkeypatch)
+        sandbox = make_sandbox(make_sandbox_dto(state=SandboxState.STOPPED), mock_toolbox_api_client, mock_sandbox_api)
+        mock_sandbox_api.start_sandbox.return_value = make_sandbox_dto(state=SandboxState.STARTING)
+        unavailable = ApiException(status=503)
+        unavailable.headers = {"Retry-After": "3"}
+        mock_sandbox_api.get_sandbox.side_effect = [
+            ApiException(status=502, body="<html>Bad Gateway</html>"),
+            unavailable,
+            ApiException(status=504),
+            make_sandbox_dto(state=SandboxState.STARTED),
+        ]
+
+        sandbox.start(timeout=0)
+
+        assert sandbox.state == SandboxState.STARTED
+        assert [delay for delay, _ in intervals] == pytest.approx([1.0, 3.3, 2.25])
+        mock_sandbox_api.start_sandbox.assert_called_once()
+
+    @pytest.mark.parametrize("operation,target", [("pause", SandboxState.PAUSED), ("stop", SandboxState.STOPPED)])
+    def test_gateway_error_does_not_confirm_cached_error(
+        self,
+        mock_toolbox_api_client: MagicMock,
+        mock_sandbox_api: MagicMock,
+        monkeypatch: pytest.MonkeyPatch,
+        operation: str,
+        target: SandboxState,
+    ) -> None:
+        intervals = _record_poll_intervals(monkeypatch)
+        sandbox = make_sandbox(make_sandbox_dto(state=SandboxState.STARTED), mock_toolbox_api_client, mock_sandbox_api)
+        getattr(mock_sandbox_api, f"{operation}_sandbox").return_value = make_sandbox_dto(state=SandboxState.ERROR)
+        mock_sandbox_api.get_sandbox.side_effect = [
+            DaytonaError("Bad Gateway", status_code=502),
+            make_sandbox_dto(state=target),
+        ]
+
+        getattr(sandbox, operation)(timeout=0)
+
+        assert sandbox.state == target
+        assert [delay for delay, _ in intervals] == [1.0]
+
+    def test_client_timeout_during_a_poll_is_not_retried(
+        self, mock_toolbox_api_client: MagicMock, mock_sandbox_api: MagicMock, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        intervals = _record_poll_intervals(monkeypatch)
+        _, sandbox = self._waiting_sandbox(mock_toolbox_api_client, mock_sandbox_api)
+        mock_sandbox_api.get_sandbox.side_effect = [
+            DaytonaTimeoutError("client timeout"),
+            make_sandbox_dto(state=SandboxState.STARTING),
+        ]
+
+        with pytest.raises(DaytonaTimeoutError, match="client timeout"):
+            sandbox.wait_for_sandbox_start(timeout=0)
+        assert not intervals
 
     def test_server_error_during_a_poll_still_fails_the_wait(
         self, mock_toolbox_api_client, mock_sandbox_api, monkeypatch

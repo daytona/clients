@@ -648,7 +648,19 @@ class SandboxTest {
         sandbox.createSnapshot("snap-1", 2);
 
         assertThat(forked.getId()).isEqualTo("sb-2");
-        verify(sandboxApi).createSandboxSnapshot(eq("sb-1"), any(CreateSandboxSnapshot.class), isNull());
+        ArgumentCaptor<CreateSandboxSnapshot> captor = ArgumentCaptor.forClass(CreateSandboxSnapshot.class);
+        verify(sandboxApi).createSandboxSnapshot(eq("sb-1"), captor.capture(), isNull());
+        assertThat(captor.getValue().getIncludeMemory()).isFalse();
+    }
+
+    @Test
+    void createSnapshotIncludesMemoryWhenRequested() {
+        sandbox.createSnapshot("with-memory", 300, true);
+
+        ArgumentCaptor<CreateSandboxSnapshot> captor = ArgumentCaptor.forClass(CreateSandboxSnapshot.class);
+        verify(sandboxApi).createSandboxSnapshot(eq("sb-1"), captor.capture(), isNull());
+        assertThat(captor.getValue().getName()).isEqualTo("with-memory");
+        assertThat(captor.getValue().getIncludeMemory()).isTrue();
     }
 
     @Test
@@ -1066,19 +1078,19 @@ class SandboxTest {
     @org.junit.jupiter.params.provider.CsvSource({"0.0, 800, 3000", "0.5, 1000, 3300", "1.0, 1200, 3600"})
     void aRateLimitedPollBacksOffAndRetryAfterGetsUpwardJitterOnly(double random, long plain, long retry) {
         // Without a subscription the fallback backoff still applies: max(fast 250 ms, 1 s x jitter).
-        assertThat(new Sandbox.WaitPollCadence(() -> random).rateLimitedMillis(false, false, 0)).isEqualTo(plain);
-        assertThat(new Sandbox.WaitPollCadence(() -> random).rateLimitedMillis(true, false, 3000)).isEqualTo(retry);
+        assertThat(new Sandbox.WaitPollCadence(() -> random).retryMillis(false, false, 0)).isEqualTo(plain);
+        assertThat(new Sandbox.WaitPollCadence(() -> random).retryMillis(true, false, 3000)).isEqualTo(retry);
         // A Retry-After shorter than the interval changes nothing.
-        assertThat(new Sandbox.WaitPollCadence(() -> random).rateLimitedMillis(true, false, 10)).isEqualTo(plain);
+        assertThat(new Sandbox.WaitPollCadence(() -> random).retryMillis(true, false, 10)).isEqualTo(plain);
         // Event-backed: the 5 s interval wins over the 1 s fallback.
-        assertThat(new Sandbox.WaitPollCadence(() -> random).rateLimitedMillis(true, true, 0)).isEqualTo(plain * 5);
+        assertThat(new Sandbox.WaitPollCadence(() -> random).retryMillis(true, true, 0)).isEqualTo(plain * 5);
     }
 
     @Test
     void everyRateLimitedPollTakesOneBackoffStep() {
         Sandbox.WaitPollCadence cadence = new Sandbox.WaitPollCadence(() -> 0.5);
-        assertThat(List.of(cadence.rateLimitedMillis(false, false, 0), cadence.rateLimitedMillis(false, false, 0),
-                cadence.rateLimitedMillis(false, false, 0))).containsExactly(1000L, 1500L, 2250L);
+        assertThat(List.of(cadence.retryMillis(false, false, 0), cadence.retryMillis(false, false, 0),
+                cadence.retryMillis(false, false, 0))).containsExactly(1000L, 1500L, 2250L);
         assertThat(cadence.millis(true, false)).isEqualTo(3375);
     }
 
@@ -1223,8 +1235,67 @@ class SandboxTest {
     void aRateLimitedPollThatIsNotARateLimitExceptionStillBacksOff() {
         // A 429 the mapper did not turn into DaytonaRateLimitException still counts.
         DaytonaException limited = new DaytonaException(429, "slow down", Map.of("Retry-After", "2"));
-        assertThat(Sandbox.isRateLimit(limited)).isTrue();
+        assertThat(Sandbox.isRetryablePollError(limited)).isTrue();
         assertThat(Sandbox.retryAfterMillis(limited, 0)).isEqualTo(2000);
+    }
+
+    @Test
+    void startBacksOffForGatewayErrorsAndHonoursRetryAfter() {
+        List<Long> decisions = recordDecisions(sandbox, (decided, subscribed, eventBacked) -> 1);
+        when(sandboxApi.startSandbox("sb-1", null)).thenReturn(TestSupport.mainSandbox("sb-1", SandboxState.ERROR));
+        when(sandboxApi.getSandbox("sb-1", null, null))
+                .thenThrow(new io.daytona.api.client.ApiException(502, Map.of(), "<html>Bad Gateway</html>"))
+                .thenThrow(new io.daytona.api.client.ApiException(503, Map.of("Retry-After", List.of("3")), "Unavailable"))
+                .thenThrow(new io.daytona.api.client.ApiException(504, Map.of(), "Gateway Timeout"))
+                .thenReturn(TestSupport.mainSandbox("sb-1", SandboxState.STARTED));
+
+        sandbox.start(30);
+
+        assertThat(sandbox.getState()).isEqualTo("started");
+        assertThat(decisions).containsExactly(1000L, 3300L, 2250L);
+        verify(sandboxApi).startSandbox("sb-1", null);
+    }
+
+    @Test
+    void pauseBacksOffForABadGatewayPoll() {
+        List<Long> decisions = recordDecisions(sandbox, (decided, subscribed, eventBacked) -> 1);
+        when(sandboxApi.pauseSandbox("sb-1", null)).thenReturn(TestSupport.mainSandbox("sb-1", SandboxState.PAUSING));
+        when(sandboxApi.getSandbox("sb-1", null, null))
+                .thenThrow(new io.daytona.api.client.ApiException(502, Map.of(), "Bad Gateway"))
+                .thenReturn(TestSupport.mainSandbox("sb-1", SandboxState.PAUSED));
+
+        sandbox.pause(30);
+
+        assertThat(sandbox.getState()).isEqualTo("paused");
+        assertThat(decisions).containsExactly(1000L);
+        verify(sandboxApi).pauseSandbox("sb-1", null);
+    }
+
+    @Test
+    void stopBacksOffForABadGatewayPollAndStillTreatsNotFoundAsDestroyed() {
+        List<Long> decisions = recordDecisions(sandbox, (decided, subscribed, eventBacked) -> 1);
+        when(sandboxApi.stopSandbox("sb-1", null, null)).thenReturn(TestSupport.mainSandbox("sb-1", SandboxState.STOPPING));
+        when(sandboxApi.getSandbox("sb-1", null, null))
+                .thenThrow(new io.daytona.api.client.ApiException(502, Map.of(), "Bad Gateway"))
+                .thenThrow(new io.daytona.api.client.ApiException(404, Map.of(), "Not Found"));
+
+        sandbox.stop(30);
+
+        assertThat(sandbox.getState()).isEqualTo("destroyed");
+        assertThat(decisions).containsExactly(1000L);
+        verify(sandboxApi).stopSandbox("sb-1", null, null);
+    }
+
+    @Test
+    void startDoesNotRetryATransportTimeout() {
+        when(sandboxApi.startSandbox("sb-1", null)).thenReturn(TestSupport.mainSandbox("sb-1", SandboxState.STARTING));
+        when(sandboxApi.getSandbox("sb-1", null, null))
+                .thenThrow(new io.daytona.api.client.ApiException(new java.net.SocketTimeoutException("read timeout")))
+                .thenReturn(TestSupport.mainSandbox("sb-1", SandboxState.STARTED));
+
+        assertThatThrownBy(() -> sandbox.start(30)).isInstanceOf(DaytonaTimeoutException.class)
+                .hasMessageContaining("read timeout");
+        verify(sandboxApi).getSandbox("sb-1", null, null);
     }
 
     @Test
