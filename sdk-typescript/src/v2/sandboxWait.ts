@@ -29,6 +29,14 @@ export type EngineWaitState = SandboxWaitState | 'creating'
 // sees the sandbox leave `started`, then come back through its start.
 export const RESTART_LEFT_STARTED_STATES = ['stopping', 'stopped', 'queued', 'creating', 'starting'] as const satisfies readonly EngineWaitState[]
 export const RESTART_START_STATES = ['queued', 'creating', 'starting', 'started'] as const satisfies readonly EngineWaitState[]
+// The status a restart is accepted with when the sandbox reboots in place (a
+// GPU sandbox that runs in a virtual machine): it stays `started` through the
+// reboot, and its toolbox answers again once the rebooted guest is up.
+export const RESTART_IN_PLACE_STATUS = 'running'
+// The toolbox probes of an in-place restart: each bounded by this (and the
+// wait's deadline), and started no sooner than the spacing after the one before.
+export const RESTART_PROBE_TIMEOUT_MS = 10_000
+export const RESTART_PROBE_INTERVAL_MS = 500
 // The terminal states a read that lags behind an events report cannot show by
 // lagging. The operation-specific ones (`started` for a pause, `stopped` /
 // `paused` for a start) are also the state before the operation, so only a
@@ -91,7 +99,7 @@ export interface SandboxStateWaitOptions {
   readonly operation?: string
 }
 
-function timeoutError(cause?: unknown): RequestTimeoutError {
+export function waitTimedOut(cause?: unknown): RequestTimeoutError {
   return new RequestTimeoutError('sandbox failed to reach the requested state before timeout', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK', cause })
 }
 
@@ -202,7 +210,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       // or the server's retry hint, within the deadline.
       await retry.pause(deadline, notBefore)
       const budget = remaining()
-      if (budget !== undefined && budget <= 0) throw timeoutError(retry.lastError)
+      if (budget !== undefined && budget <= 0) throw waitTimedOut(retry.lastError)
       const pollStarted = Date.now()
       let outcome: SandboxReadOutcome
       try {
@@ -212,7 +220,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
           notBefore = pollStarted + spacing.intervalMs
           continue
         }
-        if (retry.lastError !== undefined && error instanceof RequestTimeoutError && error.source === 'SDK') throw timeoutError(retry.lastError)
+        if (retry.lastError !== undefined && error instanceof RequestTimeoutError && error.source === 'SDK') throw waitTimedOut(retry.lastError)
         throw error
       }
       retry.succeeded()
@@ -243,7 +251,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     }
     let resolved: WaitOutcome
     const budget = remaining()
-    if (budget !== undefined && budget <= 0) throw timeoutError()
+    if (budget !== undefined && budget <= 0) throw waitTimedOut()
     try {
       resolved = await hub.wait(context.id, targetPredicate(new Set<SandboxState>(states), new Set(effectiveTerminal)), {
         timeout: budget ?? 0,
@@ -262,7 +270,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
         context.observe(destroyedOutcome(context))
         return
       }
-      if (error instanceof RequestTimeoutError && error.source === 'SDK') throw timeoutError(error.cause)
+      if (error instanceof RequestTimeoutError && error.source === 'SDK') throw waitTimedOut(error.cause)
       if (!(error instanceof SandboxTerminalStateError)) throw error
       // The report's error message, verbatim (none clears the handle's).
       context.observe({ state: error.state, rawState: error.rawState ?? '', reason: error.reason })

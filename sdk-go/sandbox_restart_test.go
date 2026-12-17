@@ -639,3 +639,205 @@ func TestRestart_whenALiveTerminalEventIsConfirmed_returnsItsState(t *testing.T)
 	require.Zero(t, source.resubscribes)
 	require.Equal(t, []string{"stopped"}, seen)
 }
+
+// A GPU sandbox that runs in a virtual machine reboots in place: the API
+// answers the restart with running once the old guest went down, the sandbox
+// stays running throughout, and the wait ends once its toolbox answers again.
+
+func proxyErrorBody(code string) map[string]any {
+	return map[string]any{"code": code, "source": "DAYTONA_PROXY", "message": "proxy says no"}
+}
+
+// statusStartFailed stands for a 409 SANDBOX_START_FAILED in inPlaceServer's
+// list: the toolbox proxy's answer after a reboot that failed.
+const statusStartFailed = -409
+
+// inPlaceServer answers the restart with running and each GET /version with
+// the next of versions (a status code), repeating the last one.
+func inPlaceServer(t *testing.T, routes map[string]http.HandlerFunc, versions ...int) *fakeServer {
+	t.Helper()
+	var probes atomic.Int32
+	all := map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "running"}),
+		"GET /version": func(w http.ResponseWriter, r *http.Request) {
+			status := versions[min(int(probes.Add(1))-1, len(versions)-1)]
+			switch status {
+			case http.StatusOK:
+				writeJSON(t, w, map[string]string{"version": "1.2.3"})
+			case http.StatusConflict:
+				errorHandler(t, status, proxyErrorBody("SANDBOX_NOT_RUNNING"))(w, r)
+			case statusStartFailed:
+				errorHandler(t, http.StatusConflict, proxyErrorBody("SANDBOX_START_FAILED"))(w, r)
+			case http.StatusNotFound:
+				errorHandler(t, status, proxyErrorBody("NOT_FOUND"))(w, r)
+			default:
+				errorHandler(t, status, proxyErrorBody("BAD_GATEWAY"))(w, r)
+			}
+		},
+	}
+	for route, handler := range routes {
+		all[route] = handler
+	}
+	return newFakeServer(t, all)
+}
+
+func requestLines(fake *fakeServer) []string {
+	requests := fake.requests()
+	paths := make([]string, 0, len(requests))
+	for _, request := range requests {
+		paths = append(paths, request.Method+" "+request.Path)
+	}
+	return paths
+}
+
+func TestRestartInPlace_waitsUntilTheToolboxAnswers(t *testing.T) {
+	// Given: the rebooting guest is unreachable twice, then answers.
+	fake := inPlaceServer(t, nil, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusOK)
+	sandbox := dockerVolumeSandbox(t, fake)
+	// When
+	err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
+	// Then: the sandbox's state never changes, so nothing waits for one.
+	require.NoError(t, err)
+	require.Equal(t, []string{"POST /sandboxes/sbx/restart", "GET /version", "GET /version", "GET /version"}, requestLines(fake))
+}
+
+func TestRestartInPlace_whenTheToolboxStaysDown_honoursTheTimeout(t *testing.T) {
+	fake := inPlaceServer(t, nil, http.StatusBadGateway)
+	sandbox := dockerVolumeSandbox(t, fake)
+	began := time.Now()
+	err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
+	elapsed := time.Since(began)
+	require.ErrorIs(t, err, ErrRequestTimeout)
+	require.ErrorIs(t, err, ErrBadGateway)
+	require.GreaterOrEqual(t, elapsed, 900*time.Millisecond)
+	require.Less(t, elapsed, 2*time.Second)
+	paths := requestLines(fake)
+	require.Equal(t, "POST /sandboxes/sbx/restart", paths[0])
+	for _, path := range paths[1:] {
+		require.Equal(t, "GET /version", path)
+	}
+}
+
+func TestRestartInPlace_whenAProbeStalls_cutsItAtTheDeadline(t *testing.T) {
+	fake := inPlaceServer(t, map[string]http.HandlerFunc{
+		"GET /version": func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() },
+	})
+	sandbox := dockerVolumeSandbox(t, fake)
+	began := time.Now()
+	err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 500 * time.Millisecond})
+	require.ErrorIs(t, err, ErrRequestTimeout)
+	require.Less(t, time.Since(began), 2*time.Second)
+	// The probe went out and stalled; the deadline cut it.
+	require.Equal(t, []string{"POST /sandboxes/sbx/restart", "GET /version"}, requestLines(fake))
+}
+
+func TestRestartInPlace_whenTheContextDeadlineComesFirst_returnsIt(t *testing.T) {
+	fake := inPlaceServer(t, nil, http.StatusBadGateway)
+	sandbox := dockerVolumeSandbox(t, fake)
+	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+	defer cancel()
+	err := sandbox.Restart(ctx, &LifecycleWaitOptions{Timeout: WaitForever})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.NotContains(t, err.Error(), "failed to reach the requested state")
+}
+
+// A reboot that failed leaves the sandbox failed, and the toolbox proxy then
+// answers SANDBOX_START_FAILED; SANDBOX_NOT_RUNNING is the answer for a
+// sandbox that is not running.
+func TestRestartInPlace_whenTheRebootFailed_returnsTheSandboxState(t *testing.T) {
+	for name, refusal := range map[string]int{"SANDBOX_START_FAILED": statusStartFailed, "SANDBOX_NOT_RUNNING": http.StatusConflict} {
+		t.Run(name, func(t *testing.T) {
+			failed := sandboxFixture("sbx")
+			failed["status"] = "failed"
+			failed["error"] = "the guest did not boot"
+			fake := inPlaceServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, failed)},
+				http.StatusBadGateway, refusal)
+			sandbox := dockerVolumeSandbox(t, fake)
+			err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
+			var terminal *SandboxTerminalStateError
+			require.ErrorAs(t, err, &terminal)
+			require.Equal(t, SandboxStateError, terminal.State)
+			require.Equal(t, "failed", terminal.RawState)
+			require.Equal(t, "restart", terminal.Operation)
+			require.Equal(t, "the guest did not boot", terminal.Reason)
+			require.Contains(t, err.Error(), "restart did not complete: sandbox sbx is error: the guest did not boot")
+			require.Equal(t, []string{"POST /sandboxes/sbx/restart", "GET /version", "GET /version", "GET /sandboxes/sbx"}, requestLines(fake))
+		})
+	}
+}
+
+func TestRestartInPlace_whenTheAPIStillRunsIt_returnsTheToolboxError(t *testing.T) {
+	for _, test := range []struct {
+		refusal  int
+		sentinel error
+	}{{http.StatusConflict, ErrSandboxNotRunning}, {statusStartFailed, ErrSandboxStartFailed}} {
+		t.Run(fmt.Sprint(test.sentinel), func(t *testing.T) {
+			fake := inPlaceServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": jsonHandler(t, sandboxFixture("sbx"))},
+				test.refusal)
+			sandbox := dockerVolumeSandbox(t, fake)
+			err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
+			require.ErrorIs(t, err, test.sentinel)
+			require.Equal(t, []string{"POST /sandboxes/sbx/restart", "GET /version", "GET /sandboxes/sbx"}, requestLines(fake))
+		})
+	}
+}
+
+func TestRestartInPlace_whenTheToolboxRefuses_returnsAtOnce(t *testing.T) {
+	fake := inPlaceServer(t, nil, http.StatusNotFound)
+	sandbox := dockerVolumeSandbox(t, fake)
+	err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
+	require.ErrorIs(t, err, ErrNotFound)
+	require.Equal(t, []string{"POST /sandboxes/sbx/restart", "GET /version"}, requestLines(fake))
+}
+
+func TestRestartInPlace_byID_readsTheToolboxURLFirst(t *testing.T) {
+	var fake *fakeServer
+	var probes atomic.Int32
+	fake = newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "running"}),
+		"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
+			detail := sandboxFixture("sbx")
+			detail["toolbox_proxy_url"] = fake.Server.URL + "/toolbox"
+			writeJSON(t, w, detail)
+		},
+		"POST /sandboxes/sbx/access-token": jsonHandler(t, map[string]any{
+			"access_token": "tok", "expires_at": "2099-01-01T00:00:00Z", "token_type": "Bearer", "operations": []string{"toolbox"},
+		}),
+		"GET /toolbox/sbx/version": func(w http.ResponseWriter, r *http.Request) {
+			if probes.Add(1) == 1 {
+				errorHandler(t, http.StatusBadGateway, proxyErrorBody("BAD_GATEWAY"))(w, r)
+				return
+			}
+			writeJSON(t, w, map[string]string{"version": "1.2.3"})
+		},
+	})
+	client := newTestClient(t, fake.Server)
+	require.NoError(t, client.Restart(t.Context(), "sbx", &LifecycleWaitOptions{Timeout: 30 * time.Second}))
+	require.Equal(t, []string{
+		"POST /sandboxes/sbx/restart", "GET /sandboxes/sbx", "POST /sandboxes/sbx/access-token",
+		"GET /toolbox/sbx/version", "GET /toolbox/sbx/version",
+	}, requestLines(fake))
+}
+
+func TestRestart_whenTheAnswerHasNoStatus_returnsBadRequest(t *testing.T) {
+	for name, body := range map[string]string{
+		"missing": `{"id":"sbx"}`, "null": `{"id":"sbx","status":null}`, "number": `{"id":"sbx","status":3}`, "string": `"accepted"`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /sandboxes/sbx/restart": func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					_, err := w.Write([]byte(body))
+					assert.NoError(t, err)
+				},
+			})
+			client := newTestClient(t, fake.Server)
+			err := client.Restart(t.Context(), "sbx", nil)
+			require.ErrorIs(t, err, ErrBadRequest)
+			var sdkError *Error
+			require.ErrorAs(t, err, &sdkError)
+			require.Equal(t, SourceSDK, sdkError.Source)
+			require.Len(t, fake.requests(), 1)
+		})
+	}
+}

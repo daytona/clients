@@ -18,7 +18,7 @@ import type { BuildLogFollowOptions, BuildLogFollowResult } from './BuildLogs.js
 import { FileSystemService } from './FileSystem.js'
 import type { SignedFileUrl } from './FileSystem.js'
 import { Image, Snapshot, imageOptionsBody } from './Image.js'
-import { randomIdempotencyKey, strictUriEncode } from './http.js'
+import { closedSignalOf, randomIdempotencyKey, strictUriEncode } from './http.js'
 import { GitService } from './Git.js'
 import { InterpreterService } from './Interpreter.js'
 import { ComputerUseService } from './ComputerUse.js'
@@ -30,6 +30,7 @@ import { SandboxMcpService } from './SandboxMcp.js'
 import { parseSandboxSecretsResponse, serializeSandboxSecretsInput } from './SandboxSecrets.js'
 import { ProcessService, PtyService, WAIT_READ_SLACK_MS } from './Process.js'
 import { systemMetricsFromWire } from './toolboxModels.js'
+import { ReadRetry } from './readRetry.js'
 import { isRfc3339 } from './rfc3339.js'
 import type * as api from './gen/api-types.js'
 import { retrySandboxTransition } from './sandboxTransitionRetry.js'
@@ -45,7 +46,7 @@ import {
   lifecycleBody,
   parseSandboxLifecycle,
 } from './http.js'
-import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
+import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
 import { eventDestinationFromHeaders, refuseUnreadableId } from './events.js'
 import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, idempotencyKeyText, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
@@ -55,7 +56,7 @@ import { deepFrozen } from './frozen.js'
 import { assertSandboxResponse, isSandboxInfo, metadataFromInfo, metadataFromSandbox, parseLabels, sandboxHandleJSON } from './sandboxMetadata.js'
 import type { SandboxMetadata } from './sandboxMetadata.js'
 import { SandboxAuth, rfc3339EpochMs } from './sandboxAuth.js'
-import { PAUSE_TERMINAL_STATES, RESTART_LEFT_STARTED_STATES, RESTART_START_STATES, RESTART_START_TERMINAL_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState } from './sandboxWait.js'
+import { PAUSE_TERMINAL_STATES, RESTART_IN_PLACE_STATUS, RESTART_LEFT_STARTED_STATES, RESTART_PROBE_INTERVAL_MS, RESTART_PROBE_TIMEOUT_MS, RESTART_START_STATES, RESTART_START_TERMINAL_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState, waitTimedOut } from './sandboxWait.js'
 import type { EngineWaitState } from './sandboxWait.js'
 import type { SandboxStateWaitOptions } from './sandboxWait.js'
 import type {
@@ -286,6 +287,9 @@ function subMsMicros(value: string | undefined): number {
 
 // allow: SIZE_OK — Public handle facade preserves the toolbox namespaces; metadata,
 // token ownership and wait engines are isolated in their own internal modules.
+// The restart's acceptance: only its `status` is read (which restart it is).
+const RESTART_ACCEPTED: ResponseFields = { status: 'string' }
+
 // The lifecycle echo of the policy update and the idle-timer reset (the
 // contract's `SandboxLifecyclePolicy`), checked before it is mapped; the
 // policy of a create response is checked with it too.
@@ -1029,16 +1033,37 @@ export class Sandbox {
   }
 
   /**
-   * Restart a running persistent sandbox and wait until it is started again.
+   * Restart a running sandbox and wait until it is up again.
    *
-   * The sandbox stops, keeping its disk, then starts again; running processes
-   * and memory are not kept. Linux and Windows sandboxes only. `timeoutSeconds`
-   * is the wait budget, counted from the restart's acceptance (default 60; `0`,
-   * or a value above about 24.8 days, = no deadline); there is no option to
-   * return without waiting.
+   * A persistent Linux or Windows sandbox stops, keeping its disk, then starts
+   * again, and the wait ends when it is `started` again. A GPU sandbox that
+   * runs in a virtual machine reboots in place instead, keeping its GPUs,
+   * address and disk: it stays `started` throughout, and the wait ends once
+   * its toolbox answers again (the sandbox's own setup, such as its user and
+   * environment, may still be finishing for a moment). Either way running
+   * processes and memory are not kept. `timeoutSeconds` is the wait budget,
+   * counted from the restart's acceptance (default 60; `0`, or a value above
+   * about 24.8 days, = no deadline); there is no option to return without
+   * waiting.
    *
-   * The wait counts `started` only after it has seen the sandbox leave it
-   * (`stopping`, `stopped` or a start state), so the `started` before the
+   * The API's answer says which restart it is: `running` for a reboot in
+   * place, `stopping` (or any other status) for a stop and a start. For a
+   * reboot in place the wait asks the sandbox's toolbox for its version, at
+   * most every half second; an answer that fails transiently (no response, a
+   * client timeout, HTTP 429 other than `LIMIT_EXCEEDED`, a 5xx other than
+   * 501: the rebooting guest) is asked again with back-off within the budget,
+   * and the timeout (`RequestTimeoutError`) then carries the last failure as
+   * its `cause`. A toolbox that answers that the sandbox is not running
+   * (`SandboxNotRunningError`) or that it failed to start
+   * (`SandboxStartFailedError`, the answer after a reboot that failed) ends
+   * the wait with one read of the sandbox: a state other than `started`
+   * (`error` after a failed reboot) throws `SandboxTerminalStateError` with
+   * the sandbox's reason, else the toolbox's error is thrown. Any other failure is thrown at once. A handle with no toolbox URL
+   * (one built from an id) reads the sandbox once first.
+   *
+   * For a stop and a start, the wait counts `started` only after it has seen
+   * the sandbox leave it (`stopping`, `stopped` or a start state), so the
+   * `started` before the
    * restart never ends it. Each step waits as the README's "How waits work"
    * describes: a terminal report is confirmed by one read only while budget
    * remains, and with the budget spent, or when that read fails, the reported
@@ -1068,11 +1093,18 @@ export class Sandbox {
    * stop can let the `started` before the restart end the wait.
    *
    * Whether the sandbox can restart is the API's decision; a refusal surfaces
-   * as its typed error: a sandbox class that cannot restart (macOS) throws
+   * as its typed error: a sandbox class that cannot restart (macOS, or a GPU
+   * sandbox that does not run in a virtual machine) throws
    * `NotSupportedForClassError` (`NOT_SUPPORTED_FOR_CLASS`), a sandbox that is
-   * not persistent or not running `ConflictError` (`CONFLICT`), a suspended
-   * organization `OrgSuspendedError`, and a project at its monthly budget
-   * `ProjectBudgetExceededError`.
+   * not persistent, not running or already restarting `ConflictError`
+   * (`CONFLICT`), a suspended organization `OrgSuspendedError`, a project at
+   * its monthly budget `ProjectBudgetExceededError`. `ServiceUnavailableError`
+   * (503) means the platform could not start the restart or, for a GPU
+   * sandbox, that a restart is still under way: check the sandbox (its
+   * toolbox answers again once the reboot is done) before retrying, since a
+   * retry reboots it again. An answer without a
+   * `status` string throws `BadRequestError` (source `SDK`) with nothing
+   * waited for.
    */
   public async restart(options: LifecycleWaitOptions = {}): Promise<void> {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
@@ -1081,8 +1113,13 @@ export class Sandbox {
     refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/restart`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
+    const { status } = checkResponse<{ status: string }>(r.data, RESTART_ACCEPTED, 'restart')
     // The budget counts from acceptance, as for the other lifecycle verbs.
     const deadline = waitDeadline(timeoutSeconds)
+    if (status === RESTART_IN_PLACE_STATUS) {
+      await this.awaitRebootedToolbox(deadline)
+      return
+    }
     const remainingSeconds = (): number => {
       if (deadline === undefined) return 0
       const left = (deadline - Date.now()) / 1000
@@ -1102,6 +1139,39 @@ export class Sandbox {
     if (this.state !== 'started') {
       // The start has begun: a return to stopped or paused is its failure.
       await this.waitForState(['started'], { timeoutSeconds: remainingSeconds(), terminalStates: RESTART_START_TERMINAL_STATES, confirmHeld: true, operation: 'restart' })
+    }
+  }
+
+  /**
+   * The wait of a restart in place: until the toolbox answers `GET /version`
+   * (the API answered the restart once the old guest went down, so the next
+   * answer is the rebooted guest's).
+   */
+  private async awaitRebootedToolbox(deadline: number | undefined): Promise<void> {
+    if (!this.toolboxTransport) await this.refreshDataWithin(undefined, undefined, deadline)
+    const toolbox = this.requireToolbox()
+    const retry = new ReadRetry(closedSignalOf(toolbox.http))
+    for (;;) {
+      const probeStarted = Date.now()
+      // The probe ends by the deadline, so an answer never arrives after it;
+      // less than a millisecond left sends none (axios reads 0 as no timeout).
+      const timeout = deadline === undefined ? RESTART_PROBE_TIMEOUT_MS : Math.min(RESTART_PROBE_TIMEOUT_MS, Math.floor(deadline - probeStarted))
+      if (timeout < 1) throw waitTimedOut(retry.lastError)
+      try {
+        await toolbox.get('/version', { timeout })
+        return
+      } catch (error) {
+        if (error instanceof SandboxNotRunningError || error instanceof SandboxStartFailedError) {
+          await this.refreshDataWithin(undefined, undefined, deadline)
+          if (this.state !== 'started') {
+            throw new SandboxTerminalStateError(this.id, this.state, { rawState: this.rawState || undefined, reason: this.error, operation: 'restart' })
+          }
+          throw error
+        }
+        if (error instanceof ClientTimeoutError && deadline !== undefined && Date.now() >= deadline) throw waitTimedOut(error)
+        if (!retry.note(error)) throw error
+      }
+      await retry.pause(deadline, probeStarted + RESTART_PROBE_INTERVAL_MS)
     }
   }
 

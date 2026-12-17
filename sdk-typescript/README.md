@@ -1874,7 +1874,25 @@ restart's acceptance: 60 by default, and `0` (or a value above about 24.8
 days) waits with no deadline; there is no option to return without waiting.
 How the wait ends:
 
-- It counts `started` only after it has seen the sandbox leave it
+- A GPU sandbox that runs in a virtual machine reboots in place instead,
+  keeping its GPUs, address and disk (not its running processes or memory).
+  The API answers the restart with `running`, and the sandbox stays `started`
+  throughout, so the wait does not look for a state change: it asks the
+  sandbox's toolbox for its version, at most every half second, until it
+  answers (the rebooted guest is up; its own setup, such as the sandbox user
+  and environment, may still be finishing for a moment). A failure in transit (no response, a
+  client timeout, HTTP 429 other than `LIMIT_EXCEEDED`, a 5xx other than
+  501) is asked again with back-off within the budget, and the timeout then
+  carries the last failure as its `cause`. A toolbox that answers that the
+  sandbox is not running (`SandboxNotRunningError`) or that it failed to
+  start (`SandboxStartFailedError`, the answer after a reboot that failed) is
+  checked with one read of the sandbox: a state other than `started` (a
+  reboot that failed leaves it `error`) throws `SandboxTerminalStateError`
+  with the sandbox's reason, else the toolbox's error is thrown. Any other
+  failure is thrown at once.
+- An answer without a `status` string throws `BadRequestError` (source `SDK`) before
+  any wait: it does not say which restart was accepted.
+- For a stop and a start, it counts `started` only after it has seen the sandbox leave it
   (`stopping`, `stopped` or a start state), so the `started` before the
   restart never ends it.
 - Each step waits as [How waits work](#how-waits-work) describes; a target
@@ -1890,10 +1908,14 @@ How the wait ends:
   again between two of the wait's observations (reads or events). Reads are
   not always in order: a read that shows a start state before the stop can
   let the `started` before the restart end the wait.
-- Refusals: a macOS sandbox throws `NotSupportedForClassError`, a sandbox
-  that is not persistent or not running `ConflictError`, a suspended
+- Refusals: a macOS sandbox, or a GPU sandbox that does not run in a virtual
+  machine, throws `NotSupportedForClassError`, a sandbox that is not
+  persistent, not running or already restarting `ConflictError`, a suspended
   organization `OrgSuspendedError`, and a project at its monthly budget
-  `ProjectBudgetExceededError`.
+  `ProjectBudgetExceededError`. `ServiceUnavailableError` (503) means the
+  platform could not start the restart or, for a GPU sandbox, that a restart
+  is still under way: check the sandbox (its toolbox answers again once the
+  reboot is done) before retrying, since a retry reboots it again.
 
 ### Waiting for lifecycle states
 

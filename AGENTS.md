@@ -1758,7 +1758,22 @@ TypeScript tool).
   Python `timeout`, TypeScript `timeoutSeconds`, default 60 s counted from
   acceptance, `0` = no deadline, no no-wait form; Go `LifecycleWaitOptions`,
   `Timeout` 0 = the 60 s default, `NoWait` returns once accepted,
-  `WaitForever` removes the SDK deadline; CLI `--timeout` / `--no-wait`). Its
+  `WaitForever` removes the SDK deadline; CLI `--timeout` / `--no-wait`)
+  branches on the acceptance's `status` (a waiting call with no `status`
+  string is `BadRequestError` 400 `SDK`, CLI exit 1; Go `NoWait` and CLI
+  `--no-wait` do not read it). `running` is a GPU sandbox that reboots in place and stays
+  `running`: no state wait; the toolbox's `GET /version` is probed (at most
+  every 0.5 s, each probe bounded by 10 s and the time left, none sent once
+  no time is left (TypeScript: under 1 ms), transient
+  failures retried with the read-retry back-off; Python
+  `_await_rebooted_toolbox`, TypeScript `awaitRebootedToolbox`, Go
+  `awaitRebootedToolbox`, CLI `toolbox.WaitReachable`) until it answers; a
+  `SANDBOX_NOT_RUNNING` or `SANDBOX_START_FAILED` answer (the latter after a
+  reboot that failed) gets one read of the sandbox, which raises
+  `SandboxTerminalStateError` (operation `restart`; CLI exit 6) unless it
+  shows the sandbox up (SDK state `started`, the CLI's raw status
+  `running`), else the toolbox's error; a handle with no toolbox URL reads the
+  sandbox first. Any other status is a stop and a start, whose
   steps (left `started`, start begun, `started`), and `start()`'s wait, run
   with Python `confirm_held`, TypeScript `confirmHeld`, Go
   `sandboxWait.confirmHeld`: a target frame received during a step ends it;
@@ -1775,7 +1790,9 @@ TypeScript tool).
   Refusals: 409 is `NotSupportedForClassError` / `ConflictError` (Go
   `ErrNotSupportedForClass` / `ErrConflict`), 402 is `OrgSuspendedError` /
   `ProjectBudgetExceededError` (Go `ErrOrgSuspended` /
-  `ErrProjectBudgetExceeded`). An operation's own failure state (`started`
+  `ErrProjectBudgetExceeded`), 503 is a restart that could not start or, for
+  a GPU sandbox, one still under way (documented as: check the sandbox
+  before retrying, since a retry reboots it again). An operation's own failure state (`started`
   for a pause, `stopped` for a resume, `stopped` / `paused` for restart's
   last step) is also the state
   before it, which a lagging report shows; the confirming read decides it.

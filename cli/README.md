@@ -159,9 +159,24 @@ seen leaving `running`; `--no-wait` returns once the restart is accepted.
 `failed`, `lost`, `deleting` or `deleted`, and a return to `stopped` or
 `paused` once a start state was seen, exit with code 6; a start refused or
 failed before a start state was seen, which leaves the sandbox `stopped`, runs
-out `--timeout`. A macOS sandbox, or one that is not persistent or not
-running, is refused with 409 (exit code 6). A suspended organization, or a
-project at its monthly budget, is refused with 402 (exit code 1).
+out `--timeout`. A GPU sandbox that runs in a virtual machine reboots in
+place instead, keeping its GPUs, address and disk: the API answers the restart
+with `running`, the sandbox stays `running`, and the wait ends once its
+toolbox answers again (the rebooted guest is up; its own setup may still be
+finishing for a moment), asking at most every half second and backing off to
+every five seconds while the guest is unreachable; the read of the sandbox
+that follows shares `--timeout`. A toolbox that answers that the sandbox is
+not running, or that it failed to start (the answer after a reboot that
+failed), is checked with one read: a status other than `running` (a reboot
+that failed leaves it `failed`) exits with code 6 with the reason. Unless
+`--no-wait` is given (which reads nothing back), an acceptance without a
+string `status` exits with code 1. A macOS sandbox, a GPU
+sandbox that does not run in a virtual machine, or one that is not
+persistent, not running or already restarting, is refused with 409 (exit
+code 6). A suspended organization, or a project at its monthly budget, is
+refused with 402 (exit code 1). A 503 (exit code 1) is a restart that could
+not start or, for a GPU sandbox, a restart still under way: check the sandbox
+with `sandbox get` before retrying, since a retry reboots it again.
 When neither a per-create policy nor a project lifecycle default overrides it,
 persistent Linux sandboxes pause after 300 seconds
 instead of being deleted. Persistent Linux creation accepts volumes, but

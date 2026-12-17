@@ -234,7 +234,6 @@ _TOOLBOX_ROUTE_ALLOWLIST: Final[dict[tuple[str, str], str]] = {
         "GET",
         "/sessions/{id}",
     ): "Not exposed by the SDK.",
-    ("GET", "/version"): "Not exposed by the SDK.",
 }
 _CONTRACT_ROUTE_PREFIXES: Final = (
     "/computeruse",
@@ -8475,7 +8474,7 @@ def test_sandbox_terminal_state_error_names_its_operation() -> None:
         ("stop", [{}]),
         ("pause", [{}]),
         ("resume", [{}]),
-        ("restart", [{}]),
+        ("restart", [{"id": "sbx", "status": "stopping"}]),
         ("delete", [{}]),
         ("wait", []),
     ],

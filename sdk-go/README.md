@@ -171,8 +171,28 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   from the restart's acceptance: 60 seconds when zero, `NoWait` returns once
   the restart is accepted, and `WaitForever` waits with no deadline (the
   context still applies). How the wait ends:
-  - It counts started only after it has seen the sandbox leave it (stopping,
-    stopped or a start state), so the started before the restart never ends it.
+  - A GPU sandbox that runs in a virtual machine reboots in place instead,
+    keeping its GPUs, address and disk (not its running processes or
+    memory). The API answers the restart with running, and the sandbox stays
+    started throughout, so the wait does not look for a state change: it asks
+    the sandbox's toolbox for its version, at most every half second, until
+    it answers (the rebooted guest is up; its own setup, such as the sandbox
+    user and environment, may still be finishing for a moment). A failure in
+    transit (no response, a client timeout, HTTP 429 other than
+    `LIMIT_EXCEEDED`, a 5xx other than 501) is asked again with backoff within the budget, and the timeout then
+    wraps the last failure. A toolbox that answers that the sandbox is not
+    running (`ErrSandboxNotRunning`) or that it failed to start
+    (`ErrSandboxStartFailed`, the answer after a reboot that failed) is
+    checked with one read of the sandbox: a state other than started (a
+    reboot that failed leaves it error) returns `*SandboxTerminalStateError`
+    with the sandbox's reason, else the toolbox's error is returned. Any other
+    failure returns at once.
+  - A waiting call refuses an answer without a `status` string with
+    `ErrBadRequest` (source SDK): it does not say which restart was accepted.
+    With `NoWait` the answer is not read.
+  - For a stop and a start, it counts started only after it has seen the
+    sandbox leave it (stopping, stopped or a start state), so the started
+    before the restart never ends it.
   - Each step waits as [How waits work](#how-waits-work) describes (a
     terminal report is confirmed by one read while budget remains, and a
     skipped or failed read ends the wait with the reported state, except the
@@ -193,10 +213,15 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     starts again between two of the wait's observations (reads or events).
     Reads are not always in order: a read that shows a start state before the
     stop can let the started before the restart end the wait.
-  - Refusals: macOS returns `ErrNotSupportedForClass`, a sandbox that is not
-    persistent or not running `ErrConflict`, a suspended organization
+  - Refusals: macOS, or a GPU sandbox that does not run in a virtual machine,
+    returns `ErrNotSupportedForClass`, a sandbox that is not persistent, not
+    running or already restarting `ErrConflict`, a suspended organization
     `ErrOrgSuspended`, and a project at its monthly budget
-    `ErrProjectBudgetExceeded`.
+    `ErrProjectBudgetExceeded`. `ErrServiceUnavailable` (503) means the
+    platform could not start the restart or, for a GPU sandbox, that a
+    restart is still under way: check the sandbox (its toolbox answers again
+    once the reboot is done) before retrying, since a retry reboots it
+    again.
 - Linux stop, start, pause, resume and fork require persistence; the
   API checks support.
 - Lifecycle policies allow `delete` everywhere, `stop` on persistent non-GPU
