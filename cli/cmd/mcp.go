@@ -37,7 +37,7 @@ func RegisterMCPSubcommand(build func() *cobra.Command) {
 }
 
 func newMCPCommand() *cobra.Command {
-	var writes bool
+	var writes, noAPI bool
 	var sandbox string
 	var privateRanges []string
 	run := func(cmd *cobra.Command, _ []string) error {
@@ -58,7 +58,7 @@ func newMCPCommand() *cobra.Command {
 		if writes && sandbox != "" {
 			configurationError = "--api-writes and --sandbox cannot be used together"
 		}
-		s := server.New(server.Options{Credentials: profile, APIWrites: writes,
+		s := server.New(server.Options{Credentials: profile, APIWrites: writes, NoAPI: noAPI,
 			State: state, Results: results,
 			Sandbox: sandbox, Transport: server.Stdio, AllowPrivateDial: prefixes,
 			APIURL: a.APIURL(), Version: app.Version, ConfigurationError: configurationError})
@@ -78,6 +78,7 @@ func newMCPCommand() *cobra.Command {
 		}}
 	for _, command := range []*cobra.Command{cmd, start} {
 		command.Flags().BoolVar(&writes, "api-writes", false, "offer API operations that change resources")
+		command.Flags().BoolVar(&noAPI, "no-api", false, "leave out the API tools: daytona_api_search and daytona_api_read")
 		command.Flags().StringVar(&sandbox, "sandbox", "", "serve only this sandbox's tools and links")
 		command.Flags().StringArrayVar(&privateRanges, "allow-private-dial", nil, "private proxy CIDR to admit (repeatable)")
 	}

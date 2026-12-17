@@ -100,6 +100,8 @@ func TestMCPStdioKeepsConfigurationErrorInsideProtocol(t *testing.T) {
 		args []string
 	}{
 		{"incompatible_flags", []string{"--api-key", "test", "mcp", "--api-writes", "--sandbox", "s1"}},
+		{"no_api_with_api_writes", []string{"--api-key", "test", "mcp", "--no-api", "--api-writes"}},
+		{"no_api_with_sandbox", []string{"--api-key", "test", "mcp", "--no-api", "--sandbox", "s1"}},
 		{"missing_credentials", []string{"mcp"}},
 	} {
 		t.Run(scenario.name, func(t *testing.T) {

@@ -143,7 +143,11 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 	}
 	result, bounded, err := boundedJSON(out)
 	if result != nil && result.IsError {
-		return failure[SandboxSummary](&ToolError{Code: "RESULT_TOO_LARGE", Message: "sandbox " + created.Id + " was created; its details exceed the response budget. Use daytona_api_read with narrower fields before creating another sandbox."})
+		message := "sandbox " + created.Id + " was created; its details exceed the response budget. Use daytona_api_read with narrower fields before creating another sandbox."
+		if r.NoAPI {
+			message = "sandbox " + created.Id + " was created; its details exceed the response budget. Use it by its ID instead of creating another sandbox."
+		}
+		return failure[SandboxSummary](&ToolError{Code: "RESULT_TOO_LARGE", Message: message})
 	}
 	return result, bounded, err
 }
