@@ -17,12 +17,26 @@ func (t *toolboxClient) scoped() (*transport, error) {
 		return nil, err
 	}
 	s.mu.RLock()
-	endpoint := s.toolboxURL
+	endpoint, explicit := s.toolboxURL, s.explicitToolboxURL
 	s.mu.RUnlock()
 	if endpoint == "" {
 		return nil, badRequest("sandbox handle has no toolbox URL; fetch the sandbox with Get (or pass ToolboxURL)")
 	}
+	if err := s.client.checkToolboxURL(endpoint, explicit); err != nil {
+		return nil, err
+	}
 	return &transport{owner: s.client, baseURL: endpoint, auth: s.auth}, nil
+}
+
+// checkToolboxURL refuses a toolbox URL the API returned unless it is https,
+// or plain http to a loopback host or under an http API URL, before a
+// credential is resolved; a caller's own ToolboxURL is used as given. The
+// error names neither the URL nor a credential.
+func (c *Client) checkToolboxURL(endpoint string, explicit bool) error {
+	if explicit || apiSuppliedURLAllowed(endpoint, c.config.baseURL) {
+		return nil
+	}
+	return badRequest(insecureToolboxURL)
 }
 
 func (t *toolboxClient) do(ctx context.Context, spec toolboxRequest) error {

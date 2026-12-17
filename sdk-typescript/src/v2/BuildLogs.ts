@@ -14,6 +14,7 @@ import { MAX_TIMER_DELAY_MS, boundedTimerDelay, badRequest, waitDeadline } from 
 import { HttpTransport } from './http.js'
 import type * as api from './gen/api-types.js'
 import { sameBuildLogResource } from './buildLogIdentity.js'
+import { loopbackHost } from './apiSuppliedUrl.js'
 import { BUILD_LOG_DONE_REASONS, BUILD_LOG_GAP_REASONS } from './types.js'
 import type { BuildLogDoneReason, BuildLogGapReason } from './types.js'
 import { knownOrUnknown } from './knownValue.js'
@@ -410,20 +411,6 @@ class Observer {
 
 /** The destination names another resource than the one discovery asked about. */
 class IdentityMismatch extends ProtocolError {}
-
-/** Hosts a plain `http:` build-log URL may name; every other host needs `https:`. */
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]'])
-
-/**
- * Whether the host of an absolute `http://` URL, as written (case aside), is a
- * loopback host. The WHATWG parser rewrites hosts (`127.1` to `127.0.0.1`), so
- * the raw authority is read, as Python and Go read it.
- */
-function loopbackHost(raw: string): boolean {
-  const authority = raw.slice(raw.indexOf('//') + 2).split('/', 1)[0]!.toLowerCase()
-  const host = authority.startsWith('[') ? authority.slice(0, authority.indexOf(']') + 1) : authority.split(':', 1)[0]!
-  return LOOPBACK_HOSTS.has(host)
-}
 
 /**
  * The validated destination of `payload`'s URL. Its resource id must be the

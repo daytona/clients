@@ -1050,6 +1050,9 @@ class AsyncFileSystemService:
         # out-of-range ``expires`` anyway, but a bad argument is the caller's
         # bug and should not cost a round trip or depend on clock skew.
         expires = _expires_unix_seconds(expires_in_seconds)
+        # The link is built on the toolbox URL, so a toolbox URL the client
+        # refuses is refused here too, before the signing request.
+        self._transport.check_base_url()
         signed = _signed_file_url_from_payload(await self._require_file_url_signer()(method, path, expires))
         # The URL is composed from the handle's OWN toolbox base, not the
         # server's ``url`` field: a client configured with a direct proxy

@@ -357,6 +357,13 @@ The sandbox's region must serve the Sandbox MCP at its toolbox URL plus
 `/mcp`; a region without it answers 403 or 404. Minting an endpoint does
 not check availability.
 
+The toolbox URL the API returns is used over `https` only (plain `http` only
+for `localhost`, `127.0.0.1` and `[::1]`, or when your API URL itself uses
+`http`); any other fails toolbox calls, signed file URLs and `MCPEndpoint`
+with `ErrBadRequest` before anything is sent. Build-context part URLs follow
+the same rule. A `GetSandboxOptions.ToolboxURL` you pass yourself is used as
+given.
+
 The helper grants exactly `toolbox:exec` and `toolbox:fs`, with no preview
 ports. Its eight tools are `sandbox_exec`, `sandbox_process_list`,
 `sandbox_process_logs`, `sandbox_process_kill`, `sandbox_read_file`,

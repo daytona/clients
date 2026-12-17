@@ -1691,6 +1691,15 @@ export class HttpTransport {
     return token
   }
 
+  /**
+   * Throw what a request through this transport would throw before it is
+   * sent: `ClientClosedError` once the client closed, or the refusal of its
+   * base URL.
+   */
+  public assertUsable(): void {
+    this.options?.ensureOpen?.()
+  }
+
   public withBaseUrl(baseUrl: string): HttpTransport {
     return new HttpTransport(baseUrl, this.apiKey, this.requestTimeout, this.options)
   }

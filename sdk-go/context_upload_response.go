@@ -101,7 +101,9 @@ func parseContextPart(raw json.RawMessage) (contextUploadPart, error) {
 	return contextUploadPart{number: number, bytes: size, url: endpoint}, nil
 }
 
-func contextUploadLayout(parts []contextUploadPart, size int64) ([]contextUploadPart, error) {
+// contextUploadLayout checks the parts against the archive and their URLs
+// against apiURL, the client's API URL (see apiSuppliedURLAllowed).
+func contextUploadLayout(parts []contextUploadPart, size int64, apiURL string) ([]contextUploadPart, error) {
 	checked := make([]contextUploadPart, len(parts))
 	var offset int64
 	for index, part := range parts {
@@ -117,6 +119,13 @@ func contextUploadLayout(parts []contextUploadPart, size int64) ([]contextUpload
 	}
 	if offset != size {
 		return nil, badRequest("build context upload parts do not cover the archive")
+	}
+	// The archive goes to storage over https only (plain http to a loopback
+	// host or under an http API URL), checked before any part is sent.
+	for _, part := range checked {
+		if !apiSuppliedURLAllowed(part.url, apiURL) {
+			return nil, badRequest(insecurePartURL)
+		}
 	}
 	return checked, nil
 }

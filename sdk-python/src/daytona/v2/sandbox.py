@@ -51,6 +51,7 @@ from ._core import (
     WAIT_READ_SLACK_SECONDS,
     RequestSpec,
     TransportPayload,
+    api_supplied_url_allowed,
     artifact_ref_from_wire,
     assert_lifecycle_class_support,
     check_env_key,
@@ -754,6 +755,9 @@ class AsyncSandbox:
                         if api is not None
                         else DEFAULT_MAX_RESPONSE_BYTES,
                     )
+                if not toolbox_url:
+                    # Test doubles of the API transport may carry no base URL.
+                    _check_api_toolbox_url(toolbox, getattr(api, "base_url", None))
             toolbox_url = resolved
             toolbox_base_url = base
         return cls(
@@ -3083,6 +3087,22 @@ def _expand_sandbox_id_placeholder(url: str, sandbox_id: str) -> str:
     for placeholder in _SANDBOX_ID_PLACEHOLDERS:
         url = url.replace(placeholder, encoded)
     return url
+
+
+_INSECURE_TOOLBOX_URL: Final = (
+    "the toolbox URL the API returned for this sandbox does not use https; plain http is "
+    "accepted only for a loopback host or when the client's API URL uses http"
+)
+
+
+def _check_api_toolbox_url(transport: AsyncTransport, api_url: Optional[str]) -> None:
+    """A toolbox transport on a URL the API returned refuses every request
+    (and the pre-signed file and MCP URLs built on it) unless the URL is
+    ``https``, or plain ``http`` to a loopback host or under an ``http`` API
+    URL. The handle itself is still built: its metadata stays readable. The
+    error names neither the URL nor a credential."""
+    if transport.base_url is not None and not api_supplied_url_allowed(transport.base_url, api_url):
+        transport.refuse_base_url(_INSECURE_TOOLBOX_URL)
 
 
 def _scoped_toolbox_url(sandbox_id: str, *, direct: Optional[str], base: Optional[str]) -> Optional[str]:

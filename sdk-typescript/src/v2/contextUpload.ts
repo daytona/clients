@@ -11,6 +11,7 @@
 
 import type { AxiosInstance } from 'axios'
 import { pathSegment } from './pathSegment.js'
+import { INSECURE_PART_URL_MESSAGE, apiSuppliedUrlAllowed } from './apiSuppliedUrl.js'
 import { badRequest, boundedTimerDelay } from './options.js'
 import { IdleWatchdog } from './bodyLimit.js'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from './http.js'
@@ -257,7 +258,7 @@ async function putPart(source: ContextSource, offset: number, part: api.BuildCon
 }
 
 /** Upload every part, at most `PART_CONCURRENCY` at a time; the first failure aborts the rest and is thrown. */
-async function putParts(source: ContextSource, parts: readonly api.BuildContextUploadPart[], idleMs: number): Promise<void> {
+async function putParts(source: ContextSource, parts: readonly api.BuildContextUploadPart[], idleMs: number, apiUrl: string | undefined): Promise<void> {
   const offsets: number[] = []
   let total = 0
   let ordered = true
@@ -267,6 +268,9 @@ async function putParts(source: ContextSource, parts: readonly api.BuildContextU
     total += part.bytes
   })
   if (!ordered || total !== source.size) throw badRequest('build context upload parts do not cover the archive')
+  // The archive goes to storage over https only (plain http to a loopback
+  // host or under an http API URL), checked before any part is sent.
+  if (!parts.every((part) => apiSuppliedUrlAllowed(part.url, apiUrl))) throw badRequest(INSECURE_PART_URL_MESSAGE)
   const abort = new AbortController()
   let failure: { readonly error: unknown } | undefined
   let next = 0
@@ -364,7 +368,7 @@ export async function uploadBuildContext(
     pathSegment(upload.id, 'build context upload id')
     // A part fails once no bytes move for the client's request timeout (as
     // the file transfers); it is never bounded by a total deadline.
-    await putParts(source, upload.parts, boundedTimerDelay(http.defaults.timeout ?? DEFAULT_REQUEST_TIMEOUT_MS))
+    await putParts(source, upload.parts, boundedTimerDelay(http.defaults.timeout ?? DEFAULT_REQUEST_TIMEOUT_MS), http.defaults.baseURL)
     await complete(http, upload.id, upload.regionId)
     return { id: upload.id, regionId: upload.regionId }
   } finally {

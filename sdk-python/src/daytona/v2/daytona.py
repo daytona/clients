@@ -107,6 +107,7 @@ from .image import ImageBuilder
 from .network_policy import serialize_network_policy_input
 from .sandbox import (
     AsyncSandbox,
+    _check_api_toolbox_url,
     _check_toolbox_override_url,
     _lifecycle_wire_timestamps,
     _scoped_toolbox_url,
@@ -1901,6 +1902,8 @@ class AsyncDaytona:
         base_url = base.rstrip("/") if base else None
         resolved = _scoped_toolbox_url(sandbox_id, direct=direct, base=base_url)
         transport = self._toolbox.scoped(resolved, access_token) if resolved else None
+        if transport is not None and not direct:
+            _check_api_toolbox_url(transport, self._api_url)
         return transport, resolved, base_url
 
 

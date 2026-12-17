@@ -79,6 +79,9 @@ class Transport:
 
     max_response_bytes = 0  # the client's cap (0 = no limit)
 
+    def check_base_url(self) -> None:
+        """The toolbox URL is accepted (see ``AsyncTransport.check_base_url``)."""
+
     async def stream_bytes(self, spec: RequestSpec, *, failure_message: str | None = None):
         """The bytes of stream_lines, one LF per line."""
         async for line in self.stream_lines(spec):

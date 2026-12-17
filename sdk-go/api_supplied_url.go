@@ -1,0 +1,52 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package daytona
+
+import (
+	"net/url"
+	"strings"
+)
+
+// insecureToolboxURL is the message of a toolbox URL from the API that the
+// client refuses; it names neither the URL nor a credential.
+const insecureToolboxURL = "the toolbox URL the API returned for this sandbox does not use https; " +
+	"plain http is accepted only for a loopback host or when the client's API URL uses http"
+
+// insecurePartURL is the message of a build-context part URL the client
+// refuses; it names neither the URL nor a credential.
+const insecurePartURL = "build context upload response has a part URL that does not use https; " +
+	"plain http is accepted only for a loopback host or when the client's API URL uses http"
+
+// loopbackHost reports whether host (brackets removed) is localhost,
+// 127.0.0.1 or ::1, as written (case aside).
+func loopbackHost(host string) bool {
+	switch strings.ToLower(host) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	return false
+}
+
+// apiSuppliedURLAllowed reports whether the client may send to raw, a URL the
+// API returned (a toolbox proxy URL, a build-context part URL): https, or
+// plain http to a loopback host or when the client's own API URL apiURL is
+// plain http. The Python and TypeScript SDKs apply the same rule.
+func apiSuppliedURLAllowed(raw, apiURL string) bool {
+	target, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	switch strings.ToLower(target.Scheme) {
+	case "https":
+		return true
+	case "http":
+	default:
+		return false
+	}
+	if loopbackHost(target.Hostname()) {
+		return true
+	}
+	api, err := url.Parse(apiURL)
+	return err == nil && strings.EqualFold(api.Scheme, "http")
+}

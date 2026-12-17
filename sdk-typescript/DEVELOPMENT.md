@@ -200,6 +200,13 @@ to false on every acquisition route, including `get()` and `fork()`.
 The read-only `accessToken` getter exposes the sandbox-scoped bearer currently
 used by the handle (create response, caller override, or minted token), is
 `undefined` until known, and is never serialized. The toolbox URL is internal.
+A toolbox URL from the API (never a caller's `toolboxUrl`) must pass
+`apiSuppliedUrlAllowed` (`src/v2/apiSuppliedUrl.ts`: `https:`, or `http:` to
+`localhost`, `127.0.0.1`, `[::1]` as written, or under an `http:` API URL);
+otherwise the toolbox transport's `ensureOpen` throws `BadRequestError` on
+every request, before a credential is resolved, and the pre-signed and MCP
+URL builders check it (`HttpTransport.assertUsable`). Build-context part URLs
+are held to the same rule before any part is sent.
 
 `list()` / `iter()` accept only cursor and limit. `search()` carries filters,
 including public `states`, which map to the API's status vocabulary at the

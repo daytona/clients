@@ -81,13 +81,7 @@ func parseBuildLogURL(raw string) (*url.URL, error) {
 
 // buildLogLoopbackHost reports whether host (brackets removed) may be named by
 // a plain http build-log URL; every other host needs https.
-func buildLogLoopbackHost(host string) bool {
-	switch strings.ToLower(host) {
-	case "localhost", "127.0.0.1", "::1":
-		return true
-	}
-	return false
-}
+func buildLogLoopbackHost(host string) bool { return loopbackHost(host) }
 
 func sameBuildLogResource(collection, requested, actual string) bool {
 	if requested == actual {

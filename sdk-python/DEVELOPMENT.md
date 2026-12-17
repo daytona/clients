@@ -472,7 +472,14 @@ the toolbox call when the handle holds no still-valid token (the next call
 mints again); a failed proactive refresh keeps using an unexpired one. A 401
 whose re-mint fails surfaces the 401, except a mint answered 403, which
 surfaces the 403. A mint answered with 405/501 only stops the handle from
-minting ports-scoped preview tokens.
+minting ports-scoped preview tokens. A toolbox URL from the API
+(`toolbox_proxy_url`, never a caller's `toolbox_url`) must pass
+`_core.api_supplied_url_allowed` (`https`, or `http` to `localhost`,
+`127.0.0.1`, `::1` as written, or under an `http` API URL); otherwise
+`_check_api_toolbox_url` sets `AsyncTransport.refuse_base_url`, which every
+request raises in `_request_token`, before a credential is resolved, and which
+the pre-signed and MCP URL builders check (`check_base_url`). Build-context
+part URLs are held to the same rule before any part is sent.
 
 `list()` / `iter()` accept only `cursor` and `limit`. `search()` carries the
 filters, including public `states`, which map to the API's status vocabulary
