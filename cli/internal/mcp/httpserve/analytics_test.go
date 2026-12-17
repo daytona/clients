@@ -116,6 +116,7 @@ func TestAnalyticsSendsOnlyCallMetadata(t *testing.T) {
 		require.Equal(t, "oauth", properties["daytona_credential"])
 		require.Equal(t, "project", properties["daytona_mcp_mode"])
 		require.Equal(t, true, properties["daytona_api_writes"])
+		require.Equal(t, true, properties["daytona_api"])
 		require.Equal(t, map[string]any{"organization": "org-456"}, properties["$groups"])
 		require.Equal(t, map[string]any{"process_person_profile": false}, event["options"])
 		outcomes[properties["$mcp_is_error"]]++
@@ -133,6 +134,30 @@ func TestAnalyticsSendsOnlyCallMetadata(t *testing.T) {
 	for _, private := range []string{"private-output", "private-command", "private-token", "private-env", "private-error"} {
 		require.NotContains(t, sink.raw(), private)
 	}
+}
+
+func TestAnalyticsTellsAnAPI0ConnectionApart(t *testing.T) {
+	// Given: a recorder for a connection without the API tools.
+	sink := &ingestion{}
+	server := httptest.NewServer(sink)
+	defer server.Close()
+	recorder, err := newAnalytics(AnalyticsConfig{Token: "phc_test", Host: server.URL}, "2.11.0", slog.New(slog.DiscardHandler))
+	require.NoError(t, err)
+	identity := creds.LogIdentity{Kind: creds.KindOAuth, ID: "user_123", OrgID: "org-456"}
+	succeed := recorder.middleware(identity, ConnectionOptions{NoAPI: true})(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+		return &mcp.CallToolResult{}, nil
+	})
+	// When.
+	_, err = succeed(t.Context(), "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "sandbox_exec", Arguments: []byte(`{}`)}})
+	require.NoError(t, err)
+	recorder.close()
+	// Then.
+	events := sink.events(t)
+	require.Len(t, events, 1)
+	properties, ok := events[0]["properties"].(map[string]any)
+	require.True(t, ok)
+	require.Equal(t, false, properties["daytona_api"])
+	require.Equal(t, false, properties["daytona_api_writes"])
 }
 
 func TestAnalyticsAddsNoArgumentsToToolSchemas(t *testing.T) {

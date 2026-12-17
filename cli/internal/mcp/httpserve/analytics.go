@@ -80,7 +80,8 @@ func (a *analytics) middleware(identity creds.LogIdentity, options ConnectionOpt
 	properties := posthog.NewProperties().
 		Set("daytona_credential", string(identity.Kind)).
 		Set("daytona_mcp_mode", mode).
-		Set("daytona_api_writes", options.APIWrites)
+		Set("daytona_api_writes", options.APIWrites).
+		Set("daytona_api", !options.NoAPI)
 	return posthogmcpsdk.NewMiddleware(a.events,
 		posthogmcpsdk.WithServerInfo("daytona-mcp", a.version),
 		posthogmcpsdk.WithCaptureParameters(false),

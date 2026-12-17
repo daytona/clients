@@ -93,7 +93,7 @@ jobs:
             grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -xF -f <(printf '%s\n' "$published") || true)
           previous=$(mktemp)
           trap 'rm -f "$previous"' EXIT
-          for golden in project project-tools project-writes one-sandbox; do
+          for golden in project project-tools project-writes project-no-api one-sandbox; do
             path="cli/internal/mcp/server/testdata/${golden}.json"
             # The newest stable release on this branch that has this golden.
             latest=""
