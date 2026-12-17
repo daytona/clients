@@ -42,6 +42,7 @@ from daytona.v2._events import (
 )
 from daytona.v2.errors import (
     AuthenticationError,
+    BadRequestError,
     ClientClosedError,
     DaytonaError,
     NotFoundError,
@@ -263,6 +264,59 @@ class TestWsUrl:
     )
     def test_ws_url(self, api_url: str, region: str, expected: str) -> None:
         assert _ws_url(api_url, region) == expected
+
+    @pytest.mark.parametrize(
+        ("region", "segment"),
+        [("a/b", "a%2Fb"), ("a?b", "a%3Fb"), ("a#b", "a%23b"), ("a/../b", "a%2F..%2Fb"), ("a b", "a%20b")],
+    )
+    def test_ws_url_carries_the_region_as_one_segment(self, region: str, segment: str) -> None:
+        assert _ws_url("https://host/api", region) == f"wss://host/api/events/{segment}"
+
+    @pytest.mark.parametrize("region", [".", "..", "", " "])
+    def test_ws_url_refuses_a_region_no_segment_can_carry(self, region: str) -> None:
+        with pytest.raises(BadRequestError, match="^events region ") as caught:
+            _ws_url("https://host/api", region)
+        error = caught.value
+        assert (error.status_code, error.code, error.source) == (400, "BAD_REQUEST", "SDK")
+
+
+@pytest.mark.anyio
+class TestEventsRegionPath:
+    """The region of a sandbox id reaches the ticket request as one
+    percent-encoded path segment; a region no segment can carry (blank, ``.``,
+    ``..``) mints nothing and its waits are read in batches. Same cases as the
+    TypeScript twin."""
+
+    @pytest.mark.parametrize(
+        ("sandbox_id", "path"),
+        [
+            ("abc-a/b", "/events/a%2Fb/ticket"),
+            ("abc-a?b", "/events/a%3Fb/ticket"),
+            ("abc-a#b", "/events/a%23b/ticket"),
+            ("abc-a/../b", "/events/a%2F..%2Fb/ticket"),
+        ],
+    )
+    async def test_region_is_one_segment_of_the_ticket_path(self, sandbox_id: str, path: str) -> None:
+        hub = make_hub(FakeConnector())
+        with respx.mock:
+            mint = respx.post(url__startswith=f"{_API_URL}/").mock(return_value=httpx.Response(404))
+            batch_mock(lambda _sid: "running")
+            result = await hub.wait(sandbox_id, _started_predicate(), timeout=5)
+        assert result.state == "started"
+        assert [call.request.url.raw_path.decode() for call in mint.calls] == [path]
+
+    @pytest.mark.parametrize("sandbox_id", ["abc-.", "abc-..", "abc- "])
+    async def test_region_no_segment_can_carry_mints_nothing_and_reads_in_batches(
+        self, sandbox_id: str
+    ) -> None:
+        hub = make_hub(FakeConnector())
+        with respx.mock:
+            mint = respx.post(url__startswith=f"{_API_URL}/").mock(return_value=httpx.Response(200))
+            batch = batch_mock(lambda _sid: "running")
+            result = await hub.wait(sandbox_id, _started_predicate(), timeout=5)
+        assert result.state == "started"
+        assert mint.call_count == 0
+        assert batch.call_count == 1
 
 
 class TestRegionOf:

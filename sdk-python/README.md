@@ -665,7 +665,12 @@ with (from the create response, a token you pass as
 minted); it is `None` until one is known and never serialized. Toolbox calls
 (files, processes, git, ...) are sent this token only, never your API key or
 project token: when the handle holds no valid token and cannot mint one, the
-call raises the mint's error.
+call raises the mint's error. The toolbox URL the API returns is used over
+`https` only (plain `http` only for `localhost`, `127.0.0.1` and `[::1]`, or
+when your API URL itself uses `http`); any other raises `BadRequestError` on
+the toolbox call, `fs.presigned_*_url()` and `mcp.endpoint()`, before
+anything is sent. Build-context part URLs follow the same rule. A
+`toolbox_url` you pass yourself is used as given.
 
 `sandbox.to_json()` returns a `SandboxHandleJSON` (exported from `daytona.v2`):
 the handle's metadata as camelCase JSON, exactly what the TypeScript SDK's

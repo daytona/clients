@@ -206,14 +206,19 @@ def _ws_url(api_url: str, region: str) -> str:
     host root — where nothing answers — while the ticket was minted through
     the full path.
     """
+    segment = _events_region_segment(region)
     parsed = urlsplit(api_url)
     ws_scheme = "wss" if parsed.scheme == "https" else "ws"
     base = parsed.path.rstrip("/")
-    return f"{ws_scheme}://{parsed.netloc}{base}/events/{region}"
+    return f"{ws_scheme}://{parsed.netloc}{base}/events/{segment}"
 
 
-def _ticket_url(api_url: str, region: str) -> str:
-    return f"{api_url.rstrip('/')}/events/{region}/ticket"
+def _events_region_segment(region: str) -> str:
+    """The region as the one path segment of the events routes (the ticket
+    mint and the socket): blank, ``.`` and ``..`` are refused with
+    :class:`BadRequestError`, and everything else is percent-encoded, as every
+    path id (:func:`path_segment`)."""
+    return path_segment(region, "events region")
 
 
 def _normalize_hub_url_identity(raw_url: str) -> str:
@@ -2516,11 +2521,18 @@ class WaitHub:
     async def _mint_ticket(self, sock: _SocketState) -> Tuple[str, str]:
         """``POST /events/{region}/ticket``. A 404 (the API predates
         ``/events``, or the socket's region tag is malformed: neither can ever
-        mint), or a 501 ``WORKLOAD_PLANE_ELSEWHERE``, selects the batched reads
-        for this socket's waits only, and the socket is never tried again;
-        401/403 are the caller's auth error; a 429 is a refused mint, retried
-        after its hint; anything else is a reconnect."""
-        path = f"/events/{quote(sock.region, safe='')}/ticket"
+        mint), a 501 ``WORKLOAD_PLANE_ELSEWHERE``, or a region no path segment
+        can carry (blank, ``.`` or ``..``, refused before any request), selects
+        the batched reads for this socket's waits only, and the socket is never
+        tried again; 401/403 are the caller's auth error; a 429 is a refused
+        mint, retried after its hint; anything else is a reconnect."""
+        try:
+            segment = _events_region_segment(sock.region)
+        except BadRequestError as exc:
+            # No events route can carry this region: its waiters are read in
+            # batches, as for a region the API serves no socket for.
+            raise _PermanentFallbackError() from exc
+        path = f"/events/{segment}/ticket"
         try:
             # One 30 s budget for the whole mint, a token exchange included.
             with _request_deadline(_TICKET_MINT_SECONDS):

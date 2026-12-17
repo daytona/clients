@@ -578,6 +578,12 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   Toolbox calls (files, processes, git, ...) are sent this token only, never
   your API key or project token: when the handle holds no valid token and
   cannot mint one, the call rejects with the mint's error.
+  The toolbox URL the API returns is used over `https` only (plain `http`
+  only for `localhost`, `127.0.0.1` and `[::1]`, or when your API URL itself
+  uses `http`); any other rejects toolbox calls, `fs.presigned*Url()` and
+  `mcp.endpoint()` with `BadRequestError` before anything is sent.
+  Build-context part URLs follow the same rule. A `toolboxUrl` you pass
+  yourself is used as given.
   To hand one sandbox to an agent framework, use
   [`sandbox.mcp.endpoint()`](#sandbox-mcp-for-agent-frameworks).
   Sandbox metadata is read-only: use methods such as `setLabels()` to update it

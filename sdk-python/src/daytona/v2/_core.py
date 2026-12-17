@@ -32,7 +32,7 @@ from typing import (
     Union,
     get_args,
 )
-from urllib.parse import quote, unquote
+from urllib.parse import quote, unquote, urlsplit
 
 from pydantic import BaseModel, ValidationError
 
@@ -2579,6 +2579,41 @@ def path_segment(value: object, name: str) -> str:
     if has_surrogate(value):
         raise create_error(f"{name} must not contain a surrogate code point", 400, "BAD_REQUEST", "SDK")
     return quote(value, safe="")
+
+
+# Hosts a plain ``http`` URL from the API may name whatever the API URL is
+# (brackets removed, case aside); build-log URLs use the same list.
+_LOOPBACK_HOSTS: Final = frozenset({"localhost", "127.0.0.1", "::1"})
+
+
+def api_supplied_url_allowed(url: str, api_url: Optional[str]) -> bool:
+    """Whether the client may send to ``url``, a URL the API returned (a
+    toolbox proxy URL, a build-context part URL), checked exactly as given:
+    no ASCII control character, no leading or trailing space, a host, and
+    ``https``, or plain ``http`` to a loopback host (``localhost``,
+    ``127.0.0.1``, ``::1``, as written, case aside) or when the client's own
+    API URL ``api_url`` is plain ``http``. The TypeScript and Go SDKs apply the
+    same rule."""
+    if url != url.strip(" ") or re.search(r"[\x00-\x1f\x7f]", url):
+        return False
+    try:
+        target = urlsplit(url)
+        scheme = target.scheme.lower()
+        host = target.hostname
+    except ValueError:
+        return False
+    if not host:
+        return False
+    if scheme == "https":
+        return True
+    if scheme != "http":
+        return False
+    if host in _LOOPBACK_HOSTS:
+        return True
+    try:
+        return api_url is not None and urlsplit(api_url).scheme.lower() == "http"
+    except ValueError:
+        return False
 
 
 def page_params(cursor: object, limit: object) -> Dict[str, JsonValue]:

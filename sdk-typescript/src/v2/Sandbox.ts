@@ -52,6 +52,7 @@ import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, idempotencyKeyText, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
 import type { IfMatchOptions } from './options.js'
 import { SANDBOX_ID_PLACEHOLDERS, assertPlaceholderInPath, hasSandboxIdPlaceholder } from './toolboxUrl.js'
+import { REFUSED_TOOLBOX_URL_MESSAGE, apiSuppliedUrlAllowed } from './apiSuppliedUrl.js'
 import { deepFrozen } from './frozen.js'
 import { assertSandboxResponse, isSandboxInfo, metadataFromInfo, metadataFromSandbox, parseLabels, sandboxHandleJSON } from './sandboxMetadata.js'
 import type { SandboxMetadata } from './sandboxMetadata.js'
@@ -536,12 +537,19 @@ export class Sandbox {
   }
 
   private createToolboxTransport(toolboxUrl: string): HttpTransport {
+    // A toolbox URL the API returned is used over https only (plain http for a
+    // loopback host or under an http API URL); a caller's own `toolboxUrl` is
+    // used as given. A refused one fails every request through the transport,
+    // before a credential is resolved, while the handle's metadata stays.
+    // The same test that picks the URL: an empty override selects the API's.
+    const refused = !this.explicitToolboxUrl && !apiSuppliedUrlAllowed(toolboxUrl, this.api?.defaults.baseURL)
     // The toolbox is sent a sandbox token only, never the API credential.
     return new HttpTransport(toolboxUrl, this.accessToken, this.requestTimeout, {
       ...this.httpOptions,
       authProvider: undefined,
       auth: this.auth.transportAuth,
       sandboxId: this.id,
+      baseUrlRefusal: refused ? REFUSED_TOOLBOX_URL_MESSAGE : undefined,
     })
   }
 
@@ -621,7 +629,14 @@ export class Sandbox {
 
   /** Connection details for handing this sandbox to an agent's MCP client. */
   public get mcp(): SandboxMcpService {
-    this.mcpNamespace ??= new SandboxMcpService(INTERNAL, this)
+    this.mcpNamespace ??= new SandboxMcpService(INTERNAL, {
+      toolboxUrl: () => {
+        // The endpoint is the toolbox URL's: one the client refuses is refused here too.
+        this.toolboxTransport?.assertUsable()
+        return this.toolboxProxyUrl
+      },
+      createAccessToken: (options) => this.createAccessToken(options),
+    })
     return this.mcpNamespace
   }
 
@@ -1386,7 +1401,7 @@ export class Sandbox {
 
   public async getNetworkPolicy(): Promise<NetworkPolicyInfo> {
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
-    const response = await this.api.get(`/sandboxes/${encodeURIComponent(this.id)}/network-policy`)
+    const response = await this.api.get(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/network-policy`)
     return parseNetworkPolicyResponse(response)
   }
 
@@ -1404,7 +1419,7 @@ export class Sandbox {
     assertIfMatchOptions(options)
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const response = await this.api.put(
-      `/sandboxes/${encodeURIComponent(this.id)}/network-policy`,
+      `/sandboxes/${pathSegment(this.id, 'sandbox id')}/network-policy`,
       serializeNetworkPolicyInput(networkPolicy),
       { headers: { 'If-Match': options.ifMatch } },
     )
@@ -1414,7 +1429,7 @@ export class Sandbox {
   public async resetNetworkPolicy(options: IfMatchOptions): Promise<NetworkPolicyInfo> {
     assertIfMatchOptions(options)
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
-    const response = await this.api.put(`/sandboxes/${encodeURIComponent(this.id)}/network-policy`, 'null', {
+    const response = await this.api.put(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/network-policy`, 'null', {
       headers: { 'If-Match': options.ifMatch, 'Content-Type': 'application/json' },
     })
     return parseNetworkPolicyResponse(response)
@@ -1427,7 +1442,7 @@ export class Sandbox {
    */
   public async getSecrets(): Promise<SandboxSecretsInfo> {
     if (!this.api) throw createDaytonaError('API is not available for this rehydrated sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
-    const response = await this.api.get(`/sandboxes/${encodeURIComponent(this.id)}/secrets`)
+    const response = await this.api.get(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/secrets`)
     return parseSandboxSecretsResponse(response)
   }
 
@@ -1443,7 +1458,7 @@ export class Sandbox {
     assertIfMatchOptions(options)
     if (!this.api) throw createDaytonaError('API is not available for this rehydrated sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const response = await this.api.put(
-      `/sandboxes/${encodeURIComponent(this.id)}/secrets`,
+      `/sandboxes/${pathSegment(this.id, 'sandbox id')}/secrets`,
       serializeSandboxSecretsInput(secrets),
       { headers: { 'If-Match': options.ifMatch } },
     )

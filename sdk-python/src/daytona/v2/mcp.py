@@ -75,7 +75,11 @@ class AsyncSandboxMcpService:
                 "BAD_REQUEST",
                 "SDK",
             )
-        base_url = self._sandbox._require_toolbox().base_url
+        toolbox = self._sandbox._require_toolbox()
+        # The endpoint is the toolbox URL's: one the client refuses is refused
+        # here too, before a token is minted.
+        toolbox.check_base_url()
+        base_url = toolbox.base_url
         if base_url is None:
             raise create_error("sandbox handle has no toolbox URL", 400, "BAD_REQUEST", "SDK")
         # /mcp is appended to the path, which a query or fragment would follow.
