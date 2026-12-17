@@ -825,10 +825,11 @@ API key ID and organization. It never sends tool arguments, results or error
 text, creates no person profile, and adds no arguments to the tools.
 `DAYTONA_MCP_POSTHOG_HOST` overrides the ingestion host
 (default `https://us.i.posthog.com`). Unset, nothing is sent.
-`DAYTONA_MCP_OPENAI_APPS_CHALLENGE` is served exactly, as plain text, at
+`DAYTONA_MCP_OPENAI_APPS_CHALLENGE`, trimmed of surrounding whitespace like
+the other settings, is served exactly, as plain text, at
 `/.well-known/openai-apps-challenge`: the token OpenAI issues to verify that
 whoever lists the server as a ChatGPT or Codex plugin controls its domain.
-Unset, that path is `404`. A value with spaces or characters other than
+Unset, that path is `404`. A value with inner spaces or characters other than
 printable ASCII, or longer than 512 characters, stops the server at startup.
 `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` (exactly `true` or `false`) lists the
 sandbox access scope, `sandboxes-access`, with `offline_access` in the

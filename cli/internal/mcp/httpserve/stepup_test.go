@@ -185,6 +185,22 @@ func TestSandboxMCPRefusesHostedOAuthSettings(t *testing.T) {
 	}
 }
 
+func TestSandboxMCPRefusesTheOpenAIAppsChallenge(t *testing.T) {
+	// Given: the Daytona MCP's domain-verification token on a Sandbox MCP
+	// configuration, which serves no such path.
+	verifier, err := sandboxtoken.New(sandboxtoken.Config{Issuer: sandboxTestIssuer, JWKSURL: "https://keys.example/jwks"})
+	require.NoError(t, err)
+	base, err := url.Parse("http://proxy.example:9000")
+	require.NoError(t, err)
+	config := Config{Policy: PolicyConfig{Listen: "0.0.0.0:8098"}, OpenAIAppsChallenge: "token",
+		Sandbox: &SandboxConfig{Verifier: verifier, Upstreams: map[string]*url.URL{"proxy.example": base}}}
+	// When.
+	_, err = New(t.Context(), config)
+	// Then: refused by the handler itself, naming the setting.
+	require.ErrorIs(t, err, ErrConfiguration)
+	require.ErrorContains(t, err, "the Sandbox MCP takes no DAYTONA_MCP_OPENAI_APPS_CHALLENGE")
+}
+
 func TestUnauthorizedChallengeNamesTheAdvertisedScopes(t *testing.T) {
 	for _, advertise := range []bool{false, true} {
 		t.Run(fmt.Sprint(advertise), func(t *testing.T) {
