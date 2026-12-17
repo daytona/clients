@@ -116,7 +116,10 @@ func (o *runCodeOutput) stream(ctx context.Context, handle *ProcessHandle) (bool
 		case ProcessLogFrameEvent:
 			return o.append(value.Frame)
 		case ProcessLogWarningEvent:
-			// Frames were lost: a payload they split cannot be completed.
+			// A resume after a dropped connection is exact and sends no warning;
+			// one is sent only when retention evicted the frames right after the
+			// cursor, which include the rest of any payload still pending. Its
+			// surviving frames must not be appended to that payload.
 			o.dropIncomplete()
 		case ProcessLogStateEvent, ProcessLogEOFEvent:
 			// Wait owns the outcome; only log frames contribute interpreter output.
