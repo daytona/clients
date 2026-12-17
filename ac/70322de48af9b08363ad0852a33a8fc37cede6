@@ -1,0 +1,20 @@
+sdk-typescript/tests/abort-signal.test.ts
+  s_25db0be8d4beee::t_c647be3e5dd06f 89-98,102-103,109,128,288-302
+  s_25db0be8d4beee::t_d798b57763bafe 303-305
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac70322de48af9b08363ad0852a33a8fc37cede6",
+  "prompts": {},
+  "sessions": {
+    "s_25db0be8d4beee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdadb67effeK1EzV9N4RqeywK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

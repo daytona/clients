@@ -1,0 +1,19 @@
+changelog.d/822-go-socket-loop-cost.fixed.md
+  s_4e3f9dcca99e0b::t_40e7cdbeec6285 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "90aaee61eb74045ffdb4da5825df0622887e88a2",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

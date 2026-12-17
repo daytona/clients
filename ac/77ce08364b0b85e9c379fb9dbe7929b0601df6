@@ -1,0 +1,30 @@
+sdk-go/codes_catalog_4.go
+  h_5fc330b445be98 79-84,177-180
+sdk-go/codes_catalog_5.go
+  h_5fc330b445be98 7-12,129-132
+sdk-go/codes_catalog_6.go
+  h_5fc330b445be98 7-12,129-132
+sdk-go/codes_catalog_7.go
+  h_5fc330b445be98 7-12,111-114
+sdk-go/codes_catalog_8.go
+  h_5fc330b445be98 7-12,57-58
+sdk-python/src/daytona/v2/_codes.py
+  h_5fc330b445be98 120,281,466
+sdk-python/src/daytona/v2/errors.py
+  h_5fc330b445be98 1027
+sdk-typescript/src/v2/codes.ts
+  h_5fc330b445be98 113,305
+sdk-typescript/src/v2/errors/DaytonaError.ts
+  h_5fc330b445be98 755
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ac77ce08364b0b85e9c379fb9dbe7929b0601df6",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

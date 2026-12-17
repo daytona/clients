@@ -1,0 +1,27 @@
+changelog.d/upgrade-rewrite-direct.added.md
+  s_85f4942bccc5e9::t_3e7875c1a9902a 5-9
+upgrade/scripts/gen-guide.mjs
+  s_85f4942bccc5e9::t_3e7875c1a9902a 131-155
+AGENTS.md
+  s_85f4942bccc5e9::t_3e7875c1a9902a 531-535
+upgrade/MIGRATION.md
+  s_85f4942bccc5e9::t_3e7875c1a9902a 86-110
+upgrade/mapping/mapping.schema.json
+  s_85f4942bccc5e9::t_3e7875c1a9902a 557
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "11e91ad85a713c859e6be27cde47c52d82cff915",
+  "prompts": {},
+  "sessions": {
+    "s_85f4942bccc5e9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4262d9fffeicBz9kxammFmq0",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

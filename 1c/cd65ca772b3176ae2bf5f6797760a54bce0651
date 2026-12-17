@@ -1,0 +1,21 @@
+cli/cmd/common/build.go
+  s_fb1ba73bacc9b8::t_4506eac794cca2 310-313,316,320-325,328,330,333-340
+cli/cmd/common/build_test.go
+  s_fb1ba73bacc9b8::t_81a012854e3930 269-333
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1ccd65ca772b3176ae2bf5f6797760a54bce0651",
+  "prompts": {},
+  "sessions": {
+    "s_fb1ba73bacc9b8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718cafffeDiSO6L2trrzfYg",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

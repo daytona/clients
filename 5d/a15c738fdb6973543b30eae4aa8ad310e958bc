@@ -1,0 +1,20 @@
+cli/internal/mcp/apitools/integration_idempotency_test.go
+  s_284909d1190045::t_d297842631ba78 187-188
+  s_284909d1190045::t_b4a2b988bc737f 172,174-176
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5da15c738fdb6973543b30eae4aa8ad310e958bc",
+  "prompts": {},
+  "sessions": {
+    "s_284909d1190045": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_df1d2965effek2Y1XvsxJpoWjq",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

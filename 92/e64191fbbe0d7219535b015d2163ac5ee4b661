@@ -1,0 +1,21 @@
+cli/internal/mcp/apitools/filter.go
+  s_1b4d7d5b0b0f47::t_1e49270ec881aa 145-148,162-163
+cli/internal/mcp/apitools/filter_test.go
+  s_1b4d7d5b0b0f47::t_4703ad3c62c7b1 98-117
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "92e64191fbbe0d7219535b015d2163ac5ee4b661",
+  "prompts": {},
+  "sessions": {
+    "s_1b4d7d5b0b0f47": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc979ca91ffecxE1zVnZHmz97s",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,26 @@
+AGENTS.md
+  h_e7759ddd73fa65 1134-1136
+cli/cmd/sandbox_start_paused_test.go
+  h_e7759ddd73fa65 71,78,88
+sdk-typescript/DEVELOPMENT.md
+  h_e7759ddd73fa65 39-41
+upgrade/MIGRATION.md
+  h_e7759ddd73fa65 102,117,262,309
+upgrade/mapping/mapping.json
+  h_e7759ddd73fa65 4036,4041,5362,5367
+upgrade/python/src/daytona_upgrade/mapping.json
+  h_e7759ddd73fa65 4036,4041,5362,5367
+upgrade/typescript/src/mapping.json
+  h_e7759ddd73fa65 4036,4041,5362,5367
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "589f5f735c0c3295758605484863cd39d55334ad",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

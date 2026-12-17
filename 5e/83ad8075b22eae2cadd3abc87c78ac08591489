@@ -1,0 +1,19 @@
+sdk-python/tests/test_inputs_and_messages.py
+  s_aa3deeb98a36b3::t_bf0cd73626ff0a 14,153-181
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5e83ad8075b22eae2cadd3abc87c78ac08591489",
+  "prompts": {},
+  "sessions": {
+    "s_aa3deeb98a36b3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3f02ffewwKRNV6xygg7UN",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

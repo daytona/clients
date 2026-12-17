@@ -1,0 +1,52 @@
+changelog.d/sdk-registries.added.md
+  s_ef19355ec9cc59::t_be538c6d4c4584 8-11
+sdk-python/src/daytona/v2/services.py
+  s_ef19355ec9cc59::t_be538c6d4c4584 1588-1593
+  s_ef19355ec9cc59::t_dee9fcfc965803 1008
+sdk-go/volume.go
+  s_ef19355ec9cc59::t_5acf56e2c23771 267-269,293-318
+  s_ef19355ec9cc59::t_2616edb3180109 278,280-281
+  s_ef19355ec9cc59::t_7e16db01923c8d 319-320
+sdk-python/README.md
+  s_ef19355ec9cc59::t_be538c6d4c4584 646-649,718-722
+sdk-typescript/tests/registries-and-bucket-volumes.test.ts
+  s_ef19355ec9cc59::t_dee9fcfc965803 69-71
+sdk-typescript/src/v2/Volume.ts
+  s_ef19355ec9cc59::t_dee9fcfc965803 260
+sdk-go/volume_bucket_test.go
+  s_ef19355ec9cc59::t_dee9fcfc965803 74-76
+sdk-go/registry_example_test.go
+  s_ef19355ec9cc59::t_2ea5f808d0464c 59-61
+sdk-typescript/src/v2/Registries.ts
+  s_ef19355ec9cc59::t_be538c6d4c4584 114-119
+sdk-python/src/daytona/v2/_sync/services.py
+  s_ef19355ec9cc59::t_01e79c4be5478c 608-613
+sdk-typescript/README.md
+  s_ef19355ec9cc59::t_be538c6d4c4584 393-396,404-407
+sdk-typescript/tests/volumes-service.test.ts
+  s_ef19355ec9cc59::t_c10384e8151e6c 91-95,97,99,102
+sdk-python/tests/test_registries_and_bucket_volumes.py
+  s_ef19355ec9cc59::t_dee9fcfc965803 144-155
+sdk-go/README.md
+  s_ef19355ec9cc59::t_be538c6d4c4584 312-314
+sdk-typescript/tests/malformed-responses.test.ts
+  s_ef19355ec9cc59::t_2ea5f808d0464c 36
+sdk-go/registry.go
+  s_ef19355ec9cc59::t_be538c6d4c4584 137-139
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "5ca36009a5e523a27e0f1246457f73764da82360",
+  "prompts": {},
+  "sessions": {
+    "s_ef19355ec9cc59": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd64084affeFDJWAHH566Tujh",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

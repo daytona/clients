@@ -1,0 +1,25 @@
+cli/cmd/catalog_output_test.go
+  s_95f8bb8677a6c4::t_0d80587754b0f7 16-18,30,41,54-78
+cli/README.md
+  s_95f8bb8677a6c4::t_ef7721db52fa1a 207-213,960-962
+cli/cmd/region.go
+  s_95f8bb8677a6c4::t_516c7cf408c3fa 46,63-64,74-79,86-89,92-93
+changelog.d/890.changed.md
+  s_95f8bb8677a6c4::t_6f16dbf2c381b9 1-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bff61432ec784833176027468fe7e1f2215dfd6d",
+  "prompts": {},
+  "sessions": {
+    "s_95f8bb8677a6c4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daaf394e9ffeZIg5D7RIfxSs9C",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

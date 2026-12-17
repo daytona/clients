@@ -1,0 +1,21 @@
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_0a3dd2ab5d4c3f 266-273
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_0a3dd2ab5d4c3f 227-234
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3512211491689168346116528bba21bb4e15e390",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

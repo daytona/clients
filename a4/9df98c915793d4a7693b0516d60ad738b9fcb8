@@ -1,0 +1,21 @@
+upgrade/MIGRATION.md
+  s_2025ea578a510d::t_cec74f5e9ed506 50-57
+upgrade/scripts/gen-guide.mjs
+  s_2025ea578a510d::t_0ce79f669484e4 82-89
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a49df98c915793d4a7693b0516d60ad738b9fcb8",
+  "prompts": {},
+  "sessions": {
+    "s_2025ea578a510d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc9220e2dffeCR18vJt59K73wZ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

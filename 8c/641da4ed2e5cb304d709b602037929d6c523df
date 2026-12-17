@@ -1,0 +1,22 @@
+sdk-go/pkg/daytona/object_storage.go
+  s_bee6014c32d9d5::t_c31a32e33cdf6d 262-272,407-414,416,427-428
+sdk-go/pkg/daytona/object_storage_test.go
+  s_bee6014c32d9d5::t_3ed896c139a225 672-731
+  s_bee6014c32d9d5::t_2e2538fba1ef1c 732-747
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "8c641da4ed2e5cb304d709b602037929d6c523df",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

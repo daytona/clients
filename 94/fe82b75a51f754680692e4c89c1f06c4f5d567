@@ -1,0 +1,56 @@
+mcp/sandboxtools/process_output_parse_test.go
+  s_465f5accae048b::t_9dcd99303dd00d 15,21,23-32,35,37-77,79-80,82-86,89-92,95-96,98,101,109-110,113-116,121-135,137-169
+  s_4e3f9dcca99e0b::t_71ab936fd1ad68 170-176
+mcp/sandboxtools/errors.go
+  s_4e3f9dcca99e0b::t_75f3a00a464238 24,44,51
+mcp/sandboxtools/info.go
+  s_4e3f9dcca99e0b::t_8605a260248ec9 28,48,50,56,60,66,69
+mcp/sandboxtools/path_test.go
+  s_4e3f9dcca99e0b::t_18d24f37f2cdf1 150-201,203,208
+mcp/sandboxtools/paths.go
+  s_4e3f9dcca99e0b::t_d7a59a1825ef31 8,48-49,53,60-87
+mcp/sandboxtools/process_cursor.go
+  s_2a7c6e8c284cfb::t_0e259cf4136617 15-25
+mcp/sandboxtools/process_exec_create.go
+  s_4e3f9dcca99e0b::t_bcdc36a5cb821c 37-38
+mcp/sandboxtools/process_output_decode.go
+  s_4e3f9dcca99e0b::t_c47353d4856438 20
+mcp/sandboxtools/process_output_read.go
+  s_4e3f9dcca99e0b::t_093a61b222928b 28-30,34-36,73,82-87,101-103,124,130-138
+mcp/sandboxtools/process_output_window.go
+  s_4e3f9dcca99e0b::t_38e31dca319058 36-39,42-45,84-86,150-175
+mcp/sandboxtools/process_record.go
+  s_4e3f9dcca99e0b::t_ef2bec8407bea2 32-38,40,44,48,51,53
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "94fe82b75a51f754680692e4c89c1f06c4f5d567",
+  "prompts": {},
+  "sessions": {
+    "s_2a7c6e8c284cfb": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce044faaffew5OWVnh9em9T22",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_465f5accae048b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_e2c06f6bdffeL34M85LSi3yIL1",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

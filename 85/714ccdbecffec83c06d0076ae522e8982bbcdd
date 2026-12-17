@@ -1,0 +1,241 @@
+.github/dependabot.yml
+  s_4e3f9dcca99e0b::t_3299a01334452a 38-41,139-142,205-209,212
+.github/workflows/sdk-ci.yaml
+  s_4e3f9dcca99e0b::t_392edc00bf4f08 3-4,6-7,372-468,484-493,514
+AGENTS.md
+  s_4e3f9dcca99e0b::t_be11128d568508 108-113,500,734-736,744-746,1219-1296,1319
+CONTRIBUTING.md
+  s_4e3f9dcca99e0b::t_3a45ffdef55419 44
+README.md
+  s_4e3f9dcca99e0b::t_b5675302131ef5 119
+changelog.d/827-dependency-ceilings.breaking.md
+  s_4e3f9dcca99e0b::t_38231905d47d73 1-6
+changelog.d/827-dependency-floors.changed.md
+  s_4e3f9dcca99e0b::t_b662730d2e63b4 1-8
+changelog.d/827-opentelemetry-peer.changed.md
+  s_4e3f9dcca99e0b::t_869267b623460c 1-3
+changelog.d/cli-upgrade-command.added.md
+  s_4e3f9dcca99e0b::t_4e54255c73ae9a 1-9
+changelog.d/deno-bulk-read.fixed.md
+  s_4e3f9dcca99e0b::t_5f2f1f5ce311ad 1-7
+changelog.d/sdk-bucket-volumes.added.md
+  s_4e3f9dcca99e0b::t_c67ae13cf4d9d2 1-9
+changelog.d/sdk-registries.added.md
+  s_4e3f9dcca99e0b::t_e57324a86111df 1-11
+changelog.d/ts-abort-signal.added.md
+  s_4e3f9dcca99e0b::t_4f69970377294c 1-16
+cli/README.md
+  s_4e3f9dcca99e0b::t_8766e8da6ada88 561,565-566,574-602,1206-1207,1229-1232,1239
+cli/cmd/blank_args_test.go
+  s_4e3f9dcca99e0b::t_fa91b3a5b2f9c9 105,132
+cli/cmd/upgrade.go
+  s_4e3f9dcca99e0b::t_41ae309a39d832 1-553
+cli/cmd/upgrade_test.go
+  s_4e3f9dcca99e0b::t_35b884eaaa742e 1-488
+cli/internal/cerr/cerr.go
+  s_4e3f9dcca99e0b::t_1b123e78df2ea0 37
+docs/RELEASING.md
+  s_4e3f9dcca99e0b::t_7f2fe40980ffcc 221-226
+e2e/e2e.py
+  s_4e3f9dcca99e0b::t_e9a8570bd0a4b5 11-12,36-43,49-53,143,181,271,293,298,307,313,319-329,340-341,346-369
+e2e/e2e.ts
+  s_4e3f9dcca99e0b::t_200ce86709b853 9,15-20,100,121,125,195,197-235,237,239,243-269
+scripts/check-python-floors.py
+  s_4e3f9dcca99e0b::t_dce6794fa9e971 1-100
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_33fb673a38584e 363-397
+sdk-go/e2e/create_from_build_test.go
+  s_4e3f9dcca99e0b::t_ae278594214157 23-27,32,40,50,67-86
+sdk-go/e2e/images_test.go
+  s_4e3f9dcca99e0b::t_fa42b486dc68eb 120-126,130,144-145
+sdk-go/registry.go
+  s_4e3f9dcca99e0b::t_a09b4342782502 1-231
+sdk-go/registry_example_test.go
+  s_4e3f9dcca99e0b::t_e1ec751a4cb691 1-62
+sdk-go/registry_model.go
+  s_4e3f9dcca99e0b::t_5903c85e2ad9e5 1-93
+sdk-go/registry_test.go
+  s_4e3f9dcca99e0b::t_060785d7f54d32 1-181
+sdk-go/volume.go
+  s_4e3f9dcca99e0b::t_2143402b0d4fe7 41-42,45,47-148,253-255,267-269,272-276,278,280-281,293-320
+sdk-go/volume_bucket_test.go
+  s_4e3f9dcca99e0b::t_96e33f2cd352ce 1-93
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_560d5a4f815db2 390
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_399e285d520735 522,696-718,763-791,1184-1192,1440-1444,1514-1515
+sdk-python/gen/gen_sync.py
+  s_4e3f9dcca99e0b::t_776d1354195c2a 80
+sdk-python/lowest-constraints.txt
+  s_4e3f9dcca99e0b::t_e7388f19973039 1-8
+sdk-python/pyproject.toml
+  s_4e3f9dcca99e0b::t_70a90b2b173f66 29-31,33-40,55,61
+sdk-python/src/daytona/v2/__init__.py
+  s_4e3f9dcca99e0b::t_171931a270a286 182,312,318,369-371,732-737
+sdk-python/src/daytona/v2/_api_core.py
+  s_4e3f9dcca99e0b::t_9e41bf7e4c08c3 59-60,191-215,566-582
+sdk-python/src/daytona/v2/_exports.py
+  s_4e3f9dcca99e0b::t_b6f5d967f9380f 337-342
+sdk-python/src/daytona/v2/_sync/__init__.py
+  s_4e3f9dcca99e0b::t_82c1df281386f0 51,82,116
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_4e3f9dcca99e0b::t_afcc6e08a1e98e 29,79-84
+sdk-python/src/daytona/v2/_sync/services.py
+  s_4e3f9dcca99e0b::t_425b0e9139c3cb 384-389,395-400,402-404,580-648
+sdk-python/src/daytona/v2/daytona.py
+  s_4e3f9dcca99e0b::t_413dea5c94beac 112,273-274
+sdk-python/src/daytona/v2/registry.py
+  s_4e3f9dcca99e0b::t_83823297a57a11 1-8
+sdk-python/src/daytona/v2/services.py
+  s_4e3f9dcca99e0b::t_4d34348313c198 26,35-36,79,94,100,985,991-996,1005-1014,1033-1034,1053-1097,1559-1639
+sdk-python/src/daytona/v2/types.py
+  s_4e3f9dcca99e0b::t_10791f81fba23c 678-724
+sdk-python/tests/test_client_lifecycle_contract.py
+  s_4e3f9dcca99e0b::t_d17d7db1e59ded 335
+sdk-python/tests/test_core.py
+  s_4e3f9dcca99e0b::t_cc37f10d1bb548 9460-9461,10059,10081-10082,10113-10114
+sdk-python/tests/test_malformed_responses.py
+  s_4e3f9dcca99e0b::t_ca6eb489eed6b7 26,68-83
+sdk-python/tests/test_namespace_credential_inspection.py
+  s_4e3f9dcca99e0b::t_84b907ab6b7087 22,33,77,79
+sdk-python/tests/test_registries_and_bucket_volumes.py
+  s_4e3f9dcca99e0b::t_3813c92fb6c48f 1-307
+sdk-python/tests/test_services_contract.py
+  s_4e3f9dcca99e0b::t_85d612e7fc1f83 403,411
+sdk-python/tests/test_task_cancellation.py
+  s_4e3f9dcca99e0b::t_96c3bd998d1ac6 1-206
+sdk-python/tests/test_watch_transport.py
+  s_4e3f9dcca99e0b::t_1ba1168df7f2a9 18,220-222,243-245,254-256,955-959,961-972
+sdk-python/uv.lock
+  s_4e3f9dcca99e0b::t_f09675140c1029 7-8,280,282,284,286-288,292,294-295,1135-1136
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_f1764f88ad2c01 382-383,385-407,933-956,1212-1221,1295-1300,1737-1745
+sdk-typescript/package-lock.json
+  s_4e3f9dcca99e0b::t_ff2cca10670f52 12-13,32
+sdk-typescript/package.json
+  s_4e3f9dcca99e0b::t_257214018dfee9 119-120,123
+sdk-typescript/runtime-tests/README.md
+  s_4e3f9dcca99e0b::t_407867a21e2c45 24-26,30-39,88,95,120-131
+sdk-typescript/runtime-tests/assert-result.mjs
+  s_4e3f9dcca99e0b::t_901485f628a257 7-8,14,31-35
+sdk-typescript/runtime-tests/deno/run.sh
+  s_4e3f9dcca99e0b::t_11b891b1d47cad 9-23
+sdk-typescript/runtime-tests/lib.sh
+  s_4e3f9dcca99e0b::t_347666647780e6 33-44
+sdk-typescript/runtime-tests/mock-api.mjs
+  s_4e3f9dcca99e0b::t_284a2c48a0880b 17-27,34-37,47-49,51-52,54,100-158,195,203-216,237-238,247,254-291,309,311,315-321
+sdk-typescript/runtime-tests/nextjs-external/app/api/sandboxes/route.ts
+  s_4e3f9dcca99e0b::t_bf52ff4bfde1c2 7-8,14-18
+sdk-typescript/runtime-tests/nextjs-external/run.sh
+  s_4e3f9dcca99e0b::t_494d9e737508bd 10
+sdk-typescript/runtime-tests/nextjs-standalone/app/api/sandboxes/route.ts
+  s_4e3f9dcca99e0b::t_cc362ea0c822da 1-19
+sdk-typescript/runtime-tests/nextjs-standalone/app/layout.tsx
+  s_4e3f9dcca99e0b::t_ffb9e08e39c7c8 1-12
+sdk-typescript/runtime-tests/nextjs-standalone/app/page.tsx
+  s_4e3f9dcca99e0b::t_aef181f3c596d6 1-8
+sdk-typescript/runtime-tests/nextjs-standalone/next.config.mjs
+  s_4e3f9dcca99e0b::t_54bb2f6e69e701 1-11
+sdk-typescript/runtime-tests/nextjs-standalone/package.json
+  s_4e3f9dcca99e0b::t_659e4b4f5a9f63 1-18
+sdk-typescript/runtime-tests/nextjs-standalone/run.sh
+  s_4e3f9dcca99e0b::t_cefb1cd78335fb 1-20
+sdk-typescript/runtime-tests/nextjs-standalone/tsconfig.json
+  s_4e3f9dcca99e0b::t_4db926f2affe3c 1-20
+sdk-typescript/runtime-tests/nextjs-webpack/app/api/sandboxes/route.ts
+  s_4e3f9dcca99e0b::t_8f88b38e7d6335 7-8,14-18
+sdk-typescript/runtime-tests/nextjs-webpack/run.sh
+  s_4e3f9dcca99e0b::t_1c2e8d80636e71 10
+sdk-typescript/runtime-tests/nextjs/app/api/sandboxes/route.ts
+  s_4e3f9dcca99e0b::t_121cf90b91d9e6 7-8,14-18
+sdk-typescript/runtime-tests/nextjs/run.sh
+  s_4e3f9dcca99e0b::t_8295e3cef797bf 10
+sdk-typescript/runtime-tests/node-cjs/run.sh
+  s_4e3f9dcca99e0b::t_b8aa0684f28cf7 8
+sdk-typescript/runtime-tests/node-cjs/test.cjs
+  s_4e3f9dcca99e0b::t_734b10e888ec1f 8-9,15-18
+sdk-typescript/runtime-tests/node-esm/run.sh
+  s_4e3f9dcca99e0b::t_29f4f1a20c13f8 8
+sdk-typescript/runtime-tests/node-esm/test.mjs
+  s_4e3f9dcca99e0b::t_d26aa4e5ec541e 8-9,14-17
+sdk-typescript/runtime-tests/run-all.sh
+  s_4e3f9dcca99e0b::t_3114ccd2fdb2e6 118-125,141-154,157
+sdk-typescript/runtime-tests/runtime-checks.d.mts
+  s_4e3f9dcca99e0b::t_17d1516afac907 11,13-16,28,35-45
+sdk-typescript/runtime-tests/runtime-checks.mjs
+  s_4e3f9dcca99e0b::t_ed8db5275fcaa0 55-59,61,108-157
+sdk-typescript/scripts/dependency-floors.mjs
+  s_4e3f9dcca99e0b::t_225e7955545d13 1-30
+sdk-typescript/src/v2/Daytona.ts
+  s_4e3f9dcca99e0b::t_113e75b8211d39 19,46-47,88
+sdk-typescript/src/v2/Git.ts
+  s_4e3f9dcca99e0b::t_2bd7365d21bdc7 17,31-37,58-64,102,106,108,143-145,231-233,247-249,340-349,357
+sdk-typescript/src/v2/Interpreter.ts
+  s_4e3f9dcca99e0b::t_90ea34038e53d0 30,33,35,49,80,85,92,98-109,114,123,145,148,184-188,228-229,236,242,252,258,261,266,273,275-276,380,384,453-460,464,476,478,481,665,669-677,684,701,707,723,725,728
+sdk-typescript/src/v2/Process.ts
+  s_4e3f9dcca99e0b::t_b673b4751aa630 42,158-160,165-166
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_4e3f9dcca99e0b::t_24af085141cadf 25,27,29,103-104,106-107,119-121,125,129,187,190,199,224,234
+sdk-typescript/src/v2/ProcessRun.ts
+  s_4e3f9dcca99e0b::t_17b0fb6c88f0e4 19,30,35,47,61,66-80,91,107,111
+sdk-typescript/src/v2/Registries.ts
+  s_4e3f9dcca99e0b::t_f72fdb31b527c7 1-155
+sdk-typescript/src/v2/Session.ts
+  s_4e3f9dcca99e0b::t_d88115a3275bfd 65-73,78,118-119
+sdk-typescript/src/v2/Volume.ts
+  s_4e3f9dcca99e0b::t_ebd3751fd769fd 58,60-87,110-111,255-260,265,284-320
+sdk-typescript/src/v2/abort.ts
+  s_4e3f9dcca99e0b::t_c77b2b5c551fae 1-47
+sdk-typescript/src/v2/boundedAdapter.ts
+  s_4e3f9dcca99e0b::t_144a77fe2ba57a 12,102-127,296-299
+sdk-typescript/src/v2/filesystemInputs.ts
+  s_4e3f9dcca99e0b::t_39cbcb8d6473cd 6,29
+sdk-typescript/src/v2/gen/api-types.ts
+  s_4e3f9dcca99e0b::t_27da20549435d7 79-81,98
+sdk-typescript/src/v2/http.ts
+  s_4e3f9dcca99e0b::t_8bbdee1445f217 294-298,308,312,1637-1642,1647-1648
+sdk-typescript/src/v2/index.ts
+  s_4e3f9dcca99e0b::t_cacc7f1497fb2c 79-80,86
+sdk-typescript/src/v2/types.ts
+  s_4e3f9dcca99e0b::t_8c79aa461f37a3 1105-1112,1210-1215,1219,1234-1240,1395-1405,1413-1420
+sdk-typescript/tests/abort-signal.test.ts
+  s_4e3f9dcca99e0b::t_32d046969da361 1-473
+sdk-typescript/tests/credential-inspection.test.ts
+  s_4e3f9dcca99e0b::t_728c4b4bb611d5 21,36,258
+sdk-typescript/tests/internal-construction.test.ts
+  s_4e3f9dcca99e0b::t_b896b54dbdfc61 6,8
+sdk-typescript/tests/list-pages.test.ts
+  s_4e3f9dcca99e0b::t_667979939c8ed2 25
+sdk-typescript/tests/malformed-responses.test.ts
+  s_4e3f9dcca99e0b::t_80b31034edb44e 36-39
+sdk-typescript/tests/platform-options.test.ts
+  s_4e3f9dcca99e0b::t_9ee5eecf881b44 11,23,30-32
+sdk-typescript/tests/registries-and-bucket-volumes.test.ts
+  s_4e3f9dcca99e0b::t_c6e2ce29473706 1-195
+sdk-typescript/tests/transfer-bounds.test.ts
+  s_4e3f9dcca99e0b::t_492f4886daa814 20,803-837
+sdk-typescript/tests/transport-url-diagnostics.test.ts
+  s_4e3f9dcca99e0b::t_94bc71cb7f1c0a 15,36
+sdk-typescript/tests/volumes-service.test.ts
+  s_4e3f9dcca99e0b::t_b16e632bdd2815 91-95,97,99,102
+upgrade/MIGRATION.md
+  s_4e3f9dcca99e0b::t_ba69a1bbef4559 50-56
+upgrade/scripts/gen-guide.mjs
+  s_4e3f9dcca99e0b::t_43105d58ab2f6a 82-88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "85714ccdbecffec83c06d0076ae522e8982bbcdd",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+upgrade/scripts/gen-guide.mjs
+  s_5760488261270f::t_8500fc1c45fcd0 83-88
+cli/cmd/upgrade.go
+  s_5760488261270f::t_8500fc1c45fcd0 361-362,365
+cli/cmd/upgrade_test.go
+  s_5760488261270f::t_8500fc1c45fcd0 435
+upgrade/MIGRATION.md
+  s_5760488261270f::t_8500fc1c45fcd0 51-56
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "36f37fdb61206fe9622db4fdbac7486e1fad97ad",
+  "prompts": {},
+  "sessions": {
+    "s_5760488261270f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dccdd0ca5ffehrTcaS5pC1c1Ie",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

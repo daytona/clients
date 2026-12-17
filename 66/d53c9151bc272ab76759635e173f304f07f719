@@ -1,0 +1,25 @@
+sdk-python/tests/test_image.py
+  s_fb1ba73bacc9b8::t_e19b91223d2e19 8,402,416,431,444,456
+  s_fb1ba73bacc9b8::t_f1a718af40614f 16-18
+  s_fb1ba73bacc9b8::t_58c1ea8ebd1a19 19
+artifacts/sdk-docs/typescript-sdk/image.mdx
+  s_fb1ba73bacc9b8::t_0af8a0d01396e4 108-112
+sdk-typescript/src/Image.ts
+  s_fb1ba73bacc9b8::t_e413e8c83143bd 468,470-474
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "66d53c9151bc272ab76759635e173f304f07f719",
+  "prompts": {},
+  "sessions": {
+    "s_fb1ba73bacc9b8": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718cafffeDiSO6L2trrzfYg",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

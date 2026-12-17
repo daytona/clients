@@ -1,0 +1,23 @@
+changelog.d/wait-poll-spacing.changed.md
+  s_4e3f9dcca99e0b::t_979464a760903e 9-12
+changelog.d/822.changed.md
+  s_4e3f9dcca99e0b::t_979464a760903e 23-24
+AGENTS.md
+  s_4e3f9dcca99e0b::t_979464a760903e 1174-1178
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "20e777065e3fff9803d61f8db4ec1787000def49",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

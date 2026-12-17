@@ -1,0 +1,73 @@
+sdk-go/create_from_build_budget_test.go
+  s_b27887ca24b8e6::t_33e94c486ff14c 38,43,50,56,101,108,120,147,172,234-237,239
+  s_b27887ca24b8e6::t_6cc0b495788211 44,67,73,77,82,119,232-233,238,240-241
+  s_b27887ca24b8e6::t_dd924b125910a0 26-37,102,109
+  s_b27887ca24b8e6::t_6eebe42f064c9d 171
+sdk-go/README.md
+  s_b27887ca24b8e6::t_6cc0b495788211 372-373
+sdk-python/README.md
+  s_8898cd8a2a49aa::t_2ac9db78116ed4 931-932
+sdk-typescript/tests/artifact-observations.test.ts
+  s_ec73d8bc07a8a1::t_19a2c0cb9aeb39 38-48
+  s_ec73d8bc07a8a1::t_a08a605dc971f5 1-37
+sdk-typescript/src/v2/artifactOptions.ts
+  s_ec73d8bc07a8a1::t_700681f68e7916 47,49-53,56,93
+sdk-go/create_from_build_budget_errors_test.go
+  s_b27887ca24b8e6::t_6cc0b495788211 21,80
+sdk-typescript/README.md
+  s_ec73d8bc07a8a1::t_700681f68e7916 774-775
+changelog.d/build-wait-in-create-budget.changed.md
+  s_8898cd8a2a49aa::t_2ac9db78116ed4 5-6
+sdk-python/src/daytona/v2/daytona.py
+  s_8898cd8a2a49aa::t_2ac9db78116ed4 815-819,825-826
+sdk-typescript/src/v2/Images.ts
+  s_ec73d8bc07a8a1::t_700681f68e7916 290
+AGENTS.md
+  s_8898cd8a2a49aa::t_2ac9db78116ed4 1090-1092
+sdk-go/create_from_build.go
+  s_b27887ca24b8e6::t_6cc0b495788211 33-34,40-41,45-46
+sdk-typescript/src/v2/Daytona.ts
+  s_ec73d8bc07a8a1::t_700681f68e7916 353-354,357-359,362-363
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_a61f756aca97dd::t_cbc96c073d6915 319-323,329-330
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d59b40c91fef6d98154946047ec8f5eb4408e590",
+  "prompts": {},
+  "sessions": {
+    "s_8898cd8a2a49aa": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af5bcdffeKEqq0Dk3PUmsea",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_a61f756aca97dd": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8a4b51eaffexmfUxkfmZcks2R",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_b27887ca24b8e6": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d865a4b02ffeD0r7DUyuEYz3X3",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_ec73d8bc07a8a1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d865a6af4ffeH3SCYIFxNL2FF2",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

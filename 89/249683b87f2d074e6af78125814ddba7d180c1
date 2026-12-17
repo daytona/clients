@@ -1,0 +1,23 @@
+sdk-go/internal/events/marksent_test.go
+  s_4e3f9dcca99e0b::t_3ef4d708ad8af9 1-18
+sdk-go/internal/events/hub.go
+  s_4e3f9dcca99e0b::t_3ef4d708ad8af9 131
+sdk-go/internal/events/subscriptions.go
+  s_4e3f9dcca99e0b::t_3ef4d708ad8af9 114-121,192
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "89249683b87f2d074e6af78125814ddba7d180c1",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+sdk-python/tests/test_listing_handles.py
+  h_e7759ddd73fa65 388-392,404
+sdk-typescript/tests/listing-handles.test.ts
+  h_e7759ddd73fa65 240-241
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3d48c3edb93c1889dd30ac51f34707ac3f6f1567",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,29 @@
+upgrade/typescript/src/mapping.json
+  s_8247ab20aef6a4::t_e60babbbbddfe3 1056,1058,1984,1990-1993,2012-2013,2020,2026,2755,2761-2762,2786-2787,2880,2899,2905-2906
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_8247ab20aef6a4::t_e60babbbbddfe3 1056,1058,1984,1990-1993,2012-2013,2020,2026,2755,2761-2762,2786-2787,2880,2899,2905-2906
+upgrade/scripts/v2-python-surface.py
+  s_8247ab20aef6a4::t_78e3c9478fcb53 242-264,278-280,284-290
+upgrade/mapping/mapping.json
+  s_8247ab20aef6a4::t_829a85c281c288 1056,1058,1984,1990-1993,2012-2013,2020,2026,2755,2761-2762,2786-2787,2880,2899,2905-2906
+upgrade/scripts/check-v2-surface.test.mjs
+  s_8247ab20aef6a4::t_b3144b17154a6b 66,73,98
+upgrade/MIGRATION.md
+  s_8247ab20aef6a4::t_e60babbbbddfe3 444-445,470,751,755,761-762,766-767
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "95a86cbed7bfa6e1a030aab9dda8dd70fa2e86a2",
+  "prompts": {},
+  "sessions": {
+    "s_8247ab20aef6a4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec437affeaW61R0kSdKVWiu",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+poetry.lock
+  h_e7759ddd73fa65 1106
+sdk-python/pyproject.toml
+  h_e7759ddd73fa65 16,39
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e64fee88690d3a7deeea3f4b3c40e4f99b3a6067",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

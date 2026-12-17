@@ -1,0 +1,21 @@
+sdk-typescript/src/v2/SandboxSecrets.ts
+  s_3a86a817fcf6ee::t_ad0dc6103ae1bf 14-18,23,30
+sdk-typescript/src/v2/clientCreateRequests.ts
+  s_3a86a817fcf6ee::t_ad0dc6103ae1bf 80,140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "bb582ab170c076118fe62eab827dc50b37395fb6",
+  "prompts": {},
+  "sessions": {
+    "s_3a86a817fcf6ee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc51c834cffeGr660l985YBNtc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

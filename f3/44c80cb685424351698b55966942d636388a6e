@@ -1,0 +1,23 @@
+changelog.d/python-websockets-floor.changed.md
+  s_8247ab20aef6a4::t_01553cffdcef6e 1-5
+sdk-python/pyproject.toml
+  s_8247ab20aef6a4::t_897f1b1f8cd681 40-43
+sdk-python/uv.lock
+  s_8247ab20aef6a4::t_078d93638497a6 295
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f344c80cb685424351698b55966942d636388a6e",
+  "prompts": {},
+  "sessions": {
+    "s_8247ab20aef6a4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4ec437affeaW61R0kSdKVWiu",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

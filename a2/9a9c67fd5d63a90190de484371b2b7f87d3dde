@@ -1,0 +1,27 @@
+cli/cmd/image_dockerignore_test.go
+  s_8ba8f055d97f68::t_6223a20080fb64 12,14-15,216-218,264-266,305-319
+  s_8ba8f055d97f68::t_4c18d8d42386b1 320
+cli/README.md
+  s_8ba8f055d97f68::t_20277bf7a5e1f2 261-266
+changelog.d/cli-build-ignore-file-inside-context.fixed.md
+  s_8ba8f055d97f68::t_20277bf7a5e1f2 4-10
+cli/cmd/image_multipart.go
+  s_8ba8f055d97f68::t_a9bd99de32a32e 19,273,275-276,282-283,285,302-307
+  s_8ba8f055d97f68::t_f7d77c7d5aead2 308-309
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a29a9c67fd5d63a90190de484371b2b7f87d3dde",
+  "prompts": {},
+  "sessions": {
+    "s_8ba8f055d97f68": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca0ffeF5Qxtl7fYjI2hK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

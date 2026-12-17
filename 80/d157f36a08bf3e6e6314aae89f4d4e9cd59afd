@@ -1,0 +1,20 @@
+sdk-python/src/daytona/v2/_sync/computer_use.py
+  h_5fc330b445be98 91-92,113-121
+sdk-python/src/daytona/v2/computer_use.py
+  h_5fc330b445be98 104-112,121-122,144-145,152-153,156-175
+sdk-python/tests/test_desktop.py
+  h_5fc330b445be98 248,253,260-261,271,274
+sdk-python/tests/test_desktop_environment.py
+  h_5fc330b445be98 1-141
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "80d157f36a08bf3e6e6314aae89f4d4e9cd59afd",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

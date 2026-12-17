@@ -1,0 +1,19 @@
+changelog.d/download-to-directory.breaking.md
+  s_aa3deeb98a36b3::t_c47f9f054dd458 14-21
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e1b71cf164dd09cdec556afa5893a64af84787ca",
+  "prompts": {},
+  "sessions": {
+    "s_aa3deeb98a36b3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3f02ffewwKRNV6xygg7UN",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

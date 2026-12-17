@@ -1,0 +1,21 @@
+sdk-python/README.md
+  s_d29069ef052923::t_dad25a761e3601 918-921,929-932,935
+sdk-python/src/daytona/v2/daytona.py
+  s_d29069ef052923::t_dad25a761e3601 812-814,824-830
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "9d9b1753b8ca18918622f5e8418f4a8e44134303",
+  "prompts": {},
+  "sessions": {
+    "s_d29069ef052923": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d864038fcffeYD2DB7RYwnVELi",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,25 @@
+cli/internal/mcp/creds/oauth.go
+  s_085fb7c012b54c::t_8a3b492ad5b7a3 56-61,63
+cli/internal/mcp/creds/oauth_project_cache_test.go
+  s_085fb7c012b54c::t_8cf2e24fe656b2 51-64
+cli/internal/mcp/httpserve/admission_test.go
+  s_085fb7c012b54c::t_e75d701c00bc02 23,441-449
+cli/internal/mcp/httpserve/mcp.go
+  s_085fb7c012b54c::t_894a440ffd5586 217-221,226
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f48007547b0a6e3fb8aee216d958cff57dad2034",
+  "prompts": {},
+  "sessions": {
+    "s_085fb7c012b54c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc43984c0ffe3FxlQnvd1kPPvA",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

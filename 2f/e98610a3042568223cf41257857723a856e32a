@@ -1,0 +1,33 @@
+docs/RELEASING.md
+  s_6423f285a2e300::t_c9a6ee3988f588 220-222
+upgrade/scripts/gen-guide.mjs
+  s_6423f285a2e300::t_c9a6ee3988f588 83-84
+cli/cmd/upgrade_test.go
+  s_6423f285a2e300::t_fd59f2b4a2b82c 337-338,340
+  s_6423f285a2e300::t_f5a9709425ac4d 135,147,172-173,175-176,189,280-336,339,341-345
+cli/cmd/upgrade.go
+  s_6423f285a2e300::t_261e0454e59867 63-67,91-94,123-124,140-145,190-201,203,206,210-216,247-251,253,256-261,263-273,279
+  s_6423f285a2e300::t_fa83bb7825e165 202,204-205,207-209
+cli/README.md
+  s_6423f285a2e300::t_c9a6ee3988f588 464-467,475-476
+upgrade/MIGRATION.md
+  s_6423f285a2e300::t_c9a6ee3988f588 51-52
+changelog.d/cli-upgrade-command.added.md
+  s_6423f285a2e300::t_c9a6ee3988f588 3-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2fe98610a3042568223cf41257857723a856e32a",
+  "prompts": {},
+  "sessions": {
+    "s_6423f285a2e300": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9deedcffeXrbFyv65juM2G5",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

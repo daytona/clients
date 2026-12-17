@@ -1,0 +1,20 @@
+sdk-python/tests/test_wait_read_retries.py
+  s_4e3f9dcca99e0b::t_0ec16f83ff8b91 235
+  s_4e3f9dcca99e0b::t_68ad0cfc094cb7 237-244
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f7c1d7d5fef2d86282d6f2fa99fd466dfa5b28d8",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,60 @@
+changelog.d/start-cold-paused-go.breaking.md
+  s_4e3f9dcca99e0b::t_a7c5edfb879c92 9-10
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_b139c0d53a07ae 566-567
+  s_4e3f9dcca99e0b::t_88b29824c4af30 706-709
+sdk-python/tests/test_sandbox_restart.py
+  s_4e3f9dcca99e0b::t_36778768d22c5b 427-480
+  s_4e3f9dcca99e0b::t_66adf191385ce4 426
+changelog.d/sandbox-wait-no-read-after-event.changed.md
+  s_4e3f9dcca99e0b::t_a7c5edfb879c92 12-15
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_712f17b7487c37 314-318
+changelog.d/start-cold-paused-python.breaking.md
+  s_4e3f9dcca99e0b::t_a7c5edfb879c92 8-9
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_9c3da8e641d604 1719-1720
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_b139c0d53a07ae 1714-1715
+sdk-typescript/tests/wait-final-read.test.ts
+  s_4e3f9dcca99e0b::t_7e076634c1890c 82-83,85-88
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_9c3da8e641d604 384-385
+  s_4e3f9dcca99e0b::t_b139c0d53a07ae 250
+  s_4e3f9dcca99e0b::t_70712205c8ad52 449-450
+  s_4e3f9dcca99e0b::t_88b29824c4af30 446-448
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_b139c0d53a07ae 1605-1606
+sdk-python/tests/test_wait_target_revalidation.py
+  s_4e3f9dcca99e0b::t_df8ca434842d19 360-376
+changelog.d/822.changed.md
+  s_4e3f9dcca99e0b::t_a7c5edfb879c92 10-12
+  s_4e3f9dcca99e0b::t_88b29824c4af30 69-70
+sdk-typescript/tests/sandbox-restart.test.ts
+  s_4e3f9dcca99e0b::t_087612a37e48ac 161,168,237-240
+  s_4e3f9dcca99e0b::t_ef1cfd38b71a1e 241-242
+AGENTS.md
+  s_4e3f9dcca99e0b::t_712f17b7487c37 1081-1083
+sdk-typescript/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_712f17b7487c37 69-73
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_644514ef6f04b3 1507-1509
+sdk-typescript/tests/start-cold-paused.test.ts
+  s_4e3f9dcca99e0b::t_585b98e49f6036 25-44,61,75,149-150,165
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "2e5c0174025ab0c56b5f3588445b58818d6c4ce0",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

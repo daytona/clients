@@ -1,0 +1,44 @@
+sdk-python/tests/test_wait_target_revalidation.py
+  s_4e3f9dcca99e0b::t_48d88b1c9427d3 75-78
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_8eb5c95f781e92 297-299
+sdk-typescript/tests/start-cold-paused.test.ts
+  s_4e3f9dcca99e0b::t_249715c4aa0896 97-99
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_675a92f568f84a 604-610
+  s_4e3f9dcca99e0b::t_e9a21f90753c75 598-601,611-612
+sdk-go/sandbox_wait_events.go
+  s_4e3f9dcca99e0b::t_a359f21019c033 782-785
+  s_4e3f9dcca99e0b::t_9e8de72d93ea06 763,787,789,801-821
+  s_4e3f9dcca99e0b::t_3843d4d3dbb419 822
+sdk-typescript/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_8eb5c95f781e92 79-87
+sdk-go/sandbox_wait_events_test.go
+  s_4e3f9dcca99e0b::t_437771363d9303 3775
+  s_4e3f9dcca99e0b::t_8565887b7bc901 3752-3774,3776-3779
+  s_4e3f9dcca99e0b::t_c25f61cac62395 3780
+sdk-python/tests/test_sandbox_restart.py
+  s_4e3f9dcca99e0b::t_24093969a30896 492-493,497-502
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_e9a21f90753c75 1747-1752,1761-1763
+  s_4e3f9dcca99e0b::t_675a92f568f84a 1753-1760
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_e9a21f90753c75 1637-1642,1651-1652
+  s_4e3f9dcca99e0b::t_675a92f568f84a 1643-1650
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "424498704c7a031562264ccca8c11ef82cf94c5d",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+upgrade/python/src/daytona_upgrade/gpu_creates.py
+  h_e7759ddd73fa65 163-166,179-181
+upgrade/python/tests/test_gpu_create_suggestions.py
+  h_e7759ddd73fa65 324
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a5389a3e00ba47e63a075c2da90a6627a8773dde",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

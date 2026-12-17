@@ -1,0 +1,25 @@
+hack/ruby-client/postprocess.test.sh
+  s_c5ce68ac930bf2::t_e79f4c091d8057 1-56
+.github/workflows/pr_checks.yaml
+  s_c5ce68ac930bf2::t_e6a5a83a97775f 258-259
+hack/ruby-client/postprocess.sh
+  s_c5ce68ac930bf2::t_e694c3c55b5cf5 2-3
+  s_c5ce68ac930bf2::t_e79f4c091d8057 25-29
+  s_c5ce68ac930bf2::t_277660a5a65091 23
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "80953b2bb87f2a8c0c8805fb859c2a1e628d5d1b",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

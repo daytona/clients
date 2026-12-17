@@ -1,0 +1,21 @@
+sdk-go/events_destination.go
+  s_1440d40b492e34::t_98f16568037506 28
+sdk-go/events_test.go
+  s_1440d40b492e34::t_a328b81b81580c 212-249
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a652fed841f59bfb410e6531eca9286918c9eeea",
+  "prompts": {},
+  "sessions": {
+    "s_1440d40b492e34": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9ace88b4ffeALfBK52apeet43",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

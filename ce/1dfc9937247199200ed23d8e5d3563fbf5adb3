@@ -1,0 +1,35 @@
+sdk-python/tests/test_events_socket_only.py
+  s_4e3f9dcca99e0b::t_dc331b5457a364 3846-3887
+  s_4e3f9dcca99e0b::t_38cd81d1007043 3845
+sdk-go/batch_reads.go
+  s_4e3f9dcca99e0b::t_292eeaec9b5522 424-429,464,497,505-509,747,770
+  s_4e3f9dcca99e0b::t_cdbb9593c6b26b 745-746
+  s_4e3f9dcca99e0b::t_2af6d9a96c0a39 512-518,621
+  s_4e3f9dcca99e0b::t_2a41d9d538c91a 510-511
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_20cfe79d1ccf7f 1794-1798,1822-1823,1825-1826,1926,1969-1970
+sdk-go/wait_request_budget_test.go
+  s_4e3f9dcca99e0b::t_cdbb9593c6b26b 760-808
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_7322d62abff879 2000-2004,2023,2135,2175
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_d1123ce0ae415e 2866-2901
+AGENTS.md
+  s_4e3f9dcca99e0b::t_2f978368cdcf1b 1242-1248
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce1dfc9937247199200ed23d8e5d3563fbf5adb3",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,20 @@
+sdk-typescript/tests/events-socket-only.test.ts
+  s_4e3f9dcca99e0b::t_9f478f43fb437a 1682-1685,2483-2486,2488-2489,2491-2496,2502-2516
+  s_4e3f9dcca99e0b::t_fde36e4875da3a 2487,2490,2497-2501
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "26c827707698c1bacf87221d41dc5a342b73cb69",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

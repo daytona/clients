@@ -1,0 +1,66 @@
+sdk-typescript/tests/listing-handles.test.ts
+  s_c06e2a9bfe3f01::t_f750c0df093f7e 240-241
+sdk-typescript/src/v2/Sandbox.ts
+  s_c06e2a9bfe3f01::t_2c6a0842ba48ea 381-382,387-397
+  s_c06e2a9bfe3f01::t_9dd65f723ad242 383-386
+sdk-typescript/src/v2/sandboxMetadata.ts
+  s_c06e2a9bfe3f01::t_2c6a0842ba48ea 20,74,88,125-127,163-164
+  s_c06e2a9bfe3f01::t_cbda645e8f47dc 89
+sdk-typescript/tests/sandbox-ssh-gateway.test.ts
+  s_c06e2a9bfe3f01::t_21219a141727d5 1-98
+changelog.d/sandbox-ssh-gateway.added.md
+  s_c06e2a9bfe3f01::t_7626e014251445 1-3,7-9
+  s_c06e2a9bfe3f01::t_9dd65f723ad242 4-6
+sdk-python/tests/test_listing_handles.py
+  s_c06e2a9bfe3f01::t_257f3912343510 388-392
+  s_c06e2a9bfe3f01::t_f750c0df093f7e 402
+sdk-python/tests/test_sandbox_ssh_gateway.py
+  s_c06e2a9bfe3f01::t_257f3912343510 62-64,75-79,99-101,142-147,152-154
+  s_c06e2a9bfe3f01::t_76ab4269b85f14 1-61,65-74,80-98,102-141,148-151,155-173
+sdk-typescript/src/v2/types.ts
+  s_c06e2a9bfe3f01::t_2c6a0842ba48ea 178-179
+  s_c06e2a9bfe3f01::t_9fcdd898353aba 726-727
+  s_c06e2a9bfe3f01::t_9dd65f723ad242 725
+sdk-python/src/daytona/v2/sandbox.py
+  s_c06e2a9bfe3f01::t_9dd65f723ad242 596-600
+  s_c06e2a9bfe3f01::t_b5168bce208688 263-264,593-595,601,605-614,2661-2662,2692-2694
+  s_c06e2a9bfe3f01::t_4da06a9fda5c29 602-604
+sdk-python/src/daytona/v2/types.py
+  s_c06e2a9bfe3f01::t_278f7eaf9bdd8d 572-573
+sdk-python/README.md
+  s_c06e2a9bfe3f01::t_d69bb3a49f7957 551,554
+  s_c06e2a9bfe3f01::t_9dd65f723ad242 552-553
+sdk-go/sandbox_info.go
+  s_c06e2a9bfe3f01::t_9dd65f723ad242 55-57
+  s_c06e2a9bfe3f01::t_27a9cefbcce062 54,58-63
+sdk-go/sandbox_info_parse.go
+  s_c06e2a9bfe3f01::t_27a9cefbcce062 73,82-93
+sdk-typescript/README.md
+  s_c06e2a9bfe3f01::t_d69bb3a49f7957 475,478
+  s_c06e2a9bfe3f01::t_9dd65f723ad242 476-477
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_c06e2a9bfe3f01::t_26ac6af0b75149 856-858,864-878
+  s_c06e2a9bfe3f01::t_9dd65f723ad242 859-863
+sdk-go/README.md
+  s_c06e2a9bfe3f01::t_9dd65f723ad242 198-199
+  s_c06e2a9bfe3f01::t_7626e014251445 197,200-201
+sdk-go/sandbox_ssh_gateway_test.go
+  s_c06e2a9bfe3f01::t_e74c151a848dd5 1-87,89-92
+  s_c06e2a9bfe3f01::t_e2420e391b5d2a 88
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "faeb5e077a3f5d4232c9ceaf05974faec9149e7a",
+  "prompts": {},
+  "sessions": {
+    "s_c06e2a9bfe3f01": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd9e12b5ffeM772qTEVyzgykd",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

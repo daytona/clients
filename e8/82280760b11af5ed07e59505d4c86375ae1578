@@ -1,0 +1,38 @@
+sdk-python/tests/test_credential_precedence.py
+  s_58fcc8c635b9ac::t_853d8b1907e716 1-183
+sdk-python/src/daytona/_utils/env.py
+  s_58fcc8c635b9ac::t_5838b93972e15a 20-21
+  s_58fcc8c635b9ac::t_441be77ed7c143 8
+  s_58fcc8c635b9ac::t_86f30b42611fc6 66-122
+sdk-python/src/daytona/_sync/daytona.py
+  s_58fcc8c635b9ac::t_196de2bedc122d 36,161,182,200-205
+  s_58fcc8c635b9ac::t_f25f3e4661d16a 206
+sdk-python/src/daytona/_async/daytona.py
+  s_58fcc8c635b9ac::t_196de2bedc122d 48,207,228,246-251
+  s_58fcc8c635b9ac::t_3257618a5a8265 252
+sdk-typescript/src/utils/Credentials.ts
+  s_58fcc8c635b9ac::t_de24ad16aa6571 1-58
+sdk-typescript/src/__tests__/CredentialPrecedence.server.test.ts
+  s_58fcc8c635b9ac::t_d6b77116b727df 1-209
+sdk-typescript/src/Daytona.ts
+  s_58fcc8c635b9ac::t_ac2011a1b3f891 403-404
+  s_58fcc8c635b9ac::t_b3490d505f4db1 41-42,401,405,421-426
+  s_58fcc8c635b9ac::t_3dd1894349cca1 375-379,409
+  s_58fcc8c635b9ac::t_7de15a22a030c3 427
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e882280760b11af5ed07e59505d4c86375ae1578",
+  "prompts": {},
+  "sessions": {
+    "s_58fcc8c635b9ac": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d804d8c2bffe2NwMNjhAFPDXtb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

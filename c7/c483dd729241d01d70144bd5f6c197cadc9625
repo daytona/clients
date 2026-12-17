@@ -1,0 +1,33 @@
+sdk-python/src/daytona/v2/_image_source.py
+  s_497bb93d0e9dd2::t_5357e2d0aa6e11 41-68
+  s_497bb93d0e9dd2::t_dbfc16b3efda5b 14
+sdk-python/src/daytona/v2/_dockerignore.py
+  s_497bb93d0e9dd2::t_14dc7bd1489f12 20,216
+  s_497bb93d0e9dd2::t_785f4434aeac13 176-178
+sdk-python/src/daytona/v2/_image_archive.py
+  s_497bb93d0e9dd2::t_14dc7bd1489f12 21,55-57
+changelog.d/python-build-context-junctions.fixed.md
+  s_497bb93d0e9dd2::t_94f0682e012f43 1-7
+docs/adr/0006-image-builder-local-context.md
+  s_497bb93d0e9dd2::t_23c9e92e3ff1bd 156-164
+sdk-python/tests/test_image_context_junctions.py
+  s_497bb93d0e9dd2::t_bdec1a775a07d4 20,37,50,69
+  s_497bb93d0e9dd2::t_29edcd2a8210a6 1-19,21-22,24,26-36,38-49,51-68,70-73,75-216,220-232
+  s_497bb93d0e9dd2::t_0e8d574d555b26 23,25,74,217-219
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "c7c483dd729241d01d70144bd5f6c197cadc9625",
+  "prompts": {},
+  "sessions": {
+    "s_497bb93d0e9dd2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d863d4adaffevu5zygsIpCoIjg",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

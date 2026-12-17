@@ -1,0 +1,26 @@
+.github/workflows/cli-ci.yaml
+  h_e7759ddd73fa65 83-84
+.github/workflows/mcp_image.yaml
+  h_e7759ddd73fa65 53-56,58-67,114-120,136-138,140-147,149-150,162,174-183,197-198
+.github/workflows/sdk_publish.yaml
+  h_e7759ddd73fa65 2078-2079
+changelog.d/mcp-image.added.md
+  h_e7759ddd73fa65 1
+cli/README.md
+  h_e7759ddd73fa65 829-833
+cli/mcp-image/Dockerfile
+  h_e7759ddd73fa65 23-25
+docs/RELEASING.md
+  h_e7759ddd73fa65 332-335
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f066daccd511c22db7c23a3d95f9e53515356e9e",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

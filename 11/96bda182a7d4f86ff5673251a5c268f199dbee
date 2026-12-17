@@ -1,0 +1,73 @@
+openapi-specs/toolbox.json
+  s_485bdeea37ca40::t_95e4ad74ef89f5 954,983-988,1000,4564,4598,5213-5233,5851
+toolbox-api-client-go/api/openapi.yaml
+  s_485bdeea37ca40::t_7a5fd8d1b822ba 814-817,839-844,857-860,4390,4424,5099-5105,5108-5121,5815-5818
+toolbox-api-client-go/api_computer_use.go
+  s_485bdeea37ca40::t_22794e13dd5a26 441,469,4230,4315-4325,4469
+toolbox-api-client-go/model_daemon_error_code.go
+  s_485bdeea37ca40::t_5fd87e619283dc 43,80
+toolbox-api-client-go/model_initialize_request.go
+  s_485bdeea37ca40::t_4a169c41e4d9ab 22-28,52-275,318-338,364-370
+toolbox-api-client-go/model_recording.go
+  s_485bdeea37ca40::t_75c1ecaf5dbecd 30
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/api/ComputerUseApi.java
+  s_485bdeea37ca40::t_b93d486c7c1341 3963,4020,4030,4041,4051,4063,4074,4276,4297,4319
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/model/DaemonErrorCode.java
+  s_485bdeea37ca40::t_343dcb9a1c151c 74-75
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/model/InitializeRequest.java
+  s_485bdeea37ca40::t_ecb0f127134e84 53-87,96-228,302-309,315,322-328,349,368-388
+toolbox-api-client-java/src/main/java/io/daytona/toolbox/client/model/Recording.java
+  s_485bdeea37ca40::t_25406a247e16e3 236
+toolbox-api-client-java/src/test/java/io/daytona/toolbox/client/api/ComputerUseApiTest.java
+  s_485bdeea37ca40::t_3255978d393b5c 475,502
+toolbox-api-client-java/src/test/java/io/daytona/toolbox/client/model/InitializeRequestTest.java
+  s_485bdeea37ca40::t_fdd4f3a77cb256 40-95
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/api/computer_use_api.py
+  s_485bdeea37ca40::t_9a189bb7922c5a 7909,7946,7979,8016,8049,8086,8436,8506,8576
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/models/daemon_error_code.py
+  s_485bdeea37ca40::t_1facc1bc815134 50
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/models/initialize_request.py
+  s_485bdeea37ca40::t_ccf1eb3f12ef9f 20,32-38,41,100-106
+toolbox-api-client-python-async/daytona_toolbox_api_client_async/models/recording.py
+  s_485bdeea37ca40::t_ae7bf02a36910b 39
+toolbox-api-client-python/daytona_toolbox_api_client/api/computer_use_api.py
+  s_485bdeea37ca40::t_7342c14e6ad027 7909,7946,7979,8016,8049,8086,8436,8506,8576
+toolbox-api-client-python/daytona_toolbox_api_client/models/daemon_error_code.py
+  s_485bdeea37ca40::t_89bce14e1eec35 50
+toolbox-api-client-python/daytona_toolbox_api_client/models/initialize_request.py
+  s_485bdeea37ca40::t_a5a41b345e1fbc 20,32-38,41,100-106
+toolbox-api-client-python/daytona_toolbox_api_client/models/recording.py
+  s_485bdeea37ca40::t_0aabb7f37a77db 39
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/api/computer_use_api.rb
+  s_485bdeea37ca40::t_942ed19e67dc0c 1881,1891,2002,2012
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/models/daemon_error_code.rb
+  s_485bdeea37ca40::t_51d1aa59e34a87 39,53
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/models/initialize_request.rb
+  s_485bdeea37ca40::t_2d93d470484604 18-31,37-43,61-67,94-121,147-153,166
+toolbox-api-client-ruby/lib/daytona_toolbox_api_client/models/recording.rb
+  s_485bdeea37ca40::t_a266221dc560b7 32
+toolbox-api-client/src/api/computer-use-api.ts
+  s_485bdeea37ca40::t_807d3409f56f12 1085,1148,1825,1850,2236,2255,2650,2671
+toolbox-api-client/src/models/daemon-error-code.ts
+  s_485bdeea37ca40::t_537447525e8e03 40
+toolbox-api-client/src/models/initialize-request.ts
+  s_485bdeea37ca40::t_2fa244514dc7a9 18-24
+toolbox-api-client/src/models/recording.ts
+  s_485bdeea37ca40::t_7e162669a5ec8c 25-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1196bda182a7d4f86ff5673251a5c268f199dbee",
+  "prompts": {},
+  "sessions": {
+    "s_485bdeea37ca40": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd640c00ffemI248sQejXIdTp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

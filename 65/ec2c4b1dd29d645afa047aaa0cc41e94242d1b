@@ -1,0 +1,21 @@
+sdk-python/tests/test_sandbox_restart.py
+  s_4e3f9dcca99e0b::t_aca7ab2e4e895d 39-44,526-528,530-531,537-542
+  s_4e3f9dcca99e0b::t_19f44b8c08c59a 15,543
+  s_4e3f9dcca99e0b::t_cbe1645a5a3ec4 523-525,529,532-536
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "65ec2c4b1dd29d645afa047aaa0cc41e94242d1b",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

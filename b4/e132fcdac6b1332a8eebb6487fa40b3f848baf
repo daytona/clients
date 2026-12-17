@@ -1,0 +1,32 @@
+sdk-java/src/main/java/io/daytona/sdk/PathSegment.java
+  s_c5ce68ac930bf2::t_a3e3586471ee1c 19-21,34,43-50
+sdk-go/pkg/daytona/process_path_ids_test.go
+  s_c5ce68ac930bf2::t_a3e3586471ee1c 79,90
+sdk-ruby/spec/daytona/path_ids_spec.rb
+  s_c5ce68ac930bf2::t_37ab67450031c7 158-178
+  s_c5ce68ac930bf2::t_a3e3586471ee1c 77
+  s_c5ce68ac930bf2::t_05b82765b094e5 157
+sdk-java/src/test/java/io/daytona/sdk/ProcessPathIdsTest.java
+  s_c5ce68ac930bf2::t_a3e3586471ee1c 57,164,186,192,196
+sdk-typescript/src/__tests__/Process.pathIds.server.test.ts
+  s_c5ce68ac930bf2::t_a3e3586471ee1c 72,82
+sdk-ruby/lib/daytona/util.rb
+  s_c5ce68ac930bf2::t_a3e3586471ee1c 117,122-124,130-139
+  s_c5ce68ac930bf2::t_60dd2ff06eb0cd 140
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "b4e132fcdac6b1332a8eebb6487fa40b3f848baf",
+  "prompts": {},
+  "sessions": {
+    "s_c5ce68ac930bf2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d85718ca1ffeiX3RCyRDGtiazc",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

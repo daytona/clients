@@ -1,0 +1,23 @@
+sdk-go/internal/events/permanent_move_test.go
+  s_4e3f9dcca99e0b::t_505270c053e9c8 1-105
+sdk-go/internal/events/reconnect.go
+  s_4e3f9dcca99e0b::t_f5775b56308c22 17,82-84,86
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_26e3a83c20b5e6 353-357
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "810dae97513220c7644e3f5e02cd4c77e8bbb7d4",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

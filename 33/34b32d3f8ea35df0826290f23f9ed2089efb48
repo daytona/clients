@@ -1,0 +1,86 @@
+scripts/ax-evals/ax-evals.test.js
+  s_2e7541ac1b8811::t_ace0ca0a2eeec4 18,93-94
+  s_2e7541ac1b8811::t_d00a660aad8026 91-92
+  s_2e7541ac1b8811::t_956cffbb4003be 10,178,220,253,257-259
+  s_2e7541ac1b8811::t_a55fca258b269d 84
+scripts/ax-evals/plan.js
+  s_2e7541ac1b8811::t_a55fca258b269d 68
+  s_2e7541ac1b8811::t_ace0ca0a2eeec4 28
+scripts/ax-evals/setup/mcp-csv.sh
+  s_2e7541ac1b8811::t_a55fca258b269d 1-2,4-5
+  s_2e7541ac1b8811::t_df113c0ec58de2 3
+scripts/ax-evals/setup/mcp-sandbox.sh
+  s_2e7541ac1b8811::t_df113c0ec58de2 3
+  s_2e7541ac1b8811::t_a55fca258b269d 1-2,4-5
+scripts/ax-evals/README.md
+  s_2e7541ac1b8811::t_b4c1b46932f919 31-33
+  s_2e7541ac1b8811::t_d00a660aad8026 1-30,34-61
+scripts/ax-evals/evals.json
+  s_380e43db49cd67::t_e5df16a395020b 70,81
+  s_2e7541ac1b8811::t_ace0ca0a2eeec4 24,34,44,54,61-63,66-69,71-73,76-80,85-198
+  s_2e7541ac1b8811::t_e29c973492f603 64-65,74-75
+scripts/ax-evals/sync.py
+  s_2e7541ac1b8811::t_df113c0ec58de2 28,40-76,123,127,134,137-139,155-157,173,175,189
+  s_2e7541ac1b8811::t_ace0ca0a2eeec4 124,129,160
+  s_2e7541ac1b8811::t_e29c973492f603 146,149,151-154
+  s_2e7541ac1b8811::t_dc312f353225a5 147-148,150
+scripts/ax-evals/setup/mcp-timeout.sh
+  s_2e7541ac1b8811::t_e29c973492f603 6
+  s_2e7541ac1b8811::t_df113c0ec58de2 3
+  s_2e7541ac1b8811::t_a55fca258b269d 1-2,4-5
+scripts/ax-evals/setup/mcp.sh
+  s_2e7541ac1b8811::t_e29c973492f603 5,7-8
+  s_2e7541ac1b8811::t_df113c0ec58de2 3
+  s_2e7541ac1b8811::t_a55fca258b269d 1-2,4,6,9-11
+scripts/ax-evals/setup.cases.js
+  s_2e7541ac1b8811::t_956cffbb4003be 1-152
+scripts/ax-evals/setup/mcp-config.js
+  s_2e7541ac1b8811::t_e29c973492f603 34
+  s_2e7541ac1b8811::t_a55fca258b269d 1-11,13-33,35-37,39-42,44,46-47
+  s_2e7541ac1b8811::t_b4c1b46932f919 43,45
+  s_2e7541ac1b8811::t_d00a660aad8026 12,38
+scripts/ax-evals/mcp.test.js
+  s_380e43db49cd67::t_11f8b036788854 193
+  s_2e7541ac1b8811::t_d00a660aad8026 148,151-152,182,191
+  s_2e7541ac1b8811::t_b4c1b46932f919 143
+  s_380e43db49cd67::t_a7dd5afa2e3b8f 165-166,168
+  s_380e43db49cd67::t_69c5fc0714e5b1 162,167,177-178,189
+  s_2e7541ac1b8811::t_6ada05ffec7032 1-49,61-142,144-147,149-150,153-161,163-164,169-176,179-181,183-188,190,192,194-200
+  s_380e43db49cd67::t_02973b372b3eb2 50-60
+scripts/ax-evals/setup/mcp-launch.sh
+  s_2e7541ac1b8811::t_d00a660aad8026 31-32,35
+  s_2e7541ac1b8811::t_df113c0ec58de2 14
+  s_380e43db49cd67::t_11f8b036788854 22
+  s_2e7541ac1b8811::t_a55fca258b269d 1-13,15-21,23-30,33-34,36-39,44-67
+  s_2e7541ac1b8811::t_e29c973492f603 40-43
+scripts/ax-evals/redact.cases.js
+  s_2e7541ac1b8811::t_d486bffd95052b 1-61
+scripts/ax-evals/setup/mcp-only.js
+  s_2e7541ac1b8811::t_a55fca258b269d 1-16
+scripts/ax-evals/report.cases.js
+  s_2e7541ac1b8811::t_d486bffd95052b 1-196
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3334b32d3f8ea35df0826290f23f9ed2089efb48",
+  "prompts": {},
+  "sessions": {
+    "s_2e7541ac1b8811": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd5c348fffe5GiFd7xZcgOrfQ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_380e43db49cd67": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcd5cb2c1ffebGcN5Hut3agW25",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

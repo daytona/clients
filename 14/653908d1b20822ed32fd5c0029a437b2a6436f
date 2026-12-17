@@ -1,0 +1,166 @@
+cli/cmd/mcp_streams_test.go
+  s_214586d8ae4da0::t_0de6562efc7346 1-36
+cli/cmd/mcp_quiet_test.go
+  s_214586d8ae4da0::t_abec913ea0a739 21-23
+  s_214586d8ae4da0::t_5a7377f1310400 1-20,24-52
+sdk-typescript/README.md
+  s_214586d8ae4da0::t_5aff6d34f60b29 1269-1272
+cli/internal/mcp/creds/review_regression_test.go
+  s_214586d8ae4da0::t_c7cecc5dc7a154 8,99,110,113-117,119
+  s_214586d8ae4da0::t_a1f14b432879ce 131-143,151-185
+  s_214586d8ae4da0::t_1d9bbf269c1df1 1-7,9-98,100-109,111-112,118,120-130,144-150,186
+cli/internal/mcp/relay/scheme_test.go
+  s_214586d8ae4da0::t_850381b4ad0d0d 1-30
+cli/internal/mcp/apitools/budget_cursor_test.go
+  s_214586d8ae4da0::t_bb61c5038dddca 1-37
+cli/internal/mcp/tools/create_import_test.go
+  s_214586d8ae4da0::t_8ed27ce0f6c9d6 54-81
+scripts/mcp-publish-proxy-cases.sh
+  s_214586d8ae4da0::t_87510356410397 51
+cli/internal/mcp/httpserve/observability_test.go
+  s_214586d8ae4da0::t_8ed27ce0f6c9d6 78-102
+cli/internal/mcp/apitools/review_regression_test.go
+  s_214586d8ae4da0::t_374145776d88ca 1-7,9-18,71-113
+  s_214586d8ae4da0::t_12c50161c00e09 21-29,31,33,35,57
+  s_214586d8ae4da0::t_bb61c5038dddca 8,19-20,30,32,34,36-56,58-70
+  s_de78cb4b2dd4c9::t_4c1247dbb2f566 114
+cli/internal/mcp/relay/validation_test.go
+  s_214586d8ae4da0::t_850381b4ad0d0d 79-85,87-88,90-94
+cli/hack/mcpgen/schema_union_test.go
+  s_214586d8ae4da0::t_bb61c5038dddca 1-26
+  s_de78cb4b2dd4c9::t_5d46450c4c3224 27
+cli/internal/mcp/creds/oauth_project_cache_test.go
+  s_214586d8ae4da0::t_850381b4ad0d0d 12-31
+.github/workflows/sdk_publish.yaml
+  s_4e3f9dcca99e0b::t_951b05b3b83bb0 2182
+cli/cmd/mcp.go
+  s_4e3f9dcca99e0b::t_ab84a9a90fff84 70-71
+cli/cmd/mcp_serve.go
+  s_4e3f9dcca99e0b::t_ad335bd2c322e2 65-68,82
+cli/hack/mcpgen/README.md
+  s_4e3f9dcca99e0b::t_4139d344db0250 55-56
+cli/hack/mcpgen/schema.go
+  s_de78cb4b2dd4c9::t_3d6595aa9d8bf5 73-77,150,153,156,163,167-173
+cli/internal/mcp/apitools/budget.go
+  s_4e3f9dcca99e0b::t_b934d7963ee1a3 28-31,35
+cli/internal/mcp/apitools/errors.go
+  s_4e3f9dcca99e0b::t_a960d4e99b4432 12,69-71
+cli/internal/mcp/apitools/params.go
+  s_de78cb4b2dd4c9::t_102100189fc1d3 158-193,204-206
+cli/internal/mcp/apitools/redaction.go
+  s_558ef627e78b8f::t_6f9a36c3581a57 8,10-11,28-30,32-33,35-40
+cli/internal/mcp/apitools/redaction_collision_test.go
+  s_558ef627e78b8f::t_69b7b47c1744e5 1-31
+cli/internal/mcp/apitools/request.go
+  s_4e3f9dcca99e0b::t_b8d0bebe497171 115-116,118
+cli/internal/mcp/apitools/reservations.go
+  s_a639c08965a60a::t_5e88a70a13b2f4 14,56,62-65,67,70,73,77,83,86,96,98,100,102
+cli/internal/mcp/creds/apikey_budget.go
+  s_6a8e13f01b7853::t_462fdc07420a20 23-26,29-35,45-47,62-65,70-72
+cli/internal/mcp/creds/apikey_budget_test.go
+  s_6a8e13f01b7853::t_a2b7570352dcd5 10,77-94,96,105-106,109,115-140
+cli/internal/mcp/creds/apikey_checks.go
+  s_4e3f9dcca99e0b::t_bd7187fdca6917 140
+cli/internal/mcp/creds/cache.go
+  s_4e3f9dcca99e0b::t_b28f5f281ad0d6 57-65
+cli/internal/mcp/creds/cache_refresh.go
+  s_4e3f9dcca99e0b::t_8299a0e29e3fbc 71-73,76
+cli/internal/mcp/creds/cache_sandbox.go
+  s_4e3f9dcca99e0b::t_7ef5ba4574c1d5 145
+cli/internal/mcp/creds/cache_test.go
+  s_4e3f9dcca99e0b::t_7c1cd018911fce 14-29
+cli/internal/mcp/creds/oauth.go
+  s_4e3f9dcca99e0b::t_3340c9c96076d0 105-108
+cli/internal/mcp/creds/oauth_flights.go
+  s_4e3f9dcca99e0b::t_bbeddf444d1ff8 35-37
+cli/internal/mcp/creds/oauth_jwks.go
+  s_4e3f9dcca99e0b::t_7dad3466e14944 14,147
+cli/internal/mcp/creds/profile.go
+  s_4e3f9dcca99e0b::t_0704034bf1c367 138
+cli/internal/mcp/httpserve/listen.go
+  s_558ef627e78b8f::t_1abf330e3639b9 90-94
+cli/internal/mcp/macguard/reservations.go
+  s_a639c08965a60a::t_ff901cabb142e9 1-42
+cli/internal/mcp/macguard/reservations_test.go
+  s_a639c08965a60a::t_f34aec8640d46c 1-53
+cli/internal/mcp/relay/transport.go
+  s_4e3f9dcca99e0b::t_9cd3db70bfdc6f 74,128
+cli/internal/mcp/toolbox/outcome.go
+  s_4e3f9dcca99e0b::t_dd47f88c1c198a 67-69
+cli/internal/mcp/toolbox/outcome_test.go
+  s_4e3f9dcca99e0b::t_8fdd9964dab7f5 11,19-31
+cli/internal/mcp/tools/list_search_test.go
+  s_4e3f9dcca99e0b::t_a15283540683cc 9,74-75,78-89
+cli/internal/mcp/tools/runtime.go
+  s_4e3f9dcca99e0b::t_9ba76f5ba4809f 70,77
+cli/internal/mcp/tools/sandbox_deadline_test.go
+  s_12f46b9b1d5870::t_ea5379aa6ef4df 36,85-93
+cli/internal/mcp/tools/sandbox_preparation_test.go
+  s_12f46b9b1d5870::t_764dcfcafe89e3 55
+cli/internal/mcp/tools/sandbox_state.go
+  s_a639c08965a60a::t_de8a6db4bb174b 13,117,124,126,128,130-133,135
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "14653908d1b20822ed32fd5c0029a437b2a6436f",
+  "prompts": {},
+  "sessions": {
+    "s_12f46b9b1d5870": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc21e44dffeVNhYiwly6PqmF4",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_214586d8ae4da0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc3c250cffe2Nu6EVshNVkhJ3",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_558ef627e78b8f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc23a3a2ffehrraXpCgMrFLmp",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_6a8e13f01b7853": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc2606d1ffeupR2RKj6ZO6M6t",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_a639c08965a60a": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcc500fa9ffedLMlebpkfTYc5D",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_de78cb4b2dd4c9": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce0408c7ffesgbi0MMNI3qNBf",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

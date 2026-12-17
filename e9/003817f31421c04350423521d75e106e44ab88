@@ -1,0 +1,31 @@
+sdk-typescript/README.md
+  s_f57e787c201cb7::t_4a17a61ef37599 247-251,253-255
+changelog.d/v0-pin-0-241-0-toolbox-ids.fixed.md
+  s_f57e787c201cb7::t_4a17a61ef37599 5-7
+AGENTS.md
+  s_f57e787c201cb7::t_4a17a61ef37599 101-104
+docs/adr/0001-sdk-parity.md
+  s_f57e787c201cb7::t_4a17a61ef37599 111-113
+changelog.d/v0-otel-packages-dir.added.md
+  s_f57e787c201cb7::t_4a17a61ef37599 4-9
+sdk-typescript/src/types.ts
+  s_f57e787c201cb7::t_4a17a61ef37599 73-77,79-80
+changelog.d/v0-pin-0-241-0.changed.md
+  s_f57e787c201cb7::t_4a17a61ef37599 4-7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "e9003817f31421c04350423521d75e106e44ab88",
+  "prompts": {},
+  "sessions": {
+    "s_f57e787c201cb7": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d81cf101effejMquPL6dyUXKVk",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

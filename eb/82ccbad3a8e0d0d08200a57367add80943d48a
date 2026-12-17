@@ -1,0 +1,30 @@
+sdk-typescript/tests/pty-attach.test.ts
+  s_b57125d64fafb3::t_b447a9c32fb138 174-190,323-326
+  s_b57125d64fafb3::t_569a5937069323 319,327
+  s_b57125d64fafb3::t_6bcb931830a1e1 328-329
+sdk-typescript/src/v2/ProcessHandle.ts
+  s_b57125d64fafb3::t_78059c39ee06f8 345-349,395-396,416,421
+sdk-go/pty.go
+  s_b57125d64fafb3::t_78059c39ee06f8 84-86
+sdk-go/pty_replay_test.go
+  s_b57125d64fafb3::t_b447a9c32fb138 8,16,195-222
+  s_b57125d64fafb3::t_2d5b3b1e7a270f 223-224
+sdk-go/pty_connection.go
+  s_b57125d64fafb3::t_78059c39ee06f8 41-45,220-223,233
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "eb82ccbad3a8e0d0d08200a57367add80943d48a",
+  "prompts": {},
+  "sessions": {
+    "s_b57125d64fafb3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3853ffe6oHkTASOzg8aMz",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

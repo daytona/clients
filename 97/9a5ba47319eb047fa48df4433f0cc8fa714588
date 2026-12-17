@@ -1,0 +1,14 @@
+sdk-python/tests/test_image_context_junctions.py
+  h_e7759ddd73fa65 105,107,109-110,138,176,204,209,216
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "979a5ba47319eb047fa48df4433f0cc8fa714588",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

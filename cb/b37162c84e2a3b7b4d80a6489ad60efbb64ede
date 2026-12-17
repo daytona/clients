@@ -1,0 +1,44 @@
+changelog.d/events-idle-socket.fixed.md
+  s_4e3f9dcca99e0b::t_9dd1ae08a50a6e 6-8
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_a932c145a9959d 464-465
+AGENTS.md
+  s_4e3f9dcca99e0b::t_a932c145a9959d 1087-1091,1100-1105
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_541a10900ddf22 260-263
+  s_4e3f9dcca99e0b::t_fb8c19d94e9593 270
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_a932c145a9959d 199-200
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_a932c145a9959d 1499-1500
+sdk-python/src/daytona/v2/_events.py
+  s_4e3f9dcca99e0b::t_541a10900ddf22 2101-2104
+sdk-python/src/daytona/v2/types.py
+  s_4e3f9dcca99e0b::t_9dd1ae08a50a6e 393-395
+changelog.d/822.changed.md
+  s_4e3f9dcca99e0b::t_a932c145a9959d 19-20
+sdk-typescript/src/v2/events.ts
+  s_4e3f9dcca99e0b::t_9dd1ae08a50a6e 102-104
+sdk-typescript/src/v2/types.ts
+  s_4e3f9dcca99e0b::t_9dd1ae08a50a6e 51-53
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_a932c145a9959d 1568-1569
+sdk-go/internal/events/hub.go
+  s_4e3f9dcca99e0b::t_541a10900ddf22 36-40
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cbb37162c84e2a3b7b4d80a6489ad60efbb64ede",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

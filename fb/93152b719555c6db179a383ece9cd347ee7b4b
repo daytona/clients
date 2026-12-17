@@ -1,0 +1,19 @@
+docs/adr/0006-image-builder-local-context.md
+  s_497bb93d0e9dd2::t_cd3ec61a0e1ffa 162-164,167-168
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "fb93152b719555c6db179a383ece9cd347ee7b4b",
+  "prompts": {},
+  "sessions": {
+    "s_497bb93d0e9dd2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d863d4adaffevu5zygsIpCoIjg",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

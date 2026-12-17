@@ -1,0 +1,26 @@
+sdk-go/sandbox_wait_retry_budget_test.go
+  s_4e3f9dcca99e0b::t_923b77798d5bae 85
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_cf846a60767f74 1577-1579
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_d360e641e20bec 548,550-552
+  s_4e3f9dcca99e0b::t_cf846a60767f74 476-478
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_cf846a60767f74 1508-1510
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "553971001c3a31d1e44feb41c26e49a8767aa2a8",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

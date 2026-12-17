@@ -1,0 +1,45 @@
+sdk-go/sandbox_info_parse.go
+  s_1440d40b492e34::t_c9a42a11f40c92 120
+sdk-go/sandbox_wait_read.go
+  s_1440d40b492e34::t_838520883adb47 180
+sdk-go/README.md
+  s_1440d40b492e34::t_838520883adb47 495-497,506,516
+  s_1440d40b492e34::t_fe60968005bc80 517,527
+sdk-go/sandbox_info.go
+  s_1440d40b492e34::t_838520883adb47 46,49
+changelog.d/gpu-sandboxes.added.md
+  s_1440d40b492e34::t_695d9adbeb65ba 4
+  s_1440d40b492e34::t_949a2dd2424eff 8
+sdk-go/sandbox.go
+  s_1440d40b492e34::t_838520883adb47 171
+sdk-go/gpu_create_test.go
+  s_1440d40b492e34::t_5f8a73ed951173 62,153
+  s_1440d40b492e34::t_838520883adb47 15,59,65,68,70-72,79,92-95,120,146,154-155,189,219,225-226
+sdk-go/gpu_create_example_test.go
+  s_1440d40b492e34::t_838520883adb47 27
+sdk-go/sandbox_json_types.go
+  s_1440d40b492e34::t_838520883adb47 49,51
+sdk-go/sandbox_json_test.go
+  s_1440d40b492e34::t_838520883adb47 19-20,24,57-58,71,81-83,109
+sdk-go/sandbox_json.go
+  s_1440d40b492e34::t_838520883adb47 19
+sdk-go/gpu_create.go
+  s_1440d40b492e34::t_838520883adb47 12-13,15,18-21,30,34-35,37,83-84
+  s_1440d40b492e34::t_2b7d5406589421 126,140,156,163
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "28e4e792c672e432fe21a7878bcfd513eb5b6b00",
+  "prompts": {},
+  "sessions": {
+    "s_1440d40b492e34": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d9ace88b4ffeALfBK52apeet43",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

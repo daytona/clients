@@ -1,0 +1,54 @@
+sdk-ruby/lib/daytona/object_storage.rb
+  s_bee6014c32d9d5::t_aa2e0786a17693 15,220
+  s_bee6014c32d9d5::t_fc5c432ece15bc 12,48-49,52-53,56-58,176-219,221-236,239-240
+  s_bee6014c32d9d5::t_3d8bb6cfe24b3f 237-238,241
+sdk-ruby/spec/daytona/docker_ignore_spec.rb
+  s_bee6014c32d9d5::t_aa2e0786a17693 30,101,293,315
+  s_bee6014c32d9d5::t_c533ad344594b4 1-29,31-100,102-292,294-314,316-446
+sdk-ruby/spec/daytona/image_spec.rb
+  s_bee6014c32d9d5::t_513ab04945701b 338-375
+sdk-ruby/spec/daytona/snapshot_service_spec.rb
+  s_bee6014c32d9d5::t_513ab04945701b 309-327
+sdk-ruby/lib/daytona/utils/go_glob.rb
+  s_bee6014c32d9d5::t_d4219a6c0eefe7 1-10,12-54,56-112,114-134,136-165
+  s_bee6014c32d9d5::t_aa2e0786a17693 11,55,113,135
+sdk-ruby/lib/daytona/snapshot_service.rb
+  s_bee6014c32d9d5::t_d3917d2201a4c7 170-171
+sdk-ruby/spec/daytona/object_storage_spec.rb
+  s_bee6014c32d9d5::t_513ab04945701b 157-176,178-180,182-346,349-355
+  s_bee6014c32d9d5::t_9972b7aac9edc2 181,347-348
+  s_bee6014c32d9d5::t_1e01ac9a0a9a95 177
+sdk-ruby/lib/daytona/common/image.rb
+  s_bee6014c32d9d5::t_d3917d2201a4c7 16-18,22-24,27,264-265,281,285,295-298,315,320-321,364-371
+  s_bee6014c32d9d5::t_1e01ac9a0a9a95 274
+  s_bee6014c32d9d5::t_6fcd6d87d66f1f 372
+sdk-ruby/lib/daytona/utils/docker_ignore.rb
+  s_bee6014c32d9d5::t_05faba839d05a8 1-6,8-83,85-87,89-99,102,105-107,126-127,131-144,146,148-150,155-162,172,174-175,180-208,212-213,215-293,295-346
+  s_bee6014c32d9d5::t_9972b7aac9edc2 151
+  s_bee6014c32d9d5::t_66d27dfe6ce430 100-101,108-125,128-129,145,147
+  s_bee6014c32d9d5::t_fc5c432ece15bc 88,209-211
+  s_bee6014c32d9d5::t_1e01ac9a0a9a95 163-171,173,176-179
+  s_bee6014c32d9d5::t_aa2e0786a17693 84,103-104,130,294
+  s_bee6014c32d9d5::t_4e210499b87505 7,152-154,214
+sdk-ruby/lib/daytona/utils/go_regexp.rb
+  s_bee6014c32d9d5::t_fce757ffe9ed7e 107-111,141,165,206,251
+  s_bee6014c32d9d5::t_bb1ffaa9d3a3f9 63-64,67-75,134-135,148-149,213,224,226
+  s_bee6014c32d9d5::t_b5f3a8b137333b 1-61,65-66,76-84,86-106,112-128,130-133,136-139,142-147,150-163,166-198,201-205,207-208,210-212,214-222,225,227-234,236-250,252-258,260-274
+  s_bee6014c32d9d5::t_aa2e0786a17693 62,85,129,140,164,199-200,209,223,235,259
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "7dd11a30e6f3e65e35c570dad790556308d351fb",
+  "prompts": {},
+  "sessions": {
+    "s_bee6014c32d9d5": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc4264250ffes5kUAH53FgWNjJ",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,22 @@
+changelog.d/upgrade-resource-minimums.changed.md
+  h_e7759ddd73fa65 1
+upgrade/MIGRATION.md
+  h_e7759ddd73fa65 119,132
+upgrade/mapping/mapping.json
+  h_e7759ddd73fa65 3952,3962
+upgrade/python/src/daytona_upgrade/mapping.json
+  h_e7759ddd73fa65 3952,3962
+upgrade/typescript/src/mapping.json
+  h_e7759ddd73fa65 3952,3962
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "dca425cd59bfddf36cb0cc8047fb96a14a6cce42",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

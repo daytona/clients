@@ -1,0 +1,19 @@
+sdk-python/README.md
+  s_8898cd8a2a49aa::t_cee95422066aa3 926-931
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "78ed4a6eb7657e70f2a7ea76b016dcbe7c655916",
+  "prompts": {},
+  "sessions": {
+    "s_8898cd8a2a49aa": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86af5bcdffeKEqq0Dk3PUmsea",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

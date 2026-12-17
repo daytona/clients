@@ -1,0 +1,37 @@
+changelog.d/start-cold-paused-cli.breaking.md
+  s_08d0d27c621ba1::t_0ed41fff20878d 9-10
+changelog.d/start-cold-paused-typescript.breaking.md
+  s_08d0d27c621ba1::t_0ed41fff20878d 11-12
+changelog.d/start-cold-paused-python.breaking.md
+  s_08d0d27c621ba1::t_0ed41fff20878d 5-6,11-12
+sdk-typescript/tests/sandbox-restart.test.ts
+  s_08d0d27c621ba1::t_19f6f46808dab9 15,155
+AGENTS.md
+  s_08d0d27c621ba1::t_0ed41fff20878d 1130-1138,1143-1147,1149,1152-1153,1155-1156,1162-1163,1169,1176-1178
+cli/cmd/sandbox_start_paused_test.go
+  s_08d0d27c621ba1::t_19f6f46808dab9 27-30,33,70,78,86-89
+changelog.d/start-cold-paused-go.breaking.md
+  s_08d0d27c621ba1::t_0ed41fff20878d 12-13
+cli/cmd/sandbox_actions_more_test.go
+  s_08d0d27c621ba1::t_19f6f46808dab9 488
+sdk-typescript/src/v2/sandboxWait.ts
+  s_08d0d27c621ba1::t_19f6f46808dab9 19
+sdk-typescript/src/v2/Sandbox.ts
+  s_08d0d27c621ba1::t_19f6f46808dab9 55,937
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "a41d891bfa2eb5d01f407122564bf3e1ee896c95",
+  "prompts": {},
+  "sessions": {
+    "s_08d0d27c621ba1": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daf52b5f5ffeYTa7Bf8E6sBcnI",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

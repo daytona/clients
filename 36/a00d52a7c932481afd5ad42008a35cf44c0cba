@@ -1,0 +1,19 @@
+sdk-go/read_retry.go
+  s_68272adede260f::t_b22ed226cb3961 20-22
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "36a00d52a7c932481afd5ad42008a35cf44c0cba",
+  "prompts": {},
+  "sessions": {
+    "s_68272adede260f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d86ae9dc3ffegrI9T4HoA15cBq",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

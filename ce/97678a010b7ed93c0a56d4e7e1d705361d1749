@@ -1,0 +1,33 @@
+sdk-go/README.md
+  s_4e3f9dcca99e0b::t_e5dd556e3094c2 565-569
+AGENTS.md
+  s_4e3f9dcca99e0b::t_e5dd556e3094c2 1457-1471
+sdk-python/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_e5dd556e3094c2 139-143
+sdk-typescript/README.md
+  s_4e3f9dcca99e0b::t_e5dd556e3094c2 1623-1627
+sdk-go/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_e5dd556e3094c2 388-396
+sdk-typescript/DEVELOPMENT.md
+  s_4e3f9dcca99e0b::t_e5dd556e3094c2 21-26
+sdk-python/README.md
+  s_4e3f9dcca99e0b::t_e5dd556e3094c2 1695-1699
+changelog.d/822-learned-endpoint-not-found.fixed.md
+  s_4e3f9dcca99e0b::t_e5dd556e3094c2 1-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ce97678a010b7ed93c0a56d4e7e1d705361d1749",
+  "prompts": {},
+  "sessions": {
+    "s_4e3f9dcca99e0b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dce03ea4fffeQpGWQD208zafiM",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

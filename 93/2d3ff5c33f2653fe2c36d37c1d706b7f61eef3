@@ -1,0 +1,62 @@
+sdk-go/sandbox_wait_budget_test.go
+  s_aa3deeb98a36b3::t_e04a0510cf85ac 182,198
+sdk-typescript/src/v2/errors/DaytonaError.ts
+  s_aa3deeb98a36b3::t_6a39f29d08dae4 331-332,350-357,360-362,366
+sdk-go/wait_options.go
+  s_aa3deeb98a36b3::t_b75621c7771a50 152
+  s_aa3deeb98a36b3::t_2e6645adeeada8 146-151,186,192
+sdk-python/tests/test_core.py
+  s_aa3deeb98a36b3::t_ed71bbcd6dcc52 8329-8330,8383,8452,8459-8504
+sdk-python/tests/test_error_pickle.py
+  s_aa3deeb98a36b3::t_c82901881b8298 40
+sdk-go/sandbox_lifecycle_review_test.go
+  s_aa3deeb98a36b3::t_e04a0510cf85ac 31
+sdk-go/sandbox_lifecycle_test.go
+  s_aa3deeb98a36b3::t_6f7f46456df4c8 190-231
+sdk-typescript/src/v2/sandboxWait.ts
+  s_aa3deeb98a36b3::t_6a39f29d08dae4 87-88
+sdk-go/sandbox_restart_test.go
+  s_aa3deeb98a36b3::t_e04a0510cf85ac 329
+sdk-go/sandbox_lifecycle_start.go
+  s_aa3deeb98a36b3::t_2e6645adeeada8 33
+sdk-python/src/daytona/v2/errors.py
+  s_aa3deeb98a36b3::t_5737422e1c7954 242-246,258,260-263,275
+sdk-typescript/tests/unit.test.ts
+  s_aa3deeb98a36b3::t_cfa2dc4839d342 2752-2753,2797,2856
+  s_aa3deeb98a36b3::t_9aa885616df1fc 2868-2905
+  s_aa3deeb98a36b3::t_4e519e917ff79a 7482
+sdk-go/sandbox_wait.go
+  s_aa3deeb98a36b3::t_0a4485b9471f1a 90-91
+  s_aa3deeb98a36b3::t_2e6645adeeada8 58,72
+sdk-go/errors_details.go
+  s_aa3deeb98a36b3::t_2e6645adeeada8 9-10,20-22
+sdk-python/src/daytona/v2/sandbox.py
+  s_aa3deeb98a36b3::t_24b9d6bdc0d50f 1690-1692,3143-3145
+  s_aa3deeb98a36b3::t_2f20a42975adeb 1627-1630,1667-1689,1693-1700,1702-1703,1719-1722,1739-1742,1772-1782,1837-1847,2031-2032,3146-3151
+  s_aa3deeb98a36b3::t_8840ed387434bb 3152-3154
+sdk-typescript/src/v2/Sandbox.ts
+  s_aa3deeb98a36b3::t_f1dd72b47f77fc 731-749
+  s_aa3deeb98a36b3::t_6a39f29d08dae4 730,750-755,798,822,838,857,890,948,950,954,1138,1319
+  s_aa3deeb98a36b3::t_e194d57c8aa387 45
+changelog.d/terminal-state-operation.added.md
+  s_aa3deeb98a36b3::t_76a95a785ea883 1-7
+sdk-go/sandbox_lifecycle.go
+  s_aa3deeb98a36b3::t_a409a4bd7cf5d7 7,164
+  s_aa3deeb98a36b3::t_2e6645adeeada8 101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "932d3ff5c33f2653fe2c36d37c1d706b7f61eef3",
+  "prompts": {},
+  "sessions": {
+    "s_aa3deeb98a36b3": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dc92e3f02ffewwKRNV6xygg7UN",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

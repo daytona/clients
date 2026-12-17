@@ -1,0 +1,19 @@
+upgrade/typescript/tests/output-pipes.test.ts
+  s_93531f78965e2d::t_593bb4bde00451 6,13-14,19-26,28-29
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "cf8e2252e968d86e3bd9a69b10f7b422f612768e",
+  "prompts": {},
+  "sessions": {
+    "s_93531f78965e2d": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_daaf38592ffe5kX2RB5g6bKkFY",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

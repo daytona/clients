@@ -1,0 +1,45 @@
+sdk-go/desktop_test.go
+  s_452c5947994872::t_942b31e1c4f850 103
+  s_452c5947994872::t_f37c4f2c216f66 32-35,101,150-173,231,233-234
+  s_452c5947994872::t_12158f6ef32d4b 1-31,36-100,102,104-149,174-230,232,235-237
+sdk-go/README.md
+  s_452c5947994872::t_95c3195518d5af 73-100
+sdk-go/create_wire.go
+  s_452c5947994872::t_ca43f4251d5d1b 38
+sdk-go/sandbox_info_nested.go
+  s_452c5947994872::t_428067f6076543 63-66
+sdk-go/sandbox_info.go
+  s_452c5947994872::t_ca43f4251d5d1b 41-45
+sdk-go/sandbox_json.go
+  s_452c5947994872::t_ca43f4251d5d1b 46-53
+sdk-go/sandbox_json_types.go
+  s_452c5947994872::t_ca43f4251d5d1b 45-46,81-97
+  s_452c5947994872::t_1547b6c72011a7 98
+sdk-go/sandbox.go
+  s_452c5947994872::t_ca43f4251d5d1b 171
+sdk-go/create_options.go
+  s_452c5947994872::t_ca43f4251d5d1b 57-60
+sdk-go/desktop.go
+  s_452c5947994872::t_f7d4313da8affa 1-38,40-56,58-113,117-133
+  s_452c5947994872::t_f37c4f2c216f66 114-116
+  s_452c5947994872::t_942b31e1c4f850 39
+  s_452c5947994872::t_ca43f4251d5d1b 57
+sdk-go/sandbox_create.go
+  s_452c5947994872::t_ca43f4251d5d1b 99-101
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "1563d241e8ec0510f43ce299f5da130142d319ca",
+  "prompts": {},
+  "sessions": {
+    "s_452c5947994872": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dbeb800b5ffeRmBlVHCOOVTtyS",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

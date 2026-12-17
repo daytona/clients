@@ -1,0 +1,16 @@
+sdk-python/README.md
+  h_5fc330b445be98 815-817,822-823
+sdk-python/src/daytona/v2/desktop.py
+  h_5fc330b445be98 24-27,51-52
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "ba84d02a73b6d77a9cf7dbd791a854a2b0e82330",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}

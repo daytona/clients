@@ -1,0 +1,28 @@
+AGENTS.md
+  s_25db0be8d4beee::t_0537709a093a44 111
+  s_25db0be8d4beee::t_cd750583d8325e 110
+sdk-python/README.md
+  s_25db0be8d4beee::t_cd750583d8325e 1070-1073
+sdk-typescript/src/v2/types.ts
+  s_25db0be8d4beee::t_cd750583d8325e 1398-1399
+sdk-typescript/README.md
+  s_25db0be8d4beee::t_cd750583d8325e 913-915,921-922,927-929,1193-1195,1588-1589
+changelog.d/ts-abort-signal.added.md
+  s_25db0be8d4beee::t_cd750583d8325e 6-8,10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "094d85237856ef26c6581fde3657d67c5bfe474e",
+  "prompts": {},
+  "sessions": {
+    "s_25db0be8d4beee": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dcdadb67effeK1EzV9N4RqeywK",
+        "model": "unknown"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
