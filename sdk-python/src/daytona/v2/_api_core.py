@@ -28,6 +28,7 @@ from ._gen.api import (
     ImageBuildPage,
     ImagePage,
     PreviewUrl,
+    ReservationPage,
     Sandbox,
     SandboxPort,
     SandboxPortPage,
@@ -466,6 +467,15 @@ def expect_image_builds_page(value: TransportPayload) -> ListResult[ImageBuild]:
     )
     return ListResult(
         items=[parse_image_build(item) for item in page.image_builds], next_cursor=page.next_cursor
+    )
+
+
+def expect_list_reservations_resp(value: TransportPayload) -> ReservationPage:
+    return _expect_model_from_dict(
+        _without_item_cursors(value, "reservations"),
+        ReservationPage,
+        "reservation list response",
+        ReservationPage.model_validate,
     )
 
 

@@ -2985,7 +2985,7 @@
         }
       ],
       "responses": {
-        "200": "81db39a54c0ab02e",
+        "200": "7ead1d29ee21f6cb",
         "401": "a86fe1c6be5c39fb",
         "403": "a86fe1c6be5c39fb",
         "404": "a86fe1c6be5c39fb",
@@ -3889,7 +3889,7 @@
         }
       ],
       "responses": {
-        "200": "cb8e96276c0f8801",
+        "200": "14805f4d0da6ccda",
         "400": "a86fe1c6be5c39fb",
         "401": "a86fe1c6be5c39fb",
         "403": "a86fe1c6be5c39fb",
@@ -5710,7 +5710,7 @@
       },
       "request_body_required": true,
       "responses": {
-        "200": "81db39a54c0ab02e",
+        "200": "7ead1d29ee21f6cb",
         "400": "a86fe1c6be5c39fb",
         "401": "a86fe1c6be5c39fb",
         "403": "a86fe1c6be5c39fb",
@@ -6285,6 +6285,260 @@
       },
       "required": [
         "desired_revision"
+      ]
+    },
+    "14805f4d0da6ccda": {
+      "type": "object",
+      "description": "GET /reservations response.",
+      "properties": {
+        "next_cursor": {
+          "type": "string",
+          "description": "The cursor for the next page, or null on the last page.",
+          "nullable": true
+        },
+        "reservations": {
+          "type": "array",
+          "description": "The reservations in this page.",
+          "items": {
+            "description": "A Mac reservation with its pagination cursor.",
+            "all_of": [
+              {
+                "type": "object",
+                "description": "A Mac reservation.",
+                "properties": {
+                  "activated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation became active.",
+                    "nullable": true
+                  },
+                  "auto_renew": {
+                    "type": "boolean",
+                    "description": "The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true."
+                  },
+                  "auto_renew_when_empty": {
+                    "type": "boolean",
+                    "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
+                  },
+                  "capacity": {
+                    "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
+                        "properties": {
+                          "cores": {
+                            "type": "integer",
+                            "format": "int32",
+                            "description": "CPU cores."
+                          },
+                          "disk_mib": {
+                            "type": "integer",
+                            "format": "int32",
+                            "description": "Sandbox disk in MiB."
+                          },
+                          "memory_mib": {
+                            "type": "integer",
+                            "format": "int32",
+                            "description": "Memory in MiB."
+                          }
+                        },
+                        "required": [
+                          "cores",
+                          "memory_mib",
+                          "disk_mib"
+                        ]
+                      }
+                    ]
+                  },
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation was created."
+                  },
+                  "end_reason": {
+                    "description": "Why the reservation ended, or `null` while it is live.",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "expired",
+                          "released",
+                          "charge_failed",
+                          "not_accepted",
+                          "reissued",
+                          "operator"
+                        ],
+                        "open_enum": true
+                      }
+                    ]
+                  },
+                  "ended_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation ended.",
+                    "nullable": true
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "The reservation ID."
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
+                    "nullable": true
+                  },
+                  "org_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The organization ID."
+                  },
+                  "origin": {
+                    "type": "string",
+                    "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
+                    "enum": [
+                      "explicit",
+                      "auto"
+                    ],
+                    "open_enum": true
+                  },
+                  "pending_mac_started_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
+                    "nullable": true
+                  },
+                  "period_end": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.",
+                    "nullable": true
+                  },
+                  "period_n": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
+                  },
+                  "period_seconds": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
+                  },
+                  "period_started_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the first paid period started. Renewals do not change it.",
+                    "nullable": true
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization; this project's monthly budget gates\nits renewals, manual and automatic, which answer\n`PROJECT_BUDGET_EXCEEDED` while the project is held."
+                  },
+                  "region_id": {
+                    "type": "string",
+                    "description": "The reservation region."
+                  },
+                  "reissued_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Set when the reservation moved to another Mac after a Mac failure.",
+                    "nullable": true
+                  },
+                  "renewal_error": {
+                    "type": "string",
+                    "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
+                    "nullable": true
+                  },
+                  "renewal_pending": {
+                    "type": "boolean",
+                    "description": "A renewal charge is still waiting for billing's answer."
+                  },
+                  "resources_used": {
+                    "type": "object",
+                    "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
+                    "properties": {
+                      "cores": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "CPU cores."
+                      },
+                      "disk_mib": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Sandbox disk in MiB."
+                      },
+                      "memory_mib": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Memory in MiB."
+                      }
+                    },
+                    "required": [
+                      "cores",
+                      "memory_mib",
+                      "disk_mib"
+                    ]
+                  },
+                  "slots_used": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "macOS sandboxes currently occupying this reservation's Mac."
+                  },
+                  "status": {
+                    "type": "string",
+                    "description": "The reservation status.",
+                    "enum": [
+                      "pending_charge",
+                      "pending_mac",
+                      "active",
+                      "ending",
+                      "released",
+                      "failed"
+                    ],
+                    "open_enum": true
+                  }
+                },
+                "required": [
+                  "id",
+                  "org_id",
+                  "project_id",
+                  "region_id",
+                  "status",
+                  "origin",
+                  "auto_renew",
+                  "slots_used",
+                  "period_n",
+                  "period_seconds",
+                  "renewal_pending",
+                  "created_at",
+                  "resources_used"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "cursor": {
+                    "type": "string",
+                    "description": "Opaque continuation token for the next reservation in the list."
+                  }
+                },
+                "required": [
+                  "cursor"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "reservations"
       ]
     },
     "1583d5ee3bfa68f4": {
@@ -8926,7 +9180,7 @@
         "cpu_types"
       ]
     },
-    "81db39a54c0ab02e": {
+    "7ead1d29ee21f6cb": {
       "type": "object",
       "description": "A Mac reservation.",
       "properties": {
@@ -8982,10 +9236,6 @@
           "type": "string",
           "format": "date-time",
           "description": "When the reservation was created."
-        },
-        "cursor": {
-          "type": "string",
-          "description": "Opaque token to resume `GET /reservations` after this reservation. Only present in list responses."
         },
         "end_reason": {
           "description": "Why the reservation ended, or `null` while it is live.",
@@ -10849,247 +11099,6 @@
       },
       "required": [
         "volumes"
-      ]
-    },
-    "cb8e96276c0f8801": {
-      "type": "object",
-      "description": "GET /reservations response.",
-      "properties": {
-        "next_cursor": {
-          "type": "string",
-          "description": "The cursor for the next page, or null on the last page.",
-          "nullable": true
-        },
-        "reservations": {
-          "type": "array",
-          "description": "The reservations in this page.",
-          "items": {
-            "type": "object",
-            "description": "A Mac reservation.",
-            "properties": {
-              "activated_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the reservation became active.",
-                "nullable": true
-              },
-              "auto_renew": {
-                "type": "boolean",
-                "description": "The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true."
-              },
-              "auto_renew_when_empty": {
-                "type": "boolean",
-                "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
-              },
-              "capacity": {
-                "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
-                    "properties": {
-                      "cores": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "CPU cores."
-                      },
-                      "disk_mib": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Sandbox disk in MiB."
-                      },
-                      "memory_mib": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Memory in MiB."
-                      }
-                    },
-                    "required": [
-                      "cores",
-                      "memory_mib",
-                      "disk_mib"
-                    ]
-                  }
-                ]
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the reservation was created."
-              },
-              "cursor": {
-                "type": "string",
-                "description": "Opaque token to resume `GET /reservations` after this reservation. Only present in list responses."
-              },
-              "end_reason": {
-                "description": "Why the reservation ended, or `null` while it is live.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "string",
-                    "enum": [
-                      "expired",
-                      "released",
-                      "charge_failed",
-                      "not_accepted",
-                      "reissued",
-                      "operator"
-                    ],
-                    "open_enum": true
-                  }
-                ]
-              },
-              "ended_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the reservation ended.",
-                "nullable": true
-              },
-              "id": {
-                "type": "string",
-                "description": "The reservation ID."
-              },
-              "model": {
-                "type": "string",
-                "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
-                "nullable": true
-              },
-              "org_id": {
-                "type": "string",
-                "format": "uuid",
-                "description": "The organization ID."
-              },
-              "origin": {
-                "type": "string",
-                "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
-                "enum": [
-                  "explicit",
-                  "auto"
-                ],
-                "open_enum": true
-              },
-              "pending_mac_started_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
-                "nullable": true
-              },
-              "period_end": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.",
-                "nullable": true
-              },
-              "period_n": {
-                "type": "integer",
-                "format": "int32",
-                "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
-              },
-              "period_seconds": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
-              },
-              "period_started_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "When the first paid period started. Renewals do not change it.",
-                "nullable": true
-              },
-              "project_id": {
-                "type": "string",
-                "format": "uuid",
-                "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization; this project's monthly budget gates\nits renewals, manual and automatic, which answer\n`PROJECT_BUDGET_EXCEEDED` while the project is held."
-              },
-              "region_id": {
-                "type": "string",
-                "description": "The reservation region."
-              },
-              "reissued_at": {
-                "type": "string",
-                "format": "date-time",
-                "description": "Set when the reservation moved to another Mac after a Mac failure.",
-                "nullable": true
-              },
-              "renewal_error": {
-                "type": "string",
-                "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
-                "nullable": true
-              },
-              "renewal_pending": {
-                "type": "boolean",
-                "description": "A renewal charge is still waiting for billing's answer."
-              },
-              "resources_used": {
-                "type": "object",
-                "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
-                "properties": {
-                  "cores": {
-                    "type": "integer",
-                    "format": "int32",
-                    "description": "CPU cores."
-                  },
-                  "disk_mib": {
-                    "type": "integer",
-                    "format": "int32",
-                    "description": "Sandbox disk in MiB."
-                  },
-                  "memory_mib": {
-                    "type": "integer",
-                    "format": "int32",
-                    "description": "Memory in MiB."
-                  }
-                },
-                "required": [
-                  "cores",
-                  "memory_mib",
-                  "disk_mib"
-                ]
-              },
-              "slots_used": {
-                "type": "integer",
-                "format": "int64",
-                "description": "macOS sandboxes currently occupying this reservation's Mac."
-              },
-              "status": {
-                "type": "string",
-                "description": "The reservation status.",
-                "enum": [
-                  "pending_charge",
-                  "pending_mac",
-                  "active",
-                  "ending",
-                  "released",
-                  "failed"
-                ],
-                "open_enum": true
-              }
-            },
-            "required": [
-              "id",
-              "org_id",
-              "project_id",
-              "region_id",
-              "status",
-              "origin",
-              "auto_renew",
-              "slots_used",
-              "period_n",
-              "period_seconds",
-              "renewal_pending",
-              "created_at",
-              "resources_used"
-            ]
-          }
-        }
-      },
-      "required": [
-        "reservations"
       ]
     },
     "d6d026222d804ee0": {

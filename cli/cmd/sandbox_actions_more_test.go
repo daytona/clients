@@ -576,7 +576,7 @@ func TestSandboxUpdate_fileLabelsDifferingOnlyInCase(t *testing.T) {
 // reservation in region, in status.
 func macReservationsRead(region, status string) expectedRequest {
 	reservation := strings.Replace(macReservationFixture(`"m4-10c-16g"`, m4Capacity), `"region_id":"region-a","status":"active"`, `"region_id":"`+region+`","status":"`+status+`"`, 1)
-	return expectedRequest{method: http.MethodGet, path: "/reservations", query: "limit=200", status: 200, response: `{"reservations":[` + reservation + `]}`}
+	return expectedRequest{method: http.MethodGet, path: "/reservations", query: "limit=200", status: 200, response: `{"reservations":[` + macReservationListItem(reservation, "c1") + `]}`}
 }
 
 func TestSandboxStart_macosAsksBeforeAutoReserveCanBuy(t *testing.T) {
@@ -623,11 +623,13 @@ func TestSandboxStart_linuxReadsNoReservations(t *testing.T) {
 
 func TestSandboxStart_macosFindsALiveReservationOnALaterPage(t *testing.T) {
 	id := testMacSandboxID
-	elsewhere := strings.Replace(macReservationFixture(`"m4-10c-16g"`, m4Capacity), `"region_id":"region-a"`, `"region_id":"region-c"`, 1)
+	reservation := macReservationFixture(`"m4-10c-16g"`, m4Capacity)
+	elsewhere := strings.Replace(reservation, `"region_id":"region-a"`, `"region_id":"region-c"`, 1)
+	local := strings.Replace(reservation, `"region_id":"region-a"`, `"region_id":"region-b"`, 1)
 	_, _, err := runCLI(t, []string{"sandbox", "start", id, "--no-wait"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
-		{method: http.MethodGet, path: "/reservations", query: "limit=200", status: 200, response: `{"reservations":[` + elsewhere + `],"next_cursor":"page-2"}`},
-		{method: http.MethodGet, path: "/reservations", query: "cursor=page-2&limit=200", status: 200, response: `{"reservations":[` + strings.Replace(macReservationFixture(`"m4-10c-16g"`, m4Capacity), `"region_id":"region-a"`, `"region_id":"region-b"`, 1) + `]}`},
+		{method: http.MethodGet, path: "/reservations", query: "limit=200", status: 200, response: `{"reservations":[` + macReservationListItem(elsewhere, "page-2") + `],"next_cursor":"page-2"}`},
+		{method: http.MethodGet, path: "/reservations", query: "cursor=page-2&limit=200", status: 200, response: `{"reservations":[` + macReservationListItem(local, "page-3") + `]}`},
 		{method: http.MethodPost, path: "/sandboxes/" + id + "/start", status: 202, response: `{"status":"pending","id":"` + id + `"}`},
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "pending")},
 	})

@@ -4892,9 +4892,6 @@ type MacReservation struct {
 	// CreatedAt When the reservation was created.
 	CreatedAt time.Time `json:"created_at"`
 
-	// Cursor Opaque token to resume `GET /reservations` after this reservation. Only present in list responses.
-	Cursor *string `json:"cursor,omitempty"`
-
 	// EndReason Why the reservation ended, or `null` while it is live.
 	EndReason *MacReservationEndReason `json:"end_reason,omitempty"`
 
@@ -4975,6 +4972,92 @@ type MacReservationBatch struct {
 
 // MacReservationEndReason defines model for MacReservationEndReason.
 type MacReservationEndReason string
+
+// MacReservationListItem A Mac reservation with its pagination cursor.
+type MacReservationListItem struct {
+	// ActivatedAt When the reservation became active.
+	ActivatedAt *time.Time `json:"activated_at,omitempty"`
+
+	// AutoRenew The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.
+	AutoRenew bool `json:"auto_renew"`
+
+	// AutoRenewWhenEmpty Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.
+	AutoRenewWhenEmpty *bool `json:"auto_renew_when_empty,omitempty"`
+
+	// Capacity The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.
+	Capacity *MacResources `json:"capacity,omitempty"`
+
+	// CreatedAt When the reservation was created.
+	CreatedAt time.Time `json:"created_at"`
+
+	// Cursor Opaque continuation token for the next reservation in the list.
+	Cursor string `json:"cursor"`
+
+	// EndReason Why the reservation ended, or `null` while it is live.
+	EndReason *MacReservationEndReason `json:"end_reason,omitempty"`
+
+	// EndedAt When the reservation ended.
+	EndedAt *time.Time `json:"ended_at,omitempty"`
+
+	// Id The reservation ID.
+	Id string `json:"id"`
+
+	// Model The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.
+	Model *string `json:"model,omitempty"`
+
+	// OrgId The organization ID.
+	OrgId openapi_types.UUID `json:"org_id"`
+
+	// Origin How the reservation was bought: `explicit` by `POST /reservations` or a
+	// create with `reservation: "new"`, and `auto` by a macOS create or start
+	// under the organization's auto-reserve setting.
+	Origin MacReservationOrigin `json:"origin"`
+
+	// PendingMacStartedAt When the reservation last began to wait for a Mac: at its first
+	// charge, or when it moved after a Mac failure. Kept after a Mac takes
+	// it.
+	PendingMacStartedAt *time.Time `json:"pending_mac_started_at,omitempty"`
+
+	// PeriodEnd When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.
+	PeriodEnd *time.Time `json:"period_end,omitempty"`
+
+	// PeriodN The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods.
+	PeriodN int32 `json:"period_n"`
+
+	// PeriodSeconds The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once.
+	PeriodSeconds int64 `json:"period_seconds"`
+
+	// PeriodStartedAt When the first paid period started. Renewals do not change it.
+	PeriodStartedAt *time.Time `json:"period_started_at,omitempty"`
+
+	// ProjectId The project whose key bought the reservation. The reservation serves
+	// every project of the organization; this project's monthly budget gates
+	// its renewals, manual and automatic, which answer
+	// `PROJECT_BUDGET_EXCEEDED` while the project is held.
+	ProjectId openapi_types.UUID `json:"project_id"`
+
+	// RegionId The reservation region.
+	RegionId string `json:"region_id"`
+
+	// ReissuedAt Set when the reservation moved to another Mac after a Mac failure.
+	ReissuedAt *time.Time `json:"reissued_at,omitempty"`
+
+	// RenewalError Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.
+	RenewalError *string `json:"renewal_error,omitempty"`
+
+	// RenewalPending A renewal charge is still waiting for billing's answer.
+	RenewalPending bool `json:"renewal_pending"`
+
+	// ResourcesUsed The cores, memory and disk space in use on this reservation's Mac.
+	// Paused sandboxes and sandboxes with status `deleting` count.
+	ResourcesUsed MacResources `json:"resources_used"`
+
+	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac.
+	SlotsUsed int64 `json:"slots_used"`
+
+	// Status The reservation status.
+	Status MacReservationStatus `json:"status"`
+}
 
 // MacReservationOrigin defines model for MacReservationOrigin.
 type MacReservationOrigin string
@@ -6818,7 +6901,7 @@ type ReservationPage struct {
 	NextCursor *string `json:"next_cursor,omitempty"`
 
 	// Reservations The reservations in this page.
-	Reservations []MacReservation `json:"reservations"`
+	Reservations []MacReservationListItem `json:"reservations"`
 }
 
 // Role defines model for Role.

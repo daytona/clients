@@ -10,6 +10,7 @@ import pytest
 from typing_extensions import assert_never
 
 from daytona.v2._gen.api import MacReservation as WireReservation
+from daytona.v2._gen.api import MacReservationListItem
 from daytona.v2._transport import AsyncTransport
 from daytona.v2.services import AsyncReservationsService
 
@@ -96,7 +97,8 @@ async def test_every_reservation_field_when_returned_by_service(operation: Opera
             case unreachable:
                 assert_never(unreachable)
     # The row cursor is pagination metadata, not a public reservation field.
-    assert set(LIST_ROW) == set(WireReservation.model_fields) - {"additional_properties"}
+    assert set(WIRE) == set(WireReservation.model_fields) - {"additional_properties"}
+    assert set(LIST_ROW) == set(MacReservationListItem.model_fields) - {"additional_properties"}
     actual = asdict(result)
     actual["capacity"] = asdict(result.capacity) if result.capacity is not None else None
     actual["resources_used"] = asdict(result.resources_used)

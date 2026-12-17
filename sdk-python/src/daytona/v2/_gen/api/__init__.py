@@ -155,6 +155,7 @@ from daytona.v2._gen.api.models.mac_price import MacPrice as MacPrice
 from daytona.v2._gen.api.models.mac_reservation import MacReservation as MacReservation
 from daytona.v2._gen.api.models.mac_reservation_batch import MacReservationBatch as MacReservationBatch
 from daytona.v2._gen.api.models.mac_reservation_end_reason import MacReservationEndReason as MacReservationEndReason
+from daytona.v2._gen.api.models.mac_reservation_list_item import MacReservationListItem as MacReservationListItem
 from daytona.v2._gen.api.models.mac_reservation_origin import MacReservationOrigin as MacReservationOrigin
 from daytona.v2._gen.api.models.mac_reservation_status import MacReservationStatus as MacReservationStatus
 from daytona.v2._gen.api.models.mac_resources import MacResources as MacResources

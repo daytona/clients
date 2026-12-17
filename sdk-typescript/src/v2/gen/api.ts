@@ -6305,8 +6305,6 @@ export interface components {
              * @description When the reservation was created.
              */
             created_at: string;
-            /** @description Opaque token to resume `GET /reservations` after this reservation. Only present in list responses. */
-            cursor?: string;
             /** @description Why the reservation ended, or `null` while it is live. */
             end_reason?: null | components["schemas"]["MacReservationEndReason"];
             /**
@@ -6404,6 +6402,11 @@ export interface components {
             reserved: number;
         };
         MacReservationEndReason: ("expired" | "released" | "charge_failed" | "not_accepted" | "reissued" | "operator") | (string & {});
+        /** @description A Mac reservation with its pagination cursor. */
+        MacReservationListItem: components["schemas"]["MacReservation"] & {
+            /** @description Opaque continuation token for the next reservation in the list. */
+            cursor: string;
+        };
         MacReservationOrigin: ("explicit" | "auto") | (string & {});
         MacReservationStatus: ("pending_charge" | "pending_mac" | "active" | "ending" | "released" | "failed") | (string & {});
         /**
@@ -8070,7 +8073,7 @@ export interface components {
             /** @description The cursor for the next page, or null on the last page. */
             next_cursor?: string | null;
             /** @description The reservations in this page. */
-            reservations: components["schemas"]["MacReservation"][];
+            reservations: components["schemas"]["MacReservationListItem"][];
         };
         Role: {
             /** @description The role's purpose. */

@@ -35,9 +35,9 @@ const wire = {
   end_reason: 'expired',
   renewal_pending: true,
   renewal_error: 'budget held',
-} satisfies api.MacReservation
+} satisfies Required<api.MacReservation>
 
-const listRow = { ...wire, cursor: 'row-cursor' } satisfies Required<api.MacReservation>
+const listRow = { ...wire, cursor: 'row-cursor' } satisfies Required<api.MacReservationListItem>
 
 const expected = {
   id: wire.id, orgId: wire.org_id, projectId: wire.project_id, region: wire.region_id,

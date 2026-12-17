@@ -23,6 +23,10 @@ func macReservationFixture(model, capacity string) string {
 		`"model":` + model + `,"capacity":` + capacity + `,"resources_used":{"cores":5,"memory_mib":8192,"disk_mib":81920}}`
 }
 
+func macReservationListItem(reservation, cursor string) string {
+	return strings.TrimSuffix(reservation, "}") + `,"cursor":"` + cursor + `"}`
+}
+
 const (
 	m4Capacity    = `{"cores":10,"memory_mib":16384,"disk_mib":163840}`
 	m4proCapacity = `{"cores":12,"memory_mib":24576,"disk_mib":122880}`
@@ -175,7 +179,7 @@ func TestReservationGetAndList_printMissingCapacityWithDashes(t *testing.T) {
 	require.False(t, listed, "the API no longer reports sandboxes_per_mac")
 
 	present := strings.Replace(macReservationFixture(`"m4-10c-16g"`, m4Capacity), `"auto_renew":true`, `"auto_renew":true,"auto_renew_when_empty":false`, 1)
-	list := `{"reservations":[` + present + `,` + missingCapacity + `]}`
+	list := `{"reservations":[` + macReservationListItem(present, "c1") + `,` + macReservationListItem(missingCapacity, "c2") + `]}`
 	stdout, _, err = runCLIWithOutput(t, "table", []string{"reservation", "list"}, []expectedRequest{{
 		method: http.MethodGet, path: "/reservations", query: "limit=100", status: 200, response: list,
 	}})
