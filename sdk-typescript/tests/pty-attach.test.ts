@@ -3,6 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import { createHash } from 'node:crypto'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { INTERNAL } from '../src/v2/internal'
 import { HttpTransport } from '../src/v2/http'
 import { createDaytonaError } from '../src/v2/errors/DaytonaError'
@@ -21,7 +24,7 @@ class FakeSocket {
   public readonly sent: unknown[] = []
   public closedByClient = false
   private readonly listeners: Record<string, Listener[]> = {}
-  constructor(public readonly url: string) {
+  constructor(public readonly url: string, public readonly options?: unknown) {
     FakeSocket.created.push(this)
   }
   public addEventListener(type: string, listener: Listener): void {
@@ -83,6 +86,38 @@ async function nextSocket(): Promise<FakeSocket> {
   throw new Error('no socket was opened')
 }
 
+const runtimeWebSocket: unknown = Reflect.get(globalThis, 'WebSocket')
+const withRuntimeWebSocket = typeof runtimeWebSocket === 'function' ? it : it.skip
+
+describe("PTY attach on the runtime's own WebSocket", () => {
+  withRuntimeWebSocket('sends the credential in the Authorization header of the upgrade', async () => {
+    // Given a server that accepts the upgrade and records it.
+    let upgrade: { url?: string; authorization?: string } = {}
+    const sockets: Array<{ destroy(): void }> = []
+    const server = createServer()
+    server.on('upgrade', (request, socket) => {
+      sockets.push(socket)
+      upgrade = { url: request.url, authorization: request.headers.authorization }
+      const accept = createHash('sha1').update(`${String(request.headers['sec-websocket-key'])}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64')
+      socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${accept}\r\n\r\n`)
+    })
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+    try {
+      const transport = new HttpTransport(`http://127.0.0.1:${(server.address() as AddressInfo).port}/sbx`)
+      jest.spyOn(transport, 'resolveToken').mockResolvedValue('sandbox-token')
+      // When
+      const connection = await new ProcessService(INTERNAL, transport, 'sbx').connect({ sandboxId: 'sbx', processId: 'p', kind: 'pty' }).attach()
+      connection.close()
+      // Then
+      expect(upgrade).toEqual({ url: '/sbx/processes/p/attach', authorization: 'Bearer sandbox-token' })
+    } finally {
+      jest.restoreAllMocks()
+      for (const socket of sockets) socket.destroy()
+      await new Promise((resolve) => server.close(resolve))
+    }
+  })
+})
+
 describe('PTY attach', () => {
   let originalWebSocket: unknown
   let transport: HttpTransport
@@ -109,6 +144,45 @@ describe('PTY attach', () => {
 
   const process = (): ProcessService => new ProcessService(INTERNAL, transport, 'sbx')
   const pty = (): PtyService => new PtyService(INTERNAL, process(), transport)
+
+  const segment = (text: string): string => Buffer.from(text).toString('base64url')
+  const credentials: ReadonlyArray<readonly [string, string]> = [
+    ['a JWT', `${segment('{"alg":"HS256","typ":"JWT"}')}.${segment('{"sub":"sbx","exp":4102444800}')}.${segment('signature')}`],
+    ['an API key', 'dtn' + '_' + 'a1'.repeat(16)],
+  ]
+
+  it.each(credentials)('sends %s in the Authorization header of the upgrade, never in the URL', async (_name, credential) => {
+    // Given
+    jest.spyOn(transport, 'resolveToken').mockResolvedValue(credential)
+    get.mockResolvedValueOnce(page('c1', false))
+    // When
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    connection.close()
+    // Then
+    expect(socket.options).toEqual({ headers: { Authorization: `Bearer ${credential}` } })
+    expect(socket.url).toBe('ws://toolbox.invalid/sbx/processes/p/attach?cursor=c1')
+    expect(socket.url).not.toContain('daytona_token')
+    expect(socket.url).not.toContain(credential)
+  })
+
+  it('in a browser, refuses an API key held by the transport before opening anything', async () => {
+    // Given
+    Reflect.set(globalThis, 'window', {})
+    try {
+      const keyed = new HttpTransport('http://toolbox.invalid/sbx', credentials[1][1])
+      jest.spyOn(keyed, 'post').mockResolvedValue(ptyRecord())
+      // When
+      const attached = new ProcessService(INTERNAL, keyed, 'sbx').connect({ sandboxId: 'sbx', processId: 'p', kind: 'pty' }).attach()
+      // Then
+      await expect(attached).rejects.toMatchObject({ code: 'UNSUPPORTED_OPERATION', source: 'SDK' })
+      expect(FakeSocket.created).toEqual([])
+    } finally {
+      Reflect.deleteProperty(globalThis, 'window')
+    }
+  })
 
   it('replays the output a started PTY wrote before its connection opened', async () => {
     // Given

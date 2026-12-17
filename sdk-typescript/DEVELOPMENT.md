@@ -299,7 +299,20 @@ wire carries `null`; only the public result reads it as `undefined`).
 - `process`: cursor-replayable `logs()`, SSE `streamLogs()` with
   `Last-Event-ID` resume, `wait()` long-poll; PTY `attach()` relies on Node's
   built-in global `WebSocket` (Node 22.4+); the package's floor is Node 22.15,
-  which the bundled v0's OpenTelemetry 3.x dependencies declare. Public
+  which the bundled v0's OpenTelemetry 3.x dependencies declare. Where the
+  runtime's `WebSocket` takes `{ headers }` (`websocketHeadersSupported` in
+  `http.ts`: Node.js, Bun, Deno 2.5+) the bearer goes in the upgrade's
+  `Authorization` header; elsewhere `HttpTransport.resolveUrlToken()` puts a
+  60 s `toolbox:exec` token minted for that connection in `daytona_token`
+  (`SandboxAuth.urlToken`), or the caller's own token when the handle cannot
+  mint. Whichever it is, it must pass `shortLivedSandboxToken` (a JWT whose
+  header names its `alg`, none of the `dtn_`, `dtn1_`, `dtnv_`, `dtno_` or
+  `dtnf_` API credential prefixes, numeric `iat` and `exp` with
+  `0 < exp - iat <= 300`; the token's own lifetime, so the local clock plays
+  no part), else attach throws `UnsupportedOperationError`. Each browser
+  attach mints once, with no reuse, and that request counts against the API's
+  rate limit like any other: code that opens many attaches in a loop pays one
+  mint per attach. Public
   `executionTimeoutSeconds` is translated to the API's `timeoutMs` (whole
   milliseconds, rounded up, by `exactMs` in `ProcessWire.ts`; a value above
   the timer maximum, checked first by `aboveTimerMaximum`, omits it: no

@@ -357,7 +357,8 @@ func TestClientWithSandboxCredential_retriesTheAttachHandshakeOnce_withANewToken
 			mint := newMintServer(t, 10*time.Minute)
 			var seen []string
 			toolbox := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				seen = append(seen, r.URL.Query().Get("daytona_token"))
+				require.Empty(t, r.URL.RawQuery, "the attach URL carries no credential")
+				seen = append(seen, r.Header.Get("Authorization"))
 				if len(seen) <= tc.refusals {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusUnauthorized)
@@ -381,7 +382,7 @@ func TestClientWithSandboxCredential_retriesTheAttachHandshakeOnce_withANewToken
 				_ = ws.conn.Close()
 			}
 			require.Equal(t, tc.wantError, err != nil, "%v", err)
-			require.Equal(t, []string{"tok-1", "tok-2"}, seen)
+			require.Equal(t, []string{"Bearer tok-1", "Bearer tok-2"}, seen)
 			if tc.wantError {
 				require.Equal(t, cerr.ExitAuth, cerr.ExitCode(err))
 			}

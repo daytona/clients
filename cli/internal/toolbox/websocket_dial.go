@@ -22,7 +22,8 @@ import (
 
 // dialWebSocket opens a WebSocket; decorate (optional) may add headers to the
 // handshake request. Production callers go through Client.AttachWebSocket,
-// which passes the client-identity triple — dial from there, not from here.
+// which passes the client-identity triple and the Authorization header — dial
+// from there, not from here.
 func dialWebSocket(ctx context.Context, rawURL string, decorate func(*http.Request)) (ws *WebSocketConn, err error) {
 	parsed, err := url.Parse(rawURL)
 	if err != nil {

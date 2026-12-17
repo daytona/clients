@@ -291,6 +291,78 @@ export function inBrowser(): boolean {
       typeof (globalThis as { importScripts?: unknown }).importScripts === 'function')
 }
 
+interface RuntimeGlobals {
+  readonly Bun?: unknown
+  readonly Deno?: { readonly version?: { readonly deno?: string } }
+  readonly EdgeRuntime?: unknown
+  readonly process?: { readonly release?: { readonly name?: string } }
+  readonly WebSocketPair?: unknown
+}
+
+/**
+ * Whether the runtime's `WebSocket` takes handshake headers
+ * (`new WebSocket(url, { headers })`): Node.js, Bun and Deno 2.5 or later.
+ * Browsers cannot set them, and other server runtimes (workerd, edge
+ * runtimes) read the second argument as subprotocols.
+ */
+export function websocketHeadersSupported(): boolean {
+  if (inBrowser()) return false
+  const runtime = globalThis as RuntimeGlobals
+  if (runtime.Deno !== undefined) {
+    const [major = 0, minor = 0] = (runtime.Deno.version?.deno ?? '').split('.').map(Number)
+    return major > 2 || (major === 2 && minor >= 5)
+  }
+  if (runtime.Bun !== undefined) return true
+  // `WebSocketPair` is workerd's own global.
+  if (runtime.EdgeRuntime !== undefined || typeof runtime.WebSocketPair === 'function') return false
+  return runtime.process?.release?.name === 'node'
+}
+
+/**
+ * The longest lifetime (`exp` − `iat`) a token put in a WebSocket URL may
+ * have, in seconds. The SDK's own URL tokens live 60 s.
+ */
+export const URL_TOKEN_MAX_LIFETIME_SECONDS = 300
+
+/** The API credential families (`dtn_`, `dtn1_`, `dtnv_`, `dtno_`, `dtnf_`), never a sandbox access token JWT. */
+const API_CREDENTIAL_PREFIX = /^dtn(?:1|v|o|f)?_/
+const JWT_SEGMENT = /^[A-Za-z0-9_-]+$/
+
+/** A base64url JWT segment decoded as a JSON object, else undefined. */
+function jwtSegmentObject(segment: string): object | undefined {
+  let value: unknown
+  try {
+    const encoded = segment.replace(/-/g, '+').replace(/_/g, '/')
+    value = JSON.parse(atob(encoded.padEnd(Math.ceil(encoded.length / 4) * 4, '=')))
+  } catch {
+    return undefined
+  }
+  return value !== null && typeof value === 'object' && !Array.isArray(value) ? value : undefined
+}
+
+/**
+ * Whether `token` may go in a WebSocket URL: a sandbox access token JWT
+ * (three base64url segments, a header naming its `alg`, none of the API
+ * credential prefixes) whose numeric `iat` and `exp` claims give it a
+ * lifetime of at most `URL_TOKEN_MAX_LIFETIME_SECONDS`. The bound is the
+ * token's own lifetime, so the local clock plays no part. The claims are read
+ * to keep other credentials out of URLs, never to authorize.
+ */
+export function shortLivedSandboxToken(token: string): boolean {
+  if (API_CREDENTIAL_PREFIX.test(token)) return false
+  const segments = token.split('.')
+  if (segments.length !== 3 || !segments.every((segment) => JWT_SEGMENT.test(segment))) return false
+  const header = jwtSegmentObject(segments[0])
+  const payload = jwtSegmentObject(segments[1])
+  if (header === undefined || payload === undefined) return false
+  if (typeof Object.getOwnPropertyDescriptor(header, 'alg')?.value !== 'string') return false
+  const iat: unknown = Object.getOwnPropertyDescriptor(payload, 'iat')?.value
+  const exp: unknown = Object.getOwnPropertyDescriptor(payload, 'exp')?.value
+  if (typeof iat !== 'number' || typeof exp !== 'number' || !Number.isFinite(iat) || !Number.isFinite(exp)) return false
+  const lifetime = exp - iat
+  return lifetime > 0 && lifetime <= URL_TOKEN_MAX_LIFETIME_SECONDS
+}
+
 /** What an aborted signal's waits reject with: its reason, or an `AbortError`. */
 function abortReasonOf(signal: AbortSignalLike): Error {
   return signal.reason instanceof Error ? signal.reason : new DOMException('aborted', 'AbortError')
@@ -1519,6 +1591,8 @@ export function boundedRequestTimeout(deadline: number | undefined, configuredTi
 export interface TransportAuth {
   bearer(): Promise<string | undefined>
   onUnauthorized(failedToken: string | undefined): Promise<string | undefined>
+  /** A short-lived sandbox token minted for one WebSocket URL. */
+  urlToken?(): Promise<string>
 }
 
 /**
@@ -1591,6 +1665,30 @@ export class HttpTransport {
       return bearerCredentialFromAuthorizationHeader(await this.options.authProvider.authorizationHeader())
     }
     return this.apiKey
+  }
+
+  /**
+   * The credential for a WebSocket URL, for runtimes that cannot send an
+   * Authorization header on the upgrade: a sandbox token minted for it, else
+   * the sandbox token the transport holds. Only a sandbox access token JWT
+   * with a short lifetime (`shortLivedSandboxToken`) is returned; anything
+   * else (an API key, a create token, a long-lived JWT, the client's auth
+   * provider) is refused with `UnsupportedOperationError`.
+   */
+  public async resolveUrlToken(): Promise<string> {
+    this.options?.ensureOpen?.()
+    let token: string | undefined
+    if (this.options?.auth?.urlToken) token = await this.options.auth.urlToken()
+    else if (this.options?.authProvider === undefined) token = this.options?.auth ? await this.options.auth.bearer() : this.apiKey
+    if (token === undefined || !shortLivedSandboxToken(token)) {
+      throw createDaytonaError(
+        'this runtime cannot send a WebSocket header, so the credential would go in the URL, which takes only a sandbox access token '
+        + `with a lifetime of at most ${URL_TOKEN_MAX_LIFETIME_SECONDS} seconds: connect with an API key or JWT client that may mint `
+        + `sandbox access tokens, or pass one minted with ttlSeconds of at most ${URL_TOKEN_MAX_LIFETIME_SECONDS}`,
+        400, 'UNSUPPORTED_OPERATION', 'SDK',
+      )
+    }
+    return token
   }
 
   public withBaseUrl(baseUrl: string): HttpTransport {
