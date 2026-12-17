@@ -75,6 +75,60 @@ func TestToolboxSSH_buildsSSHInvocation(t *testing.T) {
 	require.NoError(t, cmd.RunE(cmd, []string{"box", "-L", "8080:localhost:80", "--", "uname", "-a"}))
 }
 
+func TestToolboxSSH_ignoresTheToolboxProxyURL(t *testing.T) {
+	for name, proxy := range map[string]string{
+		"plain http proxy": `"toolbox_proxy_url":"http://192.0.2.1/test-tools",`,
+		"no proxy":         ``,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given an https API whose sandbox has an SSH gateway and a toolbox
+			// proxy URL the CLI would refuse for toolbox requests, or none.
+			const token = "sandbox-ssh-token"
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.EscapedPath() {
+				case "/sandboxes/sbx":
+					_, _ = io.WriteString(w, `{"id":"sbx","class":"linux","status":"running",`+proxy+`"ssh_gateway_host":"ssh.example","ssh_gateway_port":2222}`)
+				case "/sandboxes/sbx/access-token":
+					w.WriteHeader(http.StatusCreated)
+					_, _ = io.WriteString(w, `{"access_token":"`+token+`","token_type":"Bearer","expires_at":"2099-01-01T00:00:00Z","operations":["ssh"]}`)
+				default:
+					t.Errorf("unexpected request: %s %s", r.Method, r.URL)
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			toolboxEnvMu.Lock()
+			defer toolboxEnvMu.Unlock()
+			oldDefault := http.DefaultTransport
+			http.DefaultTransport = server.Client().Transport
+			t.Cleanup(func() { http.DefaultTransport = oldDefault })
+			t.Setenv("DAYTONA_CONFIG_DIR", cfgDir(t))
+			a, err := app.Load(app.Globals{APIURL: server.URL, APIKey: "project-key-fixture", APIKeySet: true, Output: "json"}, &bytes.Buffer{}, &bytes.Buffer{}, nil)
+			require.NoError(t, err)
+			cmd := newSandboxSSHSubcommand()
+			cmd.SetContext(context.WithValue(context.Background(), ctxKey{}, a))
+			oldSSHCommand := runSSHCommand
+			started := false
+			runSSHCommand = func(_ context.Context, _ string, args []string, _ io.Writer) error {
+				started = true
+				cfg, err := os.ReadFile(args[1])
+				require.NoError(t, err)
+				require.Contains(t, string(cfg), "HostName ssh.example")
+				return nil
+			}
+			t.Cleanup(func() { runSSHCommand = oldSSHCommand })
+
+			// When connecting over SSH.
+			err = cmd.RunE(cmd, []string{"sbx"})
+
+			// Then ssh starts: it never contacts the toolbox proxy.
+			require.NoError(t, err)
+			require.True(t, started)
+		})
+	}
+}
+
 func TestToolboxSSH_redactsTheCredentialFromSSHStderr(t *testing.T) {
 	const token = "sandbox-ssh-token-fixture"
 	// Held bytes must wait for the next write however slow the machine is.

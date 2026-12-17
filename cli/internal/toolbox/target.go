@@ -49,6 +49,15 @@ func TargetFromDetail(detail genapi.Sandbox, configuredAPIURL string) (*Target, 
 	return target, nil
 }
 
+// SSHTargetFromDetail reads only the SSH gateway address of a sandbox
+// response, for `sandbox ssh`, which never contacts the toolbox proxy: its
+// URL is neither required nor checked.
+func SSHTargetFromDetail(detail genapi.Sandbox) *Target {
+	target := &Target{Detail: detail}
+	target.SSHHost, target.SSHPort = resolveSSHGateway(detail)
+	return target
+}
+
 func scopedToolboxURL(baseURL, sandboxID string) (string, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	if hasSandboxIDPlaceholder(trimmed) {

@@ -167,7 +167,8 @@ func TestSSHInvocationAcceptsOnlyBareGatewayHosts(t *testing.T) {
 		"a|b.example.com", "a&b.example.com", "a(b).example.com", "a<b>.example.com",
 		"ssh-.example.com", "ssh..example.com", "ssh_x.example.com", "[2001:db8::1]",
 		"fe80::1%eth0", "1.2.3", "999.1.1.1", "ssh.example.123", "ssh.example.0x1f",
-		"", strings.Repeat("a.", 127) + "aa",
+		"", strings.Repeat("a.", 127) + "aa", "\u212Aey.example.com", "ssh.example.\u212Aom",
+		"ssh.ex\u0130mple.com",
 	} {
 		t.Run(host, func(t *testing.T) {
 			// Given a gateway host that is not an IP literal or a bare DNS name.

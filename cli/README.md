@@ -350,9 +350,11 @@ stop or start.
 `sandbox ssh [CLI FLAGS] <id> [SSH OPTIONS] [-- COMMAND [ARGS...]]` applies CLI
 flags only before the sandbox id; arguments after it are forwarded to OpenSSH.
 `ssh` is started only when the gateway host the API reports is an IP address
-or a plain DNS name (letters, digits, hyphens and dots, no trailing dot, port
-or user), and the sandbox id and access token hold only letters, digits, `.`,
-`_` and `-`; anything else fails before `ssh` runs.
+or a plain DNS name: ASCII letters, digits and dots, plus hyphens inside a
+label, with no trailing dot, port or user, labels of 1 to 63 bytes, at most
+253 bytes in all, and a last label that is not a number (such as `gw.123` or
+`gw.0x1f`). The sandbox id and access token must hold only letters, digits,
+`.`, `_` and `-`. Anything else fails before `ssh` runs.
 Gateway host keys are kept per host and port under the CLI configuration
 directory, never in your personal `known_hosts`. New keys are accepted without
 a prompt; subsequent key changes are refused. This is trust on first use:

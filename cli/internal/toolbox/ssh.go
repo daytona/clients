@@ -60,13 +60,16 @@ func BuildSSHInvocation(target SSHTarget, command SSHCommand) (SSHInvocation, er
 // The private directory argument lets parallel tests isolate persistent state
 // without changing the process environment.
 func buildSSHInvocation(configDir string, target SSHTarget, command SSHCommand) (SSHInvocation, error) {
-	// One value is validated, written as HostName and keyed in the
-	// known-hosts database, so OpenSSH dials the host whose pin it consults.
-	host, port := strings.ToLower(target.Host), target.Port
-	sandboxID, credential := target.SandboxID, target.Credential
-	if !isBareHost(host) {
+	// The host is validated as received, so only ASCII reaches the
+	// lower-casing (strings.ToLower maps some non-ASCII letters, such as
+	// U+212A KELVIN SIGN, to ASCII ones). The lower-cased value is written as
+	// HostName and keyed in the known-hosts database, so OpenSSH dials the
+	// host whose pin it consults.
+	if !isBareHost(target.Host) {
 		return SSHInvocation{}, fmt.Errorf("invalid ssh gateway host")
 	}
+	host, port := strings.ToLower(target.Host), target.Port
+	sandboxID, credential := target.SandboxID, target.Credential
 	if port < 1 || port > 65535 {
 		return SSHInvocation{}, fmt.Errorf("invalid ssh gateway port")
 	}
