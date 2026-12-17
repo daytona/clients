@@ -209,8 +209,9 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   answered 403, which surfaces the 403. `mintUnsupported` (a mint answered 405
   or 501) only stops preview links from minting ports-scoped tokens.
   A toolbox URL from the API (never `Options.ToolboxURL`) must pass
-  `apiSuppliedURLAllowed` (`https`, or `http` to `localhost`, `127.0.0.1`,
-  `::1` as written, or under an `http` API URL); `Client.checkToolboxURL`
+  `apiSuppliedURLAllowed` (checked as given: no ASCII control character, no
+  surrounding space, a host; then `https`, or `http` to `localhost`,
+  `127.0.0.1`, `::1` as written, case aside, or under an `http` API URL); `Client.checkToolboxURL`
   refuses the others in `toolboxClient.scoped` and `signingBase`, before a
   credential is resolved. Build-context part URLs are held to the same rule in
   `contextUploadLayout`, before any part is sent.

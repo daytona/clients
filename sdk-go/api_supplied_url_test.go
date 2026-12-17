@@ -34,6 +34,19 @@ func TestAPISuppliedURLAllowed(t *testing.T) {
 		{"http://" + publicHTTPHost + "/proxy", "http://api.internal:3000", true},
 		{"ftp://" + publicHTTPHost + "/proxy", "http://api.internal", false},
 		{"ws://127.0.0.1/proxy", "https://api.example", false},
+		// Checked exactly as given: surrounding spaces, control characters and
+		// a missing host are refused, whatever the scheme.
+		{"https://storage.example/part ", "https://api.example", false},
+		{" https://storage.example/part", "https://api.example", false},
+		{"https://storage.example/part\t", "https://api.example", false},
+		{"\thttps://storage.example/part", "https://api.example", false},
+		{"https://storage.example/pa\nrt", "https://api.example", false},
+		{"https://storage.example/part\x7f", "https://api.example", false},
+		{"https://", "https://api.example", false},
+		{"https:///part", "https://api.example", false},
+		{"http:/part", "http://api.internal", false},
+		{"https://user@/part", "https://api.example", false},
+		{"https://:443/part", "https://api.example", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.raw+" under "+tc.apiURL, func(t *testing.T) {

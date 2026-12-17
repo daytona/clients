@@ -39,6 +39,19 @@ describe('apiSuppliedUrlAllowed', () => {
     [`http://${PUBLIC}/proxy`, 'http://api.internal:3000', true],
     [`ftp://${PUBLIC}/proxy`, 'http://api.internal', false],
     ['ws://127.0.0.1/proxy', HTTPS_API, false],
+    // Checked exactly as given: surrounding spaces, control characters and a
+    // missing host are refused, whatever the scheme.
+    ['https://storage.invalid/part ', HTTPS_API, false],
+    [' https://storage.invalid/part', HTTPS_API, false],
+    ['https://storage.invalid/part\t', HTTPS_API, false],
+    ['\thttps://storage.invalid/part', HTTPS_API, false],
+    ['https://storage.invalid/pa\nrt', HTTPS_API, false],
+    ['https://storage.invalid/part\x7f', HTTPS_API, false],
+    ['https://', HTTPS_API, false],
+    ['https:///part', HTTPS_API, false],
+    ['http:/part', 'http://api.internal', false],
+    ['https://user@/part', HTTPS_API, false],
+    ['https://:443/part', HTTPS_API, false],
   ])('%s under %s -> %s', (url, apiUrl, allowed) => {
     expect(apiSuppliedUrlAllowed(url, apiUrl)).toBe(allowed)
   })
@@ -68,7 +81,9 @@ function sandbox(apiInstance: AxiosInstance, toolboxProxyUrl: string, toolboxUrl
     api: apiInstance,
     apiKey: ['api', 'key', 'fixture'].join('-'),
     requestTimeout: 2_000,
-    options: { toolboxUrlFromApi: true, accessToken: TOKEN, ...(toolboxUrl === undefined ? {} : { toolboxUrl }) },
+    // No access token up front: the handle mints one, so a credential
+    // resolved for a refused URL would show in the API's recorded requests.
+    options: { toolboxUrlFromApi: true, ...(toolboxUrl === undefined ? {} : { toolboxUrl }) },
   })
 }
 
@@ -141,10 +156,11 @@ describe('toolbox URL from the API', () => {
       await once(server, 'close')
     })
 
-    test('the toolbox is called', async () => {
-      const { instance } = api(HTTPS_API)
+    test('the toolbox is called with a minted token', async () => {
+      const { instance, requests } = api(HTTPS_API)
       await expect(sandbox(instance, `http://127.0.0.1:${port}/proxy`).fs.readText('/a')).resolves.toBe('hello')
       expect(paths).toEqual(['/proxy/sbx/files/download?path=%2Fa'])
+      expect(requests).toEqual([{ method: 'post', url: '/sandboxes/sbx/access-token' }])
     })
   })
 })

@@ -42,6 +42,19 @@ _SIGNATURE = "sig-" + "value"
         (f"http://{_PUBLIC}/proxy", "http://api.internal:3000", True),
         (f"ftp://{_PUBLIC}/proxy", "http://api.internal", False),
         ("ws://127.0.0.1/proxy", _HTTPS_API, False),
+        # Checked exactly as given: surrounding spaces, control characters and
+        # a missing host are refused, whatever the scheme.
+        ("https://storage.invalid/part ", _HTTPS_API, False),
+        (" https://storage.invalid/part", _HTTPS_API, False),
+        ("https://storage.invalid/part\t", _HTTPS_API, False),
+        ("\thttps://storage.invalid/part", _HTTPS_API, False),
+        ("https://storage.invalid/pa\nrt", _HTTPS_API, False),
+        ("https://storage.invalid/part\x7f", _HTTPS_API, False),
+        ("https://", _HTTPS_API, False),
+        ("https:///part", _HTTPS_API, False),
+        ("http:/part", "http://api.internal", False),
+        ("https://user@/part", _HTTPS_API, False),
+        ("https://:443/part", _HTTPS_API, False),
     ],
 )
 def test_api_supplied_url_rule(url: str, api_url: str, allowed: bool) -> None:
@@ -219,8 +232,8 @@ async def test_plain_http_part_url_from_an_https_api_is_refused_before_any_part(
                 await upload_build_context(transport, b"abc", dockerfile="Dockerfile", region=None)
         finally:
             await transport.close()
-    assert "does not use https" in str(caught.value)
-    assert _PUBLIC not in str(caught.value) and _SIGNATURE not in str(caught.value)
+    _assert_refusal(caught.value)
+    assert _SIGNATURE not in str(caught.value)
     assert declare.call_count == 1 and public.call_count == 0
 
 

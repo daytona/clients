@@ -124,7 +124,7 @@ func contextUploadLayout(parts []contextUploadPart, size int64, apiURL string) (
 	// host or under an http API URL), checked before any part is sent.
 	for _, part := range checked {
 		if !apiSuppliedURLAllowed(part.url, apiURL) {
-			return nil, badRequest(insecurePartURL)
+			return nil, badRequest(nonHTTPSPartURL)
 		}
 	}
 	return checked, nil

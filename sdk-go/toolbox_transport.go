@@ -36,7 +36,7 @@ func (c *Client) checkToolboxURL(endpoint string, explicit bool) error {
 	if explicit || apiSuppliedURLAllowed(endpoint, c.config.baseURL) {
 		return nil
 	}
-	return badRequest(insecureToolboxURL)
+	return badRequest(nonHTTPSToolboxURL)
 }
 
 func (t *toolboxClient) do(ctx context.Context, spec toolboxRequest) error {

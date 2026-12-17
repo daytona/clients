@@ -3089,7 +3089,7 @@ def _expand_sandbox_id_placeholder(url: str, sandbox_id: str) -> str:
     return url
 
 
-_INSECURE_TOOLBOX_URL: Final = (
+_NON_HTTPS_TOOLBOX_URL: Final = (
     "the toolbox URL the API returned for this sandbox does not use https; plain http is "
     "accepted only for a loopback host or when the client's API URL uses http"
 )
@@ -3102,7 +3102,7 @@ def _check_api_toolbox_url(transport: AsyncTransport, api_url: Optional[str]) ->
     URL. The handle itself is still built: its metadata stays readable. The
     error names neither the URL nor a credential."""
     if transport.base_url is not None and not api_supplied_url_allowed(transport.base_url, api_url):
-        transport.refuse_base_url(_INSECURE_TOOLBOX_URL)
+        transport.refuse_base_url(_NON_HTTPS_TOOLBOX_URL)
 
 
 def _scoped_toolbox_url(sandbox_id: str, *, direct: Optional[str], base: Optional[str]) -> Optional[str]:

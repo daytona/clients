@@ -23,6 +23,7 @@ import {
 import { sandboxState } from '../src/v2/http'
 import {
   AuthenticationError,
+  BadRequestError,
   ClientClosedError,
   ForbiddenError,
   DaytonaError,
@@ -326,7 +327,14 @@ describe('toWsUrl keeps the API base path', () => {
   })
 
   test.each(['.', '..', '', ' '])('refuses the region %j, which no segment can carry', (region) => {
-    expect(() => toWsUrl('https://host/api', region)).toThrow(/events region/)
+    let failure: unknown
+    try {
+      toWsUrl('https://host/api', region)
+    } catch (error) {
+      failure = error
+    }
+    expect(failure).toBeInstanceOf(BadRequestError)
+    expect(failure).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringMatching(/^events region /) })
   })
 })
 

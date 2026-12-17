@@ -201,8 +201,10 @@ The read-only `accessToken` getter exposes the sandbox-scoped bearer currently
 used by the handle (create response, caller override, or minted token), is
 `undefined` until known, and is never serialized. The toolbox URL is internal.
 A toolbox URL from the API (never a caller's `toolboxUrl`) must pass
-`apiSuppliedUrlAllowed` (`src/v2/apiSuppliedUrl.ts`: `https:`, or `http:` to
-`localhost`, `127.0.0.1`, `[::1]` as written, or under an `http:` API URL);
+`apiSuppliedUrlAllowed` (`src/v2/apiSuppliedUrl.ts`, checked as given: no
+ASCII control character, no surrounding space, a host as written; then
+`https:`, or `http:` to `localhost`, `127.0.0.1`, `[::1]` as written, case
+aside, or under an `http:` API URL);
 otherwise the toolbox transport carries `HttpClientOptions.baseUrlRefusal`,
 which every request throws as `BadRequestError` (`assertSendable` in
 `http.ts`), before a credential is resolved, and which the pre-signed and MCP

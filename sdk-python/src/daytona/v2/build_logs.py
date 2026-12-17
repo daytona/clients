@@ -37,6 +37,7 @@ from typing_extensions import Unpack
 
 from . import _clock
 from ._core import (
+    _LOOPBACK_HOSTS,
     JSON_MAX_DEPTH,
     RequestSpec,
     _nested_deeper_than,
@@ -644,9 +645,9 @@ class _IdentityMismatch(_ProtocolError):
     """The destination names another resource than the one discovery asked about."""
 
 
-# Hosts a plain ``http`` build-log URL may name; every other host needs ``https``.
-# ``urlsplit`` lowercases the host and drops IPv6 brackets.
-_LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+# Hosts a plain ``http`` build-log URL may name (``_core._LOOPBACK_HOSTS``);
+# every other host needs ``https``. ``urlsplit`` lowercases the host and drops
+# IPv6 brackets.
 
 
 def _destination(

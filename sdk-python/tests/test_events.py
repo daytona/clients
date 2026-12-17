@@ -274,8 +274,10 @@ class TestWsUrl:
 
     @pytest.mark.parametrize("region", [".", "..", "", " "])
     def test_ws_url_refuses_a_region_no_segment_can_carry(self, region: str) -> None:
-        with pytest.raises(BadRequestError, match="events region"):
+        with pytest.raises(BadRequestError, match="^events region ") as caught:
             _ws_url("https://host/api", region)
+        error = caught.value
+        assert (error.status_code, error.code, error.source) == (400, "BAD_REQUEST", "SDK")
 
 
 @pytest.mark.anyio

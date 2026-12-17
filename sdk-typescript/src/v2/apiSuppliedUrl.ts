@@ -26,14 +26,32 @@ export function loopbackHost(raw: string): boolean {
 }
 
 /**
+ * The host name of `raw` as written, after `scheme://` and any userinfo
+ * (brackets kept), or undefined when it has none. The WHATWG parser would
+ * supply a host for `https:///x` or `http:/x`; Python and Go read none.
+ */
+function writtenHostname(raw: string): string | undefined {
+  const authority = /^[a-z][a-z0-9+.-]*:\/\/([^/?#]*)/i.exec(raw)?.[1]
+  if (authority === undefined) return undefined
+  const hostPort = authority.slice(authority.lastIndexOf('@') + 1)
+  const host = hostPort.startsWith('[') ? hostPort.slice(0, hostPort.indexOf(']') + 1) : hostPort.split(':', 1)[0]!
+  return host === '' || host === '[]' ? undefined : host
+}
+
+/**
  * Whether the client may send to `url`, a URL the API returned (a toolbox
- * proxy URL, a build-context part URL): `https:`, or plain `http:` to a
- * loopback host (`localhost`, `127.0.0.1`, `[::1]`, as written) or when the
- * client's own API URL `apiUrl` is plain `http:`. The Python and Go SDKs apply
- * the same rule.
+ * proxy URL, a build-context part URL), checked exactly as given: no ASCII
+ * control character, no leading or trailing space, a host, and `https:`, or
+ * plain `http:` to a loopback host (`localhost`, `127.0.0.1`, `[::1]`, as
+ * written, case aside) or when the client's own API URL `apiUrl` is plain
+ * `http:`. The Python and Go SDKs apply the same rule.
  * @internal
  */
 export function apiSuppliedUrlAllowed(url: string, apiUrl: string | undefined): boolean {
+  // The WHATWG parser strips surrounding spaces and drops tabs and newlines,
+  // so the URL is checked before anything parses it.
+  if (url.startsWith(' ') || url.endsWith(' ') || /[\x00-\x1f\x7f]/.test(url)) return false
+  if (writtenHostname(url) === undefined) return false
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase()
   if (scheme === 'https') return true
   if (scheme !== 'http') return false
@@ -42,9 +60,9 @@ export function apiSuppliedUrlAllowed(url: string, apiUrl: string | undefined): 
 }
 
 /** The message of a toolbox URL from the API that the client refuses; it names neither the URL nor a credential. */
-export const INSECURE_TOOLBOX_URL_MESSAGE =
+export const NON_HTTPS_TOOLBOX_URL_MESSAGE =
   "the toolbox URL the API returned for this sandbox does not use https; plain http is accepted only for a loopback host or when the client's API URL uses http"
 
 /** The message of a build-context part URL the client refuses; it names neither the URL nor a credential. */
-export const INSECURE_PART_URL_MESSAGE =
+export const NON_HTTPS_PART_URL_MESSAGE =
   "build context upload response has a part URL that does not use https; plain http is accepted only for a loopback host or when the client's API URL uses http"
