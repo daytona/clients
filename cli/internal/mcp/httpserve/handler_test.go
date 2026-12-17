@@ -79,7 +79,8 @@ func rpcBody(t *testing.T, recorder *httptest.ResponseRecorder) []byte {
 }
 
 func TestConfigurationErrorsRemainMCPResponsesAcrossRevisions(t *testing.T) {
-	for _, query := range []string{"?unknown=1", "?api_writes=1&sandbox=s1", "?project=another", "?api_writes=invalid", "?sandbox=", "?project=x&project=y"} {
+	for _, query := range []string{"?unknown=1", "?api_writes=1&sandbox=s1", "?project=another", "?api_writes=invalid", "?sandbox=", "?project=x&project=y",
+		"?api=2", "?api=0&api_writes=1", "?api=0&sandbox=s1"} {
 		for _, method := range []string{"initialize", "server/discover", "tools/list"} {
 			t.Run(query+"/"+method, func(t *testing.T) {
 				// Given.
@@ -146,6 +147,28 @@ func TestHTTPServesStatelessToolDiscovery(t *testing.T) {
 			require.NoError(t, json.Unmarshal(rpcBody(t, recorder), &reply))
 			require.Len(t, reply.Result.Tools, 16)
 		})
+	}
+}
+
+func TestHTTPLeavesOutTheAPIToolsWithAPI0(t *testing.T) {
+	// Given.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	recorder := httptest.NewRecorder()
+	// When.
+	handler.ServeHTTP(recorder, protocolRequest("https://mcp.example/mcp?api=0", "tools/list", "2026-07-28"))
+	// Then: the default's 16 tools without daytona_api_search and daytona_api_read.
+	require.Equal(t, http.StatusOK, recorder.Code, recorder.Body.String())
+	var reply struct {
+		Result struct {
+			Tools []struct {
+				Name string `json:"name"`
+			} `json:"tools"`
+		} `json:"result"`
+	}
+	require.NoError(t, json.Unmarshal(rpcBody(t, recorder), &reply))
+	require.Len(t, reply.Result.Tools, 14)
+	for _, tool := range reply.Result.Tools {
+		require.False(t, strings.HasPrefix(tool.Name, "daytona_api_"), tool.Name)
 	}
 }
 

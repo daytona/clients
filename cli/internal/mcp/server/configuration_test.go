@@ -45,6 +45,36 @@ func TestIncompatibleWriteScopeNamesTransportInputs(t *testing.T) {
 	}
 }
 
+func TestNoAPINamesTransportInputsWhenCombinedWithItsOpposites(t *testing.T) {
+	for _, transport := range []Transport{Stdio, HTTP} {
+		for _, options := range []Options{{Sandbox: "s1", NoAPI: true}, {APIWrites: true, NoAPI: true}} {
+			t.Run(fmt.Sprintf("%s/sandbox=%q/writes=%t", transport, options.Sandbox, options.APIWrites), func(t *testing.T) {
+				// Given.
+				options.Transport = transport
+				s := New(options)
+				st, ct := mcp.NewInMemoryTransports()
+				ss, err := s.Connect(t.Context(), st, nil)
+				require.NoError(t, err)
+				defer ss.Close()
+				client := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+				// When.
+				_, err = client.Connect(t.Context(), ct, nil)
+				// Then.
+				var rpc *jsonrpc.Error
+				require.ErrorAs(t, err, &rpc)
+				require.EqualValues(t, ConfigurationErrorCode, rpc.Code)
+				switch transport {
+				case Stdio:
+					require.Contains(t, rpc.Message, "--no-api")
+				case HTTP:
+					require.Contains(t, rpc.Message, "api=0")
+					require.NotContains(t, rpc.Message, "--no-api")
+				}
+			})
+		}
+	}
+}
+
 func TestOneSandboxOutsideProjectFailsConnectionWithProjectSelection(t *testing.T) {
 	for _, transport := range []Transport{Stdio, HTTP} {
 		t.Run(string(transport), func(t *testing.T) {

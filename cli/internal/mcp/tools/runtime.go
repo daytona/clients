@@ -29,11 +29,13 @@ type Runtime struct {
 	Pool        *toolbox.Pool
 	State       *sandboxtools.State
 	APIWrites   bool
-	Sandbox     string
-	HTTP        bool
-	Limits      *creds.Cache[string, int64]
-	Catalogs    *creds.Cache[string, *workload.CatalogCache]
-	Workdirs    *creds.Cache[string, WorkingDirectory]
+	// NoAPI: the connection lists no API tools, so results never point at them.
+	NoAPI    bool
+	Sandbox  string
+	HTTP     bool
+	Limits   *creds.Cache[string, int64]
+	Catalogs *creds.Cache[string, *workload.CatalogCache]
+	Workdirs *creds.Cache[string, WorkingDirectory]
 	// HoldResult transfers ownership to the transport, never handler teardown.
 	HoldResult func(context.Context, *mcp.CallToolRequest, sandboxtools.Result)
 }

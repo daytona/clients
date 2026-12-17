@@ -5,6 +5,7 @@ package server
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,15 +118,16 @@ func TestToolsListBudgetsAndGoldenContracts(t *testing.T) {
 	}))
 	defer upstream.Close()
 	for _, mode := range []struct {
-		name          string
-		fixed, writes bool
-		count         int
-	}{{"project", false, false, 16}, {"project-writes", false, true, 17}, {"one-sandbox", true, false, 11}} {
+		name                 string
+		fixed, writes, noAPI bool
+		count                int
+	}{{"project", false, false, false, 16}, {"project-writes", false, true, false, 17}, {"one-sandbox", true, false, false, 11},
+		{"project-no-api", false, false, true, 14}} {
 		t.Run(mode.name, func(t *testing.T) {
 			fixed := mode.fixed
 			releases := &ResultReleases{}
 			t.Cleanup(releases.Close)
-			options := Options{Credentials: modeProfile(t, upstream.URL), Transport: HTTP, Version: "test", APIWrites: mode.writes, Results: releases}
+			options := Options{Credentials: modeProfile(t, upstream.URL), Transport: HTTP, Version: "test", APIWrites: mode.writes, NoAPI: mode.noAPI, Results: releases}
 			if fixed {
 				options.Sandbox = "s1"
 			}
@@ -168,6 +170,11 @@ func TestToolsListBudgetsAndGoldenContracts(t *testing.T) {
 				require.NoError(t, err)
 				require.LessOrEqual(t, utf8.RuneCount(body), 9000)
 				golden(t, "project-tools.json", own)
+			} else if mode.noAPI {
+				require.Len(t, own, 6)
+				for _, tool := range own {
+					require.False(t, strings.HasPrefix(tool.Name, "daytona_api_"), tool.Name)
+				}
 			} else {
 				require.Len(t, own, 8)
 				for _, tool := range own {
@@ -176,6 +183,27 @@ func TestToolsListBudgetsAndGoldenContracts(t *testing.T) {
 			}
 			if !fixed {
 				golden(t, mode.name+".json", result.Tools)
+			}
+		})
+	}
+}
+
+func TestProjectInstructionsMentionTheAPIToolsOnlyWhenListed(t *testing.T) {
+	for _, noAPI := range []bool{false, true} {
+		t.Run(fmt.Sprint("no-api=", noAPI), func(t *testing.T) {
+			// Given.
+			releases := &ResultReleases{}
+			t.Cleanup(releases.Close)
+			options := Options{Credentials: modeProfile(t, "https://api.example.test"), Transport: HTTP, Version: "test", NoAPI: noAPI, Results: releases}
+			// When.
+			client := modeClient(t, New(options))
+			// Then: the default text is unchanged; without the tools, nothing names them.
+			instructions := client.InitializeResult().Instructions
+			if noAPI {
+				require.Equal(t, instructionsWithoutAPI, instructions)
+				require.NotContains(t, instructions, "daytona_api")
+			} else {
+				require.Equal(t, Instructions, instructions)
 			}
 		})
 	}

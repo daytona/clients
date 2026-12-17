@@ -17,6 +17,8 @@ import (
 type ConnectionOptions struct {
 	Project, Sandbox string
 	APIWrites        bool
+	// NoAPI (api=0) lists none of the API tools.
+	NoAPI bool
 }
 
 // ConfigurationError is local configuration feedback, not an authentication
@@ -37,7 +39,7 @@ func ParseQuery(values url.Values) (ConnectionOptions, error) {
 	var result ConnectionOptions
 	for _, key := range slices.Sorted(maps.Keys(values)) {
 		switch key {
-		case "project", "sandbox", "api_writes":
+		case "project", "sandbox", "api", "api_writes":
 		default:
 			return ConnectionOptions{}, &ConfigurationError{key, "unknown query parameter"}
 		}
@@ -50,6 +52,15 @@ func ParseQuery(values url.Values) (ConnectionOptions, error) {
 			return ConnectionOptions{}, &ConfigurationError{key, "must not be empty"}
 		}
 		switch key {
+		case "api":
+			switch value {
+			case "0":
+				result.NoAPI = true
+			case "1":
+				result.NoAPI = false
+			default:
+				return ConnectionOptions{}, &ConfigurationError{key, "must be 0 or 1"}
+			}
 		case "api_writes":
 			switch value {
 			case "0":
@@ -81,6 +92,12 @@ func ParseQuery(values url.Values) (ConnectionOptions, error) {
 	}
 	if _, present := values["api_writes"]; present && result.Sandbox != "" {
 		return ConnectionOptions{}, &ConfigurationError{"api_writes", "cannot be combined with sandbox"}
+	}
+	if _, present := values["api"]; present && result.Sandbox != "" {
+		return ConnectionOptions{}, &ConfigurationError{"api", "cannot be combined with sandbox"}
+	}
+	if result.NoAPI && result.APIWrites {
+		return ConnectionOptions{}, &ConfigurationError{"api_writes", "cannot be combined with api=0"}
 	}
 	return result, nil
 }

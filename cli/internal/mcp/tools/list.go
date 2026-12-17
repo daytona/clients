@@ -116,7 +116,11 @@ func (r *Runtime) list(ctx context.Context, _ *mcp.CallToolRequest, in listInput
 		if utf8.RuneCount(body) > JSONBudget {
 			out.Sandboxes = out.Sandboxes[:len(out.Sandboxes)-1]
 			if len(out.Sandboxes) == 0 {
-				return failure[listOutput](invalid("one sandbox exceeds the result budget; use daytona_api_read with narrower fields"))
+				message := "one sandbox exceeds the result budget"
+				if !r.NoAPI {
+					message += "; use daytona_api_read with narrower fields"
+				}
+				return failure[listOutput](invalid(message))
 			}
 			if resume == "" {
 				return failure[listOutput](invalid("the API omitted the resume cursor; repeat with a smaller limit"))

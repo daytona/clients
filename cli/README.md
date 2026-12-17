@@ -739,6 +739,11 @@ setting lets `sandbox_create` attach a secret that permits any host, or
 keep one a snapshot restores, which it otherwise refuses. Ordinary sandbox
 writes, including execution and deletion, are available either way.
 
+Add `?api=0` (`--no-api` for `daytona mcp`) to leave out `daytona_api_search`
+and `daytona_api_read`, and the paragraph of the server's instructions about
+them: 14 tools, for clients that should see only the dedicated sandbox tools.
+`api=0` cannot combine with `api_writes=1`.
+
 Every sandbox create and fork carries an idempotency key, so creates in a
 region group are accepted.
 
@@ -782,6 +787,7 @@ key reaches the same sandbox.
 daytona login
 daytona mcp                              # stdio, using the CLI's credentials
 daytona mcp --api-writes                 # also offer the general API write tool
+daytona mcp --no-api                     # leave out the API search and read tools
 daytona mcp --sandbox <id>                # one sandbox, without printing a token
 daytona mcp --allow-private-dial 10.20.0.0/16
 daytona mcp serve                        # HTTP on 127.0.0.1:8080; request bearers only
@@ -801,7 +807,8 @@ parameters as the hosted server.
 | Command | Flag | Meaning |
 |---|---|---|
 | `mcp` | `--api-writes` | list the general API write tool |
-| `mcp` | `--sandbox ID` | fix the sandbox; cannot combine with `--api-writes` |
+| `mcp` | `--no-api` | leave out the API search and read tools; cannot combine with `--api-writes` |
+| `mcp` | `--sandbox ID` | fix the sandbox; cannot combine with `--api-writes` or `--no-api` |
 | `mcp`, `mcp serve` | `--allow-private-dial CIDR` (repeatable) | permit toolbox connections to these private address ranges only |
 | `mcp serve` | `--listen ADDR` | listener, default `127.0.0.1:8080` |
 | `mcp serve` | `--public-url URL` | externally visible MCP resource URL; default derived from the listener |
@@ -897,8 +904,8 @@ outside the OAuth organization's default project. Locally use
 This offers the eight command, process and file tools without a sandbox
 argument, plus `sandbox_preview_url`, `sandbox_upload_url` and
 `sandbox_download_url`. It offers no project lifecycle or API tools and
-prints no sandbox token. `api_writes` cannot combine with `sandbox`;
-unknown query parameters are refused.
+prints no sandbox token. `api` and `api_writes` cannot combine with
+`sandbox`; unknown query parameters are refused.
 
 This limits what the **model** sees, not what the client's sign-in can do:
 the same OAuth token can reconnect without the sandbox selector. Code
