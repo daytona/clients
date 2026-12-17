@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ProcessHandle, TIMED_OUT_LOG_PAGE_LIMIT, collectAllLogs, startProcess } from './Process.js'
+import { ProcessHandle, TIMED_OUT_LOG_PAGE_LIMIT, collectLogPages, startProcess } from './Process.js'
 import { HttpTransport, runtimeUniqueId } from './http.js'
 import type {
   InterpreterContextJSON,
@@ -14,7 +14,6 @@ import type {
   InterpreterOutput,
   InterpreterResult,
   InterpreterRunOptions,
-  LogFrame,
   WaitResult,
 } from './types.js'
 import type * as toolbox from './gen/toolbox-types.js'
@@ -28,6 +27,7 @@ import { assertKnownOptions, badRequest, optionKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
 import { nestedDeeperThan } from './jsonDepth.js'
+import { RICH_CHANNELS, RichFrameJoiner, warnDroppedPayload } from './richFrames.js'
 import { abortAware, callSignal, cancelledError, throwIfAborted } from './abort.js'
 
 const RUN_OPTION_KEYS = optionKeys<InterpreterRunOptions>()({
@@ -297,25 +297,37 @@ async function collectResult(
   signal: AbortSignal | undefined,
 ): Promise<InterpreterResult> {
   const result = await waitOrInterrupt(handle, timeout, callerDeadline, signal)
-  const logs = await collectAllLogs(handle, result.reason === 'timed_out' ? { maxPages: TIMED_OUT_LOG_PAGE_LIMIT, signal } : { signal })
+  const pages = await collectLogPages(handle, result.reason === 'timed_out' ? { maxPages: TIMED_OUT_LOG_PAGE_LIMIT, signal } : { signal })
+  const logs = pages.flatMap((page) => page.items)
   if (result.reason === 'failed') {
     throw setupFailure(handle.id, logs.filter((frame) => frame.channel === 'setup').map((frame) => frame.data).join(''))
   }
   const stdout = logs.filter((frame) => frame.channel === 'stdout').map((frame) => frame.data).join('')
   const stderr = logs.filter((frame) => frame.channel === 'stderr').map((frame) => frame.data).join('')
-  const outputs = logs
-    .filter((frame) => frame.channel === 'display' || frame.channel === 'execute_result')
-    .map((frame) => parseInterpreterOutput(frame))
-    .filter((frame): frame is InterpreterOutput => frame !== undefined)
-  const errors = logs
-    .filter((frame) => frame.channel === 'error')
-    .map((frame) => parseInterpreterError(frame))
-    .filter((frame): frame is InterpreterError => frame !== undefined)
+  const outputs: InterpreterOutput[] = []
+  let error: InterpreterError | undefined
+  const joiner = new RichFrameJoiner()
+  // Retention removed the log's head: its first frames may be the tail of a
+  // payload. (A later page cannot follow a gap: reading past an evicted
+  // cursor fails instead.)
+  if (pages[0]?.truncatedHead === true) joiner.gap()
+  const payloads = logs.flatMap((frame) => RICH_CHANNELS.has(frame.channel) ? joiner.push(frame.channel, frame.data) : [])
+  for (const [channel, payload, dropped] of [...payloads, ...joiner.flush()]) {
+    if (dropped) {
+      warnDroppedPayload(channel, payload, handle.id)
+      continue
+    }
+    const parsed = parseJsonRecord(payload, channel === 'error' ? 'interpreter error' : 'interpreter output')
+    const output = parsed === undefined || channel === 'error' ? undefined : interpreterOutputFrom(parsed, channel === 'execute_result')
+    if (parsed !== undefined && channel === 'error') error = interpreterErrorFrom(parsed)
+    else if (output !== undefined) outputs.push(output)
+    else warnDroppedPayload(channel, payload, handle.id)
+  }
   return deepFrozen({
     process: { ...result, processId: handle.id },
     results: outputs,
     logs: { stdout, stderr },
-    ...(errors.length === 0 ? {} : { error: errors[errors.length - 1] }),
+    ...(error === undefined ? {} : { error }),
   })
 }
 
@@ -347,14 +359,12 @@ function timedOutInterpreterResult(): InterpreterResult {
   })
 }
 
-function parseInterpreterOutput(frame: LogFrame): InterpreterOutput | undefined {
-  const parsed = parseJsonRecord(frame.data, 'interpreter output')
-  if (parsed === undefined) return undefined
+function interpreterOutputFrom(parsed: Record<string, unknown>, isMainResult: boolean): InterpreterOutput | undefined {
   const data = mimeBundle(parsed)
   if (data === undefined) return undefined
   return {
     data,
-    isMainResult: frame.channel === 'execute_result',
+    isMainResult,
     text: stringMime(data, 'text/plain'),
     html: stringMime(data, 'text/html'),
     png: stringMime(data, 'image/png'),
@@ -363,9 +373,7 @@ function parseInterpreterOutput(frame: LogFrame): InterpreterOutput | undefined 
   }
 }
 
-function parseInterpreterError(frame: LogFrame): InterpreterError | undefined {
-  const parsed = parseJsonRecord(frame.data, 'interpreter error')
-  if (parsed === undefined) return undefined
+function interpreterErrorFrom(parsed: Record<string, unknown>): InterpreterError {
   const traceback = Array.isArray(parsed.traceback) ? parsed.traceback.map((line) => String(line)) : []
   return {
     name: String(parsed.ename ?? ''),
@@ -375,8 +383,8 @@ function parseInterpreterError(frame: LogFrame): InterpreterError | undefined {
 }
 
 /**
- * An interpreter output or error frame's JSON object, `undefined` for one
- * that is not JSON (dropped, as in Python); one nested deeper than
+ * A rich payload's JSON object, `undefined` for one that is not a JSON object
+ * (it is dropped with a warning, as in Python); one nested deeper than
  * `JSON_MAX_DEPTH` is the malformed-response error, as in Python.
  */
 function parseJsonRecord(payload: string, description: string): Record<string, unknown> | undefined {

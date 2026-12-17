@@ -1061,7 +1061,23 @@ TypeScript tool).
 - **Output is channel-filtered.** `stdout`/`stderr` come from their frame
   channels; rich interpreter outputs split into `results[]`, `logs`, and
   `error`; `execute_result` alone sets `isMainResult=true`; `setup` frames are
-  provisioning narration, never part of `output`.
+  provisioning narration, never part of `output`. The sandbox splits a rich
+  payload (`display`, `execute_result`, `error`) larger than one log frame
+  into consecutive frames of its channel; every SDK rejoins them until the
+  outermost JSON object closes before decoding (Python `_rich_frames.py`, TS
+  `richFrames.ts`, Go `interpreter_rich_frames.go`). A frame opens a payload
+  only when it starts with `{"` or `{}`. When the log's head is gone
+  (`truncatedHead` on the first page read, or a stream `warning`), each
+  channel resynchronizes: every frame that opens an object is a candidate,
+  and the oldest that closes at the end of a frame as valid JSON is the next
+  payload; the frames before it are dropped. At most 8 candidates are kept
+  per channel (a new one drops the oldest). A payload open past 32 MiB, or
+  one that closes before its frame ends, is dropped and its channel
+  resynchronizes the same way; one that ends with its frame past 32 MiB is
+  dropped too. A payload that yields no output or error is
+  dropped with a warning (Python `RuntimeWarning`, TS `process.emitWarning`
+  code `DAYTONA_INTERPRETER_OUTPUT_DROPPED` where the runtime has it, which
+  browsers do not, Go the client's logger).
 - **Rehydrated code handles are replay/control only.** A serialized
   `ProcessHandle` with `kind=code` still supports `logs`/`wait`/`kill`, but it
   does not yield a decomposed `InterpreterResult` on another worker; document

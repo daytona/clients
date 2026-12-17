@@ -16,7 +16,7 @@ func (s *Interpreter) collectCode(
 		options.OnOutput != nil || options.OnError != nil || options.OnLog != nil {
 		return s.streamCode(ctx, handle, execution)
 	}
-	output := newRunCodeOutput(options)
+	output := newRunCodeOutput(options, handle.ID(), s.logger())
 	wait, err := s.waitCode(ctx, handle, execution.budget)
 	if err != nil {
 		return output.finish(InterpreterProcess{
@@ -36,7 +36,14 @@ func (o *runCodeOutput) collect(ctx context.Context, handle *ProcessHandle, wait
 	if wait.Reason == ProcessReasonTimedOut {
 		maxPages = 8
 	}
-	frames, readErr := processCollectLogs(ctx, handle, maxPages)
+	frames, truncatedHead, readErr := handle.collectLogPagesHead(ctx, "", maxPages)
+	if truncatedHead && len(o.seen) == 0 {
+		// Retention removed the log's head: its first frames may be the tail
+		// of a payload. (A later page cannot follow a gap: reading past an
+		// evicted cursor fails instead. The snapshot of a streamed run that
+		// timed out starts where the stream did, after its frames.)
+		o.gap()
+	}
 	for _, frame := range frames {
 		if err := o.append(frame); err != nil {
 			return err
@@ -65,7 +72,7 @@ func (s *Interpreter) streamCode(
 		}
 		done <- runCodeWait{result: result, err: err}
 	}()
-	output := newRunCodeOutput(execution.options)
+	output := newRunCodeOutput(execution.options, handle.ID(), s.logger())
 	deliveryFailed, streamErr := output.stream(streamCtx, handle)
 	if streamErr != nil {
 		cancelWait()
@@ -115,7 +122,14 @@ func (o *runCodeOutput) stream(ctx context.Context, handle *ProcessHandle) (bool
 		switch value := event.(type) {
 		case ProcessLogFrameEvent:
 			return o.append(value.Frame)
-		case ProcessLogStateEvent, ProcessLogWarningEvent, ProcessLogEOFEvent:
+		case ProcessLogWarningEvent:
+			// A resume after a dropped connection is exact and sends no warning;
+			// one is sent only when retention evicted the frames right after the
+			// cursor (the log's head, for a stream from its start), which include
+			// the rest of any payload still pending. Its surviving frames may be
+			// the tail of a payload.
+			o.gap()
+		case ProcessLogStateEvent, ProcessLogEOFEvent:
 			// Wait owns the outcome; only log frames contribute interpreter output.
 		}
 		return nil

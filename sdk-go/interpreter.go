@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"context"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -28,6 +29,14 @@ func (s *Sandbox) Interpreter() *Interpreter {
 		}
 	}
 	return s.interpreter
+}
+
+// logger is the client's logger for SDK diagnostics.
+func (s *Interpreter) logger() *slog.Logger {
+	if s.sandbox.client == nil {
+		return nil
+	}
+	return s.sandbox.client.config.logger
 }
 
 // InterpreterContext is an independent kernel's concurrency-safe handle.
