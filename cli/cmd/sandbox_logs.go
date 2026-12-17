@@ -86,8 +86,8 @@ func newSandboxUsageCommand() *cobra.Command {
 				return err
 			}
 			path := fmt.Sprintf("/sandboxes/%s/usage", url.PathEscape(resolved.Detail.Id))
-			// The contract declares no success body any more; one a
-			// deployment still sends is printed as it came.
+			// The contract declares no success body any more; if a
+			// deployment still sends one, it is printed as it came.
 			var usageResp api.Raw[any]
 			if err := resolved.Client.Do(cmd.Context(), http.MethodGet, path, nil, nil, &usageResp); err != nil {
 				return err
