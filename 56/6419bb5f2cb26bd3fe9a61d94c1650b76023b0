@@ -1,0 +1,67 @@
+cli/cmd/sandbox_port.go
+  s_67e627696c5ff2::t_a094fe1c53c907 153
+cli/README.md
+  s_67e627696c5ff2::t_f9d235aaad8c95 1595-1602
+cli/internal/mcp/creds/profile.go
+  s_67e627696c5ff2::t_ee09fc662407db 91
+cli/cmd/sandbox_ssh.go
+  s_67e627696c5ff2::t_a094fe1c53c907 52
+cli/internal/api/served_url.go
+  s_67e627696c5ff2::t_fe6a79b83d0805 1-51
+cli/internal/toolbox/target.go
+  s_67e627696c5ff2::t_a3f9dae4bb6773 41-42
+  s_67e627696c5ff2::t_a094fe1c53c907 25-29
+  s_67e627696c5ff2::t_768f83a509f58d 43
+changelog.d/cli-api-supplied-urls-https.changed.md
+  s_67e627696c5ff2::t_f9d235aaad8c95 1-6
+cli/internal/api/client.go
+  s_67e627696c5ff2::t_e5ccb1cdc5267c 34-40,66-68,74-76,157-159,162,164-167,179-191,281-283
+  s_67e627696c5ff2::t_add0cc51009196 41-44,77-79
+cli/internal/toolbox/signing.go
+  s_67e627696c5ff2::t_13ccd81809e040 89,110,124,128-131,140-141
+  s_67e627696c5ff2::t_c8cf8204bab304 142
+cli/internal/app/clients.go
+  s_67e627696c5ff2::t_ee09fc662407db 293
+cli/internal/toolbox/target_test.go
+  s_67e627696c5ff2::t_a3f9dae4bb6773 39,48-84,99,119,133,177
+cli/cmd/sandbox_cp_https_test.go
+  s_67e627696c5ff2::t_054dc77fe18442 63,72-74,76,119-122
+  s_67e627696c5ff2::t_12db7fdaee7ffd 1-62,64-71,75,77-118
+cli/cmd/build_logs_url.go
+  s_67e627696c5ff2::t_e5ccb1cdc5267c 15,39
+cli/internal/toolbox/signing_test.go
+  s_67e627696c5ff2::t_21323237020321 81-123
+cli/cmd/image_direct_upload_test.go
+  s_67e627696c5ff2::t_58bfa666204a94 297-350
+cli/internal/mcp/apitools/request.go
+  s_67e627696c5ff2::t_e5ccb1cdc5267c 48-50
+cli/internal/mcp/tools/file_links.go
+  s_67e627696c5ff2::t_13ccd81809e040 92
+cli/cmd/image_direct_upload.go
+  s_67e627696c5ff2::t_6c8f4217319635 175,196-198,210-213
+  s_67e627696c5ff2::t_2517786b20f57a 214
+cli/internal/api/served_url_test.go
+  s_67e627696c5ff2::t_4665ac2bedcfd0 1-91
+cli/internal/mcp/creds/cache_sandbox.go
+  s_67e627696c5ff2::t_a094fe1c53c907 120
+cli/internal/regions/regions_test.go
+  s_67e627696c5ff2::t_2cd3586d57c528 198-222
+  s_67e627696c5ff2::t_6c94b1ccafcf02 12
+  s_67e627696c5ff2::t_6ca5359b812bf1 223
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "566419bb5f2cb26bd3fe9a61d94c1650b76023b0",
+  "prompts": {},
+  "sessions": {
+    "s_67e627696c5ff2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c831921ffeWfmdOBPVpoPrPg",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,18 @@
+sdk-go/README.md
+  h_e7759ddd73fa65 262-263
+sdk-python/README.md
+  h_e7759ddd73fa65 1734-1735
+sdk-typescript/README.md
+  h_e7759ddd73fa65 1479-1480
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "de207e715f14991354b3826c01ba523aa1f62035",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

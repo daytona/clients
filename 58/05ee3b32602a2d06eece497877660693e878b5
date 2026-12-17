@@ -1,0 +1,28 @@
+cli/internal/config/config_test.go
+  s_67e627696c5ff2::t_854ad145166ffa 73-74
+  s_67e627696c5ff2::t_341260909927d8 26,29,33,52-72
+docs/adr/0003-cli.md
+  s_67e627696c5ff2::t_341260909927d8 73-75
+cli/internal/config/config.go
+  s_67e627696c5ff2::t_341260909927d8 89-91
+changelog.d/cli-relative-xdg-config-home.fixed.md
+  s_67e627696c5ff2::t_d41bf8e16010a0 1-5
+cli/README.md
+  s_67e627696c5ff2::t_341260909927d8 1639-1640,1654-1655
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5805ee3b32602a2d06eece497877660693e878b5",
+  "prompts": {},
+  "sessions": {
+    "s_67e627696c5ff2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c831921ffeWfmdOBPVpoPrPg",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}

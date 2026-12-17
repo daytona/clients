@@ -1,0 +1,23 @@
+sdk-typescript/src/Sandbox.ts
+  s_76845436af574d::t_f9855e3db85de7 1918
+  s_76845436af574d::t_996ebfd7ebc512 66,691-692,700-701,858-865,870,879-882,885,891,1917,2134,2136,2139,2148,2151
+sdk-ruby/lib/daytona/sandbox.rb
+  s_76845436af574d::t_1e5d667e26a4d7 738-740,743-745,921-923,926-929,932,934-940,945-946,1418-1419,1424,1487-1488,1491,1514,1517,1519,1596,1605,1630-1634,1648,1650-1651,1655,1811-1812
+  s_76845436af574d::t_1b66d9500bd334 1813
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "913d4ff0c00c3a7cade0a8812b54a622090595eb",
+  "prompts": {},
+  "sessions": {
+    "s_76845436af574d": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "ses_d80a5ee0cffewMixO5M2OW9xIT",
+        "model": "unknown"
+      },
+      "human_author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
