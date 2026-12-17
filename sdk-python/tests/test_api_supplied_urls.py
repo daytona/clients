@@ -11,6 +11,7 @@ from __future__ import annotations
 import httpx
 import pytest
 import respx
+from _handles import lazy_sandbox
 from test_core import _sandbox_detail_payload
 
 from daytona import AsyncDaytona, Daytona, DaytonaConfig
@@ -104,6 +105,46 @@ async def test_plain_http_toolbox_url_from_an_https_api_is_refused_before_any_re
         for failure in failures:
             _assert_refusal(failure)
         assert sandbox.id == "sbx" and sandbox.state == "started"
+        assert public.call_count == 0 and sign.call_count == 0 and mint.call_count == 0
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("path", ["fork", "refresh"])
+async def test_plain_http_toolbox_url_adopted_by_a_handle_is_refused_before_any_request(
+    monkeypatch: pytest.MonkeyPatch, path: str
+) -> None:
+    # Given an https API whose fork response, or whose read of a handle built
+    # from an id alone, names a plain http toolbox URL for a public host.
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _HTTPS_API)
+    with respx.mock(assert_all_called=False) as router:
+        router.post(f"{_HTTPS_API}/sandboxes/src/fork").respond(
+            202, json={"id": "sbx", "status": "creating", "toolbox_proxy_url": f"http://{_PUBLIC}/proxy"}
+        )
+        router.get(f"{_HTTPS_API}/sandboxes/sbx").respond(200, json=_detail(f"http://{_PUBLIC}/proxy"))
+        sign, mint = _mock_sign_and_mint()
+        public = router.route(host=_PUBLIC).respond(200, json={})
+        async with AsyncDaytona(DaytonaConfig(api_key=_KEY)) as client:
+            if path == "fork":
+                sandbox = await lazy_sandbox(client.v2, "src").fork(wait_seconds=0)
+            else:
+                sandbox = lazy_sandbox(client.v2, "sbx")
+                await sandbox.refresh_data()
+            # When the toolbox, a signed URL and the MCP endpoint are used.
+            failures: list[BaseException] = []
+            for call in (
+                lambda: sandbox.fs.read_text("/a"),
+                lambda: sandbox.fs.presigned_download_url("/a"),
+                lambda: sandbox.mcp.endpoint(),
+            ):
+                with pytest.raises(BadRequestError) as caught:
+                    await call()
+                failures.append(caught.value)
+
+        # Then each is refused and nothing reached the toolbox host, the
+        # signing route or the token mint.
+        for failure in failures:
+            _assert_refusal(failure)
+        assert sandbox.id == "sbx"
         assert public.call_count == 0 and sign.call_count == 0 and mint.call_count == 0
 
 
