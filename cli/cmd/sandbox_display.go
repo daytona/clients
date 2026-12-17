@@ -54,7 +54,7 @@ func sandboxDetailKV(detail gen.Sandbox) [][2]string {
 	if gpuType := sandboxGpuType(detail.GpuType); gpuType != "" {
 		kv = append(kv, [2]string{"gpu_type", gpuType})
 	}
-	// Shown only for a kvm sandbox: every other sandbox reports false.
+	// Shown only when the detail reports kvm as true; false or omitted shows no row.
 	if detail.Kvm != nil && *detail.Kvm {
 		kv = append(kv, [2]string{"kvm", "true"})
 	}

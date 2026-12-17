@@ -142,7 +142,8 @@ sandbox, err := client.Create(ctx, "py312", &daytona.CreateOptions{KVM: &kvm})
 The organization must have kvm sandboxes enabled; otherwise the create returns
 `ErrFeatureNotEnabled` (403 `FEATURE_NOT_ENABLED`). A kvm sandbox cannot be
 persistent and cannot have volumes, project secrets, a desktop or a network
-policy; the API refuses such a create with `ErrBadRequest`. `SandboxInfo.KVM`
+policy; the API refuses such a create with `ErrBadRequest` (400
+`BAD_REQUEST`). `SandboxInfo.KVM`
 holds the requested value on the `Create` handle (nil when the create left it
 to the default) and is read from `Get`, `Refresh`, and `List` / `Search` items.
 

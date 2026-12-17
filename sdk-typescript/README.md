@@ -807,7 +807,8 @@ console.log(sandbox.kvm) // true
 The organization must have kvm sandboxes enabled; otherwise the create rejects
 with `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`). A kvm sandbox cannot
 be persistent and cannot have volumes, project secrets, a desktop or a network
-policy; the API rejects such a create with `BadRequestError`. `sandbox.kvm`
+policy; the API rejects such a create with `BadRequestError` (400
+`BAD_REQUEST`). `sandbox.kvm`
 holds the requested value on the `create*()` handle (`undefined` when the
 create left it to the default) and is read from `get()`, `refreshData()` and
 `list()` / `search()` items.
