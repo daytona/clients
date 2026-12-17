@@ -23,6 +23,7 @@ from ._core import (
     timeout_millis_from_seconds,
     wait_budget,
 )
+from ._rich_frames import RICH_CHANNELS, RichFrameJoiner, warn_dropped_payload
 from ._transport import AsyncTransport
 from .errors import (
     DaytonaError,
@@ -637,15 +638,24 @@ class AsyncInterpreterService:
         stderr = "".join(frame.data for frame in logs if frame.channel == "stderr")
         results: list[InterpreterOutput] = []
         error: Optional[InterpreterError] = None
-        for frame in logs:
-            if frame.channel in ("display", "execute_result"):
-                output = _parse_output(frame.data, is_main_result=frame.channel == "execute_result")
+        joiner = RichFrameJoiner()
+        payloads = [
+            payload
+            for frame in logs
+            if frame.channel in RICH_CHANNELS
+            for payload in joiner.push(frame.channel, frame.data)
+        ]
+        for channel, payload in [*payloads, *joiner.flush()]:
+            description = "interpreter error" if channel == "error" else "interpreter output"
+            decoded = _decode_payload(payload, description)
+            if decoded is _UNREADABLE:
+                warn_dropped_payload(channel, payload, handle.id)
+            elif channel == "error":
+                error = _error_from_json(decoded) or error
+            else:
+                output = _output_from_json(decoded, is_main_result=channel == "execute_result")
                 if output is not None:
                     results.append(output)
-            elif frame.channel == "error":
-                parsed_error = _parse_error(frame.data)
-                if parsed_error is not None:
-                    error = parsed_error
         return InterpreterResult(
             process=InterpreterProcess(
                 process_id=handle.id,
@@ -716,11 +726,26 @@ class AsyncInterpreterService:
             return
 
 
-def _parse_output(payload: str, *, is_main_result: bool) -> Optional[InterpreterOutput]:
+_UNREADABLE = object()
+
+
+def _decode_payload(payload: str, description: str) -> object:
+    """A rich payload's JSON value, ``_UNREADABLE`` for one that is not JSON."""
     try:
-        decoded = loads_json(payload, "interpreter output")
+        return loads_json(payload, description)
     except ValueError:
-        return None
+        return _UNREADABLE
+
+
+def _parse_output(payload: str, *, is_main_result: bool) -> Optional[InterpreterOutput]:
+    return _output_from_json(_decode_payload(payload, "interpreter output"), is_main_result=is_main_result)
+
+
+def _parse_error(payload: str) -> Optional[InterpreterError]:
+    return _error_from_json(_decode_payload(payload, "interpreter error"))
+
+
+def _output_from_json(decoded: object, *, is_main_result: bool) -> Optional[InterpreterOutput]:
     if not isinstance(decoded, dict):
         return None
     data = _mime_bundle(decoded)
@@ -737,11 +762,7 @@ def _parse_output(payload: str, *, is_main_result: bool) -> Optional[Interpreter
     )
 
 
-def _parse_error(payload: str) -> Optional[InterpreterError]:
-    try:
-        decoded = loads_json(payload, "interpreter error")
-    except ValueError:
-        return None
+def _error_from_json(decoded: object) -> Optional[InterpreterError]:
     if not isinstance(decoded, dict):
         return None
     traceback = decoded.get("traceback")

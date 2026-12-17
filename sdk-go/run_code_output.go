@@ -4,10 +4,13 @@
 package daytona
 
 import (
+	"encoding/json"
 	"io"
+	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 )
 
 type runCodeOutput struct {
@@ -17,12 +20,16 @@ type runCodeOutput struct {
 	stderr  strings.Builder
 	setup   strings.Builder
 	seen    map[string]struct{}
+	rich    richFrameJoiner
+	// processID and logger report a rich payload that is not valid JSON.
+	processID string
+	logger    *slog.Logger
 }
 
-func newRunCodeOutput(options RunCodeOptions) *runCodeOutput {
+func newRunCodeOutput(options RunCodeOptions, processID string, logger *slog.Logger) *runCodeOutput {
 	return &runCodeOutput{
 		options: options, result: RunCodeResult{Results: []InterpreterOutput{}},
-		seen: make(map[string]struct{}),
+		seen: make(map[string]struct{}), processID: processID, logger: logger,
 	}
 }
 
@@ -43,10 +50,10 @@ func (o *runCodeOutput) append(frame LogFrame) error {
 	case LogChannelStderr:
 		o.stderr.WriteString(frame.Data)
 		return writeInterpreterOutput(o.options.Stderr, frame.Data)
-	case LogChannelDisplay, LogChannelExecuteResult:
-		return o.appendOutput(frame)
-	case LogChannelError:
-		return o.appendError(frame.Data)
+	case LogChannelDisplay, LogChannelExecuteResult, LogChannelError:
+		if payload, complete := o.rich.push(frame.Channel, frame.Data); complete {
+			return o.appendRich(payload)
+		}
 	case LogChannelSetup:
 		// Provisioning narration: exposed by OnLog, and the diagnostic of a failed run.
 		o.setup.WriteString(frame.Data)
@@ -54,6 +61,36 @@ func (o *runCodeOutput) append(frame LogFrame) error {
 		// Future channels are exposed only by OnLog.
 	}
 	return nil
+}
+
+// appendRich delivers one whole rich payload; one that is not valid JSON is
+// dropped with a warning.
+func (o *runCodeOutput) appendRich(payload richPayload) error {
+	if !utf8.ValidString(payload.data) || !json.Valid([]byte(payload.data)) {
+		o.warnDropped(payload)
+		return nil
+	}
+	if payload.channel == LogChannelError {
+		return o.appendError(payload.data)
+	}
+	return o.appendOutput(LogFrame{Channel: payload.channel, Data: payload.data})
+}
+
+// dropIncomplete reports the rich payloads still incomplete: the log ended or
+// lost frames before their end.
+func (o *runCodeOutput) dropIncomplete() {
+	for _, payload := range o.rich.flush() {
+		o.warnDropped(payload)
+	}
+}
+
+func (o *runCodeOutput) warnDropped(payload richPayload) {
+	if o.logger != nil {
+		o.logger.Warn(droppedPayloadWarning,
+			slog.String(droppedPayloadChannelKey, string(payload.channel)),
+			slog.Int(droppedPayloadBytesKey, len(payload.data)),
+			slog.String(droppedPayloadProcessKey, o.processID))
+	}
 }
 
 func (o *runCodeOutput) appendOutput(frame LogFrame) error {
@@ -124,6 +161,7 @@ func (o *runCodeOutput) setupFailure(processID string) error {
 // complete returns the result of a finished run, with the setup failure of a
 // run that ended failed.
 func (o *runCodeOutput) complete(processID string, wait WaitResult) (*RunCodeResult, error) {
+	o.dropIncomplete()
 	result := o.finish(InterpreterProcess{ProcessID: processID, WaitResult: wait})
 	if wait.Reason == ProcessReasonFailed {
 		return result, o.setupFailure(processID)

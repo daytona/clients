@@ -14,7 +14,6 @@ import type {
   InterpreterOutput,
   InterpreterResult,
   InterpreterRunOptions,
-  LogFrame,
   WaitResult,
 } from './types.js'
 import type * as toolbox from './gen/toolbox-types.js'
@@ -28,6 +27,7 @@ import { assertKnownOptions, badRequest, optionKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
 import { nestedDeeperThan } from './jsonDepth.js'
+import { RICH_CHANNELS, RichFrameJoiner, warnDroppedPayload } from './richFrames.js'
 import { abortAware, callSignal, cancelledError, throwIfAborted } from './abort.js'
 
 const RUN_OPTION_KEYS = optionKeys<InterpreterRunOptions>()({
@@ -303,19 +303,26 @@ async function collectResult(
   }
   const stdout = logs.filter((frame) => frame.channel === 'stdout').map((frame) => frame.data).join('')
   const stderr = logs.filter((frame) => frame.channel === 'stderr').map((frame) => frame.data).join('')
-  const outputs = logs
-    .filter((frame) => frame.channel === 'display' || frame.channel === 'execute_result')
-    .map((frame) => parseInterpreterOutput(frame))
-    .filter((frame): frame is InterpreterOutput => frame !== undefined)
-  const errors = logs
-    .filter((frame) => frame.channel === 'error')
-    .map((frame) => parseInterpreterError(frame))
-    .filter((frame): frame is InterpreterError => frame !== undefined)
+  const outputs: InterpreterOutput[] = []
+  let error: InterpreterError | undefined
+  const joiner = new RichFrameJoiner()
+  const payloads = logs.flatMap((frame) => RICH_CHANNELS.has(frame.channel) ? joiner.push(frame.channel, frame.data) : [])
+  for (const [channel, payload] of [...payloads, ...joiner.flush()]) {
+    const parsed = parseJsonRecord(payload, channel === 'error' ? 'interpreter error' : 'interpreter output')
+    if (parsed === UNREADABLE) {
+      warnDroppedPayload(channel, payload, handle.id)
+    } else if (parsed !== undefined && channel === 'error') {
+      error = interpreterErrorFrom(parsed)
+    } else if (parsed !== undefined) {
+      const output = interpreterOutputFrom(parsed, channel === 'execute_result')
+      if (output !== undefined) outputs.push(output)
+    }
+  }
   return deepFrozen({
     process: { ...result, processId: handle.id },
     results: outputs,
     logs: { stdout, stderr },
-    ...(errors.length === 0 ? {} : { error: errors[errors.length - 1] }),
+    ...(error === undefined ? {} : { error }),
   })
 }
 
@@ -347,14 +354,12 @@ function timedOutInterpreterResult(): InterpreterResult {
   })
 }
 
-function parseInterpreterOutput(frame: LogFrame): InterpreterOutput | undefined {
-  const parsed = parseJsonRecord(frame.data, 'interpreter output')
-  if (parsed === undefined) return undefined
+function interpreterOutputFrom(parsed: Record<string, unknown>, isMainResult: boolean): InterpreterOutput | undefined {
   const data = mimeBundle(parsed)
   if (data === undefined) return undefined
   return {
     data,
-    isMainResult: frame.channel === 'execute_result',
+    isMainResult,
     text: stringMime(data, 'text/plain'),
     html: stringMime(data, 'text/html'),
     png: stringMime(data, 'image/png'),
@@ -363,9 +368,7 @@ function parseInterpreterOutput(frame: LogFrame): InterpreterOutput | undefined 
   }
 }
 
-function parseInterpreterError(frame: LogFrame): InterpreterError | undefined {
-  const parsed = parseJsonRecord(frame.data, 'interpreter error')
-  if (parsed === undefined) return undefined
+function interpreterErrorFrom(parsed: Record<string, unknown>): InterpreterError {
   const traceback = Array.isArray(parsed.traceback) ? parsed.traceback.map((line) => String(line)) : []
   return {
     name: String(parsed.ename ?? ''),
@@ -374,17 +377,20 @@ function parseInterpreterError(frame: LogFrame): InterpreterError | undefined {
   }
 }
 
+const UNREADABLE = Symbol('unreadable')
+
 /**
- * An interpreter output or error frame's JSON object, `undefined` for one
- * that is not JSON (dropped, as in Python); one nested deeper than
- * `JSON_MAX_DEPTH` is the malformed-response error, as in Python.
+ * A rich payload's JSON object: `UNREADABLE` for one that is not JSON (it is
+ * dropped with a warning, as in Python), `undefined` for JSON that is not an
+ * object (dropped); one nested deeper than `JSON_MAX_DEPTH` is the
+ * malformed-response error, as in Python.
  */
-function parseJsonRecord(payload: string, description: string): Record<string, unknown> | undefined {
+function parseJsonRecord(payload: string, description: string): Record<string, unknown> | typeof UNREADABLE | undefined {
   let parsed: unknown
   try {
     parsed = JSON.parse(payload)
   } catch (error) {
-    if (error instanceof SyntaxError) return undefined
+    if (error instanceof SyntaxError) return UNREADABLE
     throw error
   }
   if (nestedDeeperThan(parsed)) throw malformedResponse(`${description}: the JSON is nested too deeply`)

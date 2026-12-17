@@ -16,7 +16,7 @@ func (s *Interpreter) collectCode(
 		options.OnOutput != nil || options.OnError != nil || options.OnLog != nil {
 		return s.streamCode(ctx, handle, execution)
 	}
-	output := newRunCodeOutput(options)
+	output := newRunCodeOutput(options, handle.ID(), s.logger())
 	wait, err := s.waitCode(ctx, handle, execution.budget)
 	if err != nil {
 		return output.finish(InterpreterProcess{
@@ -65,7 +65,7 @@ func (s *Interpreter) streamCode(
 		}
 		done <- runCodeWait{result: result, err: err}
 	}()
-	output := newRunCodeOutput(execution.options)
+	output := newRunCodeOutput(execution.options, handle.ID(), s.logger())
 	deliveryFailed, streamErr := output.stream(streamCtx, handle)
 	if streamErr != nil {
 		cancelWait()
@@ -115,7 +115,10 @@ func (o *runCodeOutput) stream(ctx context.Context, handle *ProcessHandle) (bool
 		switch value := event.(type) {
 		case ProcessLogFrameEvent:
 			return o.append(value.Frame)
-		case ProcessLogStateEvent, ProcessLogWarningEvent, ProcessLogEOFEvent:
+		case ProcessLogWarningEvent:
+			// Frames were lost: a payload they split cannot be completed.
+			o.dropIncomplete()
+		case ProcessLogStateEvent, ProcessLogEOFEvent:
 			// Wait owns the outcome; only log frames contribute interpreter output.
 		}
 		return nil
