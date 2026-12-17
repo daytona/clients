@@ -60,15 +60,17 @@ func BuildSSHInvocation(target SSHTarget, command SSHCommand) (SSHInvocation, er
 // The private directory argument lets parallel tests isolate persistent state
 // without changing the process environment.
 func buildSSHInvocation(configDir string, target SSHTarget, command SSHCommand) (SSHInvocation, error) {
-	host, port := target.Host, target.Port
+	// One value is validated, written as HostName and keyed in the
+	// known-hosts database, so OpenSSH dials the host whose pin it consults.
+	host, port := strings.ToLower(target.Host), target.Port
 	sandboxID, credential := target.SandboxID, target.Credential
-	if host == "" || strings.ContainsAny(host, "\"'\\%$#") || strings.ContainsFunc(host, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) {
+	if !isBareHost(host) {
 		return SSHInvocation{}, fmt.Errorf("invalid ssh gateway host")
 	}
 	if port < 1 || port > 65535 {
 		return SSHInvocation{}, fmt.Errorf("invalid ssh gateway port")
 	}
-	if strings.ContainsAny(sandboxID+credential, "\"\\") || strings.ContainsFunc(sandboxID+credential, unicode.IsControl) {
+	if !isSSHUserPart(sandboxID) || !isSSHUserPart(credential) {
 		return SSHInvocation{}, fmt.Errorf("ssh username contains unsafe config characters")
 	}
 	knownHosts, err := sshKnownHosts(configDir, host, port)
@@ -106,6 +108,77 @@ func buildSSHInvocation(configDir string, target SSHTarget, command SSHCommand) 
 	return SSHInvocation{Args: args, ConfigPath: f.Name()}, nil
 }
 
+// isBareHost reports whether host is an IP literal (IPv6 without brackets or
+// zone) or a bare DNS name: dot-separated labels of ASCII letters, digits and
+// inner hyphens, at most 253 bytes, whose last label is not numeric (a dotted
+// number is judged only as an IP literal). No trailing dot, port, user, path
+// or other character reaches the ssh_config line, where OpenSSH would read
+// it as part of the option or expand it.
+func isBareHost(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	if len(host) > 253 {
+		return false
+	}
+	labels := strings.Split(host, ".")
+	if isNumericLabel(labels[len(labels)-1]) {
+		return false
+	}
+	for _, label := range labels {
+		if len(label) < 1 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for i := 0; i < len(label); i++ {
+			if c := label[i]; !isASCIIAlnum(c) && c != '-' {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// isNumericLabel reports whether label reads as a number to inet_aton:
+// decimal digits, or 0x and hexadecimal digits.
+func isNumericLabel(label string) bool {
+	digits, hex := label, false
+	if rest, ok := strings.CutPrefix(label, "0x"); ok {
+		digits, hex = rest, true
+	} else if rest, ok := strings.CutPrefix(label, "0X"); ok {
+		digits, hex = rest, true
+	}
+	if label == "" || (!hex && digits == "") {
+		return false
+	}
+	for i := 0; i < len(digits); i++ {
+		c := digits[i]
+		if !('0' <= c && c <= '9') && !(hex && ('a' <= c && c <= 'f' || 'A' <= c && c <= 'F')) {
+			return false
+		}
+	}
+	return true
+}
+
+// isSSHUserPart reports whether value holds only the characters the API
+// issues in sandbox ids and access tokens (letters, digits, `.`, `_`, `-`).
+// OpenSSH expands `%` tokens and `${VAR}` in User, even inside quotes, and
+// `#` separates the two parts.
+func isSSHUserPart(value string) bool {
+	if value == "" {
+		return false
+	}
+	for i := 0; i < len(value); i++ {
+		if c := value[i]; !isASCIIAlnum(c) && c != '.' && c != '_' && c != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+func isASCIIAlnum(c byte) bool {
+	return 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || '0' <= c && c <= '9'
+}
+
 func sshKnownHosts(configDir, host string, port int) (string, error) {
 	dir, err := filepath.Abs(filepath.Join(configDir, "ssh"))
 	if err != nil {
@@ -129,7 +202,7 @@ func sshKnownHosts(configDir, host string, port int) (string, error) {
 	if err := os.Chmod(dir, 0o700); err != nil {
 		return "", fmt.Errorf("protect ssh state directory: %w", err)
 	}
-	gateway := net.JoinHostPort(strings.ToLower(host), strconv.Itoa(port))
+	gateway := net.JoinHostPort(host, strconv.Itoa(port))
 	path := filepath.Join(dir, fmt.Sprintf("known_hosts-%x", sha256.Sum256([]byte(gateway))))
 	if st, err := os.Lstat(path); err == nil {
 		if !st.Mode().IsRegular() {

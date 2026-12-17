@@ -29,8 +29,8 @@ func TestToolboxSSH_buildsSSHInvocation(t *testing.T) {
 		switch r.URL.EscapedPath() {
 		case "/sandboxes/box":
 			assert.Equal(t, http.MethodGet, r.Method)
-			_, _ = io.WriteString(w, `{"id":"sbx/one","class":"linux","status":"running","toolbox_proxy_url":"https://tb.example","ssh_gateway_host":"ssh.example","ssh_gateway_port":2222}`)
-		case "/sandboxes/sbx%2Fone/access-token":
+			_, _ = io.WriteString(w, `{"id":"sbx_one-us","class":"linux","status":"running","toolbox_proxy_url":"https://tb.example","ssh_gateway_host":"ssh.example","ssh_gateway_port":2222}`)
+		case "/sandboxes/sbx_one-us/access-token":
 			assert.Equal(t, http.MethodPost, r.Method)
 			body, err := io.ReadAll(r.Body)
 			assert.NoError(t, err)
@@ -65,7 +65,7 @@ func TestToolboxSSH_buildsSSHInvocation(t *testing.T) {
 		require.NoError(t, err)
 		require.Contains(t, string(cfg), "HostName ssh.example")
 		require.Contains(t, string(cfg), "Port 2222")
-		require.Contains(t, string(cfg), `User "sbx/one#`+token+`"`)
+		require.Contains(t, string(cfg), `User "sbx_one-us#`+token+`"`)
 		require.NotContains(t, string(cfg), projectKey)
 		return nil
 	}
