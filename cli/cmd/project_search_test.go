@@ -5,6 +5,7 @@ package cmd
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -239,12 +240,39 @@ func TestProjectSearch_all_followsCursorsInJSON(t *testing.T) {
 	require.NotContains(t, result, "next_cursor")
 }
 
+func TestProjectSearch_idLimitCountsDistinctProjects(t *testing.T) {
+	// Given
+	f := newFakeAPI(t)
+	f.on("GET", projectsSearchPath, 200, projectSearchFixture(nil, 0, "eq"))
+	d := cfgDir(t)
+	oidcProfile(t, d, f.srv.URL, time.Hour)
+	ids := make([]string, 0, 51)
+	for i := 0; i < 50; i++ {
+		ids = append(ids, fmt.Sprintf("00000000-0000-4000-8000-%012d", i))
+	}
+	ids = append(ids, strings.ToUpper(ids[0]))
+	// When
+	_, errb, code := run(t, d, nil, "project", "search", "--id", strings.Join(ids, ","), "-o", "json")
+	// Then
+	require.Zero(t, code, errb)
+	require.Equal(t, 1, requestCount(f, "GET", projectsSearchPath))
+}
+
 func TestProjectSearch_refusesBadFlagsBeforeAnyRequest(t *testing.T) {
-	for _, args := range [][]string{
-		{"--created-end-at", "yesterday"},
-		{"--id", testProjP1 + ",,"},
+	many := make([]string, 51)
+	for i := range many {
+		many[i] = fmt.Sprintf("00000000-0000-4000-8000-%012d", i)
+	}
+	for _, tc := range []struct {
+		args []string
+		want string
+	}{
+		{args: []string{"--created-end-at", "yesterday"}, want: "--created-end-at must be an RFC3339 timestamp"},
+		{args: []string{"--id", testProjP1 + ",,"}, want: "--id entries must not be blank"},
+		{args: []string{"--id", strings.Join(many, ",")}, want: "--id names 51 projects; at most 50"},
 	} {
-		t.Run(strings.Join(args, " "), func(t *testing.T) {
+		args := tc.args
+		t.Run(tc.want, func(t *testing.T) {
 			// Given
 			f := newFakeAPI(t)
 			d := cfgDir(t)
@@ -253,6 +281,7 @@ func TestProjectSearch_refusesBadFlagsBeforeAnyRequest(t *testing.T) {
 			_, errb, code := run(t, d, nil, append([]string{"project", "search"}, args...)...)
 			// Then
 			require.Equal(t, cerr.ExitUsage, code, errb)
+			require.Contains(t, errb, tc.want)
 			require.Zero(t, requestCount(f, "GET", projectsSearchPath))
 		})
 	}

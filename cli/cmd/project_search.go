@@ -12,6 +12,7 @@ import (
 	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
+	"github.com/google/uuid"
 	"github.com/spf13/cobra"
 
 	"github.com/daytona/clients/cli/internal/api"
@@ -19,6 +20,9 @@ import (
 	"github.com/daytona/clients/cli/internal/mgmt"
 	"github.com/daytona/clients/cli/internal/output"
 )
+
+// maxProjectSearchIDs is the most distinct project ids one search may name.
+const maxProjectSearchIDs = 50
 
 type projectSearchFlags struct {
 	pageFlags
@@ -115,12 +119,21 @@ func projectSearchQuery(q string, flags projectSearchFlags) (url.Values, error) 
 	}
 	if len(flags.ids) > 0 {
 		ids := make([]string, 0, len(flags.ids))
+		distinct := map[string]struct{}{}
 		for _, id := range flags.ids {
 			id = strings.TrimSpace(id)
 			if id == "" {
 				return nil, cerr.Usage("--id entries must not be blank")
 			}
 			ids = append(ids, id)
+			key := strings.ToLower(id)
+			if parsed, err := uuid.Parse(id); err == nil {
+				key = parsed.String()
+			}
+			distinct[key] = struct{}{}
+		}
+		if len(distinct) > maxProjectSearchIDs {
+			return nil, cerr.Usage("--id names %d projects; at most %d", len(distinct), maxProjectSearchIDs)
 		}
 		query.Set("ids", strings.Join(ids, ","))
 	}

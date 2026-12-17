@@ -95,9 +95,10 @@ func LookupProject(ctx context.Context, c *api.Client, orgID, ref string, search
 }
 
 // SearchExactProject is FindProject's search step: the project named exactly
-// ref, or nil when the list route has to decide.
+// ref, or nil when the list route has to decide. A reference shaped like a
+// UUID is never searched: ResolveProject matches it as an id first.
 func SearchExactProject(ctx context.Context, c *api.Client, orgID, ref string) (*gen.Project, error) {
-	if ref == "" {
+	if _, err := uuid.Parse(ref); ref == "" || err == nil {
 		return nil, nil
 	}
 	page, err := SearchProjectsPage(ctx, c, orgID, url.Values{"name": {ref}})

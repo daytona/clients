@@ -85,17 +85,18 @@ project the first time and remembers your last choice afterwards. Switch with
 `daytona org use <name>` and `daytona project use <name>`; override for one
 command with `--org` / `--project`.
 
-`daytona project search [query]` finds projects by name (a word, a phrase
-prefix or any part of it, case-insensitively), with `--name`, `--name-prefix`,
-`--id` and creation or update time filters, sorted by name unless `--sort`
-says otherwise. Search is eventually consistent: a project just created,
-renamed or deleted can show its old state for a few seconds. With a login
-session, project names given to `project use`, `get`, `update`, `delete`, the
-budget and lifecycle commands and `--project` are looked up through search. A
-name that search does not match exactly (a project created a moment ago, a
-different case, a deployment without project search) is looked up in the full
-project list as before; API keys, which project search does not accept, always
-use the list.
+`daytona project search [query]` finds projects by name: the query matches a
+word, a phrase prefix or any part of the name, case-insensitively. Filters
+narrow it further: `--name` (the exact name), `--name-prefix` (a
+case-sensitive prefix), `--id` (at most 50) and creation or update time
+bounds. Results are sorted by name unless `--sort` says otherwise. Search is
+eventually consistent: a project just created, renamed or deleted can show its
+old state for a few seconds. With a login session, project names given to
+`project use`, `get`, `update`, `delete`, the budget and lifecycle commands and
+`--project` are looked up through search. A name that search does not match
+exactly (a project created a moment ago, a different case, a deployment without
+project search) is looked up in the full project list as before; API keys,
+which project search does not accept, always use the list.
 
 Sandbox commands run on credentials derived from your session (see Credentials
 below). `daytona logout` removes the local session and attempts to revoke this
