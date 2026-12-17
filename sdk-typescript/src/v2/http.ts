@@ -231,6 +231,12 @@ type AuthorizationHeaderOptions = {
 export interface HttpClientOptions {
   /** Shared by every transport owned by one v2 client. */
   readonly ensureOpen?: () => void
+  /**
+   * Set on a transport whose base URL the client refuses: every request
+   * through it throws `BadRequestError` with this message, before a credential
+   * is resolved or anything is sent (`assertSendable`).
+   */
+  readonly baseUrlRefusal?: string
   /** Aborted when the owning v2 client closes: ends a wait's retry pause. */
   readonly closed?: AbortSignal
   readonly authProvider?: HttpAuthProvider
@@ -1390,7 +1396,7 @@ function createConfiguredHttpClient(baseURL: string, apiKey?: string, requestTim
     configurable: true,
   })
   instance.interceptors.request.use(async (config) => {
-    options?.ensureOpen?.()
+    assertSendable(options)
     const daytonaConfig = config as DaytonaAxiosRequestConfig
     if (apiKey && !hasAxiosHeader(daytonaConfig, 'Authorization')) {
       setAxiosHeader(daytonaConfig, 'Authorization', `Bearer ${apiKey}`)
@@ -1634,6 +1640,16 @@ function withBearer(config: AxiosRequestConfig | undefined, token: string | unde
   return { ...config, headers: { ...(config?.headers as Record<string, unknown> | undefined), Authorization: `Bearer ${token}` } }
 }
 
+/**
+ * What every request checks before it resolves a credential: the owning
+ * client is open (`ClientClosedError`), and the transport's base URL is not
+ * refused (`baseUrlRefusal`, a `BadRequestError`).
+ */
+function assertSendable(options: HttpClientOptions | undefined): void {
+  options?.ensureOpen?.()
+  if (options?.baseUrlRefusal !== undefined) throw badRequest(options.baseUrlRefusal)
+}
+
 export class HttpTransport {
   public readonly http: AxiosInstance
   public readonly baseUrl: string
@@ -1659,7 +1675,7 @@ export class HttpTransport {
   }
 
   public async resolveToken(): Promise<string | undefined> {
-    this.options?.ensureOpen?.()
+    assertSendable(this.options)
     if (this.options?.auth) return this.options.auth.bearer()
     if (this.options?.authProvider) {
       return bearerCredentialFromAuthorizationHeader(await this.options.authProvider.authorizationHeader())
@@ -1676,7 +1692,7 @@ export class HttpTransport {
    * provider) is refused with `UnsupportedOperationError`.
    */
   public async resolveUrlToken(): Promise<string> {
-    this.options?.ensureOpen?.()
+    assertSendable(this.options)
     let token: string | undefined
     if (this.options?.auth?.urlToken) token = await this.options.auth.urlToken()
     else if (this.options?.authProvider === undefined) token = this.options?.auth ? await this.options.auth.bearer() : this.apiKey
@@ -1697,7 +1713,7 @@ export class HttpTransport {
    * base URL.
    */
   public assertUsable(): void {
-    this.options?.ensureOpen?.()
+    assertSendable(this.options)
   }
 
   public withBaseUrl(baseUrl: string): HttpTransport {
@@ -1705,7 +1721,7 @@ export class HttpTransport {
   }
 
   public async bearerToken(options: AuthorizationHeaderOptions = {}): Promise<string | undefined> {
-    this.options?.ensureOpen?.()
+    assertSendable(this.options)
     if (this.options?.auth) return this.options.auth.bearer()
     if (this.options?.authProvider) {
       return bearerCredentialFromAuthorizationHeader(await this.options.authProvider.authorizationHeader(options))
@@ -1723,7 +1739,7 @@ export class HttpTransport {
    * the request runs untouched on the instance's static credential.
    */
   private async withAuth<T>(config: AxiosRequestConfig | undefined, run: (config?: AxiosRequestConfig) => Promise<T>): Promise<T> {
-    this.options?.ensureOpen?.()
+    assertSendable(this.options)
     const auth = this.options?.auth
     if (!auth) return run(config)
     // One deadline for the whole call: the bearer (a token mint), the request,
@@ -1816,7 +1832,7 @@ export class HttpTransport {
   }
 
   public async fetch(path: string, init?: FetchRequestInit, checkStatus = true): Promise<Response> {
-    this.options?.ensureOpen?.()
+    assertSendable(this.options)
     const relativePath = assertRelativeRequestPath(path)
     const meta = requestMeta({ url: relativePath }, this.options ?? {})
     // Until the response headers arrive (a stream's body is not bounded), by

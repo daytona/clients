@@ -530,17 +530,13 @@ export class Sandbox {
     // before a credential is resolved, while the handle's metadata stays.
     // The same test that picks the URL: an empty override selects the API's.
     const refused = !this.explicitToolboxUrl && !apiSuppliedUrlAllowed(toolboxUrl, this.api?.defaults.baseURL)
-    const ensureOpen = this.httpOptions?.ensureOpen
     // The toolbox is sent a sandbox token only, never the API credential.
     return new HttpTransport(toolboxUrl, this.accessToken, this.requestTimeout, {
       ...this.httpOptions,
       authProvider: undefined,
       auth: this.auth.transportAuth,
       sandboxId: this.id,
-      ...(refused ? { ensureOpen: () => {
-        ensureOpen?.()
-        throw badRequest(INSECURE_TOOLBOX_URL_MESSAGE)
-      } } : {}),
+      baseUrlRefusal: refused ? INSECURE_TOOLBOX_URL_MESSAGE : undefined,
     })
   }
 
