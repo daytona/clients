@@ -353,41 +353,119 @@ def test_the_dotenv_warning_names_remedies_that_work_under_the_root(
     assert "pass `api_url` to `DaytonaConfig`" not in messages[0]
 
 
-def _v0_bearer(
-    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]], monkeypatch: pytest.MonkeyPatch
-) -> str:
-    """The Authorization header `.v0` sends when the root is given no credential."""
+def _v0_headers(
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]],
+    monkeypatch: pytest.MonkeyPatch,
+    config: object = None,
+) -> dict[str, str]:
+    """The headers of the sandbox create `.v0` sends, built from the root `config`."""
     from daytona import Daytona
 
     api_url, seen = v0_api
     monkeypatch.setenv("DAYTONA_V0_API_URL", api_url)
     HEADERS.clear()
-    with Daytona() as root, pytest.raises(v0.DaytonaError):
+    with Daytona(config) as root, pytest.raises(v0.DaytonaError):  # type: ignore[arg-type]
         root.v0.create(v0.CreateSandboxFromSnapshotParams(), timeout=5)
     path = next(path for method, path, _ in seen if method == "POST" and path.startswith("/sandbox"))
-    return HEADERS[path]["authorization"]
+    return HEADERS[path]
+
+
+def _clear_credentials(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("DAYTONA_API_KEY", "DAYTONA_JWT_TOKEN", "DAYTONA_ORGANIZATION_ID"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def test_a_credential_in_the_environment_wins_over_one_in_dotenv(
-    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / ".env").write_text(
+        "DAYTONA_API_KEY=dtn_from_dotenv\nDAYTONA_ORGANIZATION_ID=org-from-dotenv\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    _clear_credentials(monkeypatch)
+    monkeypatch.setenv("DAYTONA_JWT_TOKEN", "jwt-from-env")
+    monkeypatch.setenv("DAYTONA_ORGANIZATION_ID", "org-from-env")
+    headers = _v0_headers(v0_api, monkeypatch)
+    assert headers["authorization"] == "Bearer jwt-from-env"
+    assert headers["x-daytona-organization-id"] == "org-from-env"
+
+
+def test_a_credential_in_the_root_configuration_wins_over_environment_and_dotenv(
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from daytona import DaytonaConfig
+
+    (tmp_path / ".env").write_text("DAYTONA_API_KEY=dtn_from_dotenv\n")
+    monkeypatch.chdir(tmp_path)
+    _clear_credentials(monkeypatch)
+    monkeypatch.setenv("DAYTONA_API_KEY", "dtn_from_env")
+    monkeypatch.setenv("DAYTONA_JWT_TOKEN", "jwt-from-env")
+    headers = _v0_headers(v0_api, monkeypatch, DaytonaConfig(api_key="dtn_from_config"))
+    assert headers["authorization"] == "Bearer dtn_from_config"
+
+
+def test_an_empty_credential_in_the_environment_falls_through_to_dotenv(
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     (tmp_path / ".env").write_text("DAYTONA_API_KEY=dtn_from_dotenv\n")
     monkeypatch.chdir(tmp_path)
-    monkeypatch.delenv("DAYTONA_API_KEY", raising=False)
-    monkeypatch.setenv("DAYTONA_JWT_TOKEN", "jwt-from-env")
-    monkeypatch.setenv("DAYTONA_ORGANIZATION_ID", "org-from-env")
-    assert _v0_bearer(v0_api, monkeypatch) == "Bearer jwt-from-env"
+    _clear_credentials(monkeypatch)
+    monkeypatch.setenv("DAYTONA_API_KEY", "")
+    monkeypatch.setenv("DAYTONA_JWT_TOKEN", "")
+    assert _v0_headers(v0_api, monkeypatch)["authorization"] == "Bearer dtn_from_dotenv"
 
 
 def test_an_empty_dotenv_local_value_does_not_hide_dotenv(
-    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     (tmp_path / ".env.local").write_text("DAYTONA_API_KEY=\n")
     (tmp_path / ".env").write_text("DAYTONA_API_KEY=dtn_from_dotenv\n")
     monkeypatch.chdir(tmp_path)
-    for name in ("DAYTONA_API_KEY", "DAYTONA_JWT_TOKEN", "DAYTONA_ORGANIZATION_ID"):
-        monkeypatch.delenv(name, raising=False)
-    assert _v0_bearer(v0_api, monkeypatch) == "Bearer dtn_from_dotenv"
+    _clear_credentials(monkeypatch)
+    assert _v0_headers(v0_api, monkeypatch)["authorization"] == "Bearer dtn_from_dotenv"
+
+
+def test_a_dotenv_organization_goes_with_a_dotenv_credential(
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    (tmp_path / ".env").write_text(
+        "DAYTONA_JWT_TOKEN=jwt-from-dotenv\nDAYTONA_ORGANIZATION_ID=org-from-dotenv\n"
+    )
+    monkeypatch.chdir(tmp_path)
+    _clear_credentials(monkeypatch)
+    headers = _v0_headers(v0_api, monkeypatch)
+    assert headers["authorization"] == "Bearer jwt-from-dotenv"
+    assert headers["x-daytona-organization-id"] == "org-from-dotenv"
+
+
+def test_a_dotenv_organization_is_not_used_with_a_credential_from_the_environment(
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from daytona import Daytona
+
+    api_url, _ = v0_api
+    (tmp_path / ".env").write_text("DAYTONA_ORGANIZATION_ID=org-from-dotenv\n")
+    monkeypatch.chdir(tmp_path)
+    _clear_credentials(monkeypatch)
+    monkeypatch.setenv("DAYTONA_JWT_TOKEN", "jwt-from-env")
+    monkeypatch.setenv("DAYTONA_V0_API_URL", api_url)
+    with (
+        Daytona() as root,
+        pytest.raises(v0.DaytonaAuthenticationError, match="DAYTONA_ORGANIZATION_ID is required"),
+    ):
+        _ = root.v0
 
 
 _OBJECT_STORAGE = [
