@@ -93,7 +93,7 @@ func newProjectSearchCmd() *cobra.Command {
 	addPageFlags(cmd, &flags.pageFlags)
 	cmd.Flags().StringVar(&flags.name, "name", "", "match this exact project name")
 	cmd.Flags().StringVar(&flags.namePrefix, "name-prefix", "", "match names starting with this case-sensitive prefix")
-	cmd.Flags().StringSliceVar(&flags.ids, "id", nil, "match these project ids (repeatable or comma-separated; at most 50)")
+	cmd.Flags().StringSliceVar(&flags.ids, "id", nil, "match these project ids (repeatable or comma-separated; at most 50 distinct ids)")
 	cmd.Flags().StringVar(&flags.createdStartAt, "created-start-at", "", "inclusive creation-time lower bound (RFC3339)")
 	cmd.Flags().StringVar(&flags.createdEndAt, "created-end-at", "", "exclusive creation-time upper bound (RFC3339)")
 	cmd.Flags().StringVar(&flags.updatedStartAt, "updated-start-at", "", "inclusive update-time lower bound (RFC3339)")

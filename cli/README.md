@@ -88,10 +88,11 @@ command with `--org` / `--project`.
 `daytona project search [query]` finds projects by name: the query matches a
 word, a phrase prefix or any part of the name, case-insensitively. Filters
 narrow it further: `--name` (the exact name), `--name-prefix` (a
-case-sensitive prefix), `--id` (at most 50) and creation or update time
-bounds. Results are sorted by name unless `--sort` says otherwise. Search is
-eventually consistent: a project just created, renamed or deleted can show its
-old state for a few seconds. With a login session, project names given to
+case-sensitive prefix), `--id` (at most 50 distinct ids; repeats of one id
+count once) and creation or update time bounds. Results are sorted by name
+unless `--sort` says otherwise. Search is eventually consistent: a project
+just created, renamed or deleted can show its old state for a few seconds.
+With a login session, project names given to
 `project use`, `get`, `update`, `delete`, the budget and lifecycle commands and
 `--project` are looked up through search. A name that search does not match
 exactly (a project created a moment ago, a different case, a deployment without
