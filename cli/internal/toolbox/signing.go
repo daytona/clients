@@ -63,7 +63,9 @@ var signedFileNow = time.Now
 // the API answers 400 for an `expires_at` outside its window, 403 when the
 // credential lacks `write:sandboxes` or its user left the organization, and
 // 404 when the sandbox is not found or belongs to another project — each mapped by the API
-// client to the CLI's usual exit codes.
+// client to the CLI's usual exit codes. A returned URL that does not use https
+// is refused (api.ServedURLError, exit 1) unless its host is a loopback host or
+// the API URL the CLI is configured with uses plain http too.
 func SignFileURL(ctx context.Context, apiClient *api.Client, detailClass, sandboxID, method, filePath string, ttl time.Duration) (string, error) {
 	switch detailClass {
 	case workload.ClassLinux, workload.ClassMacOS, workload.ClassGPU:
@@ -86,7 +88,7 @@ func SignFileURL(ctx context.Context, apiClient *api.Client, detailClass, sandbo
 	if err := apiClient.Do(ctx, http.MethodPost, "/sandboxes/"+url.PathEscape(sandboxID)+"/files/sign", nil, body, &raw); err != nil {
 		return "", err
 	}
-	return decodeSignedFileURLPayload(raw)
+	return decodeSignedFileURLPayload(raw, apiClient.ConfiguredURL)
 }
 
 func SingleFileLocalDestination(rawPath, remotePath string) string {
@@ -107,7 +109,7 @@ func SingleFileLocalDestination(rawPath, remotePath string) string {
 // `url` / `signature` / `expires_at` are missing, mistyped, or empty is the
 // documented invalid-payload error, never a zero-value URL handed to the
 // transfer. `url` must be absolute — it is used verbatim.
-func decodeSignedFileURLPayload(raw json.RawMessage) (string, error) {
+func decodeSignedFileURLPayload(raw json.RawMessage, configuredAPIURL string) (string, error) {
 	var payload map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &payload); err != nil || payload == nil {
 		return "", invalidSignedFileURLPayloadError()
@@ -121,12 +123,14 @@ func decodeSignedFileURLPayload(raw json.RawMessage) (string, error) {
 	if err := json.Unmarshal(raw, &response); err != nil {
 		return "", invalidSignedFileURLPayloadError()
 	}
-	return ValidateSignedFileURL(response)
+	return ValidateSignedFileURL(response, configuredAPIURL)
 }
 
 // ValidateSignedFileURL checks the required signed-link response fields before
-// a caller hands the URL to a transfer tool.
-func ValidateSignedFileURL(response genapi.SignedFileUrl) (string, error) {
+// a caller hands the URL to a transfer tool. The URL must use https, or plain
+// http for a loopback host or when configuredAPIURL (the API URL the CLI was
+// configured with) uses http too (api.ServedURLAllowed).
+func ValidateSignedFileURL(response genapi.SignedFileUrl, configuredAPIURL string) (string, error) {
 	if strings.TrimSpace(response.Signature) == "" || response.ExpiresAt.IsZero() {
 		return "", invalidSignedFileURLPayloadError()
 	}
@@ -134,6 +138,9 @@ func ValidateSignedFileURL(response genapi.SignedFileUrl) (string, error) {
 	parsed, err := url.Parse(signedURL)
 	if err != nil || signedURL == "" || !parsed.IsAbs() || parsed.Host == "" {
 		return "", invalidSignedFileURLPayloadError()
+	}
+	if !api.ServedURLAllowed(signedURL, configuredAPIURL) {
+		return "", api.ServedURLError("signed file URL")
 	}
 	return signedURL, nil
 }

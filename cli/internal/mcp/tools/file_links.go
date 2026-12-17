@@ -89,7 +89,7 @@ func (r *Runtime) fileURL(ctx context.Context, in fileLinkInput, method string) 
 		}
 		return failure[fileLinkOutput](err)
 	}
-	signedURL, err := clitoolbox.ValidateSignedFileURL(link)
+	signedURL, err := clitoolbox.ValidateSignedFileURL(link, resolved.Client.ConfiguredURL)
 	if err != nil {
 		return failure[fileLinkOutput](err)
 	}

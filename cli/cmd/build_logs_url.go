@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/google/uuid"
 )
@@ -35,7 +36,7 @@ func validatedBuildLogBaseURL(discoveryPath, raw string) (string, error) {
 	if target.Scheme != "http" && target.Scheme != "https" {
 		return "", invalidBuildLogURLError(raw)
 	}
-	if target.Scheme == "http" && !buildLogLoopbackHost(target.Hostname()) {
+	if target.Scheme == "http" && !api.IsLoopbackHost(target.Hostname()) {
 		return "", invalidBuildLogURLError(raw)
 	}
 	if target.User != nil || target.RawQuery != "" || target.Fragment != "" {
@@ -52,16 +53,6 @@ func validatedBuildLogBaseURL(discoveryPath, raw string) (string, error) {
 	target.RawQuery = ""
 	target.Fragment = ""
 	return target.String(), nil
-}
-
-// buildLogLoopbackHost reports whether host (brackets removed) may be named by
-// a plain http build-log URL; every other host needs https.
-func buildLogLoopbackHost(host string) bool {
-	switch strings.ToLower(host) {
-	case "localhost", "127.0.0.1", "::1":
-		return true
-	}
-	return false
 }
 
 func invalidBuildLogURLError(raw string) error {

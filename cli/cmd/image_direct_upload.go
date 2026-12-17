@@ -172,7 +172,7 @@ func postImageDirect(ctx context.Context, client *api.Client, meta map[string]st
 		return created, err
 	}
 	if upload.State != gen.BuildContextUploadStateReady {
-		if err := putImageContextParts(ctx, staged, upload.Parts); err != nil {
+		if err := putImageContextParts(ctx, staged, upload.Parts, client.ConfiguredURL); err != nil {
 			return created, err
 		}
 		if err := completeImageContextUpload(ctx, client, upload); err != nil {
@@ -193,7 +193,9 @@ func postImageDirect(ctx context.Context, client *api.Client, meta map[string]st
 
 // putImageContextParts uploads every part, a bounded number at a time. The
 // first failure cancels the parts still in flight and is the one returned.
-func putImageContextParts(ctx context.Context, staged *stagedImageContext, parts []gen.BuildContextUploadPart) error {
+// No part is sent unless every part URL uses https, or plain http for a
+// loopback host or when configuredAPIURL uses http (api.ServedURLAllowed).
+func putImageContextParts(ctx context.Context, staged *stagedImageContext, parts []gen.BuildContextUploadPart, configuredAPIURL string) error {
 	var total int64
 	ordered := true
 	for i, part := range parts {
@@ -204,6 +206,11 @@ func putImageContextParts(ctx context.Context, staged *stagedImageContext, parts
 	}
 	if !ordered || total != staged.size {
 		return cerr.New(cerr.ExitFailure, "build context upload parts do not cover the archive")
+	}
+	for _, part := range parts {
+		if !api.ServedURLAllowed(part.Url, configuredAPIURL) {
+			return api.ServedURLError("build context upload URL")
+		}
 	}
 	group, groupCtx := errgroup.WithContext(ctx)
 	group.SetLimit(imageContextPartConcurrency)

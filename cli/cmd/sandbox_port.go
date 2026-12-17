@@ -150,7 +150,7 @@ func resolveToolboxTarget(ctx context.Context, a *app.App, sandboxID string) (*t
 	if err != nil {
 		return nil, nil, "", err
 	}
-	target, err := toolboxclient.TargetFromDetail(resolved.Detail)
+	target, err := toolboxclient.TargetFromDetail(resolved.Detail, resolved.Client.ConfiguredURL)
 	if err != nil {
 		return nil, nil, "", err
 	}

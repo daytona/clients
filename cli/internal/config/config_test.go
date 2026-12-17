@@ -23,13 +23,14 @@ func TestDir(t *testing.T) {
 	if d != "/x" {
 		t.Fatal(d)
 	}
+	xdg := filepath.Join(t.TempDir(), "xdg")
 	d, _ = Dir(func(k string) string {
 		if k == "XDG_CONFIG_HOME" {
-			return "/xdg"
+			return xdg
 		}
 		return ""
 	})
-	if d != filepath.Join("/xdg", "daytona") {
+	if d != filepath.Join(xdg, "daytona") {
 		t.Fatal(d)
 	}
 	// A relative DAYTONA_CONFIG_DIR resolves against the working directory.
@@ -45,6 +46,29 @@ func TestDir(t *testing.T) {
 	})
 	if d != filepath.Join(wd, "rel", "cfg") {
 		t.Fatal(d)
+	}
+}
+
+// A relative XDG_CONFIG_HOME is invalid under the XDG Base Directory
+// Specification and is ignored: the directory falls back to the home one.
+func TestDir_ignoresRelativeXDGConfigHome(t *testing.T) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Skip("no home directory:", err)
+	}
+	for _, value := range []string{".config", filepath.Join("rel", "xdg"), "xdg"} {
+		d, err := Dir(func(k string) string {
+			if k == "XDG_CONFIG_HOME" {
+				return value
+			}
+			return ""
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if want := filepath.Join(home, ".config", "daytona"); d != want {
+			t.Fatalf("XDG_CONFIG_HOME=%q: Dir = %q, want %q", value, d, want)
+		}
 	}
 }
 

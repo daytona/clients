@@ -78,6 +78,49 @@ func TestSignFileURL_rejectsInvalidPayloadShapes(t *testing.T) {
 	}
 }
 
+// A signed file URL with plain http is used only for a loopback host or when
+// the configured API URL uses http; a refused one is named in no error.
+func TestSignFileURL_acceptsPlainHTTPOnlyForLoopbackOrHTTPDeployment(t *testing.T) {
+	tests := []struct {
+		signed, configured string
+		ok                 bool
+	}{
+		{"http://192.0.2.1/test-tools/sbx/files/download?signature=v1_sig", "https://api.example", false},
+		{"http://tb.example/test-tools/sbx/files/download?signature=v1_sig", "https://api.example", false},
+		{"ws://tb.example/test-tools/sbx/files/download?signature=v1_sig", "https://api.example", false},
+		{"https://tb.example/test-tools/sbx/files/download?signature=v1_sig", "https://api.example", true},
+		{"http://127.0.0.1:43123/test-tools/sbx/files/download?signature=v1_sig", "https://api.example", true},
+		{"http://192.0.2.1/test-tools/sbx/files/download?signature=v1_sig", "http://api.dev.example:3000", true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.signed+" via "+tt.configured, func(t *testing.T) {
+			t.Parallel()
+			// Given an API that returns the signed URL.
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{"url": tt.signed, "method": "GET", "path": "/tmp/demo.txt", "expires_at": "2026-06-12T00:42:47Z", "signature": "v1_sig"})
+			}))
+			defer server.Close()
+			apiClient := apiinternal.New(server.URL, "k", "test")
+			apiClient.ConfiguredURL = tt.configured
+			// When the CLI signs a transfer.
+			got, err := SignFileURL(context.Background(), apiClient, "linux", "sbx", http.MethodGet, "/tmp/demo.txt", time.Hour)
+			// Then only https, a loopback host or an http deployment is used.
+			if tt.ok {
+				require.NoError(t, err)
+				require.Equal(t, tt.signed, got)
+				return
+			}
+			require.Error(t, err)
+			require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
+			require.Contains(t, err.Error(), "signed file URL that does not use https")
+			require.NotContains(t, err.Error(), "v1_sig")
+			require.NotContains(t, err.Error(), "192.0.2.1")
+			require.NotContains(t, err.Error(), "tb.example")
+		})
+	}
+}
+
 // The sign request carries exactly the contract's three fields; the response
 // URL is used verbatim for the requested sandbox.
 func TestSignFileURL_postsTheContractBodyAndReturnsTheURLVerbatim(t *testing.T) {
