@@ -591,7 +591,7 @@ export interface paths {
         put?: never;
         /**
          * Create an organization API key
-         * @description An organization API key can hold only eligible permissions granted to its creator. Only an Admin can grant permission to copy images between projects, including restricted projects. Losing Admin revokes keys with this permission.
+         * @description An organization API key can hold only eligible permissions granted to its creator. Only an Admin can grant `copy:images`, which requires a future expiration time and covers restricted projects. Losing Admin revokes keys with this permission.
          */
         post: operations["create_org_api_key"];
         delete?: never;
@@ -4700,7 +4700,7 @@ export interface components {
         CreateOrganizationApiKeyRequest: {
             /**
              * Format: date-time
-             * @description Optional expiry; must be in the future. Absent means it never expires.
+             * @description Expiration time in the future. Required for `copy:images`. Other keys never expire if omitted.
              */
             expires_at?: string | null;
             /**

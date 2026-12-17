@@ -3377,7 +3377,7 @@ type CreateMacosSandboxRequest struct {
 
 // CreateOrganizationApiKeyRequest defines model for CreateOrganizationApiKeyRequest.
 type CreateOrganizationApiKeyRequest struct {
-	// ExpiresAt Optional expiry; must be in the future. Absent means it never expires.
+	// ExpiresAt Expiration time in the future. Required for `copy:images`. Other keys never expire if omitted.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 
 	// Name The key's display name: at most 128 characters after trimming, with no

@@ -1,6 +1,9 @@
 # Copy an image once between projects
 
-Use an organization API key with `copy:images`. A seated Admin can grant it.
+Use an organization API key with `copy:images`. An Admin must choose a
+future expiration date when granting this permission. If you create the
+key through the API, supply `expires_at` even when requesting other
+permissions on the same key.
 The grant can copy between any eligible projects in that organization,
 including restricted projects. The key cannot list project images with
 this grant alone.
