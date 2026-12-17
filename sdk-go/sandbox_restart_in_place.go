@@ -62,7 +62,9 @@ func (s *Sandbox) awaitRebootedToolbox(ctx context.Context, w *sandboxWait) erro
 		}
 		timeout := restartProbeTimeout
 		if !w.deadline.IsZero() {
-			timeout = min(timeout, time.Until(w.deadline))
+			// Zero would mean the client's request timeout, and a negative
+			// value is refused: the probe gets at least a millisecond.
+			timeout = max(time.Millisecond, min(timeout, time.Until(w.deadline)))
 		}
 		err := s.toolbox().do(ctx, toolboxRequest{Method: http.MethodGet, Path: "/version", Timeout: timeout})
 		if err == nil {
