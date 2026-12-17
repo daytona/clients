@@ -1,0 +1,19 @@
+sdk-go/kvm_test.go
+  s_93005d58328a55::t_5e35da868e2769 193
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2a73d5e6122b4b0a1c50c0e6f57b07bdef00c3d0",
+  "prompts": {},
+  "sessions": {
+    "s_93005d58328a55": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c514367ffep87zEBqufDTK1G",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
