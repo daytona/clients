@@ -78,7 +78,7 @@ func newSandboxUsageCommand() *cobra.Command {
 				return err
 			}
 			path := fmt.Sprintf("/sandboxes/%s/usage", url.PathEscape(resolved.Detail.Id))
-			var usageResp api.Raw[gen.SandboxUsage]
+			var usageResp api.Raw[legacySandboxUsage]
 			if err := resolved.Client.Do(cmd.Context(), http.MethodGet, path, nil, nil, &usageResp); err != nil {
 				return err
 			}
@@ -292,7 +292,14 @@ func nextSandboxLogsPollInterval(current time.Duration, changed bool) time.Durat
 	return sandboxLogsPollIntervalMax
 }
 
-func sandboxUsageKV(resp *gen.SandboxUsage) [][2]string {
+// Keep the existing command usable on servers that still expose sandbox
+// usage. The current contract no longer generates that response model.
+type legacySandboxUsage struct {
+	SandboxId string            `json:"sandbox_id"`
+	Usage     []json.RawMessage `json:"usage"`
+}
+
+func sandboxUsageKV(resp *legacySandboxUsage) [][2]string {
 	return [][2]string{{"sandbox_id", resp.SandboxId}, {"usage", jsonCell(resp.Usage)}}
 }
 

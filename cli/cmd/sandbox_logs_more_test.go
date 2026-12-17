@@ -71,7 +71,7 @@ func TestSandboxUsage_historyFlagIsGone(t *testing.T) {
 func TestSandboxUsage_macosRoute(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "usage", "22222222-2222-2222-2222-222222222222"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "running")},
-		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222/usage", status: 200, response: `{"sandbox_id":"22222222-2222-2222-2222-222222222222","usage":[]}`},
+		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222/usage", status: 200, skipResponseContract: true, response: `{"sandbox_id":"22222222-2222-2222-2222-222222222222","usage":[]}`},
 	})
 	require.NoError(t, err)
 	out := requireJSONStdout(t, stdout)
@@ -80,12 +80,13 @@ func TestSandboxUsage_macosRoute(t *testing.T) {
 }
 
 func TestSandboxUsage_defaultOutputShowsUsageFields(t *testing.T) {
-	f := newFakeAPI(t)
-	f.on("GET", "/sandboxes/22222222-2222-2222-2222-222222222222", 200, mustJSON(t, sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "running")))
-	f.on("GET", "/sandboxes/22222222-2222-2222-2222-222222222222/usage", 200, map[string]any{"sandbox_id": "22222222-2222-2222-2222-222222222222", "usage": []any{}})
-	d := cfgDir(t)
-	stdout, _, code := run(t, d, nil, "--api-url", f.srv.URL, "--api-key", "k", "sandbox", "usage", "22222222-2222-2222-2222-222222222222")
-	require.Equal(t, 0, code)
+	// Legacy usage no longer has a published response schema. Keep the
+	// command's table output covered against the previous wire shape.
+	stdout, _, err := runCLIWithOutput(t, "table", []string{"sandbox", "usage", "22222222-2222-2222-2222-222222222222"}, []expectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "running")},
+		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222/usage", status: 200, skipResponseContract: true, response: `{"sandbox_id":"22222222-2222-2222-2222-222222222222","usage":[]}`},
+	})
+	require.NoError(t, err)
 	require.Contains(t, stdout, "sandbox_id")
 	require.Contains(t, stdout, "22222222-2222-2222-2222-222222222222")
 	require.Contains(t, stdout, `[]`)

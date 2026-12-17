@@ -252,7 +252,7 @@ export interface paths {
         };
         /**
          * Get an image
-         * @description Optionally waits for the image to reach a requested status.
+         * @description Optionally waits for the image to reach a requested status. A platform image is returned by its ID; a name resolves the project's own images only.
          */
         get: operations["get_image"];
         put?: never;
@@ -591,7 +591,7 @@ export interface paths {
         put?: never;
         /**
          * Create an organization API key
-         * @description Only some organization permissions can be held by an organization API key, and only ones the current member holds; a request that names any other is refused, naming the permissions at fault.
+         * @description An organization API key can hold only eligible permissions granted to its creator. Only an Admin can grant permission to copy images between projects, including restricted projects. Losing Admin revokes keys with this permission.
          */
         post: operations["create_org_api_key"];
         delete?: never;
@@ -1074,6 +1074,46 @@ export interface paths {
         };
         /** Get organization feature flags */
         get: operations["get_org_feature_flags"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/image-copies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create a one-time image copy in another project
+         * @description Creates a one-time copy of a named Linux image in another project in this organization, including its files and environment values. The copy has its own ID and storage charges, and later changes or deletions in either project never affect the other image. An Admin can grant an organization key access to copy between eligible projects including restricted projects, while a user needs permission to read the source and write to the destination.
+         */
+        post: operations["create_image_copy"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/image-copies/{image_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an image copy
+         * @description Returns the destination image ID and copy status. Optionally waits for a requested status or for the copy to become ready or failed. If the wait expires, the response contains the latest status and the copy continues.
+         */
+        get: operations["get_image_copy"];
         put?: never;
         post?: never;
         delete?: never;
@@ -2863,7 +2903,8 @@ export interface paths {
         };
         /**
          * Get current sandbox usage
-         * @description Returns the latest resource measurements for a running sandbox.
+         * @deprecated
+         * @description Deprecated: this endpoint is retired and always answers `410 GONE` for a well-formed sandbox ID. Read a sandbox's resource use from the analytics API instead (its base URL is the `analytics_url` field of `GET /config`), passing a `from` and a `to` RFC 3339 timestamp. `GET /orgs/{org_id}/sandboxes/{sandbox_id}/telemetry/metrics` returns its CPU, memory and disk readings over time where the deployment collects sandbox telemetry, for an organization API key that can read telemetry; `GET /usage/spending/sandboxes/{sandbox_id}` returns its billed usage, for a project API key that can read spending.
          */
         get: operations["get_sandbox_usage"];
         put?: never;
@@ -4449,6 +4490,24 @@ export interface components {
              */
             wait_seconds?: number | null;
         };
+        CreateImageCopyRequest: {
+            /**
+             * Format: uuid
+             * @description The project that will own the new image.
+             */
+            destination_project_id: string;
+            /** @description A permanent image name in the destination project. */
+            name: string;
+            /** @description The source image's home region ID. */
+            region_id: string;
+            /** @description The source image ID. Image names are not accepted. */
+            source_image_id: string;
+            /**
+             * Format: uuid
+             * @description The project that owns the source image.
+             */
+            source_project_id: string;
+        };
         /**
          * @description The `multipart/form-data` variant of `POST /images`: a Dockerfile build
          *     with an uploaded build context.
@@ -5370,6 +5429,19 @@ export interface components {
             base_image?: string | null;
             /**
              * Format: int64
+             * @description The storage size the image is billed at, in bytes: its own recorded
+             *     size plus, for an image captured from a sandbox (`origin` is
+             *     `capture`), the measured data of the captured disk it boots from. A
+             *     missing part counts as 0, and the sum saturates at the largest 64-bit
+             *     value. Null when neither part is recorded; `bytes` can still show a
+             *     size then, summed from the image's layers, which is not billed. This
+             *     is the size an image is charged at, not whether it is charged: for
+             *     example, platform images, images that are not `ready`, and images in
+             *     a region your organization runs are not charged.
+             */
+            billed_bytes?: number | null;
+            /**
+             * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
             bytes?: number | null;
@@ -5586,6 +5658,14 @@ export interface components {
              */
             to_format: number;
         };
+        ImageCopy: {
+            /** @description The reason a copy failed, or null. */
+            error?: string | null;
+            /** @description The destination image ID. */
+            id: string;
+            /** @description The copy status, pending, ready or failed. */
+            status: string;
+        };
         /** @description An image with its pagination cursor. */
         ImageListItem: {
             /** @description Whether the image has no permanent name. */
@@ -5598,6 +5678,19 @@ export interface components {
              * @example python:3.12-slim
              */
             base_image?: string | null;
+            /**
+             * Format: int64
+             * @description The storage size the image is billed at, in bytes: its own recorded
+             *     size plus, for an image captured from a sandbox (`origin` is
+             *     `capture`), the measured data of the captured disk it boots from. A
+             *     missing part counts as 0, and the sum saturates at the largest 64-bit
+             *     value. Null when neither part is recorded; `bytes` can still show a
+             *     size then, summed from the image's layers, which is not billed. This
+             *     is the size an image is charged at, not whether it is charged: for
+             *     example, platform images, images that are not `ready`, and images in
+             *     a region your organization runs are not charged.
+             */
+            billed_bytes?: number | null;
             /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
@@ -6060,7 +6153,7 @@ export interface components {
             /**
              * Format: double
              * @description The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required.
-             * @example 135.12
+             * @example 134.92
              */
             cents_per_hour: number;
             /**
@@ -6072,7 +6165,7 @@ export interface components {
              * Format: int64
              * @description Price of one reservation period in cents, rounded up to a whole cent.
              *     A purchase or renewal charges for all the periods it buys.
-             * @example 3243
+             * @example 3239
              */
             period_cents: number;
             /**
@@ -8356,89 +8449,6 @@ export interface components {
              */
             max_seconds: number;
         };
-        /** @description Current resource use for a sandbox. */
-        SandboxUsage: {
-            /** @description The sandbox ID. */
-            sandbox_id: string;
-            /** @description Latest resource measurements for the sandbox. */
-            usage: components["schemas"]["SandboxUsageSample"][];
-        };
-        SandboxUsageSample: {
-            /**
-             * Format: double
-             * @description Average CPU used over the latest sampling interval, in cores (1 core =
-             *     2 vCPUs; a macOS core is one Mac CPU).
-             */
-            cpu_cores: number;
-            /** @description Whether CPU and memory measurements are available. */
-            cpu_memory_available: boolean;
-            /**
-             * Format: int64
-             * @description CPU time used since the sandbox started, in core-nanoseconds (1 core =
-             *     2 vCPUs; a macOS core is one Mac CPU).
-             */
-            cpu_nanoseconds: number;
-            /**
-             * Format: int64
-             * @description Disk bytes read since the sandbox started.
-             */
-            disk_read_bytes: number;
-            /**
-             * Format: double
-             * @description Disk bytes read per second over the latest sampling interval.
-             */
-            disk_read_bytes_per_second: number;
-            /**
-             * Format: int64
-             * @description Total sandbox disk size, in bytes.
-             */
-            disk_total_bytes: number;
-            /**
-             * Format: int64
-             * @description Current disk space used, in bytes.
-             */
-            disk_used_bytes: number;
-            /**
-             * Format: int64
-             * @description Disk bytes written since the sandbox started.
-             */
-            disk_written_bytes: number;
-            /**
-             * Format: double
-             * @description Disk bytes written per second over the latest sampling interval.
-             */
-            disk_written_bytes_per_second: number;
-            /**
-             * Format: int64
-             * @description Current physical memory use, in bytes.
-             */
-            memory_bytes: number;
-            /**
-             * Format: int64
-             * @description Network bytes received since the sandbox started.
-             */
-            network_received_bytes: number;
-            /**
-             * Format: double
-             * @description Network bytes received per second over the latest sampling interval.
-             */
-            network_received_bytes_per_second: number;
-            /**
-             * Format: int64
-             * @description Network bytes sent since the sandbox started.
-             */
-            network_sent_bytes: number;
-            /**
-             * Format: double
-             * @description Network bytes sent per second over the latest sampling interval.
-             */
-            network_sent_bytes_per_second: number;
-            /**
-             * Format: date-time
-             * @description Time the measurement was taken.
-             */
-            sampled_at: string;
-        };
         SearchTotalRelation: ("eq" | "gte") | (string & {});
         /** @description Secret metadata. The value is write-only. */
         Secret: {
@@ -8702,6 +8712,17 @@ export interface components {
              * @description When the snapshot was created.
              */
             created_at: string;
+            /**
+             * Format: int64
+             * @description The measured disk bytes of a `full` snapshot: the data its disk
+             *     capture stores, as measured when the snapshot became ready. Null when
+             *     no disk data was measured: a snapshot captured before the measurement
+             *     existed, a failed measurement, a measurement of 0, or a snapshot that
+             *     is not `full`. A `full` snapshot's billed storage size is
+             *     `memory_bytes` plus `disk_bytes`, a null counting as 0; `bytes` is not
+             *     part of it.
+             */
+            disk_bytes?: number | null;
             /** @description The failure detail, or null when capture has not failed. */
             error?: string | null;
             /**
@@ -10157,7 +10178,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description Connect user has not signed in to Daytona, requests analytics (`FORBIDDEN`), is suspended (`USER_SUSPENDED`), or is refused by the email access gate (`EMAIL_ACCESS_DENIED`) or closed-beta gate (`SIGNUP_NOT_INVITED`) */
+            /** @description Connect token was not granted sandbox access, or the Connect user has not signed in to Daytona, requests analytics (`FORBIDDEN`), is suspended (`USER_SUSPENDED`), or is refused by the email access gate (`EMAIL_ACCESS_DENIED`) or closed-beta gate (`SIGNUP_NOT_INVITED`) */
             403: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -10657,8 +10678,9 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Free text over the image name. A value that is an image ID matches
-                 *     that image exactly.
+                 * @description Free text over the image name, including any case-insensitive
+                 *     substring of it. A value that is an image ID matches that image
+                 *     exactly.
                  */
                 q?: string;
                 /** @description Match this exact image name. */
@@ -14642,6 +14664,157 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
+    create_image_copy: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description A UUID scoped to this organization and region. Reuse it for exact retries. It stays reserved for the lifetime of the destination image and for 24 hours after deletion. */
+                "Idempotency-Key": string;
+            };
+            path: {
+                /** @description The organization ID */
+                org_id: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateImageCopyRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted: the destination image ID and current status */
+            202: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AsyncOperation"];
+                };
+            };
+            /** @description The request is invalid or the image is unsupported (`BAD_REQUEST`), or the name has a reserved prefix (`IMAGE_NAME_RESERVED`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Image not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The name is taken (`IMAGE_NAME_TAKEN`), the key identifies another request or a deleted copy (`IDEMPOTENCY_KEY_REUSED`), the image exceeds its size limit (`IMAGE_TOO_LARGE`), or the source is unavailable (`CONFLICT`, retry a pending source after Retry-After) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "IDEMPOTENCY_KEY_REUSED",
+                     *       "message": "The copied image was deleted. Use a new idempotency key to copy again.",
+                     *       "source": "DAYTONA_API"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Image copies are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
+    get_image_copy: {
+        parameters: {
+            query: {
+                /** @description The destination project ID. */
+                destination_project_id: string;
+                /** @description The home region ID supplied when creating the copy. */
+                region_id: string;
+                /** @description Block until the resource reaches this status or a terminal status. Omit to return immediately. */
+                wait?: components["parameters"]["Wait"];
+                /** @description Maximum time to block, in milliseconds. Default 30000, maximum 60000. */
+                timeout_ms?: components["parameters"]["TimeoutMs"];
+            };
+            header?: never;
+            path: {
+                /** @description The organization ID */
+                org_id: components["parameters"]["OrganizationId"];
+                /** @description The destination image ID */
+                image_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The image copy */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageCopy"];
+                };
+            };
+            /** @description The image ID or query is invalid (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Image copy not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Image copies are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     list_org_invitations: {
         parameters: {
             query?: {
@@ -18341,6 +18514,16 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            /** @description An image copy is in progress (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             429: components["responses"]["TooManyRequests"];
             /** @description The list of resources the policy does not cover is temporarily unavailable (`SEARCH_UNAVAILABLE`) */
             503: {
@@ -20131,8 +20314,9 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Free text over the sandbox `name` and `image_ref`. A value that is a
-                 *     sandbox ID matches that sandbox exactly.
+                 * @description Free text over the sandbox `name` and `image_ref`, plus any
+                 *     case-insensitive substring of the name. A value that is a sandbox ID
+                 *     matches that sandbox exactly.
                  */
                 q?: string;
                 /** @description `name` starts with this string (case-sensitive). */
@@ -20746,7 +20930,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`). */
+            /** @description The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running (`CONFLICT`), the sandbox was booted from an image this project does not own (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`). */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -20758,6 +20942,17 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+            /** @description The image capture cannot be accepted now, for example while the job queue or the region is unavailable; retry later (`SERVICE_UNAVAILABLE`). The same code answers a sandbox whose image has conflicting owners, which a retry does not fix; contact support. */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     set_sandbox_labels: {
@@ -21410,7 +21605,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox is deleted or being deleted (`CONFLICT`) */
+            /** @description The sandbox is deleted, being deleted, failed, or lost (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22357,16 +22552,6 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description The sandbox usage */
-            200: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SandboxUsage"];
-                };
-            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             /** @description Sandbox not found */
@@ -22379,9 +22564,8 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            429: components["responses"]["TooManyRequests"];
-            /** @description Current usage is unavailable (`BAD_GATEWAY`) */
-            502: {
+            /** @description The endpoint is retired. The error's message names the analytics routes that replace it, and its replacement field carries the telemetry metrics URL when the deployment advertises an analytics base URL (`GONE`) */
+            410: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
@@ -22390,6 +22574,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
+            429: components["responses"]["TooManyRequests"];
         };
     };
     list_secrets: {
@@ -22900,8 +23085,9 @@ export interface operations {
         parameters: {
             query?: {
                 /**
-                 * @description Free text over the snapshot name. A value that is a snapshot ID
-                 *     matches that snapshot exactly.
+                 * @description Free text over the snapshot name, including any case-insensitive
+                 *     substring of it. A value that is a snapshot ID matches that snapshot
+                 *     exactly.
                  */
                 q?: string;
                 /** @description Match this exact snapshot name. */

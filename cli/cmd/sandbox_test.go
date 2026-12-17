@@ -116,7 +116,7 @@ func TestSandboxCommands_routeAndRenderJSON(t *testing.T) {
 			args: []string{"sandbox", "usage", "11111111-1111-1111-1111-111111111111"},
 			expected: []expectedRequest{
 				{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")},
-				{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111/usage", status: 200, response: `{"sandbox_id":"11111111-1111-1111-1111-111111111111","usage":[]}`},
+				{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111/usage", status: 200, skipResponseContract: true, response: `{"sandbox_id":"11111111-1111-1111-1111-111111111111","usage":[]}`},
 			},
 			wantExit: 0,
 		},
