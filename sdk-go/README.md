@@ -216,11 +216,12 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   - Refusals: macOS, or a GPU sandbox that does not run in a virtual machine,
     returns `ErrNotSupportedForClass`, a sandbox that is not persistent, not
     running or already restarting `ErrConflict`, a suspended organization
-    `ErrOrgSuspended`, a project at its monthly budget
-    `ErrProjectBudgetExceeded`, and `ErrServiceUnavailable` (503) a restart
-    the platform could not start or, for a GPU sandbox, a restart that is
-    still under way: check the sandbox (its toolbox answers again once the
-    reboot is done) before retrying, since a retry reboots it again.
+    `ErrOrgSuspended`, and a project at its monthly budget
+    `ErrProjectBudgetExceeded`. `ErrServiceUnavailable` (503) means the
+    platform could not start the restart or, for a GPU sandbox, that a
+    restart is still under way: check the sandbox (its toolbox answers again
+    once the reboot is done) before retrying, since a retry reboots it
+    again.
 - Linux stop, start, pause, resume and fork require persistence; the
   API checks support.
 - Lifecycle policies allow `delete` everywhere, `stop` on persistent non-GPU

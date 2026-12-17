@@ -1098,11 +1098,11 @@ export class Sandbox {
    * `NotSupportedForClassError` (`NOT_SUPPORTED_FOR_CLASS`), a sandbox that is
    * not persistent, not running or already restarting `ConflictError`
    * (`CONFLICT`), a suspended organization `OrgSuspendedError`, a project at
-   * its monthly budget `ProjectBudgetExceededError`, and
-   * `ServiceUnavailableError` (503) a restart the platform could not start
-   * or, for a GPU sandbox, a restart that is still under way: check the
-   * sandbox (its toolbox answers again once the reboot is done) before
-   * retrying, since a retry reboots it again. An answer without a
+   * its monthly budget `ProjectBudgetExceededError`. `ServiceUnavailableError`
+   * (503) means the platform could not start the restart or, for a GPU
+   * sandbox, that a restart is still under way: check the sandbox (its
+   * toolbox answers again once the reboot is done) before retrying, since a
+   * retry reboots it again. An answer without a
    * `status` string throws `BadRequestError` (source `SDK`) with nothing
    * waited for.
    */
@@ -1153,8 +1153,10 @@ export class Sandbox {
     const retry = new ReadRetry(closedSignalOf(toolbox.http))
     for (;;) {
       const probeStarted = Date.now()
-      if (deadline !== undefined && probeStarted >= deadline) throw waitTimedOut(retry.lastError)
-      const timeout = deadline === undefined ? RESTART_PROBE_TIMEOUT_MS : Math.min(RESTART_PROBE_TIMEOUT_MS, Math.max(1, Math.ceil(deadline - probeStarted)))
+      // The probe ends by the deadline, so an answer never arrives after it;
+      // less than a millisecond left sends none (axios reads 0 as no timeout).
+      const timeout = deadline === undefined ? RESTART_PROBE_TIMEOUT_MS : Math.min(RESTART_PROBE_TIMEOUT_MS, Math.floor(deadline - probeStarted))
+      if (timeout < 1) throw waitTimedOut(retry.lastError)
       try {
         await toolbox.get('/version', { timeout })
         return

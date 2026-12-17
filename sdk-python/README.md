@@ -1146,11 +1146,11 @@ How the wait ends:
 - Refusals: a macOS sandbox, or a GPU sandbox that does not run in a virtual
   machine, raises `NotSupportedForClassError`, a sandbox that is not
   persistent, not running or already restarting `ConflictError`, a suspended
-  organization `OrgSuspendedError`, a project at its monthly budget
-  `ProjectBudgetExceededError`, and `ServiceUnavailableError` (503) a restart
-  the platform could not start or, for a GPU sandbox, a restart that is still
-  under way: check the sandbox (its toolbox answers again once the reboot is
-  done) before retrying, since a retry reboots it again.
+  organization `OrgSuspendedError`, and a project at its monthly budget
+  `ProjectBudgetExceededError`. `ServiceUnavailableError` (503) means the
+  platform could not start the restart or, for a GPU sandbox, that a restart
+  is still under way: check the sandbox (its toolbox answers again once the
+  reboot is done) before retrying, since a retry reboots it again.
 
 When neither a per-create policy nor a project lifecycle default overrides it,
 the platform lifetime timeout pauses persistent Linux sandboxes after 300 seconds;

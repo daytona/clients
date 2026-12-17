@@ -541,6 +541,18 @@ describe('a restart in place', () => {
     }
   })
 
+  it('sends no probe with less than a millisecond of its budget left', async () => {
+    // Axios reads a 0 ms timeout as none, and a 1 ms floor would let an answer
+    // arrive after the deadline: under a millisecond left, the wait ends.
+    const { api, sandbox, paths } = await inPlace([VERSION])
+    try {
+      await expect(sandbox.restart({ timeoutSeconds: 0.0005 })).rejects.toBeInstanceOf(RequestTimeoutError)
+      expect(paths()).toEqual(['POST /sandboxes/sbx/restart'])
+    } finally {
+      await api.close()
+    }
+  })
+
   it('throws other toolbox refusals at once', async () => {
     const { api, sandbox, paths } = await inPlace([proxyError(404, 'NOT_FOUND')])
     try {

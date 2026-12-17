@@ -507,11 +507,11 @@ class Sandbox:
         does not run in a virtual machine) raises :class:`NotSupportedForClassError`
         (``NOT_SUPPORTED_FOR_CLASS``), a sandbox that is not persistent, not running or
         already restarting :class:`ConflictError` (``CONFLICT``), a suspended
-        organization :class:`OrgSuspendedError`, a project at its monthly budget
-        :class:`ProjectBudgetExceededError`, and :class:`ServiceUnavailableError` (503)
-        a restart the platform could not start or, for a GPU sandbox, a restart that
-        is still under way: check the sandbox (its toolbox answers again once the
-        reboot is done) before retrying, since a retry reboots it again. An answer
+        organization :class:`OrgSuspendedError`, and a project at its monthly budget
+        :class:`ProjectBudgetExceededError`. :class:`ServiceUnavailableError` (503)
+        means the platform could not start the restart or, for a GPU sandbox, that a
+        restart is still under way: check the sandbox (its toolbox answers again once
+        the reboot is done) before retrying, since a retry reboots it again. An answer
         without a ``status`` string raises :class:`BadRequestError` (source ``SDK``)
         with nothing waited for.
         """
