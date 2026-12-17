@@ -44,6 +44,7 @@ class MacReservation(BaseModel):
     auto_renew_when_empty: Optional[StrictBool] = Field(default=None, description="Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.")
     capacity: Optional[MacResources] = Field(default=None, description="The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.")
     created_at: datetime = Field(description="When the reservation was created.")
+    cursor: Optional[StrictStr] = Field(default=None, description="Opaque token to resume `GET /reservations` after this reservation. Only present in list responses.")
     end_reason: Optional[MacReservationEndReason] = Field(default=None, description="Why the reservation ended, or `null` while it is live.")
     ended_at: Optional[datetime] = Field(default=None, description="When the reservation ended.")
     id: StrictStr = Field(description="The reservation ID.")
@@ -64,7 +65,7 @@ class MacReservation(BaseModel):
     slots_used: StrictInt = Field(description="macOS sandboxes currently occupying this reservation's Mac.")
     status: MacReservationStatus
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "status"]
+    __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "cursor", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "status"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -187,6 +188,7 @@ class MacReservation(BaseModel):
             **({"auto_renew_when_empty": obj["auto_renew_when_empty"]} if "auto_renew_when_empty" in obj else {}),
             **({"capacity": MacResources.from_dict(obj["capacity"]) if obj["capacity"] is not None else None} if "capacity" in obj else {}),
             "created_at": obj.get("created_at"),
+            **({"cursor": obj["cursor"]} if "cursor" in obj else {}),
             **({"end_reason": obj["end_reason"]} if "end_reason" in obj else {}),
             **({"ended_at": obj["ended_at"]} if "ended_at" in obj else {}),
             "id": obj.get("id"),

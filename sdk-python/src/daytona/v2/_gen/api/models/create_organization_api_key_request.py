@@ -36,11 +36,13 @@ class CreateOrganizationApiKeyRequest(BaseModel):
     """
     CreateOrganizationApiKeyRequest
     """ # noqa: E501
-    expires_at: Optional[datetime] = Field(default=None, description="Optional expiry; must be in the future. Absent means it never expires.")
+    assignable_project_permissions: Optional[List[StrictStr]] = Field(default=None, description="The project permissions the key may grant to the project API keys it creates. Required with `service_account_id`, and not allowed without it.")
+    expires_at: Optional[datetime] = Field(default=None, description="Future expiration time. Required for `copy:images` and for keys owned by service accounts. A service account key must expire within 365 days. Other keys never expire if omitted.")
     name: Annotated[str, Field(min_length=1, strict=True, max_length=128)] = Field(description="The key's display name: at most 128 characters after trimming, with no control characters.")
     org_permissions: Annotated[List[StrictStr], Field(min_length=1)] = Field(description="The organization permissions the key holds. Required, with at least one entry: a key never gets a default or implied permission set. A project permission is not a valid value here.")
+    service_account_id: Optional[StrictStr] = Field(default=None, description="The service account that owns the key. A key owned by a service account can also create projects for that service account and manage project API keys in the projects it is a member of. Creating one also requires permission to manage service accounts.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["expires_at", "name", "org_permissions"]
+    __properties: ClassVar[List[str]] = ["assignable_project_permissions", "expires_at", "name", "org_permissions", "service_account_id"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -90,10 +92,20 @@ class CreateOrganizationApiKeyRequest(BaseModel):
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
 
+        # set to None if assignable_project_permissions (nullable) is None
+        # and model_fields_set contains the field
+        if self.assignable_project_permissions is None and "assignable_project_permissions" in self.model_fields_set:
+            _dict['assignable_project_permissions'] = None
+
         # set to None if expires_at (nullable) is None
         # and model_fields_set contains the field
         if self.expires_at is None and "expires_at" in self.model_fields_set:
             _dict['expires_at'] = None
+
+        # set to None if service_account_id (nullable) is None
+        # and model_fields_set contains the field
+        if self.service_account_id is None and "service_account_id" in self.model_fields_set:
+            _dict['service_account_id'] = None
 
         return _dict
 
@@ -107,9 +119,11 @@ class CreateOrganizationApiKeyRequest(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            **({"assignable_project_permissions": obj["assignable_project_permissions"]} if "assignable_project_permissions" in obj else {}),
             **({"expires_at": obj["expires_at"]} if "expires_at" in obj else {}),
             "name": obj.get("name"),
-            "org_permissions": obj.get("org_permissions")
+            "org_permissions": obj.get("org_permissions"),
+            **({"service_account_id": obj["service_account_id"]} if "service_account_id" in obj else {})
         })
         # store additional fields in additional_properties
         for _key in obj.keys():
