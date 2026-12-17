@@ -190,6 +190,7 @@ func TestSandboxKVM_whenABatchedWaitReadOmitsIt_keepsTheHandles(t *testing.T) {
 			starting["status"] = "starting"
 			starting["kvm"] = true
 			item := sandboxFixture("sbx")
+			delete(item, "toolbox_proxy_url")
 			if carried {
 				item["kvm"] = false
 			}
