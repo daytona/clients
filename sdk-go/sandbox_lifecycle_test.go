@@ -182,6 +182,8 @@ func TestLifecycle_whenTransitionFails_namesTheOperation(t *testing.T) {
 				routes["DELETE /sandboxes/sbx"] = jsonHandler(t, map[string]string{})
 			case "wait":
 				// No request: the state read decides.
+			case "restart":
+				routes["POST /sandboxes/sbx/restart"] = jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"})
 			default:
 				routes["POST /sandboxes/sbx/"+verb] = jsonHandler(t, map[string]string{})
 			}

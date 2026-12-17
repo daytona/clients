@@ -6,6 +6,7 @@ package daytona
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"net/http"
 	"slices"
 	"time"
@@ -63,18 +64,35 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 	}, opts)
 }
 
-// Restart restarts a running persistent sandbox and waits until it is started
-// again.
+// Restart restarts a running sandbox and waits until it is up again.
 //
-// The sandbox stops, keeping its disk, then starts again; running processes and
-// memory are not kept. Linux and Windows sandboxes only. The wait budget,
-// counted from the restart's acceptance, is 60 seconds when Timeout is zero; NoWait
-// returns once the restart is accepted, and WaitForever waits with no deadline
-// (the context still applies).
+// A persistent Linux or Windows sandbox stops, keeping its disk, then starts
+// again, and the wait ends when it is started again. A GPU sandbox that runs in
+// a virtual machine reboots in place instead, keeping its GPUs, address and
+// disk: it stays started throughout, and the wait ends once its toolbox answers
+// again (the rebooted guest is up). Either way running processes and memory are
+// not kept. The wait budget, counted from the restart's acceptance, is 60
+// seconds when Timeout is zero; NoWait returns once the restart is accepted, and
+// WaitForever waits with no deadline (the context still applies).
 //
-// The wait counts started only after it has seen the sandbox leave it
-// (stopping, stopped or a start state), so the started before the restart never
-// ends it. Each step waits as the README's "How waits work" describes; a state
+// The API's answer says which restart it is: running for a reboot in place,
+// stopping (or any other status) for a stop and a start. For a reboot in place
+// the wait asks the sandbox's toolbox for its version, at most every half
+// second; an answer that fails transiently (no response, a client timeout, HTTP
+// 429 other than LIMIT_EXCEEDED, a 5xx other than 501: the rebooting guest) is
+// asked again with backoff within the budget, and the timeout
+// (ErrRequestTimeout) then wraps the last failure. A toolbox that answers that
+// the sandbox is not running (ErrSandboxNotRunning) ends the wait with one read
+// of the sandbox: a state other than started (the reboot failed and the sandbox
+// is error, say) returns *SandboxTerminalStateError, else the toolbox's error is
+// returned. Any other failure returns at once. A handle with no toolbox URL (one
+// built from an id) reads the sandbox once first. An answer without a status
+// string returns ErrBadRequest (source SDK) with nothing waited for; with
+// NoWait the answer is not read.
+//
+// For a stop and a start, the wait counts started only after it has seen the
+// sandbox leave it (stopping, stopped or a start state), so the started before
+// the restart never ends it. Each step waits as the README's "How waits work" describes; a state
 // the events stream already held when a step began (possibly from before the
 // restart) counts only once a fresh snapshot shows it if it is the target,
 // while a held terminal state gets the shared confirming read, as for any
@@ -94,10 +112,12 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // started before the restart end the wait.
 //
 // Whether the sandbox can restart is the API's decision; a refusal surfaces as
-// its typed error: a sandbox class that cannot restart (macOS) returns
-// ErrNotSupportedForClass, a sandbox that is not persistent or not running
-// ErrConflict with CodeConflict, a suspended organization ErrOrgSuspended, and
-// a project at its monthly budget ErrProjectBudgetExceeded.
+// its typed error: a sandbox class that cannot restart (macOS, or a GPU sandbox
+// that does not run in a virtual machine) returns ErrNotSupportedForClass, a
+// sandbox that is not persistent, not running or already restarting
+// ErrConflict with CodeConflict, a suspended organization ErrOrgSuspended, a
+// project at its monthly budget ErrProjectBudgetExceeded, and a restart the
+// platform could not start ErrServiceUnavailable.
 func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error {
 	if err := s.client.ensureOpen(); err != nil {
 		return err
@@ -110,13 +130,22 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 	if err != nil {
 		return err
 	}
-	if err = s.client.api().do(ctx, apiRequest{Method: http.MethodPost, Path: w.path + "/restart"}); err != nil {
+	var accepted json.RawMessage
+	request := apiRequest{Method: http.MethodPost, Path: w.path + "/restart", Result: &accepted}
+	if err = s.client.api().do(ctx, request); err != nil {
 		return err
 	}
 	if budget == NoWait {
 		return nil
 	}
+	status, err := restartStatus(accepted)
+	if err != nil {
+		return err
+	}
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
+	if status == restartInPlaceStatus {
+		return s.awaitRebootedToolbox(ctx, w)
+	}
 	w.confirmHeld = true
 	// A restart ends in started, the state it begins in, so a started seen
 	// before the sandbox left it is the state before the restart: the wait

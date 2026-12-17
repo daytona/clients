@@ -114,6 +114,7 @@ from .errors import (
     DaytonaError,
     NotFoundError,
     RequestTimeoutError,
+    SandboxNotRunningError,
     SandboxTerminalStateError,
     create_error,
 )
@@ -185,6 +186,14 @@ _RESTART_LEFT_STARTED_STATES: tuple[SandboxState, ...] = (
     "starting",
 )
 _RESTART_START_STATES: tuple[SandboxState, ...] = ("queued", "creating", "starting", "started")
+# The status a restart is accepted with when the sandbox reboots in place (a
+# GPU sandbox that runs in a virtual machine): it stays ``started`` through the
+# reboot, and its toolbox answers again once the rebooted guest is up.
+_RESTART_IN_PLACE_STATUS: Final = "running"
+# The toolbox probes of an in-place restart: each bounded by this (and the
+# wait's deadline), and started no sooner than the spacing after the one before.
+_RESTART_PROBE_TIMEOUT_S: Final = 10.0
+_RESTART_PROBE_INTERVAL_S: Final = 0.5
 # The terminal states a read that lags behind an events report cannot show by
 # lagging. The operation-specific ones (``started`` for a pause, ``stopped`` /
 # ``paused`` for a start) are also the state before the operation, so only a
@@ -1584,8 +1593,8 @@ class AsyncSandbox:
     def _learn_endpoint_from_headers(self, headers: Mapping[str, str]) -> None:
         self._learn_endpoint(endpoint_from_headers(headers))
 
-    async def _lifecycle_mutation(self, spec: RequestSpec) -> None:
-        await self._require_api().send(
+    async def _lifecycle_mutation(self, spec: RequestSpec) -> TransportPayload:
+        return await self._require_api().send(
             dataclasses.replace(spec, on_headers=self._learn_endpoint_from_headers)
         )
 
@@ -1819,16 +1828,33 @@ class AsyncSandbox:
             raise _with_operation(self.id, error, "resume") from error.__cause__
 
     async def restart(self, *, timeout: float = 60) -> None:
-        """Restart a running persistent sandbox and wait until it is ``started`` again.
+        """Restart a running sandbox and wait until it is up again.
 
-        The sandbox stops, keeping its disk, then starts again; running processes and
-        memory are not kept. Linux and Windows sandboxes only. ``timeout`` is the wait
-        budget in seconds, counted from the restart's acceptance (default 60; ``0``, or
-        a value above about 24.8 days, = no deadline); there is no option to return
-        without waiting.
+        A persistent Linux or Windows sandbox stops, keeping its disk, then starts
+        again, and the wait ends when it is ``started`` again. A GPU sandbox that runs
+        in a virtual machine reboots in place instead, keeping its GPUs, address and
+        disk: it stays ``started`` throughout, and the wait ends once its toolbox
+        answers again (the rebooted guest is up). Either way running processes and
+        memory are not kept. ``timeout`` is the wait budget in seconds, counted from the
+        restart's acceptance (default 60; ``0``, or a value above about 24.8 days, = no
+        deadline); there is no option to return without waiting.
 
-        The wait counts ``started`` only after it has seen the sandbox leave it
-        (``stopping``, ``stopped`` or a start state), so the ``started`` before the
+        The API's answer says which restart it is: ``running`` for a reboot in place,
+        ``stopping`` (or any other status) for a stop and a start. For a reboot in place the wait asks
+        the sandbox's toolbox for its version, at most every half second; an answer
+        that fails transiently (no response, a client timeout, HTTP 429 other than
+        ``LIMIT_EXCEEDED``, a 5xx other than 501: the rebooting guest) is asked again
+        with back-off within the budget, and the timeout
+        (:class:`RequestTimeoutError`) then carries the last failure as its cause. A
+        toolbox that answers that the sandbox is not running
+        (:class:`SandboxNotRunningError`) ends the wait with one read of the
+        sandbox: a state other than ``started`` (the reboot failed and the sandbox
+        is ``error``, say) raises :class:`SandboxTerminalStateError`, else the
+        toolbox's error is raised. Any other failure is raised at once. A handle with
+        no toolbox URL (one built from an id) reads the sandbox once first.
+
+        For a stop and a start, the wait counts ``started`` only after it has seen the
+        sandbox leave it (``stopping``, ``stopped`` or a start state), so the ``started`` before the
         restart never ends it. Each step waits as the README's "How waits work"
         describes: a terminal report is confirmed by one read only while budget
         remains, and with the budget spent, or when that read fails, the
@@ -1859,17 +1885,26 @@ class AsyncSandbox:
         the restart end the wait.
 
         Whether the sandbox can restart is the API's decision; a refusal surfaces as its
-        typed error: a sandbox class that cannot restart (macOS) raises
-        :class:`NotSupportedForClassError` (``NOT_SUPPORTED_FOR_CLASS``), a sandbox that
-        is not persistent or not running :class:`ConflictError` (``CONFLICT``), a
-        suspended organization :class:`OrgSuspendedError`, and a project at its monthly
-        budget :class:`ProjectBudgetExceededError`.
+        typed error: a sandbox class that cannot restart (macOS, or a GPU sandbox that
+        does not run in a virtual machine) raises :class:`NotSupportedForClassError`
+        (``NOT_SUPPORTED_FOR_CLASS``), a sandbox that is not persistent, not running or
+        already restarting :class:`ConflictError` (``CONFLICT``), a suspended
+        organization :class:`OrgSuspendedError`, a project at its monthly budget
+        :class:`ProjectBudgetExceededError`, and a restart the platform could not
+        start :class:`ServiceUnavailableError`. An answer without a ``status`` string
+        raises :class:`BadRequestError` (source ``SDK``) with nothing waited for.
         """
         timeout = _validate_timeout(timeout)
         refuse_unreadable_id(self.id)
-        await self._lifecycle_mutation(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart"))
+        accepted = await self._lifecycle_mutation(
+            RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart")
+        )
+        status = _restart_status(accepted)
         # The budget counts from acceptance, as for the other lifecycle verbs.
         deadline = _wait_deadline(timeout)
+        if status == _RESTART_IN_PLACE_STATUS:
+            await self._await_rebooted_toolbox(deadline)
+            return
 
         def remaining() -> float:
             if deadline is None:
@@ -1894,6 +1929,48 @@ class AsyncSandbox:
                 )
         except SandboxTerminalStateError as error:
             raise _with_operation(self.id, error, "restart") from error.__cause__
+
+    async def _await_rebooted_toolbox(self, deadline: Optional[float]) -> None:
+        """The wait of a restart in place: until the toolbox answers ``GET
+        /version`` (the API answered the restart once the old guest went down,
+        so the next answer is the rebooted guest's)."""
+        if self._toolbox is None:
+            await self._refresh_data_within(deadline=deadline)
+        toolbox = self._require_toolbox()
+        retry = ReadRetry(toolbox)
+        while True:
+            probe_started = _clock.monotonic()
+            if deadline is not None and probe_started >= deadline:
+                raise _wait_timed_out() from retry.last_error
+            probe_timeout = (
+                _RESTART_PROBE_TIMEOUT_S
+                if deadline is None
+                else min(_RESTART_PROBE_TIMEOUT_S, deadline - probe_started)
+            )
+            try:
+                await toolbox.send(RequestSpec("GET", "/version", timeout=probe_timeout))
+                return
+            except SandboxNotRunningError as error:
+                await self._refresh_data_within(deadline=deadline)
+                if self.state != "started":
+                    raise SandboxTerminalStateError(
+                        self.id,
+                        self.state,
+                        raw_state=self.raw_state or None,
+                        reason=self.error,
+                        operation="restart",
+                    ) from error
+                raise
+            except DaytonaError as error:
+                if (
+                    isinstance(error, ClientTimeoutError)
+                    and deadline is not None
+                    and _clock.monotonic() >= deadline
+                ):
+                    raise _wait_timed_out() from error
+                if not retry.note(error):
+                    raise
+            await retry.pause(deadline, not_before=probe_started + _RESTART_PROBE_INTERVAL_S)
 
     async def fork(
         self,
@@ -3378,6 +3455,15 @@ def _wait_timed_out() -> DaytonaError:
     return create_error(
         "sandbox failed to reach the requested state before timeout", 408, "REQUEST_TIMEOUT", "SDK"
     )
+
+
+def _restart_status(payload: TransportPayload) -> str:
+    """The sandbox's status at the restart's acceptance (the one field of
+    the answer the SDK reads)."""
+    status = payload.get("status") if isinstance(payload, dict) else None
+    if not isinstance(status, str):
+        raise create_error("restart response is missing its status", 400, "BAD_REQUEST", "SDK")
+    return status
 
 
 def _is_wait_timeout(error: DaytonaError) -> bool:

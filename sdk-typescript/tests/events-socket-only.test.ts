@@ -119,7 +119,8 @@ function fakeApi(status: (id: string) => string | undefined, mint: () => unknown
         api.mints += 1
         return { data: mint(), headers: {} }
       }
-      return { data: {}, headers: {} }
+      // A restart is accepted with the status of a stop and a start.
+      return { data: /\/restart$/.test(url) ? { status: 'stopping' } : {}, headers: {} }
     }),
     get: jest.fn(async (url: string, config?: { params?: Record<string, unknown> }) => {
       if (url === '/sandboxes/batch-wait') {

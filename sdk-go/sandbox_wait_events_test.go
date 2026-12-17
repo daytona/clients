@@ -3437,7 +3437,7 @@ func TestWait_aTerminalStateErrorNamesTheOperationOnEveryWaitPath(t *testing.T) 
 				var reads atomic.Int32
 				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 					if r.Method != http.MethodGet {
-						writeJSON(t, w, map[string]string{})
+						writeJSON(t, w, map[string]string{"id": "sbx", "status": "stopping"})
 						return
 					}
 					read := reads.Add(1)

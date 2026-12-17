@@ -23,7 +23,6 @@ var routeParameter = regexp.MustCompile(`\{[^/{}]+\}`)
 var toolboxRouteAllowlist = map[string]string{
 	"GET /info":             "No public SDK method exposes this metadata endpoint.",
 	"GET /sessions/{param}": "Session handles expose operations without a separate metadata lookup.",
-	"GET /version":          "No public SDK method exposes this version endpoint.",
 }
 
 func TestSDKRoutesMatchContracts(t *testing.T) {
