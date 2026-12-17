@@ -1734,7 +1734,8 @@ Each rich output (a plot, an HTML table, a large `execute_result`) is one
 entry of `results`, whatever its size. One whose log was cut short (a run that
 timed out before its whole log was read, or a log the sandbox no longer holds
 from the start) cannot be decoded: it is left out of `results` and reported
-with a `RuntimeWarning`, and the outputs after it are kept.
+with a `RuntimeWarning`. When the sandbox no longer holds the start of the
+log, the outputs after the lost part are kept.
 
 The first run of a language in a sandbox starts its kernel and installs it when
 the image does not ship it, which adds a few seconds: Python installs
