@@ -1,0 +1,25 @@
+changelog.d/cli-ssh-gateway-validation.changed.md
+  s_67e627696c5ff2::t_7bd8c2bd366c67 1-6
+cli/internal/toolbox/ssh_host_keys_test.go
+  s_67e627696c5ff2::t_3fdc5ccfa1e782 161-242
+cli/README.md
+  s_67e627696c5ff2::t_c81643086d0e7d 352-355
+cli/internal/toolbox/ssh.go
+  s_67e627696c5ff2::t_5820baa9f48ce7 63-65,67,73,111-181,205
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2972a9776750bf25c9087a7470eac75281d0cd34",
+  "prompts": {},
+  "sessions": {
+    "s_67e627696c5ff2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c831921ffeWfmdOBPVpoPrPg",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": null
+    }
+  }
+}
