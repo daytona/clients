@@ -5771,10 +5771,6 @@
             "format": "date-time",
             "type": "string"
           },
-          "cursor": {
-            "description": "Opaque token to resume `GET /reservations` after this reservation. Only present in list responses.",
-            "type": "string"
-          },
           "end_reason": {
             "description": "Why the reservation ended, or `null` while it is live.",
             "oneOf": [
@@ -5946,6 +5942,26 @@
         ],
         "type": "string",
         "x-daytona-open-enum": true
+      },
+      "MacReservationListItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/MacReservation"
+          },
+          {
+            "properties": {
+              "cursor": {
+                "description": "Opaque continuation token for the next reservation in the list.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "cursor"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "A Mac reservation with its pagination cursor."
       },
       "MacReservationOrigin": {
         "enum": [
@@ -9329,7 +9345,7 @@
           "reservations": {
             "description": "The reservations in this page.",
             "items": {
-              "$ref": "#/components/schemas/MacReservation"
+              "$ref": "#/components/schemas/MacReservationListItem"
             },
             "type": "array"
           }
