@@ -130,6 +130,7 @@ func prepareLinuxCreate(image string, options CreateOptions) (preparedCreate, er
 	prepared.body.CPUArch, prepared.body.CPUType = options.CPUArch, options.CPUType
 	prepared.body.User, prepared.body.Spot = options.User, clonePointer(options.Spot)
 	prepared.body.Persistent = clonePointer(options.Persistent)
+	prepared.body.KVM = clonePointer(options.KVM)
 	if prepared.body.Desktop, err = desktopBody(options.Desktop); err != nil {
 		return prepared, err
 	}

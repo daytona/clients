@@ -102,6 +102,7 @@ daytona image create py312 --ref python:3.12
 daytona sandbox create --image py312 --cpu 2 --memory 2048   # CPU in cores (1 core = 2 vCPUs)
 daytona sandbox create                   # no --image: boots the platform default image, where the deployment has one
 daytona sandbox create --persistent      # keep disk on stop/start, memory on pause/resume
+daytona sandbox create --kvm             # nested virtualization: /dev/kvm inside the sandbox (kvm sandboxes must be enabled; not with --persistent, --volume, --secret, a desktop or a network policy)
 daytona sandbox create --persistent --wake-on-request   # start/resume on toolbox, SSH or private-preview requests
 daytona sandbox create --image py312 --lifecycle-timeout 2h --on-lifecycle-timeout delete
 daytona sandbox create-gpu cuda-image --gpu-type h100 --gpu-count 2   # a GPU sandbox (GPU access must be enabled)

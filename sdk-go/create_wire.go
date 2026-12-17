@@ -38,6 +38,7 @@ type createBody struct {
 	Network     JSONValue          `json:"network_policy,omitempty"`
 	Cores       int                `json:"cores,omitempty"`
 	Persistent  *bool              `json:"persistent,omitempty"`
+	KVM         *bool              `json:"kvm,omitempty"`
 	Desktop     *desktopWire       `json:"desktop,omitempty"`
 	Reservation string             `json:"reservation,omitempty"`
 	AutoRenew   *bool              `json:"auto_renew,omitempty"`

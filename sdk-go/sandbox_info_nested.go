@@ -33,7 +33,7 @@ func sandboxOptionalFields(object jsonObject, info *SandboxInfo) error {
 		name   string
 		target **bool
 	}{
-		{"spot", &info.Spot}, {"persistent", &info.Persistent},
+		{"spot", &info.Spot}, {"persistent", &info.Persistent}, {"kvm", &info.KVM},
 	} {
 		if !present(object[entry.name]) {
 			continue
