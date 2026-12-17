@@ -3096,7 +3096,9 @@ def _scoped_toolbox_url(sandbox_id: str, *, direct: Optional[str], base: Optiona
     trimmed = base.rstrip("/")
     if _has_sandbox_id_placeholder(trimmed):
         return _expand_sandbox_id_placeholder(trimmed, sandbox_id)
-    return f"{trimmed}/{sandbox_id}"
+    # One percent-encoded path segment, as the placeholder form and every
+    # sandbox route carry the id.
+    return f"{trimmed}/{path_segment(sandbox_id, 'sandbox id')}"
 
 
 def _looks_like_scoped_proxy_toolbox_url(toolbox_url: str, sandbox_id: str) -> bool:
