@@ -840,6 +840,12 @@ API key ID and organization. It never sends tool arguments, results or error
 text, creates no person profile, and adds no arguments to the tools.
 `DAYTONA_MCP_POSTHOG_HOST` overrides the ingestion host
 (default `https://us.i.posthog.com`). Unset, nothing is sent.
+`DAYTONA_MCP_OPENAI_APPS_CHALLENGE`, trimmed of surrounding whitespace like
+the other settings, is served exactly, as plain text, at
+`/.well-known/openai-apps-challenge`: the token OpenAI issues to verify that
+whoever lists the server as a ChatGPT or Codex plugin controls its domain.
+Unset, that path is `404`. A value with inner spaces or characters other than
+printable ASCII, or longer than 512 characters, stops the server at startup.
 `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` (exactly `true` or `false`) lists the
 sandbox access scope, `sandboxes-access`, with `offline_access` in the
 protected resource metadata's `scopes_supported` and in the `401` challenge's
@@ -989,7 +995,8 @@ daytona mcp serve --listen 0.0.0.0:8099 \
   (`DAYTONA_MCP_OAUTH_ISSUER`, `DAYTONA_MCP_OAUTH_CLIENT_ID`,
   `DAYTONA_MCP_OAUTH_CLIENT_SECRET`, `DAYTONA_MCP_API_RESOURCE`,
   `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE`, `DAYTONA_MCP_RELAY_SECRET`,
-  `DAYTONA_MCP_POSTHOG_TOKEN`, `DAYTONA_MCP_POSTHOG_HOST`): the
+  `DAYTONA_MCP_POSTHOG_TOKEN`, `DAYTONA_MCP_POSTHOG_HOST`,
+  `DAYTONA_MCP_OPENAI_APPS_CHALLENGE`): the
   server exits at startup with an error that names the variable, so an
   environment shared with a hosted Daytona MCP needs those unset here.
 - `--toolbox-upstream HOST=URL` sends a toolbox host's requests to its own

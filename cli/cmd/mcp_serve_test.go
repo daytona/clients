@@ -233,9 +233,29 @@ func TestMCPServeRefusesTheScopeSwitchWithoutHostedOAuth(t *testing.T) {
 	require.ErrorContains(t, err, "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE")
 }
 
+func TestMCPServeRefusesAMalformedAppsChallenge(t *testing.T) {
+	// Given: a challenge that cannot be served exactly as one line.
+	t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
+	for _, variable := range []string{"DAYTONA_PROFILE", "DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_RELAY_SECRET", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE"} {
+		t.Setenv(variable, "")
+	}
+	t.Setenv("DAYTONA_V2_API_URL", "https://api.example")
+	t.Setenv("DAYTONA_MCP_OPENAI_APPS_CHALLENGE", "two words")
+	root := NewRoot(&bytes.Buffer{}, &bytes.Buffer{})
+	root.SetArgs([]string{"mcp", "serve", "--listen", "127.0.0.1:0", "--public-url", "https://mcp.example/mcp"})
+	// When: a server that wrongly starts stops after the bound and fails the assertion.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	err := root.ExecuteContext(ctx)
+	// Then.
+	require.ErrorIs(t, err, httpserve.ErrConfiguration)
+	require.ErrorContains(t, err, "DAYTONA_MCP_OPENAI_APPS_CHALLENGE")
+}
+
 func TestMCPServeRefusesHostedSettingsInTheSandboxMCP(t *testing.T) {
 	hosted := []string{"DAYTONA_MCP_OAUTH_ISSUER", "DAYTONA_MCP_OAUTH_CLIENT_ID", "DAYTONA_MCP_OAUTH_CLIENT_SECRET",
-		"DAYTONA_MCP_API_RESOURCE", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET"}
+		"DAYTONA_MCP_API_RESOURCE", "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE", "DAYTONA_MCP_RELAY_SECRET",
+		"DAYTONA_MCP_OPENAI_APPS_CHALLENGE"}
 	for _, name := range hosted {
 		values := []string{"true", "false"}
 		if name == "DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE" {

@@ -43,9 +43,31 @@ type Config struct {
 	// Analytics, with a Token, sends tool-call analytics to PostHog
 	// (analytics.go). Hosted Daytona MCP only.
 	Analytics AnalyticsConfig
+	// OpenAIAppsChallenge, when set, is served exactly, as plain text, at
+	// /.well-known/openai-apps-challenge: the token OpenAI issues to verify
+	// the server's domain before listing it as a plugin. Hosted Daytona MCP
+	// only.
+	OpenAIAppsChallenge string
 }
 
 var ErrConfiguration = errors.New("invalid MCP server configuration")
+
+// maxAppsChallenge bounds OpenAIAppsChallenge, a short opaque token.
+const maxAppsChallenge = 512
+
+// validAppsChallenge reports whether token can be served exactly as one line
+// of plain text: printable ASCII without spaces. Empty means unset.
+func validAppsChallenge(token string) bool {
+	if len(token) > maxAppsChallenge {
+		return false
+	}
+	for i := 0; i < len(token); i++ {
+		if token[i] <= ' ' || token[i] > '~' {
+			return false
+		}
+	}
+	return true
+}
 
 func resourceURL(policy PolicyConfig) (string, error) {
 	raw := policy.PublicURL

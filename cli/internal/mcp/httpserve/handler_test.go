@@ -166,6 +166,74 @@ func TestHTTPResourceMetadataAliasesAndHealth(t *testing.T) {
 	}
 }
 
+func TestHTTPServesTheOpenAIAppsChallengeExactly(t *testing.T) {
+	for _, token := range []string{"oai_challenge-0123.ABC~", strings.Repeat("a", maxAppsChallenge)} {
+		t.Run(fmt.Sprint(len(token)), func(t *testing.T) {
+			// Given.
+			api := httptest.NewServer(http.HandlerFunc(keyAPI))
+			t.Cleanup(api.Close)
+			config := testConfig(api.URL)
+			config.OpenAIAppsChallenge = token
+			handler, err := New(t.Context(), config)
+			require.NoError(t, err)
+			t.Cleanup(handler.Close)
+			recorder := httptest.NewRecorder()
+			// When: requested without a bearer, as the verifier does.
+			handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://mcp.example/.well-known/openai-apps-challenge", nil))
+			// Then: the token alone, without a trailing newline.
+			require.Equal(t, http.StatusOK, recorder.Code)
+			require.Equal(t, token, recorder.Body.String())
+			require.Equal(t, "text/plain; charset=utf-8", recorder.Header().Get("Content-Type"))
+			require.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
+		})
+	}
+}
+
+func TestHTTPOpenAIAppsChallengeIsAbsentWhenUnset(t *testing.T) {
+	// Given.
+	handler := testHandler(t, http.HandlerFunc(keyAPI))
+	recorder := httptest.NewRecorder()
+	// When.
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://mcp.example/.well-known/openai-apps-challenge", nil))
+	// Then.
+	require.Equal(t, http.StatusNotFound, recorder.Code)
+}
+
+func TestHTTPOpenAIAppsChallengeKeepsTheHostPolicy(t *testing.T) {
+	// Given.
+	api := httptest.NewServer(http.HandlerFunc(keyAPI))
+	t.Cleanup(api.Close)
+	config := testConfig(api.URL)
+	config.OpenAIAppsChallenge = "token"
+	handler, err := New(t.Context(), config)
+	require.NoError(t, err)
+	t.Cleanup(handler.Close)
+	recorder := httptest.NewRecorder()
+	// When: the request names a host the policy does not serve.
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "https://elsewhere.example/.well-known/openai-apps-challenge", nil))
+	// Then.
+	require.Equal(t, http.StatusForbidden, recorder.Code)
+	require.NotContains(t, recorder.Body.String(), "token")
+}
+
+func TestNewRefusesAMalformedOpenAIAppsChallenge(t *testing.T) {
+	for _, token := range []string{"two words", "line\nbreak", "tab\tseparated", "caf\u00e9", strings.Repeat("a", maxAppsChallenge+1)} {
+		t.Run(fmt.Sprintf("%q", token[:min(len(token), 16)]), func(t *testing.T) {
+			// Given.
+			api := httptest.NewServer(http.HandlerFunc(keyAPI))
+			t.Cleanup(api.Close)
+			config := testConfig(api.URL)
+			config.OpenAIAppsChallenge = token
+			// When.
+			_, err := New(t.Context(), config)
+			// Then: refused at startup, naming the setting and not the value.
+			require.ErrorIs(t, err, ErrConfiguration)
+			require.ErrorContains(t, err, "DAYTONA_MCP_OPENAI_APPS_CHALLENGE")
+			require.NotContains(t, err.Error(), token)
+		})
+	}
+}
+
 func TestMetricsAreAbsentFromPublicListener(t *testing.T) {
 	// Given.
 	handler := testHandler(t, http.HandlerFunc(keyAPI))
