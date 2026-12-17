@@ -16,6 +16,15 @@ import (
 
 const publicHTTPHost = "192.0.2.1"
 
+// The refusal messages, written out: the Python and TypeScript tests hold the
+// same text.
+const (
+	toolboxRefusal = "the toolbox URL the API returned for this sandbox is not a usable https URL; " +
+		"plain http is accepted only for a loopback host or when the client's API URL uses http"
+	partRefusal = "build context upload response has a part URL that is not a usable https URL; " +
+		"plain http is accepted only for a loopback host or when the client's API URL uses http"
+)
+
 func TestAPISuppliedURLAllowed(t *testing.T) {
 	cases := []struct {
 		raw, apiURL string
@@ -95,7 +104,9 @@ func TestToolboxURL_whenAPIReturnsPlainHTTPToPublicHost_refusesBeforeAnyRequest(
 	// nothing is sent to the toolbox host or the API.
 	for _, err := range []error{readErr, signErr, mcpErr} {
 		require.ErrorIs(t, err, ErrBadRequest)
-		require.Contains(t, err.Error(), "does not use https")
+		var detail *Error
+		require.ErrorAs(t, err, &detail)
+		require.Equal(t, toolboxRefusal, detail.Message)
 		require.NotContains(t, err.Error(), publicHTTPHost)
 		require.NotContains(t, err.Error(), "test-key")
 	}
@@ -166,7 +177,9 @@ func TestContextUpload_whenPartURLIsPlainHTTPToPublicHost_refusesBeforeAnyPart(t
 
 	// Then it is refused before any part is sent, without naming the URL.
 	require.ErrorIs(t, err, ErrBadRequest)
-	require.Contains(t, err.Error(), "does not use https")
+	var detail *Error
+	require.ErrorAs(t, err, &detail)
+	require.Equal(t, partRefusal, detail.Message)
 	require.NotContains(t, err.Error(), publicHTTPHost)
 	require.NotContains(t, err.Error(), "secret")
 	require.Zero(t, public.Load())

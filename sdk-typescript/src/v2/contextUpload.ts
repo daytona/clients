@@ -11,7 +11,7 @@
 
 import type { AxiosInstance } from 'axios'
 import { pathSegment } from './pathSegment.js'
-import { NON_HTTPS_PART_URL_MESSAGE, apiSuppliedUrlAllowed } from './apiSuppliedUrl.js'
+import { REFUSED_PART_URL_MESSAGE, apiSuppliedUrlAllowed } from './apiSuppliedUrl.js'
 import { badRequest, boundedTimerDelay } from './options.js'
 import { IdleWatchdog } from './bodyLimit.js'
 import { DEFAULT_REQUEST_TIMEOUT_MS } from './http.js'
@@ -270,7 +270,7 @@ async function putParts(source: ContextSource, parts: readonly api.BuildContextU
   if (!ordered || total !== source.size) throw badRequest('build context upload parts do not cover the archive')
   // The archive goes to storage over https only (plain http to a loopback
   // host or under an http API URL), checked before any part is sent.
-  if (!parts.every((part) => apiSuppliedUrlAllowed(part.url, apiUrl))) throw badRequest(NON_HTTPS_PART_URL_MESSAGE)
+  if (!parts.every((part) => apiSuppliedUrlAllowed(part.url, apiUrl))) throw badRequest(REFUSED_PART_URL_MESSAGE)
   const abort = new AbortController()
   let failure: { readonly error: unknown } | undefined
   let next = 0

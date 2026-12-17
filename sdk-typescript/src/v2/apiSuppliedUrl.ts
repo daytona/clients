@@ -60,9 +60,9 @@ export function apiSuppliedUrlAllowed(url: string, apiUrl: string | undefined): 
 }
 
 /** The message of a toolbox URL from the API that the client refuses; it names neither the URL nor a credential. */
-export const NON_HTTPS_TOOLBOX_URL_MESSAGE =
-  "the toolbox URL the API returned for this sandbox does not use https; plain http is accepted only for a loopback host or when the client's API URL uses http"
+export const REFUSED_TOOLBOX_URL_MESSAGE =
+  "the toolbox URL the API returned for this sandbox is not a usable https URL; plain http is accepted only for a loopback host or when the client's API URL uses http"
 
 /** The message of a build-context part URL the client refuses; it names neither the URL nor a credential. */
-export const NON_HTTPS_PART_URL_MESSAGE =
-  "build context upload response has a part URL that does not use https; plain http is accepted only for a loopback host or when the client's API URL uses http"
+export const REFUSED_PART_URL_MESSAGE =
+  "build context upload response has a part URL that is not a usable https URL; plain http is accepted only for a loopback host or when the client's API URL uses http"

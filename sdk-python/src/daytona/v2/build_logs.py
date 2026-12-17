@@ -645,11 +645,6 @@ class _IdentityMismatch(_ProtocolError):
     """The destination names another resource than the one discovery asked about."""
 
 
-# Hosts a plain ``http`` build-log URL may name (``_core._LOOPBACK_HOSTS``);
-# every other host needs ``https``. ``urlsplit`` lowercases the host and drops
-# IPv6 brackets.
-
-
 def _destination(
     api: AsyncTransport, payload: object, discovery_path: str, canonical_id: str | None = None
 ) -> AsyncTransport:
@@ -672,6 +667,8 @@ def _destination(
             or target.password is not None
         ):
             raise ValueError("invalid destination")
+        # Plain http only to a loopback host; ``urlsplit`` lowercases the host
+        # and drops IPv6 brackets.
         if target.scheme == "http" and target.hostname not in _LOOPBACK_HOSTS:
             raise ValueError("plain http to a non-loopback host")
         _ = target.port

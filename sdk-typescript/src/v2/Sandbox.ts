@@ -51,7 +51,7 @@ import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, idempotencyKeyText, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
 import type { IfMatchOptions } from './options.js'
 import { SANDBOX_ID_PLACEHOLDERS, assertPlaceholderInPath, hasSandboxIdPlaceholder } from './toolboxUrl.js'
-import { NON_HTTPS_TOOLBOX_URL_MESSAGE, apiSuppliedUrlAllowed } from './apiSuppliedUrl.js'
+import { REFUSED_TOOLBOX_URL_MESSAGE, apiSuppliedUrlAllowed } from './apiSuppliedUrl.js'
 import { deepFrozen } from './frozen.js'
 import { assertSandboxResponse, isSandboxInfo, metadataFromInfo, metadataFromSandbox, parseLabels, sandboxHandleJSON } from './sandboxMetadata.js'
 import type { SandboxMetadata } from './sandboxMetadata.js'
@@ -536,7 +536,7 @@ export class Sandbox {
       authProvider: undefined,
       auth: this.auth.transportAuth,
       sandboxId: this.id,
-      baseUrlRefusal: refused ? NON_HTTPS_TOOLBOX_URL_MESSAGE : undefined,
+      baseUrlRefusal: refused ? REFUSED_TOOLBOX_URL_MESSAGE : undefined,
     })
   }
 

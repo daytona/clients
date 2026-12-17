@@ -82,10 +82,21 @@ def _mock_sign_and_mint() -> tuple[respx.Route, respx.Route]:
     return sign, mint
 
 
-def _assert_refusal(error: BaseException) -> None:
+# The refusal messages, written out: the TypeScript and Go tests hold the same text.
+_TOOLBOX_REFUSAL = (
+    "the toolbox URL the API returned for this sandbox is not a usable https URL; plain http is "
+    "accepted only for a loopback host or when the client's API URL uses http"
+)
+_PART_REFUSAL = (
+    "build context upload response has a part URL that is not a usable https URL; plain http is "
+    "accepted only for a loopback host or when the client's API URL uses http"
+)
+
+
+def _assert_refusal(error: BaseException, message: str = _TOOLBOX_REFUSAL) -> None:
     assert isinstance(error, BadRequestError)
     assert error.status_code == 400 and error.code == "BAD_REQUEST" and error.source == "SDK"
-    assert "does not use https" in str(error)
+    assert str(error) == message
     assert _PUBLIC not in str(error) and _KEY not in str(error)
 
 
@@ -232,7 +243,7 @@ async def test_plain_http_part_url_from_an_https_api_is_refused_before_any_part(
                 await upload_build_context(transport, b"abc", dockerfile="Dockerfile", region=None)
         finally:
             await transport.close()
-    _assert_refusal(caught.value)
+    _assert_refusal(caught.value, _PART_REFUSAL)
     assert _SIGNATURE not in str(caught.value)
     assert declare.call_count == 1 and public.call_count == 0
 

@@ -87,11 +87,15 @@ function sandbox(apiInstance: AxiosInstance, toolboxProxyUrl: string, toolboxUrl
   })
 }
 
-function expectRefusal(error: unknown): void {
+// The refusal messages, written out: the Python and Go tests hold the same text.
+const TOOLBOX_REFUSAL = "the toolbox URL the API returned for this sandbox is not a usable https URL; plain http is accepted only for a loopback host or when the client's API URL uses http"
+const PART_REFUSAL = "build context upload response has a part URL that is not a usable https URL; plain http is accepted only for a loopback host or when the client's API URL uses http"
+
+function expectRefusal(error: unknown, expected: string = TOOLBOX_REFUSAL): void {
   expect(error).toBeInstanceOf(BadRequestError)
   expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   const message = (error as Error).message
-  expect(message).toMatch(/does not use https/)
+  expect(message).toBe(expected)
   expect(message).not.toContain(PUBLIC)
   expect(message).not.toContain(TOKEN)
 }
@@ -138,11 +142,14 @@ describe('toolbox URL from the API', () => {
     let server: Server
     let port: number
     let paths: string[]
+    let authorizations: Array<string | undefined>
 
     beforeEach(async () => {
       paths = []
+      authorizations = []
       server = createServer((request, response) => {
         paths.push(request.url ?? '')
+        authorizations.push(request.headers.authorization)
         response.writeHead(200, { 'Content-Type': 'application/octet-stream' })
         response.end('hello')
       })
@@ -161,6 +168,8 @@ describe('toolbox URL from the API', () => {
       await expect(sandbox(instance, `http://127.0.0.1:${port}/proxy`).fs.readText('/a')).resolves.toBe('hello')
       expect(paths).toEqual(['/proxy/sbx/files/download?path=%2Fa'])
       expect(requests).toEqual([{ method: 'post', url: '/sandboxes/sbx/access-token' }])
+      // The toolbox received the token the mint answered with.
+      expect(authorizations).toEqual([`Bearer ${TOKEN}`])
     })
   })
 })
@@ -193,9 +202,7 @@ describe('build-context part URLs', () => {
     const partUrl = `http://${PUBLIC}/part/1?${SIGNATURE}`
     const { instance, requests } = declaringApi(HTTPS_API, partUrl)
     const failure = await uploadBuildContext(instance, new Uint8Array([1, 2, 3]), { dockerfile: 'Dockerfile' }).catch((error: unknown) => error)
-    expect(failure).toBeInstanceOf(BadRequestError)
-    expect((failure as Error).message).toMatch(/does not use https/)
-    expect((failure as Error).message).not.toContain(PUBLIC)
+    expectRefusal(failure, PART_REFUSAL)
     expect((failure as Error).message).not.toContain(SIGNATURE)
     expect(puts).toEqual([])
     expect(requests).toEqual([{ method: 'post', url: '/build-contexts' }])

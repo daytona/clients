@@ -8,14 +8,14 @@ import (
 	"strings"
 )
 
-// nonHTTPSToolboxURL is the message of a toolbox URL from the API that the
+// refusedToolboxURL is the message of a toolbox URL from the API that the
 // client refuses; it names neither the URL nor a credential.
-const nonHTTPSToolboxURL = "the toolbox URL the API returned for this sandbox does not use https; " +
+const refusedToolboxURL = "the toolbox URL the API returned for this sandbox is not a usable https URL; " +
 	"plain http is accepted only for a loopback host or when the client's API URL uses http"
 
-// nonHTTPSPartURL is the message of a build-context part URL the client
+// refusedPartURL is the message of a build-context part URL the client
 // refuses; it names neither the URL nor a credential.
-const nonHTTPSPartURL = "build context upload response has a part URL that does not use https; " +
+const refusedPartURL = "build context upload response has a part URL that is not a usable https URL; " +
 	"plain http is accepted only for a loopback host or when the client's API URL uses http"
 
 // loopbackHost reports whether host (brackets removed) is localhost,

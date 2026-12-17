@@ -412,7 +412,7 @@ async def _upload_build_context(
     # host or under an http API URL), checked before any part is sent.
     if not all(api_supplied_url_allowed(part.url, transport.base_url) for part in parts):
         raise _malformed(
-            "build context upload response has a part URL that does not use https; plain http is "
+            "build context upload response has a part URL that is not a usable https URL; plain http is "
             "accepted only for a loopback host or when the client's API URL uses http"
         )
     # A part fails once no bytes move for the client's request timeout (as
