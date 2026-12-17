@@ -1731,7 +1731,8 @@ Results are split into `results[]`, `logs{stdout,stderr}`,
 path itself; reconnecting a serialized code-process handle later does not
 recreate it.
 Each rich output (a plot, an HTML table, a large `execute_result`) is one
-entry of `results`, whatever its size. One whose log was cut short (a run that
+entry of `results`, up to 32 MiB; a larger one is left out and reported like
+the outputs below. One whose log was cut short (a run that
 timed out before its whole log was read, or a log the sandbox no longer holds
 from the start) cannot be decoded: it is left out of `results` and reported
 with a `RuntimeWarning`. When the sandbox no longer holds the start of the
