@@ -1636,7 +1636,8 @@ token.
 | `DAYTONA_ORG`, `DAYTONA_PROJECT` | organization and project for this call (ID or name), below `--org` / `--project` |
 | `DAYTONA_YES` | `1` or `true` confirms the commands that ask for confirmation (listed under [Scripts and agents](#scripts-and-agents)), like `--yes` |
 | `DAYTONA_V2_API_URL` | another API, for test environments only; below `--api-url`, above the profile's saved URL |
-| `DAYTONA_CONFIG_DIR` | configuration directory (default `$XDG_CONFIG_HOME/daytona`, else `~/.config/daytona`) |
+| `DAYTONA_CONFIG_DIR` | configuration directory; a relative value is under the working directory (default `$XDG_CONFIG_HOME/daytona` when `XDG_CONFIG_HOME` is an absolute path, else `~/.config/daytona`) |
+| `XDG_CONFIG_HOME` | used for the default configuration directory only when it is an absolute path; a relative value is ignored, as the XDG Base Directory Specification asks |
 | `DAYTONA_OIDC_CLIENT_ID` | the OIDC client a browser or device login uses |
 | `CI` | any value makes the CLI non-interactive |
 | `NO_COLOR`, `TERM=dumb` | no colour |
@@ -1650,8 +1651,8 @@ it used in its profile, and the CLI keeps using that URL when neither
 sent to another URL (see Credentials). To use the default Daytona API, log in
 again without a test URL, or use another profile.
 
-Configuration lives in `~/.config/daytona/` (`$XDG_CONFIG_HOME/daytona`), in
-files readable only by you.
+Configuration lives in `~/.config/daytona/` (`$XDG_CONFIG_HOME/daytona` when
+`XDG_CONFIG_HOME` is an absolute path), in files readable only by you.
 
 ## Develop
 
