@@ -1,0 +1,24 @@
+cli/README.md
+  s_1f01f8192b30ea::t_e9fc78c2d7d57c 171-173
+cli/cmd/sandbox_restart_test.go
+  s_1f01f8192b30ea::t_0fb956c646ce26 229-240,245-246
+  s_1f01f8192b30ea::t_9b4f8981f972a4 241-244
+cli/cmd/sandbox_restart.go
+  s_1f01f8192b30ea::t_e6482ff988a2a0 29-31,38-39,42
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "56c04e23808047495b16929249e958f00166691c",
+  "prompts": {},
+  "sessions": {
+    "s_1f01f8192b30ea": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c6f61b5fferWouf4XnozNlfD",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
