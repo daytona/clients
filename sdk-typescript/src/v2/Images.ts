@@ -20,12 +20,12 @@ import { localSourcesOf } from './ImageBuilder.js'
 import { expandHome } from './builderLocalSource.js'
 import type { BuildContext } from './contextUpload.js'
 import { HttpTransport, boundedRequestTimeout, closedSignalOf, ensureOpenOf, isRequestBudgetTimeout, sleep, strictUriEncode, transportFromAxiosInstance } from './http.js'
-import { acknowledgedId } from './responseFields.js'
+import { acknowledgedId, checkResponse } from './responseFields.js'
 import type { HttpTransportConfig } from './http.js'
 import type * as api from './gen/api-types.js'
 import type { BuildImageOptions, ImageBuild, ListImageBuildsOptions, ListResult } from './types.js'
 import { ImageBuildFailedError, RequestTimeoutError } from './errors/DaytonaError.js'
-import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, optionalSeconds, optionKeys, snapshotOptions, waitDeadline } from './options.js'
+import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, idempotencyKeyText, optionalSeconds, optionKeys, snapshotOptions, waitDeadline } from './options.js'
 import { getArtifact } from './artifactOptions.js'
 import { ReadRetry } from './readRetry.js'
 import { retrySandboxTransition } from './sandboxTransitionRetry.js'
@@ -35,6 +35,40 @@ import type { Internal } from './internal.js'
 import { iterPages } from './pages.js'
 
 export type { GetArtifactOptions } from './artifactOptions.js'
+
+export interface ImageCopy {
+  readonly id: string
+  readonly status: string
+  readonly error: string | null
+}
+
+interface ImageCopyLocation {
+  readonly organizationId: string
+  readonly destinationProjectId: string
+  readonly regionId: string
+}
+
+export interface CreateImageCopyOptions extends ImageCopyLocation {
+  readonly sourceProjectId: string
+  readonly name: string
+  /** Reuse this UUID when retrying the same request. */
+  readonly idempotencyKey: string
+}
+
+export interface GetImageCopyOptions extends ImageCopyLocation {
+  readonly wait?: 'pending' | 'ready' | 'failed'
+  /** Server wait in milliseconds. Defaults to 30000, capped at 60000. Zero reads immediately. */
+  readonly timeoutMs?: number
+}
+
+const COPY_LOCATION = { organizationId: true, destinationProjectId: true, regionId: true } as const
+const CREATE_COPY_KEYS = optionKeys<CreateImageCopyOptions>()({ ...COPY_LOCATION, sourceProjectId: true, name: true, idempotencyKey: true })
+const GET_COPY_KEYS = optionKeys<GetImageCopyOptions>()({ ...COPY_LOCATION, wait: true, timeoutMs: true })
+
+function imageCopy(value: unknown): ImageCopy {
+  const response = checkResponse<api.ImageCopy>(value, { id: 'string', status: 'string', error: 'string?' }, 'image copy')
+  return Object.freeze({ id: response.id, status: response.status, error: response.error ?? null })
+}
 
 export interface ListImagesOptions {
   readonly cursor?: string
@@ -393,6 +427,48 @@ export class ImagesService {
     } finally {
       if (timer !== undefined) clearTimeout(timer)
     }
+  }
+
+  /**
+   * Make a one-time copy in another project using an organization key granting copy:images.
+   * Files and environment values travel with the image. Standard storage charges apply.
+   * Changes and deletions in either project never affect the other image.
+   */
+  public async createCopy(sourceImageId: string, options: CreateImageCopyOptions): Promise<ImageCopy> {
+    const request = snapshotOptions('CreateImageCopyOptions', options, CREATE_COPY_KEYS)
+    if (!request) throw badRequest('CreateImageCopyOptions are required')
+    const path = `/orgs/${pathSegment(request.organizationId, 'organizationId')}/image-copies`
+    const body: api.CreateImageCopyRequest = {
+      source_image_id: sourceImageId,
+      source_project_id: request.sourceProjectId,
+      destination_project_id: request.destinationProjectId,
+      region_id: request.regionId,
+      name: request.name,
+    }
+    const headers = { 'Idempotency-Key': idempotencyKeyText(request.idempotencyKey) }
+    const { data } = await this.http.post<api.AsyncOperation>(path, body, { headers })
+    return imageCopy(data)
+  }
+
+  /**
+   * Read or wait once. A pending copy continues. To reuse a failed name,
+   * delete the failed destination image and submit a new key.
+   */
+  public async getCopy(imageId: string, options: GetImageCopyOptions): Promise<ImageCopy> {
+    const request = snapshotOptions('GetImageCopyOptions', options, GET_COPY_KEYS)
+    if (!request) throw badRequest('GetImageCopyOptions are required')
+    const { wait, timeoutMs } = request
+    if (wait !== undefined && !['pending', 'ready', 'failed'].includes(wait)) throw badRequest('invalid image copy wait')
+    if (timeoutMs !== undefined && (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0)) throw badRequest('timeoutMs must be a non-negative integer')
+    const path = `/orgs/${pathSegment(request.organizationId, 'organizationId')}/image-copies/${pathSegment(imageId, 'imageId')}`
+    const params = {
+      destination_project_id: request.destinationProjectId,
+      region_id: request.regionId,
+      wait,
+      timeout_ms: timeoutMs === undefined ? undefined : Math.min(timeoutMs, IMAGE_LONGPOLL_MAX_MS),
+    }
+    const { data } = await this.http.get<api.ImageCopy>(path, { params, timeout: wait === undefined ? undefined : IMAGE_LONGPOLL_MAX_MS + IMAGE_HOLD_READ_SLACK_MS })
+    return imageCopy(data)
   }
 
   /**

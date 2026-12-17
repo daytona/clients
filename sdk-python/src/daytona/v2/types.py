@@ -79,6 +79,16 @@ class TransferCancelSignal(Protocol):
 #: A sandbox CPU architecture.
 CpuArch = Literal["amd64", "arm64"]
 
+
+@dataclass(frozen=True, kw_only=True)
+class ImageCopy:
+    """One independent destination image. Poll again if status is pending."""
+
+    id: str
+    status: str
+    error: Optional[str] = None
+
+
 #: An image's build status; the API may add values, so any string can appear.
 ImageStatus = Union[Literal["pending", "building", "ready", "failed"], str]
 

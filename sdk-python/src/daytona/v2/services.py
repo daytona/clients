@@ -63,6 +63,7 @@ from ._core import (
     search_timestamp,
     wait_budget_seconds,
 )
+from ._gen.api import ImageCopy as ImageCopyWire
 from ._gen.api import MacReservation as MacReservationWire
 from ._gen.api import MacReservationBatch as MacReservationBatchWire
 from ._gen.api import ReservationPage
@@ -85,6 +86,7 @@ from .types import (
     CreateReservationsBulkRequest,
     Image,
     ImageBuild,
+    ImageCopy,
     JsonObject,
     JsonValue,
     ListResult,
@@ -396,6 +398,69 @@ class AsyncImagesService:
             expect_image,
             lambda image: image.status,
         )
+
+    async def create_copy(
+        self,
+        source_image_id: str,
+        /,
+        *,
+        organization_id: str,
+        source_project_id: str,
+        destination_project_id: str,
+        region_id: str,
+        name: str,
+        idempotency_key: str,
+    ) -> ImageCopy:
+        """Make a one-time copy in another project with an organization key granting copy:images.
+
+        Files and environment values travel with the image. Standard storage charges apply.
+        Neither image follows changes or deletions of the other. Retry with the same UUID.
+        """
+        path = f"/orgs/{_path(organization_id, 'organization_id')}/image-copies"
+        body: JsonObject = {
+            "source_image_id": source_image_id,
+            "source_project_id": source_project_id,
+            "destination_project_id": destination_project_id,
+            "region_id": region_id,
+            "name": name,
+        }
+        headers = {"Idempotency-Key": idempotency_key_text(idempotency_key)}
+        value = await self._transport.send(RequestSpec("POST", path, json_body=body, headers=headers))
+        copy = _expect_model_from_dict(value, ImageCopyWire, "image copy", ImageCopyWire.from_dict)
+        return ImageCopy(id=copy.id, status=copy.status)
+
+    async def get_copy(
+        self,
+        image_id: str,
+        /,
+        *,
+        organization_id: str,
+        destination_project_id: str,
+        region_id: str,
+        wait: Literal["pending", "ready", "failed"] | None = None,
+        timeout_ms: int | None = None,
+    ) -> ImageCopy:
+        """Read a copy or wait once for a status or completion.
+
+        A wait defaults to 30 seconds and caps at 60 seconds. Zero returns immediately.
+        A pending result can be read again. To reuse a failed name, delete the failed
+        image in the destination and use a new idempotency key.
+        """
+        path = f"/orgs/{_path(organization_id, 'organization_id')}/image-copies/{_path(image_id, 'image_id')}"
+        params: JsonObject = {"destination_project_id": destination_project_id, "region_id": region_id}
+        if wait is not None:
+            if wait not in ("pending", "ready", "failed"):
+                raise create_error("invalid image copy wait", 400, "BAD_REQUEST", "SDK")
+            params["wait"] = wait
+        if timeout_ms is not None:
+            if isinstance(timeout_ms, bool) or not isinstance(timeout_ms, int) or timeout_ms < 0:
+                raise create_error("timeout_ms must be a non-negative integer", 400, "BAD_REQUEST", "SDK")
+            params["timeout_ms"] = min(timeout_ms, 60000)
+        value = await self._transport.send(
+            RequestSpec("GET", path, params=params, timeout=65.0 if wait is not None else None)
+        )
+        copy = _expect_model_from_dict(value, ImageCopyWire, "image copy", ImageCopyWire.from_dict)
+        return ImageCopy(id=copy.id, status=copy.status, error=copy.error)
 
     async def promote(self, image_id: str, name: str, /) -> Image:
         """Name an ANONYMOUS image, making it permanent (``PATCH /images/{id}``).

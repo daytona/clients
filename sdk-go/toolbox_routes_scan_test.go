@@ -169,7 +169,7 @@ func routeExpression(expression ast.Expr) (string, bool) {
 	case *ast.Ident:
 		// Only values known to be encoded path IDs may become parameters.
 		switch value.Name {
-		case "segment", "volumeID":
+		case "segment", "volumeID", "orgSegment", "imageSegment":
 			return "{param}", true
 		}
 	case *ast.CallExpr:

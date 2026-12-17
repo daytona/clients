@@ -155,6 +155,7 @@ ROOT_EXPORTS = [
     "IdleOutOfRangeError",
     "Image",
     "ImageBuild",
+    "ImageCopy",
     "ImageBuildCause",
     "ImageBuildChargeStatus",
     "ImageBuildFailedError",

@@ -25,7 +25,7 @@ import (
 // fails when a command covered here sends a request an API key could make.
 var (
 	loginOnlyFamilies   = map[string]bool{"billing": true, "invite": true, "key": true, "member": true, "org": true, "org-key": true, "project": true, "role": true, "service-account": true}
-	loginOnlyExceptions = map[string]bool{"org limits": true, "org region": true, "role list": true}
+	loginOnlyExceptions = map[string]bool{"org limits": true, "org copy-image": true, "org region": true, "role list": true}
 )
 
 const loginOnlyHelp = "Needs a `daytona login` session: an API key (--api-key, DAYTONA_API_KEY, or one saved with `daytona login --token`) is refused before any request."

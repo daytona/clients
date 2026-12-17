@@ -23,6 +23,7 @@ from ..types import (
     CpuArch,
     Image,
     ImageBuild,
+    ImageCopy,
     ListResult,
     MacCatalog,
     MacModel,
@@ -160,6 +161,35 @@ class ImagesService:
             )
         )
 
+    def create_copy(
+        self,
+        source_image_id: str,
+        /,
+        *,
+        organization_id: str,
+        source_project_id: str,
+        destination_project_id: str,
+        region_id: str,
+        name: str,
+        idempotency_key: str,
+    ) -> ImageCopy:
+        """Make a one-time copy in another project with an organization key granting copy:images.
+
+        Files and environment values travel with the image. Standard storage charges apply.
+        Neither image follows changes or deletions of the other. Retry with the same UUID.
+        """
+        return self._bridge.call(
+            lambda: self._impl.create_copy(
+                source_image_id,
+                organization_id=organization_id,
+                source_project_id=source_project_id,
+                destination_project_id=destination_project_id,
+                region_id=region_id,
+                name=name,
+                idempotency_key=idempotency_key,
+            )
+        )
+
     def delete(self, image_id: str, /) -> None:
         """Delete an image by id or name.
 
@@ -215,6 +245,34 @@ class ImagesService:
         read such an image by its ID.
         """
         return self._bridge.call(lambda: self._impl.get(image_id, wait=wait, timeout=timeout))
+
+    def get_copy(
+        self,
+        image_id: str,
+        /,
+        *,
+        organization_id: str,
+        destination_project_id: str,
+        region_id: str,
+        wait: Literal["pending", "ready", "failed"] | None = None,
+        timeout_ms: int | None = None,
+    ) -> ImageCopy:
+        """Read a copy or wait once for a status or completion.
+
+        A wait defaults to 30 seconds and caps at 60 seconds. Zero returns immediately.
+        A pending result can be read again. To reuse a failed name, delete the failed
+        image in the destination and use a new idempotency key.
+        """
+        return self._bridge.call(
+            lambda: self._impl.get_copy(
+                image_id,
+                organization_id=organization_id,
+                destination_project_id=destination_project_id,
+                region_id=region_id,
+                wait=wait,
+                timeout_ms=timeout_ms,
+            )
+        )
 
     def iter(
         self,

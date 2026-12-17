@@ -134,7 +134,7 @@ func joinComma(s []string) string {
 
 func newOrgCmd() *cobra.Command {
 	c := &cobra.Command{Use: "org", Short: "Organizations: list, select, create, rename, delete, leave, limits, regions", GroupID: GroupManagement}
-	c.AddCommand(newOrgRegionCmd())
+	c.AddCommand(newOrgRegionCmd(), newOrgImageCopyCmd())
 	var listFlags pageFlags
 	list := &cobra.Command{
 		Use: "list", Short: "List the organizations you belong to", Args: cobra.NoArgs,

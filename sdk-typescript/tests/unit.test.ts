@@ -4,7 +4,7 @@
  */
 
 import { INTERNAL } from '../src/v2/internal'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import * as nodeFsPromises from 'node:fs/promises'
 import { access, mkdtemp, readFile, readlink, readdir, rm, symlink, writeFile } from 'node:fs/promises'
@@ -3888,6 +3888,24 @@ describe('creation shape', () => {
     expect(createBody.region_id).toBe('region-a')
     expect(createBody).not.toHaveProperty('idle_expiry_seconds')
     await expect(client.createFromBuild(ImageBuilder.fromDockerfile('FROM x'), { target: 'region-a' } as never)).rejects.toThrow(/target/)
+  })
+
+  it('creates and waits for an independent image with the same organization credential', async () => {
+    const client = newClient()
+    const post = jest.spyOn(clientInstance(client), 'post').mockResolvedValue({ data: { id: 'img_dst', status: 'pending' } })
+    const get = jest.spyOn(clientInstance(client), 'get').mockResolvedValue({ data: { id: 'img_dst', status: 'failed', error: 'copy failed' } })
+    const where = { organizationId: 'org', destinationProjectId: 'prod', regionId: 'us' }
+    const idempotencyKey = randomUUID()
+    const copy = await client.images.createCopy('img_src', { ...where, sourceProjectId: 'stage', name: 'app', idempotencyKey })
+    expect(post).toHaveBeenCalledWith('/orgs/org/image-copies', {
+      destination_project_id: 'prod', source_project_id: 'stage', region_id: 'us', source_image_id: 'img_src', name: 'app',
+    }, { headers: { 'Idempotency-Key': idempotencyKey } })
+    expect(copy).toEqual({ id: 'img_dst', status: 'pending', error: null })
+    expect(await client.images.getCopy(copy.id, { ...where, wait: 'ready', timeoutMs: 0 })).toMatchObject({ status: 'failed', error: 'copy failed' })
+    expect(get).toHaveBeenCalledWith('/orgs/org/image-copies/img_dst', {
+      params: { destination_project_id: 'prod', region_id: 'us', wait: 'ready', timeout_ms: 0 }, timeout: 65000,
+    })
+    await expect(client.images.getCopy(copy.id, { ...where, timeoutMs: -1 })).rejects.toMatchObject({ code: 'BAD_REQUEST' })
   })
 
   it('maps image methods to the images surface', async () => {
