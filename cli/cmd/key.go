@@ -6,7 +6,6 @@ package cmd
 import (
 	"context"
 	"strings"
-	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -34,14 +33,14 @@ func newKeyCmd() *cobra.Command {
 		requireScope: func(a *app.App, ctx context.Context) (string, error) {
 			return a.RequireProject(ctx, pickProject(a))
 		},
-		buildMint: func(ctx context.Context, a *app.App, mc *mgmtClient, projectID, name string, permissions []string, expiresAt *time.Time, serviceAccount string) (*api.Raw[gen.ProjectApiKeyWithToken], error) {
-			serviceAccountID, err := resolveKeyServiceAccountID(ctx, a, mc, serviceAccount)
+		buildMint: func(ctx context.Context, a *app.App, mc *mgmtClient, projectID string, in keyMintInput) (*api.Raw[gen.ProjectApiKeyWithToken], error) {
+			serviceAccountID, err := resolveKeyServiceAccountID(ctx, a, mc, in.serviceAccount)
 			if err != nil {
 				return nil, err
 			}
-			req := gen.CreateProjectApiKeyRequest{ProjectPermissions: permissions, ExpiresAt: expiresAt, ServiceAccountId: serviceAccountID}
-			if strings.TrimSpace(name) != "" {
-				req.Name = mgmt.Ref(name)
+			req := gen.CreateProjectApiKeyRequest{ProjectPermissions: in.permissions, ExpiresAt: in.expiresAt, ServiceAccountId: serviceAccountID}
+			if strings.TrimSpace(in.name) != "" {
+				req.Name = mgmt.Ref(in.name)
 			}
 			return mgmt.CreateProjectKey(ctx, mc, projectID, req)
 		},

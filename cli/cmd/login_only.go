@@ -21,11 +21,14 @@ import (
 // in contract/api-openapi.json). loginOnlyExceptions are the commands in
 // those groups that accept an API key, by command path or by the path of a
 // group above them (`org region` covers every organization-region command,
-// whose routes admit an organization API key). TestLoginOnlyCommandsSendOnlyToLoginOnlyOperations
-// fails when a command covered here sends a request an API key could make.
+// whose routes admit an organization API key; `project list` / `get` /
+// `create` / `update` / `use` take one a service account owns). The `key` commands
+// are no family: their routes admit such a key too.
+// TestLoginOnlyCommandsSendOnlyToLoginOnlyOperations fails when a command
+// covered here sends a request an API key could make.
 var (
-	loginOnlyFamilies   = map[string]bool{"billing": true, "invite": true, "key": true, "member": true, "org": true, "org-key": true, "project": true, "role": true, "service-account": true}
-	loginOnlyExceptions = map[string]bool{"org limits": true, "org region": true, "role list": true}
+	loginOnlyFamilies   = map[string]bool{"billing": true, "invite": true, "member": true, "org": true, "org-key": true, "project": true, "role": true, "service-account": true}
+	loginOnlyExceptions = map[string]bool{"org limits": true, "org region": true, "project create": true, "project get": true, "project list": true, "project update": true, "project use": true, "role list": true}
 )
 
 const loginOnlyHelp = "Needs a `daytona login` session: an API key (--api-key, DAYTONA_API_KEY, or one saved with `daytona login --token`) is refused before any request."
