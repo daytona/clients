@@ -22,7 +22,11 @@ type Target struct {
 
 var sandboxIDPlaceholders = []string{"{sandboxId}", "{sandbox_id}"}
 
-func TargetFromDetail(detail genapi.Sandbox) (*Target, error) {
+// TargetFromDetail reads the toolbox and SSH gateway addresses of a sandbox
+// response. configuredAPIURL is the API URL the CLI was configured with
+// (api.Client.ConfiguredURL): a toolbox proxy URL with plain http is used only
+// for a loopback host or when that URL uses http too (api.ServedURLAllowed).
+func TargetFromDetail(detail genapi.Sandbox, configuredAPIURL string) (*Target, error) {
 	toolboxProxyURL := ""
 	if detail.ToolboxProxyUrl != nil {
 		toolboxProxyURL = strings.TrimRight(strings.TrimSpace(*detail.ToolboxProxyUrl), "/")
@@ -33,6 +37,9 @@ func TargetFromDetail(detail genapi.Sandbox) (*Target, error) {
 	toolboxBaseURL, err := scopedToolboxURL(toolboxProxyURL, detail.Id)
 	if err != nil {
 		return nil, err
+	}
+	if !api.ServedURLAllowed(toolboxBaseURL, configuredAPIURL) {
+		return nil, api.ServedURLError("toolbox proxy URL")
 	}
 	target := &Target{
 		Detail:         detail,

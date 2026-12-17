@@ -1592,6 +1592,14 @@ on other (regional) hosts. A build-log endpoint must use HTTPS; plain HTTP is
 accepted only for `localhost`, `127.0.0.1` and `[::1]`. A redirect from a
 build-log endpoint is not followed; it fails the command.
 
+The other URLs the API hands out (a region's API URL, a sandbox's toolbox
+proxy URL, a signed `sandbox cp` file URL, a build-context upload URL) must
+use HTTPS too. Plain HTTP is accepted for `localhost`, `127.0.0.1` and
+`[::1]`, and for any host when the API URL the CLI is configured with uses
+plain HTTP itself (a local or test deployment). Any other URL fails the
+command before a request is sent to it, with an error that names neither the
+URL nor a credential.
+
 `daytona whoami` reports `org_id` and `project_id` only when they are resolved
 IDs; a selection given by name appears in `org_ref` / `project_ref`, and
 `context_resolved` is `false` when a name could not be resolved. With a static

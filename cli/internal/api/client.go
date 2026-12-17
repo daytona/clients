@@ -31,11 +31,17 @@ const Source = "cli"
 
 // Client talks to one API base URL with one credential.
 type Client struct {
-	BaseURL    string
-	Credential string // opaque bearer; empty = unauthenticated
-	HTTP       *http.Client
-	UserAgent  string
-	Version    string // sent as X-Daytona-SDK-Version
+	BaseURL string
+	// ConfiguredURL is the API URL the CLI was configured with (--api-url,
+	// DAYTONA_V2_API_URL, the profile, the default); New sets it to its base
+	// URL. A regional copy (WithBaseURL) keeps it: it decides whether a URL
+	// the API hands out may use plain http (ServedURLAllowed). Empty means
+	// BaseURL.
+	ConfiguredURL string
+	Credential    string // opaque bearer; empty = unauthenticated
+	HTTP          *http.Client
+	UserAgent     string
+	Version       string // sent as X-Daytona-SDK-Version
 	// Source overrides the attribution value for clients embedded in another surface.
 	Source string
 	// Debug, when set, receives one line per request/response.
@@ -57,16 +63,20 @@ type Client struct {
 	// API host they were built for (the MCP server's relay signer).
 	TransportForBase func(base string) http.RoundTripper
 	exchanged        bool
+	// baseErr refuses every request of a copy whose base URL
+	// ServedURLAllowed refuses (WithBaseURL).
+	baseErr error
 }
 
 // New builds a Client with sane timeouts that follows no redirect.
 func New(baseURL, credential, version string) *Client {
 	return &Client{
-		BaseURL:    strings.TrimRight(baseURL, "/"),
-		Credential: credential,
-		HTTP:       &http.Client{Timeout: 60 * time.Second, CheckRedirect: RefuseRedirect},
-		UserAgent:  Source + "/" + version,
-		Version:    version,
+		BaseURL:       strings.TrimRight(baseURL, "/"),
+		ConfiguredURL: strings.TrimRight(baseURL, "/"),
+		Credential:    credential,
+		HTTP:          &http.Client{Timeout: 60 * time.Second, CheckRedirect: RefuseRedirect},
+		UserAgent:     Source + "/" + version,
+		Version:       version,
 	}
 }
 
@@ -144,9 +154,17 @@ func (c *Client) WithTimeoutAtLeast(d time.Duration) *Client {
 }
 
 // WithBaseURL returns a shallow copy targeting another regional API base URL.
+// The base comes from the API (a region's api_base_url, a toolbox proxy URL),
+// so a copy whose base ServedURLAllowed refuses sends no request: each one
+// fails with ServedURLError.
 func (c *Client) WithBaseURL(base string) *Client {
 	cp := *c
+	cp.ConfiguredURL = c.configuredURL()
 	cp.BaseURL = strings.TrimRight(base, "/")
+	cp.baseErr = nil
+	if !ServedURLAllowed(cp.BaseURL, cp.ConfiguredURL) {
+		cp.baseErr = ServedURLError("regional API URL")
+	}
 	if c.TransportForBase != nil {
 		var httpClient http.Client
 		if c.HTTP != nil {
@@ -156,6 +174,19 @@ func (c *Client) WithBaseURL(base string) *Client {
 		cp.HTTP = &httpClient
 	}
 	return &cp
+}
+
+func (c *Client) configuredURL() string {
+	if c.ConfiguredURL != "" {
+		return c.ConfiguredURL
+	}
+	return c.BaseURL
+}
+
+// BaseURLError is the error every request of c fails with before it is
+// sent, or nil: a base URL from WithBaseURL that ServedURLAllowed refuses.
+func (c *Client) BaseURLError() error {
+	return c.baseErr
 }
 
 type APIError struct {
@@ -247,6 +278,9 @@ func (c *Client) StreamNoTimeout(ctx context.Context, method, path string, query
 }
 
 func (c *Client) raw(ctx context.Context, method, path string, query url.Values, headers http.Header, body io.Reader, contentType string, noClientTimeout bool) (*http.Response, error) {
+	if c.baseErr != nil {
+		return nil, c.baseErr
+	}
 	if err := c.CheckCredential(); err != nil {
 		return nil, err
 	}

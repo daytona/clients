@@ -49,7 +49,7 @@ func newSandboxSSHSubcommand() *cobra.Command {
 				return err
 			}
 			apiClient := resolved.Client
-			target, err := toolboxclient.TargetFromDetail(resolved.Detail)
+			target, err := toolboxclient.TargetFromDetail(resolved.Detail, resolved.Client.ConfiguredURL)
 			if err != nil {
 				return err
 			}
