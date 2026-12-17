@@ -99,6 +99,13 @@ describe('toolbox URL from the API', () => {
     expect(requests).toEqual([])
   })
 
+  test.each(['', '/'])('an empty toolboxUrl %j selects the API URL and its check', async (toolboxUrl) => {
+    const { instance, requests } = api(HTTPS_API)
+    const failure = await sandbox(instance, `http://${PUBLIC}/proxy`, toolboxUrl).fs.presignedDownloadUrl('/a').catch((error: unknown) => error)
+    expectRefusal(failure)
+    expect(requests).toEqual([])
+  })
+
   test.each([
     [HTTPS_API, `https://${PUBLIC}/proxy`, undefined, `https://${PUBLIC}/proxy/sbx/files/download`],
     [HTTPS_API, 'http://127.0.0.1:9/proxy', undefined, 'http://127.0.0.1:9/proxy/sbx/files/download'],

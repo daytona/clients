@@ -528,7 +528,8 @@ export class Sandbox {
     // loopback host or under an http API URL); a caller's own `toolboxUrl` is
     // used as given. A refused one fails every request through the transport,
     // before a credential is resolved, while the handle's metadata stays.
-    const refused = this.explicitToolboxUrl === undefined && !apiSuppliedUrlAllowed(toolboxUrl, this.api?.defaults.baseURL)
+    // The same test that picks the URL: an empty override selects the API's.
+    const refused = !this.explicitToolboxUrl && !apiSuppliedUrlAllowed(toolboxUrl, this.api?.defaults.baseURL)
     const ensureOpen = this.httpOptions?.ensureOpen
     // The toolbox is sent a sandbox token only, never the API credential.
     return new HttpTransport(toolboxUrl, this.accessToken, this.requestTimeout, {
