@@ -1,0 +1,38 @@
+sdk-python/tests/test_events.py
+  s_1b9c879b8bedff::t_aaa7c04b9744bf 45,268-317
+  s_1b9c879b8bedff::t_c78eb72de7e6cd 318
+sdk-typescript/tests/events.test.ts
+  s_1b9c879b8bedff::t_7f104de6315d62 321-360
+sdk-python/tests/test_toolbox_url_segment.py
+  s_1b9c879b8bedff::t_a37fabffb62500 1-28
+sdk-typescript/src/v2/events.ts
+  s_1b9c879b8bedff::t_62866254d1f359 451,459,463,467-475,2876-2883,2885
+sdk-typescript/tests/sandbox-route-segments.test.ts
+  s_1b9c879b8bedff::t_a37fabffb62500 1-36
+changelog.d/sdk-url-path-segments.fixed.md
+  s_1b9c879b8bedff::t_6810b679ce0e3e 1-7
+sdk-python/src/daytona/v2/sandbox.py
+  s_1b9c879b8bedff::t_fcc31a4e04d695 3099-3101
+sdk-python/src/daytona/v2/_events.py
+  s_1b9c879b8bedff::t_14034af892fa4d 209,213,216-221,2529-2535
+  s_1b9c879b8bedff::t_d3ebc86ef43ebc 2524-2525
+  s_1b9c879b8bedff::t_1a46a393b214e9 2526-2528
+sdk-typescript/src/v2/Sandbox.ts
+  s_1b9c879b8bedff::t_f6695320a252b2 1309,1327,1337,1350,1366
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "0f3af926fc4a1023eb3f35bceeb32cb64c2bba1a",
+  "prompts": {},
+  "sessions": {
+    "s_1b9c879b8bedff": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c831876ffei4oZnRkeC3ZjPV",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
