@@ -24,9 +24,10 @@ func IsLoopbackHost(host string) bool {
 // the API handed out (a regional API base URL, a toolbox proxy URL, a signed
 // file URL, a build-context part URL): https, or plain http when its host is
 // a loopback host or when the configured API URL itself uses plain http (a
-// local or test deployment).
+// local or test deployment). raw is checked exactly as it will be sent, with
+// no trimming.
 func ServedURLAllowed(raw, configured string) bool {
-	u, err := url.Parse(strings.TrimSpace(raw))
+	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
 		return false
 	}
@@ -37,7 +38,7 @@ func ServedURLAllowed(raw, configured string) bool {
 		if IsLoopbackHost(u.Hostname()) {
 			return true
 		}
-		home, err := url.Parse(strings.TrimSpace(configured))
+		home, err := url.Parse(configured)
 		return err == nil && home.Scheme == "http"
 	}
 	return false

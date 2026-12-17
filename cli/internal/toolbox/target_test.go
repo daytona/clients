@@ -49,18 +49,20 @@ func TestTargetFromDetail_acceptsPlainHTTPOnlyForLoopbackOrHTTPDeployment(t *tes
 	t.Parallel()
 	tests := []struct {
 		proxy, configured string
-		ok                bool
+		// want is the scoped toolbox URL, or "" when the proxy URL is refused.
+		want string
 	}{
-		{"http://192.0.2.1/test-tools", "https://api.example", false},
-		{"http://tb.example/test-tools", "https://api.example", false},
-		{"HTTP://192.0.2.1:8080", "https://api.example", false},
-		{"ftp://tb.example", "https://api.example", false},
-		{"//tb.example/test-tools", "https://api.example", false},
-		{"https://tb.example/test-tools", "https://api.example", true},
-		{"http://127.0.0.1:43123/test-tools", "https://api.example", true},
-		{"http://localhost:43123", "https://api.example", true},
-		{"http://[::1]:43123", "https://api.example", true},
-		{"http://192.0.2.1/test-tools", "http://api.dev.example:3000", true},
+		{"http://192.0.2.1/test-tools", "https://api.example", ""},
+		{"http://tb.example/test-tools", "https://api.example", ""},
+		{"HTTP://192.0.2.1:8080", "https://api.example", ""},
+		{"ftp://tb.example", "https://api.example", ""},
+		{"//tb.example/test-tools", "https://api.example", ""},
+		{"https://tb.example/test-tools", "https://api.example", "https://tb.example/test-tools/sbx"},
+		{"HTTPS://tb.example/test-tools", "https://api.example", "HTTPS://tb.example/test-tools/sbx"},
+		{"http://127.0.0.1:43123/test-tools", "https://api.example", "http://127.0.0.1:43123/test-tools/sbx"},
+		{"http://localhost:43123", "https://api.example", "http://localhost:43123/sbx"},
+		{"http://[::1]:43123", "https://api.example", "http://[::1]:43123/sbx"},
+		{"http://192.0.2.1/test-tools", "http://api.dev.example:3000", "http://192.0.2.1/test-tools/sbx"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.proxy+" via "+tt.configured, func(t *testing.T) {
@@ -69,9 +71,9 @@ func TestTargetFromDetail_acceptsPlainHTTPOnlyForLoopbackOrHTTPDeployment(t *tes
 			// When the CLI builds its toolbox target.
 			target, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", Class: "linux", ToolboxProxyUrl: strPtr(tt.proxy)}, tt.configured)
 			// Then plain http is used only for a loopback host or an http deployment.
-			if tt.ok {
+			if tt.want != "" {
 				require.NoError(t, err)
-				require.NotEmpty(t, target.ToolboxBaseURL)
+				require.Equal(t, tt.want, target.ToolboxBaseURL)
 				return
 			}
 			require.Error(t, err)

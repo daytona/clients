@@ -36,6 +36,8 @@ func TestServedURLAllowed(t *testing.T) {
 		{"//region.example", "https://api.example", false},
 		{"https://", "https://api.example", false},
 		{"https://region.example\x7f", "https://api.example", false},
+		{" https://region.example", "https://api.example", false},
+		{"https://region.example ", "https://api.example", false},
 	}
 	for _, tt := range tests {
 		require.Equal(t, tt.want, ServedURLAllowed(tt.raw, tt.configured), "%q via %q", tt.raw, tt.configured)
