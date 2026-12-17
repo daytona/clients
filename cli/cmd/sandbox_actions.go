@@ -103,9 +103,9 @@ func newSandboxDeleteCommand() *cobra.Command {
 func sandboxActionPersistenceNote(verb string) string {
 	switch verb {
 	case "restart":
-		return "\nThe sandbox stops, keeping its disk, then starts again; running processes and memory are not kept.\n" +
-			"Only a running persistent Linux or Windows sandbox can restart; on any other, the API answers 409 (exit code 6).\n" +
-			"The wait ends when the sandbox is running again after it was seen leaving running.\n" +
+		return "\nA persistent Linux or Windows sandbox stops, keeping its disk, then starts again; the wait ends when it is running again after it was seen leaving running.\n" +
+			"A GPU sandbox that runs in a virtual machine reboots in place instead, keeping its GPUs, address and disk; it stays running, and the wait ends once its toolbox answers again.\n" +
+			"Either way running processes and memory are not kept. On any other sandbox, or one that is not running, the API answers 409 (exit code 6).\n" +
 			"Create a persistent sandbox with `sandbox create --persistent`."
 	case "stop", "start", "pause", "resume", "fork":
 		note := "\nOnly a persistent sandbox can stop, start again, pause, resume or fork (its class decides which of these it supports); on one that is not, the API answers 409 (exit code 6).\n"
@@ -189,6 +189,13 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 			}
 			if a.Globals.NoWait || waitID == "" || waitFor == "" {
 				return printSandboxAfterAction(cmd, resolved, result, waitID, verb)
+			}
+			if verb == "restart" && restartsInPlace(result) {
+				final, err := waitForRebootedSandbox(cmd.Context(), resolved, timeout)
+				if err != nil {
+					return err
+				}
+				return a.Printer().Object(final, sandboxDetailKV(final.V))
 			}
 			if waitFor == "deleted" {
 				detail, waitErr := workload.WaitForSandbox(cmd.Context(), resolved.Client, waitOptions)

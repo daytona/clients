@@ -5,9 +5,11 @@ package cmd
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/cerr"
+	toolboxclient "github.com/daytona/clients/cli/internal/toolbox"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -120,4 +122,78 @@ func TestSandboxRestart_refusalsExitWithConflict(t *testing.T) {
 			require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
 		})
 	}
+}
+
+// A GPU sandbox that runs in a virtual machine reboots in place: the API
+// answers the restart with running once the old guest went down, the sandbox
+// stays running throughout, and the wait ends once its toolbox answers again.
+
+func inPlaceAccepted() toolboxExpectedRequest {
+	return toolboxExpectedRequest{method: http.MethodPost, path: "/sandboxes/" + restartID + "/restart", status: 202, auth: true, response: `{"status":"running","id":"` + restartID + `"}`}
+}
+
+func inPlaceResolve() toolboxExpectedRequest {
+	return toolboxExpectedRequest{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, auth: true, response: toolboxSandboxDetailFixture(restartID, "linux", "running")}
+}
+
+func versionProbe(status int, code string) toolboxExpectedRequest {
+	probe := toolboxExpectedRequest{method: http.MethodGet, path: "/test-tools/" + restartID + "/version", status: status, auth: true}
+	if status == http.StatusOK {
+		probe.response = `{"version":"1.2.3"}`
+	} else {
+		probe.response = `{"code":"` + code + `","message":"proxy says no","source":"DAYTONA_PROXY"}`
+	}
+	return probe
+}
+
+func TestSandboxRestart_inPlaceWaitsUntilTheToolboxAnswers(t *testing.T) {
+	stdout, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusBadGateway, "BAD_GATEWAY"),
+		versionProbe(http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE"),
+		versionProbe(http.StatusOK, ""),
+		inPlaceResolve(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
+func TestSandboxRestart_inPlaceTimesOutWhileTheToolboxIsDown(t *testing.T) {
+	expected := []toolboxExpectedRequest{inPlaceResolve(), inPlaceAccepted()}
+	// 0, 0.5 s and 1 s into a 1.5 s budget; the next would be due at 2 s.
+	for range 3 {
+		expected = append(expected, versionProbe(http.StatusBadGateway, "BAD_GATEWAY"))
+	}
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID, "--timeout", "1500ms"}, expected)
+	require.Error(t, err)
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "waiting for the sandbox's toolbox to answer")
+	var daemon *toolboxclient.DaemonError
+	require.ErrorAs(t, err, &daemon)
+	require.Equal(t, http.StatusBadGateway, daemon.Status)
+}
+
+func TestSandboxRestart_inPlaceRebootThatFailedIsAConflict(t *testing.T) {
+	failed := strings.Replace(toolboxSandboxDetailFixture(restartID, "linux", "failed"), `"status":"failed"`, `"status":"failed","error":"the guest did not boot"`, 1)
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusBadGateway, "BAD_GATEWAY"),
+		versionProbe(http.StatusConflict, "SANDBOX_NOT_RUNNING"),
+		{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, auth: true, response: failed},
+	})
+	require.Error(t, err)
+	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "sandbox "+restartID+" reached failed, not running: the guest did not boot")
+}
+
+func TestSandboxRestart_inPlaceOtherToolboxRefusalsReturnAtOnce(t *testing.T) {
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusNotFound, "NOT_FOUND"),
+	})
+	require.Error(t, err)
+	require.Equal(t, cerr.ExitNotFound, cerr.ExitCode(err))
 }

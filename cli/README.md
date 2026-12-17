@@ -158,8 +158,16 @@ seen leaving `running`; `--no-wait` returns once the restart is accepted.
 `failed`, `lost`, `deleting` or `deleted`, and a return to `stopped` or
 `paused` once a start state was seen, exit with code 6; a start refused or
 failed before a start state was seen, which leaves the sandbox `stopped`, runs
-out `--timeout`. A macOS sandbox, or one that is not persistent or not
-running, is refused with 409 (exit code 6). A suspended organization, or a
+out `--timeout`. A GPU sandbox that runs in a virtual machine reboots in
+place instead, keeping its GPUs, address and disk: the API answers the restart
+with `running`, the sandbox stays `running`, and the wait ends once its
+toolbox answers again (the rebooted guest is up), asking at most every half
+second and backing off to every five seconds while the guest is unreachable.
+A toolbox that answers that the sandbox is not running is checked with one
+read: a status other than `running` (a reboot that failed leaves it `failed`)
+exits with code 6. A macOS sandbox, a GPU sandbox that does not run in a
+virtual machine, or one that is not persistent, not running or already
+restarting, is refused with 409 (exit code 6). A suspended organization, or a
 project at its monthly budget, is refused with 402 (exit code 1).
 When neither a per-create policy nor a project lifecycle default overrides it,
 persistent Linux sandboxes pause after 300 seconds
