@@ -44,6 +44,7 @@ export const PortalIntent = ["sso","dsync"] as const
 export const PortProtocol = ["tcp","udp"] as const
 export const ProcessExitActionKind = ["delete","stop","pause"] as const
 export const ProcessExitActionStatus = ["unset","armed","fired"] as const
+export const ProjectSearchSort = ["name","created_at","updated_at"] as const
 export const RegionStatus = ["active","disabled"] as const
 export const RegistryKind = ["basic","ghcr","gcr","ecr","ecr_role"] as const
 export const SandboxClass = ["linux","gpu","macos"] as const

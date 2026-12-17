@@ -8475,6 +8475,50 @@
         ],
         "type": "object"
       },
+      "ProjectSearchPage": {
+        "description": "A page of matching projects.",
+        "properties": {
+          "next_cursor": {
+            "description": "Continuation token; null on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "projects": {
+            "description": "Matching projects in this page.",
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            },
+            "type": "array"
+          },
+          "total": {
+            "description": "Number of matching projects, exact when `total_relation` is `eq`.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "total_relation": {
+            "$ref": "#/components/schemas/SearchTotalRelation",
+            "description": "Whether total is exact (`eq`) or a lower bound (`gte`)."
+          }
+        },
+        "required": [
+          "projects",
+          "total",
+          "total_relation"
+        ],
+        "type": "object"
+      },
+      "ProjectSearchSort": {
+        "enum": [
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
       "ProjectServiceAccount": {
         "properties": {
           "added_at": {
@@ -22094,7 +22138,8 @@
     },
     "/orgs/{org_id}/projects": {
       "get": {
-        "description": "Non-administrator members see the default project and projects where they have explicit membership.",
+        "deprecated": true,
+        "description": "Deprecated: use `GET /orgs/{org_id}/projects/search` to list the organization's projects. Non-administrator members see the default project and projects where they have explicit membership.",
         "operationId": "list_projects",
         "parameters": [
           {
@@ -22271,6 +22316,217 @@
           }
         ],
         "summary": "Create a project",
+        "tags": [
+          "projects"
+        ]
+      }
+    },
+    "/orgs/{org_id}/projects/search": {
+      "get": {
+        "description": "Searches the organization's projects using the supplied filters. Non-administrator members see the default project and projects where they have explicit membership. Results may be briefly stale after a change.",
+        "operationId": "search_projects",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/OrganizationId"
+          },
+          {
+            "description": "Free text over the project name (a word, a phrase prefix, or any substring, case-insensitive).",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Match this exact project name.",
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Match names starting with this case-sensitive prefix.",
+            "in": "query",
+            "name": "name_prefix",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated project IDs, at most 50.",
+            "in": "query",
+            "name": "ids",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive lower bound on creation time.",
+            "in": "query",
+            "name": "created_start_at",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exclusive upper bound on creation time.",
+            "in": "query",
+            "name": "created_end_at",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Inclusive lower bound on last-modified time.",
+            "in": "query",
+            "name": "updated_start_at",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Exclusive upper bound on last-modified time.",
+            "in": "query",
+            "name": "updated_end_at",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Sort field. Defaults to `name`, which sorts case-insensitively.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProjectSearchSort"
+            }
+          },
+          {
+            "description": "Sort order. Defaults to `asc`.",
+            "in": "query",
+            "name": "order",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SortOrder"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Limit"
+          },
+          {
+            "$ref": "#/components/parameters/Cursor"
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectSearchPage"
+                }
+              }
+            },
+            "description": "The page of matching projects",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "A filter, timestamp, limit, or cursor is invalid (`BAD_REQUEST`). The query string is longer than 12,288 bytes (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Organization not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "501": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Search is not enabled (`SEARCH_NOT_CONFIGURED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Search is temporarily unavailable (`SEARCH_UNAVAILABLE`)",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "user_jwt": [
+              "read:projects"
+            ]
+          }
+        ],
+        "summary": "Search organization projects",
         "tags": [
           "projects"
         ]
