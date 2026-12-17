@@ -545,10 +545,13 @@ describe('a restart in place', () => {
     // Axios reads a 0 ms timeout as none, and a 1 ms floor would let an answer
     // arrive after the deadline: under a millisecond left, the wait ends.
     const { api, sandbox, paths } = await inPlace([VERSION])
+    // Pin the clock so the acceptance and the probe fall in the same millisecond.
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
     try {
       await expect(sandbox.restart({ timeoutSeconds: 0.0005 })).rejects.toBeInstanceOf(RequestTimeoutError)
       expect(paths()).toEqual(['POST /sandboxes/sbx/restart'])
     } finally {
+      now.mockRestore()
       await api.close()
     }
   })
