@@ -84,7 +84,7 @@ func TestProjectServiceAccountAdd_listsOnlyLiveAccounts(t *testing.T) {
 	api.on(http.MethodPost, "/projects/proj-1/service-accounts", http.StatusCreated, map[string]any{"added_service_account_ids": []string{"11111111-1111-1111-1111-111111111111"}})
 	_, stderr, code := runMgmt(t, api, cfgDir(t), "--org", "0000000a-0000-4000-8000-00000000a001", "--project", "proj-1", "project", "service-account", "add", "bot")
 	require.Equal(t, 0, code, stderr)
-	require.Empty(t, api.requests[0].Query)
+	require.Empty(t, findRequest(t, api, http.MethodGet, "/orgs/0000000a-0000-4000-8000-00000000a001/service-accounts").Query)
 }
 
 func TestProjectServiceAccountAdd_reusedNameResolvesToTheLiveAccount(t *testing.T) {

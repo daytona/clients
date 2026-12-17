@@ -38,7 +38,7 @@ func projectTable(ps []gen.Project, active string) output.Table {
 }
 
 func newProjectCmd() *cobra.Command {
-	c := &cobra.Command{Use: "project", Short: "Projects in the selected organization: list, select, create, rename, delete, budget", GroupID: GroupManagement}
+	c := &cobra.Command{Use: "project", Short: "Projects in the selected organization: list, search, select, create, rename, delete, budget", GroupID: GroupManagement}
 	var listFlags pageFlags
 	list := &cobra.Command{
 		Use: "list", Short: "List the projects you can reach in the selected organization", Args: cobra.NoArgs,
@@ -64,6 +64,7 @@ func newProjectCmd() *cobra.Command {
 	}
 	addPageFlags(list, &listFlags)
 	c.AddCommand(list)
+	c.AddCommand(newProjectSearchCmd())
 	c.AddCommand(&cobra.Command{
 		Use: "get [id|name]", Short: "Show one project (default: the selected one)", Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -111,11 +112,7 @@ func newProjectCmd() *cobra.Command {
 				if err != nil {
 					return err
 				}
-				ps, err := mgmt.ListProjects(ctx, mc, org)
-				if err != nil {
-					return err
-				}
-				p, err := mgmt.ResolveProject(ps, args[0])
+				p, err := mgmt.LookupProject(ctx, mc, org, args[0], a.SessionCredential(ctx))
 				if err != nil {
 					return err
 				}
