@@ -1070,9 +1070,11 @@ TypeScript tool).
   (`truncatedHead` on the first page read, or a stream `warning`), each
   channel resynchronizes: every frame that opens an object is a candidate,
   and the oldest that closes at the end of a frame as valid JSON is the next
-  payload; the frames before it are dropped. A payload open past 32 MiB, or
+  payload; the frames before it are dropped. At most 8 candidates are kept
+  per channel (a new one drops the oldest). A payload open past 32 MiB, or
   one that closes before its frame ends, is dropped and its channel
-  resynchronizes the same way. A payload that yields no output or error is
+  resynchronizes the same way; one that ends with its frame past 32 MiB is
+  dropped too. A payload that yields no output or error is
   dropped with a warning (Python `RuntimeWarning`, TS `process.emitWarning`
   code `DAYTONA_INTERPRETER_OUTPUT_DROPPED` where the runtime has it, which
   browsers do not, Go the client's logger).

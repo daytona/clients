@@ -651,7 +651,10 @@ class AsyncInterpreterService:
             if frame.channel in RICH_CHANNELS
             for payload in joiner.push(frame.channel, frame.data)
         ]
-        for channel, payload in [*payloads, *joiner.flush()]:
+        for channel, payload, dropped in [*payloads, *joiner.flush()]:
+            if dropped:
+                warn_dropped_payload(channel, payload, handle.id)
+                continue
             description = "interpreter error" if channel == "error" else "interpreter output"
             decoded = _decode_payload(payload, description)
             if channel == "error":

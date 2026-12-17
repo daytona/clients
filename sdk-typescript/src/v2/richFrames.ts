@@ -22,9 +22,15 @@
  * can begin at a nested object. Each frame that starts an object is then a
  * candidate, and the oldest candidate that closes at the end of a frame as
  * valid JSON puts the channel back in step; the frames before it are one
- * dropped payload. A payload that closes before the end of its frame, or grows
+ * dropped payload. At most `MAX_RESYNC_CANDIDATES` candidates are kept per
+ * channel (a new one drops the oldest), so every frame is scanned a bounded
+ * number of times. A payload that closes before the end of its frame, or grows
  * past `MAX_PAYLOAD_BYTES` (twice the largest output the sandbox writes), is
- * dropped too, and leaves its channel out of step.
+ * dropped too, and leaves its channel out of step; one that ends with its frame
+ * past that size is dropped and leaves its channel in step.
+ *
+ * Every payload the joiner returns says whether the joiner dropped it; the
+ * consumer decodes the others.
  *
  * @internal
  */
@@ -34,8 +40,15 @@ export const RICH_CHANNELS: ReadonlySet<string> = new Set(['display', 'execute_r
 /** The largest payload kept open, in bytes. @internal */
 export const MAX_PAYLOAD_BYTES = 32 * 1024 * 1024
 
-/** One whole rich payload: its channel and its text. @internal */
-export type RichPayload = readonly [channel: string, payload: string]
+/** The most resynchronization candidates kept per channel. @internal */
+export const MAX_RESYNC_CANDIDATES = 8
+
+/**
+ * One payload of a rich channel: its channel, its text, and whether the joiner
+ * left it out (cut short, past `MAX_PAYLOAD_BYTES`, or frames that cannot be
+ * one). @internal
+ */
+export type RichPayload = readonly [channel: string, payload: string, dropped: boolean]
 
 const HEAD = /^[ \t\r\n]*\{[ \t\r\n]*(?:["}]|$)/
 const TRAILING_WHITESPACE = /^[ \t\r\n]*$/
@@ -113,14 +126,17 @@ export class RichFrameJoiner {
     const outOfStep = this.outOfStep.has(channel)
     const head = HEAD.test(data)
     if (state === undefined) {
-      if (!head && !outOfStep) return [[channel, data]]
+      if (!head && !outOfStep) return [[channel, data, false]]
       state = new Channel()
       this.open.set(channel, state)
     }
     const size = encoder.encode(data).length
     state.frames.push(data)
     state.size += size
-    if (head && (outOfStep || state.candidates.length === 0)) state.candidates.push(new Candidate(state.frames.length - 1))
+    if (head && (outOfStep || state.candidates.length === 0)) {
+      state.candidates.push(new Candidate(state.frames.length - 1))
+      if (state.candidates.length > MAX_RESYNC_CANDIDATES) state.candidates.shift()
+    }
     const closes = state.candidates.map((candidate) => [candidate, candidate.feed(data, size)] as const)
     if (!outOfStep) return this.inStep(channel, state, data, closes[0]?.[1] ?? -1)
     return this.resync(channel, state, data, closes)
@@ -129,10 +145,11 @@ export class RichFrameJoiner {
   private inStep(channel: string, state: Channel, data: string, end: number): RichPayload[] {
     if (end < 0 && state.size <= this.maxPayloadBytes) return []
     this.open.delete(channel)
+    const endsWithFrame = end >= 0 && endsFrame(data, end)
     // Grown past any real payload, or closed before the frame ends: the
     // frames that follow may be the rest of something else.
-    if (end < 0 || !endsFrame(data, end)) this.outOfStep.add(channel)
-    return [[channel, state.frames.join('')]]
+    if (!endsWithFrame) this.outOfStep.add(channel)
+    return [[channel, state.frames.join(''), !endsWithFrame || state.size > this.maxPayloadBytes]]
   }
 
   private resync(channel: string, state: Channel, data: string, closes: ReadonlyArray<readonly [Candidate, number]>): RichPayload[] {
@@ -145,8 +162,8 @@ export class RichFrameJoiner {
       if (!isJson(payload)) continue
       this.open.delete(channel)
       this.outOfStep.delete(channel)
-      if (candidate.start > 0) payloads.push([channel, state.frames.slice(0, candidate.start).join('')])
-      payloads.push([channel, payload])
+      if (candidate.start > 0) payloads.push([channel, state.frames.slice(0, candidate.start).join(''), true])
+      payloads.push([channel, payload, candidate.size > this.maxPayloadBytes])
       return payloads
     }
     state.candidates = state.candidates.filter((candidate) => candidate.size <= this.maxPayloadBytes)
@@ -154,22 +171,22 @@ export class RichFrameJoiner {
     if (first !== undefined) {
       if (first.start > 0) {
         const shift = first.start
-        payloads.push([channel, state.frames.slice(0, shift).join('')])
+        payloads.push([channel, state.frames.slice(0, shift).join(''), true])
         state.frames = state.frames.slice(shift)
         state.size = first.size
         for (const candidate of state.candidates) candidate.start -= shift
       }
     } else if (state.size > this.maxPayloadBytes) {
       this.open.delete(channel)
-      payloads.push([channel, state.frames.join('')])
+      payloads.push([channel, state.frames.join(''), true])
     }
     return payloads
   }
 
   /**
    * Retention removed frames before the next one: the payloads still open
-   * cannot complete (returned, to be dropped), and every channel is out of
-   * step until a payload completes on it.
+   * cannot complete (returned, dropped), and every channel is out of step
+   * until a payload completes on it.
    */
   gap(): RichPayload[] {
     const dropped = this.flush()
@@ -177,9 +194,9 @@ export class RichFrameJoiner {
     return dropped
   }
 
-  /** The payloads still incomplete (the log ended, or lost frames). */
+  /** The payloads still incomplete (the log ended, or lost frames), all dropped. */
   flush(): RichPayload[] {
-    const flushed: RichPayload[] = [...this.open].map(([channel, state]) => [channel, state.frames.join('')])
+    const flushed: RichPayload[] = [...this.open].map(([channel, state]) => [channel, state.frames.join(''), true])
     this.open.clear()
     return flushed
   }
@@ -192,7 +209,7 @@ export class RichFrameJoiner {
  */
 export function droppedPayloadMessage(channel: string, payload: string, processId: string): string {
   const size = encoder.encode(payload).length
-  return `interpreter output dropped: ${size} bytes on channel ${channel} from process ${processId} could not be decoded (cut short, or not an output object)`
+  return `interpreter output dropped: ${size} bytes on channel ${channel} from process ${processId} (cut short, larger than 32 MiB, or not an output object)`
 }
 
 const runtime: typeof globalThis = globalThis

@@ -28,10 +28,16 @@ import (
 // tail of a payload whose head is gone, and a tail can begin at a nested
 // object. Each frame that starts an object is then a candidate, and the oldest
 // candidate that closes at the end of a frame as valid JSON puts the channel
-// back in step; the frames before it are one dropped payload. A payload that
+// back in step; the frames before it are one dropped payload. At most
+// richMaxCandidates candidates are kept per channel (a new one drops the
+// oldest), so every frame is scanned a bounded number of times. A payload that
 // closes before the end of its frame, or grows past richMaxPayloadBytes (twice
 // the largest output the sandbox writes), is dropped too, and leaves its
-// channel out of step.
+// channel out of step; one that ends with its frame past that size is dropped
+// and leaves its channel in step.
+//
+// Every payload the joiner returns says whether the joiner dropped it; the
+// consumer decodes the others.
 type richFrameJoiner struct {
 	open      map[LogChannel]*richChannel
 	order     []LogChannel
@@ -43,13 +49,19 @@ type richFrameJoiner struct {
 // richMaxPayloadBytes is the largest payload kept open.
 const richMaxPayloadBytes = 32 * 1024 * 1024
 
+// richMaxCandidates is the most resynchronization candidates kept per channel.
+const richMaxCandidates = 8
+
 var richHead = regexp.MustCompile(`^[ \t\r\n]*\{[ \t\r\n]*(?:["}]|$)`)
 
 var richChannels = []LogChannel{LogChannelDisplay, LogChannelExecuteResult, LogChannelError}
 
+// richPayload is one payload of a rich channel; dropped when the joiner left
+// it out (cut short, past richMaxPayloadBytes, or frames that cannot be one).
 type richPayload struct {
 	channel LogChannel
 	data    string
+	dropped bool
 }
 
 type richChannel struct {
@@ -131,6 +143,9 @@ func (j *richFrameJoiner) push(channel LogChannel, data string) []richPayload {
 	state.size += len(data)
 	if head && (outOfStep || len(state.candidates) == 0) {
 		state.candidates = append(state.candidates, &richCandidate{start: len(state.frames) - 1})
+		if len(state.candidates) > richMaxCandidates {
+			state.candidates = slices.Delete(state.candidates, 0, 1)
+		}
 	}
 	closes := make([]int, len(state.candidates))
 	for index, candidate := range state.candidates {
@@ -151,12 +166,14 @@ func (j *richFrameJoiner) inStep(channel LogChannel, state *richChannel, data st
 		return nil
 	}
 	j.drop(channel)
-	if end < 0 || !richEndsFrame(data, end) {
+	endsFrame := end >= 0 && richEndsFrame(data, end)
+	if !endsFrame {
 		// Grown past any real payload, or closed before the frame ends: the
 		// frames that follow may be the rest of something else.
 		j.setOutOfStep(channel, true)
 	}
-	return []richPayload{{channel: channel, data: strings.Join(state.frames, "")}}
+	dropped := !endsFrame || state.size > j.limit()
+	return []richPayload{{channel: channel, data: strings.Join(state.frames, ""), dropped: dropped}}
 }
 
 func (j *richFrameJoiner) resync(channel LogChannel, state *richChannel, data string, closes []int) []richPayload {
@@ -179,9 +196,9 @@ func (j *richFrameJoiner) resync(channel LogChannel, state *richChannel, data st
 		j.setOutOfStep(channel, false)
 		if candidate.start > 0 {
 			dropped := strings.Join(state.frames[:candidate.start], "")
-			payloads = append(payloads, richPayload{channel: channel, data: dropped})
+			payloads = append(payloads, richPayload{channel: channel, data: dropped, dropped: true})
 		}
-		return append(payloads, richPayload{channel: channel, data: payload})
+		return append(payloads, richPayload{channel: channel, data: payload, dropped: candidate.size > j.limit()})
 	}
 	limit := j.limit()
 	state.candidates = slices.DeleteFunc(remaining, func(candidate *richCandidate) bool {
@@ -189,7 +206,8 @@ func (j *richFrameJoiner) resync(channel LogChannel, state *richChannel, data st
 	})
 	if len(state.candidates) > 0 {
 		if shift := state.candidates[0].start; shift > 0 {
-			payloads = append(payloads, richPayload{channel: channel, data: strings.Join(state.frames[:shift], "")})
+			dropped := strings.Join(state.frames[:shift], "")
+			payloads = append(payloads, richPayload{channel: channel, data: dropped, dropped: true})
 			state.frames = slices.Clone(state.frames[shift:])
 			state.size = state.candidates[0].size
 			for _, candidate := range state.candidates {
@@ -198,7 +216,7 @@ func (j *richFrameJoiner) resync(channel LogChannel, state *richChannel, data st
 		}
 	} else if state.size > limit {
 		j.drop(channel)
-		payloads = append(payloads, richPayload{channel: channel, data: strings.Join(state.frames, "")})
+		payloads = append(payloads, richPayload{channel: channel, data: strings.Join(state.frames, ""), dropped: true})
 	}
 	return payloads
 }
@@ -220,8 +238,8 @@ func (j *richFrameJoiner) drop(channel LogChannel) {
 }
 
 // gap records that retention removed frames before the next one: the payloads
-// still open cannot complete (returned, to be dropped), and every channel is
-// out of step until a payload completes on it.
+// still open cannot complete (returned, dropped), and every channel is out of
+// step until a payload completes on it.
 func (j *richFrameJoiner) gap() []richPayload {
 	dropped := j.flush()
 	for _, channel := range richChannels {
@@ -230,11 +248,13 @@ func (j *richFrameJoiner) gap() []richPayload {
 	return dropped
 }
 
-// flush returns the payloads still incomplete (the log ended, or lost frames).
+// flush returns the payloads still incomplete (the log ended, or lost frames),
+// all dropped.
 func (j *richFrameJoiner) flush() []richPayload {
 	flushed := make([]richPayload, 0, len(j.order))
 	for _, channel := range j.order {
-		flushed = append(flushed, richPayload{channel: channel, data: strings.Join(j.open[channel].frames, "")})
+		data := strings.Join(j.open[channel].frames, "")
+		flushed = append(flushed, richPayload{channel: channel, data: data, dropped: true})
 	}
 	j.open, j.order = nil, nil
 	return flushed
@@ -245,7 +265,7 @@ func (j *richFrameJoiner) flush() []richPayload {
 // are its attributes (the Python and TypeScript SDKs put them in the warning
 // text).
 const droppedPayloadWarning = "interpreter output dropped: " +
-	"a payload could not be decoded (cut short, or not an output object)"
+	"a payload was cut short, larger than 32 MiB, or not an output object"
 
 // The attribute keys of droppedPayloadWarning.
 const (

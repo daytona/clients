@@ -135,7 +135,7 @@ func richRunRoutes(t *testing.T, routes map[string]http.HandlerFunc, options *Ru
 		}
 		require.NoError(t, json.Unmarshal([]byte(line), &record))
 		require.Equal(t, "WARN", record.Level)
-		require.Equal(t, "interpreter output dropped: a payload could not be decoded (cut short, or not an output object)", record.Msg)
+		require.Equal(t, "interpreter output dropped: a payload was cut short, larger than 32 MiB, or not an output object", record.Msg)
 		warnings = append(warnings, record.richDropped)
 	}
 	return result, warnings
@@ -334,40 +334,71 @@ func TestRunCode_whenRichPayloadIsNotAnOutputObject(t *testing.T) {
 func TestRichFrameJoiner_whenPayloadPassesSizeLimit(t *testing.T) {
 	joiner := richFrameJoiner{maxPayload: 10}
 	require.Empty(t, joiner.push(LogChannelDisplay, `{"a":"`))
-	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"xxxxxx`}}, joiner.push(LogChannelDisplay, "xxxxxx"))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"xxxxxx`, true}}, joiner.push(LogChannelDisplay, "xxxxxx"))
 	// Out of step: a tail starting with `{` is a candidate, not a payload,
 	// until a frame completes as JSON.
 	require.Empty(t, joiner.push(LogChannelDisplay, `{"}`))
-	require.Equal(t, []richPayload{{LogChannelDisplay, `{"}`}, {LogChannelDisplay, `{"b":1}`}}, joiner.push(LogChannelDisplay, `{"b":1}`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"}`, true}, {LogChannelDisplay, `{"b":1}`, false}},
+		joiner.push(LogChannelDisplay, `{"b":1}`))
 	require.Empty(t, joiner.push(LogChannelDisplay, `{"c":"`))
-	require.Equal(t, []richPayload{{LogChannelDisplay, `{"c":"`}}, joiner.flush())
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"c":"`, true}}, joiner.flush())
+}
+
+func TestRichFrameJoiner_whenPayloadEndsPastSizeLimit(t *testing.T) {
+	joiner := richFrameJoiner{maxPayload: 10}
+	// Crossing the limit on its last frame: dropped, and the channel stays in step.
+	require.Empty(t, joiner.push(LogChannelDisplay, `{"a":"`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"xxxx"}`, true}}, joiner.push(LogChannelDisplay, `xxxx"}`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"b":1}`, false}}, joiner.push(LogChannelDisplay, `{"b":1}`))
+	// The same after a gap, on the frame that puts the channel back in step.
+	require.Empty(t, joiner.gap())
+	require.Empty(t, joiner.push(LogChannelDisplay, `{"c":"`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"c":"xxxx"}`, true}}, joiner.push(LogChannelDisplay, `xxxx"}`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"d":1}`, false}}, joiner.push(LogChannelDisplay, `{"d":1}`))
+}
+
+func TestRichFrameJoiner_whenCandidatesPassLimit(t *testing.T) {
+	var joiner richFrameJoiner
+	joiner.gap()
+	head := `{"k":`
+	for range richMaxCandidates {
+		require.Empty(t, joiner.push(LogChannelDisplay, head))
+	}
+	// One more candidate than the limit: the oldest frame cannot be a payload
+	// any more and is dropped.
+	require.Equal(t, []richPayload{{LogChannelDisplay, head, true}}, joiner.push(LogChannelDisplay, head))
+	require.Equal(t, []richPayload{
+		{LogChannelDisplay, strings.Repeat(head, richMaxCandidates), true},
+		{LogChannelDisplay, `{"z":1}`, false},
+	}, joiner.push(LogChannelDisplay, `{"z":1}`))
 }
 
 func TestRichFrameJoiner_whenPayloadClosesBeforeFrameEnds(t *testing.T) {
 	var joiner richFrameJoiner
-	require.Equal(t, []richPayload{{LogChannelError, `{"a":1} {"b"`}}, joiner.push(LogChannelError, `{"a":1} {"b"`))
+	require.Equal(t, []richPayload{{LogChannelError, `{"a":1} {"b"`, true}}, joiner.push(LogChannelError, `{"a":1} {"b"`))
 	require.Empty(t, joiner.push(LogChannelError, "tail"))
-	require.Equal(t, []richPayload{{LogChannelError, "tail"}, {LogChannelError, `{"c":2}`}}, joiner.push(LogChannelError, `{"c":2}`))
-	require.Equal(t, []richPayload{{LogChannelError, "  "}}, joiner.push(LogChannelError, "  "))
+	require.Equal(t, []richPayload{{LogChannelError, "tail", true}, {LogChannelError, `{"c":2}`, false}},
+		joiner.push(LogChannelError, `{"c":2}`))
+	require.Equal(t, []richPayload{{LogChannelError, "  ", false}}, joiner.push(LogChannelError, "  "))
 }
 
 func TestRichFrameJoiner_whenGap(t *testing.T) {
 	var joiner richFrameJoiner
 	require.Empty(t, joiner.push(LogChannelDisplay, `{"a":"x`))
-	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"x`}}, joiner.gap())
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"x`, true}}, joiner.gap())
 	require.Empty(t, joiner.push(LogChannelExecuteResult, "rest of it"))
-	require.Equal(t, []richPayload{{LogChannelExecuteResult, "rest of it"}, {LogChannelExecuteResult, `{"b":2}`}},
+	require.Equal(t, []richPayload{{LogChannelExecuteResult, "rest of it", true}, {LogChannelExecuteResult, `{"b":2}`, false}},
 		joiner.push(LogChannelExecuteResult, `{"b":2}`))
-	require.Equal(t, []richPayload{{LogChannelDisplay, `{"c":3}`}}, joiner.push(LogChannelDisplay, `{"c":3}`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"c":3}`, false}}, joiner.push(LogChannelDisplay, `{"c":3}`))
 }
 
 func TestRichFrameJoiner_completesPayloadsInOrderPerChannel(t *testing.T) {
 	var joiner richFrameJoiner
 	require.Empty(t, joiner.push(LogChannelDisplay, `{"a":"x`))
 	require.Empty(t, joiner.push(LogChannelError, `{"ename":`))
-	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"x\""}`}}, joiner.push(LogChannelDisplay, `\""}`))
-	require.Equal(t, []richPayload{{LogChannelDisplay, "  "}}, joiner.push(LogChannelDisplay, "  "))
-	require.Equal(t, []richPayload{{LogChannelError, `{"ename":`}}, joiner.flush())
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"x\""}`, false}}, joiner.push(LogChannelDisplay, `\""}`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, "  ", false}}, joiner.push(LogChannelDisplay, "  "))
+	require.Equal(t, []richPayload{{LogChannelError, `{"ename":`, true}}, joiner.flush())
 	require.Empty(t, joiner.flush())
 }
 

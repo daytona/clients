@@ -312,7 +312,11 @@ async function collectResult(
   // cursor fails instead.)
   if (pages[0]?.truncatedHead === true) joiner.gap()
   const payloads = logs.flatMap((frame) => RICH_CHANNELS.has(frame.channel) ? joiner.push(frame.channel, frame.data) : [])
-  for (const [channel, payload] of [...payloads, ...joiner.flush()]) {
+  for (const [channel, payload, dropped] of [...payloads, ...joiner.flush()]) {
+    if (dropped) {
+      warnDroppedPayload(channel, payload, handle.id)
+      continue
+    }
     const parsed = parseJsonRecord(payload, channel === 'error' ? 'interpreter error' : 'interpreter output')
     const output = parsed === undefined || channel === 'error' ? undefined : interpreterOutputFrom(parsed, channel === 'execute_result')
     if (parsed !== undefined && channel === 'error') error = interpreterErrorFrom(parsed)

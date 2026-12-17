@@ -17,7 +17,7 @@ import warnings
 import pytest
 
 from daytona.v2._core import RequestSpec
-from daytona.v2._rich_frames import RichFrameJoiner
+from daytona.v2._rich_frames import MAX_RESYNC_CANDIDATES, RichFrameJoiner
 from daytona.v2.interpreter import AsyncInterpreterService
 from daytona.v2.process import AsyncProcessService
 from daytona.v2.types import InterpreterResult
@@ -94,7 +94,7 @@ async def _run(
 def _dropped(size: int, channel: str = "display") -> str:
     return (
         f"interpreter output dropped: {size} bytes on channel {channel} from process proc-1 "
-        "could not be decoded (cut short, or not an output object)"
+        "(cut short, larger than 32 MiB, or not an output object)"
     )
 
 
@@ -281,39 +281,67 @@ def test_the_joiner_completes_payloads_in_order_per_channel() -> None:
     joiner = RichFrameJoiner()
     assert joiner.push("display", '{"a":"x') == []
     assert joiner.push("error", '{"ename":') == []
-    assert joiner.push("display", '\\""}') == [("display", '{"a":"x\\""}')]
-    assert joiner.push("display", "  ") == [("display", "  ")]
-    assert joiner.flush() == [("error", '{"ename":')]
+    assert joiner.push("display", '\\""}') == [("display", '{"a":"x\\""}', False)]
+    assert joiner.push("display", "  ") == [("display", "  ", False)]
+    assert joiner.flush() == [("error", '{"ename":', True)]
     assert joiner.flush() == []
 
 
 def test_a_payload_past_the_size_limit_is_dropped_and_the_channel_resynchronizes() -> None:
     joiner = RichFrameJoiner(max_payload_bytes=10)
     assert joiner.push("display", '{"a":"') == []
-    assert joiner.push("display", "xxxxxx") == [("display", '{"a":"xxxxxx')]
+    assert joiner.push("display", "xxxxxx") == [("display", '{"a":"xxxxxx', True)]
     # Out of step: a tail starting with `{` is a candidate, not a payload,
     # until a frame completes as JSON.
     assert joiner.push("display", '{"}') == []
-    assert joiner.push("display", '{"b":1}') == [("display", '{"}'), ("display", '{"b":1}')]
+    assert joiner.push("display", '{"b":1}') == [("display", '{"}', True), ("display", '{"b":1}', False)]
     assert joiner.push("display", '{"c":"') == []
-    assert joiner.flush() == [("display", '{"c":"')]
+    assert joiner.flush() == [("display", '{"c":"', True)]
+
+
+def test_a_payload_that_ends_past_the_size_limit_is_dropped_whichever_frame_crosses_it() -> None:
+    joiner = RichFrameJoiner(max_payload_bytes=10)
+    # Crossing the limit on its last frame: dropped, and the channel stays in step.
+    assert joiner.push("display", '{"a":"') == []
+    assert joiner.push("display", 'xxxx"}') == [("display", '{"a":"xxxx"}', True)]
+    assert joiner.push("display", '{"b":1}') == [("display", '{"b":1}', False)]
+    # The same after a gap, on the frame that puts the channel back in step.
+    assert joiner.gap() == []
+    assert joiner.push("display", '{"c":"') == []
+    assert joiner.push("display", 'xxxx"}') == [("display", '{"c":"xxxx"}', True)]
+    assert joiner.push("display", '{"d":1}') == [("display", '{"d":1}', False)]
+
+
+def test_after_a_gap_a_new_candidate_past_the_limit_drops_the_oldest() -> None:
+    joiner = RichFrameJoiner()
+    joiner.gap()
+    head = '{"k":'
+    for _ in range(MAX_RESYNC_CANDIDATES):
+        assert joiner.push("display", head) == []
+    # One more candidate than the limit: the oldest frame cannot be a payload
+    # any more and is dropped.
+    assert joiner.push("display", head) == [("display", head, True)]
+    assert joiner.push("display", '{"z":1}') == [
+        ("display", head * MAX_RESYNC_CANDIDATES, True),
+        ("display", '{"z":1}', False),
+    ]
 
 
 def test_a_payload_closed_before_its_frame_ends_puts_the_channel_out_of_step() -> None:
     joiner = RichFrameJoiner()
-    assert joiner.push("error", '{"a":1} {"b"') == [("error", '{"a":1} {"b"')]
+    assert joiner.push("error", '{"a":1} {"b"') == [("error", '{"a":1} {"b"', True)]
     assert joiner.push("error", "tail") == []
-    assert joiner.push("error", '{"c":2}') == [("error", "tail"), ("error", '{"c":2}')]
-    assert joiner.push("error", "  ") == [("error", "  ")]
+    assert joiner.push("error", '{"c":2}') == [("error", "tail", True), ("error", '{"c":2}', False)]
+    assert joiner.push("error", "  ") == [("error", "  ", False)]
 
 
 def test_a_gap_drops_the_open_payloads_and_every_channel_resynchronizes() -> None:
     joiner = RichFrameJoiner()
     assert joiner.push("display", '{"a":"x') == []
-    assert joiner.gap() == [("display", '{"a":"x')]
+    assert joiner.gap() == [("display", '{"a":"x', True)]
     assert joiner.push("execute_result", "rest of it") == []
     assert joiner.push("execute_result", '{"b":2}') == [
-        ("execute_result", "rest of it"),
-        ("execute_result", '{"b":2}'),
+        ("execute_result", "rest of it", True),
+        ("execute_result", '{"b":2}', False),
     ]
-    assert joiner.push("display", '{"c":3}') == [("display", '{"c":3}')]
+    assert joiner.push("display", '{"c":3}') == [("display", '{"c":3}', False)]

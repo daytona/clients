@@ -9,7 +9,7 @@
 
 import { InterpreterService } from '../src/v2/Interpreter'
 import { INTERNAL } from '../src/v2/internal'
-import { RichFrameJoiner } from '../src/v2/richFrames'
+import { MAX_RESYNC_CANDIDATES, RichFrameJoiner } from '../src/v2/richFrames'
 import type { InterpreterResult } from '../src/v2/types'
 import type * as toolbox from '../src/v2/gen/toolbox-types'
 
@@ -78,7 +78,7 @@ function bytes(frames: readonly Frame[]): number {
 }
 
 function dropped(size: number, channel = 'display'): string {
-  return `interpreter output dropped: ${size} bytes on channel ${channel} from process proc-1 could not be decoded (cut short, or not an output object)`
+  return `interpreter output dropped: ${size} bytes on channel ${channel} from process proc-1 (cut short, larger than 32 MiB, or not an output object)`
 }
 
 let warnings: string[]
@@ -219,38 +219,65 @@ describe('interpreter rich outputs split across log frames', () => {
     const joiner = new RichFrameJoiner()
     expect(joiner.push('display', '{"a":"x')).toEqual([])
     expect(joiner.push('error', '{"ename":')).toEqual([])
-    expect(joiner.push('display', '\\""}')).toEqual([['display', '{"a":"x\\""}']])
-    expect(joiner.push('display', '  ')).toEqual([['display', '  ']])
-    expect(joiner.flush()).toEqual([['error', '{"ename":']])
+    expect(joiner.push('display', '\\""}')).toEqual([['display', '{"a":"x\\""}', false]])
+    expect(joiner.push('display', '  ')).toEqual([['display', '  ', false]])
+    expect(joiner.flush()).toEqual([['error', '{"ename":', true]])
     expect(joiner.flush()).toEqual([])
   })
 
   it('drop a payload past the size limit and resynchronize the channel', () => {
     const joiner = new RichFrameJoiner(10)
     expect(joiner.push('display', '{"a":"')).toEqual([])
-    expect(joiner.push('display', 'xxxxxx')).toEqual([['display', '{"a":"xxxxxx']])
+    expect(joiner.push('display', 'xxxxxx')).toEqual([['display', '{"a":"xxxxxx', true]])
     // Out of step: a tail starting with `{` is a candidate, not a payload,
     // until a frame completes as JSON.
     expect(joiner.push('display', '{"}')).toEqual([])
-    expect(joiner.push('display', '{"b":1}')).toEqual([['display', '{"}'], ['display', '{"b":1}']])
+    expect(joiner.push('display', '{"b":1}')).toEqual([['display', '{"}', true], ['display', '{"b":1}', false]])
     expect(joiner.push('display', '{"c":"')).toEqual([])
-    expect(joiner.flush()).toEqual([['display', '{"c":"']])
+    expect(joiner.flush()).toEqual([['display', '{"c":"', true]])
+  })
+
+  it('drop a payload that ends past the size limit, whichever frame crosses it', () => {
+    const joiner = new RichFrameJoiner(10)
+    // Crossing the limit on its last frame: dropped, and the channel stays in step.
+    expect(joiner.push('display', '{"a":"')).toEqual([])
+    expect(joiner.push('display', 'xxxx"}')).toEqual([['display', '{"a":"xxxx"}', true]])
+    expect(joiner.push('display', '{"b":1}')).toEqual([['display', '{"b":1}', false]])
+    // The same after a gap, on the frame that puts the channel back in step.
+    expect(joiner.gap()).toEqual([])
+    expect(joiner.push('display', '{"c":"')).toEqual([])
+    expect(joiner.push('display', 'xxxx"}')).toEqual([['display', '{"c":"xxxx"}', true]])
+    expect(joiner.push('display', '{"d":1}')).toEqual([['display', '{"d":1}', false]])
+  })
+
+  it('drop the oldest candidate after a gap when a new one passes the limit', () => {
+    const joiner = new RichFrameJoiner()
+    joiner.gap()
+    const head = '{"k":'
+    for (let index = 0; index < MAX_RESYNC_CANDIDATES; index++) expect(joiner.push('display', head)).toEqual([])
+    // One more candidate than the limit: the oldest frame cannot be a payload
+    // any more and is dropped.
+    expect(joiner.push('display', head)).toEqual([['display', head, true]])
+    expect(joiner.push('display', '{"z":1}')).toEqual([
+      ['display', head.repeat(MAX_RESYNC_CANDIDATES), true],
+      ['display', '{"z":1}', false],
+    ])
   })
 
   it('put a channel out of step when a payload closes before its frame ends', () => {
     const joiner = new RichFrameJoiner()
-    expect(joiner.push('error', '{"a":1} {"b"')).toEqual([['error', '{"a":1} {"b"']])
+    expect(joiner.push('error', '{"a":1} {"b"')).toEqual([['error', '{"a":1} {"b"', true]])
     expect(joiner.push('error', 'tail')).toEqual([])
-    expect(joiner.push('error', '{"c":2}')).toEqual([['error', 'tail'], ['error', '{"c":2}']])
-    expect(joiner.push('error', '  ')).toEqual([['error', '  ']])
+    expect(joiner.push('error', '{"c":2}')).toEqual([['error', 'tail', true], ['error', '{"c":2}', false]])
+    expect(joiner.push('error', '  ')).toEqual([['error', '  ', false]])
   })
 
   it('drop the open payloads at a gap and resynchronize every channel', () => {
     const joiner = new RichFrameJoiner()
     expect(joiner.push('display', '{"a":"x')).toEqual([])
-    expect(joiner.gap()).toEqual([['display', '{"a":"x']])
+    expect(joiner.gap()).toEqual([['display', '{"a":"x', true]])
     expect(joiner.push('execute_result', 'rest of it')).toEqual([])
-    expect(joiner.push('execute_result', '{"b":2}')).toEqual([['execute_result', 'rest of it'], ['execute_result', '{"b":2}']])
-    expect(joiner.push('display', '{"c":3}')).toEqual([['display', '{"c":3}']])
+    expect(joiner.push('execute_result', '{"b":2}')).toEqual([['execute_result', 'rest of it', true], ['execute_result', '{"b":2}', false]])
+    expect(joiner.push('display', '{"c":3}')).toEqual([['display', '{"c":3}', false]])
   })
 })

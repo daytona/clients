@@ -66,6 +66,10 @@ func (o *runCodeOutput) append(frame LogFrame) error {
 // appendRich delivers one whole rich payload; one that yields no output or
 // error is dropped with a warning.
 func (o *runCodeOutput) appendRich(payload richPayload) error {
+	if payload.dropped {
+		o.warnDropped(payload)
+		return nil
+	}
 	var delivered bool
 	var err error
 	if payload.channel == LogChannelError {
