@@ -353,6 +353,43 @@ def test_the_dotenv_warning_names_remedies_that_work_under_the_root(
     assert "pass `api_url` to `DaytonaConfig`" not in messages[0]
 
 
+def _v0_bearer(
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]], monkeypatch: pytest.MonkeyPatch
+) -> str:
+    """The Authorization header `.v0` sends when the root is given no credential."""
+    from daytona import Daytona
+
+    api_url, seen = v0_api
+    monkeypatch.setenv("DAYTONA_V0_API_URL", api_url)
+    HEADERS.clear()
+    with Daytona() as root, pytest.raises(v0.DaytonaError):
+        root.v0.create(v0.CreateSandboxFromSnapshotParams(), timeout=5)
+    path = next(path for method, path, _ in seen if method == "POST" and path.startswith("/sandbox"))
+    return HEADERS[path]["authorization"]
+
+
+def test_a_credential_in_the_environment_wins_over_one_in_dotenv(
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".env").write_text("DAYTONA_API_KEY=dtn_from_dotenv\n")
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("DAYTONA_API_KEY", raising=False)
+    monkeypatch.setenv("DAYTONA_JWT_TOKEN", "jwt-from-env")
+    monkeypatch.setenv("DAYTONA_ORGANIZATION_ID", "org-from-env")
+    assert _v0_bearer(v0_api, monkeypatch) == "Bearer jwt-from-env"
+
+
+def test_an_empty_dotenv_local_value_does_not_hide_dotenv(
+    v0_api: tuple[str, list[tuple[str, str, dict[str, object]]]], tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    (tmp_path / ".env.local").write_text("DAYTONA_API_KEY=\n")
+    (tmp_path / ".env").write_text("DAYTONA_API_KEY=dtn_from_dotenv\n")
+    monkeypatch.chdir(tmp_path)
+    for name in ("DAYTONA_API_KEY", "DAYTONA_JWT_TOKEN", "DAYTONA_ORGANIZATION_ID"):
+        monkeypatch.delenv(name, raising=False)
+    assert _v0_bearer(v0_api, monkeypatch) == "Bearer dtn_from_dotenv"
+
+
 _OBJECT_STORAGE = [
     ("daytona.v0._sync.object_storage", "ObjectStorage"),
     ("daytona.v0._async.object_storage", "AsyncObjectStorage"),
