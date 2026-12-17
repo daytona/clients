@@ -27,10 +27,11 @@ import (
 const testLoginBearer = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl" // gitleaks:allow
 
 // bearerFor is the static bearer a test passes for the command args name:
-// testLoginBearer for a login-only command, else the API key "k".
+// testLoginBearer for a login-only command or one that takes a login session
+// or an organization API key, else the API key "k".
 func bearerFor(args []string) string {
 	c, _, err := NewRoot(io.Discard, io.Discard).Find(args)
-	if err == nil && isLoginOnly(c) {
+	if err == nil && (isLoginOnly(c) || takesOrgKeyOnly(c)) {
 		return testLoginBearer
 	}
 	return "k"

@@ -132,6 +132,12 @@ func newProjectCmd() *cobra.Command {
 			err = a.Store.Update(func(c *config.Config, _ *config.Credentials) (bool, bool, error) {
 				p, ok := c.Profile(a.Profile.Name)
 				if !ok {
+					if a.HasExplicitCredential() {
+						// The selection is saved in a profile, which an
+						// --api-key / DAYTONA_API_KEY run may not have.
+						return false, false, cerr.Usage("`daytona project use` saves the selection in a profile, and profile %q does not exist", a.Profile.Name).
+							WithHint("save the key with `daytona login --token`, or pass --project (or DAYTONA_PROJECT) on each command")
+					}
 					return false, false, cerr.New(cerr.ExitAuth, "not logged in").WithHint("run `daytona login`")
 				}
 				if p.OrgID == "" {

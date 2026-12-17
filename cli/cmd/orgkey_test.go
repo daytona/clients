@@ -141,6 +141,7 @@ func TestOrgKeyMint_unavailableCatalogLeavesTheCheckToTheAPI(t *testing.T) {
 		created bool
 	}{
 		{500, "INTERNAL_ERROR", true},
+		{400, "BAD_REQUEST", true},
 		{404, "NOT_FOUND", true},
 		{429, "RATE_LIMITED", true},
 		{401, "UNAUTHORIZED", false},
@@ -268,9 +269,12 @@ func TestServiceAccountOrgKeyDrivesProjectAndKeyCommands(t *testing.T) {
 	require.Len(t, f.requests, 4)
 }
 
-// A static credential those commands refuse (a project API key) gets a 401
-// hint naming what they take, not "credential rejected"; a login session's
-// 401 keeps the generic hint.
+// A 401 for a static API key on those commands (a project API key, or an
+// organization API key that is invalid, revoked or expired) gets a hint
+// naming what they take. The API's 403 for an organization API key no
+// service account owns keeps the API's message, and a login session's 401
+// (a saved login, or its access token passed as --api-key) keeps the
+// generic hint.
 func TestOrgKeyCommands401HintNamesWhatTheyTake(t *testing.T) {
 	f := newFakeAPI(t)
 	unauthorized := map[string]any{"code": "UNAUTHORIZED", "message": "unauthorized", "source": "DAYTONA_API"}
@@ -280,13 +284,37 @@ func TestOrgKeyCommands401HintNamesWhatTheyTake(t *testing.T) {
 		_, errb, code := run(t, cfgDir(t), nil, append([]string{"--api-url", f.srv.URL, "--api-key", "dtn_project", "--org", testOrgP}, args...)...)
 		require.Equal(t, cerr.ExitAuth, code, errb)
 		require.Contains(t, errb, orgKeyRejectedHint, args)
-		require.NotContains(t, errb, "credential rejected", args)
 	}
-	_, errb, code := run(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--org", testOrgP, "project", "list")
+
+	// A login's access token passed as --api-key: sent, refused, generic hint.
+	sent := len(f.requests)
+	_, errb, code := run(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", testLoginBearer, "--org", testOrgP, "project", "list")
 	require.Equal(t, cerr.ExitAuth, code, errb)
+	require.Greater(t, len(f.requests), sent, "the request must reach the API")
 	require.NotContains(t, errb, orgKeyRejectedHint)
+
+	// A saved login session: sent, refused, generic hint.
+	d := cfgDir(t)
+	oidcProfile(t, d, f.srv.URL, time.Hour)
+	sent = len(f.requests)
+	_, errb, code = run(t, d, nil, "--api-url", f.srv.URL, "--org", testOrgP, "project", "list")
+	require.Equal(t, cerr.ExitAuth, code, errb)
+	require.Greater(t, len(f.requests), sent, "the request must reach the API")
+	require.Equal(t, "Bearer jwt", f.requests[len(f.requests)-1].Auth)
+	require.NotContains(t, errb, orgKeyRejectedHint)
+
 	require.False(t, takesOrgKeyOnly(mustFind(t, "project", "delete")))
 	require.True(t, takesOrgKeyOnly(mustFind(t, "key", "revoke")))
+}
+
+func TestOrgKeyCommands403KeepsTheAPIMessage(t *testing.T) {
+	f := newFakeAPI(t)
+	const refusal = "this route accepts only an organization API key owned by a service account"
+	f.on("GET", "/orgs/"+testOrgP+"/projects", 403, map[string]any{"code": "FORBIDDEN", "message": refusal, "source": "DAYTONA_API"})
+	_, errb, code := run(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "dtno_person", "--org", testOrgP, "project", "list")
+	require.Equal(t, cerr.ExitForbidden, code, errb)
+	require.Contains(t, errb, refusal)
+	require.NotContains(t, errb, orgKeyRejectedHint)
 }
 
 func mustFind(t *testing.T, args ...string) *cobra.Command {
@@ -294,4 +322,29 @@ func mustFind(t *testing.T, args ...string) *cobra.Command {
 	c, _, err := NewRoot(io.Discard, io.Discard).Find(args)
 	require.NoError(t, err)
 	return c
+}
+
+// The service account lookup admits only a login session, so a static API
+// key with --service-account is refused before any request; a login's
+// access token passed as --api-key still resolves it.
+func TestKeyMint_serviceAccountNeedsALoginSession(t *testing.T) {
+	f := newFakeAPI(t)
+	_, errb, code := run(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "dtno_provisioning", "--org", testOrgP, "--project", testProjP1,
+		"key", "mint", "--name", "ci", "--permission", "read:sandboxes", "--service-account", "bot")
+	require.Equal(t, cerr.ExitUsage, code, errb)
+	require.Contains(t, errb, "--service-account needs a `daytona login` session")
+	require.Empty(t, f.requests)
+}
+
+// `project use` with an API key and no saved profile says where the
+// selection would be saved, instead of "not logged in" after its lookup
+// succeeded.
+func TestProjectUse_staticKeyWithoutAProfile(t *testing.T) {
+	f := newFakeAPI(t)
+	f.on("GET", "/orgs/"+testOrgP+"/projects", 200, projectsFixture(testOrgP, "default", "ci"))
+	_, errb, code := run(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--api-key", "dtno_provisioning", "--org", testOrgP, "project", "use", "ci")
+	require.Equal(t, cerr.ExitUsage, code, errb)
+	require.Contains(t, errb, "saves the selection in a profile")
+	require.Contains(t, errb, "daytona login --token")
+	require.NotContains(t, errb, "not logged in")
 }

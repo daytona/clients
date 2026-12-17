@@ -128,9 +128,10 @@ func checkOrgKeyMint(cmd *cobra.Command, assignableCSV string, in *keyMintInput)
 
 // checkProjectPermissions refuses permissions the API's project permission
 // catalog does not list, naming every one, before the key is created. When
-// the catalog is unavailable (not served, rate limited, a server or network
-// failure, an unreadable answer), the API checks them instead; any other
-// refusal, such as a rejected credential, is the command's error.
+// the catalog is unavailable (not served, its scope refused, rate limited, a
+// server or network failure, an unreadable answer), the API checks them
+// instead; any other refusal, such as a rejected credential, is the
+// command's error.
 func checkProjectPermissions(ctx context.Context, mc *mgmtClient, permissions []string) error {
 	catalog, err := getRawWhole[gen.Permission](ctx, mc, "/permissions", url.Values{"scope": {"project"}}, "permissions")
 	if err != nil {
@@ -138,7 +139,7 @@ func checkProjectPermissions(ctx context.Context, mc *mgmtClient, permissions []
 			return ctxErr
 		}
 		var apiErr *api.APIError
-		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 && apiErr.Status != http.StatusNotFound && apiErr.Status != http.StatusTooManyRequests {
+		if errors.As(err, &apiErr) && apiErr.Status >= 400 && apiErr.Status < 500 && apiErr.Status != http.StatusBadRequest && apiErr.Status != http.StatusNotFound && apiErr.Status != http.StatusTooManyRequests {
 			return err
 		}
 		return nil

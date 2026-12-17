@@ -40,9 +40,9 @@ example an unset CI secret) or one that is not printable ASCII (a line break,
 a tab or a non-ASCII character), and never inspects it otherwise; the server
 decides what it may do. The commands only a login session can use (billing,
 invite, member, org-key, project except list/get/create/update/use,
-service-account, role except role list, and org except org limits and org
-region) refuse a static credential before any request, unless it is shaped
-like a JWT.
+service-account, role except the built-in role list (role list --custom is
+login-only), and org except org limits and org region) refuse a static
+credential before any request, unless it is shaped like a JWT.
 
 After a browser or device login the CLI selects your personal organization
 and its default project the first time, and remembers your last selection

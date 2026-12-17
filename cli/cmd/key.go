@@ -10,6 +10,7 @@ import (
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/app"
+	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/mgmt"
 	"github.com/spf13/cobra"
 )
@@ -34,6 +35,11 @@ func newKeyCmd() *cobra.Command {
 			return a.RequireProject(ctx, pickProject(a))
 		},
 		buildMint: func(ctx context.Context, a *app.App, mc *mgmtClient, projectID string, in keyMintInput) (*api.Raw[gen.ProjectApiKeyWithToken], error) {
+			if strings.TrimSpace(in.serviceAccount) != "" && sendsStaticAPIKey(ctx, a) {
+				// The service account lookup admits only a login session.
+				return nil, cerr.Usage("--service-account needs a `daytona login` session").
+					WithHint("with an organization API key owned by a service account, leave out --service-account: the key it creates belongs to that service account")
+			}
 			serviceAccountID, err := resolveKeyServiceAccountID(ctx, a, mc, in.serviceAccount)
 			if err != nil {
 				return nil, err

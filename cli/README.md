@@ -581,21 +581,27 @@ daytona org-key revoke <key-id> --revoke-minted-keys --yes   # also revokes ever
 
 `--service-account` takes the account's id or name. Before the key is
 created, the CLI checks the assignable permissions against the API's
-project permission catalog (an unknown one is a usage error, exit 2; if the
-catalog cannot be read, the API checks them). The API decides the rest: the
+project permission catalog (an unknown one is a usage error, exit 2). When
+the catalog is unavailable (not served, rate limited, a server or network
+failure), the API checks them instead; a refused catalog read (401, 403)
+stops the command before the key is created. The API decides the rest: the
 permissions you and the service account hold, and the 365-day bound.
 `--revoke-minted-keys` works only on a key a service account owns, also on
-one already revoked or expired. `org-key list` and `get` show the owning
-service account, the assignable permissions and how many active project API
-keys the key created; keys a person owns, and an API that does not report
-these fields, show none of them.
+one already revoked or expired. `org-key get` shows the owning service
+account, the assignable permissions and how many active project API keys the
+key created; `org-key list` adds those columns when at least one listed key
+reports them. Keys a person owns, and an API that does not report these
+fields, show none of them.
 
-With such a key, `project list`, `get`, `create`, `update` and `use` and the
-`key` commands take it as `--api-key` / `DAYTONA_API_KEY` (with `--org` as an
-id); a project API key it creates belongs to its service account and needs
-`--name`. Any other API key sent to these commands (a project API key, or an
-organization API key no service account owns) gets the server's 401, with a
-hint naming what they take.
+With such a key, `project list`, `get`, `create` and `update` and the `key`
+commands take it as `--api-key` / `DAYTONA_API_KEY` (with `--org` as an id);
+`project use` saves its selection in a profile, so it needs the key saved
+with `daytona login --token`. A project API key it creates belongs to its
+service account and needs `--name`; leave out `--service-account`, which
+needs a login session. A project API key, or an organization API key that
+is revoked or expired, gets the server's 401 on these commands, with a hint
+naming what they take; an organization API key a person owns gets the
+server's 403 and its message.
 
 ### Organization regions
 

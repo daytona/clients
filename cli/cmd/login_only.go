@@ -80,7 +80,7 @@ func documentLoginOnly(c *cobra.Command) bool {
 	} else if !isLoginOnly(c) {
 		if run := c.RunE; run != nil && takesOrgKeyOnly(c) {
 			c.RunE = func(cmd *cobra.Command, args []string) error {
-				return withOrgKeyHint(FromContext(cmd.Context()), run(cmd, args))
+				return withOrgKeyHint(cmd.Context(), FromContext(cmd.Context()), run(cmd, args))
 			}
 		}
 		return false
@@ -182,21 +182,34 @@ func takesOrgKeyOnly(cmd *cobra.Command) bool {
 }
 
 // orgKeyRejectedHint replaces the generic 401 hint on an orgKeyCommands
-// command run with a static credential: a project API key, or an
-// organization API key no service account owns, is refused there even
-// though it is valid.
-const orgKeyRejectedHint = "this command takes a `daytona login` session or an organization API key owned by a service account; the server refused the API key sent (a project API key, or an organization API key no service account owns, is not accepted here)"
+// command run with a static API key. The API answers 401 there for a
+// project API key and for an organization API key that is invalid, revoked
+// or expired; an organization API key no service account owns gets the
+// API's own 403, which keeps its message.
+const orgKeyRejectedHint = "credential rejected: this command takes a `daytona login` session or an organization API key owned by a service account; a project API key is not accepted here, and an organization API key may be revoked or expired"
 
 // withOrgKeyHint gives a 401 from the API orgKeyRejectedHint when the
-// command sent a static credential.
-func withOrgKeyHint(a *app.App, err error) error {
+// command sent a static API key. A login's access token passed as a static
+// bearer (shaped like a JWT) keeps the generic hint, whose fix is a new
+// login.
+func withOrgKeyHint(ctx context.Context, a *app.App, err error) error {
 	var ce *cerr.Error
 	var ae *api.APIError
-	if a != nil && (a.HasExplicitCredential() || a.CredentialSource == "profile-token") &&
-		errors.As(err, &ce) && errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
+	if errors.As(err, &ce) && errors.As(err, &ae) && ae.Status == http.StatusUnauthorized && sendsStaticAPIKey(ctx, a) {
 		ce.Hint = orgKeyRejectedHint
 	}
 	return err
+}
+
+// sendsStaticAPIKey reports whether the invocation sends a static credential
+// (--api-key, DAYTONA_API_KEY, `login --token`) that is not a login's access
+// token passed as a bearer (shaped like a JWT).
+func sendsStaticAPIKey(ctx context.Context, a *app.App) bool {
+	if a == nil || !(a.HasExplicitCredential() || a.CredentialSource == "profile-token") {
+		return false
+	}
+	cred, err := a.Credential(ctx)
+	return err == nil && !looksLikeJWT(strings.TrimSpace(cred))
 }
 
 // withLoginOnlyHints gives a 401 from the API loginOnlyRejectedHint, and the
