@@ -137,3 +137,39 @@ it('a read that omits kvm keeps the known value; one that names a value replaces
     await api.close()
   }
 })
+
+it.each(['list', 'search'] as const)('%s items report kvm', async (operation) => {
+  const body = operation === 'list'
+    ? { sandboxes: [detail(true), { ...detail(false), id: 'sbx2' }] }
+    : { sandboxes: [detail(true), { ...detail(false), id: 'sbx2' }], total: 2, total_relation: 'eq' }
+  const api = await startFakeApi([{ status: 200, body }])
+  const client = clientAt(api.url)
+  try {
+    const page = operation === 'list' ? await client.v2.list() : await client.v2.search()
+    expect(page.items.map((sandbox) => sandbox.kvm)).toEqual([true, false])
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})
+
+it.each([false, true])('a batched wait read keeps a known kvm when its item omits it (carried: %s)', async (carried) => {
+  // Given a handle that knows its kvm, and a wait read in batches whose item
+  // omits it (or carries another value).
+  const api = await startFakeApi([
+    { status: 200, body: { ...detail(true), status: 'starting' } },
+    { status: 200, body: { sandboxes: [detail(carried ? false : undefined)] } },
+  ])
+  const client = clientAt(api.url)
+  try {
+    // When the wait is decided by the batched read.
+    const sandbox = await client.v2.get('sbx')
+    await sandbox.wait({ until: 'started', timeoutSeconds: 5 })
+    // Then an omitted kvm keeps the handle's; a carried one replaces it.
+    expect(sentRequest(api, 2, 1).path).toContain('/sandboxes/batch-wait?')
+    expect(sandbox.kvm).toBe(!carried)
+  } finally {
+    await client.close()
+    await api.close()
+  }
+})

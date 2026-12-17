@@ -91,8 +91,9 @@ async def test_create_omits_an_unset_kvm_and_leaves_it_unknown() -> None:
 async def test_create_refuses_a_kvm_that_is_not_a_boolean_before_any_request() -> None:
     route = respx.post(f"{_API}/sandboxes").respond(202, json={"id": "sbx"})
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
-        with pytest.raises(BadRequestError, match="kvm must be a boolean"):
+        with pytest.raises(BadRequestError, match="kvm must be a boolean") as raised:
             await root.v2.create(kvm="yes", wait_seconds=0)  # type: ignore[arg-type]
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
     assert not route.called
 
 
@@ -120,12 +121,13 @@ async def test_create_from_build_sends_kvm_on_the_sandbox_create_only() -> None:
 async def test_create_from_build_refuses_a_malformed_kvm_before_building() -> None:
     build = respx.post(f"{_API}/images").respond(200, json={"id": "img_built", "status": "pending"})
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
-        with pytest.raises(BadRequestError, match="kvm must be a boolean"):
+        with pytest.raises(BadRequestError, match="kvm must be a boolean") as raised:
             await root.v2.create_from_build(
                 ImageBuilder.from_registry("python:3.12"),
                 kvm=1,  # type: ignore[arg-type]
                 wait_seconds=0,
             )
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")
     assert not build.called
 
 
@@ -152,6 +154,38 @@ async def test_a_read_that_omits_kvm_keeps_the_known_value() -> None:
         # A read that names a value replaces it.
         await sandbox.refresh_data()
         assert sandbox.kvm is False
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize("kvm", [True, False])
+async def test_list_and_search_items_report_kvm(kvm: bool) -> None:
+    respx.get(f"{_API}/sandboxes/search").respond(
+        200, json={"sandboxes": [_detail(kvm)], "next_cursor": None, "total": 1, "total_relation": "eq"}
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        listed = await root.v2.list()
+        searched = await root.v2.search()
+    assert listed.items[0].kvm is kvm
+    assert searched.items[0].kvm is kvm
+
+
+@pytest.mark.anyio
+@respx.mock
+@pytest.mark.parametrize("carried", [False, True])
+async def test_a_batched_wait_read_keeps_a_known_kvm(carried: bool) -> None:
+    # Given a handle that knows its kvm, and a wait read in batches whose item
+    # omits it (or carries another value).
+    respx.get(f"{_API}/sandboxes/sbx").respond(200, json={**_detail(True), "status": "starting"})
+    batch = respx.get(f"{_API}/sandboxes/batch-wait").respond(
+        200, json={"sandboxes": [_detail(False if carried else None)]}
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        sandbox = await root.v2.get("sbx")
+        await sandbox.wait(until="started", timeout=5)
+    # Then an omitted kvm keeps the handle's; a carried one replaces it.
+    assert batch.called
+    assert sandbox.kvm is (not carried)
 
 
 @respx.mock

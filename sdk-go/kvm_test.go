@@ -6,8 +6,10 @@ package daytona
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -153,4 +155,57 @@ func TestSandboxKVM_whenARefreshOmitsIt_keepsTheKnownValue(t *testing.T) {
 	require.NoError(t, sandbox.Refresh(t.Context()))
 	require.NotNil(t, sandbox.Info().KVM)
 	require.False(t, *sandbox.Info().KVM)
+}
+
+func TestSandboxKVM_whenReadFromAListOrSearchItem(t *testing.T) {
+	for _, kvm := range []bool{true, false} {
+		t.Run(strconv.FormatBool(kvm), func(t *testing.T) {
+			// Given search items that report kvm.
+			item := sandboxFixture("sbx")
+			item["kvm"] = kvm
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/search": jsonHandler(t, map[string]any{
+					"sandboxes": []any{item}, "total": 1, "total_relation": "eq",
+				}),
+			})
+			client := newTestClient(t, fake.Server)
+			// When the sandboxes are listed and searched.
+			listed, err := client.List(t.Context(), nil)
+			require.NoError(t, err)
+			searched, err := client.Search(t.Context(), nil)
+			require.NoError(t, err)
+			// Then each item's handle holds the reported value.
+			require.Equal(t, &kvm, listed.Items[0].Info().KVM)
+			require.Equal(t, &kvm, searched.Items[0].Info().KVM)
+		})
+	}
+}
+
+func TestSandboxKVM_whenABatchedWaitReadOmitsIt_keepsTheHandles(t *testing.T) {
+	for _, carried := range []bool{false, true} {
+		t.Run(strconv.FormatBool(carried), func(t *testing.T) {
+			// Given a handle that knows its kvm, and a batched wait read whose
+			// item omits it (or carries another value).
+			starting := sandboxFixture("sbx")
+			starting["status"] = "starting"
+			starting["kvm"] = true
+			item := sandboxFixture("sbx")
+			if carried {
+				item["kvm"] = false
+			}
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx":        jsonHandler(t, starting),
+				"GET /sandboxes/batch-wait": jsonHandler(t, map[string]any{"sandboxes": []any{item}}),
+			})
+			client := newTestClient(t, fake.Server)
+			sandbox, err := client.Get(t.Context(), "sbx", nil)
+			require.NoError(t, err)
+			// When the wait is decided by the batched read.
+			require.NoError(t, sandbox.Wait(t.Context(), &WaitOptions{Timeout: 5 * time.Second}))
+			// Then an omitted kvm keeps the handle's; a carried one replaces it.
+			require.Contains(t, requestPaths(fake), "/sandboxes/batch-wait")
+			require.NotNil(t, sandbox.Info().KVM)
+			require.Equal(t, !carried, *sandbox.Info().KVM)
+		})
+	}
 }

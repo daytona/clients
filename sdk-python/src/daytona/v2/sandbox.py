@@ -2761,8 +2761,6 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "raw_sandbox_class": ("class", "var_class"),
     "mac_boot_mode": ("mac_boot_mode",),
     "persistent": ("persistent",),
-    # Batch-wait items omit it (the contract): a carried one replaces the
-    # handle's, an omitted one keeps it.
     "kvm": ("kvm",),
     # Batch-wait items omit it (the contract): a carried one replaces the
     # handle's, an omitted one keeps it.
