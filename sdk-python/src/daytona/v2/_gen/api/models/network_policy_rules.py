@@ -39,7 +39,7 @@ class NetworkPolicyRules(BaseModel):
     allow_domains: Optional[List[StrictStr]] = Field(default=None, description="Domain names allowed by the policy, or null when domain filtering is not configured.")
     block_all: StrictBool = Field(description="Whether traffic is denied unless an allow rule matches.")
     outbound_proxy: Optional[OutboundProxy] = None
-    version: StrictInt = Field(description="Policy format version: `4` when `outbound_proxy.identity` is true, `3` when `outbound_proxy` is set otherwise, else `2`.")
+    version: StrictInt = Field(description="Policy format version: `3` when `outbound_proxy` is set, else `2`.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["allow_cidrs", "allow_domains", "block_all", "outbound_proxy", "version"]
 

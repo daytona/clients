@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
@@ -35,9 +35,8 @@ class OutboundProxySettings(BaseModel):
     The forward proxy a network policy sends egress through, as requested.
     """ # noqa: E501
     credentials_secret: Optional[StrictStr] = Field(default=None, description="Name of a project secret whose value is `username:password`, sent to the proxy as HTTP basic proxy authorization. The value never enters the sandbox. The secret's `allowed_domains` must include the proxy host; an IP address host requires `[\"*\"]`. Naming a secret requires permission to read the project's secrets, except when a policy update keeps the secret and `url` the current policy already has. Omitted or null means the proxy is used without credentials.")
-    identity: Optional[StrictBool] = Field(default=None, description="Sends the sandbox's identity token to the proxy on every `CONNECT`, in the `Daytona-Identity-Token` header, with the proxy URL's origin as the token's audience. Requires an `https` proxy and permission to read the project's secrets, except when a policy update keeps `identity` and the `url` the current policy already has. Defaults to `false`.")
     url: StrictStr = Field(description="The proxy URL: `http://` or `https://`, a host, and an optional port (default 80 for `http`, 443 for `https`). It must not contain credentials, a path other than `/`, a query, or a fragment. A host that is an IP address in a private or reserved range is rejected. `https` is required when `credentials_secret` is set.")
-    __properties: ClassVar[List[str]] = ["credentials_secret", "identity", "url"]
+    __properties: ClassVar[List[str]] = ["credentials_secret", "url"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -98,7 +97,6 @@ class OutboundProxySettings(BaseModel):
 
         _obj = cls.model_validate({
             **({"credentials_secret": obj["credentials_secret"]} if "credentials_secret" in obj else {}),
-            **({"identity": obj["identity"]} if "identity" in obj else {}),
             "url": obj.get("url")
         })
         return _obj

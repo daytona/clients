@@ -591,7 +591,7 @@ export interface paths {
         put?: never;
         /**
          * Create an organization API key
-         * @description Keys can hold only eligible permissions their creator holds. Only an Admin can grant `copy:images` on an expiring person-owned key, which covers restricted projects and is revoked if the creator loses Admin. Service account keys must expire within 365 days, are limited to the account's permissions and require a creator who can manage service accounts and is either an Admin or a member of all the account's projects except the default project.
+         * @description Only some organization permissions can be held by an organization API key, and only ones the current member holds; a request that names any other is refused, naming the permissions at fault.
          */
         post: operations["create_org_api_key"];
         delete?: never;
@@ -631,10 +631,7 @@ export interface paths {
         get: operations["get_org_api_key"];
         put?: never;
         post?: never;
-        /**
-         * Revoke an organization API key
-         * @description Revoking a key that a service account owns can also revoke every active project API key that key created, for example after a leak. That option works on a key that is already revoked or expired.
-         */
+        /** Revoke an organization API key */
         delete: operations["revoke_org_api_key"];
         options?: never;
         head?: never;
@@ -1085,46 +1082,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/orgs/{org_id}/image-copies": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Create a one-time image copy in another project
-         * @description Creates a one-time copy of a named Linux image in another project in this organization, including its files and environment values. The copy has its own ID and storage charges, and later changes or deletions in either project never affect the other image. An Admin can grant an organization key access to copy between eligible projects including restricted projects, while a user needs permission to read the source and write to the destination.
-         */
-        post: operations["create_image_copy"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/orgs/{org_id}/image-copies/{image_id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Get an image copy
-         * @description Returns the destination image ID and copy status. Optionally waits for a requested status or for the copy to become ready or failed. If the wait expires, the response contains the latest status and the copy continues.
-         */
-        get: operations["get_image_copy"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/orgs/{org_id}/invitations": {
         parameters: {
             query?: never;
@@ -1360,7 +1317,7 @@ export interface paths {
         /**
          * List organization projects
          * @deprecated
-         * @description Deprecated: use `GET /orgs/{org_id}/projects/search` to list the organization's projects. Non-administrator members see the default project and projects where they have explicit membership. An organization API key owned by a service account sees the projects that service account is a member of, never the default project.
+         * @description Deprecated: use `GET /orgs/{org_id}/projects/search` to list the organization's projects. Non-administrator members see the default project and projects where they have explicit membership.
          */
         get: operations["list_projects"];
         put?: never;
@@ -1938,7 +1895,7 @@ export interface paths {
         put?: never;
         /**
          * Create a project API key
-         * @description The requested project permissions must be grantable by the current member. A service-account key is also limited by that account's permissions. With an organization API key owned by a service account, the new key belongs to that service account, must be named, and is limited by the organization API key's assignable project permissions and the service account's permissions.
+         * @description The requested project permissions must be grantable by the current member. A service-account key is also limited by that account's permissions.
          */
         post: operations["create_project_api_key"];
         delete?: never;
@@ -2528,27 +2485,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/sandboxes/{sandbox_id}/identity": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Get the sandbox identity tokens */
-        get: operations["get_sandbox_identity"];
-        /**
-         * Set the sandbox identity tokens
-         * @description Replaces the sandbox's identity token bindings and fetch endpoint, which share their revision and `ETag` with the sandbox secrets. Each binding puts a placeholder in an environment variable of the sandbox; a request the sandbox sends over verified TLS to one of the binding's `allowed_domains` carries a short-lived identity token in place of the placeholder. With `fetch`, the sandbox fetches identity tokens for the listed audiences from `http://169.254.255.1:15082`.
-         */
-        put: operations["set_sandbox_identity"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/sandboxes/{sandbox_id}/images": {
         parameters: {
             query?: never;
@@ -2577,10 +2513,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /**
-         * Set sandbox labels
-         * @description Replaces the sandbox labels. Adding, removing or changing a label that one of the sandbox's identity tokens carries as a claim also requires permission to read the project's secrets.
-         */
+        /** Set sandbox labels */
         put: operations["set_sandbox_labels"];
         post?: never;
         delete?: never;
@@ -4496,19 +4429,6 @@ export interface components {
             gpu_type?: null | components["schemas"]["GpuTypeSelector"];
             /** @description Key used to replay the same create operation safely. */
             idempotency_key?: string | null;
-            /**
-             * @description The sandbox's identity token fetch endpoint (`fetch`). Requires
-             *     permission to read the project's secrets when set.
-             */
-            identity?: null | components["schemas"]["SandboxIdentitySettings"];
-            /**
-             * @description Identity token bindings: each puts a placeholder in an environment
-             *     variable of the sandbox, which a request to one of the binding's
-             *     `allowed_domains` carries replaced by a short-lived identity token.
-             *     Requires permission to read the project's secrets. Not supported with
-             *     `gpu_type` `gb10`.
-             */
-            identity_tokens?: components["schemas"]["SandboxIdentityToken"][];
             /** @description Image ID or name. */
             image: string;
             /** @description User-defined labels. */
@@ -4558,24 +4478,6 @@ export interface components {
              * @description Seconds to wait before returning. Defaults to 3; `0` returns immediately.
              */
             wait_seconds?: number | null;
-        };
-        CreateImageCopyRequest: {
-            /**
-             * Format: uuid
-             * @description The project that will own the new image.
-             */
-            destination_project_id: string;
-            /** @description A permanent image name in the destination project. */
-            name: string;
-            /** @description The source image's home region ID. */
-            region_id: string;
-            /** @description The source image ID. Image names are not accepted. */
-            source_image_id: string;
-            /**
-             * Format: uuid
-             * @description The project that owns the source image.
-             */
-            source_project_id: string;
         };
         /**
          * @description The `multipart/form-data` variant of `POST /images`: a Dockerfile build
@@ -4704,19 +4606,6 @@ export interface components {
              */
             idempotency_key?: string | null;
             /**
-             * @description The sandbox's identity token fetch endpoint (`fetch`), as on the Linux
-             *     create. Requires permission to read the project's secrets when set.
-             */
-            identity?: null | components["schemas"]["SandboxIdentitySettings"];
-            /**
-             * @description Identity token bindings, as on the Linux create: each puts a
-             *     placeholder in an environment variable of the sandbox, which a request
-             *     to one of the binding's `allowed_domains` carries replaced by a
-             *     short-lived identity token. Requires permission to read the project's
-             *     secrets.
-             */
-            identity_tokens?: components["schemas"]["SandboxIdentityToken"][];
-            /**
              * @description The macOS image, by name or `img_…` id: a platform macOS image,
              *     typically `base-macos`, or a macOS image of this project in the
              *     request's region, such as an image captured from a macOS sandbox.
@@ -4781,16 +4670,8 @@ export interface components {
         };
         CreateOrganizationApiKeyRequest: {
             /**
-             * @description The project permissions the key may grant to the project API keys it
-             *     creates. Required with `service_account_id`, and not allowed without
-             *     it.
-             */
-            assignable_project_permissions?: string[] | null;
-            /**
              * Format: date-time
-             * @description Future expiration time. Required for `copy:images` and for keys owned by
-             *     service accounts. A service account key must expire within 365 days.
-             *     Other keys never expire if omitted.
+             * @description Optional expiry; must be in the future. Absent means it never expires.
              */
             expires_at?: string | null;
             /**
@@ -4804,14 +4685,6 @@ export interface components {
              *     project permission is not a valid value here.
              */
             org_permissions: string[];
-            /**
-             * Format: uuid
-             * @description The service account that owns the key. A key owned by a service account
-             *     can also create projects for that service account and manage project
-             *     API keys in the projects it is a member of. Creating one also requires
-             *     permission to manage service accounts.
-             */
-            service_account_id?: string | null;
         };
         /** @description The body of an organization-region create. */
         CreateOrganizationRegionRequest: {
@@ -5110,18 +4983,6 @@ export interface components {
             };
             /** @description Key used to replay the same create operation safely. */
             idempotency_key?: string | null;
-            /**
-             * @description The sandbox's identity token fetch endpoint (`fetch`). Requires
-             *     permission to read the project's secrets when set.
-             */
-            identity?: null | components["schemas"]["SandboxIdentitySettings"];
-            /**
-             * @description Identity token bindings: each puts a placeholder in an environment
-             *     variable of the sandbox, which a request to one of the binding's
-             *     `allowed_domains` carries replaced by a short-lived identity token.
-             *     Requires permission to read the project's secrets.
-             */
-            identity_tokens?: components["schemas"]["SandboxIdentityToken"][];
             /** @description Image name or `img_…` id. Omit to boot the platform default image. */
             image?: string | null;
             /**
@@ -5526,8 +5387,6 @@ export interface components {
              */
             version: string;
         };
-        /** @description The algorithm a token is signed with. */
-        IdentityTokenAlgorithm: ("ES256" | "ML-DSA-65") | (string & {});
         Image: {
             /** @description Whether the image has no permanent name. */
             anonymous: boolean;
@@ -5769,14 +5628,6 @@ export interface components {
              * @example 2
              */
             to_format: number;
-        };
-        ImageCopy: {
-            /** @description The reason a copy failed, or null. */
-            error?: string | null;
-            /** @description The destination image ID. */
-            id: string;
-            /** @description The copy status, pending, ready or failed. */
-            status: string;
         };
         /** @description An image with its pagination cursor. */
         ImageListItem: {
@@ -6670,8 +6521,7 @@ export interface components {
             outbound_proxy?: components["schemas"]["OutboundProxy"];
             /**
              * Format: int32
-             * @description Policy format version: `4` when `outbound_proxy.identity` is true, `3`
-             *     when `outbound_proxy` is set otherwise, else `2`.
+             * @description Policy format version: `3` when `outbound_proxy` is set, else `2`.
              */
             version: number;
         };
@@ -6754,11 +6604,6 @@ export interface components {
         /** @description An organization API key without its secret token. */
         OrganizationApiKey: {
             /**
-             * @description The project permissions the API key may grant to the project API keys
-             *     it creates, or null for a key a person owns.
-             */
-            assignable_project_permissions?: string[] | null;
-            /**
              * Format: date-time
              * @description When the API key was created.
              */
@@ -6787,12 +6632,6 @@ export interface components {
              * @description When the API key was last used, or null when unknown.
              */
             last_used_at?: string | null;
-            /**
-             * Format: int64
-             * @description How many active project API keys this key created, or null for a key a
-             *     person owns.
-             */
-            minted_key_count?: number | null;
             /** @description The API key name. */
             name: string;
             /**
@@ -6807,13 +6646,6 @@ export interface components {
              * @description When the API key was revoked, or null while active.
              */
             revoked_at?: string | null;
-            /**
-             * Format: uuid
-             * @description The service account that owns the API key, or null for a key a person
-             *     owns. A key owned by a service account can create projects and API keys
-             *     for that service account.
-             */
-            service_account_id?: string | null;
         };
         /** @description A page of organization API keys. */
         OrganizationApiKeyPage: {
@@ -7161,11 +6993,6 @@ export interface components {
              */
             credentials_secret?: string;
             /**
-             * @description Whether the sandbox sends its identity token to the proxy; omitted
-             *     when it does not.
-             */
-            identity?: boolean;
-            /**
              * @description The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the
              *     host lowercased, an IPv6 address in brackets, and the scheme's default
              *     port filled in.
@@ -7184,14 +7011,6 @@ export interface components {
              *     means the proxy is used without credentials.
              */
             credentials_secret?: string | null;
-            /**
-             * @description Sends the sandbox's identity token to the proxy on every `CONNECT`,
-             *     in the `Daytona-Identity-Token` header, with the proxy URL's origin as
-             *     the token's audience. Requires an `https` proxy and permission to read
-             *     the project's secrets, except when a policy update keeps `identity`
-             *     and the `url` the current policy already has. Defaults to `false`.
-             */
-            identity?: boolean;
             /**
              * @description The proxy URL: `http://` or `https://`, a host, and an optional port
              *     (default 80 for `http`, 443 for `https`). It must not contain
@@ -7461,12 +7280,6 @@ export interface components {
              * @description The user who created the project, when visible.
              */
             created_by?: string | null;
-            /**
-             * Format: uuid
-             * @description The service account whose organization API key created the project,
-             *     when visible.
-             */
-            created_by_service_account_id?: string | null;
             /**
              * @description The project's own data policy. The policy new sandboxes are created
              *     under is `zdr` when the project or its organization is `zdr`.
@@ -8405,150 +8218,6 @@ export interface components {
              */
             ticket: string;
         };
-        /**
-         * @description A sandbox's identity bindings and fetch endpoint: the complete desired
-         *     configuration and how far the sandbox has applied it.
-         */
-        SandboxIdentity: {
-            /**
-             * Format: int64
-             * @description Revision the sandbox has applied, or null before the first one.
-             */
-            applied_revision?: number | null;
-            /**
-             * Format: int64
-             * @description Revision of the desired state, shared with the sandbox secrets.
-             */
-            desired_revision: number;
-            /** @description Failure detail when the desired state could not be applied. */
-            error?: string | null;
-            /**
-             * @description The sandbox's identity token fetch endpoint, with defaults filled, or
-             *     null when it has none.
-             */
-            fetch?: null | components["schemas"]["SandboxIdentityFetch"];
-            /** @description The sandbox's identity token bindings, with defaults filled. */
-            identity_tokens: components["schemas"]["SandboxIdentityBinding"][];
-            /**
-             * @description Application status: `pending`, `applied` or `failed`; null before the
-             *     first change.
-             */
-            status?: string | null;
-        };
-        /** @description An identity token binding as the sandbox holds it. */
-        SandboxIdentityBinding: {
-            /** @description The token's signing algorithm. */
-            alg: components["schemas"]["IdentityTokenAlgorithm"];
-            /** @description The hosts the token may be sent to. */
-            allowed_domains: string[];
-            /** @description The token's audience (`aud`). */
-            audience: string;
-            /** @description The sandbox label keys the token carries in its `labels` claim. */
-            claim_labels: string[];
-            /**
-             * Format: int64
-             * @description The token's lifetime in seconds.
-             */
-            expiration_seconds: number;
-            /** @description The request header the token is also sent in, or null. */
-            header?: string | null;
-            /** @description The guest environment variable that holds the placeholder. */
-            name: string;
-            /** @description The text sent before the token in `header`, or null. */
-            prefix?: string | null;
-        };
-        /**
-         * @description The identity token fetch endpoint: the sandbox fetches a short-lived
-         *     identity token for one of `audiences` from `http://169.254.255.1:15082`
-         *     (`PUT /v1/identity/session` for a session token, then
-         *     `GET /v1/identity/token?audience=<audience>` with it in
-         *     `Daytona-Metadata-Token`).
-         */
-        SandboxIdentityFetch: {
-            /**
-             * @description The audiences the sandbox may fetch a token for: 1 to 5, each listed
-             *     once.
-             */
-            audiences: components["schemas"]["SandboxIdentityFetchAudience"][];
-            /**
-             * @description Up to 5 sandbox label keys whose current values the tokens carry in
-             *     their `labels` claim.
-             */
-            claim_labels?: string[];
-            /**
-             * Format: int64
-             * @description The tokens' lifetime in seconds, 60 to 900.
-             * @default 300
-             */
-            expiration_seconds: number;
-        };
-        /**
-         * @description One audience of the fetch endpoint and the algorithm its tokens are
-         *     signed with.
-         */
-        SandboxIdentityFetchAudience: {
-            /** @description The token's signing algorithm. */
-            alg?: components["schemas"]["IdentityTokenAlgorithm"];
-            /**
-             * @description The token's audience (`aud`): 1 to 512 bytes, no control characters,
-             *     not starting with `daytona:`.
-             */
-            audience: string;
-        };
-        /** @description The sandbox's identity settings beside its `identity_tokens`. */
-        SandboxIdentitySettings: {
-            /** @description The identity token fetch endpoint. Omit it for none. */
-            fetch?: null | components["schemas"]["SandboxIdentityFetch"];
-        };
-        /**
-         * @description An identity token binding: the sandbox gets a placeholder in the
-         *     environment variable `name`, and a request it sends over verified TLS to
-         *     one of `allowed_domains` carries a short-lived identity token for
-         *     `audience` in place of the placeholder.
-         */
-        SandboxIdentityToken: {
-            /** @description The token's signing algorithm. */
-            alg?: components["schemas"]["IdentityTokenAlgorithm"];
-            /**
-             * @description The hosts the token may be sent to: 1 to 50 hostnames or `*.`
-             *     wildcards below a public suffix. `*` is not accepted.
-             */
-            allowed_domains: string[];
-            /**
-             * @description The token's audience (`aud`): 1 to 512 bytes, no control characters,
-             *     not starting with `daytona:`.
-             */
-            audience: string;
-            /**
-             * @description Up to 5 sandbox label keys whose current values the token carries in
-             *     its `labels` claim.
-             */
-            claim_labels?: string[];
-            /**
-             * Format: int64
-             * @description The token's lifetime in seconds, 300 to 3600.
-             * @default 600
-             */
-            expiration_seconds: number;
-            /**
-             * @description A request header the token is also sent in, replacing the header the
-             *     sandbox sent.
-             */
-            header?: string | null;
-            /**
-             * @description The guest environment variable that holds the placeholder: a letter
-             *     or underscore, then letters, digits and underscores, at most 256
-             *     characters, not starting with a platform-reserved prefix such as
-             *     `DAYTONA_`. Unique within the sandbox, and not one of its secret or
-             *     `env` variables.
-             */
-            name: string;
-            /**
-             * @description Printable ASCII sent before the token in `header`, such as `Bearer `.
-             *     Requires `header`.
-             */
-            prefix?: string | null;
-        };
         /** @description Response for `PUT /sandboxes/{id}/labels`. */
         SandboxLabels: {
             /** @description The sandbox ID. */
@@ -8891,19 +8560,6 @@ export interface components {
             password?: string;
             /** @description The registry username. */
             username: string;
-        };
-        SetSandboxIdentityRequest: {
-            /**
-             * @description The identity token fetch endpoint. Omit it, or send null, to remove
-             *     it.
-             */
-            fetch?: null | components["schemas"]["SandboxIdentityFetch"];
-            /**
-             * @description The complete desired set of identity token bindings. A binding that
-             *     keeps its name keeps its placeholder. Required; send
-             *     `[]` to remove every binding.
-             */
-            identity_tokens: components["schemas"]["SandboxIdentityToken"][];
         };
         /** @description Request body for `PUT /sandboxes/{id}/labels`: the full replacement label set. */
         SetSandboxLabelsRequest: {
@@ -12295,18 +11951,8 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description Organization or service account not found */
+            /** @description Organization not found */
             404: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The service account is archived (`CONFLICT`) */
-            409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
@@ -12396,14 +12042,7 @@ export interface operations {
     };
     revoke_org_api_key: {
         parameters: {
-            query?: {
-                /**
-                 * @description Also revoke every active project API key this key created. Only for a
-                 *     key owned by a service account, and also requires permission to delete
-                 *     service accounts. Works on a key that is already revoked or expired.
-                 */
-                revoke_minted_keys?: boolean;
-            };
+            query?: never;
             header?: never;
             path: {
                 /** @description The organization ID */
@@ -12422,16 +12061,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
-            };
-            /** @description The option to revoke the keys it created was set on a key a person owns (`BAD_REQUEST`) */
-            400: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -15018,157 +14647,6 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
-        };
-    };
-    create_image_copy: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description A UUID scoped to this organization and region. Reuse it for exact retries. It stays reserved for the lifetime of the destination image and for 24 hours after deletion. */
-                "Idempotency-Key": string;
-            };
-            path: {
-                /** @description The organization ID */
-                org_id: components["parameters"]["OrganizationId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateImageCopyRequest"];
-            };
-        };
-        responses: {
-            /** @description Accepted: the destination image ID and current status */
-            202: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
-                };
-            };
-            /** @description The request is invalid or the image is unsupported (`BAD_REQUEST`), or the name has a reserved prefix (`IMAGE_NAME_RESERVED`) */
-            400: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            /** @description Image not found */
-            404: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The name is taken (`IMAGE_NAME_TAKEN`), the key identifies another request or a deleted copy (`IDEMPOTENCY_KEY_REUSED`), the image exceeds its size limit (`IMAGE_TOO_LARGE`), or the source is unavailable (`CONFLICT`, retry a pending source after Retry-After) */
-            409: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "code": "IDEMPOTENCY_KEY_REUSED",
-                     *       "message": "The copied image was deleted. Use a new idempotency key to copy again.",
-                     *       "source": "DAYTONA_API"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            429: components["responses"]["TooManyRequests"];
-            /** @description Image copies are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
-            503: {
-                headers: {
-                    "Retry-After": components["headers"]["Retry-After"];
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
-    get_image_copy: {
-        parameters: {
-            query: {
-                /** @description The destination project ID. */
-                destination_project_id: string;
-                /** @description The home region ID supplied when creating the copy. */
-                region_id: string;
-                /** @description Block until the resource reaches this status or a terminal status. Omit to return immediately. */
-                wait?: components["parameters"]["Wait"];
-                /** @description Maximum time to block, in milliseconds. Default 30000, maximum 60000. */
-                timeout_ms?: components["parameters"]["TimeoutMs"];
-            };
-            header?: never;
-            path: {
-                /** @description The organization ID */
-                org_id: components["parameters"]["OrganizationId"];
-                /** @description The destination image ID */
-                image_id: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The image copy */
-            200: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ImageCopy"];
-                };
-            };
-            /** @description The image ID or query is invalid (`BAD_REQUEST`) */
-            400: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            /** @description Image copy not found */
-            404: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            429: components["responses"]["TooManyRequests"];
-            /** @description Image copies are temporarily unavailable (`SERVICE_UNAVAILABLE`) */
-            503: {
-                headers: {
-                    "Retry-After": components["headers"]["Retry-After"];
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
         };
     };
     list_org_invitations: {
@@ -18963,16 +18441,6 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An image copy is in progress (`CONFLICT`) */
-            409: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
             429: components["responses"]["TooManyRequests"];
             /** @description The list of resources the policy does not cover is temporarily unavailable (`SEARCH_UNAVAILABLE`) */
             503: {
@@ -21331,153 +20799,6 @@ export interface operations {
             };
         };
     };
-    get_sandbox_identity: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The sandbox ID */
-                sandbox_id: components["parameters"]["SandboxId"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The sandbox identity tokens */
-            200: {
-                headers: {
-                    /** @description Revision token for the next conditional update */
-                    ETag?: string;
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SandboxIdentity"];
-                };
-            };
-            /** @description The sandbox does not support identity tokens (`BAD_REQUEST`) */
-            400: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            /** @description Sandbox not found */
-            404: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            429: components["responses"]["TooManyRequests"];
-        };
-    };
-    set_sandbox_identity: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description The `ETag` from the last read or update of these identity tokens or of the sandbox secrets */
-                "If-Match": string;
-            };
-            path: {
-                /** @description The sandbox ID */
-                sandbox_id: components["parameters"]["SandboxId"];
-            };
-            cookie?: never;
-        };
-        /** @description Full replacement of the sandbox's identity token bindings and fetch endpoint. */
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SetSandboxIdentityRequest"];
-            };
-        };
-        responses: {
-            /** @description Accepted: the sandbox identity tokens update */
-            202: {
-                headers: {
-                    /** @description Revision token for the next conditional update */
-                    ETag?: string;
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SandboxIdentity"];
-                };
-            };
-            /** @description The request is invalid, or the sandbox does not support identity tokens (`BAD_REQUEST`) */
-            400: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            /** @description Sandbox not found */
-            404: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description A sandbox transition, memory snapshot or fork is in progress (`SECRETS_TRANSITION_IN_PROGRESS`). The sandbox has failed, was deleted or is lost (`CONFLICT`). */
-            409: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The desired revision is stale (`STALE_SECRETS_REVISION`) */
-            412: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            /** @description The If-Match header is missing (`IF_MATCH_REQUIRED`) */
-            428: {
-                headers: {
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-            429: components["responses"]["TooManyRequests"];
-            /** @description Identity tokens are not available for this sandbox right now (`SERVICE_UNAVAILABLE`) */
-            503: {
-                headers: {
-                    "Retry-After": components["headers"]["Retry-After"];
-                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorBody"];
-                };
-            };
-        };
-    };
     create_sandbox_image: {
         parameters: {
             query?: never;
@@ -21782,7 +21103,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. An `outbound_proxy` is rejected while the feature is not enabled (`503 SERVICE_UNAVAILABLE`), and so is `outbound_proxy.identity` while sandbox identity is not enabled. Setting `outbound_proxy.identity` requires permission to read the project's secrets, unless the current policy already sends the identity token to the same proxy `url`. Adding a proxy on macOS also requires macOS proxy support to be enabled (`400 BAD_REQUEST`). On macOS, intercepted web traffic goes through the proxy even when the destination is in `allow_cidrs`. Removing the proxy from a running or paused macOS sandbox can be refused (`409 MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`); stop the sandbox first. */
+        /** @description Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. An `outbound_proxy` is rejected while the feature is not enabled (`503 SERVICE_UNAVAILABLE`). Adding a proxy on macOS also requires macOS proxy support to be enabled (`400 BAD_REQUEST`). On macOS, intercepted web traffic goes through the proxy even when the destination is in `allow_cidrs`. Removing the proxy from a running or paused macOS sandbox can be refused (`409 MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`); stop the sandbox first. */
         requestBody?: {
             content: {
                 "application/json": null | components["schemas"]["SetSandboxNetworkPolicyRequest"];
@@ -22804,7 +22125,7 @@ export interface operations {
                     "application/json": components["schemas"]["SandboxSecrets"];
                 };
             };
-            /** @description The request is invalid, names an unknown secret, moves an attached secret to another variable, attaches a secret under the variable of an identity token binding, or the sandbox class is unsupported (`BAD_REQUEST`) */
+            /** @description The request is invalid, names an unknown secret, moves an attached secret to another variable, or the sandbox class is unsupported (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];

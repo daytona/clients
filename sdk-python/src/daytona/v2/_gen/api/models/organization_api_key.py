@@ -18,7 +18,7 @@ import re  # noqa: F401
 import json
 
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
@@ -35,7 +35,6 @@ class OrganizationApiKey(BaseModel):
     """
     An organization API key without its secret token.
     """ # noqa: E501
-    assignable_project_permissions: Optional[List[StrictStr]] = Field(default=None, description="The project permissions the API key may grant to the project API keys it creates, or null for a key a person owns.")
     created_at: datetime = Field(description="When the API key was created.")
     created_by: Optional[StrictStr] = Field(default=None, description="The user who created the API key, when visible.")
     expires_at: Optional[datetime] = Field(default=None, description="When the API key expires, or null when it does not expire.")
@@ -43,14 +42,12 @@ class OrganizationApiKey(BaseModel):
     key_prefix: Optional[StrictStr] = Field(default=None, description="The recognizable leading token characters, when available.")
     key_suffix: Optional[StrictStr] = Field(default=None, description="The recognizable trailing token characters, when available.")
     last_used_at: Optional[datetime] = Field(default=None, description="When the API key was last used, or null when unknown.")
-    minted_key_count: Optional[StrictInt] = Field(default=None, description="How many active project API keys this key created, or null for a key a person owns.")
     name: StrictStr = Field(description="The API key name.")
     org_id: StrictStr = Field(description="The organization ID.")
     org_permissions: List[StrictStr] = Field(description="The organization permissions granted to the API key.")
     revoked_at: Optional[datetime] = Field(default=None, description="When the API key was revoked, or null while active.")
-    service_account_id: Optional[StrictStr] = Field(default=None, description="The service account that owns the API key, or null for a key a person owns. A key owned by a service account can create projects and API keys for that service account.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["assignable_project_permissions", "created_at", "created_by", "expires_at", "id", "key_prefix", "key_suffix", "last_used_at", "minted_key_count", "name", "org_id", "org_permissions", "revoked_at", "service_account_id"]
+    __properties: ClassVar[List[str]] = ["created_at", "created_by", "expires_at", "id", "key_prefix", "key_suffix", "last_used_at", "name", "org_id", "org_permissions", "revoked_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -100,11 +97,6 @@ class OrganizationApiKey(BaseModel):
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
 
-        # set to None if assignable_project_permissions (nullable) is None
-        # and model_fields_set contains the field
-        if self.assignable_project_permissions is None and "assignable_project_permissions" in self.model_fields_set:
-            _dict['assignable_project_permissions'] = None
-
         # set to None if created_by (nullable) is None
         # and model_fields_set contains the field
         if self.created_by is None and "created_by" in self.model_fields_set:
@@ -130,20 +122,10 @@ class OrganizationApiKey(BaseModel):
         if self.last_used_at is None and "last_used_at" in self.model_fields_set:
             _dict['last_used_at'] = None
 
-        # set to None if minted_key_count (nullable) is None
-        # and model_fields_set contains the field
-        if self.minted_key_count is None and "minted_key_count" in self.model_fields_set:
-            _dict['minted_key_count'] = None
-
         # set to None if revoked_at (nullable) is None
         # and model_fields_set contains the field
         if self.revoked_at is None and "revoked_at" in self.model_fields_set:
             _dict['revoked_at'] = None
-
-        # set to None if service_account_id (nullable) is None
-        # and model_fields_set contains the field
-        if self.service_account_id is None and "service_account_id" in self.model_fields_set:
-            _dict['service_account_id'] = None
 
         return _dict
 
@@ -157,7 +139,6 @@ class OrganizationApiKey(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
-            **({"assignable_project_permissions": obj["assignable_project_permissions"]} if "assignable_project_permissions" in obj else {}),
             "created_at": obj.get("created_at"),
             **({"created_by": obj["created_by"]} if "created_by" in obj else {}),
             **({"expires_at": obj["expires_at"]} if "expires_at" in obj else {}),
@@ -165,12 +146,10 @@ class OrganizationApiKey(BaseModel):
             **({"key_prefix": obj["key_prefix"]} if "key_prefix" in obj else {}),
             **({"key_suffix": obj["key_suffix"]} if "key_suffix" in obj else {}),
             **({"last_used_at": obj["last_used_at"]} if "last_used_at" in obj else {}),
-            **({"minted_key_count": obj["minted_key_count"]} if "minted_key_count" in obj else {}),
             "name": obj.get("name"),
             "org_id": obj.get("org_id"),
             "org_permissions": obj.get("org_permissions"),
-            **({"revoked_at": obj["revoked_at"]} if "revoked_at" in obj else {}),
-            **({"service_account_id": obj["service_account_id"]} if "service_account_id" in obj else {})
+            **({"revoked_at": obj["revoked_at"]} if "revoked_at" in obj else {})
         })
         # store additional fields in additional_properties
         for _key in obj.keys():
