@@ -62,11 +62,12 @@ type InterpreterContextRunOptions struct {
 	Stdout io.Writer
 	// Stderr receives stderr as it arrives. Nil buffers output only.
 	Stderr io.Writer
-	// OnOutput receives rich display and execution results in log order, each
-	// once its last log frame has arrived (the sandbox splits a large one
-	// across frames; OnLog sees each frame).
+	// OnOutput receives rich display and execution results in the order their
+	// last log frames arrive (the sandbox splits a large one across frames;
+	// OnLog sees each frame).
 	OnOutput func(InterpreterOutput) error
-	// OnError receives interpreter errors in log order.
+	// OnError receives interpreter errors in the order their last log frames
+	// arrive.
 	OnError func(InterpreterError) error
 	// OnLog receives every log frame, including setup and unknown channels.
 	// Callback errors stop delivery and are wrapped as SDK errors.

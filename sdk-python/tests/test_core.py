@@ -7101,12 +7101,12 @@ def test_is_json_value_refuses_a_cycle_and_accepts_shared_acyclic_values() -> No
 
 
 def test_interpreter_output_nested_past_the_json_decoder_limit_is_the_malformed_response_error() -> None:
-    from daytona.v2.interpreter import _parse_error, _parse_output
+    from daytona.v2.interpreter import _decode_payload
 
     body = '{"text/plain":' + "[" * 100_000 + "]" * 100_000 + "}"
-    for parse in (lambda: _parse_output(body, is_main_result=True), lambda: _parse_error(body)):
-        with pytest.raises(BadRequestError, match="nested too deeply") as info:
-            parse()
+    for description in ("interpreter output", "interpreter error"):
+        with pytest.raises(BadRequestError, match=f"{description}: the JSON is nested too deeply") as info:
+            _decode_payload(body, description)
         assert (info.value.status_code, info.value.code, info.value.source) == (400, "BAD_REQUEST", "SDK")
 
 

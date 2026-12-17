@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { ProcessHandle, TIMED_OUT_LOG_PAGE_LIMIT, collectAllLogs, startProcess } from './Process.js'
+import { ProcessHandle, TIMED_OUT_LOG_PAGE_LIMIT, collectLogPages, startProcess } from './Process.js'
 import { HttpTransport, runtimeUniqueId } from './http.js'
 import type {
   InterpreterContextJSON,
@@ -297,7 +297,8 @@ async function collectResult(
   signal: AbortSignal | undefined,
 ): Promise<InterpreterResult> {
   const result = await waitOrInterrupt(handle, timeout, callerDeadline, signal)
-  const logs = await collectAllLogs(handle, result.reason === 'timed_out' ? { maxPages: TIMED_OUT_LOG_PAGE_LIMIT, signal } : { signal })
+  const pages = await collectLogPages(handle, result.reason === 'timed_out' ? { maxPages: TIMED_OUT_LOG_PAGE_LIMIT, signal } : { signal })
+  const logs = pages.flatMap((page) => page.items)
   if (result.reason === 'failed') {
     throw setupFailure(handle.id, logs.filter((frame) => frame.channel === 'setup').map((frame) => frame.data).join(''))
   }
@@ -306,17 +307,17 @@ async function collectResult(
   const outputs: InterpreterOutput[] = []
   let error: InterpreterError | undefined
   const joiner = new RichFrameJoiner()
+  // Retention removed the log's head: its first frames may be the tail of a
+  // payload. (A later page cannot follow a gap: reading past an evicted
+  // cursor fails instead.)
+  if (pages[0]?.truncatedHead === true) joiner.gap()
   const payloads = logs.flatMap((frame) => RICH_CHANNELS.has(frame.channel) ? joiner.push(frame.channel, frame.data) : [])
   for (const [channel, payload] of [...payloads, ...joiner.flush()]) {
     const parsed = parseJsonRecord(payload, channel === 'error' ? 'interpreter error' : 'interpreter output')
-    if (parsed === UNREADABLE) {
-      warnDroppedPayload(channel, payload, handle.id)
-    } else if (parsed !== undefined && channel === 'error') {
-      error = interpreterErrorFrom(parsed)
-    } else if (parsed !== undefined) {
-      const output = interpreterOutputFrom(parsed, channel === 'execute_result')
-      if (output !== undefined) outputs.push(output)
-    }
+    const output = parsed === undefined || channel === 'error' ? undefined : interpreterOutputFrom(parsed, channel === 'execute_result')
+    if (parsed !== undefined && channel === 'error') error = interpreterErrorFrom(parsed)
+    else if (output !== undefined) outputs.push(output)
+    else warnDroppedPayload(channel, payload, handle.id)
   }
   return deepFrozen({
     process: { ...result, processId: handle.id },
@@ -377,20 +378,17 @@ function interpreterErrorFrom(parsed: Record<string, unknown>): InterpreterError
   }
 }
 
-const UNREADABLE = Symbol('unreadable')
-
 /**
- * A rich payload's JSON object: `UNREADABLE` for one that is not JSON (it is
- * dropped with a warning, as in Python), `undefined` for JSON that is not an
- * object (dropped); one nested deeper than `JSON_MAX_DEPTH` is the
- * malformed-response error, as in Python.
+ * A rich payload's JSON object, `undefined` for one that is not a JSON object
+ * (it is dropped with a warning, as in Python); one nested deeper than
+ * `JSON_MAX_DEPTH` is the malformed-response error, as in Python.
  */
-function parseJsonRecord(payload: string, description: string): Record<string, unknown> | typeof UNREADABLE | undefined {
+function parseJsonRecord(payload: string, description: string): Record<string, unknown> | undefined {
   let parsed: unknown
   try {
     parsed = JSON.parse(payload)
   } catch (error) {
-    if (error instanceof SyntaxError) return UNREADABLE
+    if (error instanceof SyntaxError) return undefined
     throw error
   }
   if (nestedDeeperThan(parsed)) throw malformedResponse(`${description}: the JSON is nested too deeply`)

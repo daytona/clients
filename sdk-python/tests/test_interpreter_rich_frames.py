@@ -63,20 +63,39 @@ def _split(channel: str, payload: str) -> list[tuple[str, str]]:
     ]
 
 
-async def _run(frames: list[tuple[str, str]]) -> InterpreterResult:
-    page = {
-        "frames": [
-            {"cursor": str(index), "channel": channel, "data": data, "timestamp": 1}
-            for index, (channel, data) in enumerate(frames, start=1)
-        ],
-        "nextCursor": str(len(frames)),
-        "eof": True,
-        "truncatedHead": False,
-    }
-    transport = _Transport([_process(), {"reason": "exited", "exitCode": 0}, page])
+async def _run(
+    frames: list[tuple[str, str]], *, truncated_head: bool = False, page_size: int = 0
+) -> InterpreterResult:
+    """Run against a log of ``frames``, read in pages of ``page_size`` frames
+    (one page by default); ``truncated_head``: retention removed the log's
+    head, which every page reports."""
+    size = page_size or max(len(frames), 1)
+    chunks = [frames[start : start + size] for start in range(0, len(frames), size)] or [[]]
+    responses: list[object] = [_process(), {"reason": "exited", "exitCode": 0}]
+    for number, items in enumerate(chunks):
+        first = number * size + 1
+        responses.append(
+            {
+                "frames": [
+                    {"cursor": str(first + index), "channel": channel, "data": data, "timestamp": 1}
+                    for index, (channel, data) in enumerate(items)
+                ],
+                "nextCursor": str(first + len(items) - 1),
+                "eof": number == len(chunks) - 1,
+                "truncatedHead": truncated_head,
+            }
+        )
+    transport = _Transport(responses)
     process = AsyncProcessService("sbx", transport)  # type: ignore[arg-type]
     interpreter = AsyncInterpreterService("sbx", transport, process)  # type: ignore[arg-type]
     return await interpreter.run("plot()")
+
+
+def _dropped(size: int, channel: str = "display") -> str:
+    return (
+        f"interpreter output dropped: {size} bytes on channel {channel} from process proc-1 "
+        "could not be decoded (cut short, or not an output object)"
+    )
 
 
 def _png(size: int) -> str:
@@ -162,20 +181,66 @@ async def test_an_error_split_across_frames_is_the_run_error() -> None:
 
 
 @pytest.mark.anyio
-async def test_a_payload_whose_head_is_gone_is_dropped_with_a_warning_and_the_next_output_is_kept() -> None:
+async def test_a_payload_whose_head_is_gone_is_dropped_with_one_warning_and_the_next_output_is_kept() -> None:
     lost = _split("display", _display(_png(200_000)))
     kept = _png(100_000)
+    lost_bytes = sum(len(data.encode()) for _, data in lost[2:])
 
     with pytest.warns(RuntimeWarning) as caught:
-        result = await _run([*lost[2:], *_split("display", _display(kept))])
+        result = await _run([*lost[2:], *_split("display", _display(kept))], truncated_head=True)
 
     assert [output.png for output in result.results] == [kept]
-    messages = [str(warning.message) for warning in caught]
-    assert len(messages) == len(lost) - 2
-    assert all(m.startswith("interpreter output dropped: a display payload of ") for m in messages)
-    assert all(
-        m.endswith(" bytes from process proc-1 is not valid JSON (cut short or unreadable)") for m in messages
-    )
+    assert [str(warning.message) for warning in caught] == [_dropped(lost_bytes)]
+
+
+@pytest.mark.anyio
+async def test_a_tail_starting_with_a_brace_inside_a_string_keeps_the_outputs_after_it() -> None:
+    # The surviving tail starts at a `{` inside a string and has an odd number
+    # of quotes: read as a head, every later output would be inside a string.
+    with pytest.warns(RuntimeWarning) as caught:
+        result = await _run(
+            [
+                ("display", '{ unbalanced brace in text"}'),
+                *[("display", f'{{"text/plain":"ok{index}"}}') for index in range(3)],
+            ],
+            truncated_head=True,
+        )
+
+    assert [output.text for output in result.results] == ["ok0", "ok1", "ok2"]
+    assert [str(warning.message) for warning in caught] == [_dropped(28)]
+
+
+@pytest.mark.anyio
+async def test_after_a_gap_outputs_behind_a_brace_tail_and_with_braces_at_frame_starts_stay_whole() -> None:
+    first = _display(_png(150_000))
+    # Every frame of this one but the first starts with `{` inside its text.
+    head = '{"text/html":"'
+    html = "y" * (FRAME_BYTES - len(head)) + ("{" + "x" * (FRAME_BYTES - 1)) * 2 + "{tail}"
+    styled = json.dumps({"text/html": html}, separators=(",", ":"))
+    styled_frames = _split("display", styled)
+    assert all(data.startswith("{") for _, data in styled_frames[1:])
+
+    with pytest.warns(RuntimeWarning) as caught:
+        result = await _run(
+            [("display", '{"text/html":"a{"'), *_split("display", first), *styled_frames],
+            truncated_head=True,
+        )
+
+    assert [output.png for output in result.results] == [json.loads(first)["image/png"], None]
+    assert result.results[1].html == html
+    assert len(caught) == 1
+
+
+@pytest.mark.anyio
+async def test_an_output_split_across_pages_of_a_log_whose_head_is_gone_stays_whole() -> None:
+    lost = _split("display", _display(_png(200_000)))
+    kept = _png(300_000)
+
+    with pytest.warns(RuntimeWarning) as caught:
+        result = await _run([*lost[1:], *_split("display", _display(kept))], truncated_head=True, page_size=2)
+
+    assert [output.png for output in result.results] == [kept]
+    assert len(caught) == 1
 
 
 @pytest.mark.anyio
@@ -183,22 +248,33 @@ async def test_a_payload_cut_short_by_the_end_of_the_log_is_dropped_with_a_warni
     frames = _split("display", _display(_png(100_000)))
     kept_bytes = sum(len(data.encode()) for _, data in frames[:-1])
 
-    with pytest.warns(RuntimeWarning, match=f"a display payload of {kept_bytes} bytes from process proc-1"):
+    with pytest.warns(RuntimeWarning) as caught:
         result = await _run([("execute_result", '{"text/plain":"1"}'), *frames[:-1]])
 
     assert [output.text for output in result.results] == ["1"]
+    assert [str(warning.message) for warning in caught] == [_dropped(kept_bytes)]
 
 
 @pytest.mark.anyio
-async def test_a_payload_that_is_not_json_warns_and_a_non_object_value_stays_silent() -> None:
-    with pytest.warns(RuntimeWarning, match="an? display payload of 8 bytes"):
-        result = await _run([("display", "not-json"), ("display", "null"), ("display", "[1]")])
+async def test_a_payload_that_is_not_an_output_object_warns_and_an_empty_frame_is_skipped() -> None:
+    with pytest.warns(RuntimeWarning) as caught:
+        result = await _run(
+            [
+                ("display", "not-json"),
+                ("display", "null"),
+                ("display", ""),
+                ("execute_result", "[1]"),
+                ("error", "5"),
+            ]
+        )
     assert result.results == ()
-
-    with warnings.catch_warnings():
-        warnings.simplefilter("error")
-        result = await _run([("display", "null"), ("display", ""), ("execute_result", "5")])
-    assert result.results == ()
+    assert result.error is None
+    assert [str(warning.message) for warning in caught] == [
+        _dropped(8),
+        _dropped(4),
+        _dropped(3, "execute_result"),
+        _dropped(1, "error"),
+    ]
 
 
 def test_the_joiner_completes_payloads_in_order_per_channel() -> None:
@@ -209,3 +285,35 @@ def test_the_joiner_completes_payloads_in_order_per_channel() -> None:
     assert joiner.push("display", "  ") == [("display", "  ")]
     assert joiner.flush() == [("error", '{"ename":')]
     assert joiner.flush() == []
+
+
+def test_a_payload_past_the_size_limit_is_dropped_and_the_channel_resynchronizes() -> None:
+    joiner = RichFrameJoiner(max_payload_bytes=10)
+    assert joiner.push("display", '{"a":"') == []
+    assert joiner.push("display", "xxxxxx") == [("display", '{"a":"xxxxxx')]
+    # Out of step: a tail starting with `{` is a candidate, not a payload,
+    # until a frame completes as JSON.
+    assert joiner.push("display", '{"}') == []
+    assert joiner.push("display", '{"b":1}') == [("display", '{"}'), ("display", '{"b":1}')]
+    assert joiner.push("display", '{"c":"') == []
+    assert joiner.flush() == [("display", '{"c":"')]
+
+
+def test_a_payload_closed_before_its_frame_ends_puts_the_channel_out_of_step() -> None:
+    joiner = RichFrameJoiner()
+    assert joiner.push("error", '{"a":1} {"b"') == [("error", '{"a":1} {"b"')]
+    assert joiner.push("error", "tail") == []
+    assert joiner.push("error", '{"c":2}') == [("error", "tail"), ("error", '{"c":2}')]
+    assert joiner.push("error", "  ") == [("error", "  ")]
+
+
+def test_a_gap_drops_the_open_payloads_and_every_channel_resynchronizes() -> None:
+    joiner = RichFrameJoiner()
+    assert joiner.push("display", '{"a":"x') == []
+    assert joiner.gap() == [("display", '{"a":"x')]
+    assert joiner.push("execute_result", "rest of it") == []
+    assert joiner.push("execute_result", '{"b":2}') == [
+        ("execute_result", "rest of it"),
+        ("execute_result", '{"b":2}'),
+    ]
+    assert joiner.push("display", '{"c":3}') == [("display", '{"c":3}')]

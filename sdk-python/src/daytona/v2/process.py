@@ -179,17 +179,21 @@ _LOG_STREAM_FAILED = "process log stream failed before eof"
 
 
 async def _all_logs(handle: AsyncProcessHandle, *, max_pages: Optional[int] = None) -> List[LogFrame]:
-    frames: List[LogFrame] = []
+    return [frame for page in await _all_log_pages(handle, max_pages=max_pages) for frame in page.items]
+
+
+async def _all_log_pages(handle: AsyncProcessHandle, *, max_pages: Optional[int] = None) -> List[LogPage]:
+    """The log's pages from its retained head (a page's ``truncated_head``
+    marks frames removed before it)."""
+    pages: List[LogPage] = []
     cursor: Optional[str] = None
-    pages = 0
     while True:
-        if max_pages is not None and pages >= max_pages:
-            return frames
+        if max_pages is not None and len(pages) >= max_pages:
+            return pages
         page = await handle.logs(cursor=cursor)
-        pages += 1
-        frames.extend(page.items)
+        pages.append(page)
         if page.eof or not page.next_cursor or page.next_cursor == cursor or not page.items:
-            return frames
+            return pages
         cursor = page.next_cursor
 
 

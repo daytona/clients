@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -64,11 +65,11 @@ func richDisplay(t *testing.T, image, text string) string {
 	return string(encoded)
 }
 
-func richFixtures(frames []richTestFrame) []any {
+func richFixtures(frames []richTestFrame, first int) []any {
 	fixtures := make([]any, len(frames))
 	for index, frame := range frames {
 		fixtures[index] = map[string]any{
-			"cursor": strconv.Itoa(index + 1), "timestamp": 1, "channel": frame.channel, "data": frame.data,
+			"cursor": strconv.Itoa(first + index), "timestamp": 1, "channel": frame.channel, "data": frame.data,
 		}
 	}
 	return fixtures
@@ -76,10 +77,33 @@ func richFixtures(frames []richTestFrame) []any {
 
 func richRun(t *testing.T, frames []richTestFrame) (*RunCodeResult, []richDropped) {
 	t.Helper()
+	return richRunLog(t, frames, false, 0)
+}
+
+// richRunLog runs against a log of frames, read in pages of pageSize frames
+// (one page when zero); truncatedHead: retention removed the log's head, which
+// every page reports.
+func richRunLog(t *testing.T, frames []richTestFrame, truncatedHead bool, pageSize int) (*RunCodeResult, []richDropped) {
+	t.Helper()
+	if pageSize == 0 {
+		pageSize = max(len(frames), 1)
+	}
 	routes := interpreterRunRoutes(t)
-	routes["GET /processes/p/logs"] = jsonHandler(t, map[string]any{
-		"frames": richFixtures(frames), "nextCursor": strconv.Itoa(len(frames)), "eof": true, "truncatedHead": false,
-	})
+	routes["GET /processes/p/logs"] = func(w http.ResponseWriter, request *http.Request) {
+		after := 0
+		if cursor := request.URL.Query().Get("cursor"); cursor != "" {
+			var err error
+			if after, err = strconv.Atoi(cursor); err != nil {
+				t.Errorf("cursor %q: %v", cursor, err)
+				return
+			}
+		}
+		items := frames[after:min(after+pageSize, len(frames))]
+		writeJSON(t, w, map[string]any{
+			"frames": richFixtures(items, after+1), "nextCursor": strconv.Itoa(after + len(items)),
+			"eof": after+len(items) == len(frames), "truncatedHead": truncatedHead,
+		})
+	}
 	return richRunRoutes(t, routes, nil)
 }
 
@@ -111,7 +135,7 @@ func richRunRoutes(t *testing.T, routes map[string]http.HandlerFunc, options *Ru
 		}
 		require.NoError(t, json.Unmarshal([]byte(line), &record))
 		require.Equal(t, "WARN", record.Level)
-		require.Equal(t, "interpreter output dropped: a payload is not valid JSON (cut short or unreadable)", record.Msg)
+		require.Equal(t, "interpreter output dropped: a payload could not be decoded (cut short, or not an output object)", record.Msg)
 		warnings = append(warnings, record.richDropped)
 	}
 	return result, warnings
@@ -204,18 +228,77 @@ func TestRunCode_whenErrorSplitAcrossFrames(t *testing.T) {
 	require.Equal(t, &InterpreterError{Name: "ValueError", Value: "big", Traceback: traceback}, result.Error)
 }
 
+func richBytes(frames []richTestFrame) int {
+	total := 0
+	for _, frame := range frames {
+		total += len(frame.data)
+	}
+	return total
+}
+
 func TestRunCode_whenSplitPayloadHeadIsGone(t *testing.T) {
 	// Given
 	lost := splitRich("display", richDisplay(t, richPNG(200_000), ""))
 	kept := richPNG(100_000)
 	// When
-	result, warnings := richRun(t, append(lost[2:], splitRich("display", richDisplay(t, kept, ""))...))
+	result, warnings := richRunLog(t, append(lost[2:], splitRich("display", richDisplay(t, kept, ""))...), true, 0)
 	// Then
 	require.Equal(t, []string{kept}, richPNGs(result))
-	require.Len(t, warnings, len(lost)-2)
-	for index, warning := range warnings {
-		require.Equal(t, richDropped{Channel: "display", Bytes: len(lost[index+2].data), ProcessID: "p"}, warning)
+	require.Equal(t, []richDropped{{Channel: "display", Bytes: richBytes(lost[2:]), ProcessID: "p"}}, warnings)
+}
+
+func TestRunCode_whenTailStartsWithBraceInsideString(t *testing.T) {
+	// Given: the surviving tail starts at a `{` inside a string and has an odd
+	// number of quotes; read as a head, every later output would be inside a
+	// string.
+	frames := make([]richTestFrame, 0, 4)
+	frames = append(frames, richTestFrame{"display", `{ unbalanced brace in text"}`})
+	for index := range 3 {
+		frames = append(frames, richTestFrame{"display", fmt.Sprintf(`{"text/plain":"ok%d"}`, index)})
 	}
+	// When
+	result, warnings := richRunLog(t, frames, true, 0)
+	// Then
+	texts := make([]string, len(result.Results))
+	for index, output := range result.Results {
+		texts[index] = *output.Text
+	}
+	require.Equal(t, []string{"ok0", "ok1", "ok2"}, texts)
+	require.Equal(t, []richDropped{{Channel: "display", Bytes: 28, ProcessID: "p"}}, warnings)
+}
+
+func TestRunCode_whenGapIsFollowedByBraceTailAndBracesAtFrameStarts(t *testing.T) {
+	// Given: every frame of the second output but its first starts with `{`
+	// inside its text.
+	first := richDisplay(t, richPNG(150_000), "")
+	head := `{"text/html":"`
+	html := strings.Repeat("y", richFrameBytes-len(head)) + strings.Repeat("{"+strings.Repeat("x", richFrameBytes-1), 2) + "{tail}"
+	styled, err := json.Marshal(map[string]string{"text/html": html})
+	require.NoError(t, err)
+	styledFrames := splitRich("display", string(styled))
+	for _, frame := range styledFrames[1:] {
+		require.True(t, strings.HasPrefix(frame.data, "{"))
+	}
+	frames := append([]richTestFrame{{"display", `{"text/html":"a{"`}}, splitRich("display", first)...)
+	// When
+	result, warnings := richRunLog(t, append(frames, styledFrames...), true, 0)
+	// Then
+	var decoded map[string]string
+	require.NoError(t, json.Unmarshal([]byte(first), &decoded))
+	require.Equal(t, []string{decoded["image/png"], ""}, richPNGs(result))
+	require.Equal(t, html, *result.Results[1].HTML)
+	require.Len(t, warnings, 1)
+}
+
+func TestRunCode_whenSplitOutputSpansPagesOfTruncatedLog(t *testing.T) {
+	// Given
+	lost := splitRich("display", richDisplay(t, richPNG(200_000), ""))
+	kept := richPNG(300_000)
+	// When
+	result, warnings := richRunLog(t, append(lost[1:], splitRich("display", richDisplay(t, kept, ""))...), true, 2)
+	// Then
+	require.Equal(t, []string{kept}, richPNGs(result))
+	require.Len(t, warnings, 1)
 }
 
 func TestRunCode_whenSplitPayloadIsCutShort(t *testing.T) {
@@ -232,18 +315,60 @@ func TestRunCode_whenSplitPayloadIsCutShort(t *testing.T) {
 	require.Equal(t, []richDropped{{Channel: "display", Bytes: kept, ProcessID: "p"}}, warnings)
 }
 
-func TestRunCode_whenRichPayloadIsNotJSON(t *testing.T) {
+func TestRunCode_whenRichPayloadIsNotAnOutputObject(t *testing.T) {
 	// When
-	result, warnings := richRun(t, []richTestFrame{{"display", "not-json"}, {"display", "null"}, {"display", "[1]"}})
+	result, warnings := richRun(t, []richTestFrame{
+		{"display", "not-json"}, {"display", "null"}, {"display", ""}, {"execute_result", "[1]"}, {"error", "5"},
+	})
 	// Then
 	require.Empty(t, result.Results)
-	require.Equal(t, []richDropped{{Channel: "display", Bytes: 8, ProcessID: "p"}}, warnings)
+	require.Nil(t, result.Error)
+	require.Equal(t, []richDropped{
+		{Channel: "display", Bytes: 8, ProcessID: "p"},
+		{Channel: "display", Bytes: 4, ProcessID: "p"},
+		{Channel: "execute_result", Bytes: 3, ProcessID: "p"},
+		{Channel: "error", Bytes: 1, ProcessID: "p"},
+	}, warnings)
+}
 
-	// When
-	result, warnings = richRun(t, []richTestFrame{{"display", "null"}, {"display", ""}, {"execute_result", "5"}})
-	// Then
-	require.Empty(t, result.Results)
-	require.Empty(t, warnings)
+func TestRichFrameJoiner_whenPayloadPassesSizeLimit(t *testing.T) {
+	joiner := richFrameJoiner{maxPayload: 10}
+	require.Empty(t, joiner.push(LogChannelDisplay, `{"a":"`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"xxxxxx`}}, joiner.push(LogChannelDisplay, "xxxxxx"))
+	// Out of step: a tail starting with `{` is a candidate, not a payload,
+	// until a frame completes as JSON.
+	require.Empty(t, joiner.push(LogChannelDisplay, `{"}`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"}`}, {LogChannelDisplay, `{"b":1}`}}, joiner.push(LogChannelDisplay, `{"b":1}`))
+	require.Empty(t, joiner.push(LogChannelDisplay, `{"c":"`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"c":"`}}, joiner.flush())
+}
+
+func TestRichFrameJoiner_whenPayloadClosesBeforeFrameEnds(t *testing.T) {
+	var joiner richFrameJoiner
+	require.Equal(t, []richPayload{{LogChannelError, `{"a":1} {"b"`}}, joiner.push(LogChannelError, `{"a":1} {"b"`))
+	require.Empty(t, joiner.push(LogChannelError, "tail"))
+	require.Equal(t, []richPayload{{LogChannelError, "tail"}, {LogChannelError, `{"c":2}`}}, joiner.push(LogChannelError, `{"c":2}`))
+	require.Equal(t, []richPayload{{LogChannelError, "  "}}, joiner.push(LogChannelError, "  "))
+}
+
+func TestRichFrameJoiner_whenGap(t *testing.T) {
+	var joiner richFrameJoiner
+	require.Empty(t, joiner.push(LogChannelDisplay, `{"a":"x`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"x`}}, joiner.gap())
+	require.Empty(t, joiner.push(LogChannelExecuteResult, "rest of it"))
+	require.Equal(t, []richPayload{{LogChannelExecuteResult, "rest of it"}, {LogChannelExecuteResult, `{"b":2}`}},
+		joiner.push(LogChannelExecuteResult, `{"b":2}`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"c":3}`}}, joiner.push(LogChannelDisplay, `{"c":3}`))
+}
+
+func TestRichFrameJoiner_completesPayloadsInOrderPerChannel(t *testing.T) {
+	var joiner richFrameJoiner
+	require.Empty(t, joiner.push(LogChannelDisplay, `{"a":"x`))
+	require.Empty(t, joiner.push(LogChannelError, `{"ename":`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, `{"a":"x\""}`}}, joiner.push(LogChannelDisplay, `\""}`))
+	require.Equal(t, []richPayload{{LogChannelDisplay, "  "}}, joiner.push(LogChannelDisplay, "  "))
+	require.Equal(t, []richPayload{{LogChannelError, `{"ename":`}}, joiner.flush())
+	require.Empty(t, joiner.flush())
 }
 
 func TestRunCode_whenStreamingSplitPayload(t *testing.T) {
@@ -284,4 +409,39 @@ func TestRunCode_whenStreamingSplitPayload(t *testing.T) {
 		{Channel: "display", Bytes: len(lost[0].data), ProcessID: "p"},
 		{Channel: "display", Bytes: len(lost[len(lost)-1].data), ProcessID: "p"},
 	}, warnings)
+}
+
+func TestRunCode_whenDeliveryFailsWithPayloadOpen(t *testing.T) {
+	// Given: a display payload is still open when the output callback fails.
+	failure := errors.New("delivery failed")
+	waitStarted := make(chan struct{})
+	routes := interpreterRunRoutes(t)
+	routes["GET /processes/p/wait"] = func(_ http.ResponseWriter, r *http.Request) {
+		close(waitStarted)
+		<-r.Context().Done()
+	}
+	routes["GET /processes/p/logs"] = func(w http.ResponseWriter, _ *http.Request) {
+		<-waitStarted
+		interpreterSSE(t, w, "event: log\nid: 1\ndata: "+`{"timestamp":1,"channel":"display","data":"{\"image/png\":\"AAAA"}`+"\n\n"+
+			"event: log\nid: 2\ndata: "+`{"timestamp":1,"channel":"execute_result","data":"{\"text/plain\":\"1\"}"}`+"\n\n")
+	}
+	fake := newFakeServer(t, routes)
+	var logs bytes.Buffer
+	client := newTestClient(t, fake.Server, WithLogger(slog.New(slog.NewJSONHandler(&logs, nil))))
+	sandbox, err := client.newSandbox(sandboxInit{
+		Info:    SandboxInfo{ID: "sbx"},
+		Options: GetSandboxOptions{ToolboxURL: fake.Server.URL, AccessToken: "sandbox-fixture"},
+	})
+	require.NoError(t, err)
+	// When
+	_, err = sandbox.RunCode(t.Context(), "1", &RunCodeOptions{OnOutput: func(InterpreterOutput) error { return failure }})
+	// Then
+	require.ErrorIs(t, err, failure)
+	var record struct {
+		Msg string `json:"msg"`
+		richDropped
+	}
+	require.NoError(t, json.Unmarshal(logs.Bytes(), &record))
+	require.Equal(t, droppedPayloadWarning, record.Msg)
+	require.Equal(t, richDropped{Channel: "display", Bytes: len(`{"image/png":"AAAA`), ProcessID: "p"}, record.richDropped)
 }

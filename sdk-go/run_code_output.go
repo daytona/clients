@@ -4,13 +4,11 @@
 package daytona
 
 import (
-	"encoding/json"
 	"io"
 	"log/slog"
 	"regexp"
 	"slices"
 	"strings"
-	"unicode/utf8"
 )
 
 type runCodeOutput struct {
@@ -51,8 +49,10 @@ func (o *runCodeOutput) append(frame LogFrame) error {
 		o.stderr.WriteString(frame.Data)
 		return writeInterpreterOutput(o.options.Stderr, frame.Data)
 	case LogChannelDisplay, LogChannelExecuteResult, LogChannelError:
-		if payload, complete := o.rich.push(frame.Channel, frame.Data); complete {
-			return o.appendRich(payload)
+		for _, payload := range o.rich.push(frame.Channel, frame.Data) {
+			if err := o.appendRich(payload); err != nil {
+				return err
+			}
 		}
 	case LogChannelSetup:
 		// Provisioning narration: exposed by OnLog, and the diagnostic of a failed run.
@@ -63,17 +63,27 @@ func (o *runCodeOutput) append(frame LogFrame) error {
 	return nil
 }
 
-// appendRich delivers one whole rich payload; one that is not valid JSON is
-// dropped with a warning.
+// appendRich delivers one whole rich payload; one that yields no output or
+// error is dropped with a warning.
 func (o *runCodeOutput) appendRich(payload richPayload) error {
-	if !utf8.ValidString(payload.data) || !json.Valid([]byte(payload.data)) {
-		o.warnDropped(payload)
-		return nil
-	}
+	var delivered bool
+	var err error
 	if payload.channel == LogChannelError {
-		return o.appendError(payload.data)
+		delivered, err = o.appendError(payload.data)
+	} else {
+		delivered, err = o.appendOutput(LogFrame{Channel: payload.channel, Data: payload.data})
 	}
-	return o.appendOutput(LogFrame{Channel: payload.channel, Data: payload.data})
+	if err == nil && !delivered {
+		o.warnDropped(payload)
+	}
+	return err
+}
+
+// gap records that retention removed frames before the next one.
+func (o *runCodeOutput) gap() {
+	for _, payload := range o.rich.gap() {
+		o.warnDropped(payload)
+	}
 }
 
 // dropIncomplete reports the rich payloads still incomplete: the log ended or
@@ -93,34 +103,34 @@ func (o *runCodeOutput) warnDropped(payload richPayload) {
 	}
 }
 
-func (o *runCodeOutput) appendOutput(frame LogFrame) error {
+func (o *runCodeOutput) appendOutput(frame LogFrame) (bool, error) {
 	output, valid, err := parseInterpreterOutput(frame)
 	if err != nil || !valid {
-		return err
+		return false, err
 	}
 	o.result.Results = append(o.result.Results, output)
 	if o.options.OnOutput != nil {
 		if err = o.options.OnOutput(cloneInterpreterOutput(output)); err != nil {
-			return &outputDeliveryError{wrapError(err, "interpreter output callback failed")}
+			return true, &outputDeliveryError{wrapError(err, "interpreter output callback failed")}
 		}
 	}
-	return nil
+	return true, nil
 }
 
-func (o *runCodeOutput) appendError(payload string) error {
+func (o *runCodeOutput) appendError(payload string) (bool, error) {
 	exception, valid, err := parseInterpreterError(payload)
 	if err != nil || !valid {
-		return err
+		return false, err
 	}
 	o.result.Error = &exception
 	if o.options.OnError != nil {
 		copyError := exception
 		copyError.Traceback = slices.Clone(exception.Traceback)
 		if err = o.options.OnError(copyError); err != nil {
-			return &outputDeliveryError{wrapError(err, "interpreter error callback failed")}
+			return true, &outputDeliveryError{wrapError(err, "interpreter error callback failed")}
 		}
 	}
-	return nil
+	return true, nil
 }
 
 // contextEndedLine is the setup line of a run the sandbox ended failed because
@@ -161,7 +171,6 @@ func (o *runCodeOutput) setupFailure(processID string) error {
 // complete returns the result of a finished run, with the setup failure of a
 // run that ended failed.
 func (o *runCodeOutput) complete(processID string, wait WaitResult) (*RunCodeResult, error) {
-	o.dropIncomplete()
 	result := o.finish(InterpreterProcess{ProcessID: processID, WaitResult: wait})
 	if wait.Reason == ProcessReasonFailed {
 		return result, o.setupFailure(processID)
@@ -169,7 +178,10 @@ func (o *runCodeOutput) complete(processID string, wait WaitResult) (*RunCodeRes
 	return result, nil
 }
 
+// finish returns the result as it stands; every run ends here, so a rich
+// payload still incomplete is reported here.
 func (o *runCodeOutput) finish(process InterpreterProcess) *RunCodeResult {
+	o.dropIncomplete()
 	o.result.Process = process
 	o.result.Logs = InterpreterLogs{Stdout: o.stdout.String(), Stderr: o.stderr.String()}
 	return &o.result

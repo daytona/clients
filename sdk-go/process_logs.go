@@ -127,10 +127,6 @@ func parseProcessFrame(raw json.RawMessage, encoding LogEncoding) (LogFrame, err
 	}, nil
 }
 
-func processCollectLogs(ctx context.Context, handle *ProcessHandle, maxPages int) ([]LogFrame, error) {
-	return handle.collectLogs(ctx, maxPages, nil)
-}
-
 func (h *ProcessHandle) collectLogs(ctx context.Context, maxPages int, initial *ProcessLogPage) ([]LogFrame, error) {
 	logs := make([]LogFrame, 0)
 	cursor := ""
@@ -155,19 +151,32 @@ func (h *ProcessHandle) collectLogs(ctx context.Context, maxPages int, initial *
 }
 
 func (h *ProcessHandle) collectLogPages(ctx context.Context, cursor string, maxPages int) ([]LogFrame, error) {
+	logs, _, err := h.collectLogPagesHead(ctx, cursor, maxPages)
+	return logs, err
+}
+
+// collectLogPagesHead is collectLogPages that also reports whether the first
+// page read says retention removed the log's head.
+func (h *ProcessHandle) collectLogPagesHead(
+	ctx context.Context, cursor string, maxPages int,
+) ([]LogFrame, bool, error) {
 	logs := make([]LogFrame, 0)
+	truncatedHead := false
 	seen := map[string]bool{cursor: true}
 	for pages := 0; maxPages == 0 || pages < maxPages; pages++ {
 		page, err := h.LogPage(ctx, &ProcessLogsOptions{Cursor: cursor})
 		if err != nil {
-			return logs, err
+			return logs, truncatedHead, err
+		}
+		if pages == 0 {
+			truncatedHead = page.TruncatedHead
 		}
 		logs = append(logs, page.Items...)
 		if page.EOF || page.NextCursor == "" || len(page.Items) == 0 || seen[page.NextCursor] {
-			return logs, nil
+			return logs, truncatedHead, nil
 		}
 		seen[page.NextCursor] = true
 		cursor = page.NextCursor
 	}
-	return logs, nil
+	return logs, truncatedHead, nil
 }

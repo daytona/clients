@@ -262,7 +262,8 @@ Each rich output (a plot, an HTML table, a large result) is one entry of
 `Results`, and one `OnOutput` call, whatever its size. One whose log was cut
 short (a run that timed out before its whole log was read, or a log the sandbox
 no longer holds from the start) cannot be decoded: it is left out and logged as
-a warning through the client's logger (`WithLogger`).
+a warning through the client's logger (`WithLogger`), and the outputs after it
+are kept.
 
 A context's working directory and environment are fixed when it is created
 (`Interpreter().CreateContext` with `Cwd` / `Env`). A run's `Cwd` sets the

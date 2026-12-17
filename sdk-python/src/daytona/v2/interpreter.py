@@ -36,7 +36,7 @@ from .process import (
     TIMED_OUT_LOG_PAGE_LIMIT,
     AsyncProcessHandle,
     AsyncProcessService,
-    _all_logs,
+    _all_log_pages,
     wait_or_interrupt,
 )
 from .types import (
@@ -628,10 +628,11 @@ class AsyncInterpreterService:
         self, handle: AsyncProcessHandle, *, timeout: Optional[float], expired: bool = False
     ) -> InterpreterResult:
         wait = await wait_or_interrupt(handle, timeout=timeout, expired=expired)
-        logs = await _all_logs(
+        pages = await _all_log_pages(
             handle,
             max_pages=TIMED_OUT_LOG_PAGE_LIMIT if wait.reason == "timed_out" else None,
         )
+        logs = [frame for page in pages for frame in page.items]
         if wait.reason == "failed":
             raise _setup_failure(handle.id, "".join(frame.data for frame in logs if frame.channel == "setup"))
         stdout = "".join(frame.data for frame in logs if frame.channel == "stdout")
@@ -639,6 +640,11 @@ class AsyncInterpreterService:
         results: list[InterpreterOutput] = []
         error: Optional[InterpreterError] = None
         joiner = RichFrameJoiner()
+        if pages and pages[0].truncated_head:
+            # Retention removed the log's head: its first frames may be the
+            # tail of a payload. (A later page cannot follow a gap: reading
+            # past an evicted cursor fails instead.)
+            joiner.gap()
         payloads = [
             payload
             for frame in logs
@@ -648,14 +654,17 @@ class AsyncInterpreterService:
         for channel, payload in [*payloads, *joiner.flush()]:
             description = "interpreter error" if channel == "error" else "interpreter output"
             decoded = _decode_payload(payload, description)
-            if decoded is _UNREADABLE:
-                warn_dropped_payload(channel, payload, handle.id)
-            elif channel == "error":
-                error = _error_from_json(decoded) or error
+            if channel == "error":
+                parsed_error = _error_from_json(decoded)
+                if parsed_error is not None:
+                    error = parsed_error
+                    continue
             else:
                 output = _output_from_json(decoded, is_main_result=channel == "execute_result")
                 if output is not None:
                     results.append(output)
+                    continue
+            warn_dropped_payload(channel, payload, handle.id)
         return InterpreterResult(
             process=InterpreterProcess(
                 process_id=handle.id,
@@ -735,14 +744,6 @@ def _decode_payload(payload: str, description: str) -> object:
         return loads_json(payload, description)
     except ValueError:
         return _UNREADABLE
-
-
-def _parse_output(payload: str, *, is_main_result: bool) -> Optional[InterpreterOutput]:
-    return _output_from_json(_decode_payload(payload, "interpreter output"), is_main_result=is_main_result)
-
-
-def _parse_error(payload: str) -> Optional[InterpreterError]:
-    return _error_from_json(_decode_payload(payload, "interpreter error"))
 
 
 def _output_from_json(decoded: object, *, is_main_result: bool) -> Optional[InterpreterOutput]:

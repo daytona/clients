@@ -37,15 +37,28 @@ function split(channel: string, payload: string): Frame[] {
   return frames
 }
 
-async function run(frames: readonly Frame[]): Promise<InterpreterResult> {
-  const page: toolbox.ProcessLogsResponse = {
-    frames: frames.map(([channel, data], index) => ({ cursor: String(index + 1), channel, data, timestamp: 1 })),
-    nextCursor: String(frames.length),
-    truncatedHead: false,
-    eof: true,
+/**
+ * Run against a log of `frames`, read in pages of `pageSize` frames (one page
+ * by default); `truncatedHead`: retention removed the log's head, which every
+ * page reports.
+ */
+async function run(frames: readonly Frame[], options: { truncatedHead?: boolean; pageSize?: number } = {}): Promise<InterpreterResult> {
+  const size = options.pageSize ?? Math.max(frames.length, 1)
+  const get = jest.fn().mockResolvedValueOnce({ reason: 'exited', exitCode: 0 })
+  const chunks = Math.max(Math.ceil(frames.length / size), 1)
+  for (let number = 0; number < chunks; number++) {
+    const items = frames.slice(number * size, (number + 1) * size)
+    const first = number * size + 1
+    const page: toolbox.ProcessLogsResponse = {
+      frames: items.map(([channel, data], index) => ({ cursor: String(first + index), channel, data, timestamp: 1 })),
+      nextCursor: String(first + items.length - 1),
+      truncatedHead: options.truncatedHead ?? false,
+      eof: number === chunks - 1,
+    }
+    get.mockResolvedValueOnce(page)
   }
   const transport = {
-    get: jest.fn().mockResolvedValueOnce({ reason: 'exited', exitCode: 0 }).mockResolvedValueOnce(page),
+    get,
     post: jest.fn().mockResolvedValue(processWire()),
     delete: jest.fn().mockResolvedValue({}),
   }
@@ -58,6 +71,14 @@ function png(size: number): string {
 
 function display(image: string, text = '<Figure>'): string {
   return JSON.stringify({ 'image/png': image, 'text/plain': text })
+}
+
+function bytes(frames: readonly Frame[]): number {
+  return frames.reduce((total, [, data]) => total + new TextEncoder().encode(data).length, 0)
+}
+
+function dropped(size: number, channel = 'display'): string {
+  return `interpreter output dropped: ${size} bytes on channel ${channel} from process proc-1 could not be decoded (cut short, or not an output object)`
 }
 
 let warnings: string[]
@@ -129,40 +150,69 @@ describe('interpreter rich outputs split across log frames', () => {
     expect(result.error).toEqual({ name: 'ValueError', value: 'big', traceback })
   })
 
-  it('drop a payload whose head is gone with a warning and keep the next output', async () => {
+  it('drop a payload whose head is gone with one warning and keep the next output', async () => {
     const lost = split('display', display(png(200_000)))
     const kept = png(100_000)
+    const lostBytes = bytes(lost.slice(2))
 
-    const result = await run([...lost.slice(2), ...split('display', display(kept))])
+    const result = await run([...lost.slice(2), ...split('display', display(kept))], { truncatedHead: true })
 
     expect(result.results.map((output) => output.png)).toEqual([kept])
-    expect(warnings).toHaveLength(lost.length - 2)
-    for (const warning of warnings) {
-      expect(warning).toMatch(/^interpreter output dropped: a display payload of \d+ bytes from process proc-1 is not valid JSON \(cut short or unreadable\)$/)
-    }
+    expect(warnings).toEqual([dropped(lostBytes)])
+  })
+
+  it('do not let a tail that starts with a brace inside a string swallow the outputs after it', async () => {
+    // The surviving tail starts at a `{` inside a string and has an odd number
+    // of quotes: read as a head, every later output would be inside a string.
+    const result = await run(
+      [['display', '{ unbalanced brace in text"}'], ...[0, 1, 2].map((index): Frame => ['display', `{"text/plain":"ok${index}"}`])],
+      { truncatedHead: true },
+    )
+
+    expect(result.results.map((output) => output.text)).toEqual(['ok0', 'ok1', 'ok2'])
+    expect(warnings).toEqual([dropped(28)])
+  })
+
+  it('after a gap, find a split output behind a brace tail and keep one with braces at its frame starts whole', async () => {
+    const first = display(png(150_000))
+    // Every frame of this one but the first starts with `{` inside its text.
+    const head = '{"text/html":"'
+    const html = 'y'.repeat(FRAME_BYTES - head.length) + ('{' + 'x'.repeat(FRAME_BYTES - 1)).repeat(2) + '{tail}'
+    const styled = split('display', JSON.stringify({ 'text/html': html }))
+    expect(styled.slice(1).every(([, data]) => data.startsWith('{'))).toBe(true)
+
+    const result = await run([['display', '{"text/html":"a{"'], ...split('display', first), ...styled], { truncatedHead: true })
+
+    expect(result.results.map((output) => output.png)).toEqual([JSON.parse(first)['image/png'], undefined])
+    expect(result.results[1].html).toBe(html)
+    expect(warnings).toHaveLength(1)
+  })
+
+  it('stay whole across pages of a log whose head is gone', async () => {
+    const lost = split('display', display(png(200_000)))
+    const kept = png(300_000)
+
+    const result = await run([...lost.slice(1), ...split('display', display(kept))], { truncatedHead: true, pageSize: 2 })
+
+    expect(result.results.map((output) => output.png)).toEqual([kept])
+    expect(warnings).toHaveLength(1)
   })
 
   it('drop a payload cut short by the end of the log with a warning', async () => {
     const frames = split('display', display(png(100_000)))
-    const keptBytes = frames.slice(0, -1).reduce((total, [, data]) => total + new TextEncoder().encode(data).length, 0)
 
     const result = await run([['execute_result', '{"text/plain":"1"}'], ...frames.slice(0, -1)])
 
     expect(result.results.map((output) => output.text)).toEqual(['1'])
-    expect(warnings).toEqual([
-      `interpreter output dropped: a display payload of ${keptBytes} bytes from process proc-1 is not valid JSON (cut short or unreadable)`,
-    ])
+    expect(warnings).toEqual([dropped(bytes(frames.slice(0, -1)))])
   })
 
-  it('warn for a payload that is not JSON and stay silent for a value that is not an object', async () => {
-    expect((await run([['display', 'not-json'], ['display', 'null'], ['display', '[1]']])).results).toEqual([])
-    expect(warnings).toEqual([
-      'interpreter output dropped: a display payload of 8 bytes from process proc-1 is not valid JSON (cut short or unreadable)',
-    ])
+  it('warn for a payload that is not an output object and skip an empty frame', async () => {
+    const result = await run([['display', 'not-json'], ['display', 'null'], ['display', ''], ['execute_result', '[1]'], ['error', '5']])
 
-    warnings.length = 0
-    expect((await run([['display', 'null'], ['display', ''], ['execute_result', '5']])).results).toEqual([])
-    expect(warnings).toEqual([])
+    expect(result.results).toEqual([])
+    expect(result.error).toBeUndefined()
+    expect(warnings).toEqual([dropped(8), dropped(4), dropped(3, 'execute_result'), dropped(1, 'error')])
   })
 
   it('are joined per channel, in the order they complete', () => {
@@ -173,5 +223,34 @@ describe('interpreter rich outputs split across log frames', () => {
     expect(joiner.push('display', '  ')).toEqual([['display', '  ']])
     expect(joiner.flush()).toEqual([['error', '{"ename":']])
     expect(joiner.flush()).toEqual([])
+  })
+
+  it('drop a payload past the size limit and resynchronize the channel', () => {
+    const joiner = new RichFrameJoiner(10)
+    expect(joiner.push('display', '{"a":"')).toEqual([])
+    expect(joiner.push('display', 'xxxxxx')).toEqual([['display', '{"a":"xxxxxx']])
+    // Out of step: a tail starting with `{` is a candidate, not a payload,
+    // until a frame completes as JSON.
+    expect(joiner.push('display', '{"}')).toEqual([])
+    expect(joiner.push('display', '{"b":1}')).toEqual([['display', '{"}'], ['display', '{"b":1}']])
+    expect(joiner.push('display', '{"c":"')).toEqual([])
+    expect(joiner.flush()).toEqual([['display', '{"c":"']])
+  })
+
+  it('put a channel out of step when a payload closes before its frame ends', () => {
+    const joiner = new RichFrameJoiner()
+    expect(joiner.push('error', '{"a":1} {"b"')).toEqual([['error', '{"a":1} {"b"']])
+    expect(joiner.push('error', 'tail')).toEqual([])
+    expect(joiner.push('error', '{"c":2}')).toEqual([['error', 'tail'], ['error', '{"c":2}']])
+    expect(joiner.push('error', '  ')).toEqual([['error', '  ']])
+  })
+
+  it('drop the open payloads at a gap and resynchronize every channel', () => {
+    const joiner = new RichFrameJoiner()
+    expect(joiner.push('display', '{"a":"x')).toEqual([])
+    expect(joiner.gap()).toEqual([['display', '{"a":"x']])
+    expect(joiner.push('execute_result', 'rest of it')).toEqual([])
+    expect(joiner.push('execute_result', '{"b":2}')).toEqual([['execute_result', 'rest of it'], ['execute_result', '{"b":2}']])
+    expect(joiner.push('display', '{"c":3}')).toEqual([['display', '{"c":3}']])
   })
 })
