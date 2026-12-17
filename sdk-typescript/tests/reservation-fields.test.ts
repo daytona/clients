@@ -35,7 +35,9 @@ const wire = {
   end_reason: 'expired',
   renewal_pending: true,
   renewal_error: 'budget held',
-} satisfies Required<api.MacReservation>
+} satisfies api.MacReservation
+
+const listRow = { ...wire, cursor: 'row-cursor' } satisfies Required<api.MacReservation>
 
 const expected = {
   id: wire.id, orgId: wire.org_id, projectId: wire.project_id, region: wire.region_id,
@@ -91,7 +93,7 @@ describe('reservation wire-to-public fields', () => {
       data: config.url === '/reservations/bulk'
         ? { requested: 1, reserved: 1, reservations: [wire] }
         : config.method === 'get' && config.url === '/reservations'
-          ? { reservations: [wire], next_cursor: null } : wire,
+          ? { reservations: [listRow], next_cursor: null } : wire,
     }) })
     // When
     const result = await operation(new ReservationsService(INTERNAL, http))

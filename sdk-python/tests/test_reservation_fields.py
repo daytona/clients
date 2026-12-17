@@ -41,6 +41,8 @@ WIRE: Final = {
     "renewal_error": "budget held",
 }
 
+LIST_ROW: Final = {**WIRE, "cursor": "row-cursor"}
+
 Operation = Literal["get", "create", "renew", "update", "list", "create_bulk"]
 
 
@@ -52,7 +54,7 @@ async def test_every_reservation_field_when_returned_by_service(operation: Opera
         if request.url.path == "/reservations/bulk":
             return httpx.Response(200, json={"requested": 1, "reserved": 1, "reservations": [WIRE]})
         if request.method == "GET" and request.url.path == "/reservations":
-            return httpx.Response(200, json={"reservations": [WIRE], "next_cursor": None})
+            return httpx.Response(200, json={"reservations": [LIST_ROW], "next_cursor": None})
         return httpx.Response(200, json=WIRE)
 
     expected = {
@@ -93,8 +95,8 @@ async def test_every_reservation_field_when_returned_by_service(operation: Opera
                 result = (await service.create_bulk(region="region-a", count=1)).reservations[0]
             case unreachable:
                 assert_never(unreachable)
-    # Then: every generated reservation field is present in the public dataclass.
-    assert set(WIRE) == set(WireReservation.model_fields) - {"additional_properties"}
+    # The row cursor is pagination metadata, not a public reservation field.
+    assert set(LIST_ROW) == set(WireReservation.model_fields) - {"additional_properties"}
     actual = asdict(result)
     actual["capacity"] = asdict(result.capacity) if result.capacity is not None else None
     actual["resources_used"] = asdict(result.resources_used)
