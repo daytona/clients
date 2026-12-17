@@ -8,9 +8,11 @@
 // after it has seen the sandbox leave it. The Python twin is
 // tests/test_sandbox_restart.py, the Go one sandbox_restart_test.go.
 
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { WaitHub, targetPredicate } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
-import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
+import { BadRequestError, ConflictError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
 import type { SandboxState } from '../src/v2/types'
 import { DEFAULT_SANDBOX_TERMINAL_STATES, RESTART_START_STATES, RESTART_START_TERMINAL_STATES } from '../src/v2/sandboxWait'
 import { createSandbox } from './helpers/sandbox'
@@ -437,4 +439,166 @@ it('start surfaces the failure a fresh snapshot reports after a held started', a
   const error = await startWithAHeldRunning([{ type: 'snapshot', status: 'failed' }], 'failed').catch((failure: unknown) => failure)
   expect(error).toBeInstanceOf(SandboxTerminalStateError)
   expect(error).toMatchObject({ state: 'error', rawState: 'failed', operation: 'start' })
+})
+
+// A GPU sandbox that runs in a virtual machine reboots in place: the API
+// answers the restart with `running` once the old guest went down, the
+// sandbox stays `running` throughout, and the wait ends once its toolbox
+// answers again.
+describe('a restart in place', () => {
+  const IN_PLACE = { status: 202, body: { id: 'sbx', status: 'running' } }
+  const proxyError = (status: number, code: string) => ({ status, body: { code, source: 'DAYTONA_PROXY', message: 'proxy says no' } })
+  const VERSION = { status: 200, body: { version: '1.2.3' } }
+
+  async function inPlace(responses: Parameters<typeof startFakeApi>[0]) {
+    const api = await startFakeApi([IN_PLACE, ...responses])
+    const sandbox = createSandbox('sbx', createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' })
+    return { api, sandbox, paths: () => api.requests.map((request) => `${request.method} ${request.path}`) }
+  }
+
+  it('waits until the toolbox answers', async () => {
+    const { api, sandbox, paths } = await inPlace([proxyError(502, 'BAD_GATEWAY'), proxyError(503, 'SERVICE_UNAVAILABLE'), VERSION])
+    try {
+      await sandbox.restart({ timeoutSeconds: 30 })
+      // The sandbox's state never changes: nothing waits for one.
+      expect(paths()).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version', 'GET /toolbox/version', 'GET /toolbox/version'])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('honours its timeout while the toolbox is down', async () => {
+    const { api, sandbox, paths } = await inPlace(Array.from({ length: 20 }, () => proxyError(502, 'BAD_GATEWAY')))
+    try {
+      const began = Date.now()
+      const error = await sandbox.restart({ timeoutSeconds: 1 }).catch((failure: unknown) => failure)
+      const elapsed = Date.now() - began
+      expect(error).toBeInstanceOf(RequestTimeoutError)
+      expect(error).toMatchObject({ source: 'SDK', cause: expect.objectContaining({ statusCode: 502 }) })
+      expect(elapsed).toBeGreaterThanOrEqual(900)
+      expect(elapsed).toBeLessThan(2000)
+      const [restart, ...probes] = paths()
+      expect(restart).toBe('POST /sandboxes/sbx/restart')
+      expect(new Set(probes)).toEqual(new Set(['GET /toolbox/version']))
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('cuts a stalled probe at its deadline', async () => {
+    const probes: string[] = []
+    const stalled = createServer((request) => { probes.push(`${request.method} ${request.url}`) })
+    await new Promise<void>((resolve) => stalled.listen(0, '127.0.0.1', resolve))
+    const api = await startFakeApi([IN_PLACE])
+    const toolboxUrl = `http://127.0.0.1:${(stalled.address() as AddressInfo).port}`
+    const sandbox = createSandbox('sbx', createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl, accessToken: 'tok' })
+    try {
+      const began = Date.now()
+      const error = await sandbox.restart({ timeoutSeconds: 0.5 }).catch((failure: unknown) => failure)
+      expect(error).toBeInstanceOf(RequestTimeoutError)
+      expect(error).toMatchObject({ source: 'SDK' })
+      expect(Date.now() - began).toBeLessThan(2000)
+      expect(api.requests.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /sandboxes/sbx/restart'])
+      // The probe went out and stalled; the deadline cut it.
+      expect(probes).toEqual(['GET /version'])
+    } finally {
+      stalled.closeAllConnections()
+      await new Promise<void>((resolve) => stalled.close(() => resolve()))
+      await api.close()
+    }
+  })
+
+  // A reboot that failed leaves the sandbox failed, and the toolbox proxy then
+  // answers SANDBOX_START_FAILED; SANDBOX_NOT_RUNNING is the answer for a
+  // sandbox that is not running.
+  it.each(['SANDBOX_START_FAILED', 'SANDBOX_NOT_RUNNING'])('throws the sandbox state when the reboot failed (%s)', async (code) => {
+    const { api, sandbox, paths } = await inPlace([
+      proxyError(502, 'BAD_GATEWAY'),
+      proxyError(409, code),
+      { status: 200, body: { ...detail('failed'), error: 'the guest did not boot' } },
+    ])
+    try {
+      const error = await sandbox.restart({ timeoutSeconds: 30 }).catch((failure: unknown) => failure)
+      expect(error).toBeInstanceOf(SandboxTerminalStateError)
+      expect(error).toMatchObject({ state: 'error', rawState: 'failed', operation: 'restart', reason: 'the guest did not boot' })
+      expect((error as Error).message).toBe('restart did not complete: sandbox sbx is error: the guest did not boot')
+      expect(paths()).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version', 'GET /toolbox/version', 'GET /sandboxes/sbx'])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it.each([
+    { code: 'SANDBOX_NOT_RUNNING', errorClass: SandboxNotRunningError },
+    { code: 'SANDBOX_START_FAILED', errorClass: SandboxStartFailedError },
+  ])('throws a $code toolbox refusal the API still runs', async ({ code, errorClass }) => {
+    const { api, sandbox, paths } = await inPlace([proxyError(409, code), { status: 200, body: detail('running') }])
+    try {
+      await expect(sandbox.restart({ timeoutSeconds: 30 })).rejects.toBeInstanceOf(errorClass)
+      expect(paths()).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version', 'GET /sandboxes/sbx'])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('sends no probe with less than a millisecond of its budget left', async () => {
+    // Axios reads a 0 ms timeout as none, and a 1 ms floor would let an answer
+    // arrive after the deadline: under a millisecond left, the wait ends.
+    const { api, sandbox, paths } = await inPlace([VERSION])
+    // Pin the clock so the acceptance and the probe fall in the same millisecond.
+    const now = jest.spyOn(Date, 'now').mockReturnValue(1_000_000)
+    try {
+      await expect(sandbox.restart({ timeoutSeconds: 0.0005 })).rejects.toBeInstanceOf(RequestTimeoutError)
+      expect(paths()).toEqual(['POST /sandboxes/sbx/restart'])
+    } finally {
+      now.mockRestore()
+      await api.close()
+    }
+  })
+
+  it('throws other toolbox refusals at once', async () => {
+    const { api, sandbox, paths } = await inPlace([proxyError(404, 'NOT_FOUND')])
+    try {
+      await expect(sandbox.restart({ timeoutSeconds: 30 })).rejects.toBeInstanceOf(NotFoundError)
+      expect(paths()).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version'])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('reads the toolbox URL first for a handle built from an id', async () => {
+    const api = await startFakeApi([])
+    const planned = [
+      IN_PLACE,
+      { status: 200, body: { ...detail('running'), toolbox_proxy_url: `${api.url}/toolbox` } },
+      { status: 200, body: { access_token: 'tok', token_type: 'Bearer', expires_at: '2099-01-01T00:00:00Z', operations: ['toolbox'] } },
+      proxyError(502, 'BAD_GATEWAY'),
+      VERSION,
+    ]
+    ;(api as unknown as { responses: unknown[] }).responses.push(...planned)
+    const sandbox = createSandbox('sbx', createHttpClient(api.url, 'key'), undefined, 'key')
+    try {
+      await sandbox.restart({ timeoutSeconds: 30 })
+      expect(api.requests.map((request) => `${request.method} ${request.path}`)).toEqual([
+        'POST /sandboxes/sbx/restart',
+        'GET /sandboxes/sbx',
+        'POST /sandboxes/sbx/access-token',
+        'GET /toolbox/sbx/version',
+        'GET /toolbox/sbx/version',
+      ])
+    } finally {
+      await api.close()
+    }
+  })
+
+  it.each([{ id: 'sbx' }, { id: 'sbx', status: null }, { id: 'sbx', status: 3 }, 'accepted'])('refuses an answer without a status: %p', async (body) => {
+    const { sandbox, post, get } = polling(['running'])
+    post.mockResolvedValue({ data: body, headers: {} })
+
+    const error = await sandbox.restart().catch((failure: unknown) => failure)
+
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ source: 'SDK' })
+    expect(get).not.toHaveBeenCalled()
+  })
 })

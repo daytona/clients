@@ -665,7 +665,12 @@ with (from the create response, a token you pass as
 minted); it is `None` until one is known and never serialized. Toolbox calls
 (files, processes, git, ...) are sent this token only, never your API key or
 project token: when the handle holds no valid token and cannot mint one, the
-call raises the mint's error.
+call raises the mint's error. The toolbox URL the API returns is used over
+`https` only (plain `http` only for `localhost`, `127.0.0.1` and `[::1]`, or
+when your API URL itself uses `http`); any other raises `BadRequestError` on
+the toolbox call, `fs.presigned_*_url()` and `mcp.endpoint()`, before
+anything is sent. Build-context part URLs follow the same rule. A
+`toolbox_url` you pass yourself is used as given.
 
 `sandbox.to_json()` returns a `SandboxHandleJSON` (exported from `daytona.v2`):
 the handle's metadata as camelCase JSON, exactly what the TypeScript SDK's
@@ -1109,7 +1114,25 @@ restart's acceptance: 60 by default, and `0` (or a value above about 24.8
 days) waits with no deadline; there is no option to return without waiting.
 How the wait ends:
 
-- It counts `started` only after it has seen the sandbox leave it
+- A GPU sandbox that runs in a virtual machine reboots in place instead,
+  keeping its GPUs, address and disk (not its running processes or memory).
+  The API answers the restart with `running`, and the sandbox stays `started`
+  throughout, so the wait does not look for a state change: it asks the
+  sandbox's toolbox for its version, at most every half second, until it
+  answers (the rebooted guest is up; its own setup, such as the sandbox user
+  and environment, may still be finishing for a moment). A failure in transit (no response, a
+  client timeout, HTTP 429 other than `LIMIT_EXCEEDED`, a 5xx other than
+  501) is asked again with back-off within the budget, and the timeout then
+  carries the last failure as its cause. A toolbox that answers that the
+  sandbox is not running (`SandboxNotRunningError`) or that it failed to
+  start (`SandboxStartFailedError`, the answer after a reboot that failed) is
+  checked with one read of the sandbox: a state other than `started` (a
+  reboot that failed leaves it `error`) raises `SandboxTerminalStateError`
+  with the sandbox's reason, else the toolbox's error is raised. Any other
+  failure is raised at once.
+- An answer without a `status` string raises `BadRequestError` (source `SDK`) before
+  any wait: it does not say which restart was accepted.
+- For a stop and a start, it counts `started` only after it has seen the sandbox leave it
   (`stopping`, `stopped` or a start state), so the `started` before the
   restart never ends it.
 - Each step waits as [How waits work](#how-waits-work) describes; a target
@@ -1125,10 +1148,14 @@ How the wait ends:
   again between two of the wait's observations (reads or events). Reads are
   not always in order: a read that shows a start state before the stop can
   let the `started` before the restart end the wait.
-- Refusals: a macOS sandbox raises `NotSupportedForClassError`, a sandbox
-  that is not persistent or not running `ConflictError`, a suspended
+- Refusals: a macOS sandbox, or a GPU sandbox that does not run in a virtual
+  machine, raises `NotSupportedForClassError`, a sandbox that is not
+  persistent, not running or already restarting `ConflictError`, a suspended
   organization `OrgSuspendedError`, and a project at its monthly budget
-  `ProjectBudgetExceededError`.
+  `ProjectBudgetExceededError`. `ServiceUnavailableError` (503) means the
+  platform could not start the restart or, for a GPU sandbox, that a restart
+  is still under way: check the sandbox (its toolbox answers again once the
+  reboot is done) before retrying, since a retry reboots it again.
 
 When neither a per-create policy nor a project lifecycle default overrides it,
 the platform lifetime timeout pauses persistent Linux sandboxes after 300 seconds;
@@ -1749,6 +1776,13 @@ Results are split into `results[]`, `logs{stdout,stderr}`,
 `error`, and `process`. That rich result shape comes from the interpreter run
 path itself; reconnecting a serialized code-process handle later does not
 recreate it.
+Each rich output (a plot, an HTML table, a large `execute_result`) is one
+entry of `results`, up to 32 MiB; a larger one is left out and reported like
+the outputs below. One whose log was cut short (a run that
+timed out before its whole log was read, or a log the sandbox no longer holds
+from the start) cannot be decoded: it is left out of `results` and reported
+with a `RuntimeWarning`. When the sandbox no longer holds the start of the
+log, the outputs after the lost part are kept.
 
 The first run of a language in a sandbox starts its kernel and installs it when
 the image does not ship it, which adds a few seconds: Python installs

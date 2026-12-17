@@ -171,8 +171,28 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   from the restart's acceptance: 60 seconds when zero, `NoWait` returns once
   the restart is accepted, and `WaitForever` waits with no deadline (the
   context still applies). How the wait ends:
-  - It counts started only after it has seen the sandbox leave it (stopping,
-    stopped or a start state), so the started before the restart never ends it.
+  - A GPU sandbox that runs in a virtual machine reboots in place instead,
+    keeping its GPUs, address and disk (not its running processes or
+    memory). The API answers the restart with running, and the sandbox stays
+    started throughout, so the wait does not look for a state change: it asks
+    the sandbox's toolbox for its version, at most every half second, until
+    it answers (the rebooted guest is up; its own setup, such as the sandbox
+    user and environment, may still be finishing for a moment). A failure in
+    transit (no response, a client timeout, HTTP 429 other than
+    `LIMIT_EXCEEDED`, a 5xx other than 501) is asked again with backoff within the budget, and the timeout then
+    wraps the last failure. A toolbox that answers that the sandbox is not
+    running (`ErrSandboxNotRunning`) or that it failed to start
+    (`ErrSandboxStartFailed`, the answer after a reboot that failed) is
+    checked with one read of the sandbox: a state other than started (a
+    reboot that failed leaves it error) returns `*SandboxTerminalStateError`
+    with the sandbox's reason, else the toolbox's error is returned. Any other
+    failure returns at once.
+  - A waiting call refuses an answer without a `status` string with
+    `ErrBadRequest` (source SDK): it does not say which restart was accepted.
+    With `NoWait` the answer is not read.
+  - For a stop and a start, it counts started only after it has seen the
+    sandbox leave it (stopping, stopped or a start state), so the started
+    before the restart never ends it.
   - Each step waits as [How waits work](#how-waits-work) describes (a
     terminal report is confirmed by one read while budget remains, and a
     skipped or failed read ends the wait with the reported state, except the
@@ -193,10 +213,15 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     starts again between two of the wait's observations (reads or events).
     Reads are not always in order: a read that shows a start state before the
     stop can let the started before the restart end the wait.
-  - Refusals: macOS returns `ErrNotSupportedForClass`, a sandbox that is not
-    persistent or not running `ErrConflict`, a suspended organization
+  - Refusals: macOS, or a GPU sandbox that does not run in a virtual machine,
+    returns `ErrNotSupportedForClass`, a sandbox that is not persistent, not
+    running or already restarting `ErrConflict`, a suspended organization
     `ErrOrgSuspended`, and a project at its monthly budget
-    `ErrProjectBudgetExceeded`.
+    `ErrProjectBudgetExceeded`. `ErrServiceUnavailable` (503) means the
+    platform could not start the restart or, for a GPU sandbox, that a
+    restart is still under way: check the sandbox (its toolbox answers again
+    once the reboot is done) before retrying, since a retry reboots it
+    again.
 - Linux stop, start, pause, resume and fork require persistence; the
   API checks support.
 - Lifecycle policies allow `delete` everywhere, `stop` on persistent non-GPU
@@ -277,6 +302,14 @@ it (Python's `ipykernel` from PyPI, Deno from `dl.deno.land`), which adds a few
 seconds and needs those hosts reachable under a network policy. When the kernel
 cannot be installed or started, `RunCode` returns `ErrKernelUnavailable` with
 the sandbox's setup diagnostic in the message.
+
+Each rich output (a plot, an HTML table, a large result) is one entry of
+`Results`, and one `OnOutput` call, up to 32 MiB; a larger one is left out and
+reported like the outputs below. One whose log was cut
+short (a run that timed out before its whole log was read, or a log the sandbox
+no longer holds from the start) cannot be decoded: it is left out and logged as
+a warning through the client's logger (`WithLogger`). When the sandbox no
+longer holds the start of the log, the outputs after the lost part are kept.
 
 A context's working directory and environment are fixed when it is created
 (`Interpreter().CreateContext` with `Cwd` / `Env`). A run's `Cwd` sets the
@@ -376,6 +409,13 @@ if err != nil {
 The sandbox's region must serve the Sandbox MCP at its toolbox URL plus
 `/mcp`; a region without it answers 403 or 404. Minting an endpoint does
 not check availability.
+
+The toolbox URL the API returns is used over `https` only (plain `http` only
+for `localhost`, `127.0.0.1` and `[::1]`, or when your API URL itself uses
+`http`); any other fails toolbox calls, signed file URLs and `MCPEndpoint`
+with `ErrBadRequest` before anything is sent. Build-context part URLs follow
+the same rule. A `GetSandboxOptions.ToolboxURL` you pass yourself is used as
+given.
 
 The helper grants exactly `toolbox:exec` and `toolbox:fs`, with no preview
 ports. Its eight tools are `sandbox_exec`, `sandbox_process_list`,

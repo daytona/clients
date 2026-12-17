@@ -30,6 +30,8 @@ from daytona.v2 import (
     OrgSuspendedError,
     ProjectBudgetExceededError,
     RequestTimeoutError,
+    SandboxNotRunningError,
+    SandboxStartFailedError,
     SandboxTerminalStateError,
 )
 from daytona.v2._core import RequestSpec
@@ -615,3 +617,275 @@ async def test_restart_confirms_a_live_terminal_event_with_one_read(
             with pytest.raises(asyncio.CancelledError):
                 await background
         await client.close()
+
+
+# A GPU sandbox that runs in a virtual machine reboots in place: the API
+# answers the restart with `running` once the old guest went down, the
+# sandbox stays `running` throughout, and the wait ends once its toolbox
+# answers again.
+_TOOLBOX_URL = "https://proxy.test/toolbox/sbx"
+_IN_PLACE = {"id": "sbx", "status": "running"}
+
+
+def _proxy_error(status: int, code: str) -> httpx.Response:
+    return httpx.Response(status, json={"code": code, "source": "DAYTONA_PROXY", "message": "proxy says no"})
+
+
+@pytest.fixture
+def api_url(monkeypatch: pytest.MonkeyPatch) -> str:
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    return _API_URL
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_waits_until_the_toolbox_answers(api_url: str) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json=_IN_PLACE)
+            )
+            reads = respx.get(url__regex=rf"{api_url}/sandboxes/.*").mock(
+                return_value=httpx.Response(
+                    500, json={"code": "INTERNAL_SERVER_ERROR", "message": "unexpected"}
+                )
+            )
+            version = respx.get(f"{_TOOLBOX_URL}/version").mock(
+                side_effect=[
+                    _proxy_error(502, "BAD_GATEWAY"),
+                    httpx.ConnectError("guest down"),
+                    _proxy_error(503, "SERVICE_UNAVAILABLE"),
+                    httpx.Response(200, json={"version": "1.2.3"}),
+                ]
+            )
+
+            await sandbox.restart(timeout=30)
+
+        assert version.call_count == 4
+        # The sandbox's state never changes: nothing waits for one.
+        assert reads.call_count == 0
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_honours_its_timeout_while_the_toolbox_is_down(api_url: str) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json=_IN_PLACE)
+            )
+            respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=_proxy_error(502, "BAD_GATEWAY"))
+
+            loop = asyncio.get_running_loop()
+            began = loop.time()
+            with pytest.raises(RequestTimeoutError) as exc:
+                await sandbox.restart(timeout=1.0)
+            elapsed = loop.time() - began
+
+        assert exc.value.source == "SDK"
+        assert getattr(exc.value.__cause__, "status_code", None) == 502
+        assert 0.9 <= elapsed < 2.0
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_cuts_a_stalled_probe_at_its_deadline(api_url: str) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+
+    async def never_answers(_request: httpx.Request) -> httpx.Response:
+        await asyncio.sleep(30)
+        return httpx.Response(200, json={"version": "1.2.3"})
+
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json=_IN_PLACE)
+            )
+            respx.get(f"{_TOOLBOX_URL}/version").mock(side_effect=never_answers)
+
+            loop = asyncio.get_running_loop()
+            began = loop.time()
+            with pytest.raises(RequestTimeoutError) as exc:
+                await sandbox.restart(timeout=0.5)
+            elapsed = loop.time() - began
+
+        assert exc.value.source == "SDK"
+        assert elapsed < 2.0
+    finally:
+        await client.close()
+
+
+# A reboot that failed leaves the sandbox failed, and the toolbox proxy then
+# answers SANDBOX_START_FAILED; SANDBOX_NOT_RUNNING is the answer for a
+# sandbox that is not running.
+@pytest.mark.anyio
+@pytest.mark.parametrize("code", ["SANDBOX_START_FAILED", "SANDBOX_NOT_RUNNING"])
+async def test_an_in_place_restart_whose_reboot_failed_raises_the_sandbox_state(
+    api_url: str, code: str
+) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    failed = {**_sandbox_detail_payload("sbx", "failed"), "error": "the guest did not boot"}
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json=_IN_PLACE)
+            )
+            read = respx.get(f"{api_url}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=failed))
+            respx.get(f"{_TOOLBOX_URL}/version").mock(
+                side_effect=[_proxy_error(502, "BAD_GATEWAY"), _proxy_error(409, code)]
+            )
+
+            with pytest.raises(SandboxTerminalStateError) as exc:
+                await sandbox.restart(timeout=30)
+
+        assert read.call_count == 1
+        assert (exc.value.state, exc.value.raw_state, exc.value.operation) == ("error", "failed", "restart")
+        assert exc.value.reason == "the guest did not boot"
+        assert str(exc.value) == "restart did not complete: sandbox sbx is error: the guest did not boot"
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    ("code", "error_class"),
+    [("SANDBOX_NOT_RUNNING", SandboxNotRunningError), ("SANDBOX_START_FAILED", SandboxStartFailedError)],
+)
+async def test_an_in_place_restart_raises_a_toolbox_refusal_the_api_still_runs(
+    api_url: str, code: str, error_class: type[Exception]
+) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json=_IN_PLACE)
+            )
+            respx.get(f"{api_url}/sandboxes/sbx").mock(
+                return_value=httpx.Response(200, json=_sandbox_detail_payload("sbx", "running"))
+            )
+            respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=_proxy_error(409, code))
+
+            with pytest.raises(error_class):
+                await sandbox.restart(timeout=30)
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_raises_other_toolbox_refusals_at_once(api_url: str) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json=_IN_PLACE)
+            )
+            version = respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=_proxy_error(404, "NOT_FOUND"))
+
+            with pytest.raises(NotFoundError):
+                await sandbox.restart(timeout=30)
+
+        assert version.call_count == 1
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_by_id_reads_the_toolbox_url_first(api_url: str) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    detail = _sandbox_detail_payload("sbx", "running", toolbox_proxy_url="https://proxy.test/toolbox")
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json=_IN_PLACE)
+            )
+            read = respx.get(f"{api_url}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=detail))
+            respx.post(f"{api_url}/sandboxes/sbx/access-token").mock(
+                return_value=httpx.Response(
+                    200,
+                    json={
+                        "access_token": "tok",
+                        "token_type": "Bearer",
+                        "expires_at": "2099-01-01T00:00:00Z",
+                        "operations": ["toolbox"],
+                    },
+                )
+            )
+            version = respx.get("https://proxy.test/toolbox/sbx/version").mock(
+                side_effect=[_proxy_error(502, "BAD_GATEWAY"), httpx.Response(200, json={"version": "1.2.3"})]
+            )
+
+            await client.restart("sbx", timeout=30)
+
+        assert read.call_count == 1
+        assert version.call_count == 2
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "answer", [{"id": "sbx"}, {"id": "sbx", "status": None}, {"id": "sbx", "status": 3}, None]
+)
+async def test_a_restart_answer_without_a_status_is_refused(answer: object) -> None:
+    client, api = _client([answer])
+    sandbox = lazy_sandbox(client, "sbx")
+
+    with pytest.raises(BadRequestError, match="restart response is missing its status") as exc:
+        await sandbox.restart()
+
+    assert exc.value.source == "SDK"
+    assert [spec.method for spec in api.specs] == ["POST"]
+
+
+def test_sync_in_place_restart_waits_like_the_async_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    client = Daytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    try:
+        with respx.mock:
+            respx.post(f"{_API_URL}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json=_IN_PLACE)
+            )
+            version = respx.get(f"{_TOOLBOX_URL}/version").mock(
+                side_effect=[_proxy_error(502, "BAD_GATEWAY"), httpx.Response(200, json={"version": "1.2.3"})]
+            )
+            sandbox.restart(timeout=30)
+        assert version.call_count == 2
+        assert sandbox.state == "unknown"
+    finally:
+        client.close()
+
+
+def test_sync_in_place_restart_raises_a_failed_reboot(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _API_URL)
+    monkeypatch.setenv("DAYTONA_SANDBOX_EVENTS", "0")
+    client = Daytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    failed = {**_sandbox_detail_payload("sbx", "failed"), "error": "the guest did not boot"}
+    try:
+        with respx.mock:
+            respx.post(f"{_API_URL}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json=_IN_PLACE)
+            )
+            respx.get(f"{_API_URL}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=failed))
+            respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=_proxy_error(409, "SANDBOX_START_FAILED"))
+            with pytest.raises(SandboxTerminalStateError) as exc:
+                sandbox.restart(timeout=30)
+        assert (exc.value.state, exc.value.operation, exc.value.reason) == (
+            "error",
+            "restart",
+            "the guest did not boot",
+        )
+    finally:
+        client.close()

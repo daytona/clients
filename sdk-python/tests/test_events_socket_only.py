@@ -1505,8 +1505,11 @@ async def test_a_terminal_state_error_names_the_operation_on_every_wait_path(
 
                 router.get(url__regex=r"/sandboxes/abc-region-a$").mock(side_effect=slow)
             api.install(router, _ticket)
-            router.post(url__regex=r"/sandboxes/[^/]+/(stop|pause|restart)$").mock(
+            router.post(url__regex=r"/sandboxes/[^/]+/(stop|pause)$").mock(
                 return_value=httpx.Response(202, json={})
+            )
+            router.post(url__regex=r"/sandboxes/[^/]+/restart$").mock(
+                return_value=httpx.Response(202, json={"id": sid, "status": "stopping"})
             )
             router.delete(url__regex=r"/sandboxes/[^/]+$").mock(return_value=httpx.Response(202, json={}))
             sandbox = lazy_sandbox(client, sid)

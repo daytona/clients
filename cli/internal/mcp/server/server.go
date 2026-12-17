@@ -28,6 +28,12 @@ func New(opts Options) *mcp.Server {
 			configError = "--api-writes and --sandbox cannot be used together"
 		}
 	}
+	if opts.NoAPI && (opts.Sandbox != "" || opts.APIWrites) {
+		configError = "api=0 cannot be combined with sandbox or api_writes"
+		if opts.Transport == Stdio {
+			configError = "--no-api cannot be combined with --sandbox or --api-writes"
+		}
+	}
 	s := mcp.NewServer(&mcp.Implementation{Name: "daytona", Version: opts.Version}, &mcp.ServerOptions{
 		SetCacheable: func(_ context.Context, _ mcp.Request, c *mcp.Cacheable) {
 			c.CacheScope, c.TTLMs = "private", 60000
@@ -55,7 +61,7 @@ func New(opts Options) *mcp.Server {
 		opts.Workdirs = creds.NewCache[string, tools.WorkingDirectory](10000)
 	}
 	runtime := &tools.Runtime{Credentials: opts.Credentials, Pool: pool, State: opts.State,
-		APIWrites: opts.APIWrites, Sandbox: opts.Sandbox, HTTP: opts.Transport == HTTP,
+		APIWrites: opts.APIWrites, NoAPI: opts.NoAPI, Sandbox: opts.Sandbox, HTTP: opts.Transport == HTTP,
 		Limits: opts.Limits, Catalogs: opts.Catalogs, Workdirs: opts.Workdirs}
 	if opts.Results != nil {
 		runtime.HoldResult = func(ctx context.Context, req *mcp.CallToolRequest, result sandboxtools.Result) {
@@ -79,7 +85,7 @@ func New(opts Options) *mcp.Server {
 		if err := tools.RegisterSandbox(s, runtime); err != nil {
 			configError = err.Error()
 		}
-		if opts.Sandbox == "" {
+		if opts.Sandbox == "" && !opts.NoAPI {
 			register := opts.RegisterAPITools
 			if register == nil {
 				register = RegisterAPITools

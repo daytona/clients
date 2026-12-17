@@ -89,6 +89,8 @@ class _RecordingApi:
 
     token = "key"
     _source = "sdk-python-async"
+    # A local deployment's plain http API, so plain http toolbox URLs are used.
+    base_url = "http://api.invalid"
 
     def __init__(self, responses: list[object]) -> None:
         self.responses = responses

@@ -6,7 +6,7 @@
 import type { HttpTransport } from './http.js'
 import { encodeQuery } from './http.js'
 import type * as toolbox from './gen/toolbox-types.js'
-import type { LogFrame, ProcessResult, RunKeepLogs, WaitResult } from './types.js'
+import type { LogFrame, LogPage, ProcessResult, RunKeepLogs, WaitResult } from './types.js'
 import { ProcessHandle } from './ProcessHandle.js'
 import {
   bodyFor, frameFromWire, processFromWire, processWaitHoldMs, runKeepLogs, runStdin, secondsToMs, startedProcessKind, waitResult,
@@ -28,13 +28,18 @@ export interface ProcessBinding {
 export const TIMED_OUT_LOG_PAGE_LIMIT = 8
 
 export async function collectAllLogs(handle: ProcessHandle, options: { maxPages?: number; signal?: AbortSignal } = {}): Promise<LogFrame[]> {
-  const logs: LogFrame[] = []
+  return (await collectLogPages(handle, options)).flatMap((page) => page.items)
+}
+
+/** The log's pages from its retained head (a page's `truncatedHead` marks frames removed before it). */
+export async function collectLogPages(handle: ProcessHandle, options: { maxPages?: number; signal?: AbortSignal } = {}): Promise<LogPage[]> {
+  const pages: LogPage[] = []
   let cursor: string | undefined
-  for (let pages = 0; ; pages++) {
-    if (options.maxPages !== undefined && pages >= options.maxPages) return logs
+  for (;;) {
+    if (options.maxPages !== undefined && pages.length >= options.maxPages) return pages
     const page = await handle.logs({ cursor, signal: options.signal })
-    logs.push(...page.items)
-    if (page.eof || !page.nextCursor || page.nextCursor === cursor || page.items.length === 0) return logs
+    pages.push(page)
+    if (page.eof || !page.nextCursor || page.nextCursor === cursor || page.items.length === 0) return pages
     cursor = page.nextCursor
   }
 }

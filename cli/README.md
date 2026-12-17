@@ -171,9 +171,24 @@ seen leaving `running`; `--no-wait` returns once the restart is accepted.
 `failed`, `lost`, `deleting` or `deleted`, and a return to `stopped` or
 `paused` once a start state was seen, exit with code 6; a start refused or
 failed before a start state was seen, which leaves the sandbox `stopped`, runs
-out `--timeout`. A macOS sandbox, or one that is not persistent or not
-running, is refused with 409 (exit code 6). A suspended organization, or a
-project at its monthly budget, is refused with 402 (exit code 1).
+out `--timeout`. A GPU sandbox that runs in a virtual machine reboots in
+place instead, keeping its GPUs, address and disk: the API answers the restart
+with `running`, the sandbox stays `running`, and the wait ends once its
+toolbox answers again (the rebooted guest is up; its own setup may still be
+finishing for a moment), asking at most every half second and backing off to
+every five seconds while the guest is unreachable; the read of the sandbox
+that follows shares `--timeout`. A toolbox that answers that the sandbox is
+not running, or that it failed to start (the answer after a reboot that
+failed), is checked with one read: a status other than `running` (a reboot
+that failed leaves it `failed`) exits with code 6 with the reason. Unless
+`--no-wait` is given (which reads nothing back), an acceptance without a
+string `status` exits with code 1. A macOS sandbox, a GPU
+sandbox that does not run in a virtual machine, or one that is not
+persistent, not running or already restarting, is refused with 409 (exit
+code 6). A suspended organization, or a project at its monthly budget, is
+refused with 402 (exit code 1). A 503 (exit code 1) is a restart that could
+not start or, for a GPU sandbox, a restart still under way: check the sandbox
+with `sandbox get` before retrying, since a retry reboots it again.
 When neither a per-create policy nor a project lifecycle default overrides it,
 persistent Linux sandboxes pause after 300 seconds
 instead of being deleted. Persistent Linux creation accepts volumes, but
@@ -736,6 +751,11 @@ setting lets `sandbox_create` attach a secret that permits any host, or
 keep one a snapshot restores, which it otherwise refuses. Ordinary sandbox
 writes, including execution and deletion, are available either way.
 
+Add `?api=0` (`--no-api` for `daytona mcp`) to leave out `daytona_api_search`
+and `daytona_api_read`, and the paragraph of the server's instructions about
+them: 14 tools, for clients that should see only the dedicated sandbox tools.
+`api=0` cannot combine with `api_writes=1`.
+
 Every sandbox create and fork carries an idempotency key, so creates in a
 region group are accepted.
 
@@ -779,6 +799,7 @@ key reaches the same sandbox.
 daytona login
 daytona mcp                              # stdio, using the CLI's credentials
 daytona mcp --api-writes                 # also offer the general API write tool
+daytona mcp --no-api                     # leave out the API search and read tools
 daytona mcp --sandbox <id>                # one sandbox, without printing a token
 daytona mcp --allow-private-dial 10.20.0.0/16
 daytona mcp serve                        # HTTP on 127.0.0.1:8080; request bearers only
@@ -798,7 +819,8 @@ parameters as the hosted server.
 | Command | Flag | Meaning |
 |---|---|---|
 | `mcp` | `--api-writes` | list the general API write tool |
-| `mcp` | `--sandbox ID` | fix the sandbox; cannot combine with `--api-writes` |
+| `mcp` | `--no-api` | leave out the API search and read tools; cannot combine with `--api-writes` |
+| `mcp` | `--sandbox ID` | fix the sandbox; cannot combine with `--api-writes` or `--no-api` |
 | `mcp`, `mcp serve` | `--allow-private-dial CIDR` (repeatable) | permit toolbox connections to these private address ranges only |
 | `mcp serve` | `--listen ADDR` | listener, default `127.0.0.1:8080` |
 | `mcp serve` | `--public-url URL` | externally visible MCP resource URL; default derived from the listener |
@@ -837,6 +859,12 @@ API key ID and organization. It never sends tool arguments, results or error
 text, creates no person profile, and adds no arguments to the tools.
 `DAYTONA_MCP_POSTHOG_HOST` overrides the ingestion host
 (default `https://us.i.posthog.com`). Unset, nothing is sent.
+`DAYTONA_MCP_OPENAI_APPS_CHALLENGE`, trimmed of surrounding whitespace like
+the other settings, is served exactly, as plain text, at
+`/.well-known/openai-apps-challenge`: the token OpenAI issues to verify that
+whoever lists the server as a ChatGPT or Codex plugin controls its domain.
+Unset, that path is `404`. A value with inner spaces or characters other than
+printable ASCII, or longer than 512 characters, stops the server at startup.
 `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE=true` (exactly `true` or `false`) lists the
 sandbox access scope, `sandboxes-access`, with `offline_access` in the
 protected resource metadata's `scopes_supported` and in the `401` challenge's
@@ -894,8 +922,8 @@ outside the OAuth organization's default project. Locally use
 This offers the eight command, process and file tools without a sandbox
 argument, plus `sandbox_preview_url`, `sandbox_upload_url` and
 `sandbox_download_url`. It offers no project lifecycle or API tools and
-prints no sandbox token. `api_writes` cannot combine with `sandbox`;
-unknown query parameters are refused.
+prints no sandbox token. `api` and `api_writes` cannot combine with
+`sandbox`; unknown query parameters are refused.
 
 This limits what the **model** sees, not what the client's sign-in can do:
 the same OAuth token can reconnect without the sandbox selector. Code
@@ -986,7 +1014,8 @@ daytona mcp serve --listen 0.0.0.0:8099 \
   (`DAYTONA_MCP_OAUTH_ISSUER`, `DAYTONA_MCP_OAUTH_CLIENT_ID`,
   `DAYTONA_MCP_OAUTH_CLIENT_SECRET`, `DAYTONA_MCP_API_RESOURCE`,
   `DAYTONA_MCP_OAUTH_ADVERTISE_SCOPE`, `DAYTONA_MCP_RELAY_SECRET`,
-  `DAYTONA_MCP_POSTHOG_TOKEN`, `DAYTONA_MCP_POSTHOG_HOST`): the
+  `DAYTONA_MCP_POSTHOG_TOKEN`, `DAYTONA_MCP_POSTHOG_HOST`,
+  `DAYTONA_MCP_OPENAI_APPS_CHALLENGE`): the
   server exits at startup with an error that names the variable, so an
   environment shared with a hosted Daytona MCP needs those unset here.
 - `--toolbox-upstream HOST=URL` sends a toolbox host's requests to its own

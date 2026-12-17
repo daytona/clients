@@ -116,6 +116,7 @@ func TestAnalyticsSendsOnlyCallMetadata(t *testing.T) {
 		require.Equal(t, "oauth", properties["daytona_credential"])
 		require.Equal(t, "project", properties["daytona_mcp_mode"])
 		require.Equal(t, true, properties["daytona_api_writes"])
+		require.Equal(t, true, properties["daytona_api"])
 		require.Equal(t, map[string]any{"organization": "org-456"}, properties["$groups"])
 		require.Equal(t, map[string]any{"process_person_profile": false}, event["options"])
 		outcomes[properties["$mcp_is_error"]]++
@@ -132,6 +133,42 @@ func TestAnalyticsSendsOnlyCallMetadata(t *testing.T) {
 	require.Equal(t, map[any]int{false: 1, true: 1}, outcomes, "one success and one failure")
 	for _, private := range []string{"private-output", "private-command", "private-token", "private-env", "private-error"} {
 		require.NotContains(t, sink.raw(), private)
+	}
+}
+
+func TestAnalyticsRecordsWhetherTheConnectionListsTheAPITools(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		options ConnectionOptions
+		listed  bool
+	}{
+		{"default", ConnectionOptions{}, true},
+		{"api=0", ConnectionOptions{NoAPI: true}, false},
+		{"one sandbox", ConnectionOptions{Sandbox: "s1"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given.
+			sink := &ingestion{}
+			server := httptest.NewServer(sink)
+			defer server.Close()
+			recorder, err := newAnalytics(AnalyticsConfig{Token: "phc_test", Host: server.URL}, "2.11.0", slog.New(slog.DiscardHandler))
+			require.NoError(t, err)
+			identity := creds.LogIdentity{Kind: creds.KindOAuth, ID: "user_123", OrgID: "org-456"}
+			succeed := recorder.middleware(identity, tc.options)(func(context.Context, string, mcp.Request) (mcp.Result, error) {
+				return &mcp.CallToolResult{}, nil
+			})
+			// When.
+			_, err = succeed(t.Context(), "tools/call", &mcp.CallToolRequest{Params: &mcp.CallToolParamsRaw{Name: "sandbox_exec", Arguments: []byte(`{}`)}})
+			require.NoError(t, err)
+			recorder.close()
+			// Then: the property says whether the connection lists the API tools.
+			events := sink.events(t)
+			require.Len(t, events, 1)
+			properties, ok := events[0]["properties"].(map[string]any)
+			require.True(t, ok)
+			require.Equal(t, tc.listed, properties["daytona_api"])
+			require.Equal(t, false, properties["daytona_api_writes"])
+		})
 	}
 }
 

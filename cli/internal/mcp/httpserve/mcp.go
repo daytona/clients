@@ -100,7 +100,7 @@ func (h *Handler) serveMCP(w http.ResponseWriter, request *http.Request) {
 	defer results.Close() // The SSE's final event has been written or abandoned.
 	opts := server.Options{
 		Credentials: credentials, Project: credentials.Project(),
-		APIWrites: options.APIWrites, Sandbox: options.Sandbox, Transport: server.HTTP,
+		APIWrites: options.APIWrites, NoAPI: options.NoAPI, Sandbox: options.Sandbox, Transport: server.HTTP,
 		State: h.state, Results: results, Pool: h.pool, Limits: h.limits,
 		Catalogs: h.catalogs, Workdirs: h.workdirs, APIURL: h.config.APIURL,
 		Version: h.config.Version, UserAgent: request.UserAgent(), ConfigurationError: configurationError,

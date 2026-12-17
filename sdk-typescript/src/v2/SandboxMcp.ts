@@ -29,7 +29,8 @@ export interface McpEndpoint {
 }
 
 interface McpBinding {
-  readonly toolboxProxyUrl?: string
+  /** The handle's toolbox URL; throws when the client refuses it. */
+  toolboxUrl(): string | undefined
   createAccessToken(options: CreateAccessTokenOptions): Promise<SandboxAccessToken>
 }
 
@@ -56,7 +57,7 @@ export class SandboxMcpService {
     )) {
       throw badRequest('ttlSeconds must be a positive whole number of seconds at most 3600; ask for a new endpoint for a longer run')
     }
-    const baseUrl = this.sandbox.toolboxProxyUrl
+    const baseUrl = this.sandbox.toolboxUrl()
     if (!baseUrl) throw badRequest('sandbox handle has no toolbox URL; fetch the sandbox with get(id) (or pass toolboxUrl)')
     // /mcp is appended to the path, which a query or fragment would follow.
     if (baseUrl.includes('?') || baseUrl.includes('#')) {

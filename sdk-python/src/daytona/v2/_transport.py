@@ -681,6 +681,9 @@ class AsyncTransport:
     ) -> None:
         self.base_url: Optional[str] = base_url.rstrip("/") if base_url else None
         self.token = token
+        # Set by refuse_base_url(): every request through this transport then
+        # raises it, before a credential is resolved.
+        self._base_url_refusal: Optional[str] = None
         # The cap on a buffered response body (0: none); see _body_limit.
         self._max_response_bytes = max_response_bytes
         # Optional per-request bearer resolution (sandbox access tokens).
@@ -767,6 +770,17 @@ class AsyncTransport:
             _stream_owners=self._stream_owners,
         )
 
+    def refuse_base_url(self, message: str) -> None:
+        """Refuse every request to this transport's base URL with
+        ``BadRequestError(message)`` (400, ``BAD_REQUEST``, source ``SDK``),
+        before a credential is resolved or anything is sent."""
+        self._base_url_refusal = message
+
+    def check_base_url(self) -> None:
+        """Raise the refusal ``refuse_base_url`` set, if any."""
+        if self._base_url_refusal is not None:
+            raise create_error(self._base_url_refusal, 400, "BAD_REQUEST", "SDK")
+
     @property
     def request_timeout_seconds(self) -> float:
         return self._request_timeout_seconds
@@ -844,6 +858,7 @@ class AsyncTransport:
 
     async def _request_token(self) -> Optional[str]:
         self._stream_owners.ensure_open()
+        self.check_base_url()
         refuse_during_interpreter_shutdown()
         if self.auth_provider is not None:
             return await self.auth_provider.bearer()

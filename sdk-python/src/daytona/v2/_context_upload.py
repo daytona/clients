@@ -24,7 +24,7 @@ import anyio
 import httpx
 from typing_extensions import Buffer
 
-from ._core import RequestSpec, path_segment
+from ._core import RequestSpec, api_supplied_url_allowed, path_segment
 from ._shutdown import refusing_stopped_pools
 from ._transport import AsyncTransport, _per_call_seconds
 from .errors import (
@@ -408,6 +408,13 @@ async def _upload_build_context(
         or sum(part.bytes for part in parts) != source.size
     ):
         raise _malformed("build context upload parts do not cover the archive")
+    # The archive goes to storage over https only (plain http to a loopback
+    # host or under an http API URL), checked before any part is sent.
+    if not all(api_supplied_url_allowed(part.url, transport.base_url) for part in parts):
+        raise _malformed(
+            "build context upload response has a part URL that is not a usable https URL; plain http is "
+            "accepted only for a loopback host or when the client's API URL uses http"
+        )
     # A part fails once no bytes move for the client's request timeout (as
     # the file transfers); it is never bounded by a total deadline.
     idle_seconds = _per_call_seconds(transport.request_timeout_seconds)

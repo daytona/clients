@@ -5,12 +5,14 @@ package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"testing"
 
 	gen "github.com/daytona/clients/cli/gen/api"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -52,6 +54,36 @@ func TestSearchListResumesBudgetOmittedItems(t *testing.T) {
 			require.Len(t, second.Sandboxes, 1)
 			require.Equal(t, "s3", second.Sandboxes[0].ID)
 			require.Equal(t, next, second.NextCursor)
+		})
+	}
+}
+
+func TestSearchListBudgetErrorPointsOnlyAtListedTools(t *testing.T) {
+	for _, test := range []struct {
+		noAPI bool
+		want  string
+	}{
+		{false, "BAD_REQUEST: one sandbox exceeds the result budget; use daytona_api_read with narrower fields"},
+		{true, "BAD_REQUEST: one sandbox exceeds the result budget"},
+	} {
+		t.Run(fmt.Sprint("no-api=", test.noAPI), func(t *testing.T) {
+			// Given: the page's only sandbox alone exceeds the result budget.
+			labels := map[string]string{"large": strings.Repeat("界", 21000)}
+			runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+				assert.Equal(t, "/sandboxes/search", req.URL.Path)
+				assert.NoError(t, json.NewEncoder(w).Encode(gen.SandboxSearchPage{
+					Sandboxes: []gen.SandboxListItem{{Id: "s1", Class: "linux", Status: "running", Cursor: "c1", Labels: &labels}},
+					Total:     1, TotalRelation: "eq",
+				}))
+			})
+			runtime.NoAPI = test.noAPI
+			client, definitions := projectClient(t, runtime)
+			// When.
+			result := callProject(t, client, definitions["sandbox_list"], map[string]any{})
+			// Then: daytona_api_read is suggested only where the connection lists it.
+			require.True(t, result.IsError)
+			require.Equal(t, "BAD_REQUEST", result.Meta["com.daytona/error_code"])
+			require.Equal(t, test.want, result.Content[0].(*mcp.TextContent).Text)
 		})
 	}
 }

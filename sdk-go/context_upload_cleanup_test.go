@@ -73,7 +73,7 @@ func TestContextUpload_whenFutureStateAndIntegralJSONNumbers(t *testing.T) {
 	// When the declaration is parsed and laid out.
 	declaration, err := parseContextUpload(raw)
 	require.NoError(t, err)
-	parts, err := contextUploadLayout(declaration.parts, 3)
+	parts, err := contextUploadLayout(declaration.parts, 3, "")
 
 	// Then unknown states retain the upload path and numeric parsing matches TypeScript.
 	require.NoError(t, err)
