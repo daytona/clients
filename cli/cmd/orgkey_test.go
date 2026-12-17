@@ -4,11 +4,13 @@
 package cmd
 
 import (
+	"io"
 	"net/http"
 	"testing"
 	"time"
 
 	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/require"
 )
 
@@ -264,4 +266,32 @@ func TestServiceAccountOrgKeyDrivesProjectAndKeyCommands(t *testing.T) {
 		require.Equal(t, "Bearer dtno_provisioning", r.Auth, "%s %s", r.Method, r.Path)
 	}
 	require.Len(t, f.requests, 4)
+}
+
+// A static credential those commands refuse (a project API key) gets a 401
+// hint naming what they take, not "credential rejected"; a login session's
+// 401 keeps the generic hint.
+func TestOrgKeyCommands401HintNamesWhatTheyTake(t *testing.T) {
+	f := newFakeAPI(t)
+	unauthorized := map[string]any{"code": "UNAUTHORIZED", "message": "unauthorized", "source": "DAYTONA_API"}
+	f.on("GET", "/projects/"+testProjP1+"/api-keys", 401, unauthorized)
+	f.on("GET", "/orgs/"+testOrgP+"/projects", 401, unauthorized)
+	for _, args := range [][]string{{"--project", testProjP1, "key", "list"}, {"project", "list"}} {
+		_, errb, code := run(t, cfgDir(t), nil, append([]string{"--api-url", f.srv.URL, "--api-key", "dtn_project", "--org", testOrgP}, args...)...)
+		require.Equal(t, cerr.ExitAuth, code, errb)
+		require.Contains(t, errb, orgKeyRejectedHint, args)
+		require.NotContains(t, errb, "credential rejected", args)
+	}
+	_, errb, code := run(t, cfgDir(t), nil, "--api-url", f.srv.URL, "--org", testOrgP, "project", "list")
+	require.Equal(t, cerr.ExitAuth, code, errb)
+	require.NotContains(t, errb, orgKeyRejectedHint)
+	require.False(t, takesOrgKeyOnly(mustFind(t, "project", "delete")))
+	require.True(t, takesOrgKeyOnly(mustFind(t, "key", "revoke")))
+}
+
+func mustFind(t *testing.T, args ...string) *cobra.Command {
+	t.Helper()
+	c, _, err := NewRoot(io.Discard, io.Discard).Find(args)
+	require.NoError(t, err)
+	return c
 }

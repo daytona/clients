@@ -593,7 +593,9 @@ these fields, show none of them.
 With such a key, `project list`, `get`, `create`, `update` and `use` and the
 `key` commands take it as `--api-key` / `DAYTONA_API_KEY` (with `--org` as an
 id); a project API key it creates belongs to its service account and needs
-`--name`.
+`--name`. Any other API key sent to these commands (a project API key, or an
+organization API key no service account owns) gets the server's 401, with a
+hint naming what they take.
 
 ### Organization regions
 

@@ -78,6 +78,11 @@ func documentLoginOnly(c *cobra.Command) bool {
 			return false
 		}
 	} else if !isLoginOnly(c) {
+		if run := c.RunE; run != nil && takesOrgKeyOnly(c) {
+			c.RunE = func(cmd *cobra.Command, args []string) error {
+				return withOrgKeyHint(FromContext(cmd.Context()), run(cmd, args))
+			}
+		}
 		return false
 	} else if run := c.RunE; run != nil {
 		c.RunE = func(cmd *cobra.Command, args []string) error {
@@ -155,6 +160,44 @@ func looksLikeJWT(s string) bool {
 // loginOnlyNotLoggedInHint replaces the "not logged in" hint on a login-only
 // command, which would otherwise suggest an API key the command refuses.
 const loginOnlyNotLoggedInHint = "run `daytona login`; this command needs a login session and does not accept an API key"
+
+// orgKeyCommands are the commands whose routes admit a login session or an
+// organization API key a service account owns, and no other API key.
+var orgKeyCommands = map[string]bool{"key": true, "project create": true, "project get": true, "project list": true, "project update": true, "project use": true}
+
+// takesOrgKeyOnly reports whether cmd is, or is below, an orgKeyCommands entry.
+func takesOrgKeyOnly(cmd *cobra.Command) bool {
+	path := commandPath(cmd)
+	for prefix := path; prefix != ""; {
+		if orgKeyCommands[prefix] {
+			return true
+		}
+		i := strings.LastIndex(prefix, " ")
+		if i < 0 {
+			break
+		}
+		prefix = prefix[:i]
+	}
+	return false
+}
+
+// orgKeyRejectedHint replaces the generic 401 hint on an orgKeyCommands
+// command run with a static credential: a project API key, or an
+// organization API key no service account owns, is refused there even
+// though it is valid.
+const orgKeyRejectedHint = "this command takes a `daytona login` session or an organization API key owned by a service account; the server refused the API key sent (a project API key, or an organization API key no service account owns, is not accepted here)"
+
+// withOrgKeyHint gives a 401 from the API orgKeyRejectedHint when the
+// command sent a static credential.
+func withOrgKeyHint(a *app.App, err error) error {
+	var ce *cerr.Error
+	var ae *api.APIError
+	if a != nil && (a.HasExplicitCredential() || a.CredentialSource == "profile-token") &&
+		errors.As(err, &ce) && errors.As(err, &ae) && ae.Status == http.StatusUnauthorized {
+		ce.Hint = orgKeyRejectedHint
+	}
+	return err
+}
 
 // withLoginOnlyHints gives a 401 from the API loginOnlyRejectedHint, and the
 // error for a missing credential loginOnlyNotLoggedInHint.
