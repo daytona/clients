@@ -388,6 +388,15 @@ export class Sandbox {
    * across pause/resume; undefined until known. */
   public get persistent(): boolean | undefined { return this.observed.persistent }
   /**
+   * Whether the sandbox was created with nested virtualization, so it has
+   * `/dev/kvm` (`create({ kvm: true })`); undefined until known. A `create()` /
+   * `createFromBuild()` handle holds the requested value (undefined when the
+   * create left it to the server default) until a read reports it; `get()`,
+   * `refreshData()` and `list()` / `search()` items report it. A read that
+   * omits it keeps the value the handle already knows.
+   */
+  public get kvm(): boolean | undefined { return this.observed.kvm }
+  /**
    * The desktop settings the sandbox was created with, or for a forked or
    * snapshot-restored sandbox the ones captured from its source
    * (`DesktopSettings`).
@@ -756,11 +765,12 @@ export class Sandbox {
   /** Take a validated full read's fields (a refresh). */
   private adoptRead(sandbox: SandboxDto): void {
     const observed = metadataFromSandbox(sandbox)
-    // A read that omits persistence or the fork origin keeps the value the
-    // handle already knows; one that names a value replaces it.
+    // A read that omits persistence, kvm or the fork origin keeps the value
+    // the handle already knows; one that names a value replaces it.
     this.observed = {
       ...observed,
       persistent: observed.persistent ?? this.observed.persistent,
+      kvm: observed.kvm ?? this.observed.kvm,
       forkedFrom: observed.forkedFrom || this.observed.forkedFrom,
     }
     this.refreshToolbox(sandbox)

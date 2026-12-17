@@ -102,6 +102,7 @@ daytona image create py312 --ref python:3.12
 daytona sandbox create --image py312 --cpu 2 --memory 2048   # CPU in cores (1 core = 2 vCPUs)
 daytona sandbox create                   # no --image: boots the platform default image, where the deployment has one
 daytona sandbox create --persistent      # keep disk on stop/start, memory on pause/resume
+daytona sandbox create --kvm             # nested virtualization: /dev/kvm inside the sandbox (kvm sandboxes must be enabled; not with --persistent, --volume, --secret, a desktop or a network policy)
 daytona sandbox create --persistent --wake-on-request   # start/resume on toolbox, SSH or private-preview requests
 daytona sandbox create --image py312 --lifecycle-timeout 2h --on-lifecycle-timeout delete
 daytona sandbox create-gpu cuda-image --gpu-type h100 --gpu-count 2   # a GPU sandbox (GPU access must be enabled)
@@ -363,6 +364,12 @@ stop or start.
 
 `sandbox ssh [CLI FLAGS] <id> [SSH OPTIONS] [-- COMMAND [ARGS...]]` applies CLI
 flags only before the sandbox id; arguments after it are forwarded to OpenSSH.
+`ssh` is started only when the gateway host the API reports is an IP address
+or a plain DNS name: ASCII letters, digits and dots, plus hyphens inside a
+label, with no trailing dot, port or user, labels of 1 to 63 bytes, at most
+253 bytes in all, and a last label that is not a number (such as `gw.123` or
+`gw.0x1f`). The sandbox id and access token must hold only letters, digits,
+`.`, `_` and `-`. Anything else fails before `ssh` runs.
 Gateway host keys are kept per host and port under the CLI configuration
 directory, never in your personal `known_hosts`. New keys are accepted without
 a prompt; subsequent key changes are refused. This is trust on first use:
@@ -1602,6 +1609,14 @@ on other (regional) hosts. A build-log endpoint must use HTTPS; plain HTTP is
 accepted only for `localhost`, `127.0.0.1` and `[::1]`. A redirect from a
 build-log endpoint is not followed; it fails the command.
 
+The other URLs the API hands out (a region's API URL, a sandbox's toolbox
+proxy URL, a signed `sandbox cp` file URL, a build-context upload URL) must
+use HTTPS too. Plain HTTP is accepted for `localhost`, `127.0.0.1` and
+`[::1]`, and for any host when the API URL the CLI is configured with uses
+plain HTTP itself (a local or test deployment). Any other URL fails the
+command before a request is sent to it, with an error that names neither the
+URL nor a credential.
+
 `daytona whoami` reports `org_id` and `project_id` only when they are resolved
 IDs; a selection given by name appears in `org_ref` / `project_ref`, and
 `context_resolved` is `false` when a name could not be resolved. With a static
@@ -1650,7 +1665,8 @@ token.
 | `DAYTONA_ORG`, `DAYTONA_PROJECT` | organization and project for this call (ID or name), below `--org` / `--project` |
 | `DAYTONA_YES` | `1` or `true` confirms the commands that ask for confirmation (listed under [Scripts and agents](#scripts-and-agents)), like `--yes` |
 | `DAYTONA_V2_API_URL` | another API, for test environments only; below `--api-url`, above the profile's saved URL |
-| `DAYTONA_CONFIG_DIR` | configuration directory (default `$XDG_CONFIG_HOME/daytona`, else `~/.config/daytona`) |
+| `DAYTONA_CONFIG_DIR` | configuration directory; a relative value is under the working directory (default `$XDG_CONFIG_HOME/daytona` when `XDG_CONFIG_HOME` is an absolute path, else `~/.config/daytona`) |
+| `XDG_CONFIG_HOME` | used for the default configuration directory only when it is an absolute path; a relative value is ignored, as the XDG Base Directory Specification asks |
 | `DAYTONA_OIDC_CLIENT_ID` | the OIDC client a browser or device login uses |
 | `CI` | any value makes the CLI non-interactive |
 | `NO_COLOR`, `TERM=dumb` | no colour |
@@ -1664,8 +1680,8 @@ it used in its profile, and the CLI keeps using that URL when neither
 sent to another URL (see Credentials). To use the default Daytona API, log in
 again without a test URL, or use another profile.
 
-Configuration lives in `~/.config/daytona/` (`$XDG_CONFIG_HOME/daytona`), in
-files readable only by you.
+Configuration lives in `~/.config/daytona/` (`$XDG_CONFIG_HOME/daytona` when
+`XDG_CONFIG_HOME` is an absolute path), in files readable only by you.
 
 ## Develop
 

@@ -270,6 +270,7 @@ class AsyncSandbox:
             "raw_sandbox_class",
             "mac_boot_mode",
             "persistent",
+            "kvm",
             "desktop",
             "spot",
             "spot_evicted_at",
@@ -567,6 +568,19 @@ class AsyncSandbox:
         pause/resume; ``None`` until known.
         """
         return self._info.persistent
+
+    @property
+    def kvm(self) -> Optional[bool]:
+        """Whether the sandbox was created with nested virtualization, so it
+        has ``/dev/kvm`` (``create(kvm=True)``); ``None`` until known.
+
+        A ``create()`` / ``create_from_build()`` handle holds the requested
+        value (``None`` when the create left it to the server default) until a
+        read reports it; ``get()``, ``refresh_data()`` and ``list()`` /
+        ``search()`` items report it. A read that omits it keeps the value the
+        handle already knows.
+        """
+        return self._info.kvm
 
     @property
     def desktop(self) -> DesktopSettings | None:
@@ -994,6 +1008,8 @@ class AsyncSandbox:
             payload["rawSandboxClass"] = info.raw_sandbox_class
         if info.persistent is not None:
             payload["persistent"] = info.persistent
+        if info.kvm is not None:
+            payload["kvm"] = info.kvm
         if info.desktop is not None:
             payload["desktop"] = {
                 "environment": info.desktop.environment,
@@ -1213,11 +1229,12 @@ class AsyncSandbox:
             hub_provider=self._hub_provider,
             toolbox_url_from_api=True,
         )
-        # A read that omits persistence or the fork origin keeps the value the
-        # handle already knows; one that names a value replaces it.
+        # A read that omits persistence, kvm or the fork origin keeps the value
+        # the handle already knows; one that names a value replaces it.
         self._info = dataclasses.replace(
             fresh._info,
             persistent=fresh.persistent if fresh.persistent is not None else self.persistent,
+            kvm=fresh.kvm if fresh.kvm is not None else self.kvm,
             forked_from=fresh.forked_from or self.forked_from,
         )
         return fresh
@@ -2827,6 +2844,7 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "raw_sandbox_class": ("class", "var_class"),
     "mac_boot_mode": ("mac_boot_mode",),
     "persistent": ("persistent",),
+    "kvm": ("kvm",),
     # Batch-wait items omit it (the contract): a carried one replaces the
     # handle's, an omitted one keeps it.
     "desktop": ("desktop",),
@@ -2851,6 +2869,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
     region = _wire_text(data.get("region_id")) or None
     lifecycle = data.get("lifecycle_policy")
     persistent = data.get("persistent")
+    kvm = data.get("kvm")
     spot = data.get("spot")
     gpu_count = data.get("gpu_count")
     ssh_host = _wire_text(data.get("ssh_gateway_host"))
@@ -2877,6 +2896,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         raw_sandbox_class=raw_class,
         mac_boot_mode=_wire_text(data.get("mac_boot_mode")),
         persistent=persistent if isinstance(persistent, bool) else None,
+        kvm=kvm if isinstance(kvm, bool) else None,
         desktop=desktop_settings_from_wire(data.get("desktop")),
         spot=spot if isinstance(spot, bool) else None,
         spot_evicted_at=parse_timestamp(data.get("spot_evicted_at")),

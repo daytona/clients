@@ -122,6 +122,7 @@ class Daytona:
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         spot: Optional[bool] = None,
         persistent: Optional[bool] = None,
+        kvm: Optional[bool] = None,
         user: Optional[str] = None,
         lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
@@ -161,6 +162,16 @@ class Daytona:
         for XFCE, 2 cores and 8192 MiB for GNOME; lower limits raise
         :class:`BadRequestError`. Read the settings back with
         ``sandbox.desktop`` after :meth:`Sandbox.refresh_data`.
+
+        ``kvm=True`` creates the sandbox with nested virtualization: it boots
+        with ``/dev/kvm``, so it can run virtual machines of its own (an
+        Android emulator, a nested hypervisor). Omitted or ``None`` uses the
+        server default (false). The organization must have kvm sandboxes
+        enabled; otherwise the create raises :class:`FeatureNotEnabledError`
+        (403 ``FEATURE_NOT_ENABLED``). A kvm sandbox cannot be persistent and
+        cannot have volumes, project secrets, a desktop or a network policy;
+        the API refuses such a create with :class:`BadRequestError`.
+        ``sandbox.kvm`` reports the setting.
 
         **Waiting.** The server holds this create briefly, so a sandbox that
         reaches ``started`` within that hold returns in one round trip; the SDK
@@ -285,6 +296,7 @@ class Daytona:
                     secrets=secrets,
                     spot=spot,
                     persistent=persistent,
+                    kvm=kvm,
                     user=user,
                     lifecycle_policy=lifecycle_policy,
                     network_policy=network_policy,
@@ -314,6 +326,7 @@ class Daytona:
         secrets: Optional[Sequence[Union[str, SandboxSecretAttachment]]] = None,
         spot: Optional[bool] = None,
         persistent: Optional[bool] = None,
+        kvm: Optional[bool] = None,
         user: Optional[str] = None,
         lifecycle_policy: Optional[LifecyclePolicyOptions] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
@@ -382,7 +395,8 @@ class Daytona:
         ``idle_expiry_seconds`` is the anonymous image's idle-retention window
         (see ``images.build``). ``region`` and ``cpu_arch`` apply to both the
         build and the create: a Dockerfile-built image boots only in its own
-        region, so it is built where the sandbox will run.
+        region, so it is built where the sandbox will run. ``desktop`` and
+        ``kvm`` behave as on :meth:`create`.
         """
         return Sandbox(
             self._bridge.call(
@@ -398,6 +412,7 @@ class Daytona:
                     secrets=secrets,
                     spot=spot,
                     persistent=persistent,
+                    kvm=kvm,
                     user=user,
                     lifecycle_policy=lifecycle_policy,
                     network_policy=network_policy,

@@ -39,6 +39,7 @@ type sandboxCreateFlags struct {
 	persistent     bool
 	wakeOnRequest  bool
 	spot           bool
+	kvm            bool
 	allowDomains   []string
 	allowCIDRs     []string
 	blockAll       bool
@@ -75,8 +76,8 @@ type createSurface struct {
 	imageOptional bool
 	// flag groups; macos is the macOS set: sizes, env, persistent, the reservation
 	// selectors and the stop|delete lifecycle actions.
-	resources, burst, cpuConstraints, user, volumes, secrets, spot, networkPolicy, macos bool
-	decode                                                                               func(cmd *cobra.Command, a *app.App, flags sandboxCreateFlags, body input.Body, headers http.Header) error
+	resources, burst, cpuConstraints, user, volumes, secrets, spot, kvm, networkPolicy, macos bool
+	decode                                                                                    func(cmd *cobra.Command, a *app.App, flags sandboxCreateFlags, body input.Body, headers http.Header) error
 	// keys checks the body's keys against the request type, before the
 	// lifecycle check reads them.
 	keys func(input.Body) error
@@ -97,8 +98,8 @@ func (sf createSurface) positionalArg() string {
 func newSandboxCreateCommand() *cobra.Command {
 	return newCreateSurfaceCommand(createSurface{
 		use: "create", short: "Create a sandbox from an image",
-		long: "Create a Linux sandbox from an image (POST /sandboxes). The SDK twin is create([image], …).\nWithout --image the sandbox boots the platform default image, where the deployment has one: otherwise the create fails with DEFAULT_IMAGE_NOT_CONFIGURED, so register an image first (daytona image create NAME --ref REGISTRY_REF) and pass --image.\nUse --persistent for stop/start, pause/resume and fork: disk survives stop/start; memory and processes survive pause/resume. Attached volumes prevent pause and fork, not persistent creation. Unless a per-create policy or project lifecycle default overrides it, the platform lifecycle pauses a persistent sandbox after 300s instead of deleting it.\nExamples:\n  daytona sandbox create\n  daytona sandbox create --persistent\n  daytona sandbox create --image py312 --name example-user --server-wait 60s --create-ttl 1h\n  daytona sandbox create --image py312 --lifecycle-timeout 2h --on-lifecycle-timeout delete",
-		path: "/sandboxes", imageOptional: true, resources: true, burst: true, cpuConstraints: true, user: true, volumes: true, secrets: true, spot: true, networkPolicy: true,
+		long: "Create a Linux sandbox from an image (POST /sandboxes). The SDK twin is create([image], …).\nWithout --image the sandbox boots the platform default image, where the deployment has one: otherwise the create fails with DEFAULT_IMAGE_NOT_CONFIGURED, so register an image first (daytona image create NAME --ref REGISTRY_REF) and pass --image.\nUse --persistent for stop/start, pause/resume and fork: disk survives stop/start; memory and processes survive pause/resume. Attached volumes prevent pause and fork, not persistent creation. Unless a per-create policy or project lifecycle default overrides it, the platform lifecycle pauses a persistent sandbox after 300s instead of deleting it.\nUse --kvm for nested virtualization (/dev/kvm inside the sandbox, for an Android emulator or a nested hypervisor); the organization needs kvm sandboxes enabled (otherwise 403 FEATURE_NOT_ENABLED), and a kvm sandbox cannot be persistent or have volumes, project secrets, a desktop or a network policy.\nExamples:\n  daytona sandbox create\n  daytona sandbox create --persistent\n  daytona sandbox create --kvm\n  daytona sandbox create --image py312 --name example-user --server-wait 60s --create-ttl 1h\n  daytona sandbox create --image py312 --lifecycle-timeout 2h --on-lifecycle-timeout delete",
+		path: "/sandboxes", imageOptional: true, resources: true, burst: true, cpuConstraints: true, user: true, volumes: true, secrets: true, spot: true, kvm: true, networkPolicy: true,
 		decode: decodeAndCreate[gen.CreateSandboxRequest],
 		keys:   input.CheckKeysFor[gen.CreateSandboxRequest],
 	})
@@ -266,6 +267,9 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 	}
 	if sf.spot {
 		f.BoolVar(&flags.spot, "spot", false, "use the spot tier")
+	}
+	if sf.kvm {
+		f.BoolVar(&flags.kvm, "kvm", false, "nested virtualization: the sandbox boots with /dev/kvm and can run virtual machines (needs kvm sandboxes enabled for the organization; not with --persistent, --volume, --secret, a desktop or a network policy)")
 	}
 	if sf.networkPolicy {
 		f.StringArrayVar(&flags.allowDomains, "allow-domain", nil, "network policy: allowed hostname or *.wildcard (repeatable; implies --block-all)")

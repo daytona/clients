@@ -290,6 +290,7 @@ func (a *App) SigningClient(ctx context.Context, apiClient *api.Client, project 
 		return nil, err
 	}
 	keyed.Debug = apiClient.Debug
+	keyed.ConfiguredURL = apiClient.ConfiguredURL
 	return keyed, nil
 }
 

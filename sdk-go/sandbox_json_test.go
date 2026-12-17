@@ -23,6 +23,7 @@ type sandboxJSONFixture struct {
 		Source     string          `json:"source"`
 		GPUType    string          `json:"gpuType"`
 		Region     string          `json:"region"`
+		KVM        *bool           `json:"kvm"`
 		Response   json.RawMessage `json:"response"`
 		HandleJSON json.RawMessage `json:"handleJson"`
 	} `json:"createResponses"`
@@ -128,7 +129,7 @@ func TestSandboxToJSON_whenCreateDoesNotWait_matchesSharedFixture(t *testing.T) 
 			var err error
 			switch test.Call {
 			case "create":
-				sandbox, err = client.Create(t.Context(), test.Source, &CreateOptions{Wait: NoWait, Region: test.Region})
+				sandbox, err = client.Create(t.Context(), test.Source, &CreateOptions{Wait: NoWait, Region: test.Region, KVM: test.KVM})
 			case "createFromSnapshot":
 				sandbox, err = client.CreateFromSnapshot(t.Context(), test.Source, &CreateFromSnapshotOptions{Wait: NoWait})
 			case "createMacos":

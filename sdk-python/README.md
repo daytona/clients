@@ -633,7 +633,7 @@ Every fetched sandbox exposes its metadata, read-only:
 `labels`, `cpu` / `cpu_max` (cores; 1 core = 2 vCPUs; a macOS core is one Mac CPU),
 `memory_mib` / `memory_max_mib`, `disk_mib` / `disk_max_mib` (integer MiB),
 `sandbox_class` / `raw_sandbox_class`, `region`,
-`persistent`, `spot`, `spot_evicted_at`,
+`persistent`, `kvm`, `spot`, `spot_evicted_at`,
 `lifecycle_policy`, `forked_from`, `user`, `error`, and the `created_at` / `updated_at` /
 `started_at` / `stopped_at` timestamps (aware `datetime`s; network policy is read through `get_network_policy()`),
 and `ssh_gateway_host` / `ssh_gateway_port`, the SSH gateway of the sandbox's region (reported by
@@ -960,6 +960,25 @@ live display size. It is read from every response that carries it: `get()`,
 without a desktop, and on a `create*()` or `fork()` handle until it is read
 (`refresh_data()`), since those responses have no such field. A wait's
 batched read omits it and keeps the value the handle has.
+
+`kvm=True` on `create()` or `create_from_build()` creates the sandbox with
+nested virtualization: it boots with `/dev/kvm`, so it can run virtual
+machines of its own (an Android emulator, a nested hypervisor). Omitted, the
+server default (false) applies.
+
+```python
+sandbox = d.v2.create("py312", kvm=True)
+print(sandbox.kvm)  # True
+```
+
+The organization must have kvm sandboxes enabled; otherwise the create raises
+`FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`). A kvm sandbox cannot be
+persistent and cannot have volumes, project secrets, a desktop or a network
+policy; the API refuses such a create with `BadRequestError` (400
+`BAD_REQUEST`). `sandbox.kvm`
+holds the requested value on the `create*()` handle (`None` when the create
+left it to the default) and is read from `get()`, `refresh_data()` and
+`list()` / `search()` items.
 
 `d.v2.create_from_build()` is the slow path: it builds an anonymous image
 first, always waits for that image to become ready, then creates the sandbox

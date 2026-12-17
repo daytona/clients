@@ -50,6 +50,8 @@ type SandboxHandleJSON struct {
 	RawSandboxClass string `json:"rawSandboxClass,omitempty"`
 	// Persistent reports disk persistence.
 	Persistent *bool `json:"persistent,omitempty"`
+	// KVM reports nested virtualization (/dev/kvm).
+	KVM *bool `json:"kvm,omitempty"`
 	// Desktop is the stored desktop settings (DesktopSettings), when a read
 	// reported them: those of the create, or for a sandbox restored from a
 	// snapshot or forked, those captured from its source. Not live display state.

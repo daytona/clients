@@ -4151,6 +4151,14 @@
               "null"
             ]
           },
+          "billed_bytes": {
+            "description": "The storage size the image is billed at, in bytes: its own recorded\nsize plus, for an image captured from a sandbox (`origin` is\n`capture`), the measured data of the captured disk it boots from. A\nmissing part counts as 0, and the sum saturates at the largest 64-bit\nvalue. Null when neither part is recorded; `bytes` can still show a\nsize then, summed from the image's layers, which is not billed. This\nis the size an image is charged at, not whether it is charged: for\nexample, platform images, images that are not `ready`, and images in\na region your organization runs are not charged.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "bytes": {
             "description": "The image size in bytes, or null until the build completes.",
             "format": "int64",
@@ -4537,6 +4545,14 @@
             "example": "python:3.12-slim",
             "type": [
               "string",
+              "null"
+            ]
+          },
+          "billed_bytes": {
+            "description": "The storage size the image is billed at, in bytes: its own recorded\nsize plus, for an image captured from a sandbox (`origin` is\n`capture`), the measured data of the captured disk it boots from. A\nmissing part counts as 0, and the sum saturates at the largest 64-bit\nvalue. Null when neither part is recorded; `bytes` can still show a\nsize then, summed from the image's layers, which is not billed. This\nis the size an image is charged at, not whether it is charged: for\nexample, platform images, images that are not `ready`, and images in\na region your organization runs are not charged.",
+            "format": "int64",
+            "type": [
+              "integer",
               "null"
             ]
           },
@@ -5547,7 +5563,7 @@
         "properties": {
           "cents_per_hour": {
             "description": "The hourly rate of one Mac in cents, which can be fractional. Multiply by total Mac-hours and round up to a whole cent to find the balance required.",
-            "example": 135.12,
+            "example": 134.92,
             "format": "double",
             "type": "number"
           },
@@ -5558,7 +5574,7 @@
           },
           "period_cents": {
             "description": "Price of one reservation period in cents, rounded up to a whole cent.\nA purchase or renewal charges for all the periods it buys.",
-            "example": 3243,
+            "example": 3239,
             "format": "int64",
             "type": "integer"
           },
@@ -9460,6 +9476,13 @@
               "null"
             ]
           },
+          "start_pending": {
+            "description": "Whether a start this sandbox accepted has not run yet: the start of a\npaused macOS sandbox, which stops it and boots its disk once the disk\nis saved, or a restart. The start runs without another call;\n`POST /sandboxes/{sandbox_id}/stop` cancels it.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "started_at": {
             "description": "When the sandbox most recently started.",
             "format": "date-time",
@@ -10145,131 +10168,6 @@
         ],
         "type": "object"
       },
-      "SandboxUsage": {
-        "description": "Current resource use for a sandbox.",
-        "properties": {
-          "sandbox_id": {
-            "description": "The sandbox ID.",
-            "type": "string"
-          },
-          "usage": {
-            "description": "Latest resource measurements for the sandbox.",
-            "items": {
-              "$ref": "#/components/schemas/SandboxUsageSample"
-            },
-            "type": "array"
-          }
-        },
-        "required": [
-          "sandbox_id",
-          "usage"
-        ],
-        "type": "object"
-      },
-      "SandboxUsageSample": {
-        "properties": {
-          "cpu_cores": {
-            "description": "Average CPU used over the latest sampling interval, in cores (1 core =\n2 vCPUs; a macOS core is one Mac CPU).",
-            "format": "double",
-            "type": "number"
-          },
-          "cpu_memory_available": {
-            "description": "Whether CPU and memory measurements are available.",
-            "type": "boolean"
-          },
-          "cpu_nanoseconds": {
-            "description": "CPU time used since the sandbox started, in core-nanoseconds (1 core =\n2 vCPUs; a macOS core is one Mac CPU).",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "disk_read_bytes": {
-            "description": "Disk bytes read since the sandbox started.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "disk_read_bytes_per_second": {
-            "description": "Disk bytes read per second over the latest sampling interval.",
-            "format": "double",
-            "type": "number"
-          },
-          "disk_total_bytes": {
-            "description": "Total sandbox disk size, in bytes.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "disk_used_bytes": {
-            "description": "Current disk space used, in bytes.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "disk_written_bytes": {
-            "description": "Disk bytes written since the sandbox started.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "disk_written_bytes_per_second": {
-            "description": "Disk bytes written per second over the latest sampling interval.",
-            "format": "double",
-            "type": "number"
-          },
-          "memory_bytes": {
-            "description": "Current physical memory use, in bytes.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "network_received_bytes": {
-            "description": "Network bytes received since the sandbox started.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "network_received_bytes_per_second": {
-            "description": "Network bytes received per second over the latest sampling interval.",
-            "format": "double",
-            "type": "number"
-          },
-          "network_sent_bytes": {
-            "description": "Network bytes sent since the sandbox started.",
-            "format": "int64",
-            "minimum": 0,
-            "type": "integer"
-          },
-          "network_sent_bytes_per_second": {
-            "description": "Network bytes sent per second over the latest sampling interval.",
-            "format": "double",
-            "type": "number"
-          },
-          "sampled_at": {
-            "description": "Time the measurement was taken.",
-            "format": "date-time",
-            "type": "string"
-          }
-        },
-        "required": [
-          "sampled_at",
-          "memory_bytes",
-          "disk_used_bytes",
-          "disk_total_bytes",
-          "cpu_cores",
-          "disk_read_bytes_per_second",
-          "disk_written_bytes_per_second",
-          "network_received_bytes_per_second",
-          "network_sent_bytes_per_second",
-          "cpu_nanoseconds",
-          "disk_read_bytes",
-          "disk_written_bytes",
-          "network_received_bytes",
-          "network_sent_bytes",
-          "cpu_memory_available"
-        ],
-        "type": "object"
-      },
       "SearchTotalRelation": {
         "enum": [
           "eq",
@@ -10775,6 +10673,14 @@
             "description": "When the snapshot was created.",
             "format": "date-time",
             "type": "string"
+          },
+          "disk_bytes": {
+            "description": "The measured disk bytes of a `full` snapshot: the data its disk\ncapture stores, as measured when the snapshot became ready. Null when\nno disk data was measured: a snapshot captured before the measurement\nexisted, a failed measurement, a measurement of 0, or a snapshot that\nis not `full`. A `full` snapshot's billed storage size is\n`memory_bytes` plus `disk_bytes`, a null counting as 0; `bytes` is not\npart of it.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "error": {
             "description": "The failure detail, or null when capture has not failed.",
@@ -13349,7 +13255,7 @@
                 }
               }
             },
-            "description": "Connect user has not signed in to Daytona, requests analytics (`FORBIDDEN`), is suspended (`USER_SUSPENDED`), or is refused by the email access gate (`EMAIL_ACCESS_DENIED`) or closed-beta gate (`SIGNUP_NOT_INVITED`)",
+            "description": "Connect token was not granted sandbox access, or the Connect user has not signed in to Daytona, requests analytics (`FORBIDDEN`), is suspended (`USER_SUSPENDED`), or is refused by the email access gate (`EMAIL_ACCESS_DENIED`) or closed-beta gate (`SIGNUP_NOT_INVITED`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -14223,7 +14129,7 @@
         "operationId": "search_images",
         "parameters": [
           {
-            "description": "Free text over the image name. A value that is an image ID matches\nthat image exactly.",
+            "description": "Free text over the image name, including any case-insensitive\nsubstring of it. A value that is an image ID matches that image\nexactly.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -14581,7 +14487,7 @@
         ]
       },
       "get": {
-        "description": "Optionally waits for the image to reach a requested status.",
+        "description": "Optionally waits for the image to reach a requested status. A platform image is returned by its ID; a name resolves the project's own images only.",
         "operationId": "get_image",
         "parameters": [
           {
@@ -30153,7 +30059,7 @@
         "operationId": "search_sandboxes",
         "parameters": [
           {
-            "description": "Free text over the sandbox `name` and `image_ref`. A value that is a\nsandbox ID matches that sandbox exactly.",
+            "description": "Free text over the sandbox `name` and `image_ref`, plus any\ncase-insensitive substring of the name. A value that is a sandbox ID\nmatches that sandbox exactly.",
             "in": "query",
             "name": "q",
             "required": false,
@@ -31390,7 +31296,7 @@
                 }
               }
             },
-            "description": "The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`).",
+            "description": "The sandbox class does not support image capture (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running (`CONFLICT`), the sandbox was booted from an image this project does not own (`CONFLICT`), or the image name already exists (`IMAGE_NAME_TAKEN`). A macOS sandbox is not persistent or not stopped (`CONFLICT`). The sandbox is still starting (Linux, Windows) or stopping (macOS); retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`). The sandbox's disk is not ready yet; retry the capture later (`DISK_NOT_READY`). The macOS image is larger than the organization's image size limit (`IMAGE_TOO_LARGE`).",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -31402,6 +31308,24 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The image capture cannot be accepted now, for example while the job queue or the region is unavailable; retry later (`SERVICE_UNAVAILABLE`). The same code answers a sandbox whose image has conflicting owners, which a retry does not fix; contact support.",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
           }
         },
         "security": [
@@ -32547,7 +32471,7 @@
                 }
               }
             },
-            "description": "The sandbox is deleted or being deleted (`CONFLICT`)",
+            "description": "The sandbox is deleted, being deleted, failed, or lost (`CONFLICT`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -33967,7 +33891,7 @@
     },
     "/sandboxes/{sandbox_id}/start": {
       "post": {
-        "description": "macOS: Starts the sandbox with its disk and size on any Mac of the organization. After a start on a different Mac, iCloud asks the user to sign in again. If the organization has no Mac reservation in the region and auto-reserve is on, the start buys one.",
+        "description": "Cold-boots a paused or stopped persistent sandbox from its disk, discarding\nsaved memory and processes; use POST /sandboxes/{sandbox_id}/resume to restore\nmemory from a paused sandbox.\n\nmacOS first stops a paused sandbox, then boots its disk on an eligible Mac of\nthe organization (sign in to iCloud again on a different Mac).\nmacOS buys a reservation when the organization has none in the region and\nauto-reserve is enabled; a legacy disk instead requires its own Mac under its\nown active reservation.",
         "operationId": "start_sandbox",
         "parameters": [
           {
@@ -33983,7 +33907,7 @@
                 }
               }
             },
-            "description": "Accepted: the sandbox start",
+            "description": "Accepted: the sandbox start. A paused macOS sandbox stops before its disk is booted and answers with status `stopping`, as does a repeated start while it is still stopping or its disk is still being saved; other accepted starts answer with status `assigned`. A start refused after the asynchronous stop leaves the sandbox stopped with the reason in its error",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -34184,7 +34108,8 @@
     },
     "/sandboxes/{sandbox_id}/usage": {
       "get": {
-        "description": "Returns the latest resource measurements for a running sandbox.",
+        "deprecated": true,
+        "description": "Deprecated: this endpoint is retired and always answers `410 GONE` for a well-formed sandbox ID. Read a sandbox's resource use from the analytics API instead (its base URL is the `analytics_url` field of `GET /config`), passing a `from` and a `to` RFC 3339 timestamp. `GET /orgs/{org_id}/sandboxes/{sandbox_id}/telemetry/metrics` returns its CPU, memory and disk readings over time where the deployment collects sandbox telemetry, for an organization API key that can read telemetry; `GET /usage/spending/sandboxes/{sandbox_id}` returns its billed usage, for a project API key that can read spending.",
         "operationId": "get_sandbox_usage",
         "parameters": [
           {
@@ -34192,21 +34117,6 @@
           }
         ],
         "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SandboxUsage"
-                }
-              }
-            },
-            "description": "The sandbox usage",
-            "headers": {
-              "x-daytona-trace-id": {
-                "$ref": "#/components/headers/x-daytona-trace-id"
-              }
-            }
-          },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
@@ -34228,10 +34138,7 @@
               }
             }
           },
-          "429": {
-            "$ref": "#/components/responses/TooManyRequests"
-          },
-          "502": {
+          "410": {
             "content": {
               "application/json": {
                 "schema": {
@@ -34239,12 +34146,15 @@
                 }
               }
             },
-            "description": "Current usage is unavailable (`BAD_GATEWAY`)",
+            "description": "The endpoint is retired. The error's message names the analytics routes that replace it, and its replacement field carries the telemetry metrics URL when the deployment advertises an analytics base URL (`GONE`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
             }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
           }
         },
         "security": [
@@ -35206,7 +35116,7 @@
         "operationId": "search_snapshots",
         "parameters": [
           {
-            "description": "Free text over the snapshot name. A value that is a snapshot ID\nmatches that snapshot exactly.",
+            "description": "Free text over the snapshot name, including any case-insensitive\nsubstring of it. A value that is a snapshot ID matches that snapshot\nexactly.",
             "in": "query",
             "name": "q",
             "required": false,

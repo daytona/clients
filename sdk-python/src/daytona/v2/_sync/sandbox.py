@@ -925,6 +925,19 @@ class Sandbox:
         return InterpreterService(self._bridge.call_sync(lambda: self._impl.interpreter), self._bridge)
 
     @property
+    def kvm(self) -> Optional[bool]:
+        """Whether the sandbox was created with nested virtualization, so it
+        has ``/dev/kvm`` (``create(kvm=True)``); ``None`` until known.
+
+        A ``create()`` / ``create_from_build()`` handle holds the requested
+        value (``None`` when the create left it to the server default) until a
+        read reports it; ``get()``, ``refresh_data()`` and ``list()`` /
+        ``search()`` items report it. A read that omits it keeps the value the
+        handle already knows.
+        """
+        return self._impl.kvm
+
+    @property
     def labels(self) -> Optional[Mapping[str, str]]:
         """The sandbox labels: a fresh copy on every read (changing it changes
         nothing); replace them with :meth:`set_labels`. ``None`` until the API

@@ -36,11 +36,50 @@ func TestTargetFromDetail_scopesToolboxURLLikeSDKs(t *testing.T) {
 		tt := tt
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			target, err := TargetFromDetail(genapi.Sandbox{Id: tt.id, Class: "linux", ToolboxProxyUrl: strPtr(tt.baseURL), SshGatewayHost: strPtr("ssh.example"), SshGatewayPort: int32Ptr(2200)})
+			target, err := TargetFromDetail(genapi.Sandbox{Id: tt.id, Class: "linux", ToolboxProxyUrl: strPtr(tt.baseURL), SshGatewayHost: strPtr("ssh.example"), SshGatewayPort: int32Ptr(2200)}, "https://api.example")
 			require.NoError(t, err)
 			require.Equal(t, tt.want, target.ToolboxBaseURL)
 			require.Equal(t, "ssh.example", target.SSHHost)
 			require.Equal(t, 2200, target.SSHPort)
+		})
+	}
+}
+
+func TestTargetFromDetail_acceptsPlainHTTPOnlyForLoopbackOrHTTPDeployment(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		proxy, configured string
+		// want is the scoped toolbox URL, or "" when the proxy URL is refused.
+		want string
+	}{
+		{"http://192.0.2.1/test-tools", "https://api.example", ""},
+		{"http://tb.example/test-tools", "https://api.example", ""},
+		{"HTTP://192.0.2.1:8080", "https://api.example", ""},
+		{"ftp://tb.example", "https://api.example", ""},
+		{"//tb.example/test-tools", "https://api.example", ""},
+		{"https://tb.example/test-tools", "https://api.example", "https://tb.example/test-tools/sbx"},
+		{"HTTPS://tb.example/test-tools", "https://api.example", "HTTPS://tb.example/test-tools/sbx"},
+		{"http://127.0.0.1:43123/test-tools", "https://api.example", "http://127.0.0.1:43123/test-tools/sbx"},
+		{"http://localhost:43123", "https://api.example", "http://localhost:43123/sbx"},
+		{"http://[::1]:43123", "https://api.example", "http://[::1]:43123/sbx"},
+		{"http://192.0.2.1/test-tools", "http://api.dev.example:3000", "http://192.0.2.1/test-tools/sbx"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.proxy+" via "+tt.configured, func(t *testing.T) {
+			t.Parallel()
+			// Given a toolbox proxy URL from the sandbox response.
+			// When the CLI builds its toolbox target.
+			target, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", Class: "linux", ToolboxProxyUrl: strPtr(tt.proxy)}, tt.configured)
+			// Then plain http is used only for a loopback host or an http deployment.
+			if tt.want != "" {
+				require.NoError(t, err)
+				require.Equal(t, tt.want, target.ToolboxBaseURL)
+				return
+			}
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "toolbox proxy URL that does not use https")
+			require.NotContains(t, err.Error(), "192.0.2.1")
+			require.NotContains(t, err.Error(), "tb.example")
 		})
 	}
 }
@@ -59,7 +98,7 @@ func TestTargetFromDetail_rejectsPlaceholderOutsidePath(t *testing.T) {
 		template := template
 		t.Run(template, func(t *testing.T) {
 			t.Parallel()
-			_, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", Class: "linux", ToolboxProxyUrl: strPtr(template)})
+			_, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", Class: "linux", ToolboxProxyUrl: strPtr(template)}, "https://api.example")
 			require.Error(t, err)
 			require.Contains(t, err.Error(), "only supported in the path")
 		})
@@ -79,7 +118,7 @@ func TestResolveTarget_fallsBackToConfigSSHGateway(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	target, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", Class: "linux", ToolboxProxyUrl: strPtr("https://tb.example")})
+	target, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", Class: "linux", ToolboxProxyUrl: strPtr("https://tb.example")}, "https://api.example")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +132,7 @@ func TestResolveTarget_fallsBackToConfigSSHGateway(t *testing.T) {
 
 func TestTargetFromDetail_emptyToolboxURL(t *testing.T) {
 	t.Parallel()
-	_, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", Class: "linux", ToolboxProxyUrl: strPtr("")})
+	_, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", Class: "linux", ToolboxProxyUrl: strPtr("")}, "https://api.example")
 	if err == nil {
 		t.Fatal("expected error for empty toolbox URL")
 	}
@@ -137,7 +176,7 @@ func TestResolveSSHGateway_usesConfigWhenDetailOmitsPort(t *testing.T) {
 		}
 	}))
 	defer server.Close()
-	target, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", ToolboxProxyUrl: strPtr("https://tb.example"), SshGatewayHost: strPtr("ssh.example")})
+	target, err := TargetFromDetail(genapi.Sandbox{Id: "sbx", ToolboxProxyUrl: strPtr("https://tb.example"), SshGatewayHost: strPtr("ssh.example")}, "https://api.example")
 	require.NoError(t, err)
 	// When resolving the SSH gateway.
 	err = ResolveSSHGateway(context.Background(), api.New(server.URL, "tok", "test"), target)

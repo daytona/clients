@@ -4052,6 +4052,17 @@ type Image struct {
 	// and for a base reference that the API does not store.
 	BaseImage *string `json:"base_image,omitempty"`
 
+	// BilledBytes The storage size the image is billed at, in bytes: its own recorded
+	// size plus, for an image captured from a sandbox (`origin` is
+	// `capture`), the measured data of the captured disk it boots from. A
+	// missing part counts as 0, and the sum saturates at the largest 64-bit
+	// value. Null when neither part is recorded; `bytes` can still show a
+	// size then, summed from the image's layers, which is not billed. This
+	// is the size an image is charged at, not whether it is charged: for
+	// example, platform images, images that are not `ready`, and images in
+	// a region your organization runs are not charged.
+	BilledBytes *int64 `json:"billed_bytes,omitempty"`
+
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
 
@@ -4241,6 +4252,17 @@ type ImageListItem struct {
 	// Dockerfile, for a Dockerfile image built before this field existed,
 	// and for a base reference that the API does not store.
 	BaseImage *string `json:"base_image,omitempty"`
+
+	// BilledBytes The storage size the image is billed at, in bytes: its own recorded
+	// size plus, for an image captured from a sandbox (`origin` is
+	// `capture`), the measured data of the captured disk it boots from. A
+	// missing part counts as 0, and the sum saturates at the largest 64-bit
+	// value. Null when neither part is recorded; `bytes` can still show a
+	// size then, summed from the image's layers, which is not billed. This
+	// is the size an image is charged at, not whether it is charged: for
+	// example, platform images, images that are not `ready`, and images in
+	// a region your organization runs are not charged.
+	BilledBytes *int64 `json:"billed_bytes,omitempty"`
 
 	// Bytes The image size in bytes, or null until the build completes.
 	Bytes *int64 `json:"bytes,omitempty"`
@@ -6799,6 +6821,12 @@ type Sandbox struct {
 	// SshGatewayPort SSH gateway port for the sandbox region.
 	SshGatewayPort *int32 `json:"ssh_gateway_port,omitempty"`
 
+	// StartPending Whether a start this sandbox accepted has not run yet: the start of a
+	// paused macOS sandbox, which stops it and boots its disk once the disk
+	// is saved, or a restart. The start runs without another call;
+	// `POST /sandboxes/{sandbox_id}/stop` cancels it.
+	StartPending *bool `json:"start_pending,omitempty"`
+
 	// StartedAt When the sandbox most recently started.
 	StartedAt *time.Time `json:"started_at,omitempty"`
 
@@ -7074,6 +7102,12 @@ type SandboxListItem struct {
 	// SshGatewayPort SSH gateway port for the sandbox region.
 	SshGatewayPort *int32 `json:"ssh_gateway_port,omitempty"`
 
+	// StartPending Whether a start this sandbox accepted has not run yet: the start of a
+	// paused macOS sandbox, which stops it and boots its disk once the disk
+	// is saved, or a restart. The start runs without another call;
+	// `POST /sandboxes/{sandbox_id}/stop` cancels it.
+	StartPending *bool `json:"start_pending,omitempty"`
+
 	// StartedAt When the sandbox most recently started.
 	StartedAt *time.Time `json:"started_at,omitempty"`
 
@@ -7262,65 +7296,6 @@ type SandboxTimeoutLimits struct {
 
 	// MaxSeconds The longest `timeout_seconds` a sandbox may have now, in seconds: the organization's own cap, bounded by the plan maximum.
 	MaxSeconds int64 `json:"max_seconds"`
-}
-
-// SandboxUsage Current resource use for a sandbox.
-type SandboxUsage struct {
-	// SandboxId The sandbox ID.
-	SandboxId string `json:"sandbox_id"`
-
-	// Usage Latest resource measurements for the sandbox.
-	Usage []SandboxUsageSample `json:"usage"`
-}
-
-// SandboxUsageSample defines model for SandboxUsageSample.
-type SandboxUsageSample struct {
-	// CpuCores Average CPU used over the latest sampling interval, in cores (1 core =
-	// 2 vCPUs; a macOS core is one Mac CPU).
-	CpuCores float64 `json:"cpu_cores"`
-
-	// CpuMemoryAvailable Whether CPU and memory measurements are available.
-	CpuMemoryAvailable bool `json:"cpu_memory_available"`
-
-	// CpuNanoseconds CPU time used since the sandbox started, in core-nanoseconds (1 core =
-	// 2 vCPUs; a macOS core is one Mac CPU).
-	CpuNanoseconds int64 `json:"cpu_nanoseconds"`
-
-	// DiskReadBytes Disk bytes read since the sandbox started.
-	DiskReadBytes int64 `json:"disk_read_bytes"`
-
-	// DiskReadBytesPerSecond Disk bytes read per second over the latest sampling interval.
-	DiskReadBytesPerSecond float64 `json:"disk_read_bytes_per_second"`
-
-	// DiskTotalBytes Total sandbox disk size, in bytes.
-	DiskTotalBytes int64 `json:"disk_total_bytes"`
-
-	// DiskUsedBytes Current disk space used, in bytes.
-	DiskUsedBytes int64 `json:"disk_used_bytes"`
-
-	// DiskWrittenBytes Disk bytes written since the sandbox started.
-	DiskWrittenBytes int64 `json:"disk_written_bytes"`
-
-	// DiskWrittenBytesPerSecond Disk bytes written per second over the latest sampling interval.
-	DiskWrittenBytesPerSecond float64 `json:"disk_written_bytes_per_second"`
-
-	// MemoryBytes Current physical memory use, in bytes.
-	MemoryBytes int64 `json:"memory_bytes"`
-
-	// NetworkReceivedBytes Network bytes received since the sandbox started.
-	NetworkReceivedBytes int64 `json:"network_received_bytes"`
-
-	// NetworkReceivedBytesPerSecond Network bytes received per second over the latest sampling interval.
-	NetworkReceivedBytesPerSecond float64 `json:"network_received_bytes_per_second"`
-
-	// NetworkSentBytes Network bytes sent since the sandbox started.
-	NetworkSentBytes int64 `json:"network_sent_bytes"`
-
-	// NetworkSentBytesPerSecond Network bytes sent per second over the latest sampling interval.
-	NetworkSentBytesPerSecond float64 `json:"network_sent_bytes_per_second"`
-
-	// SampledAt Time the measurement was taken.
-	SampledAt time.Time `json:"sampled_at"`
 }
 
 // SearchTotalRelation defines model for SearchTotalRelation.
@@ -7593,6 +7568,15 @@ type Snapshot struct {
 	// CreatedAt When the snapshot was created.
 	CreatedAt time.Time `json:"created_at"`
 
+	// DiskBytes The measured disk bytes of a `full` snapshot: the data its disk
+	// capture stores, as measured when the snapshot became ready. Null when
+	// no disk data was measured: a snapshot captured before the measurement
+	// existed, a failed measurement, a measurement of 0, or a snapshot that
+	// is not `full`. A `full` snapshot's billed storage size is
+	// `memory_bytes` plus `disk_bytes`, a null counting as 0; `bytes` is not
+	// part of it.
+	DiskBytes *int64 `json:"disk_bytes,omitempty"`
+
 	// Error The failure detail, or null when capture has not failed.
 	Error *string `json:"error,omitempty"`
 
@@ -7644,6 +7628,15 @@ type SnapshotListItem struct {
 
 	// Cursor Opaque continuation token for pagination.
 	Cursor string `json:"cursor"`
+
+	// DiskBytes The measured disk bytes of a `full` snapshot: the data its disk
+	// capture stores, as measured when the snapshot became ready. Null when
+	// no disk data was measured: a snapshot captured before the measurement
+	// existed, a failed measurement, a measurement of 0, or a snapshot that
+	// is not `full`. A `full` snapshot's billed storage size is
+	// `memory_bytes` plus `disk_bytes`, a null counting as 0; `bytes` is not
+	// part of it.
+	DiskBytes *int64 `json:"disk_bytes,omitempty"`
 
 	// Error The failure detail, or null when capture has not failed.
 	Error *string `json:"error,omitempty"`
@@ -8931,8 +8924,9 @@ type ListImagesParams struct {
 
 // SearchImagesParams defines parameters for SearchImages.
 type SearchImagesParams struct {
-	// Q Free text over the image name. A value that is an image ID matches
-	// that image exactly.
+	// Q Free text over the image name, including any case-insensitive
+	// substring of it. A value that is an image ID matches that image
+	// exactly.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Name Match this exact image name.
@@ -9339,8 +9333,9 @@ type WaitSandboxesParams struct {
 
 // SearchSandboxesParams defines parameters for SearchSandboxes.
 type SearchSandboxesParams struct {
-	// Q Free text over the sandbox `name` and `image_ref`. A value that is a
-	// sandbox ID matches that sandbox exactly.
+	// Q Free text over the sandbox `name` and `image_ref`, plus any
+	// case-insensitive substring of the name. A value that is a sandbox ID
+	// matches that sandbox exactly.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// NamePrefix `name` starts with this string (case-sensitive).
@@ -9561,8 +9556,9 @@ type ListSnapshotsParams struct {
 
 // SearchSnapshotsParams defines parameters for SearchSnapshots.
 type SearchSnapshotsParams struct {
-	// Q Free text over the snapshot name. A value that is a snapshot ID
-	// matches that snapshot exactly.
+	// Q Free text over the snapshot name, including any case-insensitive
+	// substring of it. A value that is a snapshot ID matches that snapshot
+	// exactly.
 	Q *string `form:"q,omitempty" json:"q,omitempty"`
 
 	// Name Match this exact snapshot name.

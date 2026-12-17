@@ -49,6 +49,8 @@ export interface PreparedSandboxCreate {
     readonly sandboxClass?: 'linux' | 'macos'
     /** Unknown for a snapshot restore, which inherits it from the snapshot. */
     readonly persistent?: boolean
+    /** The requested `kvm`; the create response has no such field. */
+    readonly kvm?: boolean
     /** Deprecated inputs the create used, sent as `X-Daytona-Deprecated`. */
     readonly deprecated?: string
   }
@@ -84,6 +86,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
     labels: labelsWithName(options.name, options.labels),
     spot: options.spot,
     persistent: options.persistent,
+    kvm: options.kvm,
     lifecycle_policy: lifecyclePolicy,
     network_policy: createNetworkPolicyCreateField(options),
     cpu_arch: options.cpuArch,
@@ -93,7 +96,7 @@ export function linuxCreateRequest(imageOrOptions: string | CreateSandboxOptions
     create_timeout_seconds: createTimeoutSeconds(options.createTimeoutSeconds),
     idempotency_key: resolveIdempotencyKey(options.idempotencyKey),
   }
-  return { path: '/sandboxes', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: route, persistent: options.persistent, ...deprecatedResourcesInput(options.resources) } }
+  return { path: '/sandboxes', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: route, persistent: options.persistent, kvm: options.kvm, ...deprecatedResourcesInput(options.resources) } }
 }
 
 /** @internal */

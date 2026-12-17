@@ -127,6 +127,26 @@ desktop, and on a `Create` or `Fork` handle until it is read (`Refresh`), since
 those responses have no such field. A wait's batched read omits it and keeps
 the value the handle has.
 
+## Nested virtualization
+
+`CreateOptions.KVM` (also through `CreateFromBuildOptions.CreateOptions`)
+creates the sandbox with nested virtualization: it boots with `/dev/kvm`, so it
+can run virtual machines of its own (an Android emulator, a nested hypervisor).
+Nil leaves the server default (false).
+
+```go
+kvm := true
+sandbox, err := client.Create(ctx, "py312", &daytona.CreateOptions{KVM: &kvm})
+```
+
+The organization must have kvm sandboxes enabled; otherwise the create returns
+`ErrFeatureNotEnabled` (403 `FEATURE_NOT_ENABLED`). A kvm sandbox cannot be
+persistent and cannot have volumes, project secrets, a desktop or a network
+policy; the API refuses such a create with `ErrBadRequest` (400
+`BAD_REQUEST`). `SandboxInfo.KVM`
+holds the requested value on the `Create` handle (nil when the create left it
+to the default) and is read from `Get`, `Refresh`, and `List` / `Search` items.
+
 ## Persistence
 
 Linux sandboxes are non-persistent by default. Set `CreateOptions.Persistent`

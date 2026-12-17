@@ -294,6 +294,60 @@ func TestPostImageDirect_refusedPartFailsWithoutTheURL(t *testing.T) {
 	require.Nil(t, p.build)
 }
 
+// A part URL with plain http is used only for a loopback host or when the
+// configured API URL uses http: a public http part URL fails the build before
+// any part is sent, and the error names no URL.
+func TestPostImageDirect_refusesAPlainHTTPPartURLBeforeAnyUpload(t *testing.T) {
+	p := newDirectUploadPeer(t, 4)
+	p.rewriteParts = func(parts []any) []any {
+		for _, part := range parts {
+			fields := part.(map[string]any)
+			fields["url"] = strings.Replace(fields["url"].(string), p.storage.URL, "http://192.0.2.1", 1)
+		}
+		return parts
+	}
+	client := apiinternal.New(p.api.URL, "k", "test")
+	client.ConfiguredURL = "https://api.example"
+	err := p.postWith(t, client, writeContextFile(t, []byte("0123456789")))
+	require.Error(t, err)
+	require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
+	require.Contains(t, err.Error(), "build context upload URL that does not use https")
+	require.NotContains(t, err.Error(), "192.0.2.1")
+	require.NotContains(t, err.Error(), "Signature")
+	require.Zero(t, p.puts)
+	require.False(t, p.completed)
+	require.Nil(t, p.build)
+}
+
+func TestPostImageDirect_partURLsUseHTTPSOrLoopbackHTTP(t *testing.T) {
+	t.Run("loopback http", func(t *testing.T) {
+		p := newDirectUploadPeer(t, 4)
+		client := apiinternal.New(p.api.URL, "k", "test")
+		client.ConfiguredURL = "https://api.example"
+		require.NoError(t, p.postWith(t, client, writeContextFile(t, []byte("0123456789"))))
+		require.Equal(t, 3, p.puts)
+	})
+	t.Run("https", func(t *testing.T) {
+		p := newDirectUploadPeer(t, 4)
+		secure := httptest.NewTLSServer(http.HandlerFunc(p.serveStorage))
+		t.Cleanup(secure.Close)
+		oldStorage := imageContextStorage
+		imageContextStorage = apiinternal.NoRedirects(secure.Client())
+		t.Cleanup(func() { imageContextStorage = oldStorage })
+		p.rewriteParts = func(parts []any) []any {
+			for _, part := range parts {
+				fields := part.(map[string]any)
+				fields["url"] = strings.Replace(fields["url"].(string), p.storage.URL, secure.URL, 1)
+			}
+			return parts
+		}
+		client := apiinternal.New(p.api.URL, "k", "test")
+		client.ConfiguredURL = "https://api.example"
+		require.NoError(t, p.postWith(t, client, writeContextFile(t, []byte("0123456789"))))
+		require.Equal(t, 3, p.puts)
+	})
+}
+
 func TestPostImageDirect_refusesARedirectFromStorage(t *testing.T) {
 	hits := 0
 	var hitsMu sync.Mutex
