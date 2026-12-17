@@ -80,6 +80,7 @@ class SandboxListItem(BaseModel):
     spot_evicted_at: Optional[datetime] = Field(default=None, description="When discounted capacity reclaimed the sandbox; absent when it has not been reclaimed.")
     ssh_gateway_host: Optional[StrictStr] = Field(default=None, description="SSH gateway host for the sandbox region.")
     ssh_gateway_port: Optional[Annotated[int, Field(strict=True, ge=0)]] = Field(default=None, description="SSH gateway port for the sandbox region.")
+    start_pending: Optional[StrictBool] = Field(default=None, description="Whether a start this sandbox accepted has not run yet: the start of a paused macOS sandbox, which stops it and boots its disk once the disk is saved, or a restart. The start runs without another call; `POST /sandboxes/{sandbox_id}/stop` cancels it.")
     started_at: Optional[datetime] = Field(default=None, description="When the sandbox most recently started.")
     status: StrictStr = Field(description="Current lifecycle status.")
     stopped_at: Optional[datetime] = Field(default=None, description="When the sandbox most recently stopped.")
@@ -88,7 +89,7 @@ class SandboxListItem(BaseModel):
     user: Optional[StrictStr] = Field(default=None, description="Default operating-system user.")
     cursor: StrictStr = Field(description="Opaque token that resumes immediately after this sandbox.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "cursor"]
+    __properties: ClassVar[List[str]] = ["class", "cores_max", "cpu", "create_timeout_at", "created_at", "data_policy", "deleted_at", "desktop", "disk_max_mib", "disk_mib", "error", "forked_from", "gpu_count", "gpu_type", "id", "image", "image_build_id", "image_ref", "imported_from", "kvm", "labels", "last_activity_at", "lifecycle_policy", "mac_boot_mode", "memory_max_mib", "memory_mib", "name", "persistent", "port_map", "region_id", "reservation_id", "snapshot", "spot", "spot_evicted_at", "ssh_gateway_host", "ssh_gateway_port", "start_pending", "started_at", "status", "stopped_at", "toolbox_proxy_url", "updated_at", "user", "cursor"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -270,6 +271,11 @@ class SandboxListItem(BaseModel):
         if self.ssh_gateway_port is None and "ssh_gateway_port" in self.model_fields_set:
             _dict['ssh_gateway_port'] = None
 
+        # set to None if start_pending (nullable) is None
+        # and model_fields_set contains the field
+        if self.start_pending is None and "start_pending" in self.model_fields_set:
+            _dict['start_pending'] = None
+
         # set to None if started_at (nullable) is None
         # and model_fields_set contains the field
         if self.started_at is None and "started_at" in self.model_fields_set:
@@ -343,6 +349,7 @@ class SandboxListItem(BaseModel):
             **({"spot_evicted_at": obj["spot_evicted_at"]} if "spot_evicted_at" in obj else {}),
             **({"ssh_gateway_host": obj["ssh_gateway_host"]} if "ssh_gateway_host" in obj else {}),
             **({"ssh_gateway_port": obj["ssh_gateway_port"]} if "ssh_gateway_port" in obj else {}),
+            **({"start_pending": obj["start_pending"]} if "start_pending" in obj else {}),
             **({"started_at": obj["started_at"]} if "started_at" in obj else {}),
             "status": obj.get("status"),
             **({"stopped_at": obj["stopped_at"]} if "stopped_at" in obj else {}),
