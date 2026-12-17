@@ -138,11 +138,14 @@ func (s *Sandbox) Refresh(ctx context.Context) error {
 	return nil
 }
 
-// replaceInfo requires s.mu. An observation that omits persistence or the fork
-// origin retains the known value; an explicit value wins.
+// replaceInfo requires s.mu. An observation that omits persistence, kvm or the
+// fork origin retains the known value; an explicit value wins.
 func (s *Sandbox) replaceInfo(info SandboxInfo) {
 	if info.Persistent == nil {
 		info.Persistent = clonePointer(s.info.Persistent)
+	}
+	if info.KVM == nil {
+		info.KVM = clonePointer(s.info.KVM)
 	}
 	if info.ForkedFrom == "" {
 		info.ForkedFrom = s.info.ForkedFrom
@@ -167,6 +170,7 @@ func cloneSandboxInfo(info SandboxInfo) SandboxInfo {
 	out.Image = clonePointer(info.Image)
 	out.Snapshot = clonePointer(info.Snapshot)
 	out.Persistent = clonePointer(info.Persistent)
+	out.KVM = clonePointer(info.KVM)
 	out.Spot = clonePointer(info.Spot)
 	out.Desktop = clonePointer(info.Desktop)
 	out.GPUCount = clonePointer(info.GPUCount)

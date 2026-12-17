@@ -584,7 +584,7 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   and `refreshData()` to reload it. Sandboxes expose `labels`, `cpu`, `cpuMax` (cores; 1 core =
   2 vCPUs; a macOS core is one Mac CPU), `memoryMib`, `memoryMaxMib`,
   `diskMib`, `diskMaxMib` (MiB), `sandboxClass`, `region`,
-  `persistent`, `spot`, `spotEvictedAt`,
+  `persistent`, `kvm`, `spot`, `spotEvictedAt`,
   `lifecyclePolicy`, `forkedFrom`, `user`, `error`, and the `createdAt` / `updatedAt` /
   `startedAt` / `stoppedAt` timestamps (RFC 3339 strings; network policy is read through `getNetworkPolicy()`),
   and `sshGatewayHost` / `sshGatewayPort`, the SSH gateway of the sandbox's region (reported by
@@ -793,6 +793,24 @@ display size. It is read from every response that carries it: `get()`,
 sandbox without a desktop, and on a `create*()` or `fork()` handle until it is
 read (`refreshData()`), since those responses have no such field. A wait's
 batched read omits it and keeps the value the handle has.
+
+`kvm: true` on `create()` or `createFromBuild()` creates the sandbox with
+nested virtualization: it boots with `/dev/kvm`, so it can run virtual
+machines of its own (an Android emulator, a nested hypervisor). Omitted, the
+server default (false) applies.
+
+```ts
+const sandbox = await daytona.v2.create('py312', { kvm: true })
+console.log(sandbox.kvm) // true
+```
+
+The organization must have kvm sandboxes enabled; otherwise the create rejects
+with `FeatureNotEnabledError` (403 `FEATURE_NOT_ENABLED`). A kvm sandbox cannot
+be persistent and cannot have volumes, project secrets, a desktop or a network
+policy; the API rejects such a create with `BadRequestError`. `sandbox.kvm`
+holds the requested value on the `create*()` handle (`undefined` when the
+create left it to the default) and is read from `get()`, `refreshData()` and
+`list()` / `search()` items.
 
 Slow path: build first, then create.
 

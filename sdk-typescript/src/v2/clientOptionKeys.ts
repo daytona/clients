@@ -20,7 +20,7 @@ const BASE_KEYS = optionKeys<CreateRequestBaseOptions>()({
 })
 export const CREATE_KEYS = optionKeys<CreateSandboxOptions>()({
   ...BASE_KEYS, volumes: true, env: true, resources: true, secrets: true, spot: true,
-  user: true, networkPolicy: true, cpuArch: true, cpuType: true, persistent: true, desktop: true,
+  user: true, networkPolicy: true, cpuArch: true, cpuType: true, persistent: true, desktop: true, kvm: true,
 })
 export const SNAPSHOT_CREATE_KEYS = optionKeys<CreateSandboxFromSnapshotOptions>()(BASE_KEYS)
 export const MACOS_CREATE_KEYS = optionKeys<CreateMacosSandboxOptions>()({
@@ -61,7 +61,7 @@ export const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ time
  */
 export const NULL_MEANS_OMITTED: ReadonlySet<string> = new Set([
   'name', 'labels', 'ports', 'lifecyclePolicy', 'region', 'createTimeoutSeconds', 'idempotencyKey',
-  'volumes', 'env', 'resources', 'secrets', 'spot', 'user', 'cpuArch', 'cpuType', 'persistent',
+  'volumes', 'env', 'resources', 'secrets', 'spot', 'user', 'cpuArch', 'cpuType', 'persistent', 'kvm',
   'reservation', 'autoRenew', 'idleExpirySeconds', 'buildTimeoutSeconds', 'memory', 'gpuType',
 ])
 
@@ -132,6 +132,7 @@ interface CreateValueOptions extends CreateRequestBaseOptions {
   readonly cpuArch?: string
   readonly cpuType?: string
   readonly persistent?: boolean
+  readonly kvm?: boolean
   readonly reservation?: string
   readonly autoRenew?: boolean
 }
@@ -187,7 +188,7 @@ export function assertCreateNestedOptions(options: CreateValueOptions): void {
   if (options.labels !== undefined) assertLabels(options.labels)
   if (options.name !== undefined && typeof options.name !== 'string') throw badRequest('name must be a string')
   for (const key of ['user', 'cpuArch', 'cpuType', 'reservation'] as const) optionalTyped(options, key, 'string')
-  for (const key of ['spot', 'persistent', 'autoRenew', 'autoDelete'] as const) optionalTyped(options, key, 'boolean')
+  for (const key of ['spot', 'persistent', 'kvm', 'autoRenew', 'autoDelete'] as const) optionalTyped(options, key, 'boolean')
   // The platform's architectures (the contract's CpuArchitecture), as for the image option: SDK inputs are closed.
   if (options.cpuArch !== undefined && options.cpuArch !== 'amd64' && options.cpuArch !== 'arm64') throw badRequest('cpuArch must be "amd64" or "arm64"')
 }

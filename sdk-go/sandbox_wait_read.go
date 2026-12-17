@@ -177,6 +177,8 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	take("snapshot", func() { out.Snapshot = clonePointer(fresh.Snapshot) })
 	take("persistent", func() { out.Persistent = clonePointer(fresh.Persistent) })
 	// Batch-wait items omit it (the contract): an omitted one keeps the handle's.
+	take("kvm", func() { out.KVM = clonePointer(fresh.KVM) })
+	// Batch-wait items omit it (the contract): an omitted one keeps the handle's.
 	take("desktop", func() { out.Desktop = clonePointer(fresh.Desktop) })
 	take("spot", func() { out.Spot = clonePointer(fresh.Spot) })
 	take("gpu_count", func() { out.GPUCount = clonePointer(fresh.GPUCount) })

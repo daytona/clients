@@ -170,6 +170,8 @@ func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox,
 			Class: prepared.class, RawClass: string(prepared.class), Region: prepared.body.Region,
 			ReservationID: createResponseText(object, "reservation_id"),
 			Persistent:    clonePointer(prepared.body.Persistent),
+			// The create response has no kvm: the handle holds the requested value.
+			KVM: clonePointer(prepared.body.KVM),
 			// The lifecycle policy as the create set it. A malformed one is
 			// absent, never an error: the sandbox exists.
 			LifecyclePolicy: createResponseLifecycle(object),

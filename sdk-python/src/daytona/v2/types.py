@@ -687,6 +687,7 @@ class _SandboxInfo:
     raw_sandbox_class: Optional[str] = None
     mac_boot_mode: Optional[MacBootMode] = None
     persistent: Optional[bool] = None
+    kvm: Optional[bool] = None
     desktop: DesktopSettings | None = None
     spot: Optional[bool] = None
     spot_evicted_at: Optional[datetime] = None
@@ -782,6 +783,7 @@ class SandboxHandleJSON(TypedDict, total=False):
     sandboxClass: Literal["linux", "macos", "gpu", "unknown"]
     rawSandboxClass: str
     persistent: bool
+    kvm: bool
     desktop: DesktopSettingsJSON
     spot: bool
     spotEvictedAt: str
