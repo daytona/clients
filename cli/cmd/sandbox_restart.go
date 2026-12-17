@@ -52,7 +52,7 @@ var restartFailedCodes = map[string]bool{api.CodeSandboxNotRunning: true, api.Co
 // ends the wait with one read: a status other than running (the reboot
 // failed) is a conflict, else the toolbox's error stands.
 func waitForRebootedSandbox(ctx context.Context, resolved workload.ResolvedSandbox, timeout time.Duration) (api.Raw[gen.Sandbox], error) {
-	target, err := toolboxclient.TargetFromDetail(resolved.Detail)
+	target, err := toolboxclient.TargetFromDetail(resolved.Detail, resolved.Client.ConfiguredURL)
 	if err != nil {
 		return api.Raw[gen.Sandbox]{}, err
 	}
