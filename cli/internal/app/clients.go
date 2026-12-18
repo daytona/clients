@@ -58,6 +58,41 @@ func (a *App) HasExplicitCredential() bool {
 	return a.CredentialSource == "flag" || a.CredentialSource == "env"
 }
 
+// SessionCredential reports whether this invocation's credential is a login
+// session: the profile's saved login, or a bearer shaped like a JWT passed
+// with --api-key or DAYTONA_API_KEY. Routes that admit only a login session
+// (user_jwt) refuse every API key with a 401, so callers send them only this.
+func (a *App) SessionCredential(ctx context.Context) bool {
+	switch a.CredentialSource {
+	case "profile-oidc":
+		return true
+	case "flag", "env", "profile-token":
+		cred, err := a.Credential(ctx)
+		return err == nil && LooksLikeJWT(strings.TrimSpace(cred))
+	}
+	return false
+}
+
+// LooksLikeJWT reports whether s has a JWT's shape: three non-empty
+// base64url segments separated by dots. Daytona API keys contain no dot.
+func LooksLikeJWT(s string) bool {
+	parts := strings.Split(s, ".")
+	if len(parts) != 3 {
+		return false
+	}
+	for _, part := range parts {
+		if part == "" {
+			return false
+		}
+		for _, ch := range part {
+			if !(ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 // ErrNotLoggedIn is wrapped by the error for an invocation with no
 // credential at all, so a command can tailor its hint.
 var ErrNotLoggedIn = errors.New("not logged in")

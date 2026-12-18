@@ -237,6 +237,8 @@ from daytona.v2._gen.api.models.project_member_list import ProjectMemberList as 
 from daytona.v2._gen.api.models.project_member_page import ProjectMemberPage as ProjectMemberPage
 from daytona.v2._gen.api.models.project_page import ProjectPage as ProjectPage
 from daytona.v2._gen.api.models.project_sandbox_limits import ProjectSandboxLimits as ProjectSandboxLimits
+from daytona.v2._gen.api.models.project_search_page import ProjectSearchPage as ProjectSearchPage
+from daytona.v2._gen.api.models.project_search_sort import ProjectSearchSort as ProjectSearchSort
 from daytona.v2._gen.api.models.project_service_account import ProjectServiceAccount as ProjectServiceAccount
 from daytona.v2._gen.api.models.project_service_account_list import ProjectServiceAccountList as ProjectServiceAccountList
 from daytona.v2._gen.api.models.project_service_account_page import ProjectServiceAccountPage as ProjectServiceAccountPage

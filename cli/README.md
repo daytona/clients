@@ -85,6 +85,20 @@ project the first time and remembers your last choice afterwards. Switch with
 `daytona org use <name>` and `daytona project use <name>`; override for one
 command with `--org` / `--project`.
 
+`daytona project search [query]` finds projects by name: the query matches a
+word, a phrase prefix or any part of the name, case-insensitively. Filters
+narrow it further: `--name` (the exact name), `--name-prefix` (a
+case-sensitive prefix), `--id` (at most 50 distinct ids; repeats of one id
+count once) and creation or update time bounds. Results are sorted by name
+unless `--sort` says otherwise. Search is eventually consistent: a project
+just created, renamed or deleted can show its old state for a few seconds.
+With a login session, project names given to
+`project use`, `get`, `update`, `delete`, the budget and lifecycle commands and
+`--project` are looked up through search. A name that search does not match
+exactly (a project created a moment ago, a different case, a deployment without
+project search) is looked up in the full project list as before; API keys,
+which project search does not accept, always use the list.
+
 Sandbox commands run on credentials derived from your session (see Credentials
 below). `daytona logout` removes the local session and attempts to revoke this
 profile's login-minted project keys.
@@ -705,7 +719,7 @@ The CLI itself sends no telemetry of its own.
 | `region`, `cpu-type`, `mac-model` | `list` |
 | `org` | `list`, `get`, `limits`, `use`, `create`, `update`, `delete`, `leave` |
 | `org region` | `list`, `get`, `create`, `update`, `delete`, `installation`; `registration-token list/create/delete`; `proxy-token list/create/rotate/delete`; `runner list/get/delete/cordon/uncordon` |
-| `project` | `list`, `get`, `use`, `create`, `update`, `delete`; `budget get`, `budget set`, `budget remove`; `member list`, `member add`, `member remove`; `service-account list`, `service-account add`, `service-account remove` |
+| `project` | `list`, `search`, `get`, `use`, `create`, `update`, `delete`; `budget get`, `budget set`, `budget remove`; `member list`, `member add`, `member remove`; `service-account list`, `service-account add`, `service-account remove` |
 | `project lifecycle` | `get [PROJECT]`, `set [PROJECT]` (login session only) |
 | `member` | `list`, `update`, `remove` |
 | `invite` | `create`, `list`, `revoke`, `get`, `accept`, `decline` |

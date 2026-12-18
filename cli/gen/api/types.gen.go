@@ -1736,6 +1736,27 @@ func (e ProcessExitActionStatus) Valid() bool {
 	}
 }
 
+// Defines values for ProjectSearchSort.
+const (
+	ProjectSearchSortCreatedAt ProjectSearchSort = "created_at"
+	ProjectSearchSortName      ProjectSearchSort = "name"
+	ProjectSearchSortUpdatedAt ProjectSearchSort = "updated_at"
+)
+
+// Valid indicates whether the value is a known member of the ProjectSearchSort enum.
+func (e ProjectSearchSort) Valid() bool {
+	switch e {
+	case ProjectSearchSortCreatedAt:
+		return true
+	case ProjectSearchSortName:
+		return true
+	case ProjectSearchSortUpdatedAt:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for PublicImageSource0Type.
 const (
 	PublicImageSource0TypeRegistry PublicImageSource0Type = "registry"
@@ -6346,6 +6367,24 @@ type ProjectSandboxLimits struct {
 	Total UsageLimit `json:"total"`
 }
 
+// ProjectSearchPage A page of matching projects.
+type ProjectSearchPage struct {
+	// NextCursor Continuation token; null on the last page.
+	NextCursor *string `json:"next_cursor,omitempty"`
+
+	// Projects Matching projects in this page.
+	Projects []Project `json:"projects"`
+
+	// Total Number of matching projects, exact when `total_relation` is `eq`.
+	Total int64 `json:"total"`
+
+	// TotalRelation Whether total is exact (`eq`) or a lower bound (`gte`).
+	TotalRelation SearchTotalRelation `json:"total_relation"`
+}
+
+// ProjectSearchSort defines model for ProjectSearchSort.
+type ProjectSearchSort string
+
 // ProjectServiceAccount defines model for ProjectServiceAccount.
 type ProjectServiceAccount struct {
 	// AddedAt When project access was added, or `null` for implicit access.
@@ -9222,6 +9261,45 @@ type ListMembersParams struct {
 
 // ListProjectsParams defines parameters for ListProjects.
 type ListProjectsParams struct {
+	// Limit Maximum number of items to return, 1–200 (default 100). A value below 1 is treated as 1, and a value above 200 as 200.
+	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Cursor Opaque continuation token returned as `next_cursor` by a previous request
+	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// SearchProjectsParams defines parameters for SearchProjects.
+type SearchProjectsParams struct {
+	// Q Free text over the project name (a word, a phrase prefix, or any substring, case-insensitive).
+	Q *string `form:"q,omitempty" json:"q,omitempty"`
+
+	// Name Match this exact project name.
+	Name *string `form:"name,omitempty" json:"name,omitempty"`
+
+	// NamePrefix Match names starting with this case-sensitive prefix.
+	NamePrefix *string `form:"name_prefix,omitempty" json:"name_prefix,omitempty"`
+
+	// Ids Comma-separated project IDs, at most 50.
+	Ids *string `form:"ids,omitempty" json:"ids,omitempty"`
+
+	// CreatedStartAt Inclusive lower bound on creation time.
+	CreatedStartAt *time.Time `form:"created_start_at,omitempty" json:"created_start_at,omitempty"`
+
+	// CreatedEndAt Exclusive upper bound on creation time.
+	CreatedEndAt *time.Time `form:"created_end_at,omitempty" json:"created_end_at,omitempty"`
+
+	// UpdatedStartAt Inclusive lower bound on last-modified time.
+	UpdatedStartAt *time.Time `form:"updated_start_at,omitempty" json:"updated_start_at,omitempty"`
+
+	// UpdatedEndAt Exclusive upper bound on last-modified time.
+	UpdatedEndAt *time.Time `form:"updated_end_at,omitempty" json:"updated_end_at,omitempty"`
+
+	// Sort Sort field. Defaults to `name`, which sorts case-insensitively.
+	Sort *ProjectSearchSort `form:"sort,omitempty" json:"sort,omitempty"`
+
+	// Order Sort order. Defaults to `asc`.
+	Order *SortOrder `form:"order,omitempty" json:"order,omitempty"`
+
 	// Limit Maximum number of items to return, 1–200 (default 100). A value below 1 is treated as 1, and a value above 200 as 200.
 	Limit *Limit `form:"limit,omitempty" json:"limit,omitempty"`
 

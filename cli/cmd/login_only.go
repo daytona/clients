@@ -137,25 +137,8 @@ func refuseStaticCredentialFor(ctx context.Context, a *app.App, usage string) er
 	return e
 }
 
-// looksLikeJWT reports whether s has a JWT's shape: three non-empty
-// base64url segments separated by dots. Daytona API keys contain no dot.
-func looksLikeJWT(s string) bool {
-	parts := strings.Split(s, ".")
-	if len(parts) != 3 {
-		return false
-	}
-	for _, part := range parts {
-		if part == "" {
-			return false
-		}
-		for _, ch := range part {
-			if !(ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
-				return false
-			}
-		}
-	}
-	return true
-}
+// looksLikeJWT is app.LooksLikeJWT.
+func looksLikeJWT(s string) bool { return app.LooksLikeJWT(s) }
 
 // loginOnlyNotLoggedInHint replaces the "not logged in" hint on a login-only
 // command, which would otherwise suggest an API key the command refuses.
