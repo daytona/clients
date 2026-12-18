@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
@@ -35,9 +35,10 @@ class OutboundProxy(BaseModel):
     The forward proxy a network policy sends egress through.
     """ # noqa: E501
     credentials_secret: Optional[StrictStr] = Field(default=None, description="Name of the project secret that holds the proxy credentials, or omitted when the proxy is used without credentials.")
+    identity: Optional[StrictBool] = Field(default=None, description="Whether the sandbox sends its identity token to the proxy; omitted when it does not.")
     url: StrictStr = Field(description="The proxy URL in normalized form: `<scheme>://<host>:<port>`, with the host lowercased, an IPv6 address in brackets, and the scheme's default port filled in.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["credentials_secret", "url"]
+    __properties: ClassVar[List[str]] = ["credentials_secret", "identity", "url"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -100,6 +101,7 @@ class OutboundProxy(BaseModel):
 
         _obj = cls.model_validate({
             **({"credentials_secret": obj["credentials_secret"]} if "credentials_secret" in obj else {}),
+            **({"identity": obj["identity"]} if "identity" in obj else {}),
             "url": obj.get("url")
         })
         # store additional fields in additional_properties

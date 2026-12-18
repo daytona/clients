@@ -148,7 +148,7 @@ export class ReservationsService {
   public async list(options: ListReservationsOptions = {}): Promise<ListResult<MacReservation>> {
     options = snapshotOptions('ListReservationsOptions', options, LIST_RESERVATIONS_KEYS) ?? {}
     const { data } = await this.http.get<api.ListReservationsResponse>('/reservations', { params: pageParams(options.cursor, options.limit) })
-    const page = listPage<api.MacReservation>(data, 'reservations', 'reservation list')
+    const page = listPage<api.MacReservationListItem>(data, 'reservations', 'reservation list')
     return frozenPage({ items: page.items.map(reservation), nextCursor: page.nextCursor })
   }
 

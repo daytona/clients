@@ -19,7 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
-from daytona.v2._gen.api.models.mac_reservation import MacReservation
+from daytona.v2._gen.api.models.mac_reservation_list_item import MacReservationListItem
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -36,7 +36,7 @@ class ReservationPage(BaseModel):
     GET /reservations response.
     """ # noqa: E501
     next_cursor: Optional[StrictStr] = Field(default=None, description="The cursor for the next page, or null on the last page.")
-    reservations: List[MacReservation] = Field(description="The reservations in this page.")
+    reservations: List[MacReservationListItem] = Field(description="The reservations in this page.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["next_cursor", "reservations"]
 
@@ -113,7 +113,7 @@ class ReservationPage(BaseModel):
 
         _obj = cls.model_validate({
             **({"next_cursor": obj["next_cursor"]} if "next_cursor" in obj else {}),
-            "reservations": [MacReservation.from_dict(_item) for _item in obj["reservations"]] if obj.get("reservations") is not None else None
+            "reservations": [MacReservationListItem.from_dict(_item) for _item in obj["reservations"]] if obj.get("reservations") is not None else None
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

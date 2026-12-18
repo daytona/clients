@@ -18,8 +18,28 @@ var requestFields = map[string]*Fields{
 		"gpu":                    nil,
 		"gpu_type":               &Fields{Choice: &Choice{Scalars: []string{"string"}, Items: []string{"string"}}},
 		"idempotency_key":        nil,
-		"image":                  nil,
-		"labels":                 &Fields{IsMap: true, Map: nil},
+		"identity": &Fields{Object: map[string]*Fields{
+			"fetch": &Fields{Object: map[string]*Fields{
+				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+					"alg":      nil,
+					"audience": nil,
+				}}},
+				"claim_labels":       &Fields{IsList: true, List: nil},
+				"expiration_seconds": nil,
+			}},
+		}},
+		"identity_tokens": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+			"alg":                nil,
+			"allowed_domains":    &Fields{IsList: true, List: nil},
+			"audience":           nil,
+			"claim_labels":       &Fields{IsList: true, List: nil},
+			"expiration_seconds": nil,
+			"header":             nil,
+			"name":               nil,
+			"prefix":             nil,
+		}}},
+		"image":  nil,
+		"labels": &Fields{IsMap: true, Map: nil},
 		"lifecycle_policy": &Fields{Object: map[string]*Fields{
 			"idle_expiry_seconds": nil,
 			"on_idle_timeout":     nil,
@@ -36,6 +56,7 @@ var requestFields = map[string]*Fields{
 			"block_all":     nil,
 			"outbound_proxy": &Fields{Object: map[string]*Fields{
 				"credentials_secret": nil,
+				"identity":           nil,
 				"url":                nil,
 			}},
 		}},
@@ -85,8 +106,28 @@ var requestFields = map[string]*Fields{
 		"disk_mib":               nil,
 		"env":                    &Fields{IsMap: true, Map: nil},
 		"idempotency_key":        nil,
-		"image":                  nil,
-		"labels":                 &Fields{IsMap: true, Map: nil},
+		"identity": &Fields{Object: map[string]*Fields{
+			"fetch": &Fields{Object: map[string]*Fields{
+				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+					"alg":      nil,
+					"audience": nil,
+				}}},
+				"claim_labels":       &Fields{IsList: true, List: nil},
+				"expiration_seconds": nil,
+			}},
+		}},
+		"identity_tokens": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+			"alg":                nil,
+			"allowed_domains":    &Fields{IsList: true, List: nil},
+			"audience":           nil,
+			"claim_labels":       &Fields{IsList: true, List: nil},
+			"expiration_seconds": nil,
+			"header":             nil,
+			"name":               nil,
+			"prefix":             nil,
+		}}},
+		"image":  nil,
+		"labels": &Fields{IsMap: true, Map: nil},
 		"lifecycle_policy": &Fields{Object: map[string]*Fields{
 			"idle_expiry_seconds": nil,
 			"on_idle_timeout":     nil,
@@ -102,6 +143,7 @@ var requestFields = map[string]*Fields{
 			"block_all":     nil,
 			"outbound_proxy": &Fields{Object: map[string]*Fields{
 				"credentials_secret": nil,
+				"identity":           nil,
 				"url":                nil,
 			}},
 		}},
@@ -184,9 +226,29 @@ var requestFields = map[string]*Fields{
 		"disk_mib":        nil,
 		"env":             &Fields{IsMap: true, Map: nil},
 		"idempotency_key": nil,
-		"image":           nil,
-		"kvm":             nil,
-		"labels":          &Fields{IsMap: true, Map: nil},
+		"identity": &Fields{Object: map[string]*Fields{
+			"fetch": &Fields{Object: map[string]*Fields{
+				"audiences": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+					"alg":      nil,
+					"audience": nil,
+				}}},
+				"claim_labels":       &Fields{IsList: true, List: nil},
+				"expiration_seconds": nil,
+			}},
+		}},
+		"identity_tokens": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
+			"alg":                nil,
+			"allowed_domains":    &Fields{IsList: true, List: nil},
+			"audience":           nil,
+			"claim_labels":       &Fields{IsList: true, List: nil},
+			"expiration_seconds": nil,
+			"header":             nil,
+			"name":               nil,
+			"prefix":             nil,
+		}}},
+		"image":  nil,
+		"kvm":    nil,
+		"labels": &Fields{IsMap: true, Map: nil},
 		"lifecycle_policy": &Fields{Object: map[string]*Fields{
 			"idle_expiry_seconds": nil,
 			"on_idle_timeout":     nil,
@@ -203,6 +265,7 @@ var requestFields = map[string]*Fields{
 			"block_all":     nil,
 			"outbound_proxy": &Fields{Object: map[string]*Fields{
 				"credentials_secret": nil,
+				"identity":           nil,
 				"url":                nil,
 			}},
 		}},

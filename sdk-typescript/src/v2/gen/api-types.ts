@@ -58,9 +58,8 @@ export type ImagePage = Omit<Schema<"ImagePage">, 'images'> & {
 export type ImageSearchPage = Omit<Schema<"ImageSearchPage">, 'images'> & {
   images: ImageListItem[]
 }
-export type ListReservationsResponse = Omit<Schema<"ReservationPage">, 'reservations'> & {
-  reservations: MacReservation[]
-}
+export type ListReservationsResponse = Schema<"ReservationPage">
+export type MacReservationListItem = Schema<"MacReservationListItem">
 export type ListSecretsResponse = Omit<Schema<"SecretPage">, 'secrets'> & {
   secrets: Secret[]
 }

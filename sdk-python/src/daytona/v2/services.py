@@ -28,6 +28,7 @@ from ._api_core import (
     expect_image,
     expect_image_builds_page,
     expect_images_page,
+    expect_list_reservations_resp,
     expect_list_secrets_resp,
     expect_list_snapshots_resp,
     expect_list_volumes_resp,
@@ -65,7 +66,7 @@ from ._core import (
 )
 from ._gen.api import MacReservation as MacReservationWire
 from ._gen.api import MacReservationBatch as MacReservationBatchWire
-from ._gen.api import ReservationPage
+from ._gen.api import MacReservationListItem
 from ._gen.api import Volume as VolumeWire
 from ._gen.api import VolumeType as VolumeTypeWire
 from ._image_context import prepared_context
@@ -1260,7 +1261,7 @@ class AsyncReservationsService:
         return MacReservationBatch(
             requested=batch.requested,
             reserved=batch.reserved,
-            reservations=tuple(_mac_reservation(item) for item in batch.reservations),
+            reservations=tuple(_reservation_from_wire(item) for item in batch.reservations),
         )
 
     async def list(
@@ -1269,11 +1270,9 @@ class AsyncReservationsService:
         """One page of the organization's reservations."""
         params: Dict[str, JsonValue] = page_params(cursor, limit)
         response = await self._transport.send(RequestSpec("GET", "/reservations", params=params))
-        page = _expect_model_from_dict(
-            response, ReservationPage, "reservation list response", ReservationPage.model_validate
-        )
+        page = expect_list_reservations_resp(response)
         return ListResult(
-            items=[_mac_reservation(item) for item in page.reservations], next_cursor=page.next_cursor
+            items=[_reservation_from_wire(item) for item in page.reservations], next_cursor=page.next_cursor
         )
 
     async def iter(
@@ -1388,13 +1387,17 @@ def _check_reservation_periods(periods: object) -> None:
         raise create_error("periods must be an integer from 1 to 30", 400, "BAD_REQUEST", "SDK")
 
 
-def _mac_reservation(response: TransportPayload | MacReservationWire) -> MacReservation:
+def _mac_reservation(response: TransportPayload) -> MacReservation:
     value = _expect_model_from_dict(
         response,
         MacReservationWire,
         "reservation response",
         MacReservationWire.model_validate,
     )
+    return _reservation_from_wire(value)
+
+
+def _reservation_from_wire(value: MacReservationWire | MacReservationListItem) -> MacReservation:
     raw_status = enum_str(value.status)
     raw_origin = enum_str(value.origin)
     raw_end_reason = enum_str(value.end_reason) if value.end_reason is not None else None

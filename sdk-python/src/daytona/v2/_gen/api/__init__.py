@@ -58,6 +58,7 @@ from daytona.v2._gen.api.models.cpu_catalog_region import CpuCatalogRegion as Cp
 from daytona.v2._gen.api.models.cpu_type import CpuType as CpuType
 from daytona.v2._gen.api.models.create_build_context_upload_request import CreateBuildContextUploadRequest as CreateBuildContextUploadRequest
 from daytona.v2._gen.api.models.create_gpu_sandbox_request import CreateGpuSandboxRequest as CreateGpuSandboxRequest
+from daytona.v2._gen.api.models.create_image_copy_request import CreateImageCopyRequest as CreateImageCopyRequest
 from daytona.v2._gen.api.models.create_image_request import CreateImageRequest as CreateImageRequest
 from daytona.v2._gen.api.models.create_invitation_request import CreateInvitationRequest as CreateInvitationRequest
 from daytona.v2._gen.api.models.create_macos_sandbox_request import CreateMacosSandboxRequest as CreateMacosSandboxRequest
@@ -106,6 +107,7 @@ from daytona.v2._gen.api.models.gpu_limits import GpuLimits as GpuLimits
 from daytona.v2._gen.api.models.gpu_type import GpuType as GpuType
 from daytona.v2._gen.api.models.gpu_type_selector import GpuTypeSelector as GpuTypeSelector
 from daytona.v2._gen.api.models.health import Health as Health
+from daytona.v2._gen.api.models.identity_token_algorithm import IdentityTokenAlgorithm as IdentityTokenAlgorithm
 from daytona.v2._gen.api.models.image import Image as Image
 from daytona.v2._gen.api.models.image_build import ImageBuild as ImageBuild
 from daytona.v2._gen.api.models.image_build_cause import ImageBuildCause as ImageBuildCause
@@ -114,6 +116,7 @@ from daytona.v2._gen.api.models.image_build_limits import ImageBuildLimits as Im
 from daytona.v2._gen.api.models.image_build_page import ImageBuildPage as ImageBuildPage
 from daytona.v2._gen.api.models.image_build_status import ImageBuildStatus as ImageBuildStatus
 from daytona.v2._gen.api.models.image_conversion import ImageConversion as ImageConversion
+from daytona.v2._gen.api.models.image_copy import ImageCopy as ImageCopy
 from daytona.v2._gen.api.models.image_list_item import ImageListItem as ImageListItem
 from daytona.v2._gen.api.models.image_origin import ImageOrigin as ImageOrigin
 from daytona.v2._gen.api.models.image_page import ImagePage as ImagePage
@@ -152,6 +155,7 @@ from daytona.v2._gen.api.models.mac_price import MacPrice as MacPrice
 from daytona.v2._gen.api.models.mac_reservation import MacReservation as MacReservation
 from daytona.v2._gen.api.models.mac_reservation_batch import MacReservationBatch as MacReservationBatch
 from daytona.v2._gen.api.models.mac_reservation_end_reason import MacReservationEndReason as MacReservationEndReason
+from daytona.v2._gen.api.models.mac_reservation_list_item import MacReservationListItem as MacReservationListItem
 from daytona.v2._gen.api.models.mac_reservation_origin import MacReservationOrigin as MacReservationOrigin
 from daytona.v2._gen.api.models.mac_reservation_status import MacReservationStatus as MacReservationStatus
 from daytona.v2._gen.api.models.mac_resources import MacResources as MacResources
@@ -271,6 +275,12 @@ from daytona.v2._gen.api.models.sandbox_access_token import SandboxAccessToken a
 from daytona.v2._gen.api.models.sandbox_class import SandboxClass as SandboxClass
 from daytona.v2._gen.api.models.sandbox_create_operation import SandboxCreateOperation as SandboxCreateOperation
 from daytona.v2._gen.api.models.sandbox_event_ticket import SandboxEventTicket as SandboxEventTicket
+from daytona.v2._gen.api.models.sandbox_identity import SandboxIdentity as SandboxIdentity
+from daytona.v2._gen.api.models.sandbox_identity_binding import SandboxIdentityBinding as SandboxIdentityBinding
+from daytona.v2._gen.api.models.sandbox_identity_fetch import SandboxIdentityFetch as SandboxIdentityFetch
+from daytona.v2._gen.api.models.sandbox_identity_fetch_audience import SandboxIdentityFetchAudience as SandboxIdentityFetchAudience
+from daytona.v2._gen.api.models.sandbox_identity_settings import SandboxIdentitySettings as SandboxIdentitySettings
+from daytona.v2._gen.api.models.sandbox_identity_token import SandboxIdentityToken as SandboxIdentityToken
 from daytona.v2._gen.api.models.sandbox_labels import SandboxLabels as SandboxLabels
 from daytona.v2._gen.api.models.sandbox_lifecycle_policy import SandboxLifecyclePolicy as SandboxLifecyclePolicy
 from daytona.v2._gen.api.models.sandbox_limits import SandboxLimits as SandboxLimits
@@ -303,6 +313,7 @@ from daytona.v2._gen.api.models.set_plan_request import SetPlanRequest as SetPla
 from daytona.v2._gen.api.models.set_project_budget_request import SetProjectBudgetRequest as SetProjectBudgetRequest
 from daytona.v2._gen.api.models.set_project_data_policy_request import SetProjectDataPolicyRequest as SetProjectDataPolicyRequest
 from daytona.v2._gen.api.models.set_registry_request import SetRegistryRequest as SetRegistryRequest
+from daytona.v2._gen.api.models.set_sandbox_identity_request import SetSandboxIdentityRequest as SetSandboxIdentityRequest
 from daytona.v2._gen.api.models.set_sandbox_labels_request import SetSandboxLabelsRequest as SetSandboxLabelsRequest
 from daytona.v2._gen.api.models.set_sandbox_network_policy_request import SetSandboxNetworkPolicyRequest as SetSandboxNetworkPolicyRequest
 from daytona.v2._gen.api.models.set_sandbox_port_request import SetSandboxPortRequest as SetSandboxPortRequest

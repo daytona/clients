@@ -14,7 +14,7 @@ import (
 
 func TestReservationList_forwardsPagingAndReturnsContinuation(t *testing.T) {
 	// Given a reservation page with a continuation.
-	item := macReservationFixture(`"m4-10c-16g"`, m4Capacity)
+	item := macReservationListItem(macReservationFixture(`"m4-10c-16g"`, m4Capacity), "page-2")
 	requests := []expectedRequest{{
 		method: http.MethodGet, path: "/reservations", query: "cursor=page-1&limit=2", status: 200,
 		response: `{"reservations":[` + item + `],"next_cursor":"page-2"}`,
@@ -32,8 +32,9 @@ func TestReservationList_forwardsPagingAndReturnsContinuation(t *testing.T) {
 
 func TestReservationList_followsEveryPageWhenAll(t *testing.T) {
 	// Given two distinct reservations on successive pages.
-	first := macReservationFixture(`"m4-10c-16g"`, m4Capacity)
-	second := strings.ReplaceAll(first, "res-1", "res-2")
+	reservation := macReservationFixture(`"m4-10c-16g"`, m4Capacity)
+	first := macReservationListItem(reservation, "page-2")
+	second := macReservationListItem(strings.ReplaceAll(reservation, "res-1", "res-2"), "page-3")
 	requests := []expectedRequest{
 		{method: http.MethodGet, path: "/reservations", query: "limit=1", status: 200,
 			response: `{"reservations":[` + first + `],"next_cursor":"page-2"}`},
