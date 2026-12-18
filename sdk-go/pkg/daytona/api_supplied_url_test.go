@@ -49,6 +49,12 @@ func TestAPISuppliedURLAllowed(t *testing.T) {
 		{" https://proxy.example/toolbox", httpsAPI, false},
 		{"https://proxy.example/tool\nbox", httpsAPI, false},
 		{"https:///toolbox", httpsAPI, false},
+		{"https://user@/toolbox", httpsAPI, false},
+		{"https://:443/toolbox", httpsAPI, false},
+		{"http:/toolbox", "http://api.internal", false},
+		{"https://proxy.example/tool\tbox", httpsAPI, false},
+		{"https://proxy.example/tool\x7fbox", httpsAPI, false},
+		{"https://proxy.example/toolbox ", httpsAPI, false},
 		{"/toolbox", httpsAPI, false},
 		{"", httpsAPI, false},
 	}
@@ -59,10 +65,14 @@ func TestAPISuppliedURLAllowed(t *testing.T) {
 
 // urlRulesAPI serves GET /sandbox/{id} with toolboxProxyURL and the signing
 // key, for a client whose configured API URL is https.
+// signingKeyRequests counts signing-key requests to every urlRulesAPI server.
+var signingKeyRequests atomic.Int32
+
 func urlRulesAPI(t *testing.T, toolboxProxyURL *atomic.Value) *Client {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/signing-key") {
+			signingKeyRequests.Add(1)
 			writeJSONResponse(t, w, http.StatusOK, "signing-key")
 			return
 		}
@@ -106,8 +116,12 @@ func TestPlainHTTPToolboxURLIsRefusedBeforeAnyRequest(t *testing.T) {
 	assertRefused(t, sandbox.Process.GetSessionCommandLogsStream(ctx, "session", "command", make(chan string, 1), make(chan string, 1)))
 	_, err = sandbox.Process.ConnectPty(ctx, "session")
 	assertRefused(t, err)
+	before := signingKeyRequests.Load()
 	_, err = sandbox.DownloadURL(ctx, "/file.txt", nil)
 	assertRefused(t, err)
+	_, err = sandbox.UploadURL(ctx, "/file.txt", nil)
+	assertRefused(t, err)
+	assert.Equal(t, before, signingKeyRequests.Load(), "refused before the signing key is requested")
 	require.NoError(t, ctx.Err())
 }
 
