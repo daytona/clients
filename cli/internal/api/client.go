@@ -397,3 +397,16 @@ func (c *Client) mapError(method, path string, resp *http.Response) error {
 	e.Hint = hintFor(ae)
 	return e
 }
+
+// SearchNotServed reports whether a search request failed because the
+// deployment does not serve search: 404, or 501 SEARCH_NOT_CONFIGURED.
+func SearchNotServed(err error) bool {
+	var apiErr *APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	if apiErr.Status == http.StatusNotFound {
+		return true
+	}
+	return apiErr.Status == http.StatusNotImplemented && apiErr.Code == CodeSearchNotConfigured
+}

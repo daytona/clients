@@ -5,11 +5,11 @@ package workload
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	api "github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
@@ -42,9 +42,7 @@ func nameLookupServer(t *testing.T, regional, trap string, searchBody string, se
 			],"default_region_id":null,"default_region_pinned":false}`))
 		case "/sandboxes/search":
 			searches.Add(1)
-			var labels map[string]string
-			assert.NoError(t, json.Unmarshal([]byte(r.URL.Query().Get("labels")), &labels))
-			assert.Equal(t, map[string]string{"name": "primes-sum"}, labels)
+			assertNameQuery(t, r, "primes-sum")
 			_, _ = w.Write([]byte(searchBody))
 		case "/sandboxes/primes-sum":
 			w.WriteHeader(http.StatusNotFound)
@@ -54,6 +52,25 @@ func nameLookupServer(t *testing.T, regional, trap string, searchBody string, se
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
+}
+
+// assertNameQuery checks a name lookup: a name-prefix search sorted by name,
+// which finds sandboxes whether or not their create added the `name` label.
+func assertNameQuery(t *testing.T, r *http.Request, name string) {
+	t.Helper()
+	q := r.URL.Query()
+	assert.Equal(t, name, q.Get("name_prefix"))
+	assert.Equal(t, "name", q.Get("sort"))
+	assert.Equal(t, "asc", q.Get("order"))
+	assert.Empty(t, q.Get("labels"))
+}
+
+// fastNameRetries makes the retries of an empty name search immediate.
+func fastNameRetries(t *testing.T) {
+	t.Helper()
+	old := nameSearchRetries
+	nameSearchRetries = []time.Duration{0, 0}
+	t.Cleanup(func() { nameSearchRetries = old })
 }
 
 func trapServer(t *testing.T) *httptest.Server {
@@ -76,8 +93,8 @@ func TestResolveSandbox_hyphenatedNameResolvesByName(t *testing.T) {
 	var searches atomic.Int32
 	home := nameLookupServer(t, regional.URL, trap.URL, `{"sandboxes":[`+
 		searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-a", "primes-sum", "deleted")+`,`+
-		searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-b", "primes-sum-2", "running")+`,`+
-		searchItemJSON(taggedSandboxID, "primes-sum", "running")+`]}`, &searches)
+		searchItemJSON(taggedSandboxID, "primes-sum", "running")+`,`+
+		searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-b", "primes-sum-2", "running")+`]}`, &searches)
 	defer home.Close()
 
 	// When resolving the name.
@@ -91,6 +108,7 @@ func TestResolveSandbox_hyphenatedNameResolvesByName(t *testing.T) {
 }
 
 func TestResolveSandbox_unknownNameIsNotFoundNotAMissingRegion(t *testing.T) {
+	fastNameRetries(t)
 	trap := trapServer(t)
 	defer trap.Close()
 	var searches atomic.Int32
@@ -104,6 +122,8 @@ func TestResolveSandbox_unknownNameIsNotFoundNotAMissingRegion(t *testing.T) {
 	details := cerr.DetailsOf(err)
 	require.Equal(t, cerr.SourceCLI, details.Source)
 	require.NotContains(t, details.Hint, "region")
+	// An empty search is read again before the name is reported missing.
+	require.Equal(t, int32(3), searches.Load())
 }
 
 func TestResolveSandbox_nameOfSeveralSandboxesIsAmbiguous(t *testing.T) {
@@ -112,13 +132,15 @@ func TestResolveSandbox_nameOfSeveralSandboxesIsAmbiguous(t *testing.T) {
 	var searches atomic.Int32
 	home := nameLookupServer(t, trap.URL, trap.URL, `{"sandboxes":[`+
 		searchItemJSON(taggedSandboxID, "primes-sum", "running")+`,`+
-		searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-a", "primes-sum", "stopped")+`]}`, &searches)
+		searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-a", "primes-sum", "stopped")+`,`+
+		searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-b", "primes-sum", "failed")+`]}`, &searches)
 	defer home.Close()
 
 	_, err := ResolveSandbox(context.Background(), api.New(home.URL, "k", "test"), NewCatalogCache(), "primes-sum")
 
 	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
-	require.ErrorContains(t, err, "ambiguous")
+	require.ErrorContains(t, err, "ambiguous: 3 sandboxes")
+	require.ErrorContains(t, err, "sbx_5DU2L2vQsyTXuu9NEUKT3f-region-b")
 	require.ErrorContains(t, err, taggedSandboxID)
 	require.ErrorContains(t, err, "sbx_5DU2L2vQsyTXuu9NEUKT3f-region-a")
 }
@@ -155,6 +177,116 @@ func TestResolveSandbox_nameSearchFollowsPages(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, taggedSandboxID, resolved.Detail.Id)
 	require.Equal(t, int32(2), pages.Load())
+}
+
+// pagedSearchServer is a home API whose name search answers the given pages
+// in turn (the last one again on further reads), and whose region-a API
+// returns the detail of taggedSandboxID.
+func pagedSearchServer(t *testing.T, name string, pages []string, reads *atomic.Int32) (home, regional *httptest.Server) {
+	t.Helper()
+	regional = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/sandboxes/"+taggedSandboxID, r.URL.Path)
+		_, _ = w.Write([]byte(sandboxDetailJSON(taggedSandboxID, name)))
+	}))
+	home = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/regions":
+			_, _ = w.Write([]byte(`{"regions":[{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + regional.URL + `"}]}`))
+		case "/sandboxes/search":
+			assertNameQuery(t, r, name)
+			n := int(reads.Add(1))
+			_, _ = w.Write([]byte(pages[min(n, len(pages))-1]))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"code":"NOT_FOUND","message":"not found","source":"DAYTONA_API"}`))
+		}
+	}))
+	return home, regional
+}
+
+func TestResolveSandbox_generatedNameWithoutNameLabelResolves(t *testing.T) {
+	// Given a sandbox created with no name, which has the generated name
+	// sandbox-f70528f4 and no labels at all.
+	var reads atomic.Int32
+	item := `{"class":"linux","cpu":1,"id":"` + taggedSandboxID + `","name":"sandbox-f70528f4","labels":{},"region_id":"region-a","status":"running","cores_max":1,"memory_mib":512,"disk_mib":1024,"port_map":[],"cursor":"c"}`
+	home, regional := pagedSearchServer(t, "sandbox-f70528f4", []string{`{"sandboxes":[` + item + `]}`}, &reads)
+	defer home.Close()
+	defer regional.Close()
+
+	resolved, err := ResolveSandbox(context.Background(), api.New(home.URL, "k", "test"), NewCatalogCache(), "sandbox-f70528f4")
+
+	require.NoError(t, err)
+	require.Equal(t, taggedSandboxID, resolved.Detail.Id)
+	require.Equal(t, regional.URL, resolved.Client.BaseURL)
+}
+
+func TestResolveSandbox_ambiguousNameListsEveryMatchAcrossPages(t *testing.T) {
+	var reads atomic.Int32
+	home, regional := pagedSearchServer(t, "primes-sum", []string{
+		`{"sandboxes":[` + searchItemJSON("sbx_37EWfWxhwVEGTT5BcjfE2L-region-a", "primes-sum", "running") + `,` +
+			searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-a", "primes-sum", "stopped") + `],"next_cursor":"p2"}`,
+		`{"sandboxes":[` + searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-b", "primes-sum", "paused") + `]}`,
+	}, &reads)
+	defer home.Close()
+	defer regional.Close()
+
+	_, err := ResolveSandbox(context.Background(), api.New(home.URL, "k", "test"), NewCatalogCache(), "primes-sum")
+
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "ambiguous: 3 sandboxes")
+	require.ErrorContains(t, err, "sbx_5DU2L2vQsyTXuu9NEUKT3f-region-b")
+	require.Equal(t, int32(2), reads.Load())
+}
+
+func TestResolveSandbox_nameSearchStopsAtTheFirstLongerName(t *testing.T) {
+	// Results are sorted by name: past the exact matches only longer names
+	// with the same prefix follow, so their pages are not read.
+	var reads atomic.Int32
+	home, regional := pagedSearchServer(t, "primes-sum", []string{
+		`{"sandboxes":[` + searchItemJSON(taggedSandboxID, "primes-sum", "running") + `,` +
+			searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-a", "primes-sum-2", "running") + `],"next_cursor":"p2"}`,
+		`{"sandboxes":[` + searchItemJSON("sbx_5DU2L2vQsyTXuu9NEUKT3f-region-b", "primes-sum", "running") + `]}`,
+	}, &reads)
+	defer home.Close()
+	defer regional.Close()
+
+	resolved, err := ResolveSandbox(context.Background(), api.New(home.URL, "k", "test"), NewCatalogCache(), "primes-sum")
+
+	require.NoError(t, err)
+	require.Equal(t, taggedSandboxID, resolved.Detail.Id)
+	require.Equal(t, int32(1), reads.Load())
+}
+
+func TestResolveSandbox_nameNotYetSearchableIsReadAgain(t *testing.T) {
+	// Given a sandbox created a moment ago, which search finds on its second read.
+	fastNameRetries(t)
+	var reads atomic.Int32
+	home, regional := pagedSearchServer(t, "primes-sum", []string{
+		`{"sandboxes":[]}`,
+		`{"sandboxes":[` + searchItemJSON(taggedSandboxID, "primes-sum", "running") + `]}`,
+	}, &reads)
+	defer home.Close()
+	defer regional.Close()
+
+	resolved, err := ResolveSandbox(context.Background(), api.New(home.URL, "k", "test"), NewCatalogCache(), "primes-sum")
+
+	require.NoError(t, err)
+	require.Equal(t, taggedSandboxID, resolved.Detail.Id)
+	require.Equal(t, int32(2), reads.Load())
+}
+
+func TestResolveSandbox_nameRetryEndsOnCallerCancellation(t *testing.T) {
+	var reads atomic.Int32
+	home, regional := pagedSearchServer(t, "primes-sum", []string{`{"sandboxes":[]}`}, &reads)
+	defer home.Close()
+	defer regional.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	_, err := ResolveSandbox(ctx, api.New(home.URL, "k", "test"), NewCatalogCache(), "primes-sum")
+
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.Equal(t, int32(1), reads.Load())
 }
 
 func TestResolveSandbox_withoutSearchKeepsProbingRegions(t *testing.T) {
