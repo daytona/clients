@@ -163,3 +163,16 @@ func TestRedactResultScrubsTheErrorCodeWithoutChangingASharedMetaMap(t *testing.
 	require.Equal(t, "kept", call.Meta["other"])
 	require.Equal(t, "secret-token", shared["com.daytona/error_code"])
 }
+
+func TestRedactResultScrubsTheErrorCodeOfASuccessfulResult(t *testing.T) {
+	// Given: a successful result whose error-code metadata holds the
+	// credential.
+	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
+	call := &mcp.CallToolResult{Meta: mcp.Meta{"com.daytona/error_code": "secret-token"},
+		Content: []mcp.Content{&mcp.TextContent{Text: "done"}}}
+	// When
+	RedactResult(ctx, call)
+	// Then: scrubbed too, and the result stays successful.
+	require.False(t, call.IsError)
+	require.Equal(t, "[redacted]", call.Meta["com.daytona/error_code"])
+}

@@ -139,3 +139,22 @@ func TestSandboxModeRedactsTheTokenFromStructuredContent(t *testing.T) {
 	require.NotContains(t, raw, token)
 	require.Contains(t, string(reply.Result.StructuredContent), "[redacted]")
 }
+
+func TestSandboxModeRedactsTheTokenFromTheErrorCode(t *testing.T) {
+	// Given: the error code of an answer from in front of the daemon is the
+	// caller's token; it is the code that reaches com.daytona/error_code.
+	token, raw, reply := callWithEcho(t, "toolbox:fs", `{"name":"sandbox_read_file","arguments":{"path":"/tmp/env"}}`,
+		func(token string, w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasSuffix(r.URL.Path, "/files/download") {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_ = json.NewEncoder(w).Encode(map[string]string{"source": "DAYTONA_PROXY", "code": token, "message": "refused"})
+			return true
+		})
+	// Then
+	require.True(t, reply.Result.IsError, raw)
+	require.Equal(t, "[redacted]", reply.Result.Meta["com.daytona/error_code"])
+	require.NotContains(t, raw, token)
+}

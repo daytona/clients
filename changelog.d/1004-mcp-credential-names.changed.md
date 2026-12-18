@@ -1,4 +1,4 @@
-**MCP API tools: credential names** — API tool results also show
+**MCP API tool credential names** — API tool results also show
 `[redacted]` for the value of a free-form map key (such as a sandbox label)
 named like `authorization`, `cookie`, `session`, `bearer`, `jwt`, `dsn`,
 `connection_string`, `cert` / `certificate`, `otp`, `totp`, `hotp` or
