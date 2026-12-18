@@ -81,7 +81,7 @@ func BaseFor(r gen.Region, home string) string {
 // or "" for a UUID, an untagged id, or a reference that is not a sandbox id
 // (a sandbox name, which may well contain hyphens). The tag is everything
 // after the first '-': base58 has no '-', and region ids may contain one.
-// With a catalog, a tag the catalog does not list is "" too.
+// With a catalog, a tag the catalog does not list (Find) is "" too.
 func TagOf(ref string, catalogs ...*Catalog) string {
 	if !IsSandboxID(ref) || isUUID(ref) {
 		return ""
@@ -91,12 +91,9 @@ func TagOf(ref string, catalogs ...*Catalog) string {
 		return ""
 	}
 	if len(catalogs) > 0 && catalogs[0] != nil {
-		for _, region := range catalogs[0].Regions {
-			if region.Id == tag {
-				return tag
-			}
+		if catalogs[0].Find(tag) == nil {
+			return ""
 		}
-		return ""
 	}
 	return tag
 }

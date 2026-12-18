@@ -67,6 +67,7 @@ func TestTagOf_withCatalogTakesOnlyListedRegions(t *testing.T) {
 	cat := &Catalog{Regions: []gen.Region{{Id: "b", ApiBaseUrl: str("https://one.example")}, {Id: "parent-region-b", ApiBaseUrl: str("https://other.example")}}}
 	require.Equal(t, "parent-region-b", TagOf("sbx_37EWfWxhwVEGTT5BcjfE2L-parent-region-b", cat))
 	require.Equal(t, "b", TagOf("sbx_37EWfWxhwVEGTT5BcjfE2L-b", cat))
+	require.Equal(t, "Parent-Region-B", TagOf("sbx_37EWfWxhwVEGTT5BcjfE2L-Parent-Region-B", cat))
 	require.Equal(t, "", TagOf("sbx_37EWfWxhwVEGTT5BcjfE2L-unknown", cat))
 	require.Equal(t, "", TagOf("sbx_37EWfWxhwVEGTT5BcjfE2L-region-b", cat))
 	// A name ending in a listed region is still a name.
