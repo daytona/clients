@@ -1716,8 +1716,9 @@ export class Sandbox {
 
   /**
    * Update the extra environment layer used by processes created after this call.
-   * Environment variables are visible to all code in the sandbox: pass
-   * credentials for HTTPS APIs as project secrets instead.
+   * The processes, PTYs and sessions started afterwards can read these
+   * variables: pass credentials for HTTPS APIs as project secrets attached to
+   * the sandbox instead.
    */
   public async updateEnv(env: Record<string, string> = {}, options: UpdateEnvOptions = {}): Promise<void> {
     assertKnownOptions('UpdateEnvOptions', options, UPDATE_ENV_KEYS)

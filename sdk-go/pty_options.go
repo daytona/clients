@@ -13,7 +13,9 @@ type PTYOptions struct {
 	Cwd string
 	// Env adds environment variables. Nil omits env and an empty non-nil map
 	// sends {}, before PTY defaults are applied: both still add
-	// TERM=xterm-256color unless explicitly set.
+	// TERM=xterm-256color unless explicitly set. The PTY's process and everything
+	// it starts can read them: pass credentials for HTTPS APIs as project secrets
+	// attached to the sandbox instead.
 	Env map[string]string
 	// Name is an optional live alias.
 	Name string

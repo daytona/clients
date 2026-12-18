@@ -721,7 +721,11 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
    */
   readonly desktop?: DesktopConfig
   readonly volumes?: readonly VolumeMount[]
-  /** Environment variables, visible to all code in the sandbox: pass credentials for HTTPS APIs as `secrets` instead, whose values never enter the sandbox. */
+  /**
+   * Environment variables, readable by any code in the sandbox: pass credentials
+   * for HTTPS APIs as `secrets` instead, which reach only HTTPS requests to each
+   * secret's allowed domains and never enter the sandbox.
+   */
   readonly env?: Readonly<Record<string, string>>
   readonly resources?: Resources
   readonly cpuArch?: CpuArch
@@ -748,7 +752,11 @@ export interface CreateSandboxFromSnapshotOptions extends CreateRequestBaseOptio
 export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   /** Read-write disk volumes. Cannot be combined with `persistent: true`. */
   readonly volumes?: readonly VolumeMount[]
-  /** Environment variables, visible to all code in the sandbox: pass credentials for HTTPS APIs as `secrets` instead, whose values never enter the sandbox. */
+  /**
+   * Environment variables, readable by any code in the sandbox: pass credentials
+   * for HTTPS APIs as `secrets` instead, which reach only HTTPS requests to each
+   * secret's allowed domains and never enter the sandbox.
+   */
   readonly env?: Readonly<Record<string, string>>
   /**
    * Project secret names or attachments with environment aliases, as on `create`.
@@ -808,7 +816,12 @@ export interface CreateGpuSandboxOptions extends CreateRequestBaseOptions {
    */
   readonly gpuCount?: number
   readonly volumes?: readonly VolumeMount[]
-  /** Environment variables, visible to all code in the sandbox: pass credentials for HTTPS APIs as `secrets` instead, whose values never enter the sandbox. */
+  /**
+   * Environment variables, readable by any code in the sandbox: pass credentials
+   * for HTTPS APIs as `secrets` instead, which reach only HTTPS requests to each
+   * secret's allowed domains and never enter the sandbox. A GB10 create takes
+   * neither `env` nor `secrets` yet.
+   */
   readonly env?: Readonly<Record<string, string>>
   readonly resources?: Resources
   readonly secrets?: readonly (string | SandboxSecretAttachment)[]
@@ -1308,7 +1321,7 @@ export interface ProcessStartOptions {
   /** Groups this process for `list({ tag })` and `killAll({ tag })`: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`). */
   readonly tag?: string
   readonly cwd?: string
-  /** Extra environment variables, visible to all code in the sandbox: pass credentials for HTTPS APIs as project secrets instead. */
+  /** Extra environment variables, readable by the process and everything it starts: pass credentials for HTTPS APIs as project secrets attached to the sandbox instead. */
   readonly env?: Readonly<Record<string, string>>
   readonly user?: string
   readonly shell?: string
@@ -1343,7 +1356,7 @@ export interface PtyStartOptions {
   /** Terminal size; 80 columns by 24 rows when omitted (see {@link TerminalSize} for the limits). */
   readonly terminal?: TerminalSize
   readonly cwd?: string
-  /** Extra environment; `TERM` defaults to `xterm-256color` unless set here. */
+  /** Extra environment; `TERM` defaults to `xterm-256color` unless set here. The PTY's process and everything it starts can read it: pass credentials for HTTPS APIs as project secrets attached to the sandbox instead. */
   readonly env?: Readonly<Record<string, string>>
   readonly name?: string
   readonly user?: string
@@ -1640,7 +1653,9 @@ export interface InterpreterRunOptions {
    * environment when it is created. The language's shared context keeps the
    * environment of the run that started it: a later context-free run with a
    * different non-empty `env` throws `UnsupportedOperationError` (400) and
-   * the code does not run.
+   * the code does not run. The code can read these variables: pass
+   * credentials for HTTPS APIs as project secrets attached to the sandbox
+   * instead.
    */
   readonly env?: Readonly<Record<string, string>>
   /**
@@ -1740,6 +1755,7 @@ export interface InterpreterContextOptions {
   readonly contextId?: string
   /** The context's working directory, fixed for its life. */
   readonly cwd?: string
+  /** The context's environment, fixed for its life. Code run in the context can read it: pass credentials for HTTPS APIs as project secrets attached to the sandbox instead. */
   readonly env?: Readonly<Record<string, string>>
 }
 

@@ -20,8 +20,9 @@ type UpdateEnvOptions struct {
 // processes, PTYs and sessions. Nil env sets nothing; nil options unsets nothing.
 // Empty names, names containing '=', NUL, CR or LF, and values containing NUL
 // return ErrBadRequest before I/O. Platform-reserved names are checked server-side.
-// Environment variables are visible to all code in the sandbox: pass credentials
-// for HTTPS APIs as project secrets instead.
+// The processes, PTYs and sessions started afterwards can read these variables:
+// pass credentials for HTTPS APIs as project secrets attached to the sandbox
+// instead.
 func (s *Sandbox) UpdateEnv(ctx context.Context, env map[string]string, opts *UpdateEnvOptions) error {
 	values := make(map[string]string, len(env))
 	maps.Copy(values, env)

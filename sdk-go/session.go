@@ -28,7 +28,9 @@ type CreateSessionOptions struct {
 	// Cwd sets the initial directory.
 	Cwd string
 	// Env adds environment variables to the shell. Nil omits env;
-	// an empty non-nil map sends {}.
+	// an empty non-nil map sends {}. Every command in the session and everything
+	// it starts can read them: pass credentials for HTTPS APIs as project secrets
+	// attached to the sandbox instead.
 	Env map[string]string
 	// Shell selects a POSIX shell (bash/sh/dash/zsh/ksh).
 	Shell string

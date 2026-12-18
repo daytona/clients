@@ -76,7 +76,9 @@ class InterpreterService:
         supported language's kernel failed to install or start (see
         :meth:`run` for what the first use of a language installs). ``cwd``
         and ``env`` apply to every run in the context and are fixed for its
-        life: a run cannot change them.
+        life: a run cannot change them. Code run in the context can read
+        ``env``; pass credentials for HTTPS APIs as project secrets attached to
+        the sandbox instead.
         """
         return InterpreterContext(
             self._bridge.call(
@@ -116,7 +118,8 @@ class InterpreterService:
         the environment of the run that started it: a later context-free run
         with a different non-empty ``env`` raises
         :class:`~daytona.v2.errors.UnsupportedOperationError` (400) and the
-        code does not run.
+        code does not run. The code can read ``env``; pass credentials for
+        HTTPS APIs as project secrets attached to the sandbox instead.
 
         A context's working directory is fixed when it is created, like its
         environment: ``cwd`` sets it for an isolated run's throwaway context,

@@ -29,6 +29,7 @@ export interface CreateSessionOptions {
   /** Immutable tag inherited by every command run in this shell. */
   readonly tag?: string
   readonly cwd?: string
+  /** Every command in the session and everything it starts can read these variables: pass credentials for HTTPS APIs as project secrets attached to the sandbox instead. */
   readonly env?: Readonly<Record<string, string>>
   /**
    * A POSIX shell (bash, sh, dash, zsh, ksh) on Linux and macOS; another
