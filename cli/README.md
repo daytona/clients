@@ -323,8 +323,9 @@ A directory context and a `sandbox cp -r` upload are archived file by file:
 each file is opened inside the directory without blocking on a FIFO, and
 archived only when it is still the regular file the directory walk listed
 (same device and inode; on Windows, same volume and file index, or, on a
-volume that reports no file index, the same size and modification time), with
-its size when opened. A file replaced, removed, cut short, or turned into a
+volume that reports no file index, only the same size and modification time,
+which does not detect a replacement that keeps both), with its size when
+opened. A file replaced, removed, cut short, or turned into a
 link or FIFO while the directory is archived fails the command with
 `<path> changed while the directory was being archived`;
 keep the directory unchanged until the command finishes. An entry that is not
