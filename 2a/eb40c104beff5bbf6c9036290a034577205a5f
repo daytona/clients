@@ -1,0 +1,32 @@
+cli/internal/mcp/server/middleware.go
+  s_f8b5f97b00fd1c::t_a7fd8183fbcffc 11,115-116,137-158
+cli/internal/mcp/server/redaction_test.go
+  s_f8b5f97b00fd1c::t_01b488c9933511 152-165
+  s_f8b5f97b00fd1c::t_a7fd8183fbcffc 79,95,117,130,146
+cli/internal/mcp/httpserve/sandbox.go
+  s_f8b5f97b00fd1c::t_0ad57e61b228de 308
+  s_f8b5f97b00fd1c::t_c64e7c99a4c94a 307,309-311
+cli/internal/mcp/httpserve/sandbox_redaction_test.go
+  s_f8b5f97b00fd1c::t_c2d88f659e8eec 1-63,70,77-78,95-141
+  s_f8b5f97b00fd1c::t_1739b0f0485bb3 64-69,71-76,79-94
+changelog.d/sandbox-mcp-result-redaction.changed.md
+  s_f8b5f97b00fd1c::t_10fb7720b423fb 1-6
+cli/internal/mcp/httpserve/sandbox_test.go
+  s_f8b5f97b00fd1c::t_a0913f30c64a9d 40-41,64,66-68
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2aeb40c104beff5bbf6c9036290a034577205a5f",
+  "prompts": {},
+  "sessions": {
+    "s_f8b5f97b00fd1c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d75e969b0ffer2eRCGM8pBhMxp",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
