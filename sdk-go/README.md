@@ -408,6 +408,9 @@ info, err := job.Get(ctx)
 if err != nil {
 	return err
 }
+if info.PID == nil {
+	return errors.New("the job has already exited")
+}
 armed, err := sandbox.CreateProcessExitAction(ctx, &daytona.CreateProcessExitActionOptions{
 	PID: *info.PID, Action: daytona.ProcessExitActionDelete, Delay: time.Minute,
 })
@@ -423,8 +426,11 @@ that has fired `ErrConflict`. The process is tracked by its identity, so a later
 process that reuses the PID does not keep the action from firing. A PID that is
 not a running process returns `ErrBadRequest`; a sandbox that is not running or
 does not support process exit actions returns `ErrConflict`. `delete` actions,
-and cancelling them, also need the permission to delete the sandbox; stop and
-pause need a persistent sandbox (pause: Linux, without volumes).
+and cancelling them (or cancelling an action with a zero `CreatedAt`), also need
+the permission to delete the sandbox; stop and pause need a persistent sandbox
+(pause: Linux, without volumes) and return `ErrFeatureNotEnabled` on a sandbox
+with zero data retention. After `ErrServiceUnavailable` on arming, the action
+may be armed anyway: read it before arming again.
 
 **Delegated access and Sandbox MCP.** `CreateAccessToken` mints a credential
 for one sandbox without changing the handle's own authentication. For an

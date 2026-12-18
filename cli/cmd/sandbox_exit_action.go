@@ -96,7 +96,8 @@ func newSandboxExitActionCreateCommand() *cobra.Command {
 		Long: "Arm a process exit action on a running sandbox: once the process --pid exits and --delay has passed, the\n" +
 			"platform runs --action on the sandbox. The process is tracked by its identity, so a later process that reuses\n" +
 			"the PID does not keep the action from firing. A sandbox holds one action at a time: cancel the current one\n" +
-			"first. Requires write:sandboxes, and delete:sandboxes for --action delete.\n" +
+			"first. --action stop and pause need a persistent sandbox (pause: Linux, without volumes). Requires\n" +
+			"write:sandboxes, and delete:sandboxes for --action delete.\n" +
 			"Example (delete the sandbox once a job's process ends):\n" +
 			"  daytona sandbox exit-action create <sandbox> --pid 4242 --action delete --delay 30s",
 		Args: cobra.ExactArgs(1),
@@ -163,7 +164,8 @@ func newSandboxExitActionCancelCommand() *cobra.Command {
 		Short: "Cancel a sandbox's process exit action before it fires",
 		Long: "Cancel a sandbox's process exit action before it fires. With --if-match, only the action with that id is\n" +
 			"cancelled: another one armed since is refused (412) and stays armed. Without it, the current action is read\n" +
-			"and cancelled. Requires write:sandboxes, and delete:sandboxes to cancel a delete action.",
+			"and cancelled. Requires write:sandboxes, and delete:sandboxes to cancel a delete action or one with no\n" +
+			"created_at (armed in a sandbox whose memory this one was restored from).",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			ifMatch = strings.TrimSpace(ifMatch)

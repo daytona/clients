@@ -82,7 +82,9 @@ type ProcessExitAction struct {
 // CreateProcessExitAction deletes, stops or pauses the sandbox when one of its
 // processes exits. The action is armed with the client's credential, from
 // outside the sandbox: nothing is placed inside it. A delete action also needs
-// the permission to delete the sandbox.
+// the permission to delete the sandbox. Stop and pause need a persistent sandbox
+// (pause: Linux, without volumes); on a sandbox with zero data retention they
+// return ErrFeatureNotEnabled.
 //
 // A sandbox holds one process exit action at a time: arming another returns
 // ErrConflict (cancel the current one first). The sandbox must be running; one
@@ -90,6 +92,8 @@ type ProcessExitAction struct {
 // ErrConflict too, and a PID that is not a running process returns
 // ErrBadRequest. The process is tracked by its identity, not its number: a
 // later process that reuses the PID does not keep the action from firing.
+// After ErrServiceUnavailable the action may have been armed anyway: read it
+// with GetProcessExitAction before arming again.
 func (s *Sandbox) CreateProcessExitAction(
 	ctx context.Context, opts *CreateProcessExitActionOptions,
 ) (*ProcessExitAction, error) {
@@ -118,8 +122,8 @@ func (s *Sandbox) GetProcessExitAction(ctx context.Context) (*ProcessExitAction,
 // CancelProcessExitAction cancels the sandbox's process exit action before it
 // fires. Pass the action's ID as IfMatch. Another action armed since returns
 // ErrStaleProcessExitAction and stays armed; none armed returns ErrNotFound;
-// one that has already fired returns ErrConflict. Cancelling a delete action
-// also needs the permission to delete the sandbox.
+// one that has already fired returns ErrConflict. Cancelling a delete action,
+// or one with a zero CreatedAt, also needs the permission to delete the sandbox.
 func (s *Sandbox) CancelProcessExitAction(ctx context.Context, opts *IfMatchOptions) error {
 	if opts == nil {
 		return badRequest("IfMatch must contain the ID of the process exit action")
@@ -178,10 +182,12 @@ func parseProcessExitAction(raw JSONValue) (*ProcessExitAction, error) {
 	if result.ID, err = field[string](object, "id", false); err != nil {
 		return nil, err
 	}
-	if result.RawAction, err = field[string](object, "action", false); err != nil {
+	action, err := field[*string](object, "action", false)
+	if err != nil {
 		return nil, err
 	}
-	if result.RawAction != "" {
+	if action != nil {
+		result.RawAction = *action
 		result.Action = ProcessExitActionKindUnknown
 		if api.ProcessExitActionKind(result.RawAction).Valid() {
 			result.Action = ProcessExitActionKind(result.RawAction)

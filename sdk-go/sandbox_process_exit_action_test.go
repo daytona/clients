@@ -100,6 +100,22 @@ func TestGetProcessExitActionKeepsUnknownValuesRaw(t *testing.T) {
 	require.True(t, current.CreatedAt.IsZero())
 }
 
+func TestGetProcessExitActionReadsAnEmptyActionAsUnknown(t *testing.T) {
+	// Given an action string this release does not know, empty included.
+	body := armedProcessExitAction()
+	body["action"] = ""
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/sbx/process-exit-action": processExitActionResponse(t, http.StatusOK, body),
+	})
+	sandbox := newMutatorSandbox(t, fake)
+	// When
+	current, err := sandbox.GetProcessExitAction(t.Context())
+	// Then it reads as unknown, as in Python and TypeScript.
+	require.NoError(t, err)
+	require.Equal(t, ProcessExitActionKindUnknown, current.Action)
+	require.Empty(t, current.RawAction)
+}
+
 func TestGetProcessExitActionRefusesAResponseThatBreaksTheContract(t *testing.T) {
 	for name, change := range map[string]func(map[string]any){
 		"no status":        func(body map[string]any) { delete(body, "status") },

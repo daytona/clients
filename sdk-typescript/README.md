@@ -1345,7 +1345,8 @@ away when the work ends, with no external reaper or idle timeout:
 ```ts
 const job = await sandbox.process.start('./run-tests.sh', { keepLogs: 'until_cleanup' })
 const { pid } = await job.get()
-const armed = await sandbox.createProcessExitAction({ pid: pid!, action: 'delete', delaySeconds: 60 })
+if (pid === undefined) throw new Error('the job has already exited')
+const armed = await sandbox.createProcessExitAction({ pid, action: 'delete', delaySeconds: 60 })
 // Return now: once run-tests.sh exits and 60 seconds have passed, the sandbox
 // is deleted (the delay leaves time to read the job's logs).
 ```
@@ -1363,9 +1364,12 @@ The process is tracked by its identity, so a later process that reuses the
 pid does not keep the action from firing. The sandbox must be running; a pid
 that is not a running process throws `BadRequestError`, and a sandbox that is
 not running or does not support process exit actions throws `ConflictError`.
-`delete` actions, and cancelling them, also need the permission to delete the
-sandbox; `stop` and `pause` need a persistent sandbox (`pause`: Linux, without
-volumes).
+`delete` actions, and cancelling them (or cancelling an action without
+`createdAt`), also need the permission to delete the sandbox; `stop` and
+`pause` need a persistent sandbox (`pause`: Linux, without volumes) and throw
+`FeatureNotEnabledError` on a sandbox with zero data retention. After
+`ServiceUnavailableError` on arming, the action may be armed anyway: read it
+before arming again.
 
 ### Files
 

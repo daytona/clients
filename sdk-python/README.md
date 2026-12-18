@@ -1621,6 +1621,7 @@ away when the work ends, with no external reaper or idle timeout:
 ```python
 job = sandbox.process.start("./run-tests.sh", keep_logs="until_cleanup")
 info = job.get()
+assert info.pid is not None  # None once the process has exited
 armed = sandbox.create_process_exit_action(pid=info.pid, action="delete", delay_seconds=60)
 # Return now: once run-tests.sh exits and 60 seconds have passed, the sandbox
 # is deleted (the delay leaves time to read the job's logs).
@@ -1639,9 +1640,12 @@ The process is tracked by its identity, so a later process that reuses the
 pid does not keep the action from firing. The sandbox must be running; a pid
 that is not a running process raises `BadRequestError`, and a sandbox that is
 not running or does not support process exit actions raises `ConflictError`.
-`delete` actions, and cancelling them, also need the permission to delete the
-sandbox; `stop` and `pause` need a persistent sandbox (`pause`: Linux, without
-volumes). With `AsyncDaytona`, await each call.
+`delete` actions, and cancelling them (or cancelling an action whose
+`created_at` is `None`), also need the permission to delete the sandbox;
+`stop` and `pause` need a persistent sandbox (`pause`: Linux, without volumes)
+and raise `FeatureNotEnabledError` on a sandbox with zero data retention. After
+`ServiceUnavailableError` on arming, the action may be armed anyway: read it
+before arming again. With `AsyncDaytona`, await each call.
 
 ### Files
 

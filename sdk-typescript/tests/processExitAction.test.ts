@@ -146,6 +146,14 @@ describe('sandbox process exit action', () => {
     expect(api.requests).toHaveLength(0)
   })
 
+  it('names the action id when ifMatch is missing', async () => {
+    await withSandbox([], async (sandbox) => {
+      await expect(sandbox.cancelProcessExitAction({ ifMatch: '' })).rejects.toMatchObject({
+        message: 'ifMatch must be a non-empty string (the id of the process exit action)',
+      })
+    })
+  })
+
   it.each([[{ ifMatch: '' }], [{}], [{ ifMatch: 'id\r\nX-Injected: 1' }], [{ ifMatch: ARM_ID, etag: 'x' }]])(
     'refuses cancel options %j before any request',
     async (options) => {

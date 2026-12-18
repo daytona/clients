@@ -1446,7 +1446,9 @@ export class Sandbox {
    * 86400) after it exits before the action runs. The action is armed with
    * this client's credential, from outside the sandbox: nothing is placed
    * inside it. A `delete` action also needs the permission to delete the
-   * sandbox.
+   * sandbox. `stop` and `pause` need a persistent sandbox (`pause`: Linux,
+   * without volumes); on a sandbox with zero data retention they throw
+   * `FeatureNotEnabledError`.
    *
    * A sandbox holds one process exit action at a time: arming another throws
    * `ConflictError` (cancel the current one first). The sandbox must be
@@ -1454,7 +1456,8 @@ export class Sandbox {
    * throws `ConflictError` too, and a `pid` that is not a running process
    * throws `BadRequestError`. The process is tracked by its identity, not its
    * number: a later process that reuses the pid does not keep the action from
-   * firing.
+   * firing. After `ServiceUnavailableError` the action may have been armed
+   * anyway: read it with `getProcessExitAction()` before arming again.
    */
   public async createProcessExitAction(options: CreateProcessExitActionOptions): Promise<ProcessExitAction> {
     const body = processExitActionBody(options)
@@ -1481,11 +1484,11 @@ export class Sandbox {
    * Another action armed since throws `PreconditionFailedError`
    * (`STALE_PROCESS_EXIT_ACTION`) and stays armed; none armed throws
    * `NotFoundError`; one that has already fired throws `ConflictError`.
-   * Cancelling a `delete` action also needs the permission to delete the
-   * sandbox.
+   * Cancelling a `delete` action, or one without `createdAt`, also needs the
+   * permission to delete the sandbox.
    */
   public async cancelProcessExitAction(options: IfMatchOptions): Promise<void> {
-    assertIfMatchOptions(options)
+    assertIfMatchOptions(options, 'the id of the process exit action')
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     await this.api.delete(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/process-exit-action`, {
       headers: { 'If-Match': options.ifMatch },
