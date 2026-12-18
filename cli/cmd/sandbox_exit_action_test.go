@@ -55,7 +55,7 @@ func TestSandboxExitActionGetShowsTheAction(t *testing.T) {
 }
 
 func TestSandboxExitActionCancelSendsTheGivenID(t *testing.T) {
-	stdout, _, err := runCLI(t, []string{"sandbox", "exit-action", "cancel", settingsSandboxID, "--if-match", exitActionID}, []expectedRequest{
+	stdout, _, err := runCLI(t, []string{"sandbox", "exit-action", "cancel", settingsSandboxID, "--if-match", " " + exitActionID + " "}, []expectedRequest{
 		sandboxDetailRequest(),
 		{method: http.MethodDelete, path: exitActionURL, status: 204, check: func(t *testing.T, r *http.Request, _ []byte) {
 			require.Equal(t, exitActionID, r.Header.Get("If-Match"))

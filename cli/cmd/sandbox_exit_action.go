@@ -166,7 +166,8 @@ func newSandboxExitActionCancelCommand() *cobra.Command {
 			"and cancelled. Requires write:sandboxes, and delete:sandboxes to cancel a delete action.",
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.Flags().Changed("if-match") && strings.TrimSpace(ifMatch) == "" {
+			ifMatch = strings.TrimSpace(ifMatch)
+			if cmd.Flags().Changed("if-match") && ifMatch == "" {
 				return cerr.Usage("--if-match is empty").WithHint("pass the id printed by `get`, or omit --if-match")
 			}
 			a := FromContext(cmd.Context())
