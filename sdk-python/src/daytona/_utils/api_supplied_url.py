@@ -95,7 +95,7 @@ def build_logs_follow_url(url: str, api_url: str | None, sandbox_id: str | None 
     if not api_supplied_url_allowed(url, api_url):
         created = (
             f" Sandbox {sandbox_id} was created; use daytona.get('{sandbox_id}') to check on it, "
-            + "and daytona.delete() to remove it."
+            + "and pass the returned Sandbox to daytona.delete() to remove it."
             if sandbox_id
             else ""
         )

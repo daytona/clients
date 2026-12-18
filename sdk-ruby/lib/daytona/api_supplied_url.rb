@@ -80,7 +80,7 @@ module Daytona
       unless allowed?(url, api_url)
         created = if sandbox_id
                     " Sandbox #{sandbox_id} was created; use daytona.get('#{sandbox_id}') to check on it, " \
-                      'and daytona.delete() to remove it.'
+                      'and pass the returned Sandbox to daytona.delete() to remove it.'
                   end
         raise Sdk::Error, "#{REFUSED_BUILD_LOGS_URL_MESSAGE}#{created}"
       end

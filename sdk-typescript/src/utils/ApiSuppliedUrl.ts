@@ -86,7 +86,7 @@ export function buildLogsFollowUrl(url: string, apiUrl: string | undefined, sand
   if (!apiSuppliedUrlAllowed(url, apiUrl)) {
     // A sandbox exists by then: name it, so the caller can find and delete it.
     const created = sandboxId
-      ? ` Sandbox ${sandboxId} was created; use daytona.get('${sandboxId}') to check on it, and daytona.delete() to remove it.`
+      ? ` Sandbox ${sandboxId} was created; use daytona.get('${sandboxId}') to check on it, and pass the returned Sandbox to daytona.delete() to remove it.`
       : ''
     throw new DaytonaError(REFUSED_BUILD_LOGS_URL_MESSAGE + created)
   }

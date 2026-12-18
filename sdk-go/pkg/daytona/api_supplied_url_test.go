@@ -72,11 +72,11 @@ func TestAPISuppliedURLAllowed(t *testing.T) {
 	}
 }
 
-// urlRulesAPI serves GET /sandbox/{id} with toolboxProxyURL and the signing
-// key, for a client whose configured API URL is https.
 // signingKeyRequests counts signing-key requests to every urlRulesAPI server.
 var signingKeyRequests atomic.Int32
 
+// urlRulesAPI serves GET /sandbox/{id} with toolboxProxyURL and the signing
+// key, for a client whose configured API URL is https.
 func urlRulesAPI(t *testing.T, toolboxProxyURL *atomic.Value) *Client {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
