@@ -2378,7 +2378,9 @@ class AsyncSandbox:
         (0 to 86400) after it exits before the action runs. The action is armed
         with this client's credential, from outside the sandbox: nothing is
         placed inside it. A ``delete`` action also needs the permission to delete
-        the sandbox.
+        the sandbox. ``stop`` and ``pause`` need a persistent sandbox (``pause``:
+        Linux, without volumes); on a sandbox with zero data retention they raise
+        :class:`FeatureNotEnabledError`.
 
         A sandbox holds one process exit action at a time: arming another raises
         :class:`ConflictError` (cancel the current one first). The sandbox must be
@@ -2386,7 +2388,9 @@ class AsyncSandbox:
         raises :class:`ConflictError` too, and a ``pid`` that is not a running
         process raises :class:`BadRequestError`. The process is tracked by its
         identity, not its number: a later process that reuses the pid does not
-        keep the action from firing.
+        keep the action from firing. After :class:`ServiceUnavailableError` the
+        action may have been armed anyway: read it with
+        :meth:`get_process_exit_action` before arming again.
         """
         body = process_exit_action_body(pid, action, delay_seconds)
         response = await self._require_api().post(
@@ -2414,10 +2418,11 @@ class AsyncSandbox:
         or :meth:`get_process_exit_action`). Another action armed since raises
         :class:`PreconditionFailedError` (``STALE_PROCESS_EXIT_ACTION``) and stays
         armed; none armed raises :class:`NotFoundError`; one that has already
-        fired raises :class:`ConflictError`. Cancelling a ``delete`` action also
-        needs the permission to delete the sandbox.
+        fired raises :class:`ConflictError`. Cancelling a ``delete`` action, or one
+        whose ``created_at`` is ``None``, also needs the permission to delete the
+        sandbox.
         """
-        _require_if_match(if_match)
+        _require_if_match(if_match, "the id of the process exit action")
         await self._require_api().delete(
             f"/sandboxes/{path_segment(self.id, 'sandbox id')}/process-exit-action",
             headers={"If-Match": if_match},
@@ -3582,11 +3587,9 @@ def _is_wait_timeout(error: DaytonaError) -> bool:
     return isinstance(error, RequestTimeoutError) and error.source == "SDK"
 
 
-def _require_if_match(if_match: object) -> None:
+def _require_if_match(if_match: object, what: str = "the etag of the last read") -> None:
     if not isinstance(if_match, str) or not if_match:
-        raise create_error(
-            "if_match must be a non-empty string (the etag of the last read)", 400, "BAD_REQUEST", "SDK"
-        )
+        raise create_error(f"if_match must be a non-empty string ({what})", 400, "BAD_REQUEST", "SDK")
     header_text(if_match, "if_match")
 
 

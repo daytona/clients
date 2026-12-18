@@ -649,7 +649,7 @@ class ProcessExitAction:
     raw_status: str
     id: Optional[str] = None
     pid: Optional[int] = None
-    action: Optional[Literal["delete", "stop", "pause", "unknown"]] = None
+    action: Optional[Literal[ProcessExitActionKind, "unknown"]] = None
     raw_action: Optional[str] = None
     delay_seconds: Optional[int] = None
     created_at: Optional[datetime] = None

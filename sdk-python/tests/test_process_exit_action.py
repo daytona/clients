@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import typing
 from datetime import datetime, timezone
 from typing import Any
 
@@ -18,10 +19,16 @@ from daytona.v2 import (
     NotFoundError,
     PreconditionFailedError,
     ProcessExitAction,
+    ProcessExitActionKind,
+    ProcessExitActionStatus,
     codes,
 )
+from daytona.v2._gen.api import ProcessExitActionKind as WireKind
+from daytona.v2._gen.api import ProcessExitActionStatus as WireStatus
 from daytona.v2._sync import Daytona
 from daytona.v2.daytona import AsyncDaytona
+from daytona.v2.process_exit_action import PROCESS_EXIT_ACTION_KINDS, PROCESS_EXIT_ACTION_STATUSES
+from daytona.v2.sandbox import AsyncSandbox
 
 pytestmark = pytest.mark.anyio
 
@@ -157,6 +164,23 @@ async def test_cancel_refusals_raise_their_typed_errors(
     assert exc.value.code == code
 
 
+def _contract_values(enum: type[WireKind | WireStatus]) -> set[str]:
+    return {str(member.value) for member in enum if member.name != "UNKNOWN_DEFAULT_OPEN_API"}
+
+
+def test_the_public_literals_match_the_contract_enums() -> None:
+    # The Literals are written by hand; the runtime checks read the contract enums.
+    assert set(typing.get_args(ProcessExitActionKind)) == _contract_values(WireKind)
+    assert set(PROCESS_EXIT_ACTION_KINDS) == _contract_values(WireKind)
+    assert set(typing.get_args(ProcessExitActionStatus)) == _contract_values(WireStatus) | {"unknown"}
+    assert set(PROCESS_EXIT_ACTION_STATUSES) == _contract_values(WireStatus)
+    action_hint = typing.get_type_hints(ProcessExitAction)["action"]
+    (action_literal,) = (arg for arg in typing.get_args(action_hint) if arg is not type(None))
+    assert set(typing.get_args(action_literal)) == _contract_values(WireKind) | {"unknown"}
+    create_hint = typing.get_type_hints(AsyncSandbox.create_process_exit_action)["action"]
+    assert set(typing.get_args(create_hint)) == _contract_values(WireKind)
+
+
 def test_stale_process_exit_action_is_in_the_code_catalog() -> None:
     assert "STALE_PROCESS_EXIT_ACTION" in codes.API_ERROR_CODES
     assert codes.CODE_STATUS["STALE_PROCESS_EXIT_ACTION"] == 412
@@ -192,6 +216,16 @@ async def test_create_refuses_invalid_arguments_before_any_request(
     assert api.requests == []
     assert exc.value.source == "SDK"
     assert message in str(exc.value)
+
+
+async def test_cancel_names_the_action_id_when_if_match_is_missing() -> None:
+    with FakeApi([]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(BadRequestError, match=r"\(the id of the process exit action\)"):
+                await lazy_sandbox(client, "sbx").cancel_process_exit_action(if_match="")
+        finally:
+            await client.close()
 
 
 @pytest.mark.parametrize("if_match", ["", None, 7, "id\r\nX-Injected: 1"])

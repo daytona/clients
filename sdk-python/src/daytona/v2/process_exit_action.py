@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from typing import Final, Literal, Optional
 
+from typing_extensions import TypeGuard
+
 from ._core import (
     INT32_MAX,
     _expect_model_from_dict,
@@ -16,23 +18,39 @@ from ._core import (
     parse_json_response,
     parse_timestamp,
 )
+from ._gen.api import ProcessExitActionKind as WireKind
+from ._gen.api import ProcessExitActionStatus as WireStatus
 from ._gen.api import SandboxProcessExitAction
 from .errors import create_error
-from .types import JsonObject, JsonValue, ProcessExitAction, ProcessExitActionStatus
+from .types import (
+    JsonObject,
+    JsonValue,
+    ProcessExitAction,
+    ProcessExitActionKind,
+    ProcessExitActionStatus,
+)
 
 MAX_DELAY_SECONDS: Final = 86_400
 """The longest delay between the process's exit and the action (24 hours)."""
 
-_KINDS: Final[dict[str, Literal["delete", "stop", "pause"]]] = {
-    "delete": "delete",
-    "stop": "stop",
-    "pause": "pause",
-}
-_STATUSES: Final[dict[str, ProcessExitActionStatus]] = {
-    "unset": "unset",
-    "armed": "armed",
-    "fired": "fired",
-}
+# The known values come from the contract's enums (the generated open-enum
+# pseudo-member excluded), so a contract refresh reaches every check at once.
+PROCESS_EXIT_ACTION_KINDS: Final = tuple(
+    str(member.value) for member in WireKind if member.name != "UNKNOWN_DEFAULT_OPEN_API"
+)
+PROCESS_EXIT_ACTION_STATUSES: Final = tuple(
+    str(member.value) for member in WireStatus if member.name != "UNKNOWN_DEFAULT_OPEN_API"
+)
+
+
+def _is_kind(value: object) -> TypeGuard[ProcessExitActionKind]:
+    return isinstance(value, str) and value in PROCESS_EXIT_ACTION_KINDS
+
+
+def _is_status(value: str) -> TypeGuard[Literal["unset", "armed", "fired"]]:
+    return value in PROCESS_EXIT_ACTION_STATUSES
+
+
 _WHAT: Final = "process exit action response"
 
 
@@ -42,8 +60,9 @@ def process_exit_action_body(pid: object, action: object, delay_seconds: object)
         raise create_error(
             f"pid must be a process id, an integer from 1 to {INT32_MAX}", 400, "BAD_REQUEST", "SDK"
         )
-    if not isinstance(action, str) or action not in _KINDS:
-        raise create_error("action must be 'delete', 'stop' or 'pause'", 400, "BAD_REQUEST", "SDK")
+    if not _is_kind(action):
+        allowed = ", ".join(repr(kind) for kind in PROCESS_EXIT_ACTION_KINDS)
+        raise create_error(f"action must be one of {allowed}", 400, "BAD_REQUEST", "SDK")
     if type(delay_seconds) is not int or not 0 <= delay_seconds <= MAX_DELAY_SECONDS:
         raise create_error(
             f"delay_seconds must be a whole number of seconds from 0 to {MAX_DELAY_SECONDS}",
@@ -51,7 +70,7 @@ def process_exit_action_body(pid: object, action: object, delay_seconds: object)
             "BAD_REQUEST",
             "SDK",
         )
-    return {"pid": pid, "action": _KINDS[action], "delay_seconds": delay_seconds}
+    return {"pid": pid, "action": action, "delay_seconds": delay_seconds}
 
 
 def parse_process_exit_action(content: bytes) -> ProcessExitAction:
@@ -60,14 +79,15 @@ def parse_process_exit_action(content: bytes) -> ProcessExitAction:
     wire = _expect_model_from_dict(
         payload, SandboxProcessExitAction, _WHAT, SandboxProcessExitAction.from_dict
     )
-    action: Optional[Literal["delete", "stop", "pause", "unknown"]] = None
+    action: Optional[Literal[ProcessExitActionKind, "unknown"]] = None
     raw_action: Optional[str] = None
     if wire.action is not None:
         raw_action = enum_str(wire.action)
-        action = _KINDS.get(raw_action, "unknown")
+        action = raw_action if _is_kind(raw_action) else "unknown"
     raw_status = enum_str(wire.status)
+    status: ProcessExitActionStatus = raw_status if _is_status(raw_status) else "unknown"
     return ProcessExitAction(
-        status=_STATUSES.get(raw_status, "unknown"),
+        status=status,
         raw_status=raw_status,
         id=wire.id,
         pid=int32_field(wire.pid, "pid", _WHAT),
