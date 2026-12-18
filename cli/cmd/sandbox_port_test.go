@@ -30,11 +30,11 @@ func TestToolboxPortList_routesTaggedHyphenatedRegionIDs(t *testing.T) {
 			return
 		}
 		switch r.URL.Path {
-		case "/sandboxes/abc-region-b":
+		case "/sandboxes/sbx_37EWfWxhwVEGTT5BcjfE2L-region-b":
 			regionalHits++
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write([]byte(`{"id":"abc-region-b","class":"linux","spot":false,"name":"box","status":"running","region_id":"region-b","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{"wake_on_request":false},"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + regionalURL + `/test-tools"}`))
-		case "/test-tools/abc-region-b/port":
+			_, _ = w.Write([]byte(`{"id":"sbx_37EWfWxhwVEGTT5BcjfE2L-region-b","class":"linux","spot":false,"name":"box","status":"running","region_id":"region-b","image":{"id":"img_py312","name":"python:3.12"},"labels":{},"lifecycle_policy":{"wake_on_request":false},"port_map":[],"disk_mib":1024,"memory_mib":512,"cpu":1,"cores_max":1,"toolbox_proxy_url":"` + regionalURL + `/test-tools"}`))
+		case "/test-tools/sbx_37EWfWxhwVEGTT5BcjfE2L-region-b/port":
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = w.Write([]byte(`{"ports":[3000]}`))
 		default:
@@ -54,7 +54,7 @@ func TestToolboxPortList_routesTaggedHyphenatedRegionIDs(t *testing.T) {
 	}))
 	defer home.Close()
 
-	stdout, stderr, code := run(t, cfgDir(t), nil, "--api-url", home.URL, "--api-key", "k", "-o", "json", "sandbox", "port", "list", "abc-region-b")
+	stdout, stderr, code := run(t, cfgDir(t), nil, "--api-url", home.URL, "--api-key", "k", "-o", "json", "sandbox", "port", "list", "sbx_37EWfWxhwVEGTT5BcjfE2L-region-b")
 	require.Equal(t, 0, code, stderr)
 	require.Equal(t, 1, regionalHits)
 	items := requireJSONStdout(t, stdout)["items"].([]any)

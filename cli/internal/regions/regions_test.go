@@ -20,10 +20,19 @@ import (
 
 func TestTagOf(t *testing.T) {
 	cases := map[string]string{
-		"7fJk2mQpXv9dLc3RtY-regionc":           "regionc",
-		"dff9d7a8-8afd-4b06-8622-12913af6a130": "",
-		"7fJk2mQpXv9dLc3RtY":                   "",
-		"abc-":                                 "",
+		"sbx_37EWfWxhwVEGTT5BcjfE2L-regionc":       "regionc",
+		"37EWfWxhwVEGTT5BcjfE2L-regionc":           "regionc",
+		"sbx_37EWfWxhwVEGTT5BcjfE2L-us-east-iad-2": "us-east-iad-2",
+		"sbx_37EWfWxhwVEGTT5BcjfE2L":               "",
+		"sbx_37EWfWxhwVEGTT5BcjfE2L-":              "",
+		"dff9d7a8-8afd-4b06-8622-12913af6a130":     "",
+		// Sandbox names carry no region, whatever their hyphens.
+		"primes-sum":                 "",
+		"wk-998-primes-sum":          "",
+		"my-box-us-east-iad-2":       "",
+		"sbx_box-us-east-iad-2":      "",
+		"7fJk2mQpXv9dLc3RtY-regionc": "",
+		"abc-":                       "",
 	}
 	for in, want := range cases {
 		if got := TagOf(in); got != want {
@@ -32,24 +41,36 @@ func TestTagOf(t *testing.T) {
 	}
 }
 
-func TestTagOf_prefersLongestCatalogSuffix(t *testing.T) {
-	cat := &Catalog{Regions: []gen.Region{{Id: "b", ApiBaseUrl: str("https://one.example")}, {Id: "parent-region-b", ApiBaseUrl: str("https://other.example")}}}
-	require.Equal(t, "parent-region-b", TagOf("abc-parent-region-b", cat))
-	require.Equal(t, "", TagOf("abc-unknown", cat))
+func TestIsSandboxID(t *testing.T) {
+	for _, id := range []string{
+		"sbx_37EWfWxhwVEGTT5BcjfE2L-us-east-iad-2",
+		"37EWfWxhwVEGTT5BcjfE2L",
+		"sbx_1111111111111111",
+		"dff9d7a8-8afd-4b06-8622-12913af6a130",
+		"DFF9D7A88AFD4B06862212913AF6A130",
+		"{dff9d7a8-8afd-4b06-8622-12913af6a130}",
+		"urn:uuid:dff9d7a8-8afd-4b06-8622-12913af6a130",
+	} {
+		require.True(t, IsSandboxID(id), id)
+	}
+	for _, name := range []string{
+		"primes-sum", "box", "sbx_box", "sbx-region-a", "s1",
+		"sbx_37EWfWxhwVEGTT5BcjfE2L-",
+		"sbx_37EWfWxhwVEGTT5BcjfE2LL",
+		"dff9d7a8-8afd-4b06-8622-12913af6a13g",
+	} {
+		require.False(t, IsSandboxID(name), name)
+	}
 }
 
-func TestTagOf_prefersLongestSuffixOverAShorterURLBearingRegion(t *testing.T) {
-	// A sandbox id carries the whole region id, so the longest listed id that
-	// ends it is the tag — whether or not that region publishes an API URL. The
-	// home region publishes none, and a remote `region-b` must not claim
-	// `…-parent-region-b`.
-	cat := &Catalog{Regions: []gen.Region{
-		{Id: "region-root"},
-		{Id: "region-b", ApiBaseUrl: str("https://other.example")},
-		{Id: "parent-region-b"},
-	}}
-	require.Equal(t, "parent-region-b", TagOf("abc-parent-region-b", cat))
-	require.Equal(t, "region-b", TagOf("abc-region-b", cat))
+func TestTagOf_withCatalogTakesOnlyListedRegions(t *testing.T) {
+	cat := &Catalog{Regions: []gen.Region{{Id: "b", ApiBaseUrl: str("https://one.example")}, {Id: "parent-region-b", ApiBaseUrl: str("https://other.example")}}}
+	require.Equal(t, "parent-region-b", TagOf("sbx_37EWfWxhwVEGTT5BcjfE2L-parent-region-b", cat))
+	require.Equal(t, "b", TagOf("sbx_37EWfWxhwVEGTT5BcjfE2L-b", cat))
+	require.Equal(t, "", TagOf("sbx_37EWfWxhwVEGTT5BcjfE2L-unknown", cat))
+	require.Equal(t, "", TagOf("sbx_37EWfWxhwVEGTT5BcjfE2L-region-b", cat))
+	// A name ending in a listed region is still a name.
+	require.Equal(t, "", TagOf("abc-parent-region-b", cat))
 }
 
 func TestCatalogFind_matchesEveryListedRegion(t *testing.T) {
@@ -185,13 +206,13 @@ func TestFanOutPartial(t *testing.T) {
 func TestClientFor(t *testing.T) {
 	cat := &Catalog{Regions: []gen.Region{{Id: "region-c", ApiBaseUrl: str("https://region-c.example")}}}
 	home := api.New("https://home", "k", "t")
-	if c := ClientFor(context.Background(), home, cat, "abc-region-c"); c.BaseURL != "https://region-c.example" {
+	if c := ClientFor(context.Background(), home, cat, "sbx_37EWfWxhwVEGTT5BcjfE2L-region-c"); c.BaseURL != "https://region-c.example" {
 		t.Fatal(c.BaseURL)
 	}
 	if c := ClientFor(context.Background(), home, cat, "abc-zzz"); c.BaseURL != "https://home" {
 		t.Fatal("unknown tag falls back to home")
 	}
-	if c := ClientFor(context.Background(), home, nil, "abc-region-c"); c.BaseURL != "https://home" {
+	if c := ClientFor(context.Background(), home, nil, "sbx_37EWfWxhwVEGTT5BcjfE2L-region-c"); c.BaseURL != "https://home" {
 		t.Fatal("nil catalog -> home")
 	}
 }
@@ -211,13 +232,13 @@ func TestClientFor_refusesAPlainHTTPRegionAPIURL(t *testing.T) {
 	}}
 	home := api.New("https://home.example", "secret-key", "t")
 	// When a sandbox of each region is read.
-	err := ClientFor(context.Background(), home, cat, "abc-region-c").Do(context.Background(), http.MethodGet, "/sandboxes/abc-region-c", nil, nil, nil)
+	err := ClientFor(context.Background(), home, cat, "sbx_37EWfWxhwVEGTT5BcjfE2L-region-c").Do(context.Background(), http.MethodGet, "/sandboxes/sbx_37EWfWxhwVEGTT5BcjfE2L-region-c", nil, nil, nil)
 	// Then the public http one fails before any request, naming no URL or key.
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "regional API URL that does not use https")
 	require.NotContains(t, err.Error(), "192.0.2.1")
 	require.NotContains(t, err.Error(), "secret-key")
 	// And the loopback one is used.
-	require.NoError(t, ClientFor(context.Background(), home, cat, "abc-region-l").Do(context.Background(), http.MethodGet, "/sandboxes/abc-region-l", nil, nil, nil))
+	require.NoError(t, ClientFor(context.Background(), home, cat, "sbx_37EWfWxhwVEGTT5BcjfE2L-region-l").Do(context.Background(), http.MethodGet, "/sandboxes/sbx_37EWfWxhwVEGTT5BcjfE2L-region-l", nil, nil, nil))
 	require.Equal(t, int32(1), hits.Load())
 }

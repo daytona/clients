@@ -5,6 +5,7 @@ package workload
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -33,7 +34,21 @@ type ResolvedSandbox struct {
 	Raw api.Raw[gen.Sandbox]
 }
 
-func ResolveSandbox(ctx context.Context, home *api.Client, cache *CatalogCache, id string) (ResolvedSandbox, error) {
+// ResolveSandbox resolves a sandbox reference, an id or a name, to its detail
+// and the client of the region that serves it. A region tag is read only from
+// a sandbox id (regions.TagOf); a reference that is not one and that the home
+// API does not find is looked up by name through sandbox search.
+func ResolveSandbox(ctx context.Context, home *api.Client, cache *CatalogCache, ref string) (ResolvedSandbox, error) {
+	return resolveSandbox(ctx, home, cache, ref, true)
+}
+
+// ResolveSandboxID is ResolveSandbox for a reference that must be a sandbox
+// id: it never looks a name up.
+func ResolveSandboxID(ctx context.Context, home *api.Client, cache *CatalogCache, id string) (ResolvedSandbox, error) {
+	return resolveSandbox(ctx, home, cache, id, false)
+}
+
+func resolveSandbox(ctx context.Context, home *api.Client, cache *CatalogCache, id string, byName bool) (ResolvedSandbox, error) {
 	if tag := regions.TagOf(id); tag != "" {
 		cat, err := cache.Fetch(ctx, home)
 		if err != nil {
@@ -47,6 +62,17 @@ func ResolveSandbox(ctx context.Context, home *api.Client, cache *CatalogCache, 
 	resolved, err := fetchSandbox(ctx, home, id)
 	if err == nil || !isNotFound(err) {
 		return resolved, err
+	}
+
+	if byName && !regions.IsSandboxID(id) {
+		// Not an id, so no region's GET can find it: it is a name.
+		match, served, nameErr := findSandboxByName(ctx, home, id)
+		if served {
+			if nameErr != nil {
+				return ResolvedSandbox{}, nameErr
+			}
+			return resolveSandbox(ctx, home, cache, match, false)
+		}
 	}
 
 	cat, catErr := cache.Fetch(ctx, home)
@@ -144,6 +170,79 @@ func fetchSandbox(ctx context.Context, client *api.Client, id string) (ResolvedS
 		return ResolvedSandbox{}, err
 	}
 	return ResolvedSandbox{Client: client, Detail: detail.V, Raw: detail}, nil
+}
+
+// findSandboxByName returns the id of the one live sandbox named name, read
+// through sandbox search (exact match on the `name` label every named create
+// stamps, checked against the sandbox name). served is false when the
+// deployment does not serve search.
+func findSandboxByName(ctx context.Context, home *api.Client, name string) (id string, served bool, err error) {
+	labels, err := json.Marshal(map[string]string{"name": name})
+	if err != nil {
+		return "", true, err
+	}
+	var matches []gen.SandboxListItem
+	seen := map[string]struct{}{}
+	cursor := ""
+	for {
+		query := url.Values{"labels": {string(labels)}, "limit": {"100"}}
+		if cursor != "" {
+			query.Set("cursor", cursor)
+		}
+		var body json.RawMessage
+		if err := home.Do(ctx, http.MethodGet, "/sandboxes/search", query, nil, &body); err != nil {
+			if searchNotServed(err) {
+				return "", false, nil
+			}
+			return "", true, err
+		}
+		page, err := api.DecodePage[gen.SandboxListItem](body, "sandboxes")
+		if err != nil {
+			return "", true, fmt.Errorf("decode GET /sandboxes/search response: %w", err)
+		}
+		for _, item := range page.Items {
+			switch item.V.Status {
+			case "deleted", "deleting":
+				continue
+			}
+			if item.V.Name == name && item.V.Id != "" {
+				matches = append(matches, item.V)
+			}
+		}
+		if len(matches) > 1 || page.NextCursor == "" {
+			break
+		}
+		if _, repeated := seen[page.NextCursor]; repeated {
+			return "", true, cerr.New(cerr.ExitFailure, "pagination cursor repeated: %q", page.NextCursor)
+		}
+		seen[page.NextCursor] = struct{}{}
+		cursor = page.NextCursor
+	}
+	switch len(matches) {
+	case 0:
+		return "", true, cerr.New(cerr.ExitNotFound, "no sandbox with id or name %q", name).
+			WithHint("`daytona sandbox list` shows your sandboxes; a new sandbox can take a few seconds to be found by name; check the selected --org/--project")
+	case 1:
+		return matches[0].Id, true, nil
+	}
+	ids := make([]string, 0, len(matches))
+	for _, match := range matches {
+		ids = append(ids, match.Id)
+	}
+	sort.Strings(ids)
+	return "", true, cerr.Usage("sandbox name %q is ambiguous: more than one sandbox has it (%s)", name, strings.Join(ids, ", ")).
+		WithHint("pass the sandbox id instead")
+}
+
+// searchNotServed reports whether a search request failed because the
+// deployment does not serve search.
+func searchNotServed(err error) bool {
+	var apiErr *api.APIError
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	return apiErr.Status == http.StatusNotFound ||
+		(apiErr.Status == http.StatusNotImplemented && apiErr.Code == api.CodeSearchNotConfigured)
 }
 
 func isNotFound(err error) bool {

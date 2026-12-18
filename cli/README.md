@@ -153,6 +153,14 @@ daytona billing portal-session --open
 daytona sandbox delete <id>
 ```
 
+A sandbox command takes the sandbox's id or its name (`--name` on create).
+A region is read only from a sandbox id (`sbx_<id>-<region>`); any other
+reference, hyphens included (`primes-sum`), is looked up by name through
+sandbox search, so a sandbox can take a few seconds after its create to be
+found by name. An unknown name exits 5 (`no sandbox with id or name …`), and a
+name that several live sandboxes share exits 2 and lists their ids. On a
+deployment without search, a name is looked up as an id in every region.
+
 ### Persistent Linux sandboxes
 
 `sandbox create --persistent` keeps disk across stop/start and memory plus

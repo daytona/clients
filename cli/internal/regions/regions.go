@@ -11,6 +11,7 @@ package regions
 import (
 	"context"
 	"fmt"
+	"math/big"
 	"net/http"
 	"sort"
 	"strings"
@@ -76,45 +77,89 @@ func BaseFor(r gen.Region, home string) string {
 	return normalizeBaseURL(home)
 }
 
-// TagOf returns the region suffix of an external sandbox id, or "" for a
-// bare UUID / untagged id.
-func TagOf(externalID string, catalogs ...*Catalog) string {
-	if looksLikeUUID(externalID) {
+// TagOf returns the region tag of a sandbox id (`[sbx_]<base58>-<region>`),
+// or "" for a UUID, an untagged id, or a reference that is not a sandbox id
+// (a sandbox name, which may well contain hyphens). The tag is everything
+// after the first '-': base58 has no '-', and region ids may contain one.
+// With a catalog, a tag the catalog does not list is "" too.
+func TagOf(ref string, catalogs ...*Catalog) string {
+	if !IsSandboxID(ref) || isUUID(ref) {
+		return ""
+	}
+	_, tag, found := strings.Cut(strings.TrimPrefix(ref, "sbx_"), "-")
+	if !found || tag == "" {
 		return ""
 	}
 	if len(catalogs) > 0 && catalogs[0] != nil {
-		longest := ""
-		for _, region := range catalogs[0].OrderedRegions() {
-			if strings.HasSuffix(externalID, "-"+region.Id) && len(region.Id) > len(longest) {
-				longest = region.Id
+		for _, region := range catalogs[0].Regions {
+			if region.Id == tag {
+				return tag
 			}
 		}
-		return longest
-	}
-	i := strings.LastIndexByte(externalID, '-')
-	if i < 0 || i == len(externalID)-1 {
 		return ""
 	}
-	return externalID[i+1:]
+	return tag
 }
 
-func looksLikeUUID(s string) bool {
-	if len(s) != 36 {
+// IsSandboxID reports whether ref has the shape of a sandbox id the API
+// accepts: a UUID (32 hex digits, hyphenated, braced or after "urn:uuid:"),
+// or base58 of 16 bytes with an optional `sbx_` prefix and region tag. Any
+// other reference can only be a sandbox name.
+func IsSandboxID(ref string) bool {
+	if isUUID(ref) {
+		return true
+	}
+	head, tag, found := strings.Cut(strings.TrimPrefix(ref, "sbx_"), "-")
+	if found && tag == "" {
 		return false
 	}
-	for i, ch := range s {
-		switch i {
-		case 8, 13, 18, 23:
-			if ch != '-' {
-				return false
-			}
-		default:
-			if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
-				return false
-			}
+	return isBase58UUID(head)
+}
+
+func isUUID(s string) bool {
+	switch {
+	case len(s) == 38 && s[0] == '{' && s[37] == '}':
+		s = s[1:37]
+	case len(s) == 45 && strings.HasPrefix(s, "urn:uuid:"):
+		s = s[9:]
+	}
+	switch len(s) {
+	case 32:
+		return isHex(s)
+	case 36:
+		return s[8] == '-' && s[13] == '-' && s[18] == '-' && s[23] == '-' &&
+			isHex(s[:8]+s[9:13]+s[14:18]+s[19:23]+s[24:])
+	}
+	return false
+}
+
+func isHex(s string) bool {
+	for _, ch := range s {
+		if !((ch >= '0' && ch <= '9') || (ch >= 'a' && ch <= 'f') || (ch >= 'A' && ch <= 'F')) {
+			return false
 		}
 	}
 	return true
+}
+
+const base58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+// isBase58UUID reports whether s is base58 of exactly 16 bytes.
+func isBase58UUID(s string) bool {
+	if s == "" || len(s) > 22 {
+		return false
+	}
+	value := new(big.Int)
+	base := big.NewInt(58)
+	for _, ch := range s {
+		digit := strings.IndexRune(base58Alphabet, ch)
+		if digit < 0 {
+			return false
+		}
+		value.Mul(value, base).Add(value, big.NewInt(int64(digit)))
+	}
+	leadingZeros := len(s) - len(strings.TrimLeft(s, "1"))
+	return leadingZeros+len(value.Bytes()) == 16
 }
 
 // ClientFor returns a client targeting the region that owns externalID: the

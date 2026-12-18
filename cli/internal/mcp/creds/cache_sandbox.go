@@ -111,7 +111,7 @@ func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string)
 			catalog = workload.NewCatalogCache()
 			s.catalogs.Set(org, catalog, time.Now().Add(10*time.Minute))
 		}
-		resolved, err := workload.ResolveSandbox(ctx, home, catalog, id)
+		resolved, err := workload.ResolveSandboxID(ctx, home, catalog, id)
 		if err != nil {
 			// CatalogCache memoizes errors too; those must not outlive this call.
 			s.catalogs.DeleteIf(org, func(current *workload.CatalogCache) bool { return current == catalog })

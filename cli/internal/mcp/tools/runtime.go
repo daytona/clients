@@ -58,7 +58,7 @@ func (r *Runtime) Resolve(ctx context.Context, id string) (workload.ResolvedSand
 	err := creds.Do(ctx, r.Credentials, func(c *api.Client) error {
 		cache := r.catalog()
 		var err error
-		resolved, err = workload.ResolveSandbox(ctx, c, cache, id)
+		resolved, err = workload.ResolveSandboxID(ctx, c, cache, id)
 		if err != nil {
 			r.forgetCatalog(cache)
 		}
