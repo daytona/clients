@@ -649,16 +649,20 @@ a project API key is refused (401).
 
 ### Secrets for code in a sandbox
 
-Environment variables set with `--env` (on `sandbox create`, `create-macos`,
-`create-gpu`, `exec` and `session create`) are visible to all code in the
-sandbox, and to anything that code logs or uploads. For a credential the
-sandbox's code sends to an HTTPS API, use a project secret instead: `secret
-set` stores the value (write-only: it is never returned) with the hosts it may
-be sent to, and `--secret` attaches it to a sandbox under an environment
-variable of the same name. That variable holds a placeholder: Daytona puts the
-real value in its place only in outbound HTTPS requests to the secret's
-allowed domains, so the value never enters the sandbox. Plain HTTP requests
-and other hosts do not get it.
+Environment variables hold their values in plain text inside the sandbox. A
+`--env` value on `sandbox create`, `create-macos` or `create-gpu` can be read
+by any code in the sandbox; one on `exec` or `session create` by that command
+or session and everything it starts. Anything that code logs or uploads can
+carry it too. For a credential the sandbox's code sends to an HTTPS API, use a
+project secret instead: `secret set` stores the value (write-only: it is never
+returned) with the hosts it may be sent to, and `--secret` attaches it to a
+sandbox under an environment variable of the same name. That variable holds a
+placeholder: Daytona puts the real value in its place only in outbound HTTPS
+requests to the secret's allowed domains, so the value never enters the
+sandbox. Plain HTTP requests and other hosts do not get it. List only the hosts
+that need the value in `--allowed-domain` (required when creating a secret): `'*'` lets the
+value reach any HTTPS host, including one that compromised code in the sandbox
+controls. A gb10 GPU sandbox takes no `--env` or `--secret` yet.
 
 ```sh
 printf '%s' "$GITHUB_TOKEN" | daytona secret set GITHUB_TOKEN --stdin --allowed-domain api.github.com
@@ -666,7 +670,8 @@ daytona sandbox create --image py312 --secret GITHUB_TOKEN
 daytona sandbox exec <id> --shell -- 'curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user'
 ```
 
-`sandbox secrets set` changes the secrets attached to a running Linux sandbox.
+`sandbox secrets set` replaces the secrets attached to a running sandbox, on
+the sandbox configurations that support runtime secret changes.
 
 ### Telemetry from code in a sandbox
 
@@ -1280,8 +1285,8 @@ never prompts:
   a name the platform reserves, among them every `DAYTONA_*` name other than
   `DAYTONA_API_URL`, `DAYTONA_OTEL_ENDPOINT` and `DAYTONA_DOCKER_START`
   (`DAYTONA_SANDBOX_TOKEN` included): the API refuses the create, naming the
-  key. `--env` values are visible to all code in the sandbox: pass credentials
-  for HTTPS APIs as [secrets](#secrets-for-code-in-a-sandbox).
+  key. Code in the sandbox can read `--env` values: pass credentials for HTTPS
+  APIs as [secrets](#secrets-for-code-in-a-sandbox).
 - Long operations wait for completion by default; `--no-wait` returns the
   accepted resource immediately. `sandbox create*`, `start`, `stop`, `pause`,
   `resume`, `fork` and `delete` print the sandbox as `sandbox get` does in both
