@@ -4,12 +4,33 @@
 // @ts-check
 /* eslint-disable no-useless-escape */
 
+import { Converter } from 'typedoc'
 import { MarkdownPageEvent } from 'typedoc-plugin-markdown'
+import ts from 'typescript'
 
 /**
  * @param {import('typedoc-plugin-markdown').MarkdownApplication} app
  */
 export function load(app) {
+  // TypeDoc resolves import aliases in extends clauses. Keep the source name
+  // when the resolved name would make a declaration appear to extend itself.
+  app.converter.on(Converter.EVENT_CREATE_DECLARATION, (context, reflection) => {
+    const bases = reflection.extendedTypes
+    if (!bases?.some((base) => base.type === 'reference' && base.name === reflection.name)) return
+
+    const declaration = context
+      .getSymbolFromReflection(reflection)
+      ?.declarations?.find((node) => ts.isClassDeclaration(node) || ts.isInterfaceDeclaration(node))
+    const clause = declaration?.heritageClauses?.find((clause) => clause.token === ts.SyntaxKind.ExtendsKeyword)
+    if (!clause || clause.types.length !== bases.length) return
+
+    bases.forEach((base, index) => {
+      if (base.type === 'reference' && base.name === reflection.name) {
+        base.name = clause.types[index].expression.getText()
+      }
+    })
+  })
+
   // --- TITLE HACK ---
   app.renderer.markdownHooks.on('page.begin', () => {
     // We'll add the title later in the END event
@@ -59,12 +80,11 @@ function transformContent(contents) {
   return [
     removeInternalLinks,
     escapePromiseSpecialCharacters,
-    transformExtendsSection,
     transformInheritedSections,
     transformParametersSection,
     transformReturnsSection,
     transformPropertiesSection,
-    transformExamplesSection,
+    transformSectionLabels,
     transformEnumSection,
     transformThrowsSection,
     transformTypeDeclarationSection,
@@ -187,54 +207,62 @@ function transformReturnsSection(contents) {
   )
 }
 
+// TypeDoc uses both Markdown headings and bold labels. A code sample may
+// contain either, and only a matching fence at least as long closes it.
+function* headingsOutsideFences(contents) {
+  const markers = /^ {0,3}(`{3,}|~{3,})(.*)$|^#{1,10}[ \t]+(.*)$|^\*\*[^*\n]+(?:\*\*:|:\*\*)[ \t]*$/gm
+  let fence = ''
+  for (const match of contents.matchAll(markers)) {
+    const [heading, delimiter, info, title] = match
+    if (fence) {
+      if (delimiter?.startsWith(fence) && !info.trim()) fence = ''
+    } else if (delimiter) {
+      fence = delimiter
+    } else {
+      yield { heading, title, index: match.index }
+    }
+  }
+}
+
 function transformPropertiesSection(contents) {
   contents = transformPropsOrTypeDeclaration(contents, 'Properties')
 
-  // Move Properties section right after each class/interface description
-  const sections = contents.split(/^## /gm)
-  const updatedSections = sections.map((section, i) => {
-    if (i === 0) return section // Skip content before first ##
-
-    const sectionLines = section.split('\n')
-    const classHeader = sectionLines[0].trim()
-    const body = sectionLines.slice(1).join('\n')
-
-    const propsMatch = body.match(/\*\*Properties\*\*:\s*\n\n([\s\S]*?)(?=\n###|\n\*\*|\n## |\n# |$)/)
-    if (!propsMatch) return '## ' + section
-
-    const fullPropsBlock = propsMatch[0]
-    const bodyWithoutProps = body.replace(fullPropsBlock, '').trim()
-
-    let descEnd = bodyWithoutProps.search(/\n{2,}(?=###|\*\*|$)|(?=^\s*$)/m)
-    if (descEnd === -1) {
-      const trimmed = bodyWithoutProps.trim()
-
-      if (!trimmed.includes('\n') && !trimmed.startsWith('#') && !trimmed.startsWith('**')) {
-        descEnd = bodyWithoutProps.length
-      }
-    }
-    let newBody
-
-    if (descEnd !== -1) {
-      const desc = bodyWithoutProps.slice(0, descEnd).trim()
-      const rest = bodyWithoutProps.slice(descEnd).trim()
-      newBody = `${desc}\n\n${fullPropsBlock}\n\n${rest}`
+  /** @type {{ start: number, descEnd?: number, propsStart?: number, propsEnd?: number }[]} */
+  const sections = [{ start: 0 }]
+  let section = sections[0]
+  for (const { heading, index } of headingsOutsideFences(contents)) {
+    if (heading.startsWith('## ')) {
+      section = { start: index }
+      sections.push(section)
     } else {
-      newBody = `${fullPropsBlock}\n\n${bodyWithoutProps}`
+      section.descEnd ??= index
+      if (section.propsStart !== undefined) section.propsEnd ??= index
+      else if (heading.trimEnd() === '**Properties**:') section.propsStart = index
     }
+  }
 
-    return `## ${classHeader}\n\n${newBody.trim()}`
-  })
+  return sections
+    .map(({ start, descEnd, propsStart, propsEnd }, i) => {
+      const end = sections[i + 1]?.start ?? contents.length
+      if (i === 0 || propsStart === undefined) return contents.slice(start, end)
 
-  return updatedSections.join('\n')
+      const description = contents.slice(start, descEnd).trimEnd()
+      const properties = contents.slice(propsStart, propsEnd ?? end).trimEnd()
+      const rest = (contents.slice(descEnd, propsStart) + contents.slice(propsEnd ?? end, end)).trim()
+      return `${description}\n\n${properties}\n\n${rest}`.trimEnd() + '\n'
+    })
+    .join('\n')
 }
 
-function transformExamplesSection(contents) {
-  return contents.replace(/^#{1,10}\s*(Example|Examples)$/gm, '**$1:**')
-}
-
-function transformExtendsSection(contents) {
-  return contents.replace(/^#{1,10}\s*(Extends)$/gm, '**$1:**')
+function transformSectionLabels(contents) {
+  let result = ''
+  let start = 0
+  for (const { heading, title, index } of headingsOutsideFences(contents)) {
+    if (title !== 'Example' && title !== 'Examples' && title !== 'Extends') continue
+    result += contents.slice(start, index) + `**${title}:**`
+    start = index + heading.length
+  }
+  return result + contents.slice(start)
 }
 
 function transformInheritedSections(contents) {

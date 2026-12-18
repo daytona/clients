@@ -11,7 +11,8 @@ import java.util.List;
 /**
  * Parameters for updating an existing organization-scoped Secret.
  *
- * <p>Omitted ({@code null}) fields are left unchanged.
+ * <p>Omitted ({@code null}) value, description, and hosts fields are left unchanged.
+ * An explicit empty {@code hosts} list removes host restrictions.
  */
 public class UpdateSecretParams {
     private String value;
@@ -49,16 +50,18 @@ public class UpdateSecretParams {
     /**
      * Returns the hosts the Secret value may be sent to.
      *
-     * <p>Same constraints as {@link CreateSecretParams#getHosts()}.
+     * <p>Same constraints as {@link CreateSecretParams#getHosts()}. An omitted ({@code null}) list
+     * leaves host restrictions unchanged. A supplied list replaces the allowed hosts; an empty
+     * list removes host restrictions.
      *
-     * @return allowed hosts, or {@code null} to leave unchanged
+     * @return replacement allowed hosts, or {@code null} to leave unchanged
      */
     public List<String> getHosts() { return hosts; }
 
     /**
      * Sets the hosts the Secret value may be sent to.
      *
-     * @param hosts allowed hosts
+     * @param hosts replacement allowed hosts; {@code null} leaves restrictions unchanged, an empty list removes them
      */
     public void setHosts(List<String> hosts) { this.hosts = hosts; }
 }

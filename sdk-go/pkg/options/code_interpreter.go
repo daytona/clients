@@ -35,8 +35,8 @@ func WithCustomContext(contextID string) func(*RunCode) {
 //
 // Example:
 //
-//	channels, err := sandbox.CodeInterpreter.RunCode(ctx, "import os; print(os.environ['API_KEY'])",
-//	    options.WithEnv(map[string]string{"API_KEY": "secret"}),
+//	channels, err := sandbox.CodeInterpreter.RunCode(ctx, "import os; print(os.environ['APP_MODE'])",
+//	    options.WithEnv(map[string]string{"APP_MODE": "development"}),
 //	)
 func WithEnv(env map[string]string) func(*RunCode) {
 	return func(opts *RunCode) {
