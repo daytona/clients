@@ -12,6 +12,9 @@ RSpec.describe Daytona::ApiSuppliedUrl do
     [
       ['https://proxy.app.daytona.io/toolbox', 'https://api.example', true],
       ['HTTPS://proxy.example/toolbox', 'https://api.example', true],
+      ['https://xn--bcher-kva.example/toolbox', 'https://api.example', true],
+      # Ruby's URI parser, which builds the toolbox client, cannot read a Unicode host: refused, not used.
+      ['https://bücher.example/toolbox', 'https://api.example', false],
       ['http://127.0.0.1:4000/toolbox', 'https://api.example', true],
       ['http://localhost:4000/toolbox', 'https://api.example', true],
       ['http://LOCALHOST/toolbox', 'https://api.example', true],

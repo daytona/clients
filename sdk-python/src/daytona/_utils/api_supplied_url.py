@@ -48,7 +48,7 @@ def api_supplied_url_allowed(url: str, api_url: str | None) -> bool:
         sent_to = parse_url(url).host
     except (ValueError, LocationParseError):
         return False
-    if not host or (sent_to or "").strip("[]").lower() != host:
+    if not host or (sent_to or "").strip("[]").lower() != _ascii_host(host):
         return False
     if scheme == "https":
         return True
@@ -60,6 +60,17 @@ def api_supplied_url_allowed(url: str, api_url: str | None) -> bool:
         return api_url is not None and urlsplit(api_url).scheme.lower() == "http"
     except ValueError:
         return False
+
+
+def _ascii_host(host: str) -> str | None:
+    """``host`` as urllib3 sends it: an internationalized name IDNA-encoded, or ``None`` when it has no
+    such form (then the URL is refused)."""
+    if host.isascii():
+        return host
+    try:
+        return host.encode("idna").decode("ascii")
+    except UnicodeError:
+        return None
 
 
 def api_url_of(api: object) -> str | None:

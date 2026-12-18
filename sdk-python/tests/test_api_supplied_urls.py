@@ -34,6 +34,9 @@ PUBLIC_HTTP = "http://192.0.2.1/toolbox"
     [
         ("https://proxy.app.daytona.io/toolbox", HTTPS_API, True),
         ("HTTPS://proxy.example/toolbox", HTTPS_API, True),
+        ("https://bücher.example/toolbox", HTTPS_API, True),
+        ("https://xn--bcher-kva.example/toolbox", HTTPS_API, True),
+        ("http://bücher.example/toolbox", HTTPS_API, False),
         ("http://127.0.0.1:4000/toolbox", HTTPS_API, True),
         ("http://localhost:4000/toolbox", HTTPS_API, True),
         ("http://LOCALHOST/toolbox", HTTPS_API, True),

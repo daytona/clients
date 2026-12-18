@@ -28,6 +28,9 @@ func TestAPISuppliedURLAllowed(t *testing.T) {
 	}{
 		{"https://proxy.app.daytona.io/toolbox", httpsAPI, true},
 		{"HTTPS://proxy.example/toolbox", httpsAPI, true},
+		{"https://bücher.example/toolbox", httpsAPI, true},
+		{"https://xn--bcher-kva.example/toolbox", httpsAPI, true},
+		{"http://bücher.example/toolbox", httpsAPI, false},
 		{"http://127.0.0.1:4000/toolbox", httpsAPI, true},
 		{"http://localhost:4000/toolbox", httpsAPI, true},
 		{"http://LOCALHOST/toolbox", httpsAPI, true},

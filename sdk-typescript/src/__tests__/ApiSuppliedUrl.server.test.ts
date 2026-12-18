@@ -103,6 +103,9 @@ describe('apiSuppliedUrlAllowed', () => {
   it.each([
     ['https://proxy.app.daytona.io/toolbox', 'https://app.daytona.io/api', true],
     ['HTTPS://proxy.example/toolbox', 'https://api.example', true],
+    ['https://bücher.example/toolbox', 'https://api.example', true],
+    ['https://xn--bcher-kva.example/toolbox', 'https://api.example', true],
+    ['http://bücher.example/toolbox', 'https://api.example', false],
     ['http://127.0.0.1:4000/toolbox', 'https://api.example', true],
     ['http://localhost:4000/toolbox', 'https://api.example', true],
     ['http://LOCALHOST/toolbox', 'https://api.example', true],
