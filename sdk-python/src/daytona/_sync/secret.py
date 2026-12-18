@@ -13,10 +13,13 @@ from ..common.secret import CreateSecretParams, ListSecretsResponse, Secret, Upd
 class SecretService:
     """Service for managing organization-scoped Daytona Secrets.
 
-    Can be used to create, list, get, update and delete Secrets. Secrets can be mounted into
-    Sandboxes as environment variables by referencing them via the ``secrets`` field on the
-    create-sandbox parameters. The Sandbox only ever sees the Secret's opaque placeholder; the
-    real value is substituted at the network egress layer for the Secret's allowed hosts.
+    Can be used to create, list, get, update and delete Secrets. Provision Secrets from a trusted
+    host or the dashboard, and keep Daytona client credentials on the trusted host, not in the Sandbox.
+    Mount existing organization Secret names through the create-sandbox ``secrets`` field.
+    The Sandbox receives opaque placeholders, substituted only in HTTPS request headers to
+    allowed hosts. Secrets created with omitted or empty ``hosts`` permit any HTTPS destination.
+    Set a narrow list of exact provider hostnames for every Secret. See ``Secret`` for supported
+    transports and host restrictions.
     """
 
     def __init__(self, secret_api: SecretApi):
@@ -153,7 +156,7 @@ class SecretService:
                 "secret-id",
                 UpdateSecretParams(
                     value="sk-ant-new-value",
-                    hosts=["api.anthropic.com", "*.anthropic.com"],
+                    hosts=["api.anthropic.com"],
                 ),
             )
             ```
