@@ -45,8 +45,8 @@ func TestParseHelpers_rejectBadInput(t *testing.T) {
 
 func TestResolveSandbox_prefersTaggedRegion(t *testing.T) {
 	regional := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		assert.Equal(t, "/sandboxes/sbx-region-a", r.URL.Path)
-		_, _ = w.Write([]byte(`{"class":"linux","spot":false,"cpu":1,"id":"sbx-region-a","image":{"id":"img_123","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"memory_mib":512,"name":"box","port_map":[],"region_id":"region-a","disk_mib":1024,"status":"running","toolbox_proxy_url":"https://tb.example","cores_max":1}`))
+		assert.Equal(t, "/sandboxes/sbx_37EWfWxhwVEGTT5BcjfE2L-region-a", r.URL.Path)
+		_, _ = w.Write([]byte(`{"class":"linux","spot":false,"cpu":1,"id":"sbx_37EWfWxhwVEGTT5BcjfE2L-region-a","image":{"id":"img_123","name":"python:3.12"},"labels":{},"lifecycle_policy":{},"memory_mib":512,"name":"box","port_map":[],"region_id":"region-a","disk_mib":1024,"status":"running","toolbox_proxy_url":"https://tb.example","cores_max":1}`))
 	}))
 	defer regional.Close()
 	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -54,7 +54,7 @@ func TestResolveSandbox_prefersTaggedRegion(t *testing.T) {
 		_, _ = w.Write([]byte(`{"regions":[{"id":"region-a","name":"Region A","available":true,"api_base_url":"` + regional.URL + `"}],"default_region_id":null,"default_region_pinned":false}`))
 	}))
 	defer home.Close()
-	resolved, err := ResolveSandbox(context.Background(), api.New(home.URL, "k", "test"), NewCatalogCache(), "sbx-region-a")
+	resolved, err := ResolveSandbox(context.Background(), api.New(home.URL, "k", "test"), NewCatalogCache(), "sbx_37EWfWxhwVEGTT5BcjfE2L-region-a")
 	require.NoError(t, err)
 	require.Equal(t, regional.URL, resolved.Client.BaseURL)
 	require.Equal(t, "region-a", resolved.Detail.RegionId)

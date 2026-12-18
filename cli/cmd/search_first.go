@@ -20,16 +20,7 @@ import (
 // deployment does not serve search: 501 SEARCH_NOT_CONFIGURED, or 404 from an
 // API that predates the route. A 503 SEARCH_UNAVAILABLE (search configured but
 // down) is not: it stays an error.
-func searchNotServed(err error) bool {
-	var apiErr *api.APIError
-	if !errors.As(err, &apiErr) {
-		return false
-	}
-	if apiErr.Status == http.StatusNotFound {
-		return true
-	}
-	return apiErr.Status == http.StatusNotImplemented && apiErr.Code == "SEARCH_NOT_CONFIGURED"
-}
+func searchNotServed(err error) bool { return api.SearchNotServed(err) }
 
 // searchProbe remembers, for one command, that the deployment does not serve
 // search, so the pages after the first go straight to the list route.

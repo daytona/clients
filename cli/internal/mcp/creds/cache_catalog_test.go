@@ -35,9 +35,9 @@ func TestSandboxRetriesCatalogAfterFailedFetch(t *testing.T) {
 						return
 					}
 					_, _ = io.WriteString(w, `{"regions":[{"id":"east"}]}`)
-				case "/sandboxes/s1-east":
-					_, _ = io.WriteString(w, `{"id":"s1-east","class":"linux","status":"running","region_id":"east","toolbox_proxy_url":"https://proxy.example.test"}`)
-				case "/sandboxes/s1-east/access-token":
+				case "/sandboxes/sbx_37EWfWxhwVEGTT5BcjfE2L-east":
+					_, _ = io.WriteString(w, `{"id":"sbx_37EWfWxhwVEGTT5BcjfE2L-east","class":"linux","status":"running","region_id":"east","toolbox_proxy_url":"https://proxy.example.test"}`)
+				case "/sandboxes/sbx_37EWfWxhwVEGTT5BcjfE2L-east/access-token":
 					_, _ = fmt.Fprintf(w, `{"access_token":"sandbox","expires_at":%q}`, time.Now().Add(time.Hour).Format(time.RFC3339))
 				default:
 					t.Errorf("unexpected %s", req.URL.Path)
@@ -50,7 +50,7 @@ func TestSandboxRetriesCatalogAfterFailedFetch(t *testing.T) {
 			defer cancel()
 			failed := make(chan error, 1)
 			go func() {
-				_, err := profile.Sandbox(ctx, "s1-east")
+				_, err := profile.Sandbox(ctx, "sbx_37EWfWxhwVEGTT5BcjfE2L-east")
 				failed <- err
 			}()
 			<-started
@@ -60,7 +60,7 @@ func TestSandboxRetriesCatalogAfterFailedFetch(t *testing.T) {
 			require.Error(t, <-failed)
 
 			// When: a healthy caller resolves the same sandbox immediately.
-			access, err := profile.Sandbox(t.Context(), "s1-east")
+			access, err := profile.Sandbox(t.Context(), "sbx_37EWfWxhwVEGTT5BcjfE2L-east")
 
 			// Then: the failed request has not poisoned routing for ten minutes.
 			require.NoError(t, err)

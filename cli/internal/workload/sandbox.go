@@ -5,6 +5,7 @@ package workload
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -12,6 +13,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -33,7 +35,21 @@ type ResolvedSandbox struct {
 	Raw api.Raw[gen.Sandbox]
 }
 
-func ResolveSandbox(ctx context.Context, home *api.Client, cache *CatalogCache, id string) (ResolvedSandbox, error) {
+// ResolveSandbox resolves a sandbox reference, an id or a name, to its detail
+// and the client of the region that serves it. A region tag is read only from
+// a sandbox id (regions.TagOf); a reference that is not one and that the home
+// API does not find is looked up by name through sandbox search.
+func ResolveSandbox(ctx context.Context, home *api.Client, cache *CatalogCache, ref string) (ResolvedSandbox, error) {
+	return resolveSandbox(ctx, home, cache, ref, true)
+}
+
+// ResolveSandboxID is ResolveSandbox for a reference that must be a sandbox
+// id: it never looks a name up.
+func ResolveSandboxID(ctx context.Context, home *api.Client, cache *CatalogCache, id string) (ResolvedSandbox, error) {
+	return resolveSandbox(ctx, home, cache, id, false)
+}
+
+func resolveSandbox(ctx context.Context, home *api.Client, cache *CatalogCache, id string, byName bool) (ResolvedSandbox, error) {
 	if tag := regions.TagOf(id); tag != "" {
 		cat, err := cache.Fetch(ctx, home)
 		if err != nil {
@@ -47,6 +63,17 @@ func ResolveSandbox(ctx context.Context, home *api.Client, cache *CatalogCache, 
 	resolved, err := fetchSandbox(ctx, home, id)
 	if err == nil || !isNotFound(err) {
 		return resolved, err
+	}
+
+	if byName && !regions.IsSandboxID(id) {
+		// Not an id, so no region's GET can find it: it is a name.
+		match, served, nameErr := findSandboxByName(ctx, home, id)
+		if served {
+			if nameErr != nil {
+				return ResolvedSandbox{}, nameErr
+			}
+			return resolveSandbox(ctx, home, cache, match, false)
+		}
 	}
 
 	cat, catErr := cache.Fetch(ctx, home)
@@ -144,6 +171,91 @@ func fetchSandbox(ctx context.Context, client *api.Client, id string) (ResolvedS
 		return ResolvedSandbox{}, err
 	}
 	return ResolvedSandbox{Client: client, Detail: detail.V, Raw: detail}, nil
+}
+
+// nameSearchRetries are the pauses before a name search that found nothing
+// is read again: a sandbox becomes searchable shortly after its create, and
+// "create, then use it by name" is the usual flow.
+var nameSearchRetries = []time.Duration{time.Second, time.Second}
+
+// findSandboxByName returns the id of the one sandbox named name that is not
+// deleted or being deleted, read through sandbox search. served is false when
+// the deployment does not serve search.
+func findSandboxByName(ctx context.Context, home *api.Client, name string) (id string, served bool, err error) {
+	for attempt := 0; ; attempt++ {
+		matches, served, err := searchSandboxName(ctx, home, name)
+		if !served || err != nil {
+			return "", served, err
+		}
+		if len(matches) == 0 && attempt < len(nameSearchRetries) {
+			select {
+			case <-ctx.Done():
+				return "", true, cerr.FromContext(ctx)
+			case <-time.After(nameSearchRetries[attempt]):
+			}
+			continue
+		}
+		switch len(matches) {
+		case 0:
+			return "", true, cerr.New(cerr.ExitNotFound, "no sandbox with id or name %q", name).
+				WithHint("`daytona sandbox list` shows your sandboxes; check the selected --org/--project")
+		case 1:
+			return matches[0], true, nil
+		}
+		sort.Strings(matches)
+		return "", true, cerr.Usage("sandbox name %q is ambiguous: %d sandboxes have it (%s)", name, len(matches), strings.Join(matches, ", ")).
+			WithHint("pass the sandbox id instead")
+	}
+}
+
+// searchSandboxName returns the ids of every sandbox named exactly name that
+// is not deleted or being deleted. It searches by name prefix (every sandbox
+// has a name, generated when the create gave none, while only a named create
+// adds the `name` label) sorted by name, so the exact matches come first and
+// the walk stops at the first longer name.
+func searchSandboxName(ctx context.Context, home *api.Client, name string) (ids []string, served bool, err error) {
+	seen := map[string]struct{}{}
+	cursor := ""
+	for {
+		query := url.Values{"name_prefix": {name}, "sort": {"name"}, "order": {"asc"}, "limit": {"200"}}
+		if cursor != "" {
+			query.Set("cursor", cursor)
+		}
+		var body json.RawMessage
+		if err := home.Do(ctx, http.MethodGet, "/sandboxes/search", query, nil, &body); err != nil {
+			if api.SearchNotServed(err) {
+				return nil, false, nil
+			}
+			return nil, true, err
+		}
+		page, err := api.DecodePage[gen.SandboxListItem](body, "sandboxes")
+		if err != nil {
+			return nil, true, fmt.Errorf("decode GET /sandboxes/search response: %w", err)
+		}
+		for _, item := range page.Items {
+			if item.V.Name != name {
+				if item.V.Name > name {
+					return ids, true, nil
+				}
+				continue
+			}
+			switch item.V.Status {
+			case "deleted", "deleting":
+				continue
+			}
+			if item.V.Id != "" {
+				ids = append(ids, item.V.Id)
+			}
+		}
+		if page.NextCursor == "" {
+			return ids, true, nil
+		}
+		if _, repeated := seen[page.NextCursor]; repeated {
+			return nil, true, cerr.New(cerr.ExitFailure, "pagination cursor repeated: %q", page.NextCursor)
+		}
+		seen[page.NextCursor] = struct{}{}
+		cursor = page.NextCursor
+	}
 }
 
 func isNotFound(err error) bool {

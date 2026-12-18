@@ -153,6 +153,21 @@ daytona billing portal-session --open
 daytona sandbox delete <id>
 ```
 
+A sandbox command takes the sandbox's id or its name (`--name` on create, or
+the generated name `sandbox list` shows). A sandbox id is a UUID, or
+`sbx_<id>` with or without the `sbx_` prefix and a `-<region>` tag
+(`sbx_<id>-us-east-iad-2`), and a region is read only from that tag. Any
+other reference, hyphens included (`primes-sum`), is looked up by name
+through sandbox search, among the sandboxes that are not deleted or being
+deleted (failed ones included, so they can be inspected and deleted by name).
+A new sandbox can take a moment to be found by name, so a name search that
+finds nothing is read again for about two seconds. Then an unknown name
+exits 5 (`no sandbox with id or name …`), and a name that several sandboxes
+share exits 2 and lists every id. A name shaped like a sandbox id (a UUID, or
+32 hex digits) is always read as an id, as the API reads it. On a deployment
+without search, a name is looked up as an id in every region, and an unknown
+one exits 5 with the API's not-found message.
+
 ### Persistent Linux sandboxes
 
 `sandbox create --persistent` keeps disk across stop/start and memory plus

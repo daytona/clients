@@ -24,10 +24,10 @@ func TestHostedRegionalSandboxRebindsScopedAPITransport(t *testing.T) {
 	var reads, mints atomic.Int32
 	regional := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case "/sandboxes/s1-r1":
+		case "/sandboxes/sbx_37EWfWxhwVEGTT5BcjfE2L-r1":
 			reads.Add(1)
-			_, _ = io.WriteString(w, `{"id":"s1-r1","class":"linux","status":"running","toolbox_proxy_url":"https://proxy.example.test"}`)
-		case "/sandboxes/s1-r1/access-token":
+			_, _ = io.WriteString(w, `{"id":"sbx_37EWfWxhwVEGTT5BcjfE2L-r1","class":"linux","status":"running","toolbox_proxy_url":"https://proxy.example.test"}`)
+		case "/sandboxes/sbx_37EWfWxhwVEGTT5BcjfE2L-r1/access-token":
 			mints.Add(1)
 			_, _ = fmt.Fprintf(w, `{"access_token":"sandbox","expires_at":%q}`, time.Now().Add(time.Hour).Format(time.RFC3339))
 		default:
@@ -60,7 +60,7 @@ func TestHostedRegionalSandboxRebindsScopedAPITransport(t *testing.T) {
 	provider, _, err := a.Authenticate(t.Context(), AuthenticationRequest{Bearer: "dtn_test", Caller: caller})
 	require.NoError(t, err)
 	// When.
-	access, err := provider.Sandbox(t.Context(), "s1-r1")
+	access, err := provider.Sandbox(t.Context(), "sbx_37EWfWxhwVEGTT5BcjfE2L-r1")
 	// Then.
 	require.NoError(t, err)
 	require.Equal(t, regional.URL, access.APIBase)
