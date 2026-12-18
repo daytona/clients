@@ -1,0 +1,18 @@
+sdk-go/README.md
+  h_e7759ddd73fa65 422
+sdk-go/network_policy.go
+  h_e7759ddd73fa65 87-89
+sdk-python/README.md
+  h_e7759ddd73fa65 1658-1661
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4afd8760e559f4bbec7031cb478fcce3cc67905c",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+changelog.d/cli-sandbox-name-with-hyphen.fixed.md
+  h_e7759ddd73fa65 6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a6c929a586c630bfa76c1aac5947b5a93e7088f9",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
