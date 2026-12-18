@@ -128,7 +128,8 @@ func TestRuntimeStoppedMacStartRequiresLiveRegionalReservation(t *testing.T) {
 				}
 				reservation := strings.Replace(runtimeReservation, `"status":"active"`, `"status":"`+tc.status+`"`, 1)
 				reservation = strings.Replace(reservation, `"region_id":"earth"`, `"region_id":"`+tc.region+`"`, 1)
-				return runtimeReply{status: 200, body: `{"reservations":[` + reservation + `]}`}
+				item := strings.TrimSuffix(reservation, "}") + `,"cursor":"row-cursor"}`
+				return runtimeReply{status: 200, body: `{"reservations":[` + item + `]}`}
 			})
 			deps := &runtimeDeps{regional: upstream.client(), kind: "api_key", writes: true,
 				detail: gen.Sandbox{Class: "macos", Status: "stopped", RegionId: "earth"}}
