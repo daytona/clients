@@ -809,7 +809,8 @@ TypeScript tool).
     `allowedDomains` / `ifNotExists`, `registries.set()`'s `username` / `kind`, the
     reservations' `region`,
     `createBulk()`'s `count`,
-    `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;
+    `ports.expose()`'s `public`, `sandbox.volumes.pull()`'s `requestId` and
+    `createProcessExitAction()`'s `pid`, `action` and `delaySeconds`;
   - the client configuration (root and v2 `DaytonaConfig`, nested
     `SandboxEventsConfig` included): `null` is unset for every optional
     field, as Python's `None` (`apiKey: null` leaves `DAYTONA_API_KEY` to

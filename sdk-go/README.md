@@ -391,6 +391,41 @@ link, err := sandbox.Ports().SignedPreviewLink(ctx, 8080,
 
 Pass `nil` options or zero `ExpiresIn` for the server's default lifetime.
 
+**Delete a sandbox when its job ends.** `CreateProcessExitAction` deletes,
+stops or pauses the sandbox when one of its processes exits, after `Delay` (a
+whole number of seconds, at most 24 hours). It is armed with the client's
+credential, from outside the sandbox, so no credential is placed inside it. A
+CI or batch job can start its work and return; the sandbox goes away when the
+work ends, with no external reaper or idle timeout:
+
+```go
+job, err := sandbox.Process().Start(ctx, "./run-tests.sh",
+	&daytona.ProcessStartOptions{KeepLogs: daytona.ProcessKeepLogsUntilCleanup})
+if err != nil {
+	return err
+}
+info, err := job.Get(ctx)
+if err != nil {
+	return err
+}
+armed, err := sandbox.CreateProcessExitAction(ctx, &daytona.CreateProcessExitActionOptions{
+	PID: *info.PID, Action: daytona.ProcessExitActionDelete, Delay: time.Minute,
+})
+```
+
+A sandbox holds one process exit action at a time; arming another returns
+`ErrConflict`. `GetProcessExitAction` reports `Status` (`unset`, `armed` or
+`fired`), `ID`, `PID`, `Action`, `Delay` and `CreatedAt`.
+`CancelProcessExitAction(ctx, &daytona.IfMatchOptions{IfMatch: armed.ID})`
+cancels it before it fires: another action armed since returns
+`ErrStaleProcessExitAction` and stays armed, none armed `ErrNotFound`, and one
+that has fired `ErrConflict`. The process is tracked by its identity, so a later
+process that reuses the PID does not keep the action from firing. A PID that is
+not a running process returns `ErrBadRequest`; a sandbox that is not running or
+does not support process exit actions returns `ErrConflict`. `delete` actions,
+and cancelling them, also need the permission to delete the sandbox; stop and
+pause need a persistent sandbox (pause: Linux, without volumes).
+
 **Delegated access and Sandbox MCP.** `CreateAccessToken` mints a credential
 for one sandbox without changing the handle's own authentication. For an
 agent framework, use:

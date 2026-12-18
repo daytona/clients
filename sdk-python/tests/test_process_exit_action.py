@@ -1,0 +1,234 @@
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+from typing import Any
+
+import pytest
+from _handles import lazy_sandbox
+from network_policy_test_server import FakeApi, PlannedResponse, json_body
+from test_core import _config_at
+
+from daytona.v2 import (
+    BadRequestError,
+    ConflictError,
+    DaytonaError,
+    NotFoundError,
+    PreconditionFailedError,
+    ProcessExitAction,
+    codes,
+)
+from daytona.v2._sync import Daytona
+from daytona.v2.daytona import AsyncDaytona
+
+pytestmark = pytest.mark.anyio
+
+ARM_ID = "0123456789abcdef0123456789abcdef"
+ARMED: dict[str, Any] = {
+    "id": ARM_ID,
+    "pid": 4242,
+    "action": "delete",
+    "delay_seconds": 30,
+    "status": "armed",
+    "created_at": "2026-12-18T08:00:00Z",
+}
+UNSET: dict[str, Any] = {
+    "id": None,
+    "pid": None,
+    "action": None,
+    "delay_seconds": None,
+    "status": "unset",
+    "created_at": None,
+}
+
+
+async def test_create_posts_the_process_and_action_and_returns_the_armed_action() -> None:
+    with FakeApi([PlannedResponse(201, ARMED, headers={"ETag": f'"{ARM_ID}"'})]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            armed = await lazy_sandbox(client, "sbx").create_process_exit_action(
+                pid=4242, action="delete", delay_seconds=30
+            )
+        finally:
+            await client.close()
+
+    request = api.requests[0]
+    assert (request.method, request.path) == ("POST", "/sandboxes/sbx/process-exit-action")
+    assert json_body(request) == {"pid": 4242, "action": "delete", "delay_seconds": 30}
+    assert armed == ProcessExitAction(
+        status="armed",
+        raw_status="armed",
+        id=ARM_ID,
+        pid=4242,
+        action="delete",
+        raw_action="delete",
+        delay_seconds=30,
+        created_at=datetime(2026, 12, 18, 8, 0, tzinfo=timezone.utc),
+    )
+
+
+async def test_get_reads_an_unset_action_with_every_other_field_none() -> None:
+    with FakeApi([PlannedResponse(200, UNSET)]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            current = await lazy_sandbox(client, "sbx").get_process_exit_action()
+        finally:
+            await client.close()
+
+    assert (api.requests[0].method, api.requests[0].path) == ("GET", "/sandboxes/sbx/process-exit-action")
+    assert current == ProcessExitAction(status="unset", raw_status="unset")
+
+
+async def test_get_keeps_values_this_release_does_not_know_on_the_raw_fields() -> None:
+    newer = {**ARMED, "action": "hibernate", "status": "cooling", "created_at": None}
+    with FakeApi([PlannedResponse(200, newer)]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            current = await lazy_sandbox(client, "sbx").get_process_exit_action()
+        finally:
+            await client.close()
+
+    assert (current.action, current.raw_action) == ("unknown", "hibernate")
+    assert (current.status, current.raw_status) == ("unknown", "cooling")
+    assert current.created_at is None
+
+
+@pytest.mark.parametrize(
+    ("body", "field"),
+    [
+        ({**ARMED, "status": None}, "status"),
+        ({k: v for k, v in ARMED.items() if k != "status"}, "status"),
+        ({**ARMED, "pid": "4242"}, "pid"),
+        ({**ARMED, "pid": 2**31}, "pid"),
+        ({**ARMED, "delay_seconds": -1}, "delay_seconds"),
+        ({**ARMED, "created_at": "yesterday"}, "created_at"),
+    ],
+)
+async def test_a_response_that_breaks_the_contract_is_a_bad_request(body: dict[str, Any], field: str) -> None:
+    with FakeApi([PlannedResponse(200, body)]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(BadRequestError) as exc:
+                await lazy_sandbox(client, "sbx").get_process_exit_action()
+        finally:
+            await client.close()
+
+    assert exc.value.source == "SDK"
+    assert field in str(exc.value)
+
+
+async def test_cancel_sends_the_action_id_as_if_match_and_reads_no_body() -> None:
+    with FakeApi([PlannedResponse(204, None)]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            result = await lazy_sandbox(client, "sbx").cancel_process_exit_action(if_match=ARM_ID)
+        finally:
+            await client.close()
+
+    request = api.requests[0]
+    assert result is None
+    assert (request.method, request.path) == ("DELETE", "/sandboxes/sbx/process-exit-action")
+    assert request.headers["If-Match"] == ARM_ID
+
+
+@pytest.mark.parametrize(
+    ("status", "code", "error"),
+    [
+        (412, "STALE_PROCESS_EXIT_ACTION", PreconditionFailedError),
+        (404, "NOT_FOUND", NotFoundError),
+        (409, "CONFLICT", ConflictError),
+    ],
+)
+async def test_cancel_refusals_raise_their_typed_errors(
+    status: int, code: str, error: type[DaytonaError]
+) -> None:
+    with FakeApi(
+        [PlannedResponse(status, {"code": code, "message": "refused", "source": "DAYTONA_API"})]
+    ) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(error) as exc:
+                await lazy_sandbox(client, "sbx").cancel_process_exit_action(if_match=ARM_ID)
+        finally:
+            await client.close()
+
+    assert exc.value.code == code
+
+
+def test_stale_process_exit_action_is_in_the_code_catalog() -> None:
+    assert "STALE_PROCESS_EXIT_ACTION" in codes.API_ERROR_CODES
+    assert codes.CODE_STATUS["STALE_PROCESS_EXIT_ACTION"] == 412
+
+
+@pytest.mark.parametrize(
+    ("kwargs", "message"),
+    [
+        ({"pid": 0, "action": "delete"}, "pid"),
+        ({"pid": -1, "action": "delete"}, "pid"),
+        ({"pid": 2**31, "action": "delete"}, "pid"),
+        ({"pid": True, "action": "delete"}, "pid"),
+        ({"pid": 1.0, "action": "delete"}, "pid"),
+        ({"pid": 1, "action": "restart"}, "action"),
+        ({"pid": 1, "action": "DELETE"}, "action"),
+        ({"pid": 1, "action": "delete", "delay_seconds": -1}, "delay_seconds"),
+        ({"pid": 1, "action": "delete", "delay_seconds": 86_401}, "delay_seconds"),
+        ({"pid": 1, "action": "delete", "delay_seconds": 1.5}, "delay_seconds"),
+        ({"pid": 1, "action": "delete", "delay_seconds": False}, "delay_seconds"),
+    ],
+)
+async def test_create_refuses_invalid_arguments_before_any_request(
+    kwargs: dict[str, Any], message: str
+) -> None:
+    with FakeApi([]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(BadRequestError) as exc:
+                await lazy_sandbox(client, "sbx").create_process_exit_action(**kwargs)
+        finally:
+            await client.close()
+
+    assert api.requests == []
+    assert exc.value.source == "SDK"
+    assert message in str(exc.value)
+
+
+@pytest.mark.parametrize("if_match", ["", None, 7, "id\r\nX-Injected: 1"])
+async def test_cancel_refuses_an_invalid_if_match_before_any_request(if_match: object) -> None:
+    with FakeApi([]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(BadRequestError):
+                await lazy_sandbox(client, "sbx").cancel_process_exit_action(if_match=if_match)  # type: ignore[arg-type]
+        finally:
+            await client.close()
+
+    assert api.requests == []
+
+
+def test_the_sync_client_arms_reads_and_cancels() -> None:
+    with (
+        FakeApi(
+            [
+                PlannedResponse(201, {**ARMED, "action": "stop", "delay_seconds": 0}),
+                PlannedResponse(200, {**ARMED, "action": "stop", "delay_seconds": 0}),
+                PlannedResponse(204, None),
+            ]
+        ) as api,
+        Daytona(_config_at(api.url, api_key="key")) as client,
+    ):
+        sandbox = lazy_sandbox(client, "sbx")
+        armed = sandbox.create_process_exit_action(pid=7, action="stop")
+        current = sandbox.get_process_exit_action()
+        assert armed.id is not None
+        sandbox.cancel_process_exit_action(if_match=armed.id)
+
+    assert current.action == "stop"
+    assert [(r.method, r.path) for r in api.requests] == [
+        ("POST", "/sandboxes/sbx/process-exit-action"),
+        ("GET", "/sandboxes/sbx/process-exit-action"),
+        ("DELETE", "/sandboxes/sbx/process-exit-action"),
+    ]
+    assert json_body(api.requests[0]) == {"pid": 7, "action": "stop", "delay_seconds": 0}
+    assert api.requests[2].headers["If-Match"] == ARM_ID

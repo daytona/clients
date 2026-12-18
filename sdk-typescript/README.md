@@ -1333,6 +1333,40 @@ await handle.wait()
 await handle.kill() // Linux with process containment: also stops the server
 ```
 
+### Process exit actions
+
+`sandbox.createProcessExitAction({ pid, action, delaySeconds })` deletes,
+stops or pauses the sandbox when one of its processes exits, after
+`delaySeconds` whole seconds (0 to 86400, default 0). The action is armed with
+the client's credential, from outside the sandbox, so no credential is placed
+inside it. A CI or batch job can start its work and return; the sandbox goes
+away when the work ends, with no external reaper or idle timeout:
+
+```ts
+const job = await sandbox.process.start('./run-tests.sh', { keepLogs: 'until_cleanup' })
+const { pid } = await job.get()
+const armed = await sandbox.createProcessExitAction({ pid: pid!, action: 'delete', delaySeconds: 60 })
+// Return now: once run-tests.sh exits and 60 seconds have passed, the sandbox
+// is deleted (the delay leaves time to read the job's logs).
+```
+
+A sandbox holds one process exit action at a time; arming another throws
+`ConflictError`. `getProcessExitAction()` returns a `ProcessExitAction`:
+`status` is `'unset'` (nothing armed; every other field is absent), `'armed'`
+(the process runs, or its delay has not passed) or `'fired'`, with `id`, `pid`,
+`action`, `delaySeconds` and `createdAt`. `cancelProcessExitAction({ ifMatch: armed.id! })`
+cancels it before it fires: another action armed since throws
+`PreconditionFailedError` (`STALE_PROCESS_EXIT_ACTION`) and stays armed, none
+armed throws `NotFoundError`, and one that has fired throws `ConflictError`.
+
+The process is tracked by its identity, so a later process that reuses the
+pid does not keep the action from firing. The sandbox must be running; a pid
+that is not a running process throws `BadRequestError`, and a sandbox that is
+not running or does not support process exit actions throws `ConflictError`.
+`delete` actions, and cancelling them, also need the permission to delete the
+sandbox; `stop` and `pause` need a persistent sandbox (`pause`: Linux, without
+volumes).
+
 ### Files
 
 All sandbox filesystem paths are absolute strings starting with `/`; relative

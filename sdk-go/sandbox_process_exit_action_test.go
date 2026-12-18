@@ -1,0 +1,211 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package daytona
+
+import (
+	"encoding/json"
+	"math"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/require"
+)
+
+const processExitActionID = "0123456789abcdef0123456789abcdef"
+
+func armedProcessExitAction() map[string]any {
+	return map[string]any{
+		"id": processExitActionID, "pid": 4242, "action": "delete", "delay_seconds": 30,
+		"status": "armed", "created_at": "2026-12-18T08:00:00Z",
+	}
+}
+
+func processExitActionResponse(t *testing.T, status int, body any) http.HandlerFunc {
+	t.Helper()
+	return func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(status)
+		writeJSON(t, w, body)
+	}
+}
+
+func TestCreateProcessExitActionSendsTheProcessAndAction(t *testing.T) {
+	// Given a sandbox whose API arms the action.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/process-exit-action": processExitActionResponse(t, http.StatusCreated, armedProcessExitAction()),
+	})
+	sandbox := newMutatorSandbox(t, fake)
+	// When a delete is armed on a process with a delay.
+	armed, err := sandbox.CreateProcessExitAction(t.Context(), &CreateProcessExitActionOptions{
+		PID: 4242, Action: ProcessExitActionDelete, Delay: 30 * time.Second,
+	})
+	// Then the body names them and the armed action comes back.
+	require.NoError(t, err)
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(fake.requests()[0].Body, &body))
+	require.Equal(t, map[string]any{"pid": float64(4242), "action": "delete", "delay_seconds": float64(30)}, body)
+	require.Equal(t, &ProcessExitAction{
+		Status: ProcessExitActionStatusArmed, RawStatus: "armed", ID: processExitActionID, PID: 4242,
+		Action: ProcessExitActionDelete, RawAction: "delete", Delay: 30 * time.Second,
+		CreatedAt: time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC),
+	}, armed)
+}
+
+func TestCreateProcessExitActionSendsAZeroDelayByDefault(t *testing.T) {
+	// Given
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/process-exit-action": processExitActionResponse(t, http.StatusCreated, armedProcessExitAction()),
+	})
+	sandbox := newMutatorSandbox(t, fake)
+	// When
+	_, err := sandbox.CreateProcessExitAction(t.Context(), &CreateProcessExitActionOptions{PID: 7, Action: ProcessExitActionStop})
+	// Then
+	require.NoError(t, err)
+	require.JSONEq(t, `{"pid":7,"action":"stop","delay_seconds":0}`, string(fake.requests()[0].Body))
+}
+
+func TestGetProcessExitActionReadsAnUnsetAction(t *testing.T) {
+	// Given a sandbox with nothing armed.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/sbx/process-exit-action": processExitActionResponse(t, http.StatusOK, map[string]any{
+			"id": nil, "pid": nil, "action": nil, "delay_seconds": nil, "status": "unset", "created_at": nil,
+		}),
+	})
+	sandbox := newMutatorSandbox(t, fake)
+	// When
+	current, err := sandbox.GetProcessExitAction(t.Context())
+	// Then every field but the status is zero.
+	require.NoError(t, err)
+	require.Equal(t, &ProcessExitAction{Status: ProcessExitActionStatusUnset, RawStatus: "unset"}, current)
+}
+
+func TestGetProcessExitActionKeepsUnknownValuesRaw(t *testing.T) {
+	// Given a newer API's action and status.
+	body := armedProcessExitAction()
+	body["action"], body["status"], body["created_at"] = "hibernate", "cooling", nil
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/sbx/process-exit-action": processExitActionResponse(t, http.StatusOK, body),
+	})
+	sandbox := newMutatorSandbox(t, fake)
+	// When
+	current, err := sandbox.GetProcessExitAction(t.Context())
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, ProcessExitActionKindUnknown, current.Action)
+	require.Equal(t, "hibernate", current.RawAction)
+	require.Equal(t, ProcessExitActionStatusUnknown, current.Status)
+	require.Equal(t, "cooling", current.RawStatus)
+	require.True(t, current.CreatedAt.IsZero())
+}
+
+func TestGetProcessExitActionRefusesAResponseThatBreaksTheContract(t *testing.T) {
+	for name, change := range map[string]func(map[string]any){
+		"no status":        func(body map[string]any) { delete(body, "status") },
+		"null status":      func(body map[string]any) { body["status"] = nil },
+		"string pid":       func(body map[string]any) { body["pid"] = "4242" },
+		"pid above int32":  func(body map[string]any) { body["pid"] = int64(math.MaxInt32) + 1 },
+		"negative delay":   func(body map[string]any) { body["delay_seconds"] = -1 },
+		"bad created_at":   func(body map[string]any) { body["created_at"] = "yesterday" },
+		"numeric action":   func(body map[string]any) { body["action"] = 1 },
+		"delay overflowed": func(body map[string]any) { body["delay_seconds"] = int64(math.MaxInt64) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			body := armedProcessExitAction()
+			change(body)
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx/process-exit-action": processExitActionResponse(t, http.StatusOK, body),
+			})
+			sandbox := newMutatorSandbox(t, fake)
+			// When
+			_, err := sandbox.GetProcessExitAction(t.Context())
+			// Then
+			require.ErrorIs(t, err, ErrBadRequest)
+		})
+	}
+}
+
+func TestCancelProcessExitActionSendsTheIDAsIfMatch(t *testing.T) {
+	// Given
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"DELETE /sandboxes/sbx/process-exit-action": func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusNoContent)
+		},
+	})
+	sandbox := newMutatorSandbox(t, fake)
+	// When
+	err := sandbox.CancelProcessExitAction(t.Context(), &IfMatchOptions{IfMatch: processExitActionID})
+	// Then
+	require.NoError(t, err)
+	require.Len(t, fake.requests(), 1)
+	require.Equal(t, processExitActionID, fake.requests()[0].Header.Get("If-Match"))
+}
+
+func TestCancelProcessExitActionRefusals(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+		want   error
+	}{
+		{http.StatusPreconditionFailed, CodeStaleProcessExitAction, ErrStaleProcessExitAction},
+		{http.StatusNotFound, "NOT_FOUND", ErrNotFound},
+		{http.StatusConflict, "CONFLICT", ErrConflict},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			// Given
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"DELETE /sandboxes/sbx/process-exit-action": processExitActionResponse(t, tc.status, map[string]string{
+					"code": tc.code, "source": "DAYTONA_API", "message": "refused",
+				}),
+			})
+			sandbox := newMutatorSandbox(t, fake)
+			// When
+			err := sandbox.CancelProcessExitAction(t.Context(), &IfMatchOptions{IfMatch: processExitActionID})
+			// Then the typed error comes back once, without a retry.
+			require.ErrorIs(t, err, tc.want)
+			require.Len(t, fake.requests(), 1)
+		})
+	}
+}
+
+func TestProcessExitActionArgumentsAreCheckedBeforeAnyRequest(t *testing.T) {
+	create := func(opts *CreateProcessExitActionOptions) func(*Sandbox) error {
+		return func(sandbox *Sandbox) error {
+			_, err := sandbox.CreateProcessExitAction(t.Context(), opts)
+			return err
+		}
+	}
+	cancel := func(opts *IfMatchOptions) func(*Sandbox) error {
+		return func(sandbox *Sandbox) error { return sandbox.CancelProcessExitAction(t.Context(), opts) }
+	}
+	for name, call := range map[string]func(*Sandbox) error{
+		"nil options":        create(nil),
+		"zero pid":           create(&CreateProcessExitActionOptions{PID: 0, Action: ProcessExitActionDelete}),
+		"negative pid":       create(&CreateProcessExitActionOptions{PID: -1, Action: ProcessExitActionDelete}),
+		"pid above int32":    create(&CreateProcessExitActionOptions{PID: math.MaxInt32 + 1, Action: ProcessExitActionDelete}),
+		"unknown action":     create(&CreateProcessExitActionOptions{PID: 1, Action: "restart"}),
+		"unknown sentinel":   create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionKindUnknown}),
+		"negative delay":     create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: -time.Second}),
+		"delay above a day":  create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: 24*time.Hour + time.Second}),
+		"fractional delay":   create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: 1500 * time.Millisecond}),
+		"nil cancel options": cancel(nil),
+		"empty if-match":     cancel(&IfMatchOptions{}),
+		"header injection":   cancel(&IfMatchOptions{IfMatch: "id\r\nX-Injected: 1"}),
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given
+			fake := newFakeServer(t, map[string]http.HandlerFunc{})
+			sandbox := newMutatorSandbox(t, fake)
+			// When
+			err := call(sandbox)
+			// Then
+			require.ErrorIs(t, err, ErrBadRequest)
+			var failure *Error
+			require.ErrorAs(t, err, &failure)
+			require.Equal(t, "SDK", failure.Source)
+			require.Empty(t, fake.requests())
+		})
+	}
+}

@@ -28,6 +28,8 @@ import { PortsService } from './Ports.js'
 import { SandboxVolumesService } from './SandboxVolumes.js'
 import { SandboxMcpService } from './SandboxMcp.js'
 import { parseSandboxSecretsResponse, serializeSandboxSecretsInput } from './SandboxSecrets.js'
+import { parseProcessExitAction, processExitActionBody } from './ProcessExitAction.js'
+import type { CreateProcessExitActionOptions, ProcessExitAction } from './ProcessExitAction.js'
 import { ProcessService, PtyService, WAIT_READ_SLACK_MS } from './Process.js'
 import { systemMetricsFromWire } from './toolboxModels.js'
 import { ReadRetry } from './readRetry.js'
@@ -1433,6 +1435,61 @@ export class Sandbox {
       headers: { 'If-Match': options.ifMatch, 'Content-Type': 'application/json' },
     })
     return parseNetworkPolicyResponse(response)
+  }
+
+  /**
+   * Delete, stop or pause this sandbox when one of its processes exits
+   * (`POST /sandboxes/{id}/process-exit-action`).
+   *
+   * `pid` is the id of a process running in the sandbox (`ProcessInfo.pid` of
+   * a started process); `delaySeconds` waits that many whole seconds (0 to
+   * 86400) after it exits before the action runs. The action is armed with
+   * this client's credential, from outside the sandbox: nothing is placed
+   * inside it. A `delete` action also needs the permission to delete the
+   * sandbox.
+   *
+   * A sandbox holds one process exit action at a time: arming another throws
+   * `ConflictError` (cancel the current one first). The sandbox must be
+   * running; one that is not, or that does not support process exit actions,
+   * throws `ConflictError` too, and a `pid` that is not a running process
+   * throws `BadRequestError`. The process is tracked by its identity, not its
+   * number: a later process that reuses the pid does not keep the action from
+   * firing.
+   */
+  public async createProcessExitAction(options: CreateProcessExitActionOptions): Promise<ProcessExitAction> {
+    const body = processExitActionBody(options)
+    if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    const response = await this.api.post<unknown>(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/process-exit-action`, body)
+    return parseProcessExitAction(response.data)
+  }
+
+  /**
+   * Read this sandbox's process exit action (`GET /sandboxes/{id}/process-exit-action`).
+   * `status` is `unset` when none is armed, `armed` while the process runs or
+   * its delay has not elapsed, and `fired` once the action is being run.
+   */
+  public async getProcessExitAction(): Promise<ProcessExitAction> {
+    if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    const response = await this.api.get<unknown>(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/process-exit-action`)
+    return parseProcessExitAction(response.data)
+  }
+
+  /**
+   * Cancel this sandbox's process exit action before it fires
+   * (`DELETE /sandboxes/{id}/process-exit-action`). `ifMatch` is the action's
+   * `id` (from `createProcessExitAction()` or `getProcessExitAction()`).
+   * Another action armed since throws `PreconditionFailedError`
+   * (`STALE_PROCESS_EXIT_ACTION`) and stays armed; none armed throws
+   * `NotFoundError`; one that has already fired throws `ConflictError`.
+   * Cancelling a `delete` action also needs the permission to delete the
+   * sandbox.
+   */
+  public async cancelProcessExitAction(options: IfMatchOptions): Promise<void> {
+    assertIfMatchOptions(options)
+    if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    await this.api.delete(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/process-exit-action`, {
+      headers: { 'If-Match': options.ifMatch },
+    })
   }
 
   /**
