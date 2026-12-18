@@ -1256,6 +1256,39 @@ throws `UnsupportedOperationError`. `pty.list()` is the PTY-only view of
 `process.list({ kind: 'pty' })`, and `pty.delete(id)` kills then cleans up that
 PTY record.
 
+### Process exit actions
+
+A sandbox can delete, stop or pause itself when a process in it exits: a CI or
+batch job's sandbox goes away when the job ends, with no idle timeout and no
+reaper of your own. You arm the action from outside the sandbox with your own
+API key, so the job running inside gets no credential.
+
+```ts
+const job = await sandbox.process.start('./run-tests.sh')
+const { pid } = await job.get()
+const action = await sandbox.createProcessExitAction({ pid: pid!, action: 'delete' })
+// Nothing more to do: the sandbox is deleted once ./run-tests.sh exits.
+```
+
+- `action` is `"delete"`, `"stop"` (a persistent sandbox) or `"pause"` (a
+  persistent Linux sandbox with no volume). `delaySeconds` (0 to 86400) waits
+  that long after the exit before acting.
+- Only the process's exit triggers the action. A job that sits idle on CPU or
+  network, during a long upload say, is not affected.
+- A sandbox holds one action at a time: arming another raises `ConflictError`
+  until you cancel the first. A `pid` that is not running raises
+  `BadRequestError`.
+- `getProcessExitAction()` reads it: `status` is `"armed"` (also during the
+  delay), `"fired"`, or `"unset"` when nothing is armed.
+  `cancelProcessExitAction({ ifMatch: action.id })` cancels one that has not
+  fired; an id that is no longer the armed one raises
+  `PreconditionFailedError` (412, `STALE_PROCESS_EXIT_ACTION`).
+- Stopping the sandbox clears the action; arm it again after `start()`.
+- Arming or cancelling a `"delete"` action needs the key's delete permission
+  for sandboxes. macOS sandboxes do not support process exit actions
+  (`NotSupportedForClassError`), and a region that does not offer them yet
+  answers `ConflictError`.
+
 ### Sessions
 
 Create one persistent shell when commands need shared state. Commands run one

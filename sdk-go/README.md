@@ -321,6 +321,36 @@ A kernel that stops during a run returns the output so far with
 explicit context has ended, and every later run in it returns
 `ErrSessionEnded` until you delete it (`Close`) and create it again.
 
+**Process exit actions.** A sandbox can delete, stop or pause itself when a
+process in it exits: a CI or batch job's sandbox goes away when the job ends,
+with no idle timeout and no reaper of your own. You arm the action from outside
+the sandbox with your own API key, so the job gets no credential.
+
+```go
+job, err := sandbox.Process().Start(ctx, "./run-tests.sh", nil)
+if err != nil {
+	return err
+}
+info, err := job.Get(ctx)
+if err != nil {
+	return err
+}
+_, err = sandbox.CreateProcessExitAction(ctx, &daytona.CreateProcessExitActionOptions{
+	PID:    *info.PID,
+	Action: daytona.ProcessExitActionDelete,
+})
+// The sandbox is deleted once ./run-tests.sh exits.
+```
+
+`Action` is delete, stop (a persistent sandbox) or pause (a persistent Linux
+sandbox with no volume); `Delay`, up to 24 hours in whole seconds, waits after
+the exit. Only the exit triggers it, never idle CPU or network. A sandbox holds
+one action at a time. `GetProcessExitAction` reads it and
+`CancelProcessExitAction` with its `ID` as `IfMatch` cancels it before it
+fires (a stale ID returns `ErrStaleProcessExitAction`). Stopping the sandbox
+clears it. Arming or cancelling a delete needs the key's delete permission;
+macOS sandboxes do not support it.
+
 **Metadata after create.** A handle from `Create*` holds only what the create
 response reports. A create returns with no wait and no read when the response
 already reports the sandbox started, with `NoWait`, or when refused attempts,
