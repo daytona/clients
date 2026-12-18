@@ -56,6 +56,14 @@ func TestAPISuppliedURLAllowed(t *testing.T) {
 		{"http:/part", "http://api.internal", false},
 		{"https://user@/part", "https://api.example", false},
 		{"https://:443/part", "https://api.example", false},
+		// A backslash anywhere: URL parsers disagree on the host of such a URL.
+		{`http://127.0.0.2:4000\@127.0.0.1/proxy`, "https://api.example", false},
+		{`http://evil.example\@127.0.0.1/proxy`, "https://api.example", false},
+		{`http://evil.example\@127.0.0.1/proxy`, "http://api.internal", false},
+		{`http://127.0.0.1\@` + publicHTTPHost + "/proxy", "https://api.example", false},
+		{`https://evil.example\@storage.example/part`, "https://api.example", false},
+		{`http://127.0.0.1:4000/pro\xy`, "https://api.example", false},
+		{`https://storage.example/part?sig=a\b`, "https://api.example", false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.raw+" under "+tc.apiURL, func(t *testing.T) {

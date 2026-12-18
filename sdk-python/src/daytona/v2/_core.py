@@ -34,6 +34,7 @@ from typing import (
 )
 from urllib.parse import quote, unquote, urlsplit
 
+import httpx
 from pydantic import BaseModel, ValidationError
 
 from ._gen.api import ImageBuild as ImageBuildWire
@@ -2589,20 +2590,24 @@ _LOOPBACK_HOSTS: Final = frozenset({"localhost", "127.0.0.1", "::1"})
 def api_supplied_url_allowed(url: str, api_url: Optional[str]) -> bool:
     """Whether the client may send to ``url``, a URL the API returned (a
     toolbox proxy URL, a build-context part URL), checked exactly as given:
-    no ASCII control character, no leading or trailing space, a host, and
-    ``https``, or plain ``http`` to a loopback host (``localhost``,
+    no ASCII control character, no backslash, no leading or trailing space, a
+    host, and ``https``, or plain ``http`` to a loopback host (``localhost``,
     ``127.0.0.1``, ``::1``, as written, case aside) or when the client's own
     API URL ``api_url`` is plain ``http``. The TypeScript and Go SDKs apply the
-    same rule."""
-    if url != url.strip(" ") or re.search(r"[\x00-\x1f\x7f]", url):
+    same rule. URL parsers disagree on the host of a URL with a backslash, so
+    it is refused; and the host httpx, which sends the request, reads must be
+    the host checked here (as written or in its IDNA form, case aside)."""
+    if url != url.strip(" ") or re.search(r"[\x00-\x1f\x7f\\]", url):
         return False
     try:
         target = urlsplit(url)
         scheme = target.scheme.lower()
         host = target.hostname
-    except ValueError:
+        sent = httpx.URL(url)
+        sent_hosts = {sent.host.lower(), sent.raw_host.decode("ascii").lower()}
+    except (ValueError, httpx.InvalidURL, UnicodeDecodeError):
         return False
-    if not host:
+    if not host or host not in sent_hosts:
         return False
     if scheme == "https":
         return True

@@ -52,6 +52,14 @@ describe('apiSuppliedUrlAllowed', () => {
     ['http:/part', 'http://api.internal', false],
     ['https://user@/part', HTTPS_API, false],
     ['https://:443/part', HTTPS_API, false],
+    // A backslash anywhere: URL parsers disagree on the host of such a URL.
+    ['http://127.0.0.2:4000\\@127.0.0.1/proxy', HTTPS_API, false],
+    ['http://evil.invalid\\@127.0.0.1/proxy', HTTPS_API, false],
+    ['http://evil.invalid\\@127.0.0.1/proxy', 'http://api.internal', false],
+    [`http://127.0.0.1\\@${PUBLIC}/proxy`, HTTPS_API, false],
+    ['https://evil.invalid\\@storage.invalid/part', HTTPS_API, false],
+    ['http://127.0.0.1:4000/pro\\xy', HTTPS_API, false],
+    ['https://storage.invalid/part?sig=a\\b', HTTPS_API, false],
   ])('%s under %s -> %s', (url, apiUrl, allowed) => {
     expect(apiSuppliedUrlAllowed(url, apiUrl)).toBe(allowed)
   })

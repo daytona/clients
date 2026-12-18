@@ -210,7 +210,7 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
   or 501) only stops preview links from minting ports-scoped tokens.
   A toolbox URL from the API (never `Options.ToolboxURL`) must pass
   `apiSuppliedURLAllowed` (checked as given: no ASCII control character, no
-  surrounding space, a host; then `https`, or `http` to `localhost`,
+  backslash, no surrounding space, a host; then `https`, or `http` to `localhost`,
   `127.0.0.1`, `::1` as written, case aside, or under an `http` API URL); `Client.checkToolboxURL`
   refuses the others in `toolboxClient.scoped` and `signingBase`, before a
   credential is resolved. Build-context part URLs are held to the same rule in
