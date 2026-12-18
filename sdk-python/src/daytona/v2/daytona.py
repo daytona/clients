@@ -471,6 +471,7 @@ class AsyncDaytona:
         credentials for HTTPS APIs in ``secrets`` instead: the sandbox sees only
         a placeholder under each attachment's environment variable, and the
         value reaches only HTTPS requests to the secret's allowed domains.
+        Attaching secrets needs the ``read:secrets`` permission.
 
         Creating Linux sandboxes requires Linux access enabled for the organization.
         Otherwise a caller holding ``write:sandboxes`` gets
@@ -678,6 +679,8 @@ class AsyncDaytona:
         ``secrets`` attaches project secrets by name or alias, as on :meth:`create`.
         Their values are available to HTTPS requests to the secret's allowed
         domains without entering the sandbox. Attaching needs ``read:secrets``.
+        Any code in the sandbox can read the values passed in ``env``, so pass
+        credentials for HTTPS APIs in ``secrets`` instead.
 
         ``network_policy`` sets the sandbox's egress policy, as on
         :meth:`create`: it applies from the sandbox's first boot. If the policy
@@ -800,7 +803,9 @@ class AsyncDaytona:
         ``stop()``, ``start()`` and ``pause()`` do not apply to the sandbox,
         and a lifecycle policy with ``on_timeout="stop"`` or ``"pause"`` is
         refused. Every other option, the wait, and the returned handle behave
-        as on :meth:`create`.
+        as on :meth:`create`. Any code in the sandbox can read the values
+        passed in ``env``, so pass credentials for HTTPS APIs in ``secrets``
+        instead (a GB10 create takes neither yet).
         HTTP 503 and 429 other than ``LIMIT_EXCEEDED`` retry within
         ``wait_seconds`` with the same key and body, as on :meth:`create`.
 
@@ -932,7 +937,9 @@ class AsyncDaytona:
         (see ``images.build``). ``region`` and ``cpu_arch`` apply to both the
         build and the create: a Dockerfile-built image boots only in its own
         region, so it is built where the sandbox will run. ``desktop`` and
-        ``kvm`` behave as on :meth:`create`.
+        ``kvm`` behave as on :meth:`create`. Any code in the sandbox can read
+        the values passed in ``env``, so pass credentials for HTTPS APIs in
+        ``secrets`` instead, as on :meth:`create`.
         """
         if not isinstance(builder, ImageBuilder):
             raise create_error("create_from_build() takes an ImageBuilder", 400, "BAD_REQUEST", "SDK")

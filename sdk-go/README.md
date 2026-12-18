@@ -595,17 +595,24 @@ sandbox. `Env` on the create options can be read by any code in the sandbox;
 `sandbox.UpdateEnv` by every process, PTY and session started after it; and
 the `Env` of a process, session, PTY, code run or interpreter context by that
 process, session or context and everything it starts. Anything that code logs
-or uploads can carry it too. For a credential the sandbox's code sends to an
-HTTPS API, use a project secret instead: `client.Secrets().Set` stores the
-value (write-only: it is never returned) with the hosts it may be sent to, and
-`CreateOptions.Secrets` attaches it to a sandbox under an environment variable
-of the same name. That variable holds a placeholder: Daytona puts the real
-value in its place only in outbound HTTPS requests to the secret's allowed
-domains, so the value never enters the sandbox. Plain HTTP requests and other
-hosts do not get it. List only the hosts that need the value in
-`SetSecretOptions.AllowedDomains`, which must not be empty: `[]string{"*"}`
-lets the value reach any HTTPS host, including one that compromised code in
-the sandbox controls. A GB10 GPU sandbox takes no `Env` or `Secrets` yet.
+or uploads can carry it too.
+
+For a credential the sandbox's code sends to an HTTPS API, use a project
+secret instead. `client.Secrets().Set` stores the value (write-only: it is
+never returned) with the hosts it may be sent to, and `Secrets` on the options
+of `Create`, `CreateFromBuild`, `CreateMacOS` and `CreateGPU` attaches it to a
+sandbox; `CreateFromSnapshot` takes none, and a GB10 GPU sandbox takes neither
+`Env` nor `Secrets` yet. Attaching needs the `read:secrets` permission. Each
+secret is injected under an environment variable of its own name, or under one
+you choose with `SecretAttachments`
+(`SandboxSecretAttachment{Name: "GITHUB_TOKEN", Env: "GH_TOKEN"}`), where the
+platform supports aliases. That variable holds a placeholder: Daytona
+puts the real value in its place only in outbound HTTPS requests to the
+secret's allowed domains, so the value never enters the sandbox. Plain HTTP
+requests and other hosts do not get it. List only the hosts that need the
+value in `SetSecretOptions.AllowedDomains`, which must not be empty:
+`[]string{"*"}` lets the value reach any verified HTTPS host, including one
+that compromised code in the sandbox controls.
 
 ```go
 if _, err := client.Secrets().Set(ctx, "GITHUB_TOKEN", token, &daytona.SetSecretOptions{
@@ -622,7 +629,7 @@ res, err := sandbox.Exec(ctx, `curl -H "Authorization: Bearer $GITHUB_TOKEN" htt
 if err != nil {
 	return err
 }
-fmt.Println(res.ExitCode)
+fmt.Println(res.Stdout)
 ```
 
 `CreateOptions.Secrets` attaches project secrets by name;

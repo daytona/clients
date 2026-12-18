@@ -782,17 +782,23 @@ on the create methods can be read by any code in the sandbox; `update_env()` by
 every process, PTY and session started after it; and the `env` of a process,
 session, PTY, code run or interpreter context by that process, session or
 context and everything it starts. Anything that code logs or uploads can carry
-it too. For a credential the sandbox's code sends to an HTTPS API, use a
-project secret instead: `d.v2.secrets.set()` stores the value (write-only: it
-is never returned) with the hosts it may be sent to, and the `secrets` create
-option attaches it to a sandbox under an environment variable of the same name.
-That variable holds a placeholder: Daytona puts the real value in its place
-only in outbound HTTPS requests to the secret's allowed domains, so the value
-never enters the sandbox. Plain HTTP requests and other hosts do not get it.
-List only the hosts that need the value in `allowed_domains`, which must not be
-empty: `["*"]` lets the value reach any HTTPS host, including one that
-compromised code in the sandbox controls. A GB10 GPU sandbox takes no `env` or
-`secrets` yet.
+it too.
+
+For a credential the sandbox's code sends to an HTTPS API, use a project secret
+instead. `d.v2.secrets.set()` stores the value (write-only: it is never
+returned) with the hosts it may be sent to, and the `secrets` option of
+`create()`, `create_from_build()`, `create_macos()` and `create_gpu()` attaches
+it to a sandbox; a snapshot restore takes none, and a GB10 GPU sandbox takes
+neither `env` nor `secrets` yet. Attaching needs the `read:secrets` permission.
+Each secret is injected under an environment variable of its own name, or under
+one you choose with an alias (`{"name": "GITHUB_TOKEN", "env": "GH_TOKEN"}`),
+where the platform supports aliases. That variable holds a placeholder: Daytona
+puts the real value in its place only in outbound HTTPS requests to the
+secret's allowed domains, so the value never enters the sandbox. Plain HTTP
+requests and other hosts do not get it. List only the hosts that need the value
+in `allowed_domains`, which must not be empty: `["*"]` lets the value reach any
+verified HTTPS host, including one that compromised code in the sandbox
+controls.
 
 ```python
 d.v2.secrets.set("GITHUB_TOKEN", token, allowed_domains=["api.github.com"])
