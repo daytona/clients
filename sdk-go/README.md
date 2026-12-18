@@ -419,7 +419,7 @@ armed, err := sandbox.CreateProcessExitAction(ctx, &daytona.CreateProcessExitAct
 	PID: *info.PID, Action: daytona.ProcessExitActionDelete, Delay: time.Minute,
 })
 if err != nil {
-	_ = job.Kill(ctx, nil) // do not leave the held job waiting
+	_ = job.Kill(context.WithoutCancel(ctx), nil) // do not leave the held job waiting, even if ctx is done
 	return err
 }
 fmt.Println("armed process exit action", armed.ID)

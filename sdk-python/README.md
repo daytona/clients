@@ -1655,7 +1655,10 @@ action armed in another sandbox whose memory this one was restored from.
 reading it first (which also needs `read:sandboxes`; none armed raises
 `NotFoundError`; one that has fired raises `ConflictError`). `cancel_process_exit_action(if_match=armed.id)` cancels only
 that action: another one armed since raises `PreconditionFailedError`
-(`STALE_PROCESS_EXIT_ACTION`) and stays armed.
+(`STALE_PROCESS_EXIT_ACTION`) and stays armed. An `if_match` that is empty,
+padded with spaces or not printable ASCII raises `BadRequestError` before any
+request; an id that is well formed but not an action's id gets the API's
+`BadRequestError`, not the 412.
 
 The process is tracked by its identity, so a later process that reuses the
 pid does not keep the action from firing. A pid that is not a running
