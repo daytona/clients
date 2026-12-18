@@ -43,6 +43,13 @@ PUBLIC_HTTP = "http://192.0.2.1/toolbox"
         ("http://127.1/toolbox", HTTPS_API, False),
         ("http://localhost.example.com/toolbox", HTTPS_API, False),
         ("http://127.0.0.1@192.0.2.1/toolbox", HTTPS_API, False),
+        # A backslash makes URL parsers disagree on the host.
+        ("http://127.0.0.2:4000\\@127.0.0.1/toolbox", HTTPS_API, False),
+        ("http://evil.example\\@127.0.0.1/toolbox", HTTPS_API, False),
+        ("http://evil.example\\@127.0.0.1/toolbox", "http://api.internal", False),
+        ("http://127.0.0.1\\@evil.example/toolbox", HTTPS_API, False),
+        ("https://evil.example\\@proxy.example/toolbox", HTTPS_API, False),
+        ("http://127.0.0.1:4000/tool\\box", HTTPS_API, False),
         ("ws://proxy.example/toolbox", HTTPS_API, False),
         ("ftp://proxy.example/toolbox", HTTPS_API, False),
         (" https://proxy.example/toolbox", HTTPS_API, False),
@@ -267,6 +274,33 @@ class TestSyncToolboxUrl:
 
         assert len(recording_http_server.requests) == 1
         assert second_server.requests == []
+
+
+BACKSLASH_TOOLBOX = "http://192.0.2.1\\@127.0.0.1:4000/toolbox"
+
+
+def test_sync_refuses_a_backslash_toolbox_url() -> None:
+    sandbox = _sync_sandbox(BACKSLASH_TOOLBOX)
+    for call in (lambda: sandbox.fs.list_files("/"), lambda: sandbox.download_url("/file.txt")):
+        with pytest.raises(DaytonaError) as error:
+            _ = call()
+        _assert_refused(error.value)
+
+
+async def test_async_refuses_a_backslash_toolbox_url() -> None:
+    sandbox, toolbox = _async_sandbox(BACKSLASH_TOOLBOX)
+    try:
+        for call in (lambda: sandbox.fs.list_files("/"), lambda: sandbox.download_url("/file.txt")):
+            with pytest.raises(DaytonaError) as error:
+                _ = await call()
+            _assert_refused(error.value)
+    finally:
+        await toolbox.close()
+
+
+def test_build_logs_url_with_a_backslash_is_refused() -> None:
+    with pytest.raises(DaytonaError, match="build logs URL"):
+        _ = build_logs_follow_url("http://192.0.2.1\\@127.0.0.1:4000/logs", HTTPS_API)
 
 
 class TestAsyncToolboxUrl:

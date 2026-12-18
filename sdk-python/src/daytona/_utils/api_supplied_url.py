@@ -9,6 +9,9 @@ import re
 from typing import Final
 from urllib.parse import urlsplit
 
+from urllib3.exceptions import LocationParseError
+from urllib3.util import parse_url
+
 from ..common.errors import DaytonaError
 
 # Hosts a plain ``http`` URL from the API may name whatever the API URL is
@@ -30,20 +33,22 @@ REDIRECT_NOT_FOLLOWED_MESSAGE: Final = "The server answered with a redirect, whi
 def api_supplied_url_allowed(url: str, api_url: str | None) -> bool:
     """Whether the SDK may send a credential to ``url``, a URL the API returned.
 
-    The URL is checked exactly as given: no ASCII control character, no leading or
-    trailing space, a host, and ``https``, or plain ``http`` to a loopback host
+    The URL is checked exactly as given: no ASCII control character, no backslash, no
+    leading or trailing space, a host that ``urllib.parse`` and urllib3 (which sends
+    the sync requests) read alike, and ``https``, or plain ``http`` to a loopback host
     (``localhost``, ``127.0.0.1``, ``::1``, as written, case aside) or when the
     client's own API URL ``api_url`` is plain ``http``.
     """
-    if url != url.strip(" ") or _CONTROL_CHARS.search(url):
+    if url != url.strip(" ") or _CONTROL_CHARS.search(url) or "\\" in url:
         return False
     try:
         target = urlsplit(url)
         scheme = target.scheme.lower()
         host = target.hostname
-    except ValueError:
+        sent_to = parse_url(url).host
+    except (ValueError, LocationParseError):
         return False
-    if not host:
+    if not host or (sent_to or "").strip("[]").lower() != host:
         return False
     if scheme == "https":
         return True

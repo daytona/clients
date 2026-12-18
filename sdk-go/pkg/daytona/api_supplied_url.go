@@ -45,12 +45,13 @@ func writtenLoopbackHost(raw string) bool {
 
 // apiSuppliedURLAllowed reports whether the client may send its credential to
 // raw, a URL the API returned (a toolbox proxy URL), checked exactly as given:
-// no ASCII control character, no leading or trailing space, a host, and https,
-// or plain http to a loopback host (localhost, 127.0.0.1, [::1], as written,
-// case aside) or when the client's own API URL apiURL is plain http. The
-// TypeScript, Python and Ruby SDKs apply the same rule.
+// no ASCII control character, no backslash, no leading or trailing space, a
+// host, and https, or plain http to a loopback host (localhost, 127.0.0.1,
+// [::1], as written, case aside) or when the client's own API URL apiURL is
+// plain http. The TypeScript, Python and Ruby SDKs apply the same rule.
 func apiSuppliedURLAllowed(raw, apiURL string) bool {
-	if strings.HasPrefix(raw, " ") || strings.HasSuffix(raw, " ") ||
+	// A backslash makes URL parsers disagree on the host, so it is refused anywhere.
+	if strings.HasPrefix(raw, " ") || strings.HasSuffix(raw, " ") || strings.Contains(raw, `\`) ||
 		strings.ContainsFunc(raw, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 		return false
 	}

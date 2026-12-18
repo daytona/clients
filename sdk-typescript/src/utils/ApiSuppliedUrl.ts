@@ -36,7 +36,7 @@ function writtenHostname(raw: string): string | undefined {
 /**
  * Whether the SDK may send the caller's credential to `url`, a URL the API
  * returned (a toolbox proxy URL, a build logs URL), checked exactly as given:
- * no ASCII control character, no leading or trailing space, a host, and
+ * no ASCII control character, no backslash, no leading or trailing space, a host, and
  * `https:`, or plain `http:` to a loopback host (`localhost`, `127.0.0.1`,
  * `[::1]`, as written, case aside) or when the client's own API URL `apiUrl`
  * is plain `http:`. The Python, Ruby and Go SDKs apply the same rule.
@@ -47,7 +47,8 @@ export function apiSuppliedUrlAllowed(url: unknown, apiUrl: string | undefined):
   if (typeof url !== 'string') return false
   // The WHATWG parser strips surrounding spaces and drops tabs and newlines,
   // so the URL is checked before anything parses it.
-  if (url.startsWith(' ') || url.endsWith(' ') || hasControlCharacter(url)) return false
+  // A backslash makes URL parsers disagree on the host, so it is refused anywhere.
+  if (url.startsWith(' ') || url.endsWith(' ') || hasControlCharacter(url) || url.includes('\\')) return false
   const host = writtenHostname(url)
   if (host === undefined) return false
   let parsedHost: string

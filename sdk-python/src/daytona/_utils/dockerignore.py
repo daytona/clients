@@ -656,7 +656,7 @@ def add_context_to_tar(
 
 
 def hash_context_entries(
-    update: Callable[[bytes], None], source_path: str, archive_base_path: str, dockerignore: DockerIgnore
+    update: Callable[[bytes], None], source_path: str, archive_base_path: str, dockerignore: DockerIgnore | None
 ) -> None:
     """Feed exactly the entries `add_context_to_tar` archives into a hash's ``update``."""
     for local_path, archive_path in iter_context_entries(source_path, archive_base_path, dockerignore):

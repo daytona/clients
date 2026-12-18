@@ -20,16 +20,17 @@ module Daytona
     REDIRECT_NOT_FOLLOWED_MESSAGE = 'The server answered with a redirect, which the SDK does not follow'
 
     # Whether the SDK may send a credential to url, checked exactly as given: no ASCII control
-    # character, no leading or trailing space, a host, and https, or plain http to a loopback host
-    # (localhost, 127.0.0.1, [::1], as written, case aside) or when the client's own API URL is
+    # character, no backslash, no leading or trailing space, a host, and https, or plain http to a
+    # loopback host (localhost, 127.0.0.1, [::1], as written, case aside) or when the client's own API URL is
     # plain http.
     #
     # @param url [String, nil]
     # @param api_url [String, nil]
     # @return [Boolean]
-    def self.allowed?(url, api_url) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+    def self.allowed?(url, api_url) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
       return false unless url.is_a?(String)
-      return false if url != url.strip || url.match?(/[\x00-\x1f\x7f]/)
+      # A backslash makes URL parsers disagree on the host, so it is refused anywhere.
+      return false if url != url.strip || url.match?(/[\x00-\x1f\x7f]/) || url.include?('\\')
 
       host = written_host(url)
       return false if host.nil?
