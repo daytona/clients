@@ -35,6 +35,7 @@
           "yarn run openapi-generator-cli generate -i openapi-specs/api.json -g ruby -t hack/ruby-client/openapi-templates --additional-properties=gemAuthor=daytona,gemAuthorEmail=support@daytona.io,gemDescription=\\\"Daytona API Client\\\",gemHomepage=\\\"https://github.com/daytona/clients\\\",gemVersion=$DEFAULT_GEM_VERSION,gemName=daytona_api_client,enumUnknownDefaultCase=true -o api-client-ruby",
           "bash api-client-ruby/fix-gemspec.sh",
           "sed -i 's|OpenAPI-Generator/#{VERSION}/ruby|api-client-ruby/#{VERSION}|' api-client-ruby/lib/daytona_api_client/api_client.rb",
+          "bash hack/ruby-client/no-redirects.sh api-client-ruby/lib/daytona_api_client/api_client.rb",
           "cd api-client-ruby && BUNDLE_GEMFILE=Gemfile bundle install"
         ],
         "parallel": false
@@ -43,6 +44,7 @@
       "inputs": [
         "apiClient",
         "{workspaceRoot}/hack/ruby-client/openapi-templates/**/*",
+        "{workspaceRoot}/hack/ruby-client/no-redirects.sh",
         { "env": "DEFAULT_GEM_VERSION" }
       ]
     },
