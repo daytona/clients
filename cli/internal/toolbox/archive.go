@@ -189,7 +189,14 @@ func (s archiveSource) open(rel, current string, info os.FileInfo) (*os.File, in
 		_ = file.Close()
 		return nil, 0, err
 	}
-	if !opened.Mode().IsRegular() || !sameOpenedFile(file, opened, walked) {
+	same := false
+	if opened.Mode().IsRegular() {
+		if same, err = sameOpenedFile(file, opened, walked); err != nil {
+			_ = file.Close()
+			return nil, 0, err
+		}
+	}
+	if !same {
 		_ = file.Close()
 		return nil, 0, archiveSourceChanged(current)
 	}

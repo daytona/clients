@@ -49,3 +49,17 @@ func TestArchiveDirectory_returnsAnEMFILEOpenFailure_asIs(t *testing.T) {
 	require.ErrorIs(t, err, unix.EMFILE)
 	require.NotContains(t, err.Error(), "changed while the directory was being archived")
 }
+
+func TestArchiveDirectory_refusesAnEntryReplacedByASymlinkLoop_afterTheWalk(t *testing.T) {
+	dir, _ := archiveFixture(t)
+
+	_, err := archiveWithSwap(t, dir, "kept.txt", func(current string) error {
+		if err := os.Remove(current); err != nil {
+			return err
+		}
+		return os.Symlink("kept.txt", current)
+	})
+
+	require.ErrorIs(t, err, unix.ELOOP)
+	require.ErrorContains(t, err, filepath.Join(dir, "sub", "kept.txt")+" changed while the directory was being archived")
+}

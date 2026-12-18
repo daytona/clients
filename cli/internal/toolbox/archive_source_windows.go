@@ -51,17 +51,18 @@ func sameWalkedEntry(walked, info os.FileInfo) bool {
 // sameOpenedFile reports whether the opened file, whose fstat is opened, is
 // the entry the walk listed as walked: same volume and file index. A volume
 // that reports a zero file index has no stable identity to compare; there
-// the opened file must have the size and modification time walked has.
-func sameOpenedFile(file *os.File, opened, walked os.FileInfo) bool {
+// the opened file must have the size and modification time walked has. A
+// failure to read the opened file's index is returned as it is.
+func sameOpenedFile(file *os.File, opened, walked os.FileInfo) (bool, error) {
 	if !os.SameFile(opened, walked) {
-		return false
+		return false, nil
 	}
 	var d windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &d); err != nil {
-		return false
+		return false, &os.PathError{Op: "GetFileInformationByHandle", Path: file.Name(), Err: err}
 	}
 	if d.FileIndexHigh == 0 && d.FileIndexLow == 0 {
-		return sameUnidentifiedFile(opened, walked)
+		return sameUnidentifiedFile(opened, walked), nil
 	}
-	return true
+	return true, nil
 }
