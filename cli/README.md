@@ -653,16 +653,20 @@ Environment variables hold their values in plain text inside the sandbox. A
 `--env` value on `sandbox create`, `create-macos` or `create-gpu` can be read
 by any code in the sandbox; one on `exec` or `session create` by that command
 or session and everything it starts. Anything that code logs or uploads can
-carry it too. For a credential the sandbox's code sends to an HTTPS API, use a
-project secret instead: `secret set` stores the value (write-only: it is never
-returned) with the hosts it may be sent to, and `--secret` attaches it to a
-sandbox under an environment variable of the same name. That variable holds a
-placeholder: Daytona puts the real value in its place only in outbound HTTPS
-requests to the secret's allowed domains, so the value never enters the
-sandbox. Plain HTTP requests and other hosts do not get it. List only the hosts
-that need the value in `--allowed-domain` (required when creating a secret): `'*'` lets the
-value reach any HTTPS host, including one that compromised code in the sandbox
-controls. A gb10 GPU sandbox takes no `--env` or `--secret` yet.
+carry it too.
+
+For a credential the sandbox's code sends to an HTTPS API, use a project secret
+instead. `secret set` stores the value (write-only: it is never returned) with
+the hosts it may be sent to, and `--secret` on `sandbox create`, `create-macos`
+or `create-gpu` attaches it to a sandbox under an environment variable of the
+same name; `create-from-snapshot` takes none, and a gb10 GPU sandbox takes
+neither `--env` nor `--secret` yet. Attaching needs the `read:secrets`
+permission. That variable holds a placeholder: Daytona puts the real value in
+its place only in outbound HTTPS requests to the secret's allowed domains, so
+the value never enters the sandbox. Plain HTTP requests and other hosts do not
+get it. List only the hosts that need the value in `--allowed-domain` (required
+when creating a secret): `'*'` lets the value reach any verified HTTPS host,
+including one that compromised code in the sandbox controls.
 
 ```sh
 printf '%s' "$GITHUB_TOKEN" | daytona secret set GITHUB_TOKEN --stdin --allowed-domain api.github.com
