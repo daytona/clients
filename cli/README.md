@@ -708,6 +708,7 @@ The CLI itself sends no telemetry of its own.
 | `sandbox` | `create`, `create-from-snapshot`, `create-macos`, `create-gpu`, `list`, `search`, `get`, `wait`, `start`, `stop`, `pause`, `resume`, `restart`, `fork`, `delete`, `update`, `logs`, `usage`, `exec`, `ssh`, `cp`, `access-token` |
 | `sandbox secrets` | `get`, `set` |
 | `sandbox network-policy` | `get`, `set`, `reset` |
+| `sandbox exit-action` | `create`, `get`, `cancel` |
 | `sandbox port` | `list`, `in-use`, `endpoints`, `expose`, `unexpose`, `preview-url` (and `preview-url expire`) |
 | `sandbox process` | `list`, `get`, `wait`, `signal`, `kill`, `kill-all` (needs process containment: not on macOS), `logs`, `attach` |
 | `sandbox docker` | `status` |
@@ -1249,6 +1250,21 @@ never prompts:
   and `sandbox secrets set` also show the environment variable each attached
   secret is injected under (`bindings`, as `name:variable`; the `bindings`
   field in JSON/YAML output).
+- `sandbox exit-action create <id> --pid N --action delete|stop|pause
+  [--delay 30s]` deletes, stops or pauses a running sandbox once the process
+  with that PID exits (and the delay, at most 24h, has passed). It is armed
+  with your credential from outside the sandbox, so nothing is placed inside
+  it. A sandbox holds one action at a time; `get` shows it (`unset`, `armed`
+  or `fired`) and its `id`, and `cancel` cancels it before it fires: with
+  `--if-match <id>` only that action (another one armed since is refused with
+  412 and stays armed), without it whatever is armed. A CI job that starts its
+  work in a sandbox can arm `delete` on the work's PID and exit; the sandbox is
+  deleted when the work ends:
+
+  ```sh
+  daytona sandbox exit-action create "$SANDBOX" --pid "$PID" --action delete
+  ```
+
 - `sandbox access-token <id>` mints a scoped, short-lived token for one
   sandbox (`--operations`, `--ports`, each comma-separated or `none`;
   `--ttl`) and prints it: treat the output as a secret.
