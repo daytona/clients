@@ -1,0 +1,51 @@
+sdk-python/tests/test_process_exit_action.py
+  s_c5e1b61561855f::t_54d64cef8e87fc 114-116
+sdk-go/sandbox_process_exit_action_test.go
+  s_c5e1b61561855f::t_54d64cef8e87fc 129
+cli/cmd/sandbox_exit_action_test.go
+  s_c5e1b61561855f::t_befdc824d897dc 39-40,42,45-60
+cli/README.md
+  s_c5e1b61561855f::t_319aabb72fee05 1262-1263
+sdk-typescript/tests/processExitAction.test.ts
+  s_c5e1b61561855f::t_54d64cef8e87fc 93-95
+sdk-python/src/daytona/v2/process_exit_action.py
+  s_c5e1b61561855f::t_54d64cef8e87fc 88-91
+sdk-typescript/src/v2/ProcessExitAction.ts
+  s_c5e1b61561855f::t_54d64cef8e87fc 74-76,106-109
+sdk-go/README.md
+  s_c5e1b61561855f::t_2e4a36a5aaddb4 399-402,405-407,416,421-428,432,438-454
+  s_c5e1b61561855f::t_acdffc692bd23d 433-437
+sdk-typescript/README.md
+  s_c5e1b61561855f::t_2e4a36a5aaddb4 1343-1348,1351-1354,1356-1358,1365-1377,1380-1387
+cli/cmd/sandbox_exit_action.go
+  s_c5e1b61561855f::t_befdc824d897dc 55-57
+sdk-python/src/daytona/v2/_sync/sandbox.py
+  s_c5e1b61561855f::t_319aabb72fee05 195-198
+sdk-python/src/daytona/v2/sandbox.py
+  s_c5e1b61561855f::t_e0264e1572c4f9 2387-2390
+sdk-python/README.md
+  s_c5e1b61561855f::t_2e4a36a5aaddb4 1619-1624,1627-1631,1633-1635,1642-1654,1657-1666
+sdk-go/sandbox_process_exit_action.go
+  s_c5e1b61561855f::t_e0264e1572c4f9 91-94
+  s_c5e1b61561855f::t_895544a0f65c39 199-200,235-247
+  s_c5e1b61561855f::t_bd7071897f9a37 227,248-260
+  s_c5e1b61561855f::t_54d64cef8e87fc 201
+sdk-typescript/src/v2/Sandbox.ts
+  s_c5e1b61561855f::t_e0264e1572c4f9 1455-1458
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d7af07a673bcf8fc808cf8d60bd7f838bc6e61c0",
+  "prompts": {},
+  "sessions": {
+    "s_c5e1b61561855f": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d77b26d56ffeMqiysfXNzu4QBe",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
