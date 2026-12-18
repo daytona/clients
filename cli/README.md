@@ -1774,8 +1774,10 @@ description of the key (no secret) in `api_key`.
 ### Toolbox requests
 
 The commands that talk to a sandbox's toolbox (`sandbox exec`, `sandbox
-process`, `sandbox port list`, `sandbox docker status`, and `sandbox cp` when
-it checks the remote path or copies a directory with `-r`) never send your API
+process`, `sandbox session`, `sandbox port list`, `sandbox port in-use`,
+`sandbox docker status`, `sandbox restart` of a sandbox that reboots in place,
+and `sandbox cp` when it checks the remote path or copies a directory with
+`-r`) never send your API
 credential there, whether it is a login or a static key. Before the first
 toolbox request, the CLI uses that credential to mint a sandbox access token
 (`POST /sandboxes/{id}/access-token`) for that one sandbox, with a five-minute
@@ -1783,10 +1785,11 @@ lifetime, no preview ports and only the operations the command needs:
 
 | Command | Operations |
 | --- | --- |
-| `sandbox exec`, `sandbox process ...` | `toolbox:exec` |
+| `sandbox exec`, `sandbox process ...`, `sandbox session ...` | `toolbox:exec` |
 | `sandbox cp` (remote path check) | `toolbox:fs` |
 | `sandbox cp -r` | `toolbox:exec` |
-| `sandbox port list` | none (port listing comes with any sandbox access token) |
+| `sandbox port list`, `sandbox port in-use` | none (the port routes come with any sandbox access token) |
+| `sandbox restart` (waiting for a sandbox that reboots in place) | none (the toolbox version route comes with any sandbox access token) |
 | `sandbox docker status` | `toolbox` |
 
 A command that keeps sending toolbox requests for longer than that (`process

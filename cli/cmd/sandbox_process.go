@@ -44,7 +44,7 @@ func newSandboxProcessListCommand() *cobra.Command {
 					return err
 				}
 			}
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -107,7 +107,7 @@ func newSandboxProcessGetCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -133,7 +133,7 @@ func newSandboxProcessWaitCommand() *cobra.Command {
 			}
 			waitCtx, cancel := newFollowProcessContext(cmd.Context(), timeout)
 			defer cancel()
-			toolClient, _, _, err := sandboxToolboxClient(waitCtx, a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(waitCtx, a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -188,7 +188,7 @@ func newSandboxProcessSignalCommand() *cobra.Command {
 					return cerr.Usage("%v", err)
 				}
 			}
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -211,7 +211,7 @@ func newSandboxProcessKillCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -245,7 +245,7 @@ func newSandboxProcessKillAllCommand() *cobra.Command {
 				return cerr.Usage("--timeout must be greater than zero and at most 1m, got %s", timeout)
 			}
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -310,7 +310,7 @@ func newSandboxProcessAttachCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
