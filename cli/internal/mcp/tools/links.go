@@ -30,7 +30,7 @@ type previewOutput struct {
 }
 type fileLinkInput struct {
 	Sandbox          string `json:"sandbox,omitempty" jsonschema:"Sandbox ID."`
-	Path             string `json:"path" jsonschema:"File path; relative to workdir only when running; no control or format characters."`
+	Path             string `json:"path" jsonschema:"File path; relative to workdir only when running; no control, format or line-break characters."`
 	ExpiresInSeconds int64  `json:"expires_in_seconds,omitempty" jsonschema:"Link TTL; default 900."`
 }
 type fileLinkOutput struct {

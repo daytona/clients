@@ -366,7 +366,7 @@
             "type": "integer"
           },
           "path": {
-            "description": "File path; relative to workdir only when running; no control or format characters.",
+            "description": "File path; relative to workdir only when running; no control, format or line-break characters.",
             "maxLength": 4096,
             "minLength": 1,
             "type": "string"
@@ -519,7 +519,7 @@
             "type": "integer"
           },
           "path": {
-            "description": "File path; relative to workdir only when running; no control or format characters.",
+            "description": "File path; relative to workdir only when running; no control, format or line-break characters.",
             "maxLength": 4096,
             "minLength": 1,
             "type": "string"
