@@ -1,0 +1,32 @@
+cli/internal/mgmt/project_search_test.go
+  s_284d8cd170b809::t_07beed56f841e4 1-94
+cli/cmd/project_search.go
+  s_284d8cd170b809::t_8c587c2542fa2c 15,24-26,122,129-136
+cli/internal/mgmt/project_search.go
+  s_284d8cd170b809::t_8c587c2542fa2c 98-99,101
+cli/cmd/project_search_test.go
+  s_284d8cd170b809::t_45298d7e039615 8,243-260,262-272,274-275,284
+cli/README.md
+  s_284d8cd170b809::t_55abe847742e42 92-93
+  s_284d8cd170b809::t_8c587c2542fa2c 88-91
+  s_284d8cd170b809::t_ac1f1d550809a3 94-95
+  s_284d8cd170b809::t_ff02af72338d8a 96-99
+changelog.d/cli-project-search.added.md
+  s_284d8cd170b809::t_43cc825b603a3f 4
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c361f7c7cef5488a3cfbad2537bc15dce879e2fd",
+  "prompts": {},
+  "sessions": {
+    "s_284d8cd170b809": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c17e279ffehicUI2fGSxKi3f",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

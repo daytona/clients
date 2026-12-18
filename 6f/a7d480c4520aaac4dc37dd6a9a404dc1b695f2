@@ -1,0 +1,41 @@
+sdk-typescript/src/v2/Interpreter.ts
+  s_c19c6f6fcd06ad::t_99ce6cbe5278e4 315-319
+sdk-go/run_code_rich_frames_test.go
+  s_c19c6f6fcd06ad::t_b17d85533ade97 138,337,341-342,344-373,378,380-382,388,390,392,399-401
+sdk-python/src/daytona/v2/interpreter.py
+  s_c19c6f6fcd06ad::t_04d29911754dfc 654-657
+sdk-python/src/daytona/v2/_rich_frames.py
+  s_c19c6f6fcd06ad::t_7370b742e5b165 24-26,28-32,39,48-49,76-83
+  s_c19c6f6fcd06ad::t_580e1f5634ab79 152,162,170-171,177,181-182,186,190-191,203-204,210,217,220,222-223,228-231
+  s_c19c6f6fcd06ad::t_04d29911754dfc 242
+  s_c19c6f6fcd06ad::t_3123effa27fc3e 84-85
+sdk-python/tests/test_interpreter_rich_frames.py
+  s_c19c6f6fcd06ad::t_94ec5022381c39 20,97,284-286,293,297,299-327,332,334-335,341,344-345,347
+AGENTS.md
+  s_c19c6f6fcd06ad::t_f549039745286b 1073-1074,1076-1077
+sdk-typescript/src/v2/richFrames.ts
+  s_c19c6f6fcd06ad::t_99ce6cbe5278e4 25-27,29-33,43-51,129,136-139,148,151-152,165-166,174,181,188-189,197,199,212
+sdk-go/interpreter_rich_frames.go
+  s_c19c6f6fcd06ad::t_a822bfdb732946 31-33,36-40,52-54,59-60,64,146-148,169-170,175-176,199,201,219,241-242,251-252,256-257,268
+  s_c19c6f6fcd06ad::t_71e4d636dd7256 209-210
+sdk-go/run_code_output.go
+  s_c19c6f6fcd06ad::t_a822bfdb732946 69-72
+sdk-typescript/tests/interpreter-rich-frames.test.ts
+  s_c19c6f6fcd06ad::t_549b47eb52e75b 12,81,222-224,231,235,237-264,269,271-272,278,280-281
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6fa7d480c4520aaac4dc37dd6a9a404dc1b695f2",
+  "prompts": {},
+  "sessions": {
+    "s_c19c6f6fcd06ad": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d7c03168cffeZi4c0MUKZUKjFA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

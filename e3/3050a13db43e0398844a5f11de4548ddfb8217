@@ -1,0 +1,69 @@
+changelog.d/interpreter-run-cwd.changed.md
+  s_8520d27cdf8dd4::t_01703fde17a84d 1-9
+changelog.d/interpreter-context-ended.fixed.md
+  s_8520d27cdf8dd4::t_7b5da0d6c15d7e 1-9
+changelog.d/interpreter-interrupt-grace.changed.md
+  s_8520d27cdf8dd4::t_75e6586cbe83ae 1-8
+sdk-go/README.md
+  s_8520d27cdf8dd4::t_b4bf807570929f 261-270
+sdk-go/interpreter.go
+  s_8520d27cdf8dd4::t_16749ee3134b2e 61-67
+sdk-go/interpreter_models.go
+  s_8520d27cdf8dd4::t_924de81578e30c 35-36,48-51,58
+sdk-go/run_code.go
+  s_8520d27cdf8dd4::t_8b537e8a6e182f 41-47,64-72,88-90,102-109,118-120
+sdk-go/run_code_execution.go
+  s_8520d27cdf8dd4::t_389c798aca496d 84-85,89-99,122,127
+sdk-go/run_code_lifecycle_test.go
+  s_8520d27cdf8dd4::t_625fcb22062f25 1-141
+sdk-go/run_code_output.go
+  s_8520d27cdf8dd4::t_987a5b60002624 8,89-97,99-100,104-110
+sdk-python/README.md
+  s_f34025a8e417ea::t_48a79d31173ec7 1697-1702,1715-1722,1750-1764
+sdk-python/src/daytona/v2/_sync/interpreter.py
+  s_8520d27cdf8dd4::t_1e4c50f71e6846 78-79,115-127,140-144,164,166-174,189-193,195-198
+sdk-python/src/daytona/v2/_sync/types.py
+  s_8520d27cdf8dd4::t_a2034065a5c6f9 79-98,101-102
+sdk-python/src/daytona/v2/interpreter.py
+  s_8520d27cdf8dd4::t_a0c578753fca90 8,27,95-114,116-119,262-263,393-405,418-422,442,444-452,467-471,473-476,531-532
+sdk-python/src/daytona/v2/process.py
+  s_8520d27cdf8dd4::t_757d728f2ac0a0 80-87,835
+sdk-python/src/daytona/v2/types.py
+  s_8520d27cdf8dd4::t_d890df226b0bf2 1768-1787,1790-1791
+sdk-python/tests/test_core.py
+  s_8520d27cdf8dd4::t_a3a9c8d2cd220d 3977-4007
+sdk-python/tests/test_interpreter_setup_failure.py
+  s_8520d27cdf8dd4::t_03d16fed93f790 12-18,20,178-280
+sdk-typescript/README.md
+  s_8520d27cdf8dd4::t_ab9fb76b5420cc 1423-1428,1443-1450,1487-1503
+sdk-typescript/src/v2/Interpreter.ts
+  s_8520d27cdf8dd4::t_f772bb1c796ac9 21,41-49,51-56,264,314-317,319,321-325,466-477,609-610,667-678,691-699,751-752
+sdk-typescript/src/v2/types.ts
+  s_8520d27cdf8dd4::t_879cca6bfa8c39 1610-1618,1635,1637,1639-1645,1661,1663-1667,1675-1676,1713
+sdk-typescript/tests/interpreter-lifecycle.test.ts
+  s_8520d27cdf8dd4::t_5554eda28297cd 1-144
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "e33050a13db43e0398844a5f11de4548ddfb8217",
+  "prompts": {},
+  "sessions": {
+    "s_8520d27cdf8dd4": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d803327a0ffe44MeaAzz97Q6YX",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    },
+    "s_f34025a8e417ea": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d8038bc01ffe1kew7CK5tiXw9N",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
