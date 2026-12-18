@@ -320,12 +320,14 @@ once no bytes move for 60 seconds. `image create --ref` refuses empty or blank
 references locally.
 
 A directory context and a `sandbox cp -r` upload are archived file by file:
-each file is opened without following a symbolic link or blocking on a FIFO,
-and archived only when it is still the file the directory walk listed (same
-device and inode), with its size at that moment. A file replaced, removed, or
-turned into a link or FIFO while the directory is archived fails the command
-with `<path> changed while the directory was being archived`; keep the
-directory unchanged until the command finishes.
+each file is opened inside the directory without blocking on a FIFO, and
+archived only when it is still the regular file the directory walk listed
+(same device and inode), with its size when opened. A file replaced, removed,
+cut short, or turned into a link or FIFO while the directory is archived fails
+the command with `<path> changed while the directory was being archived`;
+keep the directory unchanged until the command finishes. An entry that is not
+a regular file, directory or symbolic link when the walk lists it (a FIFO, a
+socket, a device) fails with `unsupported entry <path>`.
 
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import
