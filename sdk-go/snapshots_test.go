@@ -168,3 +168,127 @@ func TestSnapshotsList_whenPageIsMalformed(t *testing.T) {
 		})
 	}
 }
+
+func TestSnapshotsList_whenRegionsFilterIsSet(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		options ListSnapshotsOptions
+		want    url.Values
+	}{
+		{
+			name:    "single region",
+			options: ListSnapshotsOptions{Regions: []string{"us"}},
+			want:    url.Values{"region_ids": {"us"}},
+		},
+		{
+			name:    "local region verbatim",
+			options: ListSnapshotsOptions{Regions: []string{"local"}},
+			want:    url.Values{"region_ids": {"local"}},
+		},
+		{
+			name: "multiple regions with other filters",
+			options: ListSnapshotsOptions{
+				Cursor: "first", Limit: 5, Name: "saved", SandboxID: "sbx", Regions: []string{"us", "eu"},
+			},
+			want: url.Values{
+				"cursor": {"first"}, "limit": {"5"}, "name": {"saved"}, "sandbox_id": {"sbx"}, "region_ids": {"us,eu"},
+			},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given a search endpoint returning one snapshot page.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /snapshots/search": jsonHandler(t, map[string]any{
+					"snapshots": []any{snapshotFixture("snap", "ready")},
+				}),
+			})
+			client := newTestClient(t, fake.Server)
+			// When listing snapshots with region filters.
+			page, err := client.Snapshots().List(t.Context(), &tt.options)
+			// Then GET /snapshots/search receives the exact query parameters.
+			require.NoError(t, err)
+			require.Len(t, page.Items, 1)
+			requests := fake.requests()
+			require.Len(t, requests, 1)
+			require.Equal(t, http.MethodGet, requests[0].Method)
+			require.Equal(t, "/snapshots/search", requests[0].Path)
+			require.Equal(t, tt.want, requests[0].Query)
+		})
+	}
+}
+
+func TestSnapshotsList_whenRegionsAreInvalid(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		regions []string
+		message string
+	}{
+		{"empty slice", []string{}, "regions must name at least one value"},
+		{"empty entry", []string{""}, "regions entries must be non-empty strings without commas"},
+		{"mixed empty entry", []string{"us", ""}, "regions entries must be non-empty strings without commas"},
+		{"comma in entry", []string{"a,b"}, "regions entries must be non-empty strings without commas"},
+		{"invalid utf8", []string{"\xff"}, "regions entries must be non-empty strings without commas"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given invalid Regions options.
+			fake := newFakeServer(t, nil)
+			client := newTestClient(t, fake.Server)
+			// When listing snapshots.
+			_, err := client.Snapshots().List(t.Context(), &ListSnapshotsOptions{Regions: tt.regions})
+			// Then validation fails locally with the expected SDK bad-request message.
+			require.ErrorIs(t, err, ErrBadRequest)
+			var detail *Error
+			require.ErrorAs(t, err, &detail)
+			require.Equal(t, SourceSDK, detail.Source)
+			require.Equal(t, tt.message, detail.Message)
+			require.Empty(t, fake.requests())
+		})
+	}
+}
+
+func TestSnapshotsListAll_whenRegionsFilterIsCloned(t *testing.T) {
+	// Given two snapshot pages served from search.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /snapshots/search": func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Query().Get("cursor") == "" {
+				writeJSON(t, w, map[string]any{
+					"snapshots":   []any{snapshotFixture("first", "ready")},
+					"next_cursor": "page-2",
+				})
+				return
+			}
+			writeJSON(t, w, map[string]any{
+				"snapshots": []any{snapshotFixture("second", "ready")},
+			})
+		},
+	})
+	client := newTestClient(t, fake.Server)
+	regions := []string{"us", "eu"}
+	// When mutating the caller's slice after constructing ListAll and between pages.
+	seq := client.Snapshots().ListAll(t.Context(), &ListSnapshotsOptions{Regions: regions})
+	regions[0] = "ap"
+	var ids []string
+	for snapshot, err := range seq {
+		require.NoError(t, err)
+		ids = append(ids, snapshot.ID)
+		regions[1] = "mutated"
+	}
+	// Then every page still receives the original region_ids.
+	require.Equal(t, []string{"first", "second"}, ids)
+	requests := fake.requests()
+	require.Len(t, requests, 2)
+	require.Equal(t, url.Values{"region_ids": {"us,eu"}}, requests[0].Query)
+	require.Equal(t, url.Values{"cursor": {"page-2"}, "region_ids": {"us,eu"}}, requests[1].Query)
+
+	// And a non-nil empty slice stays invalid when cloned by ListAll.
+	var emptyErr error
+	for _, err := range client.Snapshots().ListAll(t.Context(), &ListSnapshotsOptions{Regions: []string{}}) {
+		emptyErr = err
+	}
+	require.ErrorIs(t, emptyErr, ErrBadRequest)
+	var detail *Error
+	require.ErrorAs(t, emptyErr, &detail)
+	require.Equal(t, SourceSDK, detail.Source)
+	require.Equal(t, "regions must name at least one value", detail.Message)
+	require.Len(t, fake.requests(), 2)
+}

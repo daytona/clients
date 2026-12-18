@@ -179,3 +179,21 @@ func TestHintFor_unexposeOfAPortThatIsNotExposed(t *testing.T) {
 	g := hintFor(&APIError{Status: http.StatusNotFound, Code: "NOT_FOUND", Method: http.MethodGet, Path: "/sandboxes/sbx/ports/9999"})
 	require.Contains(t, g, "check the id")
 }
+
+func TestHintForSearchErrors_branchesForSnapshotSearch(t *testing.T) {
+	notConfigured := hintFor(&APIError{Status: http.StatusNotImplemented, Code: CodeSearchNotConfigured, Method: http.MethodGet, Path: "/snapshots/search?region_ids=us"})
+	require.Contains(t, notConfigured, "snapshot search is not enabled")
+	require.Contains(t, notConfigured, "omit --region")
+	require.NotContains(t, notConfigured, "sandbox")
+
+	unavailable := hintFor(&APIError{Status: http.StatusServiceUnavailable, Code: CodeSearchUnavailable, Method: http.MethodGet, Path: "/snapshots/search?region_ids=us"})
+	require.Equal(t, "snapshot search is temporarily unavailable; retry later", unavailable)
+	require.NotContains(t, unavailable, "sandbox")
+	require.NotContains(t, unavailable, "--region")
+
+	sandboxNotConfigured := hintFor(&APIError{Status: http.StatusNotImplemented, Code: CodeSearchNotConfigured, Method: http.MethodGet, Path: "/sandboxes/search?region_ids=us"})
+	require.Contains(t, sandboxNotConfigured, "sandbox search is not enabled")
+
+	sandboxUnavailable := hintFor(&APIError{Status: http.StatusServiceUnavailable, Code: CodeSearchUnavailable, Method: http.MethodGet, Path: "/sandboxes/search?region_ids=us"})
+	require.Contains(t, sandboxUnavailable, "sandbox search is temporarily unavailable")
+}
