@@ -190,8 +190,8 @@ to keep the size and modification time the entry had, which does not detect
 a replacement with the same size and modification time.
 Both SDKs copy exactly the size reported by `fstat` after opening, not the size
 seen while walking. In-place growth before opening is included; growth after
-opening is not read beyond that size. Size or modification-time changes alone
-are not refused. A short read raises the same `build context changed` error.
+opening is not read beyond that size. Where a file identity is available,
+size or modification-time changes alone are not refused. A short read raises the same `build context changed` error.
 This detects identity changes, not an atomic snapshot of concurrent in-place
 writes; callers should keep the source tree stable during a build. A source
 that changes between file and directory after declaration is refused at build
