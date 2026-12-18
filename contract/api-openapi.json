@@ -2972,6 +2972,13 @@
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
+          },
+          "region_id": {
+            "description": "The region the project runs in: one of the organization's BYOC (Bring Your Own Cloud) regions. The project then creates only in that region, no other project can use it, and it cannot change later. Absent means the project uses Daytona's regions. Setting it also requires permission to manage the organization's regions.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4167,10 +4174,11 @@
         "type": "object"
       },
       "GpuType": {
-        "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
+        "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
         "enum": [
           "gb10",
-          "h100"
+          "h100",
+          "rtx-pro-6000"
         ],
         "type": "string",
         "x-daytona-open-enum": true
@@ -6991,6 +6999,13 @@
       "OrganizationRegion": {
         "description": "A region an organization created on its own infrastructure.",
         "properties": {
+          "available_for_new_project": {
+            "description": "Whether a new project can be given this region: no project runs in it\nand it is not the default region of the organization or of a project.\nReturned only by the region list.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "created_at": {
             "description": "When the region was created.",
             "format": "date-time",
@@ -8145,6 +8160,13 @@
             "description": "The organization ID.",
             "format": "uuid",
             "type": "string"
+          },
+          "region_id": {
+            "description": "The region the project runs in, or `null` when it uses Daytona's regions.",
+            "type": [
+              "string",
+              "null"
+            ]
           },
           "updated_at": {
             "description": "When the project was last updated.",
@@ -9789,6 +9811,15 @@
         ],
         "type": "object"
       },
+      "SandboxAccessOperation": {
+        "description": "What a signature authorizes. Each value is one proxy door.",
+        "enum": [
+          "process_attach",
+          "desktop"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
       "SandboxAccessToken": {
         "description": "`POST \u2026/access-token` response.",
         "properties": {
@@ -11109,6 +11140,20 @@
         ],
         "type": "object"
       },
+      "SignSandboxAccessUrlRequest": {
+        "additionalProperties": false,
+        "description": "A request to sign a sandbox access URL.",
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/SandboxAccessOperation",
+            "description": "The connection the signature authorizes."
+          }
+        },
+        "required": [
+          "operation"
+        ],
+        "type": "object"
+      },
       "SignSandboxFileUrlRequest": {
         "additionalProperties": false,
         "description": "A request to sign a sandbox file URL.",
@@ -11188,6 +11233,37 @@
         "required": [
           "url",
           "token",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "SignedSandboxAccessUrl": {
+        "description": "The signed query of a sandbox access URL.",
+        "properties": {
+          "expires": {
+            "description": "The value of the URL's `expires` query parameter: the expiry as a\nUnix time in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "expires_at": {
+            "description": "The same expiry (RFC 3339).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "operation": {
+            "$ref": "#/components/schemas/SandboxAccessOperation",
+            "description": "The connection the signature authorizes."
+          },
+          "signature": {
+            "description": "The value of the URL's `signature` query parameter. Pass it back\nunchanged.",
+            "format": "password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "signature",
+          "expires",
           "expires_at"
         ],
         "type": "object"
@@ -23075,7 +23151,7 @@
                 }
               }
             },
-            "description": "The project name is invalid (`BAD_REQUEST`)",
+            "description": "The project name is invalid, the region is not one of the organization's BYOC regions, or the organization has zero data retention (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -23111,7 +23187,7 @@
                 }
               }
             },
-            "description": "The project name already exists (`CONFLICT`)",
+            "description": "The project name already exists, another project already has the BYOC region, or the region is the default region of the organization or of another project (`CONFLICT`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -23641,7 +23717,7 @@
                 }
               }
             },
-            "description": "Runners or sandboxes remain in the region (`REGION_NOT_EMPTY`).",
+            "description": "Runners or sandboxes remain in the region (`REGION_NOT_EMPTY`). A project is bound to the region (`CONFLICT`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -28133,7 +28209,7 @@
                 }
               }
             },
-            "description": "An image copy is in progress (`CONFLICT`)",
+            "description": "An image copy is in progress (`CONFLICT`). The project runs in one of the organization's BYOC regions, where zero data retention is not available (`CONFLICT`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -31873,6 +31949,129 @@
         ]
       }
     },
+    "/sandboxes/{sandbox_id}/access/sign": {
+      "post": {
+        "description": "Signs a URL that opens one kind of connection to the sandbox, a browser WebSocket to the process attach stream or to the desktop, for clients that cannot send an Authorization header; put `signature` and `expires` in the URL's query parameters of the same names. The signature opens only that operation on this sandbox, can be used more than once, and expires 30 seconds after signing, or sooner when the signing credential expires first. A connection opened before the expiry stays open after it.",
+        "operationId": "sign_sandbox_access_url",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignSandboxAccessUrlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedSandboxAccessUrl"
+                }
+              }
+            },
+            "description": "The signed access URL query",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The operation is missing or invalid (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sandbox not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox is in a terminal status (`CONFLICT`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request body is too large (`PAYLOAD_TOO_LARGE`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "write:sandboxes"
+            ]
+          },
+          {
+            "platform_token": [
+              "write:sandboxes"
+            ]
+          }
+        ],
+        "summary": "Sign a sandbox access URL",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/sandboxes/{sandbox_id}/build-logs-url": {
       "get": {
         "operationId": "get_sandbox_build_logs_url",
@@ -32642,7 +32841,7 @@
                 }
               }
             },
-            "description": "The image name or retention settings are invalid (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`)",
+            "description": "The image name or retention settings are invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -35202,7 +35401,7 @@
                 }
               }
             },
-            "description": "The snapshot name is invalid (`BAD_REQUEST`)",
+            "description": "The snapshot name is invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"

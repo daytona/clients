@@ -271,6 +271,7 @@ from daytona.v2._gen.api.models.role_change_impact import RoleChangeImpact as Ro
 from daytona.v2._gen.api.models.role_list import RoleList as RoleList
 from daytona.v2._gen.api.models.rotate_region_proxy_token_request import RotateRegionProxyTokenRequest as RotateRegionProxyTokenRequest
 from daytona.v2._gen.api.models.sandbox import Sandbox as Sandbox
+from daytona.v2._gen.api.models.sandbox_access_operation import SandboxAccessOperation as SandboxAccessOperation
 from daytona.v2._gen.api.models.sandbox_access_token import SandboxAccessToken as SandboxAccessToken
 from daytona.v2._gen.api.models.sandbox_class import SandboxClass as SandboxClass
 from daytona.v2._gen.api.models.sandbox_create_operation import SandboxCreateOperation as SandboxCreateOperation
@@ -319,9 +320,11 @@ from daytona.v2._gen.api.models.set_sandbox_network_policy_request import SetSan
 from daytona.v2._gen.api.models.set_sandbox_port_request import SetSandboxPortRequest as SetSandboxPortRequest
 from daytona.v2._gen.api.models.set_sandbox_secrets_request import SetSandboxSecretsRequest as SetSandboxSecretsRequest
 from daytona.v2._gen.api.models.set_secret_request import SetSecretRequest as SetSecretRequest
+from daytona.v2._gen.api.models.sign_sandbox_access_url_request import SignSandboxAccessUrlRequest as SignSandboxAccessUrlRequest
 from daytona.v2._gen.api.models.sign_sandbox_file_url_request import SignSandboxFileUrlRequest as SignSandboxFileUrlRequest
 from daytona.v2._gen.api.models.signed_file_url import SignedFileUrl as SignedFileUrl
 from daytona.v2._gen.api.models.signed_preview_url import SignedPreviewUrl as SignedPreviewUrl
+from daytona.v2._gen.api.models.signed_sandbox_access_url import SignedSandboxAccessUrl as SignedSandboxAccessUrl
 from daytona.v2._gen.api.models.snapshot import Snapshot as Snapshot
 from daytona.v2._gen.api.models.snapshot_class import SnapshotClass as SnapshotClass
 from daytona.v2._gen.api.models.snapshot_kind import SnapshotKind as SnapshotKind

@@ -2457,6 +2457,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandboxes/{sandbox_id}/access/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a sandbox access URL
+         * @description Signs a URL that opens one kind of connection to the sandbox, a browser WebSocket to the process attach stream or to the desktop, for clients that cannot send an Authorization header; put `signature` and `expires` in the URL's query parameters of the same names. The signature opens only that operation on this sandbox, can be used more than once, and expires 30 seconds after signing, or sooner when the signing credential expires first. A connection opened before the expiry stays open after it.
+         */
+        post: operations["sign_sandbox_access_url"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sandboxes/{sandbox_id}/build-logs-url": {
         parameters: {
             query?: never;
@@ -4884,6 +4904,8 @@ export interface components {
         CreateProjectRequest: {
             /** @description The project name: at most 64 characters after trimming, with no control characters. `default` is reserved. */
             name: string;
+            /** @description The region the project runs in: one of the organization's BYOC (Bring Your Own Cloud) regions. The project then creates only in that region, no other project can use it, and it cannot change later. Absent means the project uses Daytona's regions. Setting it also requires permission to manage the organization's regions. */
+            region_id?: string | null;
         };
         /** @description The body of a proxy-token create. Name `expires_at` or set `no_expiry`. */
         CreateRegionProxyTokenRequest: {
@@ -5498,8 +5520,8 @@ export interface components {
             /** @description The concurrent GPU limit and current usage, counted in GPU cards: every running GPU sandbox counts its GPU count. */
             concurrent: components["schemas"]["UsageLimit"];
         };
-        /** @description A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here. */
-        GpuType: ("gb10" | "h100") | (string & {});
+        /** @description A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here. */
+        GpuType: ("gb10" | "h100" | "rtx-pro-6000") | (string & {});
         /** @description A GPU type slug, or several slugs in order of preference. */
         GpuTypeSelector: (components["schemas"]["GpuType"] | string) | (components["schemas"]["GpuType"][] | string[]);
         /** @description API health and build identity. */
@@ -6926,6 +6948,12 @@ export interface components {
         /** @description A region an organization created on its own infrastructure. */
         OrganizationRegion: {
             /**
+             * @description Whether a new project can be given this region: no project runs in it
+             *     and it is not the default region of the organization or of a project.
+             *     Returned only by the region list.
+             */
+            available_for_new_project?: boolean | null;
+            /**
              * Format: date-time
              * @description When the region was created.
              */
@@ -7491,6 +7519,8 @@ export interface components {
              * @description The organization ID.
              */
             org_id: string;
+            /** @description The region the project runs in, or `null` when it uses Daytona's regions. */
+            region_id?: string | null;
             /**
              * Format: date-time
              * @description When the project was last updated.
@@ -8310,6 +8340,8 @@ export interface components {
             /** @description Default operating-system user. */
             user?: string | null;
         };
+        /** @description What a signature authorizes. Each value is one proxy door. */
+        SandboxAccessOperation: ("process_attach" | "desktop") | (string & {});
         /** @description `POST …/access-token` response. */
         SandboxAccessToken: {
             /**
@@ -8986,6 +9018,11 @@ export interface components {
             /** @description The secret value (max 64 KiB). Write-only — never echoed back. */
             value: string;
         };
+        /** @description A request to sign a sandbox access URL. */
+        SignSandboxAccessUrlRequest: {
+            /** @description The connection the signature authorizes. */
+            operation: components["schemas"]["SandboxAccessOperation"];
+        };
         /** @description A request to sign a sandbox file URL. */
         SignSandboxFileUrlRequest: {
             /**
@@ -9032,6 +9069,28 @@ export interface components {
              *     token stands in the hostname where the sandbox ID otherwise would.
              */
             url: string;
+        };
+        /** @description The signed query of a sandbox access URL. */
+        SignedSandboxAccessUrl: {
+            /**
+             * Format: int64
+             * @description The value of the URL's `expires` query parameter: the expiry as a
+             *     Unix time in seconds.
+             */
+            expires: number;
+            /**
+             * Format: date-time
+             * @description The same expiry (RFC 3339).
+             */
+            expires_at: string;
+            /** @description The connection the signature authorizes. */
+            operation: components["schemas"]["SandboxAccessOperation"];
+            /**
+             * Format: password
+             * @description The value of the URL's `signature` query parameter. Pass it back
+             *     unchanged.
+             */
+            signature: string;
         };
         Snapshot: {
             /**
@@ -16014,7 +16073,7 @@ export interface operations {
                     "application/json": components["schemas"]["Project"];
                 };
             };
-            /** @description The project name is invalid (`BAD_REQUEST`) */
+            /** @description The project name is invalid, the region is not one of the organization's BYOC regions, or the organization has zero data retention (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -16036,7 +16095,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The project name already exists (`CONFLICT`) */
+            /** @description The project name already exists, another project already has the BYOC region, or the region is the default region of the organization or of another project (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -16361,7 +16420,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Runners or sandboxes remain in the region (`REGION_NOT_EMPTY`). */
+            /** @description Runners or sandboxes remain in the region (`REGION_NOT_EMPTY`). A project is bound to the region (`CONFLICT`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -18968,7 +19027,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An image copy is in progress (`CONFLICT`) */
+            /** @description An image copy is in progress (`CONFLICT`). The project runs in one of the organization's BYOC regions, where zero data retention is not available (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21074,6 +21133,77 @@ export interface operations {
             };
         };
     };
+    sign_sandbox_access_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The sandbox ID */
+                sandbox_id: components["parameters"]["SandboxId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignSandboxAccessUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description The signed access URL query */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedSandboxAccessUrl"];
+                };
+            };
+            /** @description The operation is missing or invalid (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Sandbox not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The sandbox is in a terminal status (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request body is too large (`PAYLOAD_TOO_LARGE`) */
+            413: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     get_sandbox_build_logs_url: {
         parameters: {
             query?: never;
@@ -21509,7 +21639,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The image name or retention settings are invalid (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`) */
+            /** @description The image name or retention settings are invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22981,7 +23111,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The snapshot name is invalid (`BAD_REQUEST`) */
+            /** @description The snapshot name is invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];

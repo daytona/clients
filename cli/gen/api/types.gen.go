@@ -979,8 +979,9 @@ func (e ExternalBucketOrigin) Valid() bool {
 
 // Defines values for GpuType.
 const (
-	Gb10 GpuType = "gb10"
-	H100 GpuType = "h100"
+	Gb10       GpuType = "gb10"
+	H100       GpuType = "h100"
+	RtxPro6000 GpuType = "rtx-pro-6000"
 )
 
 // Valid indicates whether the value is a known member of the GpuType enum.
@@ -989,6 +990,8 @@ func (e GpuType) Valid() bool {
 	case Gb10:
 		return true
 	case H100:
+		return true
+	case RtxPro6000:
 		return true
 	default:
 		return false
@@ -1844,6 +1847,24 @@ func (e RegistryKind) Valid() bool {
 	case RegistryKindGcr:
 		return true
 	case RegistryKindGhcr:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SandboxAccessOperation.
+const (
+	Desktop       SandboxAccessOperation = "desktop"
+	ProcessAttach SandboxAccessOperation = "process_attach"
+)
+
+// Valid indicates whether the value is a known member of the SandboxAccessOperation enum.
+func (e SandboxAccessOperation) Valid() bool {
+	switch e {
+	case Desktop:
+		return true
+	case ProcessAttach:
 		return true
 	default:
 		return false
@@ -3534,6 +3555,9 @@ type CreateProjectApiKeyRequest struct {
 type CreateProjectRequest struct {
 	// Name The project name: at most 64 characters after trimming, with no control characters. `default` is reserved.
 	Name string `json:"name"`
+
+	// RegionId The region the project runs in: one of the organization's BYOC (Bring Your Own Cloud) regions. The project then creates only in that region, no other project can use it, and it cannot change later. Absent means the project uses Daytona's regions. Setting it also requires permission to manage the organization's regions.
+	RegionId *string `json:"region_id,omitempty"`
 }
 
 // CreateRegionProxyTokenRequest The body of a proxy-token create. Name `expires_at` or set `no_expiry`.
@@ -4101,7 +4125,7 @@ type GpuLimits struct {
 	Concurrent UsageLimit `json:"concurrent"`
 }
 
-// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
+// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
 type GpuType string
 
 // GpuTypeSelector A GPU type slug, or several slugs in order of preference.
@@ -5642,6 +5666,11 @@ type OrganizationPage struct {
 
 // OrganizationRegion A region an organization created on its own infrastructure.
 type OrganizationRegion struct {
+	// AvailableForNewProject Whether a new project can be given this region: no project runs in it
+	// and it is not the default region of the organization or of a project.
+	// Returned only by the region list.
+	AvailableForNewProject *bool `json:"available_for_new_project,omitempty"`
+
 	// CreatedAt When the region was created.
 	CreatedAt time.Time `json:"created_at"`
 
@@ -6183,6 +6212,9 @@ type Project struct {
 
 	// OrgId The organization ID.
 	OrgId openapi_types.UUID `json:"org_id"`
+
+	// RegionId The region the project runs in, or `null` when it uses Daytona's regions.
+	RegionId *string `json:"region_id,omitempty"`
 
 	// UpdatedAt When the project was last updated.
 	UpdatedAt time.Time `json:"updated_at"`
@@ -7117,6 +7149,9 @@ type Sandbox_GpuType struct {
 	union json.RawMessage
 }
 
+// SandboxAccessOperation What a signature authorizes. Each value is one proxy door.
+type SandboxAccessOperation string
+
 // SandboxAccessToken `POST …/access-token` response.
 type SandboxAccessToken struct {
 	// AccessToken The sandbox access token.
@@ -7912,6 +7947,12 @@ type SetSecretRequest struct {
 	Value string `json:"value"`
 }
 
+// SignSandboxAccessUrlRequest A request to sign a sandbox access URL.
+type SignSandboxAccessUrlRequest struct {
+	// Operation The connection the signature authorizes.
+	Operation SandboxAccessOperation `json:"operation"`
+}
+
 // SignSandboxFileUrlRequest A request to sign a sandbox file URL.
 type SignSandboxFileUrlRequest struct {
 	// ExpiresAt Absolute expiry. Must lie in the future and at most the deployment's
@@ -7955,6 +7996,23 @@ type SignedPreviewUrl struct {
 	// Url Host-based preview URL, `<scheme>://<port>-<token>.<domain>/` — the
 	// token stands in the hostname where the sandbox ID otherwise would.
 	Url string `json:"url"`
+}
+
+// SignedSandboxAccessUrl The signed query of a sandbox access URL.
+type SignedSandboxAccessUrl struct {
+	// Expires The value of the URL's `expires` query parameter: the expiry as a
+	// Unix time in seconds.
+	Expires int64 `json:"expires"`
+
+	// ExpiresAt The same expiry (RFC 3339).
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// Operation The connection the signature authorizes.
+	Operation SandboxAccessOperation `json:"operation"`
+
+	// Signature The value of the URL's `signature` query parameter. Pass it back
+	// unchanged.
+	Signature string `json:"signature"`
 }
 
 // Snapshot defines model for Snapshot.
@@ -10358,6 +10416,9 @@ type CreateMacosSandboxJSONRequestBody = CreateMacosSandboxRequest
 
 // MintSandboxAccessTokenJSONRequestBody defines body for MintSandboxAccessToken for application/json ContentType.
 type MintSandboxAccessTokenJSONRequestBody = MintSandboxAccessTokenJSONBody
+
+// SignSandboxAccessUrlJSONRequestBody defines body for SignSandboxAccessUrl for application/json ContentType.
+type SignSandboxAccessUrlJSONRequestBody = SignSandboxAccessUrlRequest
 
 // SignSandboxFileUrlJSONRequestBody defines body for SignSandboxFileUrl for application/json ContentType.
 type SignSandboxFileUrlJSONRequestBody = SignSandboxFileUrlRequest
