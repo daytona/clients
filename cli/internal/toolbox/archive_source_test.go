@@ -134,3 +134,21 @@ func TestArchiveDirectory_archivesTheOpenedSize_whenAnEntryGrewInPlace_afterTheW
 	}
 	require.Equal(t, map[string]string{"sub/": "", "sub/kept.txt": grown}, contents)
 }
+
+func TestArchiveDirectory_refusesAnEntryWhoseParentWasRedirected_afterTheWalk(t *testing.T) {
+	dir, _ := archiveFixture(t)
+	elsewhere := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(elsewhere, "kept.txt"), []byte(outsideContent), 0o600))
+	requireSymlinkOrSkip(t, elsewhere, filepath.Join(t.TempDir(), "probe"))
+
+	data, err := archiveWithSwap(t, dir, "kept.txt", func(current string) error {
+		parent := filepath.Dir(current)
+		if err := os.Rename(parent, parent+".moved"); err != nil {
+			return err
+		}
+		return os.Symlink(elsewhere, parent)
+	})
+
+	require.ErrorContains(t, err, filepath.Join(dir, "sub", "kept.txt")+" changed while the directory was being archived")
+	require.NotContains(t, string(data), outsideContent)
+}

@@ -180,6 +180,10 @@ refused with `BadRequestError`: `build context changed: "<path>"`, rather than
 copying replacement contents. A directory replaced while the walk is listing
 it is not detected: the walk reads directories by path, as `docker build`
 does, so the source tree has to stay stable while it is archived.
+The CLI's directory archive (`daytona image build --context DIR` and
+`daytona sandbox cp -r` uploads) applies the same identity check to each
+regular file, failing with `<path> changed while the directory was being
+archived`.
 Both SDKs copy exactly the size reported by `fstat` after opening, not the size
 seen while walking. In-place growth before opening is included; growth after
 opening is not read beyond that size. Size or modification-time changes alone
