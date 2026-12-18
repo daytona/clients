@@ -28,8 +28,8 @@ import { PortsService } from './Ports.js'
 import { SandboxVolumesService } from './SandboxVolumes.js'
 import { SandboxMcpService } from './SandboxMcp.js'
 import { parseSandboxSecretsResponse, serializeSandboxSecretsInput } from './SandboxSecrets.js'
-import { parseProcessExitAction, processExitActionBody } from './ProcessExitAction.js'
-import type { CreateProcessExitActionOptions, ProcessExitAction } from './ProcessExitAction.js'
+import { cancelIfMatch, parseProcessExitAction, processExitActionBody } from './ProcessExitAction.js'
+import type { CancelProcessExitActionOptions, CreateProcessExitActionOptions, ProcessExitAction } from './ProcessExitAction.js'
 import { ProcessService, PtyService, WAIT_READ_SLACK_MS } from './Process.js'
 import { systemMetricsFromWire } from './toolboxModels.js'
 import { ReadRetry } from './readRetry.js'
@@ -1479,19 +1479,33 @@ export class Sandbox {
 
   /**
    * Cancel this sandbox's process exit action before it fires
-   * (`DELETE /sandboxes/{id}/process-exit-action`). `ifMatch` is the action's
-   * `id` (from `createProcessExitAction()` or `getProcessExitAction()`).
-   * Another action armed since throws `PreconditionFailedError`
-   * (`STALE_PROCESS_EXIT_ACTION`) and stays armed; none armed throws
-   * `NotFoundError`; one that has already fired throws `ConflictError`.
-   * Cancelling a `delete` action, or one without `createdAt`, also needs the
-   * permission to delete the sandbox.
+   * (`DELETE /sandboxes/{id}/process-exit-action`).
+   *
+   * Without `ifMatch`, the armed action is read first and cancelled; none
+   * armed throws `NotFoundError`. With `ifMatch`, the action's `id` (from
+   * `createProcessExitAction()` or `getProcessExitAction()`), only that action
+   * is cancelled: another one armed since throws `PreconditionFailedError`
+   * (`STALE_PROCESS_EXIT_ACTION`) and stays armed, which can also happen
+   * without `ifMatch` when another action is armed between the read and the
+   * cancel. `ifMatch` must be a non-empty string of printable ASCII without
+   * leading or trailing spaces, or it throws `BadRequestError` before any
+   * request; the API answers any other id that is not an action id with
+   * `BadRequestError`.
+   *
+   * None armed throws `NotFoundError`; one that has already fired throws
+   * `ConflictError`. Cancelling a `delete` action, or one without `createdAt`,
+   * also needs the permission to delete the sandbox.
    */
-  public async cancelProcessExitAction(options: IfMatchOptions): Promise<void> {
-    assertIfMatchOptions(options, 'the id of the process exit action')
+  public async cancelProcessExitAction(options: CancelProcessExitActionOptions = {}): Promise<void> {
+    let ifMatch = cancelIfMatch(options)
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+    if (ifMatch === undefined) {
+      const current = await this.getProcessExitAction()
+      if (current.id === undefined) throw createDaytonaError('the sandbox has no process exit action', 404, 'NOT_FOUND', 'SDK')
+      ifMatch = current.id
+    }
     await this.api.delete(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/process-exit-action`, {
-      headers: { 'If-Match': options.ifMatch },
+      headers: { 'If-Match': ifMatch },
     })
   }
 

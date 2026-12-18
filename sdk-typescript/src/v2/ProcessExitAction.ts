@@ -6,7 +6,7 @@
 import type * as api from './gen/api-types.js'
 import { ProcessExitActionKind as KINDS, ProcessExitActionStatus as STATUSES } from './gen/api-enums.js'
 import { knownOrUnknown } from './knownValue.js'
-import { MAX_INT32, badRequest, optionKeys, snapshotOptions } from './options.js'
+import { MAX_INT32, badRequest, headerText, optionKeys, snapshotOptions } from './options.js'
 import { checkResponse } from './responseFields.js'
 import type { ResponseFields } from './responseFields.js'
 
@@ -30,6 +30,16 @@ export interface CreateProcessExitActionOptions {
   readonly delaySeconds?: number
 }
 
+/** Options of `sandbox.cancelProcessExitAction()`. */
+export interface CancelProcessExitActionOptions {
+  /**
+   * The `id` of the action to cancel: only that action is cancelled, and
+   * another one armed since is refused (`PreconditionFailedError`). Omitted,
+   * the armed action is read first and cancelled.
+   */
+  readonly ifMatch?: string
+}
+
 /**
  * A sandbox's process exit action. Every field but `status` / `rawStatus` is
  * absent when `status` is `unset`.
@@ -50,6 +60,7 @@ export interface ProcessExitAction {
 /** The longest delay between the process's exit and the action (24 hours). @internal */
 export const MAX_DELAY_SECONDS = 86_400
 
+const CANCEL_KEYS = optionKeys<CancelProcessExitActionOptions>()({ ifMatch: true })
 const CREATE_KEYS = optionKeys<CreateProcessExitActionOptions>()({ pid: true, action: true, delaySeconds: true })
 const RESPONSE: ResponseFields = {
   id: 'string?',
@@ -74,6 +85,16 @@ export function processExitActionBody(options: CreateProcessExitActionOptions): 
     throw badRequest(`delaySeconds must be a whole number of seconds from 0 to ${MAX_DELAY_SECONDS}`)
   }
   return { pid, action: kind, delay_seconds: delaySeconds }
+}
+
+/** The `If-Match` a cancel sends, or `undefined` to read the armed action's id; checked before any request. @internal */
+export function cancelIfMatch(options: CancelProcessExitActionOptions): string | undefined {
+  const ifMatch = snapshotOptions('CancelProcessExitActionOptions', options, CANCEL_KEYS)?.ifMatch
+  if (ifMatch === undefined) return undefined
+  if (typeof ifMatch !== 'string' || ifMatch.length === 0) {
+    throw badRequest('ifMatch must be a non-empty string (the id of the process exit action)')
+  }
+  return headerText(ifMatch, 'ifMatch')
 }
 
 /** The public model of a process exit action response body. @internal */

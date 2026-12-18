@@ -159,6 +159,46 @@ func TestCancelProcessExitActionSendsTheIDAsIfMatch(t *testing.T) {
 	require.Equal(t, processExitActionID, fake.requests()[0].Header.Get("If-Match"))
 }
 
+func TestCancelProcessExitActionWithoutIfMatchCancelsTheArmedAction(t *testing.T) {
+	for name, opts := range map[string]*IfMatchOptions{"nil options": nil, "empty IfMatch": {}} {
+		t.Run(name, func(t *testing.T) {
+			// Given an armed action.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx/process-exit-action": processExitActionResponse(t, http.StatusOK, armedProcessExitAction()),
+				"DELETE /sandboxes/sbx/process-exit-action": func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusNoContent)
+				},
+			})
+			sandbox := newMutatorSandbox(t, fake)
+			// When it is cancelled without an ID.
+			err := sandbox.CancelProcessExitAction(t.Context(), opts)
+			// Then its ID is read first and sent.
+			require.NoError(t, err)
+			requests := fake.requests()
+			require.Len(t, requests, 2)
+			require.Equal(t, http.MethodGet, requests[0].Method)
+			require.Equal(t, http.MethodDelete, requests[1].Method)
+			require.Equal(t, processExitActionID, requests[1].Header.Get("If-Match"))
+		})
+	}
+}
+
+func TestCancelProcessExitActionWithNothingArmedIsNotFound(t *testing.T) {
+	// Given nothing armed.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"GET /sandboxes/sbx/process-exit-action": processExitActionResponse(t, http.StatusOK, map[string]any{"status": "unset"}),
+	})
+	sandbox := newMutatorSandbox(t, fake)
+	// When
+	err := sandbox.CancelProcessExitAction(t.Context(), nil)
+	// Then no cancel is sent.
+	require.ErrorIs(t, err, ErrNotFound)
+	var failure *Error
+	require.ErrorAs(t, err, &failure)
+	require.Equal(t, "SDK", failure.Source)
+	require.Len(t, fake.requests(), 1)
+}
+
 func TestCancelProcessExitActionRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		status int
@@ -197,18 +237,17 @@ func TestProcessExitActionArgumentsAreCheckedBeforeAnyRequest(t *testing.T) {
 		return func(sandbox *Sandbox) error { return sandbox.CancelProcessExitAction(t.Context(), opts) }
 	}
 	for name, call := range map[string]func(*Sandbox) error{
-		"nil options":        create(nil),
-		"zero pid":           create(&CreateProcessExitActionOptions{PID: 0, Action: ProcessExitActionDelete}),
-		"negative pid":       create(&CreateProcessExitActionOptions{PID: -1, Action: ProcessExitActionDelete}),
-		"pid above int32":    create(&CreateProcessExitActionOptions{PID: math.MaxInt32 + 1, Action: ProcessExitActionDelete}),
-		"unknown action":     create(&CreateProcessExitActionOptions{PID: 1, Action: "restart"}),
-		"unknown sentinel":   create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionKindUnknown}),
-		"negative delay":     create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: -time.Second}),
-		"delay above a day":  create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: 24*time.Hour + time.Second}),
-		"fractional delay":   create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: 1500 * time.Millisecond}),
-		"nil cancel options": cancel(nil),
-		"empty if-match":     cancel(&IfMatchOptions{}),
-		"header injection":   cancel(&IfMatchOptions{IfMatch: "id\r\nX-Injected: 1"}),
+		"nil options":       create(nil),
+		"zero pid":          create(&CreateProcessExitActionOptions{PID: 0, Action: ProcessExitActionDelete}),
+		"negative pid":      create(&CreateProcessExitActionOptions{PID: -1, Action: ProcessExitActionDelete}),
+		"pid above int32":   create(&CreateProcessExitActionOptions{PID: math.MaxInt32 + 1, Action: ProcessExitActionDelete}),
+		"unknown action":    create(&CreateProcessExitActionOptions{PID: 1, Action: "restart"}),
+		"unknown sentinel":  create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionKindUnknown}),
+		"negative delay":    create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: -time.Second}),
+		"delay above a day": create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: 24*time.Hour + time.Second}),
+		"fractional delay":  create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: 1500 * time.Millisecond}),
+		"leading space":     cancel(&IfMatchOptions{IfMatch: " id"}),
+		"header injection":  cancel(&IfMatchOptions{IfMatch: "id\r\nX-Injected: 1"}),
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given

@@ -2410,19 +2410,33 @@ class AsyncSandbox:
         )
         return parse_process_exit_action(response.content)
 
-    async def cancel_process_exit_action(self, *, if_match: str) -> None:
+    async def cancel_process_exit_action(self, *, if_match: Optional[str] = None) -> None:
         """Cancel this sandbox's process exit action before it fires
         (``DELETE /sandboxes/{id}/process-exit-action``).
 
-        ``if_match`` is the action's ``id`` (from :meth:`create_process_exit_action`
-        or :meth:`get_process_exit_action`). Another action armed since raises
+        Without ``if_match``, the armed action is read first and cancelled; none
+        armed raises :class:`NotFoundError`. With ``if_match``, the action's ``id``
+        (from :meth:`create_process_exit_action` or :meth:`get_process_exit_action`),
+        only that action is cancelled: another one armed since raises
         :class:`PreconditionFailedError` (``STALE_PROCESS_EXIT_ACTION``) and stays
-        armed; none armed raises :class:`NotFoundError`; one that has already
-        fired raises :class:`ConflictError`. Cancelling a ``delete`` action, or one
-        whose ``created_at`` is ``None``, also needs the permission to delete the
+        armed, which can also happen without ``if_match`` when another action is
+        armed between the read and the cancel. ``if_match`` must be a non-empty
+        string of printable ASCII without leading or trailing spaces, or it raises
+        :class:`BadRequestError` before any request; the API answers any other id
+        that is not an action id with :class:`BadRequestError`.
+
+        None armed raises :class:`NotFoundError`; one that has already fired
+        raises :class:`ConflictError`. Cancelling a ``delete`` action, or one whose
+        ``created_at`` is ``None``, also needs the permission to delete the
         sandbox.
         """
-        _require_if_match(if_match, "the id of the process exit action")
+        if if_match is None:
+            current = await self.get_process_exit_action()
+            if current.id is None:
+                raise create_error("the sandbox has no process exit action", 404, "NOT_FOUND", "SDK")
+            if_match = current.id
+        else:
+            _require_if_match(if_match, "the id of the process exit action")
         await self._require_api().delete(
             f"/sandboxes/{path_segment(self.id, 'sandbox id')}/process-exit-action",
             headers={"If-Match": if_match},

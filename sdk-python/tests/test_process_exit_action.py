@@ -218,6 +218,34 @@ async def test_create_refuses_invalid_arguments_before_any_request(
     assert message in str(exc.value)
 
 
+async def test_cancel_without_if_match_cancels_the_armed_action() -> None:
+    with FakeApi([PlannedResponse(200, ARMED), PlannedResponse(204, None)]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            await lazy_sandbox(client, "sbx").cancel_process_exit_action()
+        finally:
+            await client.close()
+
+    assert [(r.method, r.path) for r in api.requests] == [
+        ("GET", "/sandboxes/sbx/process-exit-action"),
+        ("DELETE", "/sandboxes/sbx/process-exit-action"),
+    ]
+    assert api.requests[1].headers["If-Match"] == ARM_ID
+
+
+async def test_cancel_without_if_match_and_nothing_armed_is_not_found_and_sends_no_cancel() -> None:
+    with FakeApi([PlannedResponse(200, UNSET)]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(NotFoundError) as exc:
+                await lazy_sandbox(client, "sbx").cancel_process_exit_action()
+        finally:
+            await client.close()
+
+    assert exc.value.source == "SDK"
+    assert [r.method for r in api.requests] == ["GET"]
+
+
 async def test_cancel_names_the_action_id_when_if_match_is_missing() -> None:
     with FakeApi([]) as api:
         client = AsyncDaytona(_config_at(api.url, api_key="key"))
@@ -228,7 +256,7 @@ async def test_cancel_names_the_action_id_when_if_match_is_missing() -> None:
             await client.close()
 
 
-@pytest.mark.parametrize("if_match", ["", None, 7, "id\r\nX-Injected: 1"])
+@pytest.mark.parametrize("if_match", ["", 7, " id", "id\r\nX-Injected: 1"])
 async def test_cancel_refuses_an_invalid_if_match_before_any_request(if_match: object) -> None:
     with FakeApi([]) as api:
         client = AsyncDaytona(_config_at(api.url, api_key="key"))
@@ -248,6 +276,8 @@ def test_the_sync_client_arms_reads_and_cancels() -> None:
                 PlannedResponse(201, {**ARMED, "action": "stop", "delay_seconds": 0}),
                 PlannedResponse(200, {**ARMED, "action": "stop", "delay_seconds": 0}),
                 PlannedResponse(204, None),
+                PlannedResponse(200, {**ARMED, "action": "stop", "delay_seconds": 0}),
+                PlannedResponse(204, None),
             ]
         ) as api,
         Daytona(_config_at(api.url, api_key="key")) as client,
@@ -257,10 +287,13 @@ def test_the_sync_client_arms_reads_and_cancels() -> None:
         current = sandbox.get_process_exit_action()
         assert armed.id is not None
         sandbox.cancel_process_exit_action(if_match=armed.id)
+        sandbox.cancel_process_exit_action()
 
     assert current.action == "stop"
     assert [(r.method, r.path) for r in api.requests] == [
         ("POST", "/sandboxes/sbx/process-exit-action"),
+        ("GET", "/sandboxes/sbx/process-exit-action"),
+        ("DELETE", "/sandboxes/sbx/process-exit-action"),
         ("GET", "/sandboxes/sbx/process-exit-action"),
         ("DELETE", "/sandboxes/sbx/process-exit-action"),
     ]

@@ -120,19 +120,39 @@ func (s *Sandbox) GetProcessExitAction(ctx context.Context) (*ProcessExitAction,
 }
 
 // CancelProcessExitAction cancels the sandbox's process exit action before it
-// fires. Pass the action's ID as IfMatch. Another action armed since returns
-// ErrStaleProcessExitAction and stays armed; none armed returns ErrNotFound;
-// one that has already fired returns ErrConflict. Cancelling a delete action,
-// or one with a zero CreatedAt, also needs the permission to delete the sandbox.
+// fires.
+//
+// With nil options or an empty IfMatch, the armed action is read first and
+// cancelled; none armed returns ErrNotFound. With IfMatch set to the action's
+// ID, only that action is cancelled: another one armed since returns
+// ErrStaleProcessExitAction and stays armed, which can also happen without
+// IfMatch when another action is armed between the read and the cancel. An
+// IfMatch that is not printable ASCII, or has leading or trailing spaces,
+// returns ErrBadRequest before any request; the API answers any other value
+// that is not an action ID with ErrBadRequest.
+//
+// None armed returns ErrNotFound; one that has already fired returns
+// ErrConflict. Cancelling a delete action, or one with a zero CreatedAt, also
+// needs the permission to delete the sandbox.
 func (s *Sandbox) CancelProcessExitAction(ctx context.Context, opts *IfMatchOptions) error {
-	if opts == nil {
-		return badRequest("IfMatch must contain the ID of the process exit action")
+	var ifMatch string
+	if opts != nil {
+		ifMatch = opts.IfMatch
 	}
-	if err := headerText(opts.IfMatch, "IfMatch"); err != nil {
+	if ifMatch == "" {
+		current, err := s.GetProcessExitAction(ctx)
+		if err != nil {
+			return err
+		}
+		if current.ID == "" {
+			return newSDKError(CodeNotFound, http.StatusNotFound, "the sandbox has no process exit action")
+		}
+		ifMatch = current.ID
+	} else if err := headerText(ifMatch, "IfMatch"); err != nil {
 		return err
 	}
 	return s.processExitActionRequest(ctx, apiRequest{
-		Method: http.MethodDelete, Headers: http.Header{"If-Match": {opts.IfMatch}},
+		Method: http.MethodDelete, Headers: http.Header{"If-Match": {ifMatch}},
 	})
 }
 

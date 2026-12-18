@@ -146,6 +146,26 @@ describe('sandbox process exit action', () => {
     expect(api.requests).toHaveLength(0)
   })
 
+  it('without ifMatch, reads the armed action and cancels it', async () => {
+    const { api } = await withSandbox([{ status: 200, body: ARMED }, { status: 204, body: '' }], (sandbox) =>
+      sandbox.cancelProcessExitAction(),
+    )
+    expect(api.requests.map((r) => [r.method, r.path])).toEqual([
+      ['GET', '/sandboxes/sbx/process-exit-action'],
+      ['DELETE', '/sandboxes/sbx/process-exit-action'],
+    ])
+    expect(sentRequest(api, 2, 1).headers['if-match']).toBe(ARM_ID)
+  })
+
+  it('without ifMatch and nothing armed, throws NotFoundError and sends no cancel', async () => {
+    const { api } = await withSandbox([{ status: 200, body: UNSET }], async (sandbox) => {
+      const failure = sandbox.cancelProcessExitAction({})
+      await expect(failure).rejects.toBeInstanceOf(NotFoundError)
+      await expect(failure).rejects.toMatchObject({ source: 'SDK' })
+    })
+    expect(api.requests.map((r) => r.method)).toEqual(['GET'])
+  })
+
   it('names the action id when ifMatch is missing', async () => {
     await withSandbox([], async (sandbox) => {
       await expect(sandbox.cancelProcessExitAction({ ifMatch: '' })).rejects.toMatchObject({
@@ -154,11 +174,11 @@ describe('sandbox process exit action', () => {
     })
   })
 
-  it.each([[{ ifMatch: '' }], [{}], [{ ifMatch: 'id\r\nX-Injected: 1' }], [{ ifMatch: ARM_ID, etag: 'x' }]])(
+  it.each([[{ ifMatch: '' }], [{ ifMatch: null }], [{ ifMatch: ' id' }], [{ ifMatch: 'id\r\nX-Injected: 1' }], [{ ifMatch: ARM_ID, etag: 'x' }], [null]])(
     'refuses cancel options %j before any request',
     async (options) => {
       const { api } = await withSandbox([], async (sandbox) => {
-        await expect(sandbox.cancelProcessExitAction(options as { ifMatch: string })).rejects.toBeInstanceOf(BadRequestError)
+        await expect(sandbox.cancelProcessExitAction(options as unknown as { ifMatch: string })).rejects.toBeInstanceOf(BadRequestError)
       })
       expect(api.requests).toHaveLength(0)
     },
