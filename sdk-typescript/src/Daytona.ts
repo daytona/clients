@@ -839,7 +839,7 @@ export class Daytona implements AsyncDisposable {
 
         try {
           const response = await this.sandboxApi.getBuildLogsUrl(sandboxInstance.id)
-          const url = buildLogsFollowUrl(response.data.url, this.apiUrl)
+          const url = buildLogsFollowUrl(response.data.url, this.apiUrl, sandboxInstance.id)
 
           await processStreamingResponse(
             () => fetchBuildLogs(url, this.clientConfig.baseOptions.headers),
@@ -1169,7 +1169,10 @@ export class Daytona implements AsyncDisposable {
       // fetch adapter would otherwise apply, so set a mode workerd accepts.
       // Ignored by the Node http adapter. API responses are not cacheable anyway.
       fetchOptions: { cache: 'no-store' },
-      adapter: withConnectionRetry(axios.getAdapter(axios.defaults.adapter)),
+      // Never axios' XMLHttpRequest adapter: it follows redirects whatever maxRedirects says. Node, Bun and
+      // Deno use the http adapter; browsers and other runtimes the fetch adapter, which maxRedirects: 0 turns
+      // into a manual-redirect fetch.
+      adapter: withConnectionRetry(axios.getAdapter(['http', 'fetch'])),
     })
 
     // Request interceptor: Inject trace context into headers

@@ -306,6 +306,28 @@ describe('SnapshotService', () => {
     fetchSpy.mockRestore()
   })
 
+  it('handles a build log stream failure while the state poll sleeps, and rethrows it after', async () => {
+    const stream = Promise.reject(new Error('The server answered with a redirect'))
+    const handlers = jest.spyOn(stream, 'then')
+    let handledWhilePolling = false
+    snapshotsApi.createSnapshot.mockResolvedValue(createApiResponse({ id: 's8', name: 'snap8', state: 'building' }))
+    snapshotsApi.getSnapshotBuildLogsUrl.mockResolvedValue(createApiResponse({ url: 'https://logs.daytona/snap8' }))
+    snapshotsApi.getSnapshot.mockImplementation(async () => {
+      // The poll runs after a sleep: by then the failed stream must have a handler, or Node reports an
+      // unhandled rejection.
+      handledWhilePolling = handlers.mock.calls.length > 0
+      return createApiResponse({ id: 's8', name: 'snap8', state: 'active' })
+    })
+    mockProcessStreamingResponse.mockReturnValue(stream)
+
+    const error = await service
+      .create({ name: 'snap8', image: Image.base('python:3.12').runCommands('echo hi') }, { onLogs: jest.fn() })
+      .catch((e: unknown) => e as Error)
+
+    expect(handledWhilePolling).toBe(true)
+    expect((error as Error).message).toContain('redirect')
+  })
+
   it('activates snapshots', async () => {
     snapshotsApi.activateSnapshot.mockResolvedValue(createApiResponse({ id: 's1', name: 'snap1', state: 'active' }))
 

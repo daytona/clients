@@ -255,6 +255,9 @@ export class SnapshotService {
           (chunk) => onChunk(chunk.trimEnd()),
           async () => terminalStates.includes(snapshotRef.createdSnapshot.state),
         )
+        // Handled here so a failure while the state poll below sleeps is not an unhandled rejection;
+        // `await streamPromise` after the poll still rethrows it.
+        streamPromise.catch(() => undefined)
       }
     }
 

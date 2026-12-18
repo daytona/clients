@@ -82,9 +82,27 @@ export const REDIRECT_NOT_FOLLOWED_MESSAGE = 'The server answered with a redirec
  * @throws {DaytonaError} If the URL may not be used; the error names no URL.
  * @internal
  */
-export function buildLogsFollowUrl(url: string, apiUrl: string | undefined): string {
-  if (!apiSuppliedUrlAllowed(url, apiUrl)) throw new DaytonaError(REFUSED_BUILD_LOGS_URL_MESSAGE)
+export function buildLogsFollowUrl(url: string, apiUrl: string | undefined, sandboxId?: string): string {
+  if (!apiSuppliedUrlAllowed(url, apiUrl)) {
+    // A sandbox exists by then: name it, so the caller can find and delete it.
+    const created = sandboxId
+      ? ` Sandbox ${sandboxId} was created; use daytona.get('${sandboxId}') to check on it, and daytona.delete() to remove it.`
+      : ''
+    throw new DaytonaError(REFUSED_BUILD_LOGS_URL_MESSAGE + created)
+  }
   return `${url}?follow=true`
+}
+
+/**
+ * Whether `response` is a redirect the SDK did not follow: a 3xx, or the opaque
+ * response (`type` `opaqueredirect`, status 0) a manual-redirect fetch gives in browsers.
+ *
+ * @internal
+ */
+export function isUnfollowedRedirect(response: Response): boolean {
+  return (
+    response.type === 'opaqueredirect' || response.status === 0 || (response.status >= 300 && response.status < 400)
+  )
 }
 
 /**
@@ -95,7 +113,7 @@ export function buildLogsFollowUrl(url: string, apiUrl: string | undefined): str
  */
 export async function fetchBuildLogs(url: string, headers: Record<string, string> | undefined): Promise<Response> {
   const response = await fetch(url, { method: 'GET', headers, redirect: 'manual' })
-  if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+  if (isUnfollowedRedirect(response)) {
     await response.body?.cancel().catch(() => undefined)
     throw new DaytonaError(REDIRECT_NOT_FOLLOWED_MESSAGE)
   }

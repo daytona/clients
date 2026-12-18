@@ -4,7 +4,8 @@
 import * as http from 'http'
 import type { AddressInfo } from 'net'
 
-import { Configuration, type Sandbox as SandboxDto, type SandboxApi } from '@daytona/api-client'
+import type { Sandbox as SandboxDto, SandboxApi } from '@daytona/api-client'
+import { Configuration } from '@daytona/toolbox-api-client'
 
 import { Daytona } from '../Daytona'
 import { Sandbox } from '../Sandbox'
@@ -196,6 +197,7 @@ describe('toolbox URL', () => {
         ),
       ),
       await failure(sandbox.downloadUrl('/file.txt')),
+      await failure(sandbox.codeInterpreter.runCode('print(1)')),
       await failure(node.fs.listFiles('/')),
     ]
     for (const error of errors) {
