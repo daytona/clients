@@ -2594,31 +2594,38 @@ def api_supplied_url_allowed(url: str, api_url: Optional[str]) -> bool:
     host, and ``https``, or plain ``http`` to a loopback host (``localhost``,
     ``127.0.0.1``, ``::1``, as written, case aside) or when the client's own
     API URL ``api_url`` is plain ``http``. The TypeScript and Go SDKs apply the
-    same rule. URL parsers disagree on the host of a URL with a backslash, so
-    it is refused; and the host httpx, which sends the request, reads must be
-    the host checked here (as written or in its IDNA form, case aside)."""
+    same rule. For the loopback exception, the host httpx connects to must be
+    that loopback host too."""
     if url != url.strip(" ") or re.search(r"[\x00-\x1f\x7f\\]", url):
         return False
     try:
         target = urlsplit(url)
         scheme = target.scheme.lower()
         host = target.hostname
-        sent = httpx.URL(url)
-        sent_hosts = {sent.host.lower(), sent.raw_host.decode("ascii").lower()}
-    except (ValueError, httpx.InvalidURL, UnicodeDecodeError):
+    except ValueError:
         return False
-    if not host or host not in sent_hosts:
+    if not host:
         return False
     if scheme == "https":
         return True
     if scheme != "http":
         return False
-    if host in _LOOPBACK_HOSTS:
+    if host in _LOOPBACK_HOSTS and _httpx_host(url) == host:
         return True
     try:
         return api_url is not None and urlsplit(api_url).scheme.lower() == "http"
     except ValueError:
         return False
+
+
+def _httpx_host(url: str) -> Optional[str]:
+    """The host httpx sends ``url`` to (lowercased), or ``None`` when httpx
+    refuses it. httpx only parses here (no I/O): the transport sends with it,
+    so the loopback exception is held to the host it reads."""
+    try:
+        return httpx.URL(url).host.lower()
+    except (httpx.InvalidURL, ValueError):
+        return None
 
 
 def page_params(cursor: object, limit: object) -> Dict[str, JsonValue]:

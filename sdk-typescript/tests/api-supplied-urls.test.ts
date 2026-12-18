@@ -60,6 +60,12 @@ describe('apiSuppliedUrlAllowed', () => {
     ['https://evil.invalid\\@storage.invalid/part', HTTPS_API, false],
     ['http://127.0.0.1:4000/pro\\xy', HTTPS_API, false],
     ['https://storage.invalid/part?sig=a\\b', HTTPS_API, false],
+    // The loopback exception needs a URL the HTTP client reads with the same host.
+    ['http://localhost:abc/proxy', HTTPS_API, false],
+    // Any https host, an internationalized label anywhere in it included.
+    ['https://www.b\u00fccher.invalid/part', HTTPS_API, true],
+    ['https://storage.\u043f\u0440\u0438\u043c\u0435\u0440.invalid/part', HTTPS_API, true],
+    ['https://xn--bcher-kva.invalid/part', HTTPS_API, true],
   ])('%s under %s -> %s', (url, apiUrl, allowed) => {
     expect(apiSuppliedUrlAllowed(url, apiUrl)).toBe(allowed)
   })

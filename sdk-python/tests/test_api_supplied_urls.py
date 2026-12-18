@@ -63,31 +63,16 @@ _SIGNATURE = "sig-" + "value"
         ("https://evil.invalid\\@storage.invalid/part", _HTTPS_API, False),
         ("http://127.0.0.1:4000/pro\\xy", _HTTPS_API, False),
         ("https://storage.invalid/part?sig=a\\b", _HTTPS_API, False),
+        # The loopback exception needs a URL the HTTP client reads with the same host.
+        ("http://localhost:abc/proxy", _HTTPS_API, False),
+        # Any https host, an internationalized label anywhere in it included.
+        ("https://www.b\u00fccher.invalid/part", _HTTPS_API, True),
+        ("https://storage.\u043f\u0440\u0438\u043c\u0435\u0440.invalid/part", _HTTPS_API, True),
+        ("https://xn--bcher-kva.invalid/part", _HTTPS_API, True),
     ],
 )
 def test_api_supplied_url_rule(url: str, api_url: str, allowed: bool) -> None:
     assert api_supplied_url_allowed(url, api_url) is allowed
-
-
-@pytest.mark.parametrize(
-    ("url", "allowed"),
-    [
-        # httpx, which sends the request, must read the host urllib.parse read.
-        # Only Python has two parsers to hold together, so these cases are not
-        # in the TypeScript and Go tables.
-        ("https://storage\u3002invalid/part", False),
-        ("https://storage\uff0einvalid/part", False),
-        ("https://storage<x.invalid/part", False),
-        # The same host in its IDNA form, or with other letter case, agrees.
-        ("https://b\u00fccher.invalid/part", True),
-        ("https://xn--bcher-kva.invalid/part", True),
-        ("https://XN--BCHER-KVA.invalid/part", True),
-        ("http://[::1]:9/proxy", True),
-        ("https://[::FFFF:7F00:1]:9/proxy", True),
-    ],
-)
-def test_api_supplied_url_host_must_be_the_host_httpx_sends_to(url: str, allowed: bool) -> None:
-    assert api_supplied_url_allowed(url, _HTTPS_API) is allowed
 
 
 def _detail(toolbox_proxy_url: str) -> dict[str, object]:
