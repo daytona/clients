@@ -13,7 +13,7 @@ import aiofiles
 import aiofiles.os
 from obstore.store import S3Store
 
-from .._utils.dockerignore import DockerIgnore, add_context_to_tar, hash_context_entries
+from .._utils.dockerignore import DockerIgnore, add_context_to_tar, hash_context_entries, walk_source_tree
 from .._utils.docs_ignore import docs_ignore
 from .._utils.environment import isolated_env
 from .._utils.otel_decorator import with_instrumentation
@@ -217,10 +217,7 @@ class AsyncObjectStorage:
 
         def tar_worker():
             with tarfile.open(fileobj=write_file, mode="w|") as tar:
-                if dockerignore is None:
-                    tar.add(source_path, arcname=archive_base_path)
-                else:
-                    add_context_to_tar(tar, source_path, archive_base_path, dockerignore)
+                add_context_to_tar(tar, source_path, archive_base_path, dockerignore)
             write_file.close()
 
         thread = threading.Thread(target=tar_worker, daemon=True)
@@ -246,4 +243,4 @@ class AsyncObjectStorage:
         await asyncio.to_thread(thread.join)
 
     async def _async_os_walk(self, path: str) -> list[tuple[str, list[str], list[str]]]:
-        return await asyncio.to_thread(lambda: list(os.walk(path)))
+        return await asyncio.to_thread(lambda: list(walk_source_tree(path)))
