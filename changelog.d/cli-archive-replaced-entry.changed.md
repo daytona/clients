@@ -8,8 +8,8 @@ and modification time, so a replacement with the same size and modification
 time is not detected there. Otherwise, a file replaced, removed, cut short,
 or turned into a link or FIFO while the directory is archived fails the command
 with `<path> changed while the directory was being archived` instead of
-archiving what is there now. A FIFO, socket or device in a directory context
-or a `sandbox cp -r` upload fails with `unsupported entry <path>` instead of blocking on a FIFO or
+archiving what is there now. A FIFO, socket or device included in a directory
+context or a `sandbox cp -r` upload fails with `unsupported entry <path>` instead of blocking on a FIFO or
 failing with a tar error. A file's archived size is its size when opened, so a
 file that grew in place before it was read no longer fails with
 `archive/tar: write too long`.
