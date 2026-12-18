@@ -88,8 +88,9 @@ options structs, `time.Duration`, `errors.Is`); see
   (TypeScript) and `CreateProcessExitAction` / `GetProcessExitAction` /
   `CancelProcessExitAction` (Go) delete, stop or pause a sandbox when one of its
   processes exits, optionally after a delay, armed with the caller's credential
-  from outside the sandbox. The cancel takes the action's id as `If-Match`; a
-  stale one is `STALE_PROCESS_EXIT_ACTION` (412). The CLI has
+  from outside the sandbox. The cancel cancels the armed action, or with the
+  action's id as `If-Match` only that one; a stale id is
+  `STALE_PROCESS_EXIT_ACTION` (412). The CLI has
   `sandbox exit-action create|get|cancel`.
 - **Network policy (Linux and macOS sandboxes) uses explicit compare-and-swap.** Both SDKs expose an
   additive create-time `network_policy` / `networkPolicy` field and

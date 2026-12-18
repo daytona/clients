@@ -5,6 +5,7 @@ delay of up to 24 hours: `create_process_exit_action` /
 sandbox with the client's own credential, `get_process_exit_action` /
 `getProcessExitAction` / `GetProcessExitAction` read it, and
 `cancel_process_exit_action` / `cancelProcessExitAction` /
-`CancelProcessExitAction` cancel it by its id before it fires. A stale id is
+`CancelProcessExitAction` cancel the armed action before it fires, or only
+the one with a given id. A stale id is
 `PreconditionFailedError` / `ErrStaleProcessExitAction`
 (`STALE_PROCESS_EXIT_ACTION`, 412).
