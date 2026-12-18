@@ -71,6 +71,8 @@ export interface Scenario {
   readonly desktopActionFails?: boolean
   /** recording.stop() throws. */
   readonly recordingStopFails?: boolean
+  /** An armed process exit action never deletes the sandbox (the wait times out). */
+  readonly exitActionNeverFires?: boolean
 }
 
 export interface Record {
@@ -90,6 +92,9 @@ export interface Record {
   volumePulls: { sandboxId: string; volumeId: string; requestId: string }[]
   recordingsStopped: string[]
   recordingDownloads: string[]
+  exitActions: { sandboxId: string; pid: number; action: string }[]
+  /** Sandboxes their process exit action deleted. */
+  actionDeletedSandboxes: string[]
 }
 
 const scenario: Scenario = JSON.parse(process.env.EXAMPLE_FAKE_SCENARIO ?? '{}')
@@ -110,6 +115,8 @@ const record: Record = {
   volumePulls: [],
   recordingsStopped: [],
   recordingDownloads: [],
+  exitActions: [],
+  actionDeletedSandboxes: [],
 }
 process.on('exit', () => {
   if (process.env.EXAMPLE_FAKE_RECORD) writeFileSync(process.env.EXAMPLE_FAKE_RECORD, JSON.stringify(record))
@@ -258,10 +265,32 @@ function sandbox(name: string, env: { [name: string]: string }, dockerfile: stri
     state: scenario.sandboxStates?.[record.sandboxes.length - 1] ?? 'started',
     cpu: 1,
     memoryMib: 1024,
-    process: { run: async (command: string) => {
-      record.commands.push({ sandboxId: id, command })
-      return run(command, env, dockerfile, mounts, disk, name)
-    } },
+    process: {
+      run: async (command: string) => {
+        record.commands.push({ sandboxId: id, command })
+        return run(command, env, dockerfile, mounts, disk, name)
+      },
+      // A started job: its handle reports the process's pid.
+      start: async (command: string) => {
+        record.commands.push({ sandboxId: id, command })
+        const pid = 4000 + record.commands.length
+        return { id: `proc-${pid}`, get: async () => ({ pid }) }
+      },
+    },
+    createProcessExitAction: async ({ pid, action }: { pid: number; action: string }) => {
+      record.exitActions.push({ sandboxId: id, pid, action })
+      return { id: `${record.exitActions.length}`.padStart(32, '0'), pid, action, delaySeconds: 0, status: 'armed', rawStatus: 'armed' }
+    },
+    // The job ends at once: an armed delete action deletes the sandbox.
+    wait: async ({ until }: { until?: string; timeoutSeconds?: number } = {}) => {
+      const armed = record.exitActions.some((entry) => entry.sandboxId === id && entry.action === 'delete')
+      if (until === 'destroyed' && armed && !scenario.exitActionNeverFires) {
+        box.state = 'destroyed'
+        record.actionDeletedSandboxes.push(id)
+        return
+      }
+      throw new RequestTimeoutError(`sandbox did not reach ${until}`, { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
+    },
     interpreter: {
       run: async () => ({
         process: { processId: 'p', reason: 'exited' as const, exitCode: scenario.interpreterExitCode ?? 0 },

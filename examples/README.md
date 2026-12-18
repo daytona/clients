@@ -31,6 +31,7 @@ examples/
 │   ├── file-operations/index.ts
 │   ├── git/index.ts
 │   ├── lifecycle/index.ts
+│   ├── ci-job/index.ts       opt-in: a sandbox deleted when its job's process exits
 │   ├── images/index.ts
 │   ├── dynamic-build/index.ts
 │   ├── dockerfile-sandbox/index.ts
@@ -50,6 +51,7 @@ examples/
 │   ├── file_operations.py
 │   ├── git_ops.py
 │   ├── lifecycle.py
+│   ├── ci_job.py             opt-in: a sandbox deleted when its job's process exits
 │   ├── images.py
 │   ├── dynamic_build.py
 │   ├── dockerfile_sandbox.py
@@ -75,6 +77,7 @@ The examples exercise the V2 SDK surface in both languages.
 | files | `file-operations` | ✅ `fs.*` single-file upload, list, search, replace and download. |
 | git | `git` | ✅ clone/status/add/commit and branch create/checkout/list/delete (no push or pull: pushing needs a writable remote and credentials). |
 | lifecycle | `lifecycle` | ✅ create/get/list/run/delete. |
+| process exit action | `ci-job` | Opt-in with `DAYTONA_RUN_PROCESS_EXIT=1`, in a region that offers process exit actions. Starts a job with `process.start()`, arms a `delete` action on its pid (`create_process_exit_action` / `createProcessExitAction`), and waits for the sandbox to be deleted when the job exits; deletes it by hand if the action does not fire. |
 | images | `images` | ✅ `images.build(ImageBuilder.fromDockerfile(...), { name })` / `images.build(ImageBuilder.from_dockerfile(...), name=...)`, a direct wait on that image (`images.get(id, { wait: 'ready' })` / `images.get(id, wait="ready")`), then create from it; the run deletes the image it built, also when a step fails. |
 | dynamic build | `dynamic-build` | ✅ Create sandboxes from inline Dockerfiles, read their build logs, and verify the files produced by each Dockerfile. Reports create durations without assuming a speedup. Requires image-build support. |
 | dockerfile sandbox | `dockerfile-sandbox` | ✅ The happy path — one call builds an inline Dockerfile and waits for the sandbox to start (the example checks it did), then proves the baked script, `ENV`, `WORKDIR` and data file all survived into the sandbox, and round-trips a file at runtime. `DAYTONA_KEEP=1` leaves it running to poke at. Requires image-build support. |
@@ -127,6 +130,9 @@ DAYTONA_API_KEY=dtn_... \
 
 # Include the opt-in volume examples:
 DAYTONA_RUN_VOLUMES=1 DAYTONA_API_KEY=dtn_... ./run-examples.sh
+
+# Include the process exit action example:
+DAYTONA_RUN_PROCESS_EXIT=1 DAYTONA_API_KEY=dtn_... ./run-examples.sh
 ```
 
 
@@ -134,7 +140,7 @@ DAYTONA_RUN_VOLUMES=1 DAYTONA_API_KEY=dtn_... ./run-examples.sh
 
 `tsc --noEmit` and `mypy --strict` over every example, plus offline tests
 (`typescript/examples.test.ts`, `python/test_examples.py`) that run the
-exec-command, file-operations, git, lifecycle, images, secrets-env, dynamic-build, local-files,
+exec-command, file-operations, git, lifecycle, ci-job, images, secrets-env, dynamic-build, local-files,
 build-logs and volumes-share examples (and the Python dockerfile-sandbox)
 against a fake client and check their exit codes and cleanup. CI runs the same
 command (`Examples CI`). `check` uses `../sdk-python/.venv` when it exists, so

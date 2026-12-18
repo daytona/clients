@@ -64,7 +64,7 @@ function runExample(entry: string, scenario: Scenario = {}, env: { readonly [nam
 const example = (name: string) => `typescript/${name}/index.ts`
 const SECRET_NAME = /^EXAMPLE_API_KEY_[0-9A-F]{8}$/
 
-for (const name of ['exec-command', 'file-operations', 'git', 'secrets-env', 'dynamic-build', 'dockerfile-sandbox', 'local-files', 'volumes', 'lifecycle']) {
+for (const name of ['exec-command', 'file-operations', 'git', 'secrets-env', 'dynamic-build', 'dockerfile-sandbox', 'local-files', 'volumes', 'lifecycle', 'ci-job']) {
   test(`${name} skips work and cleans up when create returns a non-started sandbox`, () => {
     // Given an accepted create whose readiness wait did not finish.
     const scenario = { sandboxStates: ['creating'] }
@@ -577,3 +577,22 @@ for (const value of ['soon', 'NaN', 'Infinity', '-1', '86401', ' ', '0x10', '1_0
     assert.deepEqual(record.sandboxes, [])
   })
 }
+
+test('ci-job arms delete on its job and the action deletes the sandbox', () => {
+  // Twin in python/test_examples.py.
+  const { code, record } = runExample(example('ci-job'))
+  assert.equal(code, 0)
+  assert.equal(record.commands.length, 1)
+  assert.deepEqual(record.exitActions, [{ sandboxId: 'sbx-0', pid: 4001, action: 'delete' }])
+  // The action deleted the sandbox; the example did not have to.
+  assert.deepEqual(record.actionDeletedSandboxes, ['sbx-0'])
+  assert.deepEqual(record.deletedSandboxes, [])
+})
+
+test('ci-job deletes the sandbox itself when its action does not fire', () => {
+  const { code, record } = runExample(example('ci-job'), { exitActionNeverFires: true })
+  assert.equal(code, 1)
+  assert.equal(record.exitActions.length, 1)
+  assert.deepEqual(record.actionDeletedSandboxes, [])
+  assertCleanedUp(record)
+})

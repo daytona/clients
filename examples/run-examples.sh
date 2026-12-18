@@ -14,6 +14,8 @@
 #     slower than the others: each waits for a real image build.
 #   - Volume examples are opt-in with DAYTONA_RUN_VOLUMES=1.
 #     volumes_share.{ts,py} are standalone shared-volume examples (run them directly).
+#   - ci-job (a sandbox deleted when its job's process exits) is opt-in with
+#     DAYTONA_RUN_PROCESS_EXIT=1: the region must offer process exit actions.
 #   - computer-use is opt-in: set DAYTONA_DESKTOP_IMAGE to a project image with a
 #     desktop (desktop automation must be available in its region).
 #   - Without API access you can still validate the examples statically:
@@ -30,6 +32,10 @@ PY_EXAMPLES=(exec_command file_operations git_ops lifecycle images dynamic_build
 if [[ "${DAYTONA_RUN_VOLUMES:-}" == "1" ]]; then
   TS_EXAMPLES+=(volumes)
   PY_EXAMPLES+=(volumes)
+fi
+if [[ "${DAYTONA_RUN_PROCESS_EXIT:-}" == "1" ]]; then
+  TS_EXAMPLES+=(ci-job)
+  PY_EXAMPLES+=(ci_job)
 fi
 if [[ -n "${DAYTONA_DESKTOP_IMAGE:-}" ]]; then
   TS_EXAMPLES+=(computer-use)

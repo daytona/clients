@@ -25,7 +25,7 @@ from collections.abc import Callable, Iterator, Mapping, Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from typing import NamedTuple, Optional
+from typing import Literal, NamedTuple, Optional
 from unittest.mock import MagicMock, create_autospec
 
 import pytest
@@ -59,6 +59,7 @@ from daytona.v2 import (
     NameConflictError,
     NotFoundError,
     ProcessResult,
+    ProcessExitAction,
     PullVolumeResult,
     PullVolumeStatus,
     ReplaceResult,
@@ -76,7 +77,7 @@ from daytona.v2._sync.daytona import Daytona as SyncDaytona
 from daytona.v2._sync.filesystem import FileSystemService
 from daytona.v2._sync.git import GitService
 from daytona.v2._sync.interpreter import InterpreterService
-from daytona.v2._sync.process import ProcessService
+from daytona.v2._sync.process import ProcessHandle, ProcessService
 from daytona.v2._sync.sandbox import Sandbox
 from daytona.v2._sync.sandbox_volumes import SandboxVolumesService
 from daytona.v2._sync.services import ImagesService, SecretsService, VolumesService
@@ -186,6 +187,12 @@ class FakeWorld:
         self.recording_stop_fails = False
         self.recordings_stopped: list[str] = []
         self.recording_downloads: list[str] = []
+        # Process exit actions armed (sandbox id, pid, action); the sandboxes an
+        # armed delete deleted; an armed action that never fires.
+        self.exit_actions: list[tuple[str, int, str]] = []
+        self.action_deleted_sandboxes: list[str] = []
+        self.exit_action_never_fires = False
+        self.started_jobs: list[tuple[str, str]] = []
         self.client = self._client()
 
     # -- client -----------------------------------------------------------
@@ -468,7 +475,36 @@ class FakeWorld:
 
         process = create_autospec(ProcessService, instance=True)
         process.run.side_effect = lambda command=None, **_: self._run(str(command), env, dockerfile, mounts, disk)
+
+        def start(command: Optional[str] = None, **_: object) -> MagicMock:
+            # A started job: its handle reports the process's pid.
+            self.started_jobs.append((sandbox.id, str(command)))
+            handle: MagicMock = create_autospec(ProcessHandle, instance=True)
+            handle.get.return_value = SimpleNamespace(pid=4000 + len(self.started_jobs))
+            return handle
+
+        process.start.side_effect = start
         sandbox.process = process
+
+        def arm(
+            *, pid: int, action: Literal["delete", "stop", "pause"], delay_seconds: int = 0
+        ) -> ProcessExitAction:
+            self.exit_actions.append((sandbox.id, pid, action))
+            return ProcessExitAction(
+                status="armed", id=f"{len(self.exit_actions):032d}", pid=pid, action=action, delay_seconds=delay_seconds
+            )
+
+        def wait(*, until: object = "started", **_: object) -> MagicMock:
+            # The job ends at once: an armed delete action deletes the sandbox.
+            armed = any(box == sandbox.id and act == "delete" for box, _pid, act in self.exit_actions)
+            if until == "destroyed" and armed and not self.exit_action_never_fires:
+                sandbox.state = "destroyed"
+                self.action_deleted_sandboxes.append(sandbox.id)
+                return sandbox
+            raise RequestTimeoutError(f"sandbox did not reach {until}", status_code=408, code="REQUEST_TIMEOUT", source="SDK")
+
+        sandbox.create_process_exit_action.side_effect = arm
+        sandbox.wait.side_effect = wait
 
         interpreter = create_autospec(InterpreterService, instance=True)
         interpreter.run.side_effect = lambda code, **_: self._interpret(code)
@@ -1325,6 +1361,7 @@ def test_volumes_share_reports_a_failed_read_instead_of_a_partial_result(
         "local_files",
         "volumes",
         "lifecycle",
+        "ci_job",
     ],
 )
 def test_an_example_skips_work_and_cleans_up_when_create_returns_a_non_started_sandbox(
@@ -1474,3 +1511,28 @@ def test_computer_use_refuses_a_wait_that_is_not_a_finite_duration_before_creati
         run_example("computer_use", world=desktop_world)
     assert exited.value.code == 2
     assert desktop_world.sandboxes == []
+
+
+def test_ci_job_arms_delete_on_its_job_and_the_action_deletes_the_sandbox(
+    run_example: Callable[..., tuple[int, FakeWorld]],
+) -> None:
+    # Twin in typescript/examples.test.ts.
+    code, world = run_example("ci_job")
+    assert code == 0
+    assert len(world.started_jobs) == 1
+    assert world.exit_actions == [("sbx-0", 4001, "delete")]
+    # The action deleted the sandbox; the example did not have to.
+    assert world.action_deleted_sandboxes == ["sbx-0"]
+    assert world.deleted_sandboxes == []
+
+
+def test_ci_job_deletes_the_sandbox_itself_when_its_action_does_not_fire(
+    run_example: Callable[..., tuple[int, FakeWorld]],
+) -> None:
+    world = FakeWorld()
+    world.exit_action_never_fires = True
+    with pytest.raises(RequestTimeoutError):
+        run_example("ci_job", world=world)
+    assert len(world.exit_actions) == 1
+    assert world.action_deleted_sandboxes == []
+    assert world.deleted_sandboxes == ["sbx-0"]

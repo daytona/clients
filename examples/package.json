@@ -9,6 +9,7 @@
     "file-operations": "tsx typescript/file-operations/index.ts",
     "git": "tsx typescript/git/index.ts",
     "lifecycle": "tsx typescript/lifecycle/index.ts",
+    "ci-job": "tsx typescript/ci-job/index.ts",
     "images": "tsx typescript/images/index.ts",
     "local-files": "tsx typescript/local-files/index.ts",
     "pagination": "tsx typescript/pagination/index.ts",
