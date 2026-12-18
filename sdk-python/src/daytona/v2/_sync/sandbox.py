@@ -29,6 +29,8 @@ from ..types import (
     MacBootMode,
     NetworkPolicyInfo,
     NetworkPolicyInput,
+    ProcessExitAction,
+    ProcessExitActionKind,
     ProcessResult,
     RunKeepLogs,
     SandboxAccessToken,
@@ -83,6 +85,29 @@ class Sandbox:
         Use :meth:`follow_build_logs` for live output and completeness metadata.
         """
         return self._bridge.call(lambda: self._impl.build_logs())
+
+    def cancel_process_exit_action(self, *, if_match: Optional[str] = None) -> None:
+        """Cancel this sandbox's process exit action before it fires
+        (``DELETE /sandboxes/{id}/process-exit-action``).
+
+        Without ``if_match``, the armed action is read first and cancelled; none
+        armed raises :class:`NotFoundError`; the read needs ``read:sandboxes``
+        too. With ``if_match``, the action's ``id``
+        (from :meth:`create_process_exit_action` or :meth:`get_process_exit_action`),
+        only that action is cancelled: another one armed since raises
+        :class:`PreconditionFailedError` (``STALE_PROCESS_EXIT_ACTION``) and stays
+        armed, which can also happen without ``if_match`` when another action is
+        armed between the read and the cancel. ``if_match`` must be a non-empty
+        string of printable ASCII without leading or trailing spaces, or it raises
+        :class:`BadRequestError` before any request; the API answers any other id
+        that is not an action id with :class:`BadRequestError`.
+
+        None armed raises :class:`NotFoundError`; one that has already fired
+        raises :class:`ConflictError`. Cancelling a ``delete`` action, or one whose
+        ``created_at`` is ``None``, also needs the permission to delete the
+        sandbox.
+        """
+        return self._bridge.call(lambda: self._impl.cancel_process_exit_action(if_match=if_match))
 
     def capture_image(
         self, *, name: Optional[str] = None, idle_expiry_seconds: Optional[int] = None
@@ -149,6 +174,37 @@ class Sandbox:
             lambda: self._impl.create_access_token(
                 operations=operations, ports=ports, ttl_seconds=ttl_seconds
             )
+        )
+
+    def create_process_exit_action(
+        self, *, pid: int, action: ProcessExitActionKind, delay_seconds: int = 0
+    ) -> ProcessExitAction:
+        """Delete, stop or pause this sandbox when one of its processes exits
+        (``POST /sandboxes/{id}/process-exit-action``).
+
+        ``pid`` is the id of a process running in the sandbox (``ProcessInfo.pid``
+        of a started process); ``delay_seconds`` waits that many whole seconds
+        (0 to 86400) after it exits before the action runs. The action is armed
+        with this client's credential, from outside the sandbox: nothing is
+        placed inside it. A ``delete`` action also needs the permission to delete
+        the sandbox. ``stop`` and ``pause`` need a persistent sandbox (``pause``:
+        Linux, without volumes); on a sandbox with zero data retention they raise
+        :class:`FeatureNotEnabledError`.
+
+        A sandbox holds one process exit action at a time: arming another raises
+        :class:`ConflictError` (cancel the current one first). The sandbox must be
+        running; one that is not, or that does not support process exit actions
+        yet, raises :class:`ConflictError` too. A sandbox class without them
+        (macOS), or ``pause`` outside Linux, raises
+        :class:`NotSupportedForClassError`, and a ``pid`` that is not a running
+        process raises :class:`BadRequestError`. The process is tracked by its
+        identity, not its number: a later process that reuses the pid does not
+        keep the action from firing. After :class:`ServiceUnavailableError` the
+        action may have been armed anyway: read it with
+        :meth:`get_process_exit_action` before arming again.
+        """
+        return self._bridge.call(
+            lambda: self._impl.create_process_exit_action(pid=pid, action=action, delay_seconds=delay_seconds)
         )
 
     def create_snapshot(self, name: str, /) -> Snapshot:
@@ -371,6 +427,15 @@ class Sandbox:
 
     def get_network_policy(self) -> NetworkPolicyInfo:
         return self._bridge.call(lambda: self._impl.get_network_policy())
+
+    def get_process_exit_action(self) -> ProcessExitAction:
+        """Read this sandbox's process exit action (``GET /sandboxes/{id}/process-exit-action``).
+
+        ``status`` is ``"unset"`` when none is armed, ``"armed"`` while the
+        process runs or its delay has not elapsed, and ``"fired"`` once the action
+        is being run.
+        """
+        return self._bridge.call(lambda: self._impl.get_process_exit_action())
 
     def get_secrets(self) -> SandboxSecretsInfo:
         """Read this sandbox's attached secret names and their apply state (``GET /sandboxes/{id}/secrets``).

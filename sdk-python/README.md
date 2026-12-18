@@ -1609,6 +1609,69 @@ does on sandboxes without process containment. On Linux with containment,
 survivors of an exited process; macOS `kill()` is unchanged. Tags can be reused
 immediately after `kill_all()`.
 
+### Process exit actions
+
+`sandbox.create_process_exit_action(pid=..., action=..., delay_seconds=0)`
+deletes, stops or pauses the sandbox when one of its processes exits, after
+`delay_seconds` whole seconds (0 to 86400). The action is armed with the
+client's credential, from outside the sandbox, so no credential is placed
+inside it. A CI or batch job can start its work and return; the sandbox goes
+away when the work ends, with no external reaper or idle timeout.
+
+The process must still be running when the action is armed, so hold the job
+until then: start it behind a shell that waits for stdin to close and then
+`exec`s the job, which keeps the same pid, arm the action on that pid, and
+release it:
+
+```python
+job = sandbox.process.start(
+    argv=["sh", "-c", "read _; exec ./run-tests.sh"],  # waits until stdin closes
+    stdin="open",
+    keep_logs="until_cleanup",
+)
+info = job.get()
+assert info.pid is not None  # set while the process runs
+try:
+    sandbox.create_process_exit_action(pid=info.pid, action="delete", delay_seconds=60)
+except Exception:
+    job.kill()  # do not leave the held job waiting
+    raise
+job.close_stdin()  # releases run-tests.sh (its stdin is then at end of file)
+# Return now: once run-tests.sh exits and 60 seconds have passed, the sandbox
+# is deleted (the delay leaves time to read the job's logs).
+```
+
+A sandbox holds one process exit action at a time; arming another raises
+`ConflictError`. `get_process_exit_action()` returns a `ProcessExitAction`:
+`status` is `"unset"` (nothing armed), `"armed"` (the process runs, or its
+delay has not passed), `"fired"`, or `"unknown"` for a status this release
+does not know, with the wire value always on `raw_status`. When `status` is
+`"unset"`, `id`, `pid`, `action`, `raw_action`, `delay_seconds` and
+`created_at` are `None`. `action` is `"delete"`, `"stop"`, `"pause"` or
+`"unknown"` (the wire value on `raw_action`); `created_at` is `None` for an
+action armed in another sandbox whose memory this one was restored from.
+
+`cancel_process_exit_action()` cancels the armed action before it fires,
+reading it first (which also needs `read:sandboxes`; none armed raises
+`NotFoundError`; one that has fired raises `ConflictError`). `cancel_process_exit_action(if_match=armed.id)` cancels only
+that action: another one armed since raises `PreconditionFailedError`
+(`STALE_PROCESS_EXIT_ACTION`) and stays armed. An `if_match` that is empty,
+padded with spaces or not printable ASCII raises `BadRequestError` before any
+request; an id that is well formed but not an action's id gets the API's
+`BadRequestError`, not the 412.
+
+The process is tracked by its identity, so a later process that reuses the
+pid does not keep the action from firing. A pid that is not a running
+process raises `BadRequestError`. A sandbox class without process exit
+actions (macOS), or `pause` outside Linux, raises `NotSupportedForClassError`;
+a sandbox that is not running or does not support them yet raises
+`ConflictError`. `delete` actions, and cancelling them (or cancelling an
+action whose `created_at` is `None`), also need the permission to delete the
+sandbox; `stop` and `pause` need a persistent sandbox (`pause`: without
+volumes) and raise `FeatureNotEnabledError` on a sandbox with zero data
+retention. After `ServiceUnavailableError` on arming, the action may be armed
+anyway: read it before arming again. With `AsyncDaytona`, await each call.
+
 ### Files
 
 All sandbox filesystem paths are absolute strings starting with `/`; relative

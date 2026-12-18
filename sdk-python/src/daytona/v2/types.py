@@ -624,6 +624,37 @@ class NetworkPolicyInfo:
     error: Optional[str] = None
 
 
+ProcessExitActionKind = Literal["delete", "stop", "pause"]
+"""What a process exit action does to the sandbox once the process exits."""
+
+ProcessExitActionStatus = Literal["unset", "armed", "fired", "unknown"]
+"""``unset``: nothing is armed. ``armed``: the process runs, or it has exited
+and the delay has not elapsed yet. ``fired``: the process exited and the delay
+elapsed; the action is being run. ``unknown``: a status this release does not
+know (the wire value is on ``raw_status``)."""
+
+
+@dataclass(frozen=True, kw_only=True)
+class ProcessExitAction:
+    """A sandbox's process exit action, as ``create_process_exit_action()`` and
+    ``get_process_exit_action()`` report it.
+
+    Every field but ``status`` / ``raw_status`` is ``None`` when ``status`` is
+    ``unset``. Pass ``id`` as ``if_match`` to ``cancel_process_exit_action()``.
+    ``created_at`` is ``None`` for an action armed in another sandbox whose
+    memory this one was restored from.
+    """
+
+    status: ProcessExitActionStatus
+    raw_status: str
+    id: Optional[str] = None
+    pid: Optional[int] = None
+    action: Optional[Literal[ProcessExitActionKind, "unknown"]] = None
+    raw_action: Optional[str] = None
+    delay_seconds: Optional[int] = None
+    created_at: Optional[datetime] = None
+
+
 class SandboxSecretAttachment(TypedDict):
     """Attach a project secret by name, optionally under an environment variable alias.
 

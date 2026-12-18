@@ -134,6 +134,10 @@ structs and `errors.Is` / `errors.As`), documented in
 no bundled v0 namespace; the 0.x SDK remains a separate module.
 For `sandbox.mcp.endpoint`, Go's `MCPEndpointOptions.TTL` of 0 keeps the server
 default; Python and TypeScript instead omit the option and refuse an explicit 0.
+For `CancelProcessExitAction`, Go's nil options or empty `IfMatch` read and
+cancel the armed action, as Python's omitted / `None` `if_match` and
+TypeScript's omitted / `null` `ifMatch` do; Python and TypeScript refuse an
+explicit `""`.
 
 Versions are NOT bumped per PR, nor anywhere else in git: the tracked
 `version` fields in `sdk-python/pyproject.toml`, `sdk-typescript/package.json` and
@@ -798,18 +802,21 @@ TypeScript tool).
     `secrets.set()`'s `description`, `volumes.create()`'s `bucket` and each
     optional field of it, `registries.set()`'s `password` /
     `description`, the reservations' `idempotencyKey`
-    (create, `createBulk()`, `renew()`) and `macModels.catalog()`'s `region`;
+    (create, `createBulk()`, `renew()`), `macModels.catalog()`'s `region` and
+    `cancelProcessExitAction()`'s `ifMatch` (the armed action is read and
+    cancelled);
   - refused in both (`BadRequestError` before any request): every lifecycle
     and Docker wait budget (`start`, `stop`, `pause`, `resume`, `delete` by
     handle and by id, `wait()`, `docker.waitUntilReady()`), the create and
-    fork `waitSeconds`, `createGpu()`'s `gpuCount`, `wait()`'s `until`, `ifMatch`, `followBuildLogs()`'s
+    fork `waitSeconds`, `createGpu()`'s `gpuCount`, `wait()`'s `until`, `ifMatch` (network-policy and secrets updates), `followBuildLogs()`'s
     `onLogs`, `images.pull()`'s `wait`, `images.list()` / `iter()`'s
     `anonymous`, `volumes.get()`'s `create` / `idOnly`, `volumes.create()`'s
     `name` and `bucket.name`, `volumes.delete()`'s `idOnly`, `secrets.set()`'s
     `allowedDomains` / `ifNotExists`, `registries.set()`'s `username` / `kind`, the
     reservations' `region`,
     `createBulk()`'s `count`,
-    `ports.expose()`'s `public` and `sandbox.volumes.pull()`'s `requestId`;
+    `ports.expose()`'s `public`, `sandbox.volumes.pull()`'s `requestId` and
+    `createProcessExitAction()`'s `pid`, `action` and `delaySeconds`;
   - the client configuration (root and v2 `DaytonaConfig`, nested
     `SandboxEventsConfig` included): `null` is unset for every optional
     field, as Python's `None` (`apiKey: null` leaves `DAYTONA_API_KEY` to
