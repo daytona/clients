@@ -59,7 +59,6 @@ func newSandboxCommand() *cobra.Command {
 		newSandboxAccessTokenCommand(),
 		newSandboxSecretsSubcommand(),
 		newSandboxNetworkPolicySubcommand(),
-		newSandboxExitActionSubcommand(),
 	)
 	return cmd
 }
