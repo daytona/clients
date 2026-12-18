@@ -607,7 +607,7 @@ _, err := client.Secrets().Set(ctx, "GITHUB_TOKEN", token, &daytona.SetSecretOpt
 	AllowedDomains: []string{"api.github.com"},
 })
 sandbox, err := client.Create(ctx, "py312", &daytona.CreateOptions{Secrets: []string{"GITHUB_TOKEN"}})
-// Code in the sandbox uses $GITHUB_TOKEN as usual:
+// Code in the sandbox reads $GITHUB_TOKEN as usual; here the sandbox shell expands it:
 res, err := sandbox.Exec(ctx, `curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user`, nil)
 ```
 

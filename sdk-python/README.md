@@ -791,7 +791,7 @@ sandbox. Plain HTTP requests and other hosts do not get it.
 ```python
 d.v2.secrets.set("GITHUB_TOKEN", token, allowed_domains=["api.github.com"])
 sandbox = d.v2.create("py312", secrets=["GITHUB_TOKEN"])
-# Code in the sandbox uses $GITHUB_TOKEN as usual:
+# Code in the sandbox reads $GITHUB_TOKEN as usual; here the sandbox shell expands it:
 sandbox.exec('curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user')
 ```
 
