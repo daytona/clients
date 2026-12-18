@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -26,10 +27,11 @@ import (
 const testLoginBearer = "eyJhbGciOiJub25lIn0.eyJzdWIiOiJ0ZXN0In0.c2lnbmF0dXJl" // gitleaks:allow
 
 // bearerFor is the static bearer a test passes for the command args name:
-// testLoginBearer for a login-only command, else the API key "k".
+// testLoginBearer for a login-only command or one that takes a login session
+// or an organization API key, else the API key "k".
 func bearerFor(args []string) string {
 	c, _, err := NewRoot(io.Discard, io.Discard).Find(args)
-	if err == nil && isLoginOnly(c) {
+	if err == nil && (isLoginOnly(c) || takesOrgKeyOnly(c)) {
 		return testLoginBearer
 	}
 	return "k"
@@ -74,11 +76,11 @@ func TestLoginOnlyCommandsAreTheExpectedFamilies(t *testing.T) {
 	for family := range loginOnlyFamilies {
 		require.True(t, families[family], "family %s has no login-only command", family)
 	}
-	for _, path := range []string{"billing wallet", "billing usage", "org get", "org list", "org use", "key list", "org-key list", "member list", "invite accept", "project budget get", "project member list", "service-account list"} {
+	for _, path := range []string{"billing wallet", "billing usage", "org get", "org list", "org use", "org-key list", "org-key get", "member list", "invite accept", "project budget get", "project member list", "project delete", "service-account list"} {
 		require.Contains(t, leaves, path)
 	}
 	root := NewRoot(io.Discard, io.Discard)
-	for _, args := range [][]string{{"org", "limits"}, {"audit", "list"}, {"region", "list"}, {"role", "list"}, {"whoami"}, {"sandbox", "list"}, {"billing"}, {"org"}} {
+	for _, args := range [][]string{{"org", "limits"}, {"audit", "list"}, {"region", "list"}, {"role", "list"}, {"whoami"}, {"sandbox", "list"}, {"billing"}, {"org"}, {"key", "mint"}, {"key", "list"}, {"key", "revoke"}, {"project", "list"}, {"project", "get"}, {"project", "create"}, {"project", "update"}, {"project", "use"}, {"project"}} {
 		c, _, err := root.Find(args)
 		require.NoError(t, err)
 		require.False(t, isLoginOnly(c), "%v must not be login-only", args)
@@ -179,12 +181,12 @@ func TestLooksLikeJWT(t *testing.T) {
 }
 
 func TestLoginOnlyHelpSaysSo(t *testing.T) {
-	for _, args := range [][]string{{"billing", "wallet", "--help"}, {"billing", "--help"}, {"org", "get", "--help"}, {"key", "list", "--help"}} {
+	for _, args := range [][]string{{"billing", "wallet", "--help"}, {"billing", "--help"}, {"org", "get", "--help"}, {"org-key", "list", "--help"}} {
 		out, errb, code := run(t, cfgDir(t), nil, args...)
 		require.Equal(t, 0, code, errb)
 		require.Contains(t, out, "Needs a `daytona login` session", args)
 	}
-	for _, args := range [][]string{{"org", "limits", "--help"}, {"org", "--help"}, {"region", "list", "--help"}} {
+	for _, args := range [][]string{{"org", "limits", "--help"}, {"org", "--help"}, {"region", "list", "--help"}, {"key", "list", "--help"}, {"project", "list", "--help"}, {"project", "--help"}} {
 		out, errb, code := run(t, cfgDir(t), nil, args...)
 		require.Equal(t, 0, code, errb)
 		require.NotContains(t, out, "Needs a `daytona login` session", args)
@@ -209,9 +211,29 @@ var loginOnlyRoutes = []struct {
 	{path: "/orgs/{org_id}/api-keys", prefix: true, except: []string{"/orgs/{org_id}/api-keys/current"}},
 	{path: "/orgs/{org_id}/service-accounts", prefix: true},
 	{path: "/orgs/{org_id}/roles", prefix: true},
-	{path: "/orgs/{org_id}/projects", prefix: true},
-	{path: "/projects", prefix: true},
+	{path: "/projects", prefix: true, except: orgKeyProjectOperations},
 }
+
+// orgKeyProjectOperations are the project operations that also admit an
+// organization API key a service account owns: the commands calling them
+// (`project list` / `get` / `create` / `update` / `use`, `key`) are
+// exempt, and a login-only command may read the project list to resolve a
+// project name.
+var orgKeyProjectOperations = []string{
+	"GET /orgs/{org_id}/projects",
+	"POST /orgs/{org_id}/projects",
+	"GET /projects/{project_id}",
+	"PATCH /projects/{project_id}",
+	"GET /projects/{project_id}/api-keys",
+	"POST /projects/{project_id}/api-keys",
+	"GET /projects/{project_id}/api-keys/{key_id}",
+	"DELETE /projects/{project_id}/api-keys/{key_id}",
+}
+
+// loginOnlyLookups are the operations admitting an API key that a
+// login-only command may still send, to resolve a name before its own
+// login-only request.
+var loginOnlyLookups = map[string]bool{"GET /orgs/{org_id}/projects": true}
 
 // contractSecurity returns the security schemes each operation of
 // contract/api-openapi.json admits, by path template and lower-case method.
@@ -268,6 +290,9 @@ func TestLoginOnlyCommandsCallLoginOnlyRoutes(t *testing.T) {
 				default:
 					continue
 				}
+				if slices.Contains(route.except, strings.ToUpper(method)+" "+path) {
+					continue
+				}
 				matched++
 				require.Equal(t, []string{"user_jwt"}, schemes(path, method), "%s %s", strings.ToUpper(method), path)
 			}
@@ -281,6 +306,10 @@ func TestLoginOnlyCommandsCallLoginOnlyRoutes(t *testing.T) {
 	// role list (the catalog) takes any API key; every organization-region
 	// route (org region, exempt as a group) takes an organization API key.
 	require.Contains(t, schemes("/roles", "get"), "api_key")
+	for _, op := range orgKeyProjectOperations {
+		method, path, _ := strings.Cut(op, " ")
+		require.Equal(t, []string{"org_key", "user_jwt"}, schemes(path, strings.ToLower(method)), op)
+	}
 	regionOps := 0
 	for path, ops := range doc.Paths {
 		if !strings.HasPrefix(path, "/orgs/{org_id}/regions") {
@@ -311,7 +340,6 @@ var loginOnlyCallArgs = map[string][]string{
 	"invite accept":                    {testInvitationToken},
 	"invite decline":                   {testInvitationToken},
 	"invite get":                       {testInvitationToken},
-	"key mint":                         {"--permission", "read:sandboxes"},
 	"member remove":                    {testUserID},
 	"member update":                    {testUserID, "--role", "developer"},
 	"org delete":                       {testOrgA},
@@ -326,8 +354,6 @@ var loginOnlyCallArgs = map[string][]string{
 	"project member remove":            {testUserID},
 	"project service-account add":      {"bot"},
 	"project service-account remove":   {"bot"},
-	"project update":                   {testProjA1, "--name", "Renamed"},
-	"project use":                      {testProjA1},
 	"role create":                      {"--name", "Operators", "--project-permission", "read:sandboxes"},
 	"role update":                      {"Operators", "--name", "Renamed"},
 	"service-account create":           {"bot", "--role", "developer"},
@@ -374,13 +400,19 @@ func TestLoginOnlyCommandsSendOnlyToLoginOnlyOperations(t *testing.T) {
 		cmdArgs := append([]string{"--api-key", testLoginBearer, "--api-url", f.srv.URL, "--org", testOrgA, "--project", testProjA1, "--yes"}, strings.Fields(path)...)
 		_, errb, _ := run(t, cfgDir(t), nil, append(cmdArgs, args...)...)
 		require.NotEmpty(t, f.requests, "%s sent no request: %s", path, errb)
+		loginOnly := 0
 		for _, r := range f.requests {
 			req, err := http.NewRequest(r.Method, "http://contract"+r.Path, nil)
 			require.NoError(t, err)
 			route, _, err := apiRouter.FindRoute(req)
 			require.NoError(t, err, "%s: %s %s is not in the contract", path, r.Method, r.Path)
+			if loginOnlyLookups[r.Method+" "+route.Path] {
+				continue
+			}
+			loginOnly++
 			require.Equal(t, []string{"user_jwt"}, schemes(route.Path, strings.ToLower(r.Method)), "%s sends %s %s, which admits an API key", path, r.Method, route.Path)
 		}
+		require.NotZero(t, loginOnly, "%s sent only lookups an API key could make: %s", path, errb)
 	}
 }
 
@@ -430,7 +462,7 @@ func TestLoginOnlyRefusalComesAfterTheSavedCredentialURLCheck(t *testing.T) {
 // other commands still offer an API key.
 func TestLoginOnlyNotLoggedInHintOffersOnlyALogin(t *testing.T) {
 	d := cfgDir(t)
-	for _, args := range [][]string{{"billing", "wallet", "--org", testOrgA}, {"org", "list"}, {"project", "list", "--org", testOrgA}} {
+	for _, args := range [][]string{{"billing", "wallet", "--org", testOrgA}, {"org", "list"}, {"project", "budget", "get", "--org", testOrgA, "--project", testProjA1}} {
 		_, errb, code := run(t, d, nil, append(args, "--api-url", "http://127.0.0.1:1")...)
 		require.Equal(t, cerr.ExitAuth, code, errb)
 		require.Contains(t, errb, "not logged in")

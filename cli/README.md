@@ -574,6 +574,53 @@ stops the command before the change is sent too. `role get`, `create`,
 `update`, `delete` and `role list --custom` need a `daytona login` session;
 `role list` also takes an API key.
 
+### Service-account organization API keys
+
+An organization API key a service account owns lets automation create
+projects and hand out project API keys with no person in the loop. Mint one
+with a login session; it needs `--assignable-project-permissions`, the most
+it may grant to the project API keys it creates, and an expiry at most 365
+days out (`--expires` or `--expires-at`, a whole-second duration or an
+RFC3339 timestamp):
+
+```bash
+daytona org-key mint --name provisioner --permission write:projects \
+  --service-account provisioner \
+  --assignable-project-permissions read:sandboxes,write:sandboxes \
+  --expires-at 2027-06-30T00:00:00Z
+daytona org-key list                      # SERVICE_ACCOUNT, ASSIGNABLE_PROJECT_PERMISSIONS, MINTED_KEYS for such keys
+daytona org-key get <key-id>
+daytona org-key revoke <key-id> --revoke-minted-keys --yes   # also revokes every active project API key it created
+```
+
+`--service-account` takes the account's id or name. Before the key is
+created, the CLI checks the assignable permissions against the API's
+project permission catalog (an unknown one is a usage error, exit 2). When
+the catalog is unavailable (not served, its scope refused with a 400, rate
+limited, a server or network failure), the API checks them instead; a
+refused catalog read (401, 403) stops the command before the key is
+created. The API decides the rest: the permissions you and the service
+account hold, and the 365-day bound.
+`--revoke-minted-keys` works only on a key a service account owns, also on
+one already revoked or expired. `org-key get` shows the owning service
+account, the assignable permissions and how many active project API keys the
+key created; `org-key list` adds those columns when at least one listed key
+reports them. Keys a person owns, and an API that does not report these
+fields, show none of them.
+
+With such a key, `project list`, `get`, `create` and `update` and the `key`
+commands take it as `--api-key` / `DAYTONA_API_KEY` (with `--org` as an id);
+`project use` saves its selection in the active profile, so that profile
+must exist (save the key with `daytona login --token`, or pass `--project`
+on each command instead). A project API key it creates belongs to its
+service account; leave out `--service-account`, which needs a login session
+(exit 3 with an API key). A project API key a service account owns, made
+this way or with `key mint --service-account`, needs a `--name` other than
+`default`: the API refuses an unnamed one (400, exit 2). A project API key,
+or an organization API key that is revoked or expired, gets the server's 401
+on these commands, with a hint naming what they take; an organization API
+key a person owns gets the server's 403 and its message.
+
 ### Organization regions
 
 `org region` manages the regions an organization runs on its own
@@ -677,7 +724,8 @@ The CLI itself sends no telemetry of its own.
 | `member` | `list`, `update`, `remove` |
 | `invite` | `create`, `list`, `revoke`, `get`, `accept`, `decline` |
 | `role` | `list` (`--custom`), `get`, `create`, `update` (`--dry-run`), `delete` |
-| `key`, `org-key` | `mint`, `list`, `revoke` |
+| `key` | `mint`, `list`, `revoke` |
+| `org-key` | `mint`, `list`, `get`, `revoke` |
 | `service-account` | `create`, `list`, `get`, `update`, `delete` |
 | `secret` | `set`, `list`, `get`, `delete` |
 | `registry` | `set`, `list`, `get`, `delete` |
@@ -1335,7 +1383,7 @@ whole seconds where the API stores seconds:
 | `--create-ttl` | `sandbox create*` | how long the sandbox may take to reach `running` before the server deletes it; `max` asks for the server's maximum (server default `1h`) |
 | `--ttl` | `sandbox port preview-url --signed` | lifetime of a signed preview URL (default `60s`) |
 | `--escalate-after` | `sandbox process signal` | when to send `--escalate-to` |
-| `--expires` | `key mint`, `org-key mint` | key lifetime in whole seconds, or an RFC3339 timestamp |
+| `--expires`, `--expires-at` | `key mint`, `org-key mint` | key lifetime in whole seconds, or an RFC3339 timestamp (the two flags are the same setting; pass one) |
 
 Lifecycle actions follow the sandbox: `delete` on any sandbox, `stop` on a
 persistent non-GPU sandbox, and `pause` on a persistent Linux sandbox
@@ -1572,7 +1620,9 @@ integer seconds, as the API stores them.
 
 The CLI sends whatever credential you give it and lets the server decide what
 it may do, with one exception: the commands whose API routes admit only a login
-session — `billing`, `invite`, `key`, `member`, `org-key`, `project`,
+session — `billing`, `invite`, `member`, `org-key`, `project` except
+`project list`, `get`, `create`, `update` and `use` (which also take an
+organization API key a service account owns, as the `key` commands do),
 `service-account`, `org` except `org limits` and `org region`, and `role`
 except `role list` (`role list --custom` included) — refuse a static credential
 (`--api-key`, `DAYTONA_API_KEY`, `login --token`) before choosing an

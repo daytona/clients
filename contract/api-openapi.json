@@ -2716,8 +2716,18 @@
       },
       "CreateOrganizationApiKeyRequest": {
         "properties": {
+          "assignable_project_permissions": {
+            "description": "The project permissions the key may grant to the project API keys it\ncreates. Required with `service_account_id`, and not allowed without\nit.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "expires_at": {
-            "description": "Optional expiry; must be in the future. Absent means it never expires.",
+            "description": "Optional expiry; must be in the future. Absent means it never expires.\nRequired for a key owned by a service account, and then at most 365\ndays out.",
             "format": "date-time",
             "type": [
               "string",
@@ -2737,6 +2747,14 @@
             },
             "minItems": 1,
             "type": "array"
+          },
+          "service_account_id": {
+            "description": "The service account that owns the key. A key owned by a service account\ncan also create projects for that service account and manage project\nAPI keys in the projects it is a member of. Creating one also requires\npermission to manage service accounts.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6435,6 +6453,16 @@
       "OrganizationApiKey": {
         "description": "An organization API key without its secret token.",
         "properties": {
+          "assignable_project_permissions": {
+            "description": "The project permissions the API key may grant to the project API keys\nit creates, or null for a key a person owns.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
           "created_at": {
             "description": "When the API key was created.",
             "format": "date-time",
@@ -6483,6 +6511,14 @@
               "null"
             ]
           },
+          "minted_key_count": {
+            "description": "How many active project API keys this key created, or null for a key a\nperson owns.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "name": {
             "description": "The API key name.",
             "type": "string"
@@ -6502,6 +6538,14 @@
           "revoked_at": {
             "description": "When the API key was revoked, or null while active.",
             "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "service_account_id": {
+            "description": "The service account that owns the API key, or null for a key a person\nowns. A key owned by a service account can create projects and API keys\nfor that service account.",
+            "format": "uuid",
             "type": [
               "string",
               "null"
@@ -7913,6 +7957,14 @@
           },
           "created_by": {
             "description": "The user who created the project, when visible.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_by_service_account_id": {
+            "description": "The service account whose organization API key created the project,\nwhen visible.",
             "format": "uuid",
             "type": [
               "string",
@@ -16349,7 +16401,7 @@
         ]
       },
       "post": {
-        "description": "Only some organization permissions can be held by an organization API key, and only ones the current member holds; a request that names any other is refused, naming the permissions at fault.",
+        "description": "Only some organization permissions can be held by an organization API key, and only ones the current member holds; a request that names any other is refused, naming the permissions at fault. A key owned by a service account is also limited by that service account's permissions, must expire within 365 days, requires permission to manage service accounts, and, unless the current member is an organization admin, requires them to belong to every project that service account is a member of other than the default project.",
         "operationId": "create_org_api_key",
         "parameters": [
           {
@@ -16411,7 +16463,22 @@
                 }
               }
             },
-            "description": "Organization not found",
+            "description": "Organization or service account not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The service account is archived (`CONFLICT`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -16498,6 +16565,7 @@
     },
     "/orgs/{org_id}/api-keys/{key_id}": {
       "delete": {
+        "description": "Revoking a key that a service account owns can also revoke every active project API key that key created, for example after a leak. That option works on a key that is already revoked or expired.",
         "operationId": "revoke_org_api_key",
         "parameters": [
           {
@@ -16505,11 +16573,35 @@
           },
           {
             "$ref": "#/components/parameters/ApiKeyId"
+          },
+          {
+            "description": "Also revoke every active project API key this key created. Only for a\nkey owned by a service account, and also requires permission to delete\nservice accounts. Works on a key that is already revoked or expired.",
+            "in": "query",
+            "name": "revoke_minted_keys",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "204": {
             "description": "Organization API key revoked",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The option to revoke the keys it created was set on a key a person owns (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -22139,7 +22231,7 @@
     "/orgs/{org_id}/projects": {
       "get": {
         "deprecated": true,
-        "description": "Deprecated: use `GET /orgs/{org_id}/projects/search` to list the organization's projects. Non-administrator members see the default project and projects where they have explicit membership.",
+        "description": "Deprecated: use `GET /orgs/{org_id}/projects/search` to list the organization's projects. Non-administrator members see the default project and projects where they have explicit membership. An organization API key owned by a service account sees the projects that service account is a member of, never the default project.",
         "operationId": "list_projects",
         "parameters": [
           {
@@ -22211,6 +22303,11 @@
         "security": [
           {
             "user_jwt": [
+              "read:projects"
+            ]
+          },
+          {
+            "org_key": [
               "read:projects"
             ]
           }
@@ -22311,6 +22408,11 @@
         "security": [
           {
             "user_jwt": [
+              "write:projects"
+            ]
+          },
+          {
+            "org_key": [
               "write:projects"
             ]
           }
@@ -26348,6 +26450,11 @@
             "user_jwt": [
               "read:projects"
             ]
+          },
+          {
+            "org_key": [
+              "read:projects"
+            ]
           }
         ],
         "summary": "Get a project",
@@ -26449,6 +26556,11 @@
             "user_jwt": [
               "write:projects"
             ]
+          },
+          {
+            "org_key": [
+              "write:projects"
+            ]
           }
         ],
         "summary": "Update a project",
@@ -26532,6 +26644,11 @@
             "user_jwt": [
               "read:project_api_keys"
             ]
+          },
+          {
+            "org_key": [
+              "read:project_api_keys"
+            ]
           }
         ],
         "summary": "List project API keys",
@@ -26540,7 +26657,7 @@
         ]
       },
       "post": {
-        "description": "The requested project permissions must be grantable by the current member. A service-account key is also limited by that account's permissions.",
+        "description": "The requested project permissions must be grantable by the current member. A service-account key is also limited by that account's permissions. With an organization API key owned by a service account, the new key belongs to that service account, must be named, and is limited by the organization API key's assignable project permissions and the service account's permissions.",
         "operationId": "create_project_api_key",
         "parameters": [
           {
@@ -26633,6 +26750,11 @@
             "user_jwt": [
               "write:project_api_keys"
             ]
+          },
+          {
+            "org_key": [
+              "write:project_api_keys"
+            ]
           }
         ],
         "summary": "Create a project API key",
@@ -26689,6 +26811,11 @@
         "security": [
           {
             "user_jwt": [
+              "delete:project_api_keys"
+            ]
+          },
+          {
+            "org_key": [
               "delete:project_api_keys"
             ]
           }
@@ -26752,6 +26879,11 @@
         "security": [
           {
             "user_jwt": [
+              "read:project_api_keys"
+            ]
+          },
+          {
+            "org_key": [
               "read:project_api_keys"
             ]
           }

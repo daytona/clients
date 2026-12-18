@@ -18,6 +18,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
+// keyMintInput is what every mint command parses from its common flags.
+type keyMintInput struct {
+	name           string
+	permissions    []string
+	expiresAt      *time.Time
+	serviceAccount string
+	// assignableProjectPermissions is set by an org-key mint's checkMint.
+	assignableProjectPermissions []string
+}
+
 type keyCommandSpec[CreatedResp any, ListItem any] struct {
 	use               string
 	short             string
@@ -29,23 +39,40 @@ type keyCommandSpec[CreatedResp any, ListItem any] struct {
 	revokeTargetLabel string
 	listHeaders       []string
 	allowServiceAcct  bool
+	serviceAcctHelp   string
 	requireScope      func(*app.App, context.Context) (string, error)
-	buildMint         func(context.Context, *app.App, *mgmtClient, string, string, []string, *time.Time, string) (*api.Raw[CreatedResp], error)
-	list              func(context.Context, *mgmtClient, string, string, int64) (mgmt.Page[ListItem], error)
-	revoke            func(context.Context, *mgmtClient, string, string) error
-	token             func(*CreatedResp) string
-	createdKV         func(*CreatedResp) [][2]string
-	listRow           func(ListItem) []string
+	// mintFlags and revokeFlags register a family's own flags; checkMint
+	// runs its local checks before any request is sent.
+	mintFlags   func(*cobra.Command)
+	checkMint   func(*cobra.Command, *keyMintInput) error
+	revokeFlags func(*cobra.Command)
+	buildMint   func(context.Context, *app.App, *mgmtClient, string, keyMintInput) (*api.Raw[CreatedResp], error)
+	list        func(context.Context, *mgmtClient, string, string, int64) (mgmt.Page[ListItem], error)
+	// listTable, when set, renders the list table instead of listHeaders and listRow.
+	listTable func([]ListItem) output.Table
+	revoke    func(context.Context, *mgmtClient, string, string) error
+	// revokeTarget, when set, names what revoke confirms instead of revokeTargetLabel and the id.
+	revokeTarget func(id string) string
+	// getShort, get and detailKV add a `get <id>` command when get is set.
+	getShort  string
+	get       func(context.Context, *mgmtClient, string, string) (*api.Raw[ListItem], error)
+	detailKV  func(ListItem) [][2]string
+	token     func(*CreatedResp) string
+	createdKV func(*CreatedResp) [][2]string
+	listRow   func(ListItem) []string
 }
 
 func newKeyCommand[CreatedResp any, ListItem any](spec keyCommandSpec[CreatedResp, ListItem]) *cobra.Command {
 	cmd := &cobra.Command{Use: spec.use, Short: spec.short, GroupID: GroupManagement}
 	cmd.AddCommand(newKeyMintCommand(spec), newKeyListCommand(spec), newKeyRevokeCommand(spec))
+	if spec.get != nil {
+		cmd.AddCommand(newKeyGetCommand(spec))
+	}
 	return cmd
 }
 
 func newKeyMintCommand[CreatedResp any, ListItem any](spec keyCommandSpec[CreatedResp, ListItem]) *cobra.Command {
-	var name, permissionCSV, expires, serviceAccount string
+	var name, permissionCSV, expires, expiresAt, serviceAccount string
 	cmd := &cobra.Command{Use: "mint", Short: spec.mintShort, Args: cobra.NoArgs, RunE: func(cmd *cobra.Command, _ []string) error {
 		if spec.requireName && strings.TrimSpace(name) == "" {
 			return cerr.Usage("--name is required")
@@ -54,9 +81,15 @@ func newKeyMintCommand[CreatedResp any, ListItem any](spec keyCommandSpec[Create
 		if err != nil {
 			return err
 		}
-		expiresAt, err := parseOptionalExpiry(expires)
+		expiry, err := parseMintExpiry(cmd, expires, expiresAt)
 		if err != nil {
 			return err
+		}
+		input := keyMintInput{name: name, permissions: permissions, expiresAt: expiry, serviceAccount: serviceAccount}
+		if spec.checkMint != nil {
+			if err := spec.checkMint(cmd, &input); err != nil {
+				return err
+			}
 		}
 		a := FromContext(cmd.Context())
 		ctx := cmd.Context()
@@ -68,7 +101,7 @@ func newKeyMintCommand[CreatedResp any, ListItem any](spec keyCommandSpec[Create
 		if err != nil {
 			return err
 		}
-		resp, err := spec.buildMint(ctx, a, mc, scopeID, name, permissions, expiresAt, serviceAccount)
+		resp, err := spec.buildMint(ctx, a, mc, scopeID, input)
 		if err != nil {
 			return err
 		}
@@ -84,10 +117,31 @@ func newKeyMintCommand[CreatedResp any, ListItem any](spec keyCommandSpec[Create
 	addCSVListFlag(cmd.Flags(), &permissionCSV, "permission", spec.permissionHelp)
 	cmd.Flags().StringVar(&expires, "expires", "", "expiry as a whole-second Go duration (e.g. 720h) or an RFC3339 timestamp")
 	flagPlaceholder(cmd.Flags(), "expires", "DURATION|RFC3339")
+	cmd.Flags().StringVar(&expiresAt, "expires-at", "", "same as --expires: an RFC3339 timestamp or a whole-second Go duration from now")
+	flagPlaceholder(cmd.Flags(), "expires-at", "RFC3339|DURATION")
 	if spec.allowServiceAcct {
-		cmd.Flags().StringVar(&serviceAccount, "service-account", "", "service account id or name to mint this key for")
+		help := spec.serviceAcctHelp
+		if help == "" {
+			help = "service account id or name to mint this key for"
+		}
+		cmd.Flags().StringVar(&serviceAccount, "service-account", "", help)
+	}
+	if spec.mintFlags != nil {
+		spec.mintFlags(cmd)
 	}
 	return cmd
+}
+
+// parseMintExpiry reads --expires or --expires-at, which set the same
+// expiry: passing both is a usage error.
+func parseMintExpiry(cmd *cobra.Command, expires, expiresAt string) (*time.Time, error) {
+	if cmd.Flags().Changed("expires") && cmd.Flags().Changed("expires-at") {
+		return nil, cerr.Usage("--expires and --expires-at both set the expiry; pass one")
+	}
+	if cmd.Flags().Changed("expires-at") {
+		return parseExpiryFlag("--expires-at", expiresAt)
+	}
+	return parseOptionalExpiry(expires)
 }
 
 func newKeyListCommand[CreatedResp any, ListItem any](spec keyCommandSpec[CreatedResp, ListItem]) *cobra.Command {
@@ -110,6 +164,9 @@ func newKeyListCommand[CreatedResp any, ListItem any](spec keyCommandSpec[Create
 			return err
 		}
 		return listOutRaw(a.Printer(), items, func(rows []ListItem) output.Table {
+			if spec.listTable != nil {
+				return spec.listTable(rows)
+			}
 			tableRows := make([][]string, 0, len(rows))
 			for _, row := range rows {
 				tableRows = append(tableRows, spec.listRow(row))
@@ -122,9 +179,13 @@ func newKeyListCommand[CreatedResp any, ListItem any](spec keyCommandSpec[Create
 }
 
 func newKeyRevokeCommand[CreatedResp any, ListItem any](spec keyCommandSpec[CreatedResp, ListItem]) *cobra.Command {
-	return &cobra.Command{Use: "revoke <id>", Short: spec.revokeShort, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+	cmd := &cobra.Command{Use: "revoke <id>", Short: spec.revokeShort, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
 		a := FromContext(cmd.Context())
-		if err := a.Confirm("revoke", spec.revokeTargetLabel+" "+args[0]); err != nil {
+		target := spec.revokeTargetLabel + " " + args[0]
+		if spec.revokeTarget != nil {
+			target = spec.revokeTarget(args[0])
+		}
+		if err := a.Confirm("revoke", target); err != nil {
 			return err
 		}
 		scopeID, err := spec.requireScope(a, cmd.Context())
@@ -139,6 +200,29 @@ func newKeyRevokeCommand[CreatedResp any, ListItem any](spec keyCommandSpec[Crea
 			return err
 		}
 		return printAck(a, "id", args[0], "revoked", "")
+	}}
+	if spec.revokeFlags != nil {
+		spec.revokeFlags(cmd)
+	}
+	return cmd
+}
+
+func newKeyGetCommand[CreatedResp any, ListItem any](spec keyCommandSpec[CreatedResp, ListItem]) *cobra.Command {
+	return &cobra.Command{Use: "get <id>", Short: spec.getShort, Args: cobra.ExactArgs(1), RunE: func(cmd *cobra.Command, args []string) error {
+		a := FromContext(cmd.Context())
+		scopeID, err := spec.requireScope(a, cmd.Context())
+		if err != nil {
+			return err
+		}
+		mc, err := a.Client(cmd.Context())
+		if err != nil {
+			return err
+		}
+		resp, err := spec.get(cmd.Context(), mc, scopeID, args[0])
+		if err != nil {
+			return err
+		}
+		return a.Printer().Object(resp, spec.detailKV(resp.V))
 	}}
 }
 

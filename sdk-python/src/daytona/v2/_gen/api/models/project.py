@@ -38,6 +38,7 @@ class Project(BaseModel):
     """ # noqa: E501
     created_at: datetime = Field(description="When the project was created.")
     created_by: Optional[StrictStr] = Field(default=None, description="The user who created the project, when visible.")
+    created_by_service_account_id: Optional[StrictStr] = Field(default=None, description="The service account whose organization API key created the project, when visible.")
     data_policy: Optional[DataPolicy] = None
     default: StrictBool = Field(description="Whether this is the organization's default project.")
     id: StrictStr = Field(description="The project ID.")
@@ -45,7 +46,7 @@ class Project(BaseModel):
     org_id: StrictStr = Field(description="The organization ID.")
     updated_at: datetime = Field(description="When the project was last updated.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["created_at", "created_by", "data_policy", "default", "id", "name", "org_id", "updated_at"]
+    __properties: ClassVar[List[str]] = ["created_at", "created_by", "created_by_service_account_id", "data_policy", "default", "id", "name", "org_id", "updated_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -100,6 +101,11 @@ class Project(BaseModel):
         if self.created_by is None and "created_by" in self.model_fields_set:
             _dict['created_by'] = None
 
+        # set to None if created_by_service_account_id (nullable) is None
+        # and model_fields_set contains the field
+        if self.created_by_service_account_id is None and "created_by_service_account_id" in self.model_fields_set:
+            _dict['created_by_service_account_id'] = None
+
         return _dict
 
     @classmethod
@@ -114,6 +120,7 @@ class Project(BaseModel):
         _obj = cls.model_validate({
             "created_at": obj.get("created_at"),
             **({"created_by": obj["created_by"]} if "created_by" in obj else {}),
+            **({"created_by_service_account_id": obj["created_by_service_account_id"]} if "created_by_service_account_id" in obj else {}),
             **({"data_policy": obj["data_policy"]} if "data_policy" in obj else {}),
             "default": obj.get("default"),
             "id": obj.get("id"),

@@ -3380,7 +3380,14 @@ type CreateMacosSandboxRequest struct {
 
 // CreateOrganizationApiKeyRequest defines model for CreateOrganizationApiKeyRequest.
 type CreateOrganizationApiKeyRequest struct {
+	// AssignableProjectPermissions The project permissions the key may grant to the project API keys it
+	// creates. Required with `service_account_id`, and not allowed without
+	// it.
+	AssignableProjectPermissions *[]string `json:"assignable_project_permissions,omitempty"`
+
 	// ExpiresAt Optional expiry; must be in the future. Absent means it never expires.
+	// Required for a key owned by a service account, and then at most 365
+	// days out.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 
 	// Name The key's display name: at most 128 characters after trimming, with no
@@ -3391,6 +3398,12 @@ type CreateOrganizationApiKeyRequest struct {
 	// one entry: a key never gets a default or implied permission set. A
 	// project permission is not a valid value here.
 	OrgPermissions []string `json:"org_permissions"`
+
+	// ServiceAccountId The service account that owns the key. A key owned by a service account
+	// can also create projects for that service account and manage project
+	// API keys in the projects it is a member of. Creating one also requires
+	// permission to manage service accounts.
+	ServiceAccountId *openapi_types.UUID `json:"service_account_id,omitempty"`
 }
 
 // CreateOrganizationRegionRequest The body of an organization-region create.
@@ -5192,6 +5205,10 @@ type Organization struct {
 
 // OrganizationApiKey An organization API key without its secret token.
 type OrganizationApiKey struct {
+	// AssignableProjectPermissions The project permissions the API key may grant to the project API keys
+	// it creates, or null for a key a person owns.
+	AssignableProjectPermissions *[]string `json:"assignable_project_permissions,omitempty"`
+
 	// CreatedAt When the API key was created.
 	CreatedAt time.Time `json:"created_at"`
 
@@ -5213,6 +5230,10 @@ type OrganizationApiKey struct {
 	// LastUsedAt When the API key was last used, or null when unknown.
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 
+	// MintedKeyCount How many active project API keys this key created, or null for a key a
+	// person owns.
+	MintedKeyCount *int64 `json:"minted_key_count,omitempty"`
+
 	// Name The API key name.
 	Name string `json:"name"`
 
@@ -5224,6 +5245,11 @@ type OrganizationApiKey struct {
 
 	// RevokedAt When the API key was revoked, or null while active.
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+
+	// ServiceAccountId The service account that owns the API key, or null for a key a person
+	// owns. A key owned by a service account can create projects and API keys
+	// for that service account.
+	ServiceAccountId *openapi_types.UUID `json:"service_account_id,omitempty"`
 }
 
 // OrganizationApiKeyPage A page of organization API keys.
@@ -5237,6 +5263,10 @@ type OrganizationApiKeyPage struct {
 
 // OrganizationApiKeyWithToken A newly created organization API key and its one-time secret token.
 type OrganizationApiKeyWithToken struct {
+	// AssignableProjectPermissions The project permissions the API key may grant to the project API keys
+	// it creates, or null for a key a person owns.
+	AssignableProjectPermissions *[]string `json:"assignable_project_permissions,omitempty"`
+
 	// CreatedAt When the API key was created.
 	CreatedAt time.Time `json:"created_at"`
 
@@ -5258,6 +5288,10 @@ type OrganizationApiKeyWithToken struct {
 	// LastUsedAt When the API key was last used, or null when unknown.
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 
+	// MintedKeyCount How many active project API keys this key created, or null for a key a
+	// person owns.
+	MintedKeyCount *int64 `json:"minted_key_count,omitempty"`
+
 	// Name The API key name.
 	Name string `json:"name"`
 
@@ -5269,6 +5303,11 @@ type OrganizationApiKeyWithToken struct {
 
 	// RevokedAt When the API key was revoked, or null while active.
 	RevokedAt *time.Time `json:"revoked_at,omitempty"`
+
+	// ServiceAccountId The service account that owns the API key, or null for a key a person
+	// owns. A key owned by a service account can create projects and API keys
+	// for that service account.
+	ServiceAccountId *openapi_types.UUID `json:"service_account_id,omitempty"`
 
 	// Token The secret token, returned only when the key is created.
 	Token string `json:"token"`
@@ -5943,6 +5982,10 @@ type Project struct {
 
 	// CreatedBy The user who created the project, when visible.
 	CreatedBy *openapi_types.UUID `json:"created_by,omitempty"`
+
+	// CreatedByServiceAccountId The service account whose organization API key created the project,
+	// when visible.
+	CreatedByServiceAccountId *openapi_types.UUID `json:"created_by_service_account_id,omitempty"`
 
 	// DataPolicy The project's own data policy. The policy new sandboxes are created
 	// under is `zdr` when the project or its organization is `zdr`.
@@ -9107,6 +9150,14 @@ type ListOrgApiKeysParams struct {
 
 	// Cursor Opaque continuation token returned as `next_cursor` by a previous request
 	Cursor *Cursor `form:"cursor,omitempty" json:"cursor,omitempty"`
+}
+
+// RevokeOrgApiKeyParams defines parameters for RevokeOrgApiKey.
+type RevokeOrgApiKeyParams struct {
+	// RevokeMintedKeys Also revoke every active project API key this key created. Only for a
+	// key owned by a service account, and also requires permission to delete
+	// service accounts. Works on a key that is already revoked or expired.
+	RevokeMintedKeys *bool `form:"revoke_minted_keys,omitempty" json:"revoke_minted_keys,omitempty"`
 }
 
 // ListAuditLogsParams defines parameters for ListAuditLogs.

@@ -591,7 +591,7 @@ export interface paths {
         put?: never;
         /**
          * Create an organization API key
-         * @description Only some organization permissions can be held by an organization API key, and only ones the current member holds; a request that names any other is refused, naming the permissions at fault.
+         * @description Only some organization permissions can be held by an organization API key, and only ones the current member holds; a request that names any other is refused, naming the permissions at fault. A key owned by a service account is also limited by that service account's permissions, must expire within 365 days, requires permission to manage service accounts, and, unless the current member is an organization admin, requires them to belong to every project that service account is a member of other than the default project.
          */
         post: operations["create_org_api_key"];
         delete?: never;
@@ -631,7 +631,10 @@ export interface paths {
         get: operations["get_org_api_key"];
         put?: never;
         post?: never;
-        /** Revoke an organization API key */
+        /**
+         * Revoke an organization API key
+         * @description Revoking a key that a service account owns can also revoke every active project API key that key created, for example after a leak. That option works on a key that is already revoked or expired.
+         */
         delete: operations["revoke_org_api_key"];
         options?: never;
         head?: never;
@@ -1317,7 +1320,7 @@ export interface paths {
         /**
          * List organization projects
          * @deprecated
-         * @description Deprecated: use `GET /orgs/{org_id}/projects/search` to list the organization's projects. Non-administrator members see the default project and projects where they have explicit membership.
+         * @description Deprecated: use `GET /orgs/{org_id}/projects/search` to list the organization's projects. Non-administrator members see the default project and projects where they have explicit membership. An organization API key owned by a service account sees the projects that service account is a member of, never the default project.
          */
         get: operations["list_projects"];
         put?: never;
@@ -1895,7 +1898,7 @@ export interface paths {
         put?: never;
         /**
          * Create a project API key
-         * @description The requested project permissions must be grantable by the current member. A service-account key is also limited by that account's permissions.
+         * @description The requested project permissions must be grantable by the current member. A service-account key is also limited by that account's permissions. With an organization API key owned by a service account, the new key belongs to that service account, must be named, and is limited by the organization API key's assignable project permissions and the service account's permissions.
          */
         post: operations["create_project_api_key"];
         delete?: never;
@@ -4670,8 +4673,16 @@ export interface components {
         };
         CreateOrganizationApiKeyRequest: {
             /**
+             * @description The project permissions the key may grant to the project API keys it
+             *     creates. Required with `service_account_id`, and not allowed without
+             *     it.
+             */
+            assignable_project_permissions?: string[] | null;
+            /**
              * Format: date-time
              * @description Optional expiry; must be in the future. Absent means it never expires.
+             *     Required for a key owned by a service account, and then at most 365
+             *     days out.
              */
             expires_at?: string | null;
             /**
@@ -4685,6 +4696,14 @@ export interface components {
              *     project permission is not a valid value here.
              */
             org_permissions: string[];
+            /**
+             * Format: uuid
+             * @description The service account that owns the key. A key owned by a service account
+             *     can also create projects for that service account and manage project
+             *     API keys in the projects it is a member of. Creating one also requires
+             *     permission to manage service accounts.
+             */
+            service_account_id?: string | null;
         };
         /** @description The body of an organization-region create. */
         CreateOrganizationRegionRequest: {
@@ -6604,6 +6623,11 @@ export interface components {
         /** @description An organization API key without its secret token. */
         OrganizationApiKey: {
             /**
+             * @description The project permissions the API key may grant to the project API keys
+             *     it creates, or null for a key a person owns.
+             */
+            assignable_project_permissions?: string[] | null;
+            /**
              * Format: date-time
              * @description When the API key was created.
              */
@@ -6632,6 +6656,12 @@ export interface components {
              * @description When the API key was last used, or null when unknown.
              */
             last_used_at?: string | null;
+            /**
+             * Format: int64
+             * @description How many active project API keys this key created, or null for a key a
+             *     person owns.
+             */
+            minted_key_count?: number | null;
             /** @description The API key name. */
             name: string;
             /**
@@ -6646,6 +6676,13 @@ export interface components {
              * @description When the API key was revoked, or null while active.
              */
             revoked_at?: string | null;
+            /**
+             * Format: uuid
+             * @description The service account that owns the API key, or null for a key a person
+             *     owns. A key owned by a service account can create projects and API keys
+             *     for that service account.
+             */
+            service_account_id?: string | null;
         };
         /** @description A page of organization API keys. */
         OrganizationApiKeyPage: {
@@ -7280,6 +7317,12 @@ export interface components {
              * @description The user who created the project, when visible.
              */
             created_by?: string | null;
+            /**
+             * Format: uuid
+             * @description The service account whose organization API key created the project,
+             *     when visible.
+             */
+            created_by_service_account_id?: string | null;
             /**
              * @description The project's own data policy. The policy new sandboxes are created
              *     under is `zdr` when the project or its organization is `zdr`.
@@ -11951,8 +11994,18 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description Organization not found */
+            /** @description Organization or service account not found */
             404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The service account is archived (`CONFLICT`) */
+            409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
                     [name: string]: unknown;
@@ -12042,7 +12095,14 @@ export interface operations {
     };
     revoke_org_api_key: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Also revoke every active project API key this key created. Only for a
+                 *     key owned by a service account, and also requires permission to delete
+                 *     service accounts. Works on a key that is already revoked or expired.
+                 */
+                revoke_minted_keys?: boolean;
+            };
             header?: never;
             path: {
                 /** @description The organization ID */
@@ -12061,6 +12121,16 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description The option to revoke the keys it created was set on a key a person owns (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
