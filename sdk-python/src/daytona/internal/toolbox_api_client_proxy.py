@@ -9,6 +9,7 @@ from typing import Any, Generic, cast
 import aiohttp
 from typing_extensions import override
 
+from .._utils.api_supplied_url import ensure_toolbox_url_allowed
 from .api_client_proxy import ApiClientT
 from .pool_tracker import AsyncPoolSaturationTracker
 
@@ -17,7 +18,9 @@ class ToolboxApiClientProxy(Generic[ApiClientT]):
     """Proxy around the toolbox API client.
 
     Intercepts ``param_serialize`` to prepend the sandbox ID to the resource path
-    and set the host to the toolbox proxy URL. When an ``AsyncPoolSaturationTracker``
+    and set the host to the toolbox proxy URL. A toolbox URL that is not https
+    (plain http only for a loopback host or under an http API URL ``api_url``) fails
+    every request before it is sent. When an ``AsyncPoolSaturationTracker``
     is provided, ``call_api`` is wrapped to track each async request against the
     connection-pool limit.
 
@@ -32,8 +35,10 @@ class ToolboxApiClientProxy(Generic[ApiClientT]):
         sandbox_id: str,
         toolbox_proxy_url: str,
         pool_tracker: AsyncPoolSaturationTracker | None = None,
+        api_url: str | None = None,
     ):
         self._api_client: ApiClientT = api_client
+        self._api_url: str | None = api_url
         self._sandbox_id: str = sandbox_id
         self._toolbox_base_url: str = toolbox_proxy_url
         self._pool_tracker: AsyncPoolSaturationTracker | None = pool_tracker
@@ -70,6 +75,7 @@ class ToolboxApiClientProxy(Generic[ApiClientT]):
 
     def param_serialize(self, *args: object, **kwargs: object) -> Any:
         """Intercepts param_serialize to prepend sandbox ID to resource_path."""
+        ensure_toolbox_url_allowed(self._toolbox_base_url, self._api_url)
         resource_path = kwargs.get("resource_path")
 
         if resource_path:

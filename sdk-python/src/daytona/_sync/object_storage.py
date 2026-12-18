@@ -11,7 +11,7 @@ from datetime import timedelta
 
 from obstore.store import S3Store
 
-from .._utils.dockerignore import DockerIgnore, add_context_to_tar, hash_context_entries
+from .._utils.dockerignore import DockerIgnore, add_context_to_tar, hash_context_entries, walk_source_tree
 from .._utils.docs_ignore import docs_ignore
 from .._utils.environment import isolated_env
 from .._utils.otel_decorator import with_instrumentation
@@ -151,7 +151,7 @@ class ObjectStorage:
                 while chunk := f.read(8192):
                     md5_hasher.update(chunk)
         else:
-            for root, dirs, files in os.walk(abs_path_str):
+            for root, dirs, files in walk_source_tree(abs_path_str):
                 if not dirs and not files:
                     rel_dir = os.path.relpath(root, path_str)
                     md5_hasher.update(rel_dir.encode("utf-8"))
@@ -213,10 +213,7 @@ class ObjectStorage:
 
         def tar_worker():
             with tarfile.open(fileobj=write_file, mode="w|") as tar:
-                if dockerignore is None:
-                    tar.add(source_path, arcname=archive_base_path)
-                else:
-                    add_context_to_tar(tar, source_path, archive_base_path, dockerignore)
+                add_context_to_tar(tar, source_path, archive_base_path, dockerignore)
             write_file.close()
 
         thread = threading.Thread(target=tar_worker, daemon=True)

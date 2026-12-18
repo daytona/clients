@@ -10,7 +10,8 @@
       "inputs": [
         "{workspaceRoot}/openapi-specs/analytics.json",
         "{workspaceRoot}/hack/python-client/openapi-templates/**/*",
-        "{workspaceRoot}/hack/python-client/postprocess.sh"
+        "{workspaceRoot}/hack/python-client/postprocess.sh",
+        "{workspaceRoot}/hack/python-client/no-redirects.sh"
       ],
       "outputs": ["{projectRoot}/daytona_analytics_api_client_async"],
       "options": {

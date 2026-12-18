@@ -19,6 +19,7 @@ import {
 } from './errors/DaytonaError'
 import type { ExecutionError, ExecutionResult, RunCodeOptions } from './types/CodeInterpreter'
 import { createSandboxWebSocket } from './utils/WebSocket'
+import { ensureToolboxUrlAllowed } from './utils/ApiSuppliedUrl'
 
 type CloseEvent = {
   code: number
@@ -77,6 +78,8 @@ export class CodeInterpreter {
     if (!code || !code.trim()) {
       throw new DaytonaInvalidArgumentError('Code is required for execution')
     }
+
+    ensureToolboxUrlAllowed(this.clientConfig)
 
     const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/interpreter/execute`
 

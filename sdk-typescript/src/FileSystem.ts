@@ -20,6 +20,7 @@ import {
   wrapWithUploadProgress,
 } from './utils/FileTransfer'
 import { WithInstrumentation } from './utils/otel.decorator'
+import { REDIRECT_NOT_FOLLOWED_MESSAGE, ensureToolboxUrlAllowed, isUnfollowedRedirect } from './utils/ApiSuppliedUrl'
 
 /**
  * Parameters for setting file permissions in the Sandbox.
@@ -770,6 +771,7 @@ export class FileSystem {
       throw createAbortError(remotePath)
     }
 
+    ensureToolboxUrlAllowed(this.clientConfig)
     const timeout = options.timeout ?? 30 * 60
     const sourceStream = await coerceUploadSource(source)
     const tracked = wrapWithUploadProgress(sourceStream, options.onProgress, options.signal)
@@ -831,6 +833,8 @@ export class FileSystem {
     const FormDataClass = isNonStreamingRuntime
       ? FormData
       : ((await dynamicImport('form-data', 'Uploading files is not supported: ')) as any)
+    // Before any local file is opened: a refused toolbox URL would leave its stream unread.
+    ensureToolboxUrlAllowed(this.clientConfig)
     const form = new FormDataClass()
 
     for (const [i, { source, destination }] of files.entries()) {
@@ -841,12 +845,17 @@ export class FileSystem {
 
     if (isNonStreamingRuntime) {
       const url = `${this.clientConfig.basePath}/files/bulk-upload`
-      await fetch(url, {
+      const response = await fetch(url, {
         method: 'POST',
+        redirect: 'manual',
         headers: this.clientConfig.baseOptions.headers,
         body: form,
         signal: timeout ? AbortSignal.timeout(timeout * 1000) : undefined,
       })
+      if (isUnfollowedRedirect(response)) {
+        await response.body?.cancel().catch(() => undefined)
+        throw new DaytonaError(REDIRECT_NOT_FOLLOWED_MESSAGE)
+      }
     } else {
       await this.apiClient.uploadFiles({
         data: form,

@@ -19,6 +19,7 @@ from __future__ import annotations
 import os
 import posixpath
 import re
+import stat
 import tarfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -529,8 +530,49 @@ class _PendingDir:
     emitted: bool = False
 
 
-def _is_real_dir(path: str) -> bool:
-    return os.path.isdir(path) and not os.path.islink(path)
+_FILE_ATTRIBUTE_REPARSE_POINT = 0x400
+# The name-surrogate bit of a Windows reparse tag (IsReparseTagNameSurrogate): the entry stands
+# for another path, as a symbolic link or a directory junction does.
+_NAME_SURROGATE = 0x20000000
+# Only Windows stat results carry reparse attributes; elsewhere the walks skip the lstat each
+# entry would otherwise cost.
+_REPARSE_POINTS = hasattr(os.stat_result, "st_reparse_tag")
+
+
+def stands_for_other_path(metadata: os.stat_result) -> bool:
+    """Whether an ``os.lstat`` result is a Windows reparse point that stands for another path
+    without being a symbolic link: a directory junction, for one.
+
+    CPython reports only symbolic links as links; a junction reads as a directory (and other
+    name-surrogate reparse points as directories or files), so a walk would list and read its
+    target. Stat results elsewhere carry no reparse attributes, so this is always false there.
+    """
+    if stat.S_ISLNK(metadata.st_mode):
+        return False
+    attributes: int = getattr(metadata, "st_file_attributes", 0)
+    tag: int = getattr(metadata, "st_reparse_tag", 0)
+    return bool(attributes & _FILE_ATTRIBUTE_REPARSE_POINT) and bool(tag & _NAME_SURROGATE)
+
+
+def walk_source_tree(path: str) -> Iterator[tuple[str, list[str], list[str]]]:
+    """``os.walk`` of a source directory without the entries that stand for another path.
+
+    Such an entry is neither listed nor read, as it is left out of the archive. ``path`` itself
+    is walked even when it is one: following the declared source is intended.
+    """
+    for root, dirs, files in os.walk(path):
+        if _REPARSE_POINTS:
+            dirs[:] = [name for name in dirs if not _stands_for_other_path_at(os.path.join(root, name))]
+            files[:] = [name for name in files if not _stands_for_other_path_at(os.path.join(root, name))]
+        yield root, dirs, files
+
+
+def _stands_for_other_path_at(path: str) -> bool:
+    try:
+        return stands_for_other_path(os.lstat(path))
+    except OSError:
+        # Gone since it was listed: reading it fails as it did before.
+        return False
 
 
 def _walk(
@@ -538,15 +580,22 @@ def _walk(
     archive_path: str,
     relative: str | None,
     parent: tuple[bool, ...] | None,
-    dockerignore: DockerIgnore,
+    dockerignore: DockerIgnore | None,
     pending: list[_PendingDir],
+    root: bool = False,
 ) -> Iterator[tuple[str, str]]:
-    is_dir = _is_real_dir(local_path)
+    metadata = os.lstat(local_path)
+    # An entry that stands for another path (a Windows directory junction) is left out: archiving
+    # it would read its target, which can lie outside the source. Symbolic links stay links.
+    if not root and stands_for_other_path(metadata):
+        return
+    is_dir = stat.S_ISDIR(metadata.st_mode)
     excluded = False
     results = None
-    if relative is not None and relative != ".":
+    if dockerignore is not None and relative is not None and relative != ".":
         excluded, results = dockerignore.match(relative, parent)
     if excluded:
+        assert dockerignore is not None
         if not is_dir or not dockerignore.may_include_below(relative or ""):
             return
         pending = [*pending, _PendingDir(local_path, archive_path)]
@@ -574,13 +623,17 @@ def _walk(
 
 
 def iter_context_entries(
-    source_path: str, archive_base_path: str, dockerignore: DockerIgnore
+    source_path: str, archive_base_path: str, dockerignore: DockerIgnore | None
 ) -> Iterator[tuple[str, str]]:
     """Yield ``(local path, archive path)`` for every entry of a source that the rules keep.
 
     Entries come in the order ``tarfile`` adds them. Symlinks are kept as links and never
-    followed, and a source outside the context root is not filtered at all.
+    followed, an entry that stands for another path (a Windows directory junction) is left out,
+    and a source outside the context root, or without rules, is not filtered at all.
     """
+    if dockerignore is None:
+        yield from _walk(source_path, archive_base_path, None, None, None, [], root=True)
+        return
     relative = dockerignore.relative(source_path)
     parent = None
     if relative is not None and relative != ".":
@@ -591,19 +644,24 @@ def iter_context_entries(
             excluded, parent = dockerignore.match(ancestor, parent)
             if excluded and not dockerignore.may_include_below(ancestor):
                 return
-    yield from _walk(source_path, archive_base_path, relative, parent, dockerignore, [])
+    yield from _walk(source_path, archive_base_path, relative, parent, dockerignore, [], root=True)
 
 
 def add_context_to_tar(
-    tar: tarfile.TarFile, source_path: str, archive_base_path: str, dockerignore: DockerIgnore
+    tar: tarfile.TarFile, source_path: str, archive_base_path: str, dockerignore: DockerIgnore | None
 ) -> None:
     """Add the entries of a source that the rules keep to ``tar``."""
+    if dockerignore is None and not _REPARSE_POINTS:
+        # No rules, and no reparse points to leave out off Windows: tarfile's recursive add
+        # archives the same entries in the same order.
+        tar.add(source_path, arcname=archive_base_path)
+        return
     for local_path, archive_path in iter_context_entries(source_path, archive_base_path, dockerignore):
         tar.add(local_path, arcname=archive_path, recursive=False)
 
 
 def hash_context_entries(
-    update: Callable[[bytes], None], source_path: str, archive_base_path: str, dockerignore: DockerIgnore
+    update: Callable[[bytes], None], source_path: str, archive_base_path: str, dockerignore: DockerIgnore | None
 ) -> None:
     """Feed exactly the entries `add_context_to_tar` archives into a hash's ``update``."""
     for local_path, archive_path in iter_context_entries(source_path, archive_base_path, dockerignore):

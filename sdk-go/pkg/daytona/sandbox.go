@@ -891,6 +891,9 @@ func (s *Sandbox) updateFromAPIResponse(resp *apiclient.Sandbox) {
 			cfg.Scheme = common.ExtractScheme(toolboxURL)
 			cfg.Servers = toolbox.ServerConfigurations{{URL: newServerURL}}
 		}
+		if s.client != nil {
+			cfg.HTTPClient = s.client.toolboxHTTPClient(newProxyURL)
+		}
 	}
 
 	s.populateFromDTO(resp)
@@ -1884,6 +1887,10 @@ func (s *Sandbox) doSetLabels(ctx context.Context, labels map[string]string) err
 //	// curl "$url" -o report.pdf
 func (s *Sandbox) DownloadURL(ctx context.Context, path string, ttlSeconds *int) (string, error) {
 	return withInstrumentation(ctx, s.otel, "Sandbox", "DownloadURL", func(ctx context.Context) (string, error) {
+		// Refused before the signing key is requested.
+		if s.ToolboxProxyUrl != "" && s.client != nil && !apiSuppliedURLAllowed(s.ToolboxProxyUrl, s.client.apiURL) {
+			return "", errors.NewDaytonaError(refusedToolboxURL, 0, nil)
+		}
 		signingKey, err := s.ensureSigningKey(ctx)
 		if err != nil {
 			return "", err
@@ -1903,6 +1910,10 @@ func (s *Sandbox) DownloadURL(ctx context.Context, path string, ttlSeconds *int)
 //	// curl -X POST -F "file=@local.bin" "$url"
 func (s *Sandbox) UploadURL(ctx context.Context, path string, ttlSeconds *int) (string, error) {
 	return withInstrumentation(ctx, s.otel, "Sandbox", "UploadURL", func(ctx context.Context) (string, error) {
+		// Refused before the signing key is requested.
+		if s.ToolboxProxyUrl != "" && s.client != nil && !apiSuppliedURLAllowed(s.ToolboxProxyUrl, s.client.apiURL) {
+			return "", errors.NewDaytonaError(refusedToolboxURL, 0, nil)
+		}
 		signingKey, err := s.ensureSigningKey(ctx)
 		if err != nil {
 			return "", err

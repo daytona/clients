@@ -259,6 +259,75 @@ describe('SnapshotService', () => {
     fetchSpy.mockRestore()
   })
 
+  it('refuses a plain http build logs URL for a public host before fetching it', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch' as never).mockResolvedValue({ ok: true } as never)
+    snapshotsApi.createSnapshot.mockResolvedValue(createApiResponse({ id: 's6', name: 'snap6', state: 'building' }))
+    snapshotsApi.getSnapshotBuildLogsUrl.mockResolvedValue(createApiResponse({ url: 'http://192.0.2.1/logs/s6' }))
+    const httpsService = new SnapshotService(
+      { ...cfg, basePath: 'https://api.example' } as Configuration,
+      snapshotsApi as unknown as never,
+      objectStorageApi as unknown as never,
+      'eu',
+    )
+
+    const error = await httpsService
+      .create({ name: 'snap6', image: Image.base('python:3.12').runCommands('echo hi') }, { onLogs: jest.fn() })
+      .catch((e: unknown) => e as Error)
+
+    expect((error as Error).message).toContain('build logs URL the API returned is not a usable https URL')
+    expect((error as Error).message).not.toContain('192.0.2.1')
+    expect(mockProcessStreamingResponse).not.toHaveBeenCalled()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    fetchSpy.mockRestore()
+  })
+
+  it('fetches build logs without following redirects', async () => {
+    const fetchSpy = jest
+      .spyOn(global, 'fetch' as never)
+      .mockResolvedValue({ status: 302, type: 'basic', body: null } as never)
+    snapshotsApi.createSnapshot.mockResolvedValue(createApiResponse({ id: 's7', name: 'snap7', state: 'building' }))
+    snapshotsApi.getSnapshotBuildLogsUrl.mockResolvedValue(createApiResponse({ url: 'https://logs.daytona/snap7' }))
+    snapshotsApi.getSnapshot.mockResolvedValue(createApiResponse({ id: 's7', name: 'snap7', state: 'active' }))
+    let streamError: unknown
+    mockProcessStreamingResponse.mockImplementation(async (fetchLogs: () => Promise<Response>) => {
+      streamError = await fetchLogs().catch((e: unknown) => e)
+    })
+
+    await service.create(
+      { name: 'snap7', image: Image.base('python:3.12').runCommands('echo hi') },
+      { onLogs: jest.fn() },
+    )
+
+    expect(fetchSpy).toHaveBeenCalledWith(
+      'https://logs.daytona/snap7?follow=true',
+      expect.objectContaining({ redirect: 'manual', headers: { Authorization: 'Bearer token' } }),
+    )
+    expect((streamError as Error).message).toContain('redirect')
+    fetchSpy.mockRestore()
+  })
+
+  it('handles a build log stream failure while the state poll sleeps, and rethrows it after', async () => {
+    const stream = Promise.reject(new Error('The server answered with a redirect'))
+    const handlers = jest.spyOn(stream, 'then')
+    let handledWhilePolling = false
+    snapshotsApi.createSnapshot.mockResolvedValue(createApiResponse({ id: 's8', name: 'snap8', state: 'building' }))
+    snapshotsApi.getSnapshotBuildLogsUrl.mockResolvedValue(createApiResponse({ url: 'https://logs.daytona/snap8' }))
+    snapshotsApi.getSnapshot.mockImplementation(async () => {
+      // The poll runs after a sleep: by then the failed stream must have a handler, or Node reports an
+      // unhandled rejection.
+      handledWhilePolling = handlers.mock.calls.length > 0
+      return createApiResponse({ id: 's8', name: 'snap8', state: 'active' })
+    })
+    mockProcessStreamingResponse.mockReturnValue(stream)
+
+    const error = await service
+      .create({ name: 'snap8', image: Image.base('python:3.12').runCommands('echo hi') }, { onLogs: jest.fn() })
+      .catch((e: unknown) => e as Error)
+
+    expect(handledWhilePolling).toBe(true)
+    expect((error as Error).message).toContain('redirect')
+  })
+
   it('activates snapshots', async () => {
     snapshotsApi.activateSnapshot.mockResolvedValue(createApiResponse({ id: 's1', name: 'snap1', state: 'active' }))
 

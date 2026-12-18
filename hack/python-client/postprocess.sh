@@ -53,6 +53,9 @@ sed -i 's/timeout = _request_timeout or 5 \* 60/timeout = _request_timeout/' "$p
 # other generated clients already do; str(True) would send "True".
 sed -i 's/quote(str(v), safe=config.safe_chars_for_path_param)/quote(str(v).lower() if isinstance(v, bool) else str(v), safe=config.safe_chars_for_path_param)/' "$pkg_root/api_client.py"
 
+# Follow no redirect: every request carries the client's credential.
+bash "$(dirname "${BASH_SOURCE[0]}")/no-redirects.sh" "$pkg_root/rest.py"
+
 # Set dynamic User-Agent with package version
 CLIENT_NAME=$(basename "$PROJECT_ROOT")
 sed -i '/^from.*\.configuration import Configuration$/a from . import __version__ as _pkg_version' "$pkg_root/api_client.py"

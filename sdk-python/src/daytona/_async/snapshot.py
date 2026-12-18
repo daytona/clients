@@ -16,6 +16,7 @@ from daytona_api_client_async import (
 )
 from daytona_api_client_async.exceptions import NotFoundException
 
+from .._utils.api_supplied_url import api_url_of, build_logs_follow_url
 from .._utils.errors import intercept_errors
 from .._utils.otel_decorator import with_instrumentation
 from .._utils.stream import process_streaming_response
@@ -192,7 +193,7 @@ class AsyncSnapshotService:
                 return latest_snapshot.state in terminal_states
 
             await process_streaming_response(
-                url=build_logs_url + "?follow=true",
+                url=build_logs_follow_url(build_logs_url, api_url_of(self.__snapshots_api)),
                 headers=cast(dict[str, str], self.__snapshots_api.api_client.default_headers),
                 on_chunk=lambda chunk: on_logs(chunk.rstrip()) if on_logs else None,
                 should_terminate=should_terminate,
