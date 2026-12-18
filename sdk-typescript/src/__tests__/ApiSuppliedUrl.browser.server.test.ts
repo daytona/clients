@@ -6,6 +6,8 @@
 import * as http from 'http'
 import type { AddressInfo } from 'net'
 
+import { Configuration } from '@daytona/toolbox-api-client'
+
 type Server = { url: string; hits: () => number; close: () => Promise<void> }
 
 function startServer(respond: (res: http.ServerResponse) => void): Promise<Server> {
@@ -104,7 +106,6 @@ describe('FileSystem.uploadFiles in a runtime without streaming uploads', () => 
         }))
 
         const { FileSystem } = require('../FileSystem')
-        const { Configuration } = require('@daytona/toolbox-api-client')
         const { REDIRECT_NOT_FOLLOWED_MESSAGE } = require('../utils/ApiSuppliedUrl')
 
         errorMessage = REDIRECT_NOT_FOLLOWED_MESSAGE
