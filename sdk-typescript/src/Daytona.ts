@@ -1165,8 +1165,8 @@ export class Daytona implements AsyncDisposable {
       timeout: requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
       // Every request carries the caller's credential, so a redirect is never followed.
       maxRedirects: 0,
-      // Cloudflare Workers' runtime rejects the `cache: 'default'` that axios'
-      // fetch adapter would otherwise apply, so set a mode workerd accepts.
+      // Some edge/worker runtimes reject the `cache: 'default'` that axios'
+      // fetch adapter would otherwise apply, so set a mode they accept.
       // Ignored by the Node http adapter. API responses are not cacheable anyway.
       fetchOptions: { cache: 'no-store' },
       // Never axios' XMLHttpRequest adapter: it follows redirects whatever maxRedirects says. Node, Bun and
