@@ -396,11 +396,15 @@ stops or pauses the sandbox when one of its processes exits, after `Delay` (a
 whole number of seconds, at most 24 hours). It is armed with the client's
 credential, from outside the sandbox, so no credential is placed inside it. A
 CI or batch job can start its work and return; the sandbox goes away when the
-work ends, with no external reaper or idle timeout:
+work ends, with no external reaper or idle timeout. The process must still be
+running when the action is armed, so hold the job until then: start it behind a
+shell that waits for stdin to close and then `exec`s the job, which keeps the
+same PID, arm the action on that PID, and release it:
 
 ```go
-job, err := sandbox.Process().Start(ctx, "./run-tests.sh",
-	&daytona.ProcessStartOptions{KeepLogs: daytona.ProcessKeepLogsUntilCleanup})
+job, err := sandbox.Process().StartArgs(ctx,
+	[]string{"sh", "-c", "read _; exec ./run-tests.sh"}, // waits until stdin closes
+	&daytona.ProcessStartOptions{Stdin: daytona.ProcessStdinOpen, KeepLogs: daytona.ProcessKeepLogsUntilCleanup})
 if err != nil {
 	return err
 }
@@ -409,28 +413,45 @@ if err != nil {
 	return err
 }
 if info.PID == nil {
-	return errors.New("the job has already exited")
+	return errors.New("the job is not running")
 }
 armed, err := sandbox.CreateProcessExitAction(ctx, &daytona.CreateProcessExitActionOptions{
 	PID: *info.PID, Action: daytona.ProcessExitActionDelete, Delay: time.Minute,
 })
+if err != nil {
+	return err
+}
+fmt.Println("armed process exit action", armed.ID)
+// Release run-tests.sh (its stdin is then at end of file).
+if err := job.CloseStdin(ctx); err != nil {
+	return err
+}
 ```
 
 A sandbox holds one process exit action at a time; arming another returns
-`ErrConflict`. `GetProcessExitAction` reports `Status` (`unset`, `armed` or
-`fired`), `ID`, `PID`, `Action`, `Delay` and `CreatedAt`.
-`CancelProcessExitAction(ctx, &daytona.IfMatchOptions{IfMatch: armed.ID})`
-cancels it before it fires: another action armed since returns
-`ErrStaleProcessExitAction` and stays armed, none armed `ErrNotFound`, and one
-that has fired `ErrConflict`. The process is tracked by its identity, so a later
-process that reuses the PID does not keep the action from firing. A PID that is
-not a running process returns `ErrBadRequest`; a sandbox that is not running or
-does not support process exit actions returns `ErrConflict`. `delete` actions,
-and cancelling them (or cancelling an action with a zero `CreatedAt`), also need
-the permission to delete the sandbox; stop and pause need a persistent sandbox
-(pause: Linux, without volumes) and return `ErrFeatureNotEnabled` on a sandbox
-with zero data retention. After `ErrServiceUnavailable` on arming, the action
-may be armed anyway: read it before arming again.
+`ErrConflict`. `GetProcessExitAction` reports `Status`
+(`ProcessExitActionStatusUnset`, `ProcessExitActionStatusArmed`,
+`ProcessExitActionStatusFired`, or `ProcessExitActionStatusUnknown` for a
+status this release does not know, with the wire value always in `RawStatus`),
+`ID`, `PID`, `Action` (`ProcessExitActionKindUnknown` and `RawAction` likewise),
+`Delay` and `CreatedAt`;
+every field but `Status` and `RawStatus` is zero when nothing is armed, and
+`CreatedAt` is zero for an action armed in another sandbox whose memory this
+one was restored from. `CancelProcessExitAction(ctx, nil)` cancels the armed
+action before it fires (none armed returns `ErrNotFound`; one that has fired
+`ErrConflict`); `CancelProcessExitAction(ctx, &daytona.IfMatchOptions{IfMatch:
+armed.ID})` cancels only that action: another one armed since returns
+`ErrStaleProcessExitAction` and stays armed. The process is tracked by its
+identity, so a later process that reuses the PID does not keep the action from
+firing. A PID that is not a running process returns `ErrBadRequest`. A sandbox
+class without process exit actions (macOS), or pause outside Linux, returns
+`ErrNotSupportedForClass`; a sandbox that is not running or does not support
+them yet returns `ErrConflict`. `delete` actions, and cancelling them (or
+cancelling an action with a zero `CreatedAt`), also need the permission to
+delete the sandbox; stop and pause need a persistent sandbox (pause: without
+volumes) and return `ErrFeatureNotEnabled` on a sandbox with zero data
+retention. After `ErrServiceUnavailable` on arming, the action may be armed
+anyway: read it before arming again.
 
 **Delegated access and Sandbox MCP.** `CreateAccessToken` mints a credential
 for one sandbox without changing the handle's own authentication. For an

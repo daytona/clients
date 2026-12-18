@@ -1340,34 +1340,51 @@ stops or pauses the sandbox when one of its processes exits, after
 `delaySeconds` whole seconds (0 to 86400, default 0). The action is armed with
 the client's credential, from outside the sandbox, so no credential is placed
 inside it. A CI or batch job can start its work and return; the sandbox goes
-away when the work ends, with no external reaper or idle timeout:
+away when the work ends, with no external reaper or idle timeout.
+
+The process must still be running when the action is armed, so hold the job
+until then: start it behind a shell that waits for stdin to close and then
+`exec`s the job, which keeps the same pid, arm the action on that pid, and
+release it:
 
 ```ts
-const job = await sandbox.process.start('./run-tests.sh', { keepLogs: 'until_cleanup' })
+const job = await sandbox.process.start(
+  { argv: ['sh', '-c', 'read _; exec ./run-tests.sh'] }, // waits until stdin closes
+  { stdin: 'open', keepLogs: 'until_cleanup' },
+)
 const { pid } = await job.get()
-if (pid === undefined) throw new Error('the job has already exited')
-const armed = await sandbox.createProcessExitAction({ pid, action: 'delete', delaySeconds: 60 })
+if (pid === undefined) throw new Error('the job is not running')
+await sandbox.createProcessExitAction({ pid, action: 'delete', delaySeconds: 60 })
+await job.closeStdin() // releases run-tests.sh (its stdin is then at end of file)
 // Return now: once run-tests.sh exits and 60 seconds have passed, the sandbox
 // is deleted (the delay leaves time to read the job's logs).
 ```
 
 A sandbox holds one process exit action at a time; arming another throws
 `ConflictError`. `getProcessExitAction()` returns a `ProcessExitAction`:
-`status` is `'unset'` (nothing armed; every other field is absent), `'armed'`
-(the process runs, or its delay has not passed) or `'fired'`, with `id`, `pid`,
-`action`, `delaySeconds` and `createdAt`. `cancelProcessExitAction({ ifMatch: armed.id! })`
-cancels it before it fires: another action armed since throws
-`PreconditionFailedError` (`STALE_PROCESS_EXIT_ACTION`) and stays armed, none
-armed throws `NotFoundError`, and one that has fired throws `ConflictError`.
+`status` is `'unset'` (nothing armed), `'armed'` (the process runs, or its
+delay has not passed), `'fired'`, or `'unknown'` for a status this release
+does not know, with the wire value always on `rawStatus`. When `status` is
+`'unset'`, `id`, `pid`, `action`, `rawAction`, `delaySeconds` and `createdAt`
+are absent. `action` is `'delete'`, `'stop'`, `'pause'` or `'unknown'` (the
+wire value on `rawAction`); `createdAt` is absent for an action armed in
+another sandbox whose memory this one was restored from.
+
+`cancelProcessExitAction()` cancels the armed action before it fires (none
+armed throws `NotFoundError`; one that has fired throws `ConflictError`).
+`cancelProcessExitAction({ ifMatch: armed.id })` cancels only that action:
+another one armed since throws `PreconditionFailedError`
+(`STALE_PROCESS_EXIT_ACTION`) and stays armed.
 
 The process is tracked by its identity, so a later process that reuses the
-pid does not keep the action from firing. The sandbox must be running; a pid
-that is not a running process throws `BadRequestError`, and a sandbox that is
-not running or does not support process exit actions throws `ConflictError`.
-`delete` actions, and cancelling them (or cancelling an action without
-`createdAt`), also need the permission to delete the sandbox; `stop` and
-`pause` need a persistent sandbox (`pause`: Linux, without volumes) and throw
-`FeatureNotEnabledError` on a sandbox with zero data retention. After
+pid does not keep the action from firing. A pid that is not a running
+process throws `BadRequestError`. A sandbox class without process exit
+actions (macOS), or `pause` outside Linux, throws `NotSupportedForClassError`;
+a sandbox that is not running or does not support them yet throws
+`ConflictError`. `delete` actions, and cancelling them (or cancelling an
+action without `createdAt`), also need the permission to delete the sandbox;
+`stop` and `pause` need a persistent sandbox (`pause`: without volumes) and
+throw `FeatureNotEnabledError` on a sandbox with zero data retention. After
 `ServiceUnavailableError` on arming, the action may be armed anyway: read it
 before arming again.
 

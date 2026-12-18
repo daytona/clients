@@ -126,6 +126,7 @@ func TestGetProcessExitActionRefusesAResponseThatBreaksTheContract(t *testing.T)
 		"bad created_at":   func(body map[string]any) { body["created_at"] = "yesterday" },
 		"numeric action":   func(body map[string]any) { body["action"] = 1 },
 		"delay overflowed": func(body map[string]any) { body["delay_seconds"] = int64(math.MaxInt64) },
+		"unset with an id": func(body map[string]any) { body["status"] = "unset" },
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given

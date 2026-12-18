@@ -1452,9 +1452,10 @@ export class Sandbox {
    *
    * A sandbox holds one process exit action at a time: arming another throws
    * `ConflictError` (cancel the current one first). The sandbox must be
-   * running; one that is not, or that does not support process exit actions,
-   * throws `ConflictError` too, and a `pid` that is not a running process
-   * throws `BadRequestError`. The process is tracked by its identity, not its
+   * running; one that is not, or that does not support process exit actions
+   * yet, throws `ConflictError` too. A sandbox class without them (macOS), or
+   * `pause` outside Linux, throws `NotSupportedForClassError`, and a `pid`
+   * that is not a running process throws `BadRequestError`. The process is tracked by its identity, not its
    * number: a later process that reuses the pid does not keep the action from
    * firing. After `ServiceUnavailableError` the action may have been armed
    * anyway: read it with `getProcessExitAction()` before arming again.

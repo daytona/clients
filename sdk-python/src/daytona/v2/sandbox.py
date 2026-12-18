@@ -2384,8 +2384,10 @@ class AsyncSandbox:
 
         A sandbox holds one process exit action at a time: arming another raises
         :class:`ConflictError` (cancel the current one first). The sandbox must be
-        running; one that is not, or that does not support process exit actions,
-        raises :class:`ConflictError` too, and a ``pid`` that is not a running
+        running; one that is not, or that does not support process exit actions
+        yet, raises :class:`ConflictError` too. A sandbox class without them
+        (macOS), or ``pause`` outside Linux, raises
+        :class:`NotSupportedForClassError`, and a ``pid`` that is not a running
         process raises :class:`BadRequestError`. The process is tracked by its
         identity, not its number: a later process that reuses the pid does not
         keep the action from firing. After :class:`ServiceUnavailableError` the

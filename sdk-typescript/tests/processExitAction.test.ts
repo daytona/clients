@@ -90,6 +90,9 @@ describe('sandbox process exit action', () => {
     [{ ...ARMED, pid: 2 ** 31 }, 'pid'],
     [{ ...ARMED, delay_seconds: -1 }, 'delay_seconds'],
     [{ ...ARMED, created_at: 'yesterday' }, 'created_at'],
+    [{ ...UNSET, id: ARM_ID }, 'id'],
+    [{ ...UNSET, pid: 7 }, 'pid'],
+    [{ ...UNSET, action: 'delete' }, 'action'],
   ])('refuses a response that breaks the contract (%j)', async (body, field) => {
     const failure = withSandbox([{ status: 200, body }], (sandbox) => sandbox.getProcessExitAction())
     await expect(failure).rejects.toBeInstanceOf(BadRequestError)

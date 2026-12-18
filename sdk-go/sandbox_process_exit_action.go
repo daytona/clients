@@ -88,9 +88,10 @@ type ProcessExitAction struct {
 //
 // A sandbox holds one process exit action at a time: arming another returns
 // ErrConflict (cancel the current one first). The sandbox must be running; one
-// that is not, or that does not support process exit actions, returns
-// ErrConflict too, and a PID that is not a running process returns
-// ErrBadRequest. The process is tracked by its identity, not its number: a
+// that is not, or that does not support process exit actions yet, returns
+// ErrConflict too. A sandbox class without them (macOS), or pause outside
+// Linux, returns ErrNotSupportedForClass, and a PID that is not a running
+// process returns ErrBadRequest. The process is tracked by its identity, not its number: a
 // later process that reuses the PID does not keep the action from firing.
 // After ErrServiceUnavailable the action may have been armed anyway: read it
 // with GetProcessExitAction before arming again.
@@ -195,6 +196,9 @@ func parseProcessExitAction(raw JSONValue) (*ProcessExitAction, error) {
 	if result.RawStatus, err = field[string](object, "status", true); err != nil {
 		return nil, err
 	}
+	if err = checkUnsetProcessExitAction(object, result.RawStatus); err != nil {
+		return nil, err
+	}
 	result.Status = ProcessExitActionStatusUnknown
 	if api.ProcessExitActionStatus(result.RawStatus).Valid() {
 		result.Status = ProcessExitActionStatus(result.RawStatus)
@@ -220,19 +224,37 @@ func parseProcessExitAction(raw JSONValue) (*ProcessExitAction, error) {
 	if pid != nil {
 		result.PID = *pid
 	}
-	delay, err := sandboxOptionalInteger(object, "delay_seconds")
-	if err != nil {
+	if result.Delay, err = processExitActionDelay(object); err != nil {
 		return nil, err
-	}
-	if delay != nil {
-		if *delay < 0 || *delay > math.MaxInt64/int64(time.Second) {
-			return nil, badRequest("response field delay_seconds must be from 0 to " +
-				strconv.FormatInt(math.MaxInt64/int64(time.Second), 10))
-		}
-		result.Delay = time.Duration(*delay) * time.Second
 	}
 	if result.CreatedAt, err = timestampField(object, "created_at"); err != nil {
 		return nil, err
 	}
 	return &result, nil
+}
+
+// checkUnsetProcessExitAction refuses an unset action that carries any other
+// field: the contract sends them all as null when nothing is armed.
+func checkUnsetProcessExitAction(object jsonObject, status string) error {
+	if status != string(ProcessExitActionStatusUnset) {
+		return nil
+	}
+	for _, name := range []string{"id", "pid", "action", "delay_seconds", "created_at"} {
+		if present(object[name]) {
+			return badRequest("process exit action response has status unset with a " + name)
+		}
+	}
+	return nil
+}
+
+func processExitActionDelay(object jsonObject) (time.Duration, error) {
+	delay, err := sandboxOptionalInteger(object, "delay_seconds")
+	if err != nil || delay == nil {
+		return 0, err
+	}
+	if *delay < 0 || *delay > math.MaxInt64/int64(time.Second) {
+		return 0, badRequest("response field delay_seconds must be from 0 to " +
+			strconv.FormatInt(math.MaxInt64/int64(time.Second), 10))
+	}
+	return time.Duration(*delay) * time.Second, nil
 }

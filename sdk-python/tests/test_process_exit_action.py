@@ -111,6 +111,9 @@ async def test_get_keeps_values_this_release_does_not_know_on_the_raw_fields() -
         ({**ARMED, "pid": 2**31}, "pid"),
         ({**ARMED, "delay_seconds": -1}, "delay_seconds"),
         ({**ARMED, "created_at": "yesterday"}, "created_at"),
+        ({**UNSET, "id": ARM_ID}, "id"),
+        ({**UNSET, "pid": 7}, "pid"),
+        ({**UNSET, "action": "delete"}, "action"),
     ],
 )
 async def test_a_response_that_breaks_the_contract_is_a_bad_request(body: dict[str, Any], field: str) -> None:

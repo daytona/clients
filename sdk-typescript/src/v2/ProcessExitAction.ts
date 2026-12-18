@@ -71,6 +71,9 @@ const RESPONSE: ResponseFields = {
   created_at: 'timestamp?',
 }
 
+// Every field but `status` is null when nothing is armed.
+const UNSET_EMPTY = ['id', 'pid', 'action', 'delay_seconds', 'created_at'] as const
+
 /** The create request body, checked before any request. @internal */
 export function processExitActionBody(options: CreateProcessExitActionOptions): api.CreateSandboxProcessExitActionRequest {
   const snapshot = snapshotOptions('CreateProcessExitActionOptions', options, CREATE_KEYS)
@@ -100,6 +103,10 @@ export function cancelIfMatch(options: CancelProcessExitActionOptions): string |
 /** The public model of a process exit action response body. @internal */
 export function parseProcessExitAction(data: unknown): ProcessExitAction {
   const wire = checkResponse<api.SandboxProcessExitAction>(data, RESPONSE, 'process exit action')
+  if (wire.status === 'unset') {
+    const populated = UNSET_EMPTY.find((name) => wire[name] != null)
+    if (populated !== undefined) throw badRequest(`process exit action response has status unset with a ${populated}`)
+  }
   const delaySeconds = wire.delay_seconds ?? undefined
   if (delaySeconds !== undefined && delaySeconds < 0) {
     throw badRequest('process exit action response has a delay_seconds below zero')

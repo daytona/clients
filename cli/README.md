@@ -1259,7 +1259,8 @@ never prompts:
   `--if-match <id>` only that action (another one armed since is refused with
   412 and stays armed), without it whatever is armed. A CI job that starts its
   work in a sandbox can arm `delete` on the work's PID and exit; the sandbox is
-  deleted when the work ends. The PID is the `pid` of a running process, as
+  deleted when the work ends. The process must still be running when the
+  action is armed. The PID is the `pid` of a running process, as
   `sandbox process list <id> -o json` shows it (or `ProcessInfo.pid` of a
   process an SDK started):
 

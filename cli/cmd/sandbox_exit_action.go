@@ -52,6 +52,9 @@ func exitActionKV(raw json.RawMessage) ([][2]string, error) {
 		pid = strconv.FormatInt(int64(*v.Pid), 10)
 	}
 	if v.DelaySeconds != nil {
+		if *v.DelaySeconds < 0 || *v.DelaySeconds > math.MaxInt64/int64(time.Second) {
+			return nil, cerr.New(cerr.ExitFailure, "the process exit action response has a delay_seconds out of range")
+		}
 		delay = (time.Duration(*v.DelaySeconds) * time.Second).String()
 	}
 	if v.CreatedAt != nil {

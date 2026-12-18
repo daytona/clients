@@ -85,6 +85,10 @@ def parse_process_exit_action(content: bytes) -> ProcessExitAction:
         raw_action = enum_str(wire.action)
         action = raw_action if _is_kind(raw_action) else "unknown"
     raw_status = enum_str(wire.status)
+    if raw_status == "unset":
+        for name in ("id", "pid", "action", "delay_seconds", "created_at"):
+            if getattr(wire, name) is not None:
+                raise create_error(f"{_WHAT} has status unset with a {name}", 400, "BAD_REQUEST", "SDK")
     status: ProcessExitActionStatus = raw_status if _is_status(raw_status) else "unknown"
     return ProcessExitAction(
         status=status,

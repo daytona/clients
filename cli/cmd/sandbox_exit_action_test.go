@@ -36,11 +36,28 @@ func TestSandboxExitActionCreateSendsTheProcessAndAction(t *testing.T) {
 }
 
 func TestSandboxExitActionCreateSendsAZeroDelayByDefault(t *testing.T) {
-	_, _, err := runCLI(t, []string{"sandbox", "exit-action", "create", settingsSandboxID, "--pid", "7", "--action", "stop"}, []expectedRequest{
+	stopBody := `{"id":"` + exitActionID + `","pid":7,"action":"stop","delay_seconds":0,"status":"armed","created_at":"2026-12-18T08:00:00Z"}`
+	stdout, _, err := runCLI(t, []string{"sandbox", "exit-action", "create", settingsSandboxID, "--pid", "7", "--action", "stop"}, []expectedRequest{
 		sandboxDetailRequest(),
-		{method: http.MethodPost, path: exitActionURL, status: 201, bodyJSON: `{"pid":7,"action":"stop","delay_seconds":0}`, response: armedExitBody},
+		{method: http.MethodPost, path: exitActionURL, status: 201, bodyJSON: `{"pid":7,"action":"stop","delay_seconds":0}`, response: stopBody},
 	})
 	require.NoError(t, err)
+	out := requireJSONStdout(t, stdout)
+	require.Equal(t, float64(7), out["pid"])
+	require.Equal(t, "stop", out["action"])
+	require.Equal(t, float64(0), out["delay_seconds"])
+}
+
+func TestSandboxExitActionRefusesAnUnrepresentableDelay(t *testing.T) {
+	for _, delay := range []string{"-1", "9223372036854775807"} {
+		body := `{"id":"` + exitActionID + `","pid":7,"action":"stop","delay_seconds":` + delay + `,"status":"armed","created_at":null}`
+		stdout, _, err := runCLIWithOutput(t, "table", []string{"sandbox", "exit-action", "get", settingsSandboxID}, []expectedRequest{
+			sandboxDetailRequest(),
+			{method: http.MethodGet, path: exitActionURL, status: 200, response: body, skipResponseContract: true},
+		})
+		require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err), "%s: %v", delay, err)
+		require.Empty(t, stdout, delay)
+	}
 }
 
 func TestSandboxExitActionGetShowsTheAction(t *testing.T) {
