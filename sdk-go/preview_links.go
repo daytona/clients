@@ -96,8 +96,11 @@ func (p *Ports) routePreviewLink(
 	return &PreviewLink{URL: address, Token: token, ExpiresAt: previewTokenExpiry(token)}, nil
 }
 
-// SignedPreviewLink returns a self-contained URL needing no headers or other
-// credentials. Nil options or zero ExpiresIn selects the 60-second server default.
+// SignedPreviewLink returns a private, time-limited URL that carries its own
+// token in the hostname, so it needs no request headers. It is not
+// credential-free: anyone who holds the URL can open the port until it
+// expires. For a URL that needs no credential, use Expose with Public: true.
+// Nil options or zero ExpiresIn selects the 60-second server default.
 // Positive lifetimes must be whole seconds; the deployment caps the maximum,
 // typically seven days. Invalid ports, reserved daemon ports, and
 // non-whole-second or negative lifetimes return

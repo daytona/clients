@@ -1081,6 +1081,11 @@ export interface ListSandboxesOptions {
   readonly limit?: number
 }
 
+/**
+ * A sandbox HTTP preview endpoint. When `public` is `true`, `url` opens without
+ * any credential (see {@link PortsService.expose}); otherwise it needs a
+ * preview token.
+ */
 export interface PreviewEndpoint {
   readonly port: number
   readonly public: boolean
@@ -1097,8 +1102,9 @@ export interface PreviewEndpoint {
  * `?daytona_token=`; an opaque preview token works only in the header.
  * Public endpoints set `token` to `''` and need no credential.
  *
- * For a shareable URL that works in a browser without extra headers, use
- * {@link PortsService.signedPreviewLink} instead.
+ * For a private URL that carries its own token (no headers, time-limited), use
+ * {@link PortsService.signedPreviewLink}. For a URL that opens without any
+ * credential, expose the port with `{ public: true }` ({@link PortsService.expose}).
  *
  * @example
  * ```ts
@@ -1116,10 +1122,13 @@ export interface PreviewLink {
 }
 
 /**
- * Self-contained signed URL for one sandbox port.
+ * Private, time-limited URL for one sandbox port that carries its own token.
  *
- * The token is embedded in the hostname — no extra headers or credentials are
- * needed. The link expires at `expiresAt` (RFC 3339). Expire it early with
+ * The token is embedded in the hostname, so no request headers are needed, but
+ * the URL is not credential-free: anyone who holds it can open the port until
+ * it expires. For a URL that needs no credential, expose the port with
+ * `{ public: true }` ({@link PortsService.expose}). The link expires at
+ * `expiresAt` (RFC 3339). Expire it early with
  * {@link PortsService.expireSignedPreviewLinks}, which expires every signed
  * preview link of the sandbox.
  */

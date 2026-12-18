@@ -1802,7 +1802,12 @@ class AsyncInterpreterContext:
 
 @dataclass(frozen=True, kw_only=True)
 class PreviewEndpoint:
-    """A sandbox HTTP preview endpoint."""
+    """A sandbox HTTP preview endpoint.
+
+    When ``public`` is ``True``, ``url`` opens without any credential (see
+    :meth:`~daytona.v2.ports.AsyncPortsService.expose`); otherwise it needs a
+    preview token.
+    """
 
     port: int
     public: bool
@@ -1824,8 +1829,10 @@ class PreviewLink:
         link = await sandbox.ports.preview_link(8080)
         # curl -H "X-Daytona-Preview-Token: <link.token>" <link.url>
 
-    For a shareable URL that works in a browser without extra headers, use
-    :meth:`~daytona.v2.ports.AsyncPortsService.signed_preview_link` instead.
+    For a private URL that carries its own token (no headers, time-limited),
+    use :meth:`~daytona.v2.ports.AsyncPortsService.signed_preview_link`. For a
+    URL that opens without any credential, expose the port with
+    ``public=True`` (:meth:`~daytona.v2.ports.AsyncPortsService.expose`).
     """
 
     url: str = field(repr=False)
@@ -1835,10 +1842,13 @@ class PreviewLink:
 
 @dataclass(frozen=True, kw_only=True)
 class SignedPreviewLink:
-    """Self-contained signed URL for one sandbox port.
+    """Private, time-limited URL for one sandbox port that carries its own token.
 
-    The token is embedded in the hostname — no extra headers or credentials are
-    needed. The link expires at ``expires_at``, which the contract requires
+    The token is embedded in the hostname, so no request headers are needed,
+    but the URL is not credential-free: anyone who holds it can open the port
+    until it expires. For a URL that needs no credential, expose the port with
+    ``public=True`` (:meth:`~daytona.v2.ports.AsyncPortsService.expose`). The
+    link expires at ``expires_at``, which the contract requires
     (a response without it is a ``BadRequestError``). Expire it early with
     :meth:`~daytona.v2.ports.AsyncPortsService.expire_signed_preview_links`,
     which expires every signed preview link of the sandbox.

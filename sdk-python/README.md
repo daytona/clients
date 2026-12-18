@@ -1883,6 +1883,26 @@ sandbox, on every port), paginated `list_endpoints(...)`, and
 never preview ports: `expose()`, `preview_link()`, `signed_preview_link()` and
 `create_access_token(ports=...)` refuse them with `BadRequestError` before any
 request.
+
+Which preview helper to use:
+
+| You want | Call | The URL |
+|---|---|---|
+| A URL that opens without any credential | `expose(port, public=True)` | `endpoint.url`; anyone who has it can open it, until the port is made private again |
+| A private URL your own code calls | `preview_link(port)` | `link.url`, with `link.token` sent in the `X-Daytona-Preview-Token` header |
+| A private URL for a browser or tool that cannot set headers | `signed_preview_link(port, expires_in_seconds=...)` | `link.url` carries a token in its hostname; anyone who holds it can open the port until `link.expires_at` (60 s by default) |
+
+```python
+endpoint = sandbox.ports.expose(8080, public=True)
+print(endpoint.url)  # opens without any credential
+
+link = sandbox.ports.signed_preview_link(8080, expires_in_seconds=3600)
+print(link.url)  # private: the URL carries a token, valid until link.expires_at
+```
+
+A signed link is not credential-free: the URL is the credential. Ports are
+private by default, and `preview_link()` returns an empty token only for a port
+that is already public.
 A visibility change takes effect immediately on event delivery; at most 30 s
 if an event is missed.
 To skip the preview warning page when a headless browser opens a preview URL,

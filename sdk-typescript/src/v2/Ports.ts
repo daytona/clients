@@ -129,7 +129,31 @@ function previewTokenExpiry(token: string): string | undefined {
   }
 }
 
-/** Sandbox port namespace — what is listening inside the sandbox. */
+/**
+ * Ports listening in a sandbox, and the preview URLs that reach them.
+ *
+ * Choosing a preview helper:
+ *
+ * - A URL that opens **without any credential** (anyone who has it can open
+ *   it, until the port is made private again): {@link PortsService.expose}
+ *   with `{ public: true }`, then use the endpoint's `url`.
+ * - A private URL plus a token your own code sends in the
+ *   `X-Daytona-Preview-Token` header: {@link PortsService.previewLink}.
+ * - A private URL that **carries a token in its hostname** and expires (60 s by
+ *   default), for a browser or tool that cannot set headers:
+ *   {@link PortsService.signedPreviewLink}. It is not credential-free: whoever
+ *   holds the URL holds the token, until it expires or
+ *   {@link PortsService.expireSignedPreviewLinks} is called.
+ *
+ * @example
+ * ```ts
+ * const endpoint = await sandbox.ports.expose(8080, { public: true })
+ * console.log(endpoint.url) // opens without any credential
+ *
+ * const link = await sandbox.ports.signedPreviewLink(8080, { expiresInSeconds: 3600 })
+ * console.log(link.url) // private: the URL carries a token, valid until link.expiresAt
+ * ```
+ */
 export class PortsService {
   /** @internal */
   constructor(
@@ -196,14 +220,21 @@ export class PortsService {
   }
 
   /**
-   * Register a sandbox port as a preview endpoint.
+   * Register a sandbox port as a preview endpoint, privately or publicly.
+   *
+   * `expose(port, { public: true })` is the way to get a URL that opens
+   * **without any credential**: anyone who has `endpoint.url` can open it,
+   * until the port is made private again. Ports are private by default.
    *
    * If the port is already exposed, returns the existing endpoint (updating its
    * visibility when `options.public` differs from the current value; the change
    * takes effect immediately on event delivery, at most 30 s if an event is
-   * missed). Public endpoints need no credential. Programmatic access to a private one needs the
-   * token from {@link previewLink} (see {@link PreviewLink}) or a
-   * {@link signedPreviewLink} URL.
+   * missed). Access to a private endpoint needs the token from
+   * {@link previewLink} (see {@link PreviewLink}) or a {@link signedPreviewLink}
+   * URL, which carries a token.
+   * Browsers may first see a preview warning page (unless the organization
+   * turned it off); scripts and headless browsers skip it by sending
+   * `PREVIEW_WARNING_SKIP_HEADER: PREVIEW_WARNING_SKIP_HEADER_VALUE`.
    * A sandbox that is deleted or being deleted throws `ConflictError` (`CONFLICT`).
    *
    * @param port TCP port inside the sandbox (1–65535, except the sandbox
@@ -211,6 +242,12 @@ export class PortsService {
    * @param options.public When `true` the endpoint is publicly accessible without
    *   any credential.
    * @returns {@link PreviewEndpoint} with the URL.
+   *
+   * @example
+   * ```ts
+   * const endpoint = await sandbox.ports.expose(8080, { public: true })
+   * console.log(endpoint.url) // opens without any credential
+   * ```
    */
   public async expose(port: number, options: ExposePortOptions = {}): Promise<PreviewEndpoint> {
     assertKnownOptions('ExposePortOptions', options, EXPOSE_PORT_KEYS)
@@ -225,7 +262,9 @@ export class PortsService {
    * Preview URL plus access token for one sandbox port.
    *
    * Callers send the token in the `X-Daytona-Preview-Token` header. Public
-   * endpoints need no token (`token === ''`). The returned link exposes
+   * endpoints need no token (`token === ''`), but this call does not make a
+   * port public: for a URL that opens without any credential, use
+   * `expose(port, { public: true })`. The returned link exposes
    * `expiresAt` when the token expiry is knowable. A client that can
    * mint (a project key, no caller-supplied token) gets a short-lived sandbox
    * access token scoped to exactly this port for private endpoints, minted in
@@ -273,11 +312,14 @@ export class PortsService {
   }
 
   /**
-   * Return a self-contained signed URL for one sandbox port.
+   * Return a private, time-limited URL that carries its own token.
    *
-   * The token is embedded in the hostname, so no extra headers or credentials
-   * are needed — the right choice for handing a URL to a browser, a tool, or
-   * any client that cannot set request headers.
+   * The token is embedded in the hostname, so the URL works without request
+   * headers: the right choice for handing a private port to a browser, a tool,
+   * or any client that cannot set them. The URL is not credential-free: it is
+   * the credential, and anyone who holds it can open the port until it
+   * expires. For a URL that needs no credential at all, use
+   * `expose(port, { public: true })`.
    *
    * The default lifetime is 60 seconds. Pass a longer `expiresInSeconds` for
    * multi-step use (the deployment caps the maximum, typically 7 days).
@@ -295,7 +337,7 @@ export class PortsService {
    * @example
    * ```ts
    * const link = await sandbox.ports.signedPreviewLink(8080, { expiresInSeconds: 300 })
-   * // Hand link.url to a browser or another tool — no headers needed.
+   * // link.url carries a token: no headers needed until link.expiresAt.
    * ```
    */
   public async signedPreviewLink(port: number, options: SignedPreviewLinkOptions = {}): Promise<SignedPreviewLink> {

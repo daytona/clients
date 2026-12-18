@@ -847,6 +847,11 @@ class AsyncSandbox:
 
     @property
     def ports(self) -> AsyncPortsService:
+        """Listening ports and preview URLs.
+
+        A URL that opens without any credential: ``ports.expose(port, public=True)``.
+        ``ports.signed_preview_link(port)`` gives a private URL that carries a token.
+        """
         if self._ports is None:
             self._ports = AsyncPortsService(
                 self._toolbox,
