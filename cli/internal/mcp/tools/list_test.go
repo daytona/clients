@@ -119,6 +119,7 @@ func TestProjectToolsHoldSandboxAndPathToTheSharedToolsConstraints(t *testing.T)
 	_, definitions := projectClient(t, testRuntime(t, func(http.ResponseWriter, *http.Request) {}))
 	type property struct {
 		MinLength *int   `json:"minLength"`
+		MaxLength *int   `json:"maxLength"`
 		Pattern   string `json:"pattern"`
 	}
 	properties := func(tool *mcp.Tool) map[string]property {
@@ -130,13 +131,15 @@ func TestProjectToolsHoldSandboxAndPathToTheSharedToolsConstraints(t *testing.T)
 		require.NoError(t, json.Unmarshal(raw, &schema))
 		return schema.Properties
 	}
-	var shared string
+	var shared *property
 	for _, tool := range sandboxtools.Definitions(true) {
 		if tool.Name == "sandbox_read_file" {
-			shared = properties(tool)["path"].Pattern
+			path := properties(tool)["path"]
+			shared = &path
 		}
 	}
-	require.NotEmpty(t, shared)
+	require.NotNil(t, shared)
+	require.NotNil(t, shared.MaxLength)
 	sandboxes := 0
 	for name, tool := range definitions {
 		for key, value := range properties(tool) {
@@ -147,13 +150,25 @@ func TestProjectToolsHoldSandboxAndPathToTheSharedToolsConstraints(t *testing.T)
 				require.Equal(t, 1, *value.MinLength, name)
 				sandboxes++
 			case "path":
-				// Then a path refuses the characters the shared tools refuse.
-				require.Equal(t, shared, value.Pattern, name)
+				// Then a path has the shared tools' bounds and, like theirs, no
+				// pattern: the handler checks its characters.
+				require.Equal(t, *shared, value, name)
 			}
 		}
 	}
 	require.Positive(t, sandboxes)
 	for _, name := range []string{"sandbox_upload_url", "sandbox_download_url"} {
-		require.Equal(t, shared, properties(definitions[name])["path"].Pattern, name)
+		require.Equal(t, *shared, properties(definitions[name])["path"], name)
+	}
+	// Then the link handlers refuse the characters the shared tools refuse.
+	for _, tt := range []struct {
+		value string
+		valid bool
+	}{
+		{"/work/a.txt", true}, {"a.txt", true}, {`C:\Users\user\a.txt`, true}, {"/work/has spaces", true},
+		{strings.Repeat("界", 4096), true}, {strings.Repeat("界", 4097), false}, {"", false},
+		{"/a\nb", false}, {"/a\x00b", false}, {"/a\u200db", false}, {"/a\u2028b", false}, {"/a\u2029b", false},
+	} {
+		require.Equal(t, tt.valid, validLinkPath(tt.value, 4096), "%q", tt.value)
 	}
 }

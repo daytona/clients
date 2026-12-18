@@ -28,7 +28,6 @@ func TestContractInputSchemasEnforceBounds(t *testing.T) {
 		{"sandbox_exec", `{"command":"x","env":{"KEY":42}}`, false},
 		{"sandbox_exec", `{}`, false},
 		{"sandbox_exec", `{"command":""}`, false},
-		{"sandbox_exec", `{"command":"x","cwd":"a\nb"}`, false},
 		{"sandbox_exec", `{"command":"x","unknown":true}`, false},
 		{"sandbox_process_list", `{}`, true},
 		{"sandbox_process_list", `{"state":"running","limit":100}`, true},
@@ -81,7 +80,8 @@ func TestContractInputSchemasEnforceBounds(t *testing.T) {
 }
 
 func TestContractPathsRejectControlFormatAndOversizedValues(t *testing.T) {
-	// Given: path-bearing inputs share one policy.
+	// Given: path-bearing inputs share one policy. The schema bounds the
+	// length, and parsePath refuses control, format and line-break characters.
 	for _, tool := range Definitions(false) {
 		schema, schemaOK := tool.InputSchema.(*jsonschema.Schema)
 		require.True(t, schemaOK)
@@ -112,10 +112,26 @@ func TestContractPathsRejectControlFormatAndOversizedValues(t *testing.T) {
 				t.Run(tool.Name+"/"+field+"/"+tt.name, func(t *testing.T) {
 					// When
 					validationErr := resolved.Validate(tt.value)
+					if validationErr == nil {
+						_, validationErr = parsePath(tt.value, 4096)
+					}
 					// Then
 					require.Equal(t, tt.valid, validationErr == nil, "%v", validationErr)
 				})
 			}
+		}
+	}
+}
+
+func TestContractPatternsAvoidUnicodeClasses(t *testing.T) {
+	// Given: Go and Unicode-mode JavaScript accept \p{…} classes in a pattern,
+	// but some JSON Schema validators reject the whole pattern as invalid.
+	for _, tool := range Definitions(false) {
+		schema, ok := tool.InputSchema.(*jsonschema.Schema)
+		require.True(t, ok)
+		for name, property := range schema.Properties {
+			// When / Then
+			require.NotRegexp(t, `\\[pP]\{`, property.Pattern, "%s.%s", tool.Name, name)
 		}
 	}
 }
