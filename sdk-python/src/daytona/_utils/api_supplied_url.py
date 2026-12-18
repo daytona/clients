@@ -34,10 +34,10 @@ def api_supplied_url_allowed(url: str, api_url: str | None) -> bool:
     """Whether the SDK may send a credential to ``url``, a URL the API returned.
 
     The URL is checked exactly as given: no ASCII control character, no backslash, no
-    leading or trailing space, a host that ``urllib.parse`` and urllib3 (which sends
-    the sync requests) read alike, and ``https``, or plain ``http`` to a loopback host
-    (``localhost``, ``127.0.0.1``, ``::1``, as written, case aside) or when the
-    client's own API URL ``api_url`` is plain ``http``.
+    leading or trailing space, a host, and ``https``, or plain ``http`` to a loopback host
+    (``localhost``, ``127.0.0.1``, ``::1``, as written, case aside, and read alike by
+    ``urllib.parse`` and urllib3, which sends the sync requests) or when the client's
+    own API URL ``api_url`` is plain ``http``.
     """
     if url != url.strip(" ") or _CONTROL_CHARS.search(url) or "\\" in url:
         return False
@@ -45,16 +45,15 @@ def api_supplied_url_allowed(url: str, api_url: str | None) -> bool:
         target = urlsplit(url)
         scheme = target.scheme.lower()
         host = target.hostname
-        sent_to = parse_url(url).host
-    except (ValueError, LocationParseError):
+    except ValueError:
         return False
-    if not host or (sent_to or "").strip("[]").lower() != _ascii_host(host):
+    if not host:
         return False
     if scheme == "https":
         return True
     if scheme != "http":
         return False
-    if host in _LOOPBACK_HOSTS:
+    if host in _LOOPBACK_HOSTS and _sent_to(url) == host:
         return True
     try:
         return api_url is not None and urlsplit(api_url).scheme.lower() == "http"
@@ -62,15 +61,17 @@ def api_supplied_url_allowed(url: str, api_url: str | None) -> bool:
         return False
 
 
-def _ascii_host(host: str) -> str | None:
-    """``host`` as urllib3 sends it: an internationalized name IDNA-encoded, or ``None`` when it has no
-    such form (then the URL is refused)."""
-    if host.isascii():
-        return host
+def _sent_to(url: str) -> str | None:
+    """The host urllib3 connects to for ``url`` (brackets removed, lowercased), or ``None``.
+
+    Only a loopback host decides whether plain ``http`` is accepted, so only there must the
+    host ``urllib.parse`` reads be the one the request goes to.
+    """
     try:
-        return host.encode("idna").decode("ascii")
-    except UnicodeError:
+        host = parse_url(url).host
+    except LocationParseError:
         return None
+    return host.strip("[]").lower() if host else None
 
 
 def api_url_of(api: object) -> str | None:
