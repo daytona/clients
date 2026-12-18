@@ -648,7 +648,10 @@ func (p *ProcessService) GetSessionCommandLogsStream(ctx context.Context, sessio
 		}
 
 		// Convert HTTP URL to WebSocket URL
-		httpURL := p.toolboxClient.GetConfig().Servers[0].URL
+		httpURL, err := toolboxServerURL(p.toolboxClient.GetConfig())
+		if err != nil {
+			return err
+		}
 		wsURL := common.ConvertToWebSocketURL(httpURL)
 
 		// Get authentication headers from the toolbox client configuration
@@ -744,7 +747,10 @@ func (p *ProcessService) GetEntrypointLogsStream(ctx context.Context, stdout, st
 			close(stderr)
 		}()
 		// Convert HTTP URL to WebSocket URL
-		httpURL := p.toolboxClient.GetConfig().Servers[0].URL
+		httpURL, err := toolboxServerURL(p.toolboxClient.GetConfig())
+		if err != nil {
+			return err
+		}
 		wsURL := common.ConvertToWebSocketURL(httpURL)
 		// Get authentication headers from the toolbox client configuration
 		headers := make(map[string][]string)
@@ -1088,7 +1094,10 @@ func (p *ProcessService) ConnectPty(ctx context.Context, sessionID string) (*Pty
 		}
 
 		// Convert HTTP URL to WebSocket URL
-		httpURL := p.toolboxClient.GetConfig().Servers[0].URL
+		httpURL, err := toolboxServerURL(p.toolboxClient.GetConfig())
+		if err != nil {
+			return nil, err
+		}
 		wsURL := common.ConvertToWebSocketURL(httpURL)
 
 		// Get authentication headers from the toolbox client configuration
@@ -1176,7 +1185,10 @@ func (p *ProcessService) CreatePty(ctx context.Context, id string, opts ...func(
 			rows = createOpts.PtySize.Rows
 		}
 
-		httpURL := p.toolboxClient.GetConfig().Servers[0].URL
+		httpURL, err := toolboxServerURL(p.toolboxClient.GetConfig())
+		if err != nil {
+			return nil, err
+		}
 		wsURL := common.ConvertToWebSocketURL(httpURL)
 
 		values := url.Values{}

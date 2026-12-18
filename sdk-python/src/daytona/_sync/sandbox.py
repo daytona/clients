@@ -67,6 +67,7 @@ from daytona_toolbox_api_client import (
     UpdateEnvRequest,
 )
 
+from .._utils.api_supplied_url import api_url_of
 from .._utils.errors import intercept_errors, is_validation_error
 from .._utils.file_url_signing import SIGNING_KEY_CACHE_TTL_SECONDS, build_signed_file_url
 from .._utils.otel_decorator import with_instrumentation
@@ -164,7 +165,7 @@ class SandboxNode:
         self._rdma_warning: str = ""
         self._sandbox_api: SandboxApi = sandbox_api
         self._toolbox_api: ToolboxApiClientProxy[ApiClient] = ToolboxApiClientProxy(
-            toolbox_api, self.id, toolbox_proxy_url
+            toolbox_api, self.id, toolbox_proxy_url, api_url=api_url_of(sandbox_api)
         )
         self.fs: FileSystem = FileSystem(FileSystemApi(self._toolbox_api), http_client=http_client)
         self.process: Process = Process(language, ProcessApi(self._toolbox_api), http_client=http_client)
@@ -630,7 +631,7 @@ class Sandbox(SandboxDto):
         self._signing_key_fetched_at: float = 0
         # Wrap the toolbox API client to inject the sandbox ID into the resource path
         self._toolbox_api: ToolboxApiClientProxy[ApiClient] = ToolboxApiClientProxy(
-            toolbox_api, self.id, self.toolbox_proxy_url
+            toolbox_api, self.id, self.toolbox_proxy_url, api_url=api_url_of(sandbox_api)
         )
 
         self._fs = FileSystem(FileSystemApi(self._toolbox_api), http_client=http_client)
@@ -911,7 +912,14 @@ class Sandbox(SandboxDto):
             ```
         """
         return build_signed_file_url(
-            self.toolbox_proxy_url, self.id, "/files/download", "GET", path, self._ensure_signing_key(), ttl_seconds
+            self.toolbox_proxy_url,
+            self.id,
+            "/files/download",
+            "GET",
+            path,
+            self._ensure_signing_key(),
+            ttl_seconds,
+            api_url=api_url_of(self._sandbox_api),
         )
 
     @intercept_errors(message_prefix="Failed to create upload URL: ")
@@ -941,7 +949,14 @@ class Sandbox(SandboxDto):
             ```
         """
         return build_signed_file_url(
-            self.toolbox_proxy_url, self.id, "/files/upload-v2", "POST", path, self._ensure_signing_key(), ttl_seconds
+            self.toolbox_proxy_url,
+            self.id,
+            "/files/upload-v2",
+            "POST",
+            path,
+            self._ensure_signing_key(),
+            ttl_seconds,
+            api_url=api_url_of(self._sandbox_api),
         )
 
     @intercept_errors(message_prefix="Failed to rotate signing key: ")

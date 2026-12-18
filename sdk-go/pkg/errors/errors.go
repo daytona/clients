@@ -340,6 +340,13 @@ func ConvertAnalyticsError(err error, httpResp *http.Response) error {
 }
 
 func fromGenericError(err error, httpResp *http.Response, extractBody func(error) ([]byte, bool)) error {
+	// The SDK's own refusal, returned by a transport before anything is sent,
+	// reaches callers as is: the *url.Error around it would name the URL.
+	var own *DaytonaError
+	if httpResp == nil && stderrors.As(err, &own) {
+		return own
+	}
+
 	var statusCode int
 	var headers http.Header
 	if httpResp != nil {

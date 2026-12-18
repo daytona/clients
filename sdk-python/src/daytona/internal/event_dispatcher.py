@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import collections
+import inspect
 import logging
 import threading
 import time
@@ -16,7 +17,18 @@ import aiohttp
 import engineio
 import socketio
 
+from .http_client import refuse_redirects_trace_config
+
 logger = logging.getLogger(__name__)
+
+# The socket's auth token follows the handshake, so the sync client follows no handshake redirect
+# (websocket-client follows up to three by default). python-engineio releases without
+# websocket_extra_options cannot pass the option on.
+_SYNC_WEBSOCKET_OPTIONS: dict[str, Any] = (
+    {"websocket_extra_options": {"redirect_limit": 0}}
+    if "websocket_extra_options" in inspect.signature(cast(Callable[..., object], engineio.Client.__init__)).parameters
+    else {}
+)
 
 # Handler receives (event_name, raw_data).
 EventHandler = Callable[[str, Any], None]
@@ -56,7 +68,9 @@ class _TrackedEngineIOClient(engineio.AsyncClient):
             # The session python-engineio would create (the dispatcher passes no http_session), plus a response
             # class that records the attempt's WebSocket. Engine.IO still owns and closes it.
             response_class = cast(type[aiohttp.ClientWebSocketResponse], self._track_websocket)
-            self.http: aiohttp.ClientSession = aiohttp.ClientSession(ws_response_class=response_class)
+            self.http: aiohttp.ClientSession = aiohttp.ClientSession(
+                ws_response_class=response_class, trace_configs=[refuse_redirects_trace_config()]
+            )
         try:
             return await super()._connect_websocket(url, headers, engineio_path)
         except BaseException:
@@ -608,6 +622,7 @@ class SyncEventDispatcher:
             reconnection_delay_max=30,
             logger=False,
             engineio_logger=False,
+            **_SYNC_WEBSOCKET_OPTIONS,
         )
         with self._lock:
             self._sio = sio

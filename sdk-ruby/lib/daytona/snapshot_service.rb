@@ -15,11 +15,14 @@ module Daytona
     # @param object_storage_api [DaytonaApiClient::ObjectStorageApi] The object storage API client
     # @param default_region_id [String, nil] Default region ID for snapshot creation
     # @param otel_state [Daytona::OtelState, nil]
-    def initialize(snapshots_api:, object_storage_api:, default_region_id: nil, otel_state: nil)
+    # @param api_url [String, nil] The API URL the client is configured with; plain http build logs
+    #   URLs for non-loopback hosts are accepted only when it is plain http too
+    def initialize(snapshots_api:, object_storage_api:, default_region_id: nil, otel_state: nil, api_url: nil)
       @snapshots_api = snapshots_api
       @object_storage_api = object_storage_api
       @default_region_id = default_region_id
       @otel_state = otel_state
+      @api_url = api_url
     end
 
     # List all Snapshots.
@@ -266,7 +269,7 @@ module Daytona
     def start_log_streaming(snapshot, on_logs:)
       # Get build logs URL from API
       build_logs_response = snapshots_api.get_snapshot_build_logs_url(snapshot.id)
-      uri = URI.parse("#{build_logs_response.url}?follow=true")
+      uri = ApiSuppliedUrl.build_logs_follow_uri(build_logs_response.url, @api_url)
 
       headers = {}
       snapshots_api.api_client.update_params_for_auth!(headers, nil, ['bearer'])

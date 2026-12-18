@@ -44,6 +44,7 @@ import { withConnectionRetry } from './utils/RetryAdapter'
 
 const packageJson = getPackageInfo()
 import { processStreamingResponse } from './utils/Stream'
+import { buildLogsFollowUrl, fetchBuildLogs } from './utils/ApiSuppliedUrl'
 import {
   DaytonaEnvReader,
   endpointNamedInProcessEnv,
@@ -838,13 +839,10 @@ export class Daytona implements AsyncDisposable {
 
         try {
           const response = await this.sandboxApi.getBuildLogsUrl(sandboxInstance.id)
+          const url = buildLogsFollowUrl(response.data.url, this.apiUrl)
 
           await processStreamingResponse(
-            () =>
-              fetch(response.data.url + '?follow=true', {
-                method: 'GET',
-                headers: this.clientConfig.baseOptions.headers,
-              }),
+            () => fetchBuildLogs(url, this.clientConfig.baseOptions.headers),
             (chunk) => options.onSnapshotCreateLogs?.(chunk.trimEnd()),
             async () => {
               sandboxInstance = (await this.sandboxApi.getSandbox(sandboxInstance.id)).data
@@ -1165,6 +1163,8 @@ export class Daytona implements AsyncDisposable {
   public static createAxiosInstance(requestTimeoutMs?: number): AxiosInstance {
     const axiosInstance = axios.create({
       timeout: requestTimeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS,
+      // Every request carries the caller's credential, so a redirect is never followed.
+      maxRedirects: 0,
       // Cloudflare Workers' runtime rejects the `cache: 'default'` that axios'
       // fetch adapter would otherwise apply, so set a mode workerd accepts.
       // Ignored by the Node http adapter. API responses are not cacheable anyway.

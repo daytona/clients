@@ -44,6 +44,7 @@ from daytona_api_client_async import WarmPoolsApi
 from daytona_api_client_async.exceptions import NotFoundException
 from daytona_toolbox_api_client_async import ApiClient as ToolboxApiClient
 
+from .._utils.api_supplied_url import api_url_of, build_logs_follow_url
 from .._utils.enum import to_enum
 from .._utils.env import DaytonaEnvReader, resolve_credentials, warn_if_dotenv_api_url_ignored
 from .._utils.errors import intercept_errors
@@ -752,7 +753,7 @@ class AsyncDaytona:
 
             try:
                 await process_streaming_response(
-                    url=build_logs_url + "?follow=true",
+                    url=build_logs_follow_url(build_logs_url, api_url_of(self._sandbox_api)),
                     headers=cast(dict[str, str], self._sandbox_api.api_client.default_headers),
                     on_chunk=lambda chunk: on_snapshot_create_logs(chunk.rstrip()),
                     should_terminate=should_terminate,

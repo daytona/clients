@@ -63,6 +63,13 @@ import { WithInstrumentation } from './utils/otel.decorator'
 import { EventSubscriptionManager } from './utils/EventSubscriptionManager'
 import { SUBSCRIPTION_REJECTED_EVENT } from './utils/EventDispatcher'
 import { buildSignedFileUrl } from './utils/fileUrlSigning'
+import {
+  REFUSED_TOOLBOX_URL_MESSAGE,
+  apiSuppliedUrlAllowed,
+  apiUrlOf,
+  ensureToolboxUrlAllowed,
+  setToolboxUrlAllowed,
+} from './utils/ApiSuppliedUrl'
 import { WaitPollCadence, isRetryablePollError, retryAfterMs } from './utils/WaitPolling'
 import { checkNodeRdma, SandboxNode } from './SandboxNode'
 import type { ExecuteResponse } from './types/ExecuteResponse'
@@ -394,6 +401,10 @@ export class Sandbox {
       add: (nodes, timeout) => this.addNodes(nodes, timeout),
       release: (count, timeout) => this.releaseNodes(count, timeout),
       replace: (rank, timeout) => this.replaceNode(rank, timeout),
+    })
+    this.axiosInstance?.interceptors?.request.use((config) => {
+      ensureToolboxUrlAllowed(this.clientConfig)
+      return config
     })
     this.processSandboxDto(sandboxDto)
 
@@ -1461,6 +1472,9 @@ export class Sandbox {
    */
   @WithInstrumentation()
   public async downloadUrl(path: string, ttlSeconds?: number): Promise<string> {
+    if (this.toolboxProxyUrl && !apiSuppliedUrlAllowed(this.toolboxProxyUrl, apiUrlOf(this.sandboxApi))) {
+      throw new DaytonaError(REFUSED_TOOLBOX_URL_MESSAGE)
+    }
     return buildSignedFileUrl(
       this.toolboxProxyUrl,
       this.id,
@@ -1492,6 +1506,9 @@ export class Sandbox {
    */
   @WithInstrumentation()
   public async uploadUrl(path: string, ttlSeconds?: number): Promise<string> {
+    if (this.toolboxProxyUrl && !apiSuppliedUrlAllowed(this.toolboxProxyUrl, apiUrlOf(this.sandboxApi))) {
+      throw new DaytonaError(REFUSED_TOOLBOX_URL_MESSAGE)
+    }
     return buildSignedFileUrl(
       this.toolboxProxyUrl,
       this.id,
@@ -2052,6 +2069,8 @@ export class Sandbox {
       }
       this.axiosInstance.defaults.baseURL = baseUrl + this.id
       this.clientConfig.basePath = this.axiosInstance.defaults.baseURL
+      // A refused toolbox URL fails every toolbox call before it is sent; the metadata stays usable.
+      setToolboxUrlAllowed(this.clientConfig, apiSuppliedUrlAllowed(newProxyUrl, apiUrlOf(this.sandboxApi)))
       for (const node of this.nodes) node.updateToolboxProxyUrl(newProxyUrl)
     }
     if (newProxyUrl) {

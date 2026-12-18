@@ -20,6 +20,7 @@ import {
   wrapWithUploadProgress,
 } from './utils/FileTransfer'
 import { WithInstrumentation } from './utils/otel.decorator'
+import { ensureToolboxUrlAllowed } from './utils/ApiSuppliedUrl'
 
 /**
  * Parameters for setting file permissions in the Sandbox.
@@ -840,9 +841,11 @@ export class FileSystem {
     }
 
     if (isNonStreamingRuntime) {
+      ensureToolboxUrlAllowed(this.clientConfig)
       const url = `${this.clientConfig.basePath}/files/bulk-upload`
       await fetch(url, {
         method: 'POST',
+        redirect: 'manual',
         headers: this.clientConfig.baseOptions.headers,
         body: form,
         signal: timeout ? AbortSignal.timeout(timeout * 1000) : undefined,

@@ -63,7 +63,8 @@ module Daytona
         snapshots_api:,
         object_storage_api:,
         default_region_id: config.target,
-        otel_state:
+        otel_state:,
+        api_url: config.api_url
       )
       token = config.api_key || config.jwt_token
 
@@ -472,7 +473,7 @@ module Daytona
       build_logs_response = within_timeout(bounded, left, create_timeout_message(timeout)) do |api|
         api.get_build_logs_url(sandbox_id)
       end
-      uri = URI.parse("#{build_logs_response.url}?follow=true")
+      uri = ApiSuppliedUrl.build_logs_follow_uri(build_logs_response.url, config.api_url)
 
       headers = {}
       sandbox_api.api_client.update_params_for_auth!(headers, nil, ['bearer'])

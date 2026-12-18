@@ -891,6 +891,9 @@ func (s *Sandbox) updateFromAPIResponse(resp *apiclient.Sandbox) {
 			cfg.Scheme = common.ExtractScheme(toolboxURL)
 			cfg.Servers = toolbox.ServerConfigurations{{URL: newServerURL}}
 		}
+		if s.client != nil {
+			cfg.HTTPClient = s.client.toolboxHTTPClient(newProxyURL)
+		}
 	}
 
 	s.populateFromDTO(resp)
@@ -1889,6 +1892,9 @@ func (s *Sandbox) DownloadURL(ctx context.Context, path string, ttlSeconds *int)
 			return "", err
 		}
 
+		if s.ToolboxProxyUrl != "" && s.client != nil && !apiSuppliedURLAllowed(s.ToolboxProxyUrl, s.client.apiURL) {
+			return "", errors.NewDaytonaError(refusedToolboxURL, 0, nil)
+		}
 		return buildSignedFileUrl(s.ToolboxProxyUrl, s.ID, "/files/download", "GET", path, signingKey, ttlSeconds)
 	})
 }
@@ -1908,6 +1914,9 @@ func (s *Sandbox) UploadURL(ctx context.Context, path string, ttlSeconds *int) (
 			return "", err
 		}
 
+		if s.ToolboxProxyUrl != "" && s.client != nil && !apiSuppliedURLAllowed(s.ToolboxProxyUrl, s.client.apiURL) {
+			return "", errors.NewDaytonaError(refusedToolboxURL, 0, nil)
+		}
 		return buildSignedFileUrl(s.ToolboxProxyUrl, s.ID, "/files/upload-v2", "POST", path, signingKey, ttlSeconds)
 	})
 }
