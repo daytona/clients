@@ -887,6 +887,10 @@ class AsyncProcessService:
     ) -> AsyncSession:
         """Create one persistent shell; cwd and env apply to all its commands.
 
+        Every command in the session and everything it starts can read ``env``;
+        pass credentials for HTTPS APIs as project secrets attached to the
+        sandbox instead.
+
         ``shell`` must be a POSIX shell (bash, sh, dash, zsh, ksh) on Linux
         and macOS; another shell is refused when the session is created.
         """
@@ -944,6 +948,8 @@ class AsyncProcessService:
         :param argv: Argument vector for shell-free execution.
         :param cwd: Working directory inside the sandbox.
         :param env: Extra environment variables merged into the process environment.
+            The process and everything it starts can read them; pass credentials
+            for HTTPS APIs as project secrets attached to the sandbox instead.
         :param shell: Shell binary to use (e.g. ``"bash"``); overrides auto-detection.
         :param stdin: ``"open"`` keeps stdin open for ``handle.write_stdin()``;
             ``"closed"`` (default) gives the process an empty stdin.
@@ -1080,6 +1086,8 @@ class AsyncProcessService:
         :param argv: Argument vector for shell-free execution.
         :param cwd: Working directory inside the sandbox.
         :param env: Extra environment variables merged into the process environment.
+            The process and everything it starts can read them; pass credentials
+            for HTTPS APIs as project secrets attached to the sandbox instead.
         :param shell: Shell binary to use (e.g. ``"bash"``); overrides auto-detection.
         :param timeout: Caller wait budget in seconds. Omit to wait until the process
             ends. Does not kill the process on expiry.
@@ -1256,6 +1264,9 @@ class AsyncPtyService:
         :class:`~daytona.v2.types.TerminalSize` for the limits). ``TERM`` is
         ``xterm-256color`` unless ``env`` sets it. ``execution_timeout`` is a
         server-side deadline in seconds; omitted or ``0`` means no deadline.
+        The PTY's process and everything it starts can read ``env``; pass
+        credentials for HTTPS APIs as project secrets attached to the sandbox
+        instead.
         """
         return await self._process._start_process(
             command,

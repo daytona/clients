@@ -1790,7 +1790,12 @@ export class Sandbox {
     return logs
   }
 
-  /** Update the extra environment layer used by processes created after this call. */
+  /**
+   * Update the extra environment layer used by processes created after this call.
+   * The processes, PTYs and sessions started afterwards can read these
+   * variables: pass credentials for HTTPS APIs as project secrets attached to
+   * the sandbox instead.
+   */
   public async updateEnv(env: Record<string, string> = {}, options: UpdateEnvOptions = {}): Promise<void> {
     assertKnownOptions('UpdateEnvOptions', options, UPDATE_ENV_KEYS)
     await this.requireToolbox().post<void>('/env', updateEnvBody(env, options))

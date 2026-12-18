@@ -703,7 +703,9 @@ entrypoint-session log as plain text. On `AsyncDaytona` prefix these with
 Use `sandbox.update_env({...}, unset=(...))` to update the environment
 inherited by processes, PTYs and sessions started afterwards. Running processes
 keep their current environment, and `unset` removes only values previously set
-through `update_env()`, not image-level environment entries.
+through `update_env()`, not image-level environment entries. The processes that
+inherit these variables can read them: pass credentials for HTTPS APIs as
+[secrets](#secrets) instead.
 
 ### Sandbox MCP for agent frameworks
 
@@ -772,6 +774,42 @@ without it answers 403 or 404, and updating this SDK alone cannot enable
 it. Resume a paused sandbox with your own
 credential before handing it to the agent, unless it is configured to wake
 on request.
+
+### Secrets
+
+Environment variables hold their values in plain text inside the sandbox. `env`
+on the create methods can be read by any code in the sandbox; `update_env()` by
+every process, PTY and session started after it; and the `env` of a process,
+session, PTY, code run or interpreter context by that process, session or
+context and everything it starts. Anything that code logs or uploads can carry
+it too.
+
+For a credential the sandbox's code sends to an HTTPS API, use a project secret
+instead. `d.v2.secrets.set()` stores the value (write-only: it is never
+returned) with the hosts it may be sent to, and the `secrets` option of
+`create()`, `create_from_build()`, `create_macos()` and `create_gpu()` attaches
+it to a sandbox; a snapshot restore takes none, and a GB10 GPU sandbox takes
+neither `env` nor `secrets` yet. Attaching needs the `read:secrets` permission.
+Each secret is injected under an environment variable of its own name, or under
+one you choose with an alias (`{"name": "GITHUB_TOKEN", "env": "GH_TOKEN"}`),
+where the platform supports aliases. That variable holds a placeholder: Daytona
+puts the real value in its place only in outbound HTTPS requests to the
+secret's allowed domains, so the value never enters the sandbox. Plain HTTP
+requests and other hosts do not get it. List only the hosts that need the value
+in `allowed_domains`, which must not be empty: `["*"]` lets the value reach any
+verified HTTPS host, including one that compromised code in the sandbox
+controls.
+
+```python
+d.v2.secrets.set("GITHUB_TOKEN", token, allowed_domains=["api.github.com"])
+sandbox = d.v2.create("py312", secrets=["GITHUB_TOKEN"])
+# Code in the sandbox reads $GITHUB_TOKEN as usual; here the sandbox shell expands it:
+sandbox.exec('curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user')
+```
+
+On supported Linux sandbox configurations, `sandbox.replace_secrets()` replaces
+the secrets attached to a running sandbox (see
+[Surface overview](#surface-overview)).
 
 ### Secret search
 
@@ -2024,6 +2062,8 @@ a lone surrogate, in
 `create*(env=...)` and `update_env()` alike. `update_env()` refuses reserved `DAYTONA_*` names in the keys it sets or
 unsets too (`DAYTONA_SANDBOX_ID`, for one), by the sandbox's own list, which
 differs from the create's: it accepts `DAYTONA_SANDBOX_TOKEN`, for one.
+Code in the sandbox can read these variables, so pass credentials for HTTPS
+APIs as [secrets](#secrets) rather than `env`.
 
 ### Telemetry from code in a sandbox
 

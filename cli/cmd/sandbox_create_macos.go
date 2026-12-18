@@ -92,7 +92,7 @@ func macosCreateFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
 	f.Int32Var(&flags.cores, "cores", 0, "CPU cores, minimum 4; a Mac core is one CPU of the Mac (default: the Mac model's default size)")
 	f.Int32Var(&flags.memory, "memory", 0, "memory in MiB, minimum 4096 (default: the Mac model's default size)")
 	f.Int32Var(&flags.disk, "disk", 0, "whole sandbox disk in MiB, macOS included, minimum 81920 (default: the Mac model's default size, or the image's disk size for a captured image)")
-	f.StringArrayVar(&flags.env, "env", nil, "environment variable KEY=VALUE (repeatable)")
+	f.StringArrayVar(&flags.env, "env", nil, "environment variable KEY=VALUE (repeatable); any code in the sandbox can read it, so pass HTTPS API credentials with --secret")
 	f.BoolVar(&flags.persistent, "persistent", false, "keep the disk and machine across stop/start on any Mac of the organization, and memory across pause/resume; delete erases the disk. A reservation end or a Mac failure stops a persistent sandbox that has started and never deletes it, though a Mac failure can lose its most recent writes; an ephemeral sandbox ends with its reservation or a failed Mac.")
 	f.StringVar(&flags.reservation, "reservation", "", "target an existing reservation by ID; new buys the cheapest fitting model; omitted may buy if none fits (confirmation required unless --yes)")
 	f.BoolVar(&flags.autoRenew, "auto-renew", false, autoRenewUsage+"; only with --reservation new")

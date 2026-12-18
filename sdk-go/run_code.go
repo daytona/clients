@@ -51,7 +51,9 @@ type RunCodeOptions struct {
 	// at creation and rejects even an empty Env map. The language's shared
 	// context keeps the environment of the run that started it: a later
 	// context-free run with a different non-empty Env returns
-	// ErrUnsupportedOperation (400) and the code does not run.
+	// ErrUnsupportedOperation (400) and the code does not run. The code can read
+	// these variables: pass credentials for HTTPS APIs as project secrets
+	// attached to the sandbox instead.
 	Env map[string]string
 	// Timeout bounds queueing, setup and execution; expiry interrupts the kernel.
 	// Zero waits indefinitely while keeping the client's setup request timeout.

@@ -37,6 +37,8 @@ type CreateInterpreterContextOptions struct {
 	Cwd string
 	// Env sets the environment for every execution in the context.
 	// Nil omits it; an empty map sends an explicit empty environment override.
+	// Code run in the context can read them: pass credentials for HTTPS APIs as
+	// project secrets attached to the sandbox instead.
 	Env map[string]string
 }
 

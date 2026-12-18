@@ -186,7 +186,7 @@ func newSandboxExecSubcommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&cwd, "cwd", "", "working directory inside the sandbox")
-	cmd.Flags().StringArrayVar(&envPairs, "env", nil, "environment variable to set (KEY=VALUE, repeatable)")
+	cmd.Flags().StringArrayVar(&envPairs, "env", nil, "environment variable to set (KEY=VALUE, repeatable); the command and everything it starts can read it, so attach HTTPS API credentials to the sandbox as project secrets")
 	cmd.Flags().BoolVar(&tty, "tty", false, "run the command in a PTY sized to this terminal and attach interactively (1-65535 columns and rows; a Windows sandbox refuses more than 32767)")
 	cmd.Flags().StringVar(&user, "user", "", "sandbox OS user to run the command as")
 	cmd.Flags().BoolVar(&shell, "shell", false, "run the words after -- as one shell command line, joined with spaces as session run does, in the sandbox's shell (bash, else sh)")
