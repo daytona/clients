@@ -1,2 +1,0 @@
-operation set_sandbox_identity: unclassified write
-property SandboxIdentity.identity_tokens

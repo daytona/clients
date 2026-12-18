@@ -3149,7 +3149,7 @@
         }
       ],
       "responses": {
-        "200": "d7582e7b82359050",
+        "200": "12898301e3ddb96e",
         "400": "a86fe1c6be5c39fb",
         "401": "a86fe1c6be5c39fb",
         "403": "a86fe1c6be5c39fb",
@@ -3889,7 +3889,7 @@
         }
       ],
       "responses": {
-        "200": "14805f4d0da6ccda",
+        "200": "89d9db9ab7528f82",
         "400": "a86fe1c6be5c39fb",
         "401": "a86fe1c6be5c39fb",
         "403": "a86fe1c6be5c39fb",
@@ -5228,6 +5228,204 @@
       }
     },
     {
+      "operation": "set_sandbox_identity",
+      "method": "PUT",
+      "path": "/sandboxes/{sandbox_id}/identity",
+      "summary": "Set the sandbox identity tokens",
+      "description": "Replaces the sandbox's identity token bindings and fetch endpoint, which share their revision and `ETag` with the sandbox secrets. Each binding puts a placeholder in an environment variable of the sandbox; a request the sandbox sends over verified TLS to one of the binding's `allowed_domains` carries a short-lived identity token in place of the placeholder. With `fetch`, the sandbox fetches identity tokens for the listed audiences from `http://169.254.255.1:15082`.",
+      "tags": [
+        "sandboxes"
+      ],
+      "security": [
+        "api_key",
+        "platform_token"
+      ],
+      "class": "write",
+      "policy": "write",
+      "parameters": [
+        {
+          "name": "If-Match",
+          "in": "header",
+          "description": "Pass if_match with the etag from an earlier daytona_api_read of this resource.",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        },
+        {
+          "name": "sandbox_id",
+          "in": "path",
+          "description": "The sandbox ID",
+          "required": true,
+          "schema": {
+            "type": "string"
+          }
+        }
+      ],
+      "request_body": {
+        "type": "object",
+        "properties": {
+          "fetch": {
+            "description": "The identity token fetch endpoint. Omit it, or send null, to remove\nit.",
+            "one_of": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "description": "The identity token fetch endpoint: the sandbox fetches a short-lived\nidentity token for one of `audiences` from `http://169.254.255.1:15082`\n(`PUT /v1/identity/",
+                "properties": {
+                  "audiences": {
+                    "type": "array",
+                    "description": "The audiences the sandbox may fetch a token for: 1 to 5, each listed\nonce.",
+                    "items": {
+                      "type": "object",
+                      "description": "One audience of the fetch endpoint and the algorithm its tokens are\nsigned with.",
+                      "properties": {
+                        "alg": {
+                          "type": "string",
+                          "description": "The token's signing algorithm.",
+                          "enum": [
+                            "ES256",
+                            "ML-DSA-65"
+                          ],
+                          "open_enum": true
+                        },
+                        "audience": {
+                          "type": "string",
+                          "description": "The token's audience (`aud`): 1 to 512 bytes, no control characters,\nnot starting with `daytona:`.",
+                          "min_length": 1,
+                          "max_length": 512
+                        }
+                      },
+                      "required": [
+                        "audience"
+                      ]
+                    },
+                    "min_items": 1,
+                    "max_items": 5
+                  },
+                  "claim_labels": {
+                    "type": "array",
+                    "description": "Up to 5 sandbox label keys whose current values the tokens carry in\ntheir `labels` claim.",
+                    "items": {
+                      "type": "string"
+                    },
+                    "max_items": 5
+                  },
+                  "expiration_seconds": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "The tokens' lifetime in seconds, 60 to 900.",
+                    "minimum": 60,
+                    "maximum": 900,
+                    "default": 300
+                  }
+                },
+                "required": [
+                  "audiences"
+                ]
+              }
+            ]
+          },
+          "identity_tokens": {
+            "type": "array",
+            "description": "The complete desired set of identity token bindings. A binding that\nkeeps its name keeps its placeholder. Required; send\n`[]` to remove every binding.",
+            "items": {
+              "type": "object",
+              "description": "An identity token binding: the sandbox gets a placeholder in the\nenvironment variable `name`, and a request it sends over verified TLS to\none of `allowed_domain",
+              "properties": {
+                "alg": {
+                  "type": "string",
+                  "description": "The token's signing algorithm.",
+                  "enum": [
+                    "ES256",
+                    "ML-DSA-65"
+                  ],
+                  "open_enum": true
+                },
+                "allowed_domains": {
+                  "type": "array",
+                  "description": "The hosts the token may be sent to: 1 to 50 hostnames or `*.`\nwildcards below a public suffix. `*` is not accepted.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "min_items": 1,
+                  "max_items": 50
+                },
+                "audience": {
+                  "type": "string",
+                  "description": "The token's audience (`aud`): 1 to 512 bytes, no control characters,\nnot starting with `daytona:`.",
+                  "min_length": 1,
+                  "max_length": 512
+                },
+                "claim_labels": {
+                  "type": "array",
+                  "description": "Up to 5 sandbox label keys whose current values the token carries in\nits `labels` claim.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "max_items": 5
+                },
+                "expiration_seconds": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The token's lifetime in seconds, 300 to 3600.",
+                  "minimum": 300,
+                  "maximum": 3600,
+                  "default": 600
+                },
+                "header": {
+                  "type": "string",
+                  "description": "A request header the token is also sent in, replacing the header the\nsandbox sent.",
+                  "nullable": true,
+                  "min_length": 1,
+                  "max_length": 64,
+                  "pattern": "^[!#$%\u0026'*+.^_`|~0-9A-Za-z-]+$"
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The guest environment variable that holds the placeholder: a letter\nor underscore, then letters, digits and underscores, at most 256\ncharacters, not starting wi",
+                  "min_length": 1,
+                  "max_length": 256,
+                  "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+                },
+                "prefix": {
+                  "type": "string",
+                  "description": "Printable ASCII sent before the token in `header`, such as `Bearer `.\nRequires `header`.",
+                  "nullable": true,
+                  "max_length": 64,
+                  "pattern": "^[ -~]*$"
+                }
+              },
+              "required": [
+                "name",
+                "audience",
+                "allowed_domains"
+              ]
+            },
+            "max_items": 5
+          }
+        },
+        "required": [
+          "identity_tokens"
+        ]
+      },
+      "request_body_required": true,
+      "responses": {
+        "202": "12898301e3ddb96e",
+        "400": "a86fe1c6be5c39fb",
+        "401": "a86fe1c6be5c39fb",
+        "403": "a86fe1c6be5c39fb",
+        "404": "a86fe1c6be5c39fb",
+        "409": "a86fe1c6be5c39fb",
+        "412": "a86fe1c6be5c39fb",
+        "428": "a86fe1c6be5c39fb",
+        "429": "a86fe1c6be5c39fb",
+        "503": "a86fe1c6be5c39fb"
+      }
+    },
+    {
       "operation": "set_sandbox_labels",
       "method": "PUT",
       "path": "/sandboxes/{sandbox_id}/labels",
@@ -6287,258 +6485,162 @@
         "desired_revision"
       ]
     },
-    "14805f4d0da6ccda": {
+    "12898301e3ddb96e": {
       "type": "object",
-      "description": "GET /reservations response.",
+      "description": "A sandbox's identity bindings and fetch endpoint: the complete desired\nconfiguration and how far the sandbox has applied it.",
       "properties": {
-        "next_cursor": {
-          "type": "string",
-          "description": "The cursor for the next page, or null on the last page.",
+        "applied_revision": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Revision the sandbox has applied, or null before the first one.",
           "nullable": true
         },
-        "reservations": {
-          "type": "array",
-          "description": "The reservations in this page.",
-          "items": {
-            "description": "A Mac reservation with its pagination cursor.",
-            "all_of": [
-              {
-                "type": "object",
-                "description": "A Mac reservation.",
-                "properties": {
-                  "activated_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the reservation became active.",
-                    "nullable": true
-                  },
-                  "auto_renew": {
-                    "type": "boolean",
-                    "description": "The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true."
-                  },
-                  "auto_renew_when_empty": {
-                    "type": "boolean",
-                    "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
-                  },
-                  "capacity": {
-                    "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
-                    "one_of": [
-                      {
-                        "type": "null"
-                      },
-                      {
-                        "type": "object",
-                        "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
-                        "properties": {
-                          "cores": {
-                            "type": "integer",
-                            "format": "int32",
-                            "description": "CPU cores."
-                          },
-                          "disk_mib": {
-                            "type": "integer",
-                            "format": "int32",
-                            "description": "Sandbox disk in MiB."
-                          },
-                          "memory_mib": {
-                            "type": "integer",
-                            "format": "int32",
-                            "description": "Memory in MiB."
-                          }
-                        },
-                        "required": [
-                          "cores",
-                          "memory_mib",
-                          "disk_mib"
-                        ]
-                      }
-                    ]
-                  },
-                  "created_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the reservation was created."
-                  },
-                  "end_reason": {
-                    "description": "Why the reservation ended, or `null` while it is live.",
-                    "one_of": [
-                      {
-                        "type": "null"
-                      },
-                      {
+        "desired_revision": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Revision of the desired state, shared with the sandbox secrets."
+        },
+        "error": {
+          "type": "string",
+          "description": "Failure detail when the desired state could not be applied.",
+          "nullable": true
+        },
+        "fetch": {
+          "description": "The sandbox's identity token fetch endpoint, with defaults filled, or\nnull when it has none.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "The identity token fetch endpoint: the sandbox fetches a short-lived\nidentity token for one of `audiences` from `http://169.254.255.1:15082`\n(`PUT /v1/identity/session` for a session token, then\n`GET /v1/identity/token?audience=\u003caudience\u003e` with it in\n`Daytona-Metadata-Token`).",
+              "properties": {
+                "audiences": {
+                  "type": "array",
+                  "description": "The audiences the sandbox may fetch a token for: 1 to 5, each listed\nonce.",
+                  "items": {
+                    "type": "object",
+                    "description": "One audience of the fetch endpoint and the algorithm its tokens are\nsigned with.",
+                    "properties": {
+                      "alg": {
                         "type": "string",
+                        "description": "The token's signing algorithm.",
                         "enum": [
-                          "expired",
-                          "released",
-                          "charge_failed",
-                          "not_accepted",
-                          "reissued",
-                          "operator"
+                          "ES256",
+                          "ML-DSA-65"
                         ],
                         "open_enum": true
-                      }
-                    ]
-                  },
-                  "ended_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the reservation ended.",
-                    "nullable": true
-                  },
-                  "id": {
-                    "type": "string",
-                    "description": "The reservation ID."
-                  },
-                  "model": {
-                    "type": "string",
-                    "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
-                    "nullable": true
-                  },
-                  "org_id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "The organization ID."
-                  },
-                  "origin": {
-                    "type": "string",
-                    "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
-                    "enum": [
-                      "explicit",
-                      "auto"
-                    ],
-                    "open_enum": true
-                  },
-                  "pending_mac_started_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
-                    "nullable": true
-                  },
-                  "period_end": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.",
-                    "nullable": true
-                  },
-                  "period_n": {
-                    "type": "integer",
-                    "format": "int32",
-                    "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
-                  },
-                  "period_seconds": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
-                  },
-                  "period_started_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "When the first paid period started. Renewals do not change it.",
-                    "nullable": true
-                  },
-                  "project_id": {
-                    "type": "string",
-                    "format": "uuid",
-                    "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization; this project's monthly budget gates\nits renewals, manual and automatic, which answer\n`PROJECT_BUDGET_EXCEEDED` while the project is held."
-                  },
-                  "region_id": {
-                    "type": "string",
-                    "description": "The reservation region."
-                  },
-                  "reissued_at": {
-                    "type": "string",
-                    "format": "date-time",
-                    "description": "Set when the reservation moved to another Mac after a Mac failure.",
-                    "nullable": true
-                  },
-                  "renewal_error": {
-                    "type": "string",
-                    "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
-                    "nullable": true
-                  },
-                  "renewal_pending": {
-                    "type": "boolean",
-                    "description": "A renewal charge is still waiting for billing's answer."
-                  },
-                  "resources_used": {
-                    "type": "object",
-                    "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
-                    "properties": {
-                      "cores": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "CPU cores."
                       },
-                      "disk_mib": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Sandbox disk in MiB."
-                      },
-                      "memory_mib": {
-                        "type": "integer",
-                        "format": "int32",
-                        "description": "Memory in MiB."
+                      "audience": {
+                        "type": "string",
+                        "description": "The token's audience (`aud`): 1 to 512 bytes, no control characters,\nnot starting with `daytona:`.",
+                        "min_length": 1,
+                        "max_length": 512
                       }
                     },
                     "required": [
-                      "cores",
-                      "memory_mib",
-                      "disk_mib"
+                      "audience"
                     ]
                   },
-                  "slots_used": {
-                    "type": "integer",
-                    "format": "int64",
-                    "description": "macOS sandboxes currently occupying this reservation's Mac."
+                  "min_items": 1,
+                  "max_items": 5
+                },
+                "claim_labels": {
+                  "type": "array",
+                  "description": "Up to 5 sandbox label keys whose current values the tokens carry in\ntheir `labels` claim.",
+                  "items": {
+                    "type": "string"
                   },
-                  "status": {
-                    "type": "string",
-                    "description": "The reservation status.",
-                    "enum": [
-                      "pending_charge",
-                      "pending_mac",
-                      "active",
-                      "ending",
-                      "released",
-                      "failed"
-                    ],
-                    "open_enum": true
-                  }
+                  "max_items": 5
                 },
-                "required": [
-                  "id",
-                  "org_id",
-                  "project_id",
-                  "region_id",
-                  "status",
-                  "origin",
-                  "auto_renew",
-                  "slots_used",
-                  "period_n",
-                  "period_seconds",
-                  "renewal_pending",
-                  "created_at",
-                  "resources_used"
-                ]
+                "expiration_seconds": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The tokens' lifetime in seconds, 60 to 900.",
+                  "minimum": 60,
+                  "maximum": 900,
+                  "default": 300
+                }
               },
-              {
-                "type": "object",
-                "properties": {
-                  "cursor": {
-                    "type": "string",
-                    "description": "Opaque continuation token for the next reservation in the list."
-                  }
-                },
-                "required": [
-                  "cursor"
-                ]
+              "required": [
+                "audiences"
+              ]
+            }
+          ]
+        },
+        "identity_tokens": {
+          "type": "array",
+          "description": "The sandbox's identity token bindings, with defaults filled.",
+          "items": {
+            "type": "object",
+            "description": "An identity token binding as the sandbox holds it.",
+            "properties": {
+              "alg": {
+                "type": "string",
+                "description": "The token's signing algorithm.",
+                "enum": [
+                  "ES256",
+                  "ML-DSA-65"
+                ],
+                "open_enum": true
+              },
+              "allowed_domains": {
+                "type": "array",
+                "description": "The hosts the token may be sent to.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "audience": {
+                "type": "string",
+                "description": "The token's audience (`aud`)."
+              },
+              "claim_labels": {
+                "type": "array",
+                "description": "The sandbox label keys the token carries in its `labels` claim.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "expiration_seconds": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The token's lifetime in seconds."
+              },
+              "header": {
+                "type": "string",
+                "description": "The request header the token is also sent in, or null.",
+                "nullable": true
+              },
+              "name": {
+                "type": "string",
+                "description": "The guest environment variable that holds the placeholder."
+              },
+              "prefix": {
+                "type": "string",
+                "description": "The text sent before the token in `header`, or null.",
+                "nullable": true
               }
+            },
+            "required": [
+              "name",
+              "audience",
+              "allowed_domains",
+              "expiration_seconds",
+              "claim_labels",
+              "alg"
             ]
           }
+        },
+        "status": {
+          "type": "string",
+          "description": "Application status: `pending`, `applied` or `failed`; null before the\nfirst change.",
+          "nullable": true
         }
       },
       "required": [
-        "reservations"
+        "identity_tokens",
+        "desired_revision"
       ]
     },
     "1583d5ee3bfa68f4": {
@@ -9465,6 +9567,260 @@
         "id"
       ]
     },
+    "89d9db9ab7528f82": {
+      "type": "object",
+      "description": "GET /reservations response.",
+      "properties": {
+        "next_cursor": {
+          "type": "string",
+          "description": "The cursor for the next page, or null on the last page.",
+          "nullable": true
+        },
+        "reservations": {
+          "type": "array",
+          "description": "The reservations in this page.",
+          "items": {
+            "description": "A Mac reservation with its pagination cursor.",
+            "all_of": [
+              {
+                "type": "object",
+                "description": "A Mac reservation.",
+                "properties": {
+                  "activated_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation became active.",
+                    "nullable": true
+                  },
+                  "auto_renew": {
+                    "type": "boolean",
+                    "description": "The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true."
+                  },
+                  "auto_renew_when_empty": {
+                    "type": "boolean",
+                    "description": "Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false."
+                  },
+                  "capacity": {
+                    "description": "The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "object",
+                        "description": "CPU cores, memory and disk, in cores and MiB.\nA Mac core is one CPU of the Mac (Apple Silicon has no SMT).",
+                        "properties": {
+                          "cores": {
+                            "type": "integer",
+                            "format": "int32",
+                            "description": "CPU cores."
+                          },
+                          "disk_mib": {
+                            "type": "integer",
+                            "format": "int32",
+                            "description": "Sandbox disk in MiB."
+                          },
+                          "memory_mib": {
+                            "type": "integer",
+                            "format": "int32",
+                            "description": "Memory in MiB."
+                          }
+                        },
+                        "required": [
+                          "cores",
+                          "memory_mib",
+                          "disk_mib"
+                        ]
+                      }
+                    ]
+                  },
+                  "created_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation was created."
+                  },
+                  "end_reason": {
+                    "description": "Why the reservation ended, or `null` while it is live.",
+                    "one_of": [
+                      {
+                        "type": "null"
+                      },
+                      {
+                        "type": "string",
+                        "enum": [
+                          "expired",
+                          "released",
+                          "charge_failed",
+                          "not_accepted",
+                          "reissued",
+                          "operator"
+                        ],
+                        "open_enum": true
+                      }
+                    ]
+                  },
+                  "ended_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation ended.",
+                    "nullable": true
+                  },
+                  "id": {
+                    "type": "string",
+                    "description": "The reservation ID."
+                  },
+                  "model": {
+                    "type": "string",
+                    "description": "The reserved Mac model, fixed at purchase, including renewal and replacement. Null when model information is unavailable; such a reservation accepts no new sandbox.",
+                    "nullable": true
+                  },
+                  "org_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The organization ID."
+                  },
+                  "origin": {
+                    "type": "string",
+                    "description": "How the reservation was bought: `explicit` by `POST /reservations` or a\ncreate with `reservation: \"new\"`, and `auto` by a macOS create or start\nunder the organization's auto-reserve setting.",
+                    "enum": [
+                      "explicit",
+                      "auto"
+                    ],
+                    "open_enum": true
+                  },
+                  "pending_mac_started_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the reservation last began to wait for a Mac: at its first\ncharge, or when it moved after a Mac failure. Kept after a Mac takes\nit.",
+                    "nullable": true
+                  },
+                  "period_end": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When all purchased time ends unless renewed. Absent until a Mac first takes the reservation, when the first paid period starts.",
+                    "nullable": true
+                  },
+                  "period_n": {
+                    "type": "integer",
+                    "format": "int32",
+                    "description": "The charge sequence. Starts at 1 for the purchase and increases by 1 for each confirmed renewal, even when a charge buys several periods."
+                  },
+                  "period_seconds": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "The configured length of one rental period in seconds. A purchase or renewal can buy several periods at once."
+                  },
+                  "period_started_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "When the first paid period started. Renewals do not change it.",
+                    "nullable": true
+                  },
+                  "project_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization; this project's monthly budget gates\nits renewals, manual and automatic, which answer\n`PROJECT_BUDGET_EXCEEDED` while the project is held."
+                  },
+                  "region_id": {
+                    "type": "string",
+                    "description": "The reservation region."
+                  },
+                  "reissued_at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "description": "Set when the reservation moved to another Mac after a Mac failure.",
+                    "nullable": true
+                  },
+                  "renewal_error": {
+                    "type": "string",
+                    "description": "Why the next renewal failed (billing refused it, or the balance was too low). The reservation ends at `period_end` unless renewed manually. Null when no renewal has failed.",
+                    "nullable": true
+                  },
+                  "renewal_pending": {
+                    "type": "boolean",
+                    "description": "A renewal charge is still waiting for billing's answer."
+                  },
+                  "resources_used": {
+                    "type": "object",
+                    "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count.",
+                    "properties": {
+                      "cores": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "CPU cores."
+                      },
+                      "disk_mib": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Sandbox disk in MiB."
+                      },
+                      "memory_mib": {
+                        "type": "integer",
+                        "format": "int32",
+                        "description": "Memory in MiB."
+                      }
+                    },
+                    "required": [
+                      "cores",
+                      "memory_mib",
+                      "disk_mib"
+                    ]
+                  },
+                  "slots_used": {
+                    "type": "integer",
+                    "format": "int64",
+                    "description": "macOS sandboxes currently occupying this reservation's Mac."
+                  },
+                  "status": {
+                    "type": "string",
+                    "description": "The reservation status.",
+                    "enum": [
+                      "pending_charge",
+                      "pending_mac",
+                      "active",
+                      "ending",
+                      "released",
+                      "failed"
+                    ],
+                    "open_enum": true
+                  }
+                },
+                "required": [
+                  "id",
+                  "org_id",
+                  "project_id",
+                  "region_id",
+                  "status",
+                  "origin",
+                  "auto_renew",
+                  "slots_used",
+                  "period_n",
+                  "period_seconds",
+                  "renewal_pending",
+                  "created_at",
+                  "resources_used"
+                ]
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "cursor": {
+                    "type": "string",
+                    "description": "Opaque token that resumes immediately after this reservation."
+                  }
+                },
+                "required": [
+                  "cursor"
+                ]
+              }
+            ]
+          }
+        }
+      },
+      "required": [
+        "reservations"
+      ]
+    },
     "97ca16db57ff5b4a": {
       "type": "object",
       "description": "Registry credential metadata returned by list and get endpoints. Passwords\nare write-only and never returned.",
@@ -11160,165 +11516,6 @@
       },
       "required": [
         "status"
-      ]
-    },
-    "d7582e7b82359050": {
-      "type": "object",
-      "description": "A sandbox's identity bindings and fetch endpoint: the complete desired\nconfiguration and how far the sandbox has applied it.",
-      "properties": {
-        "applied_revision": {
-          "type": "integer",
-          "format": "int64",
-          "description": "Revision the sandbox has applied, or null before the first one.",
-          "nullable": true
-        },
-        "desired_revision": {
-          "type": "integer",
-          "format": "int64",
-          "description": "Revision of the desired state, shared with the sandbox secrets."
-        },
-        "error": {
-          "type": "string",
-          "description": "Failure detail when the desired state could not be applied.",
-          "nullable": true
-        },
-        "fetch": {
-          "description": "The sandbox's identity token fetch endpoint, with defaults filled, or\nnull when it has none.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "The identity token fetch endpoint: the sandbox fetches a short-lived\nidentity token for one of `audiences` from `http://169.254.255.1:15082`\n(`PUT /v1/identity/session` for a session token, then\n`GET /v1/identity/token?audience=\u003caudience\u003e` with it in\n`Daytona-Metadata-Token`).",
-              "properties": {
-                "audiences": {
-                  "type": "array",
-                  "description": "The audiences the sandbox may fetch a token for: 1 to 5, each listed\nonce.",
-                  "items": {
-                    "type": "object",
-                    "description": "One audience of the fetch endpoint and the algorithm its tokens are\nsigned with.",
-                    "properties": {
-                      "alg": {
-                        "type": "string",
-                        "description": "The token's signing algorithm.",
-                        "enum": [
-                          "ES256",
-                          "ML-DSA-65"
-                        ],
-                        "open_enum": true
-                      },
-                      "audience": {
-                        "type": "string",
-                        "description": "The token's audience (`aud`): 1 to 512 bytes, no control characters,\nnot starting with `daytona:`.",
-                        "min_length": 1,
-                        "max_length": 512
-                      }
-                    },
-                    "required": [
-                      "audience"
-                    ]
-                  },
-                  "min_items": 1,
-                  "max_items": 5
-                },
-                "claim_labels": {
-                  "type": "array",
-                  "description": "Up to 5 sandbox label keys whose current values the tokens carry in\ntheir `labels` claim.",
-                  "items": {
-                    "type": "string"
-                  },
-                  "max_items": 5
-                },
-                "expiration_seconds": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The tokens' lifetime in seconds, 60 to 900.",
-                  "minimum": 60,
-                  "maximum": 900,
-                  "default": 300
-                }
-              },
-              "required": [
-                "audiences"
-              ]
-            }
-          ]
-        },
-        "identity_tokens": {
-          "type": "array",
-          "description": "The sandbox's identity token bindings, with defaults filled.",
-          "items": {
-            "type": "object",
-            "description": "An identity token binding as the sandbox holds it.",
-            "properties": {
-              "alg": {
-                "type": "string",
-                "description": "The token's signing algorithm.",
-                "enum": [
-                  "ES256",
-                  "ML-DSA-65"
-                ],
-                "open_enum": true
-              },
-              "allowed_domains": {
-                "type": "array",
-                "description": "The hosts the token may be sent to.",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "audience": {
-                "type": "string",
-                "description": "The token's audience (`aud`)."
-              },
-              "claim_labels": {
-                "type": "array",
-                "description": "The sandbox label keys the token carries in its `labels` claim.",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "expiration_seconds": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The token's lifetime in seconds."
-              },
-              "header": {
-                "type": "string",
-                "description": "The request header the token is also sent in, or null.",
-                "nullable": true
-              },
-              "name": {
-                "type": "string",
-                "description": "The guest environment variable that holds the placeholder."
-              },
-              "prefix": {
-                "type": "string",
-                "description": "The text sent before the token in `header`, or null.",
-                "nullable": true
-              }
-            },
-            "required": [
-              "name",
-              "audience",
-              "allowed_domains",
-              "expiration_seconds",
-              "claim_labels",
-              "alg"
-            ]
-          },
-          "redact": true
-        },
-        "status": {
-          "type": "string",
-          "description": "Application status: `pending`, `applied` or `failed`; null before the\nfirst change.",
-          "nullable": true
-        }
-      },
-      "required": [
-        "identity_tokens",
-        "desired_revision"
       ]
     },
     "debcc8dc2618c55b": {

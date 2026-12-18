@@ -6404,7 +6404,7 @@ export interface components {
         MacReservationEndReason: ("expired" | "released" | "charge_failed" | "not_accepted" | "reissued" | "operator") | (string & {});
         /** @description A Mac reservation with its pagination cursor. */
         MacReservationListItem: components["schemas"]["MacReservation"] & {
-            /** @description Opaque continuation token for the next reservation in the list. */
+            /** @description Opaque token that resumes immediately after this reservation. */
             cursor: string;
         };
         MacReservationOrigin: ("explicit" | "auto") | (string & {});

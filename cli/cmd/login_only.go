@@ -21,11 +21,14 @@ import (
 // in contract/api-openapi.json). loginOnlyExceptions are the commands in
 // those groups that accept an API key, by command path or by the path of a
 // group above them (`org region` covers every organization-region command,
-// whose routes admit an organization API key). TestLoginOnlyCommandsSendOnlyToLoginOnlyOperations
-// fails when a command covered here sends a request an API key could make.
+// whose routes admit an organization API key; `project list` / `get` /
+// `create` / `update` / `use` take one a service account owns). The `key` commands
+// are no family: their routes admit such a key too.
+// TestLoginOnlyCommandsSendOnlyToLoginOnlyOperations fails when a command
+// covered here sends a request an API key could make.
 var (
-	loginOnlyFamilies   = map[string]bool{"billing": true, "invite": true, "key": true, "member": true, "org": true, "org-key": true, "project": true, "role": true, "service-account": true}
-	loginOnlyExceptions = map[string]bool{"org limits": true, "org region": true, "role list": true}
+	loginOnlyFamilies   = map[string]bool{"billing": true, "invite": true, "member": true, "org": true, "org-key": true, "project": true, "role": true, "service-account": true}
+	loginOnlyExceptions = map[string]bool{"org limits": true, "org region": true, "project create": true, "project get": true, "project list": true, "project update": true, "project use": true, "role list": true}
 )
 
 const loginOnlyHelp = "Needs a `daytona login` session: an API key (--api-key, DAYTONA_API_KEY, or one saved with `daytona login --token`) is refused before any request."
@@ -75,6 +78,11 @@ func documentLoginOnly(c *cobra.Command) bool {
 			return false
 		}
 	} else if !isLoginOnly(c) {
+		if run := c.RunE; run != nil && takesOrgKeyOnly(c) {
+			c.RunE = func(cmd *cobra.Command, args []string) error {
+				return withOrgKeyHint(cmd.Context(), FromContext(cmd.Context()), run(cmd, args))
+			}
+		}
 		return false
 	} else if run := c.RunE; run != nil {
 		c.RunE = func(cmd *cobra.Command, args []string) error {
@@ -129,29 +137,63 @@ func refuseStaticCredentialFor(ctx context.Context, a *app.App, usage string) er
 	return e
 }
 
-// looksLikeJWT reports whether s has a JWT's shape: three non-empty
-// base64url segments separated by dots. Daytona API keys contain no dot.
-func looksLikeJWT(s string) bool {
-	parts := strings.Split(s, ".")
-	if len(parts) != 3 {
-		return false
-	}
-	for _, part := range parts {
-		if part == "" {
-			return false
-		}
-		for _, ch := range part {
-			if !(ch >= 'A' && ch <= 'Z' || ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_') {
-				return false
-			}
-		}
-	}
-	return true
-}
+// looksLikeJWT is app.LooksLikeJWT.
+func looksLikeJWT(s string) bool { return app.LooksLikeJWT(s) }
 
 // loginOnlyNotLoggedInHint replaces the "not logged in" hint on a login-only
 // command, which would otherwise suggest an API key the command refuses.
 const loginOnlyNotLoggedInHint = "run `daytona login`; this command needs a login session and does not accept an API key"
+
+// orgKeyCommands are the commands whose routes admit a login session or an
+// organization API key a service account owns, and no other API key.
+var orgKeyCommands = map[string]bool{"key": true, "project create": true, "project get": true, "project list": true, "project update": true, "project use": true}
+
+// takesOrgKeyOnly reports whether cmd is, or is below, an orgKeyCommands entry.
+func takesOrgKeyOnly(cmd *cobra.Command) bool {
+	path := commandPath(cmd)
+	for prefix := path; prefix != ""; {
+		if orgKeyCommands[prefix] {
+			return true
+		}
+		i := strings.LastIndex(prefix, " ")
+		if i < 0 {
+			break
+		}
+		prefix = prefix[:i]
+	}
+	return false
+}
+
+// orgKeyRejectedHint replaces the generic 401 hint on an orgKeyCommands
+// command run with a static API key. The API answers 401 there for a
+// project API key and for an organization API key that is invalid, revoked
+// or expired; an organization API key no service account owns gets the
+// API's own 403, which keeps its message.
+const orgKeyRejectedHint = "credential rejected — this command takes a `daytona login` session or an organization API key owned by a service account; a project API key is not accepted here, and an organization API key may be revoked or expired"
+
+// withOrgKeyHint gives a 401 from the API orgKeyRejectedHint when the
+// command sent a static API key. A login's access token passed as a static
+// bearer (shaped like a JWT) keeps the generic hint, whose fix is a new
+// login.
+func withOrgKeyHint(ctx context.Context, a *app.App, err error) error {
+	var ce *cerr.Error
+	var ae *api.APIError
+	if errors.As(err, &ce) && errors.As(err, &ae) && ae.Status == http.StatusUnauthorized && sendsStaticAPIKey(ctx, a) {
+		ce.Hint = orgKeyRejectedHint
+	}
+	return err
+}
+
+// sendsStaticAPIKey reports whether the invocation sends a static credential
+// (--api-key, DAYTONA_API_KEY, `login --token`) that is not a login's access
+// token passed as a bearer (shaped like a JWT).
+func sendsStaticAPIKey(ctx context.Context, a *app.App) bool {
+	if a == nil || !(a.HasExplicitCredential() || a.CredentialSource == "profile-token") {
+		return false
+	}
+	cred, err := a.Credential(ctx)
+	return err == nil && !looksLikeJWT(strings.TrimSpace(cred))
+}
 
 // withLoginOnlyHints gives a 401 from the API loginOnlyRejectedHint, and the
 // error for a missing credential loginOnlyNotLoggedInHint.

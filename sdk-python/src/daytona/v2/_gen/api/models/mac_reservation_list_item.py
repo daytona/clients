@@ -63,7 +63,7 @@ class MacReservationListItem(BaseModel):
     resources_used: MacResources
     slots_used: StrictInt = Field(description="macOS sandboxes currently occupying this reservation's Mac.")
     status: MacReservationStatus
-    cursor: StrictStr = Field(description="Opaque continuation token for the next reservation in the list.")
+    cursor: StrictStr = Field(description="Opaque token that resumes immediately after this reservation.")
     additional_properties: Dict[str, Any] = {}
     __properties: ClassVar[List[str]] = ["activated_at", "auto_renew", "auto_renew_when_empty", "capacity", "created_at", "end_reason", "ended_at", "id", "model", "org_id", "origin", "pending_mac_started_at", "period_end", "period_n", "period_seconds", "period_started_at", "project_id", "region_id", "reissued_at", "renewal_error", "renewal_pending", "resources_used", "slots_used", "status", "cursor"]
 

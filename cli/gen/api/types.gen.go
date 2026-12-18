@@ -4990,7 +4990,7 @@ type MacReservationListItem struct {
 	// CreatedAt When the reservation was created.
 	CreatedAt time.Time `json:"created_at"`
 
-	// Cursor Opaque continuation token for the next reservation in the list.
+	// Cursor Opaque token that resumes immediately after this reservation.
 	Cursor string `json:"cursor"`
 
 	// EndReason Why the reservation ended, or `null` while it is live.

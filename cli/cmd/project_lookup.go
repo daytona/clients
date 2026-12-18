@@ -31,11 +31,7 @@ func resolveProjectID(cmd *cobra.Command, ref string) (*gen.Project, string, *mg
 		}
 		return &gen.Project{Id: id, Name: ref}, org, mc, nil
 	}
-	ps, err := mgmt.ListProjects(ctx, mc, org)
-	if err != nil {
-		return nil, "", nil, err
-	}
-	p, err := mgmt.ResolveProject(ps, ref)
+	p, err := mgmt.LookupProject(ctx, mc, org, ref, a.SessionCredential(ctx))
 	if err != nil {
 		return nil, "", nil, err
 	}
@@ -48,16 +44,13 @@ func resolveProjectLookupID(cmd *cobra.Command, mc *mgmtClient, ref string) (str
 	if id, err := uuid.Parse(ref); err == nil {
 		return id.String(), nil
 	}
-	a := FromContext(cmd.Context())
-	org, err := a.RequireOrg(cmd.Context(), pickOrg(a))
+	ctx := cmd.Context()
+	a := FromContext(ctx)
+	org, err := a.RequireOrg(ctx, pickOrg(a))
 	if err != nil {
 		return "", err
 	}
-	ps, err := mgmt.ListProjects(cmd.Context(), mc, org)
-	if err != nil {
-		return "", err
-	}
-	p, err := mgmt.ResolveProject(ps, ref)
+	p, err := mgmt.LookupProject(ctx, mc, org, ref, a.SessionCredential(ctx))
 	if err != nil {
 		return "", err
 	}

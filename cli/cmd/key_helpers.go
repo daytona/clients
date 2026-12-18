@@ -30,25 +30,31 @@ func splitCSV(value string, flagName string) ([]string, error) {
 }
 
 func parseOptionalExpiry(value string) (*time.Time, error) {
+	return parseExpiryFlag("--expires", value)
+}
+
+// parseExpiryFlag reads a key expiry flag: a whole-second duration from now
+// or an RFC3339 timestamp, in the future; blank is no expiry.
+func parseExpiryFlag(flag, value string) (*time.Time, error) {
 	if strings.TrimSpace(value) == "" {
 		return nil, nil
 	}
 	if d, err := time.ParseDuration(value); err == nil {
 		if d <= 0 {
-			return nil, cerr.Usage("--expires must be greater than zero")
+			return nil, cerr.Usage("%s must be greater than zero", flag)
 		}
 		if d%time.Second != 0 {
-			return nil, cerr.Usage("--expires duration must be a whole number of seconds")
+			return nil, cerr.Usage("%s duration must be a whole number of seconds", flag)
 		}
 		t := time.Now().Add(d)
 		return &t, nil
 	}
 	t, err := time.Parse(time.RFC3339, value)
 	if err != nil {
-		return nil, cerr.Usage("--expires must be a duration or RFC3339 timestamp")
+		return nil, cerr.Usage("%s must be a duration or RFC3339 timestamp", flag)
 	}
 	if !t.After(time.Now()) {
-		return nil, cerr.Usage("--expires must be in the future")
+		return nil, cerr.Usage("%s must be in the future", flag)
 	}
 	return &t, nil
 }

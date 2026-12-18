@@ -5951,7 +5951,7 @@
           {
             "properties": {
               "cursor": {
-                "description": "Opaque continuation token for the next reservation in the list.",
+                "description": "Opaque token that resumes immediately after this reservation.",
                 "type": "string"
               }
             },
