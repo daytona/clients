@@ -34,10 +34,10 @@ export interface CreateProcessExitActionOptions {
 export interface CancelProcessExitActionOptions {
   /**
    * The `id` of the action to cancel: only that action is cancelled, and
-   * another one armed since is refused (`PreconditionFailedError`). Omitted,
-   * the armed action is read first and cancelled.
+   * another one armed since is refused (`PreconditionFailedError`). Omitted
+   * or `null`, the armed action is read first and cancelled.
    */
-  readonly ifMatch?: string
+  readonly ifMatch?: string | null
 }
 
 /**
@@ -93,11 +93,24 @@ export function processExitActionBody(options: CreateProcessExitActionOptions): 
 /** The `If-Match` a cancel sends, or `undefined` to read the armed action's id; checked before any request. @internal */
 export function cancelIfMatch(options: CancelProcessExitActionOptions): string | undefined {
   const ifMatch = snapshotOptions('CancelProcessExitActionOptions', options, CANCEL_KEYS)?.ifMatch
-  if (ifMatch === undefined) return undefined
+  if (ifMatch === undefined || ifMatch === null) return undefined
   if (typeof ifMatch !== 'string' || ifMatch.length === 0) {
     throw badRequest('ifMatch must be a non-empty string (the id of the process exit action)')
   }
   return headerText(ifMatch, 'ifMatch')
+}
+
+/**
+ * The `id` of the armed action a cancel read, as its `If-Match`: an id that
+ * is not a header value (empty, not printable ASCII, padded) breaks the
+ * contract and is refused before the cancel is sent. @internal
+ */
+export function readIfMatch(id: string | undefined): string {
+  try {
+    return headerText(id ?? '', 'id')
+  } catch {
+    throw badRequest('process exit action response has an id that cannot be sent as If-Match')
+  }
 }
 
 /** The public model of a process exit action response body. @internal */

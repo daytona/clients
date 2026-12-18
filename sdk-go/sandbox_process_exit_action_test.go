@@ -184,6 +184,26 @@ func TestCancelProcessExitActionWithoutIfMatchCancelsTheArmedAction(t *testing.T
 	}
 }
 
+func TestCancelProcessExitActionRefusesAReadIDThatIsNoHeaderValue(t *testing.T) {
+	for name, id := range map[string]any{"empty": "", "padded": " id", "control": "id\r\nX-Injected: 1", "null": nil} {
+		t.Run(name, func(t *testing.T) {
+			// Given an armed action whose ID cannot be sent as a header.
+			body := armedProcessExitAction()
+			body["id"] = id
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"GET /sandboxes/sbx/process-exit-action": processExitActionResponse(t, http.StatusOK, body),
+			})
+			sandbox := newMutatorSandbox(t, fake)
+			// When
+			err := sandbox.CancelProcessExitAction(t.Context(), nil)
+			// Then no cancel is sent.
+			require.ErrorIs(t, err, ErrBadRequest)
+			require.ErrorContains(t, err, "cannot be sent as If-Match")
+			require.Len(t, fake.requests(), 1)
+		})
+	}
+}
+
 func TestCancelProcessExitActionWithNothingArmedIsNotFound(t *testing.T) {
 	// Given nothing armed.
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
@@ -209,6 +229,7 @@ func TestCancelProcessExitActionRefusals(t *testing.T) {
 		{http.StatusPreconditionFailed, CodeStaleProcessExitAction, ErrStaleProcessExitAction},
 		{http.StatusNotFound, "NOT_FOUND", ErrNotFound},
 		{http.StatusConflict, "CONFLICT", ErrConflict},
+		{http.StatusConflict, CodeNotSupportedForClass, ErrNotSupportedForClass},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
 			// Given

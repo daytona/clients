@@ -127,7 +127,7 @@ from .mcp import AsyncSandboxMcpService
 from .network_policy import parse_network_policy_response, serialize_network_policy_input
 from .ports import AsyncPortsService
 from .process import AsyncProcessService, AsyncPtyService
-from .process_exit_action import parse_process_exit_action, process_exit_action_body
+from .process_exit_action import parse_process_exit_action, process_exit_action_body, read_if_match
 from .sandbox_secrets import (
     parse_sandbox_secrets_response,
     serialize_sandbox_secrets_input,
@@ -2417,7 +2417,8 @@ class AsyncSandbox:
         (``DELETE /sandboxes/{id}/process-exit-action``).
 
         Without ``if_match``, the armed action is read first and cancelled; none
-        armed raises :class:`NotFoundError`. With ``if_match``, the action's ``id``
+        armed raises :class:`NotFoundError`; the read needs ``read:sandboxes``
+        too. With ``if_match``, the action's ``id``
         (from :meth:`create_process_exit_action` or :meth:`get_process_exit_action`),
         only that action is cancelled: another one armed since raises
         :class:`PreconditionFailedError` (``STALE_PROCESS_EXIT_ACTION``) and stays
@@ -2434,9 +2435,9 @@ class AsyncSandbox:
         """
         if if_match is None:
             current = await self.get_process_exit_action()
-            if current.id is None:
+            if current.status == "unset":
                 raise create_error("the sandbox has no process exit action", 404, "NOT_FOUND", "SDK")
-            if_match = current.id
+            if_match = read_if_match(current.id)
         else:
             _require_if_match(if_match, "the id of the process exit action")
         await self._require_api().delete(

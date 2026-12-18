@@ -84,6 +84,8 @@ type NetworkPolicyInfo struct {
 
 // IfMatchOptions requires an exact ETag from the last read. Nil options or an
 // empty IfMatch return ErrBadRequest; no unconditional update is performed.
+// CancelProcessExitAction is the exception: there they read the armed action's
+// ID and cancel it.
 type IfMatchOptions struct {
 	// IfMatch is printable ASCII without leading or trailing whitespace.
 	IfMatch string

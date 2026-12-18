@@ -28,7 +28,7 @@ import { PortsService } from './Ports.js'
 import { SandboxVolumesService } from './SandboxVolumes.js'
 import { SandboxMcpService } from './SandboxMcp.js'
 import { parseSandboxSecretsResponse, serializeSandboxSecretsInput } from './SandboxSecrets.js'
-import { cancelIfMatch, parseProcessExitAction, processExitActionBody } from './ProcessExitAction.js'
+import { cancelIfMatch, parseProcessExitAction, processExitActionBody, readIfMatch } from './ProcessExitAction.js'
 import type { CancelProcessExitActionOptions, CreateProcessExitActionOptions, ProcessExitAction } from './ProcessExitAction.js'
 import { ProcessService, PtyService, WAIT_READ_SLACK_MS } from './Process.js'
 import { systemMetricsFromWire } from './toolboxModels.js'
@@ -1482,8 +1482,9 @@ export class Sandbox {
    * Cancel this sandbox's process exit action before it fires
    * (`DELETE /sandboxes/{id}/process-exit-action`).
    *
-   * Without `ifMatch`, the armed action is read first and cancelled; none
-   * armed throws `NotFoundError`. With `ifMatch`, the action's `id` (from
+   * Without `ifMatch` (omitted or `null`), the armed action is read first and
+   * cancelled; none armed throws `NotFoundError`. The read needs
+   * `read:sandboxes` too. With `ifMatch`, the action's `id` (from
    * `createProcessExitAction()` or `getProcessExitAction()`), only that action
    * is cancelled: another one armed since throws `PreconditionFailedError`
    * (`STALE_PROCESS_EXIT_ACTION`) and stays armed, which can also happen
@@ -1502,8 +1503,8 @@ export class Sandbox {
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     if (ifMatch === undefined) {
       const current = await this.getProcessExitAction()
-      if (current.id === undefined) throw createDaytonaError('the sandbox has no process exit action', 404, 'NOT_FOUND', 'SDK')
-      ifMatch = current.id
+      if (current.status === 'unset') throw createDaytonaError('the sandbox has no process exit action', 404, 'NOT_FOUND', 'SDK')
+      ifMatch = readIfMatch(current.id)
     }
     await this.api.delete(`/sandboxes/${pathSegment(this.id, 'sandbox id')}/process-exit-action`, {
       headers: { 'If-Match': ifMatch },

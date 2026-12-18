@@ -14,6 +14,7 @@ from ._core import (
     INT32_MAX,
     _expect_model_from_dict,
     enum_str,
+    header_text,
     int32_field,
     parse_json_response,
     parse_timestamp,
@@ -21,7 +22,7 @@ from ._core import (
 from ._gen.api import ProcessExitActionKind as WireKind
 from ._gen.api import ProcessExitActionStatus as WireStatus
 from ._gen.api import SandboxProcessExitAction
-from .errors import create_error
+from .errors import DaytonaError, create_error
 from .types import (
     JsonObject,
     JsonValue,
@@ -71,6 +72,18 @@ def process_exit_action_body(pid: object, action: object, delay_seconds: object)
             "SDK",
         )
     return {"pid": pid, "action": action, "delay_seconds": delay_seconds}
+
+
+def read_if_match(action_id: Optional[str]) -> str:
+    """The ``id`` of the armed action a cancel read, as its ``If-Match``: an id
+    that is not a header value (empty, not printable ASCII, padded) breaks the
+    contract and is refused before the cancel is sent."""
+    try:
+        return header_text(action_id or "", "id")
+    except DaytonaError:
+        raise create_error(
+            f"{_WHAT} has an id that cannot be sent as If-Match", 400, "BAD_REQUEST", "SDK"
+        ) from None
 
 
 def parse_process_exit_action(content: bytes) -> ProcessExitAction:

@@ -17,6 +17,7 @@ from daytona.v2 import (
     ConflictError,
     DaytonaError,
     NotFoundError,
+    NotSupportedForClassError,
     PreconditionFailedError,
     ProcessExitAction,
     ProcessExitActionKind,
@@ -149,6 +150,7 @@ async def test_cancel_sends_the_action_id_as_if_match_and_reads_no_body() -> Non
         (412, "STALE_PROCESS_EXIT_ACTION", PreconditionFailedError),
         (404, "NOT_FOUND", NotFoundError),
         (409, "CONFLICT", ConflictError),
+        (409, "NOT_SUPPORTED_FOR_CLASS", NotSupportedForClassError),
     ],
 )
 async def test_cancel_refusals_raise_their_typed_errors(
@@ -241,6 +243,20 @@ async def test_cancel_without_if_match_and_nothing_armed_is_not_found_and_sends_
         client = AsyncDaytona(_config_at(api.url, api_key="key"))
         try:
             with pytest.raises(NotFoundError) as exc:
+                await lazy_sandbox(client, "sbx").cancel_process_exit_action()
+        finally:
+            await client.close()
+
+    assert exc.value.source == "SDK"
+    assert [r.method for r in api.requests] == ["GET"]
+
+
+@pytest.mark.parametrize("action_id", ["", " padded", "id\r\nX-Injected: 1", None])
+async def test_cancel_without_if_match_refuses_an_id_that_is_no_header_value(action_id: object) -> None:
+    with FakeApi([PlannedResponse(200, {**ARMED, "id": action_id})]) as api:
+        client = AsyncDaytona(_config_at(api.url, api_key="key"))
+        try:
+            with pytest.raises(BadRequestError, match="cannot be sent as If-Match") as exc:
                 await lazy_sandbox(client, "sbx").cancel_process_exit_action()
         finally:
             await client.close()

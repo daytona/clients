@@ -91,7 +91,8 @@ class Sandbox:
         (``DELETE /sandboxes/{id}/process-exit-action``).
 
         Without ``if_match``, the armed action is read first and cancelled; none
-        armed raises :class:`NotFoundError`. With ``if_match``, the action's ``id``
+        armed raises :class:`NotFoundError`; the read needs ``read:sandboxes``
+        too. With ``if_match``, the action's ``id``
         (from :meth:`create_process_exit_action` or :meth:`get_process_exit_action`),
         only that action is cancelled: another one armed since raises
         :class:`PreconditionFailedError` (``STALE_PROCESS_EXIT_ACTION``) and stays

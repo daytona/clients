@@ -419,6 +419,7 @@ armed, err := sandbox.CreateProcessExitAction(ctx, &daytona.CreateProcessExitAct
 	PID: *info.PID, Action: daytona.ProcessExitActionDelete, Delay: time.Minute,
 })
 if err != nil {
+	_ = job.Kill(ctx, nil) // do not leave the held job waiting
 	return err
 }
 fmt.Println("armed process exit action", armed.ID)
@@ -438,8 +439,8 @@ status this release does not know, with the wire value always in `RawStatus`),
 every field but `Status` and `RawStatus` is zero when nothing is armed, and
 `CreatedAt` is zero for an action armed in another sandbox whose memory this
 one was restored from. `CancelProcessExitAction(ctx, nil)` cancels the armed
-action before it fires (none armed returns `ErrNotFound`; one that has fired
-`ErrConflict`); `CancelProcessExitAction(ctx, &daytona.IfMatchOptions{IfMatch:
+action before it fires, reading it first (which also needs `read:sandboxes`;
+none armed returns `ErrNotFound`; one that has fired `ErrConflict`); `CancelProcessExitAction(ctx, &daytona.IfMatchOptions{IfMatch:
 armed.ID})` cancels only that action: another one armed since returns
 `ErrStaleProcessExitAction` and stays armed. The process is tracked by its
 identity, so a later process that reuses the PID does not keep the action from

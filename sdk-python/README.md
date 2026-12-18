@@ -1631,7 +1631,11 @@ job = sandbox.process.start(
 )
 info = job.get()
 assert info.pid is not None  # set while the process runs
-sandbox.create_process_exit_action(pid=info.pid, action="delete", delay_seconds=60)
+try:
+    sandbox.create_process_exit_action(pid=info.pid, action="delete", delay_seconds=60)
+except Exception:
+    job.kill()  # do not leave the held job waiting
+    raise
 job.close_stdin()  # releases run-tests.sh (its stdin is then at end of file)
 # Return now: once run-tests.sh exits and 60 seconds have passed, the sandbox
 # is deleted (the delay leaves time to read the job's logs).
@@ -1647,9 +1651,9 @@ does not know, with the wire value always on `raw_status`. When `status` is
 `"unknown"` (the wire value on `raw_action`); `created_at` is `None` for an
 action armed in another sandbox whose memory this one was restored from.
 
-`cancel_process_exit_action()` cancels the armed action before it fires
-(none armed raises `NotFoundError`; one that has fired raises
-`ConflictError`). `cancel_process_exit_action(if_match=armed.id)` cancels only
+`cancel_process_exit_action()` cancels the armed action before it fires,
+reading it first (which also needs `read:sandboxes`; none armed raises
+`NotFoundError`; one that has fired raises `ConflictError`). `cancel_process_exit_action(if_match=armed.id)` cancels only
 that action: another one armed since raises `PreconditionFailedError`
 (`STALE_PROCESS_EXIT_ACTION`) and stays armed.
 

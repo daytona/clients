@@ -1354,7 +1354,12 @@ const job = await sandbox.process.start(
 )
 const { pid } = await job.get()
 if (pid === undefined) throw new Error('the job is not running')
-await sandbox.createProcessExitAction({ pid, action: 'delete', delaySeconds: 60 })
+try {
+  await sandbox.createProcessExitAction({ pid, action: 'delete', delaySeconds: 60 })
+} catch (error) {
+  await job.kill() // do not leave the held job waiting
+  throw error
+}
 await job.closeStdin() // releases run-tests.sh (its stdin is then at end of file)
 // Return now: once run-tests.sh exits and 60 seconds have passed, the sandbox
 // is deleted (the delay leaves time to read the job's logs).
@@ -1370,7 +1375,8 @@ are absent. `action` is `'delete'`, `'stop'`, `'pause'` or `'unknown'` (the
 wire value on `rawAction`); `createdAt` is absent for an action armed in
 another sandbox whose memory this one was restored from.
 
-`cancelProcessExitAction()` cancels the armed action before it fires (none
+`cancelProcessExitAction()` (or `{ ifMatch: null }`) cancels the armed action
+before it fires, reading it first (which also needs `read:sandboxes`; none
 armed throws `NotFoundError`; one that has fired throws `ConflictError`).
 `cancelProcessExitAction({ ifMatch: armed.id })` cancels only that action:
 another one armed since throws `PreconditionFailedError`

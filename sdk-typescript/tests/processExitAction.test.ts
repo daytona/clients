@@ -4,7 +4,7 @@
  */
 
 import { Daytona } from '../src/v2/Daytona'
-import { BadRequestError, ConflictError, NotFoundError, PreconditionFailedError, codes } from '../src/v2/index'
+import { BadRequestError, ConflictError, NotFoundError, NotSupportedForClassError, PreconditionFailedError, codes } from '../src/v2/index'
 import type { CreateProcessExitActionOptions, ProcessExitAction } from '../src/v2/index'
 import { lazySandbox } from './lazySandbox'
 import type { PlannedResponse } from './networkPolicyTestServer'
@@ -113,6 +113,7 @@ describe('sandbox process exit action', () => {
     [412, 'STALE_PROCESS_EXIT_ACTION', PreconditionFailedError],
     [404, 'NOT_FOUND', NotFoundError],
     [409, 'CONFLICT', ConflictError],
+    [409, 'NOT_SUPPORTED_FOR_CLASS', NotSupportedForClassError],
   ] as const)('raises the typed error of a %d %s cancel refusal', async (status, code, errorClass) => {
     const failure = withSandbox([{ status, body: { code, message: 'refused', source: 'DAYTONA_API' } }], (sandbox) =>
       sandbox.cancelProcessExitAction({ ifMatch: ARM_ID }),
@@ -160,6 +161,26 @@ describe('sandbox process exit action', () => {
     expect(sentRequest(api, 2, 1).headers['if-match']).toBe(ARM_ID)
   })
 
+  it('reads ifMatch null as omitted, as Python reads None', async () => {
+    const { api } = await withSandbox([{ status: 200, body: ARMED }, { status: 204, body: '' }], (sandbox) =>
+      sandbox.cancelProcessExitAction({ ifMatch: null }),
+    )
+    expect(api.requests.map((r) => r.method)).toEqual(['GET', 'DELETE'])
+    expect(sentRequest(api, 2, 1).headers['if-match']).toBe(ARM_ID)
+  })
+
+  it.each([[''], [' padded'], ['id\r\nX-Injected: 1'], [null]])(
+    'without ifMatch, refuses a read id %j that is no header value before the cancel',
+    async (id) => {
+      const { api } = await withSandbox([{ status: 200, body: { ...ARMED, id } }], async (sandbox) => {
+        const failure = sandbox.cancelProcessExitAction()
+        await expect(failure).rejects.toBeInstanceOf(BadRequestError)
+        await expect(failure).rejects.toMatchObject({ source: 'SDK', message: expect.stringContaining('cannot be sent as If-Match') })
+      })
+      expect(api.requests.map((r) => r.method)).toEqual(['GET'])
+    },
+  )
+
   it('without ifMatch and nothing armed, throws NotFoundError and sends no cancel', async () => {
     const { api } = await withSandbox([{ status: 200, body: UNSET }], async (sandbox) => {
       const failure = sandbox.cancelProcessExitAction({})
@@ -177,7 +198,7 @@ describe('sandbox process exit action', () => {
     })
   })
 
-  it.each([[{ ifMatch: '' }], [{ ifMatch: null }], [{ ifMatch: ' id' }], [{ ifMatch: 'id\r\nX-Injected: 1' }], [{ ifMatch: ARM_ID, etag: 'x' }], [null]])(
+  it.each([[{ ifMatch: '' }], [{ ifMatch: ' id' }], [{ ifMatch: 'id\r\nX-Injected: 1' }], [{ ifMatch: ARM_ID, etag: 'x' }], [null]])(
     'refuses cancel options %j before any request',
     async (options) => {
       const { api } = await withSandbox([], async (sandbox) => {
