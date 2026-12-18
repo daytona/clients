@@ -67,7 +67,7 @@ from daytona_toolbox_api_client import (
     UpdateEnvRequest,
 )
 
-from .._utils.api_supplied_url import api_url_of
+from .._utils.api_supplied_url import api_url_of, ensure_toolbox_url_allowed
 from .._utils.errors import intercept_errors, is_validation_error
 from .._utils.file_url_signing import SIGNING_KEY_CACHE_TTL_SECONDS, build_signed_file_url
 from .._utils.otel_decorator import with_instrumentation
@@ -911,6 +911,9 @@ class Sandbox(SandboxDto):
             curl "$url" -o report.pdf
             ```
         """
+        if self.toolbox_proxy_url:
+            # Refused before the signing key is requested.
+            ensure_toolbox_url_allowed(self.toolbox_proxy_url, api_url_of(self._sandbox_api))
         return build_signed_file_url(
             self.toolbox_proxy_url,
             self.id,
@@ -948,6 +951,9 @@ class Sandbox(SandboxDto):
             curl -X POST -F "file=@local.bin" "$url"
             ```
         """
+        if self.toolbox_proxy_url:
+            # Refused before the signing key is requested.
+            ensure_toolbox_url_allowed(self.toolbox_proxy_url, api_url_of(self._sandbox_api))
         return build_signed_file_url(
             self.toolbox_proxy_url,
             self.id,

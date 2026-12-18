@@ -74,8 +74,18 @@ def ensure_toolbox_url_allowed(url: str, api_url: str | None) -> None:
         raise DaytonaError(REFUSED_TOOLBOX_URL_MESSAGE)
 
 
-def build_logs_follow_url(url: str, api_url: str | None) -> str:
-    """The follow URL of a build log stream the API returned, or :class:`DaytonaError` if it may not be used."""
+def build_logs_follow_url(url: str, api_url: str | None, sandbox_id: str | None = None) -> str:
+    """The follow URL of a build log stream the API returned, or :class:`DaytonaError` if it may not be used.
+
+    When the logs are a sandbox's, the sandbox exists by then: the error names it, so the caller can find
+    and delete it.
+    """
     if not api_supplied_url_allowed(url, api_url):
-        raise DaytonaError(REFUSED_BUILD_LOGS_URL_MESSAGE)
+        created = (
+            f" Sandbox {sandbox_id} was created; use daytona.get('{sandbox_id}') to check on it, "
+            + "and daytona.delete() to remove it."
+            if sandbox_id
+            else ""
+        )
+        raise DaytonaError(REFUSED_BUILD_LOGS_URL_MESSAGE + created)
     return url + "?follow=true"

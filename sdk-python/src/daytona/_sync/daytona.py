@@ -604,6 +604,8 @@ class Daytona:
 
         if response.state == SandboxState.PENDING_BUILD and on_snapshot_create_logs:
             build_logs_url = (self._sandbox_api.get_build_logs_url(response.id)).url
+            # Checked before the build wait, and outside the stream's error handling below.
+            follow_url = build_logs_follow_url(build_logs_url, api_url_of(self._sandbox_api), response.id)
 
             response_ref = {"response": response}
 
@@ -624,7 +626,7 @@ class Daytona:
             try:
                 asyncio.run(
                     process_streaming_response(
-                        url=build_logs_follow_url(build_logs_url, api_url_of(self._sandbox_api)),
+                        url=follow_url,
                         headers=cast(dict[str, str], self._sandbox_api.api_client.default_headers),
                         on_chunk=lambda chunk: on_snapshot_create_logs(chunk.rstrip()),
                         should_terminate=should_terminate,

@@ -14,6 +14,7 @@ from __future__ import annotations
 import io
 import os
 import stat
+import sys
 import tarfile
 from pathlib import Path
 from typing import final
@@ -271,6 +272,31 @@ def test_declared_source_that_is_a_junction_is_followed(tmp_path: Path, monkeypa
     assert _archive_names(captured[0]) == ["dep", "dep/marker.txt"]
 
 
+@pytest.mark.parametrize("with_symlink", [False, True])
+def test_walk_archives_what_the_recursive_add_archives(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, with_symlink: bool
+) -> None:
+    # Off Windows a source without rules goes through tarfile's recursive add; on Windows through the
+    # walk that can leave junctions out. With no junction both give the same archive.
+    root, _junction = _context(tmp_path, dockerignore=False)
+    (root / "empty").mkdir()
+    if with_symlink:
+        if sys.platform == "win32":
+            pytest.skip("creating a symbolic link needs a privilege on Windows")
+        os.symlink("app.py", root / "link.py")
+    storage, store = _sync_storage()
+    captured: list[bytes] = []
+    store.put.side_effect = lambda _key, chunks, **_kwargs: captured.append(b"".join(chunks))
+
+    monkeypatch.setattr(dockerignore_module, "_REPARSE_POINTS", False)
+    storage._upload_as_tar("org/hash/context.tar", str(root), "context")
+    monkeypatch.setattr(dockerignore_module, "_REPARSE_POINTS", True)
+    storage._upload_as_tar("org/hash/context.tar", str(root), "context")
+
+    assert captured[0] == captured[1]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="creating a symbolic link needs a privilege on Windows")
 def test_symbolic_link_is_still_archived_as_a_link(tmp_path: Path) -> None:
     root, _junction = _context(tmp_path, dockerignore=False)
     os.symlink(root / "app.py", root / "link.py")

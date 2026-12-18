@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import cast
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -55,6 +56,12 @@ PUBLIC_HTTP = "http://192.0.2.1/toolbox"
         (" https://proxy.example/toolbox", HTTPS_API, False),
         ("https://proxy.example/tool\nbox", HTTPS_API, False),
         ("https:///toolbox", HTTPS_API, False),
+        ("https://user@/toolbox", HTTPS_API, False),
+        ("https://:443/toolbox", HTTPS_API, False),
+        ("http:/toolbox", "http://api.internal", False),
+        ("https://proxy.example/tool\tbox", HTTPS_API, False),
+        ("https://proxy.example/tool\x7fbox", HTTPS_API, False),
+        ("https://proxy.example/toolbox ", HTTPS_API, False),
         ("/toolbox", HTTPS_API, False),
         ("", HTTPS_API, False),
     ],
@@ -144,9 +151,15 @@ class TestCreateRefusesBuildLogsUrl:
             patch("daytona._sync.daytona.process_streaming_response") as stream,
             patch("daytona._sync.daytona.time.sleep"),
         ):
-            with pytest.raises(DaytonaError, match="build logs URL the API returned is not a usable https URL"):
+            with pytest.raises(
+                DaytonaError, match="build logs URL the API returned is not a usable https URL"
+            ) as error:
                 _ = daytona.create(CreateSandboxFromImageParams(image="python:3.12"), on_snapshot_create_logs=print)
         stream.assert_not_called()
+        # Refused before the build wait, naming the sandbox that now exists.
+        daytona._sandbox_api.get_sandbox.assert_not_called()
+        assert "Sandbox test-sandbox-id was created" in str(error.value)
+        assert "192.0.2.1" not in str(error.value)
 
     async def test_async(self, env_with_api_key: None) -> None:
         from daytona import AsyncDaytona, CreateSandboxFromImageParams
@@ -162,11 +175,15 @@ class TestCreateRefusesBuildLogsUrl:
             patch("daytona._async.daytona.process_streaming_response", new=AsyncMock()) as stream,
             patch("daytona._async.daytona.asyncio.sleep", new=AsyncMock()),
         ):
-            with pytest.raises(DaytonaError, match="build logs URL the API returned is not a usable https URL"):
+            with pytest.raises(
+                DaytonaError, match="build logs URL the API returned is not a usable https URL"
+            ) as error:
                 _ = await daytona.create(
                     CreateSandboxFromImageParams(image="python:3.12"), on_snapshot_create_logs=print
                 )
         stream.assert_not_called()
+        daytona._sandbox_api.get_sandbox.assert_not_called()
+        assert "Sandbox test-sandbox-id was created" in str(error.value)
         await daytona.close()
 
 
@@ -234,6 +251,10 @@ class TestSyncToolboxUrl:
             with pytest.raises(DaytonaError) as error:
                 _ = call()
             _assert_refused(error.value)
+        # Refused before the signing key is requested.
+        cast(
+            MagicMock, sandbox._sandbox_api.get_sandbox_signing_key
+        ).assert_not_called()  # pyright: ignore[reportPrivateUsage]
 
     def test_sends_to_loopback_with_credential(self, recording_http_server: RecordingHttpServer) -> None:
         recording_http_server.response_body = b"[]"
@@ -316,6 +337,9 @@ class TestAsyncToolboxUrl:
                 with pytest.raises(DaytonaError) as error:
                     _ = await call()
                 _assert_refused(error.value)
+            cast(
+                AsyncMock, sandbox._sandbox_api.get_sandbox_signing_key
+            ).assert_not_awaited()  # pyright: ignore[reportPrivateUsage]
         finally:
             await toolbox.close()
 

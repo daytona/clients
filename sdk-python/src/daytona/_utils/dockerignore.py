@@ -534,8 +534,8 @@ _FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 # The name-surrogate bit of a Windows reparse tag (IsReparseTagNameSurrogate): the entry stands
 # for another path, as a symbolic link or a directory junction does.
 _NAME_SURROGATE = 0x20000000
-# Only Windows stat results carry reparse attributes; elsewhere the source tree walk skips the
-# lstat each entry would otherwise cost.
+# Only Windows stat results carry reparse attributes; elsewhere the walks skip the lstat each
+# entry would otherwise cost.
 _REPARSE_POINTS = hasattr(os.stat_result, "st_reparse_tag")
 
 
@@ -651,6 +651,11 @@ def add_context_to_tar(
     tar: tarfile.TarFile, source_path: str, archive_base_path: str, dockerignore: DockerIgnore | None
 ) -> None:
     """Add the entries of a source that the rules keep to ``tar``."""
+    if dockerignore is None and not _REPARSE_POINTS:
+        # No rules, and no reparse points to leave out off Windows: tarfile's recursive add
+        # archives the same entries in the same order.
+        tar.add(source_path, arcname=archive_base_path)
+        return
     for local_path, archive_path in iter_context_entries(source_path, archive_base_path, dockerignore):
         tar.add(local_path, arcname=archive_path, recursive=False)
 
