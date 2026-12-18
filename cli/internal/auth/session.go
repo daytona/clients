@@ -81,13 +81,24 @@ func Install(a *app.App) {
 	}
 }
 
-// InstallProjectResolver resolves names for every credential source. Static
+// InstallProjectResolver resolves names for every credential source. A login
+// session asks the search route first (mgmt.SearchExactProject); everything
+// else, and a name search does not settle, goes to the list route. Static
 // credentials that cannot list projects leave the target route authoritative.
 func InstallProjectResolver(a *app.App) {
 	a.ProjectResolver = func(ctx context.Context, orgID, ref string) (string, error) {
 		mc, err := a.Client(ctx)
 		if err != nil {
 			return "", err
+		}
+		if a.SessionCredential(ctx) {
+			found, err := mgmt.SearchExactProject(ctx, mc, orgID, ref)
+			if err != nil {
+				return "", err
+			}
+			if found != nil {
+				return found.Id.String(), nil
+			}
 		}
 		projects, err := mgmt.ListProjects(ctx, mc, orgID)
 		if err != nil {

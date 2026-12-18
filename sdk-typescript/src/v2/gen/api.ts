@@ -1316,12 +1316,33 @@ export interface paths {
         };
         /**
          * List organization projects
-         * @description Non-administrator members see the default project and projects where they have explicit membership.
+         * @deprecated
+         * @description Deprecated: use `GET /orgs/{org_id}/projects/search` to list the organization's projects. Non-administrator members see the default project and projects where they have explicit membership.
          */
         get: operations["list_projects"];
         put?: never;
         /** Create a project */
         post: operations["create_project"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/orgs/{org_id}/projects/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search organization projects
+         * @description Searches the organization's projects using the supplied filters. Non-administrator members see the default project and projects where they have explicit membership. Results may be briefly stale after a change.
+         */
+        get: operations["search_projects"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7558,6 +7579,21 @@ export interface components {
              */
             total: components["schemas"]["UsageLimit"];
         };
+        /** @description A page of matching projects. */
+        ProjectSearchPage: {
+            /** @description Continuation token; null on the last page. */
+            next_cursor?: string | null;
+            /** @description Matching projects in this page. */
+            projects: components["schemas"]["Project"][];
+            /**
+             * Format: int64
+             * @description Number of matching projects, exact when `total_relation` is `eq`.
+             */
+            total: number;
+            /** @description Whether total is exact (`eq`) or a lower bound (`gte`). */
+            total_relation: components["schemas"]["SearchTotalRelation"];
+        };
+        ProjectSearchSort: ("name" | "created_at" | "updated_at") | (string & {});
         ProjectServiceAccount: {
             /**
              * Format: date-time
@@ -15484,6 +15520,99 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    search_projects: {
+        parameters: {
+            query?: {
+                /** @description Free text over the project name (a word, a phrase prefix, or any substring, case-insensitive). */
+                q?: string;
+                /** @description Match this exact project name. */
+                name?: string;
+                /** @description Match names starting with this case-sensitive prefix. */
+                name_prefix?: string;
+                /** @description Comma-separated project IDs, at most 50. */
+                ids?: string;
+                /** @description Inclusive lower bound on creation time. */
+                created_start_at?: string;
+                /** @description Exclusive upper bound on creation time. */
+                created_end_at?: string;
+                /** @description Inclusive lower bound on last-modified time. */
+                updated_start_at?: string;
+                /** @description Exclusive upper bound on last-modified time. */
+                updated_end_at?: string;
+                /** @description Sort field. Defaults to `name`, which sorts case-insensitively. */
+                sort?: components["schemas"]["ProjectSearchSort"];
+                /** @description Sort order. Defaults to `asc`. */
+                order?: components["schemas"]["SortOrder"];
+                /** @description Maximum number of items to return, 1–200 (default 100). A value below 1 is treated as 1, and a value above 200 as 200. */
+                limit?: components["parameters"]["Limit"];
+                /** @description Opaque continuation token returned as `next_cursor` by a previous request */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header?: never;
+            path: {
+                /** @description The organization ID */
+                org_id: components["parameters"]["OrganizationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The page of matching projects */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ProjectSearchPage"];
+                };
+            };
+            /** @description A filter, timestamp, limit, or cursor is invalid (`BAD_REQUEST`). The query string is longer than 12,288 bytes (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Organization not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description Search is not enabled (`SEARCH_NOT_CONFIGURED`) */
+            501: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Search is temporarily unavailable (`SEARCH_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     list_organization_regions: {
