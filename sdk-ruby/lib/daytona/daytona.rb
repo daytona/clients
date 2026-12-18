@@ -473,7 +473,7 @@ module Daytona
       build_logs_response = within_timeout(bounded, left, create_timeout_message(timeout)) do |api|
         api.get_build_logs_url(sandbox_id)
       end
-      uri = ApiSuppliedUrl.build_logs_follow_uri(build_logs_response.url, config.api_url)
+      uri = ApiSuppliedUrl.build_logs_follow_uri(build_logs_response.url, config.api_url, sandbox_id:)
 
       headers = {}
       sandbox_api.api_client.update_params_for_auth!(headers, nil, ['bearer'])

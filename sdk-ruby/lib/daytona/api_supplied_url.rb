@@ -33,7 +33,7 @@ module Daytona
       return false if url != url.strip || url.match?(/[\x00-\x1f\x7f]/) || url.include?('\\')
 
       host = written_host(url)
-      return false if host.nil?
+      return false if host.nil? || parsed_host(url) != host
 
       scheme = url[/\A([a-z][a-z0-9+.-]*):/i, 1]&.downcase
       return true if scheme == 'https'
@@ -58,12 +58,32 @@ module Daytona
     end
     private_class_method :written_host
 
+    # The host of url as Ruby's URI parser reads it (brackets kept, lowercased), or nil when it does
+    # not parse: the URL is used through that parser, so both readings must agree.
+    #
+    # @param url [String]
+    # @return [String, nil]
+    def self.parsed_host(url)
+      URI.parse(url).host&.downcase
+    rescue URI::InvalidURIError
+      nil
+    end
+    private_class_method :parsed_host
+
     # @param url [String]
     # @param api_url [String, nil]
+    # @param sandbox_id [String, nil] The Sandbox whose build logs these are: it exists by then, so a
+    #   refusal names it for the caller to find and delete
     # @return [URI] The follow URI of a build log stream the API returned
     # @raise [Daytona::Sdk::Error] If the URL may not be used; the error names no URL
-    def self.build_logs_follow_uri(url, api_url)
-      raise Sdk::Error, REFUSED_BUILD_LOGS_URL_MESSAGE unless allowed?(url, api_url)
+    def self.build_logs_follow_uri(url, api_url, sandbox_id: nil)
+      unless allowed?(url, api_url)
+        created = if sandbox_id
+                    " Sandbox #{sandbox_id} was created; use daytona.get('#{sandbox_id}') to check on it, " \
+                      'and daytona.delete() to remove it.'
+                  end
+        raise Sdk::Error, "#{REFUSED_BUILD_LOGS_URL_MESSAGE}#{created}"
+      end
 
       URI.parse("#{url}?follow=true")
     end

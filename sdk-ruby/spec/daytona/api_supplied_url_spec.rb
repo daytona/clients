@@ -33,6 +33,11 @@ RSpec.describe Daytona::ApiSuppliedUrl do
       [' https://proxy.example/toolbox', 'https://api.example', false],
       ["https://proxy.example/tool\nbox", 'https://api.example', false],
       ['https:///toolbox', 'https://api.example', false],
+      # Not RFC 3986: Ruby's URI parser, which the SDK sends through, refuses them.
+      ['https://proxy.example/tool box', 'https://api.example', false],
+      ['https://proxy.example/tool|box', 'https://api.example', false],
+      ['https://user@/toolbox', 'https://api.example', false],
+      ['https://:443/toolbox', 'https://api.example', false],
       ['/toolbox', 'https://api.example', false],
       ['', 'https://api.example', false],
       [nil, 'https://api.example', false]
@@ -85,6 +90,7 @@ RSpec.describe Daytona::ApiSuppliedUrl do
                        on_snapshot_create_logs: proc { |_chunk| })
       end.to raise_error(Daytona::Sdk::Error, /build logs URL the API returned is not a usable https URL/) { |error|
         expect(error.message).not_to include('192.0.2.1')
+        expect(error.message).to include('Sandbox sb-1 was created')
       }
       expect(Daytona::Util).not_to have_received(:stream_async)
     ensure
@@ -163,6 +169,17 @@ RSpec.describe Daytona::ApiSuppliedUrl do
       expect_refused { sandbox.process.get_session('session') }
       expect_refused { sandbox.download_url('/file.txt') }
       expect(WebMock).not_to have_requested(:any, /192\.0\.2\.1/)
+    end
+
+    it 'keeps the handle usable and refuses calls for a toolbox URL the URI parser cannot read' do
+      sandbox = sandbox_with('https://proxy.example/tool box')
+
+      expect(sandbox.id).to eq('sandbox-123')
+      expect_refused { sandbox.fs.list_files('/') }
+      expect_refused { sandbox.download_url('/file.txt') }
+      expect { sandbox.send(:process_response, build_sandbox_dto(toolbox_proxy_url: 'https://proxy.example/a|b')) }
+        .not_to raise_error
+      expect_refused { sandbox.fs.list_files('/') }
     end
 
     it 'refuses node toolbox calls too' do
