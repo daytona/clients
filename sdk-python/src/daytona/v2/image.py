@@ -134,7 +134,8 @@ class ImageBuilder:
             )
         cleaned = tuple(self._line_text(package, "ImageBuilder.pip_install package") for package in packages)
         # `python -m pip` (works where `pip` is not on PATH) and POSIX-quoted
-        # packages — byte-identical to TypeScript's `pipInstall`. Quoting does
+        # packages — byte-identical to TypeScript's `pipInstall` and Go's
+        # `PipInstall`. Quoting does
         # not stop pip from reading a leading `-` as an option; `--` ends the
         # option list, so every package is parsed as a requirement.
         command = "python -m pip install -- " + " ".join(shlex.quote(package) for package in cleaned)
