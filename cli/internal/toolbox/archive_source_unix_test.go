@@ -26,3 +26,26 @@ func TestArchiveDirectory_refusesAnEntryReplacedByAFIFO_withoutBlocking(t *testi
 
 	require.ErrorContains(t, err, filepath.Join(dir, "sub", "kept.txt")+" changed while the directory was being archived")
 }
+
+func TestArchiveDirectory_refusesAFIFOListedByTheWalk_asAnUnsupportedEntry(t *testing.T) {
+	dir, _ := archiveFixture(t)
+	fifo := filepath.Join(dir, "sub", "pipe")
+	require.NoError(t, unix.Mkfifo(fifo, 0o644))
+
+	_, err := archiveWithSwap(t, dir, "kept.txt", func(string) error { return nil })
+
+	require.ErrorContains(t, err, "unsupported entry "+fifo+" (only regular files, directories, and symlinks can be archived)")
+}
+
+func TestArchiveDirectory_returnsAnEMFILEOpenFailure_asIs(t *testing.T) {
+	dir, _ := archiveFixture(t)
+	archiveOpenSource = func(*os.Root, string) (*os.File, error) {
+		return nil, &os.PathError{Op: "openat", Path: "sub/kept.txt", Err: unix.EMFILE}
+	}
+	t.Cleanup(func() { archiveOpenSource = openArchiveRegular })
+
+	_, err := archiveWithSwap(t, dir, "kept.txt", func(string) error { return nil })
+
+	require.ErrorIs(t, err, unix.EMFILE)
+	require.NotContains(t, err.Error(), "changed while the directory was being archived")
+}

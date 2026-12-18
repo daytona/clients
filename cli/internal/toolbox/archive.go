@@ -17,9 +17,18 @@ import (
 var archiveBeforeRegularOpen func(target string)
 
 // archiveBeforeSourceOpen runs once the walk has listed a regular entry of a
-// directory being archived, just before the entry is opened (a test seam for
-// an entry replaced in between).
+// directory being archived and its identity is kept, just before the entry
+// is opened (a test seam for an entry replaced in between).
 var archiveBeforeSourceOpen func(current string)
+
+// archiveAfterSourceOpen runs once a regular entry of a directory being
+// archived is open and checked, just before it is read (a test seam for a
+// file cut short in between).
+var archiveAfterSourceOpen func(current string)
+
+// archiveOpenSource opens a regular entry of a directory being archived; a
+// test replaces it to inject open errors.
+var archiveOpenSource = openArchiveRegular
 
 // archiveAfterParentPinned runs once a regular entry's parent directory is
 // open, just before the file is created in it (a test seam for swap races).
@@ -64,11 +73,16 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", dir, err)
 	}
+	source := newArchiveSource(root)
 	pr, pw := io.Pipe()
 	go func() {
 		defer root.Close()
 		tw := tar.NewWriter(pw)
 		err := WalkArchiveEntries(dir, filter, func(rel, current string, info os.FileInfo) error {
+			mode := info.Mode()
+			if !mode.IsRegular() && !mode.IsDir() && mode&os.ModeSymlink == 0 {
+				return fmt.Errorf("unsupported entry %s (only regular files, directories, and symlinks can be archived)", current)
+			}
 			link := ""
 			if info.Mode()&os.ModeSymlink != 0 {
 				// Archive the link itself (like tar does). Extraction refuses
@@ -95,7 +109,7 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 			if info.IsDir() || link != "" {
 				return tw.WriteHeader(header)
 			}
-			file, size, err := openArchiveSource(root, rel, current, info)
+			file, size, err := source.open(rel, current, info)
 			if err != nil {
 				return err
 			}
@@ -123,33 +137,73 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 	return pr, nil
 }
 
-// openArchiveSource opens the regular entry rel of root, which the walk
-// listed as info, for reading. The entry is opened without following a
-// symbolic link and without blocking on a FIFO, and the opened file must be
-// the regular file the walk listed (same device and inode): an entry
-// replaced since then is refused rather than read. size is the opened
-// file's size, the bytes the archive carries.
-func openArchiveSource(root *os.Root, rel, current string, info os.FileInfo) (*os.File, int64, error) {
+// archiveSource opens the regular entries of a directory being archived,
+// relative to the directory (root).
+type archiveSource struct {
+	root *os.Root
+	// escapes is the error root gives for a name that resolves outside it.
+	escapes error
+}
+
+func newArchiveSource(root *os.Root) archiveSource {
+	// os.Root does not export its "path escapes from parent" error: take it
+	// from a name that always escapes.
+	var escapes error
+	if _, err := root.Lstat(".."); err != nil {
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			escapes = pathErr.Err
+		}
+	}
+	return archiveSource{root: root, escapes: escapes}
+}
+
+// open opens the regular entry rel, which the walk listed as info, for
+// reading. Its identity (device and inode, or volume and file index) is
+// kept from an lstat taken when the walk reports it, the entry is opened
+// without blocking on a FIFO and without leaving the directory, and the
+// opened file must be a regular file with that identity: an entry replaced,
+// removed, or turned into a link or a FIFO since then is refused rather
+// than read. size is the opened file's size, the bytes the archive carries.
+func (s archiveSource) open(rel, current string, info os.FileInfo) (*os.File, int64, error) {
+	name := filepath.FromSlash(rel)
+	walked, err := s.root.Lstat(name)
+	if err != nil {
+		return nil, 0, s.openError(current, err)
+	}
+	if !walked.Mode().IsRegular() || !os.SameFile(walked, info) {
+		return nil, 0, archiveSourceChanged(current)
+	}
 	if archiveBeforeSourceOpen != nil {
 		archiveBeforeSourceOpen(current)
 	}
-	file, err := openArchiveRegular(root, filepath.FromSlash(rel))
+	file, err := archiveOpenSource(s.root, name)
 	if err != nil {
-		if errors.Is(err, fs.ErrPermission) {
-			return nil, 0, err
-		}
-		return nil, 0, errors.Join(archiveSourceChanged(current), err)
+		return nil, 0, s.openError(current, err)
 	}
 	opened, err := file.Stat()
 	if err != nil {
 		_ = file.Close()
 		return nil, 0, err
 	}
-	if !opened.Mode().IsRegular() || !os.SameFile(opened, info) {
+	if !opened.Mode().IsRegular() || !os.SameFile(opened, walked) {
 		_ = file.Close()
 		return nil, 0, archiveSourceChanged(current)
 	}
+	if archiveAfterSourceOpen != nil {
+		archiveAfterSourceOpen(current)
+	}
 	return file, opened.Size(), nil
+}
+
+// openError is the error of a failed lstat or open of current: the changed
+// error when the failure says the entry is no longer the file the walk
+// listed, else the failure itself.
+func (s archiveSource) openError(current string, err error) error {
+	if archiveEntryReplaced(err) || (s.escapes != nil && errors.Is(err, s.escapes)) {
+		return errors.Join(archiveSourceChanged(current), err)
+	}
+	return err
 }
 
 // archiveSourceChanged is the error of an entry that is no longer the file

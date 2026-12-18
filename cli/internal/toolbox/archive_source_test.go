@@ -152,3 +152,43 @@ func TestArchiveDirectory_refusesAnEntryWhoseParentWasRedirected_afterTheWalk(t 
 	require.ErrorContains(t, err, filepath.Join(dir, "sub", "kept.txt")+" changed while the directory was being archived")
 	require.NotContains(t, string(data), outsideContent)
 }
+
+func TestArchiveDirectory_refusesAnEntryReplacedByASymlinkInsideTheDirectory_afterTheWalk(t *testing.T) {
+	dir, _ := archiveFixture(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "other.txt"), []byte(outsideContent), 0o600))
+	requireSymlinkOrSkip(t, "other.txt", filepath.Join(t.TempDir(), "probe"))
+
+	_, err := archiveWithSwap(t, dir, "kept.txt", func(current string) error {
+		if err := os.Remove(current); err != nil {
+			return err
+		}
+		return os.Symlink(filepath.Join("..", "other.txt"), current)
+	})
+
+	require.ErrorContains(t, err, filepath.Join(dir, "sub", "kept.txt")+" changed while the directory was being archived")
+}
+
+func TestArchiveDirectory_refusesAnEntryCutShort_afterTheOpen(t *testing.T) {
+	dir, _ := archiveFixture(t)
+	archiveAfterSourceOpen = func(current string) {
+		if filepath.Base(current) == "kept.txt" {
+			_ = os.Truncate(current, 3)
+		}
+	}
+	t.Cleanup(func() { archiveAfterSourceOpen = nil })
+
+	rc, err := ArchiveDirectory(dir)
+	require.NoError(t, err)
+	_, err = io.ReadAll(rc)
+	_ = rc.Close()
+
+	require.ErrorContains(t, err, filepath.Join(dir, "sub", "kept.txt")+" changed while the directory was being archived")
+}
+
+func TestArchiveSource_knowsTheRootsEscapeError(t *testing.T) {
+	root, err := os.OpenRoot(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = root.Close() })
+
+	require.NotNil(t, newArchiveSource(root).escapes)
+}
