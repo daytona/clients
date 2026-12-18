@@ -240,7 +240,7 @@ func newCreateSurfaceCommand(sf createSurface) *cobra.Command {
 		f.Float64Var(&flags.cpu, "cpu", 0, "guaranteed CPU in cores (1 core = 2 vCPUs)")
 		f.Int32Var(&flags.memory, "memory", 0, "memory in MiB")
 		f.Int32Var(&flags.disk, "disk", 0, "scratch disk in MiB")
-		f.StringArrayVar(&flags.env, "env", nil, "environment variable KEY=VALUE (repeatable)")
+		f.StringArrayVar(&flags.env, "env", nil, "environment variable KEY=VALUE (repeatable); visible to all code in the sandbox, so pass HTTPS API credentials with --secret")
 	}
 	if sf.burst {
 		f.Float64Var(&flags.cpuMax, "cpu-max", 0, "CPU limit in cores, a multiple of 0.5 (boot shape and CPU ceiling); equal to --cpu for a fixed shape")

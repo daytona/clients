@@ -110,7 +110,7 @@ func newSandboxSessionCreateCommand() *cobra.Command {
 		},
 	}
 	cmd.Flags().StringVar(&cwd, "cwd", "", "working directory of the shell, for every command in the session")
-	cmd.Flags().StringArrayVar(&envPairs, "env", nil, "environment variable for every command in the session (KEY=VALUE, repeatable)")
+	cmd.Flags().StringArrayVar(&envPairs, "env", nil, "environment variable for every command in the session (KEY=VALUE, repeatable); visible to all code in the sandbox, so attach HTTPS API credentials as project secrets")
 	cmd.Flags().StringVar(&shell, "shell", "", "shell to run, a path or a name (a POSIX shell on Linux and macOS; default: the sandbox's)")
 	cmd.Flags().BoolVar(&login, "login", false, "start a login shell")
 	cmd.Flags().StringVar(&name, "name", "", "live name of the session while it runs ([A-Za-z0-9._-], 1-128 characters, not . or ..); usable in place of its id")
