@@ -31,6 +31,10 @@ func TestCompareContractsChecksOutputsRecursively(t *testing.T) {
 			`{"type":"object","properties":{"old":{"type":"number"}}}`, true,
 		},
 		{
+			"pattern dropped", `{"type":"object","properties":{"old":{"type":"string","pattern":"^a"}}}`,
+			`{"type":"object","properties":{"old":{"type":"string"}}}`, true,
+		},
+		{
 			"optional field added", `{"type":"object","properties":{"old":{"type":"string"}}}`,
 			`{"type":"object","properties":{"old":{"type":"string"},"new":{"type":"boolean"}}}`, false,
 		},

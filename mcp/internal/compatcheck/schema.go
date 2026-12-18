@@ -17,8 +17,9 @@ type schemaComparison struct {
 	output bool
 }
 
-// compareSchemas permits new optional properties, relaxed required lists, and
-// changed descriptions. Existing inputs retain their types, defaults and bounds.
+// compareSchemas permits new optional properties, relaxed required lists,
+// changed descriptions and dropped input patterns. Existing inputs retain their
+// types, defaults and bounds.
 func compareSchemas(base, current json.RawMessage, path string) ([]string, error) {
 	return (schemaComparison{}).compareSchemas(base, current, path)
 }
@@ -98,8 +99,20 @@ func (comparison schemaComparison) compareKeyword(
 	case "allOf", "anyOf", "prefixItems":
 		return comparison.compareSchemaLists(a, b, location, key != "prefixItems")
 	default:
-		return compareConstraint(a, b, location), nil
+		return comparison.compareValueConstraint(key, a, b, location), nil
 	}
+}
+
+// compareValueConstraint compares a keyword without a rule of its own.
+// Dropping an input's pattern only widens what the input accepts; patterns
+// can't be compared otherwise, so any other change still counts.
+func (comparison schemaComparison) compareValueConstraint(
+	key string, base, current json.RawMessage, path string,
+) []string {
+	if key == "pattern" && !comparison.output && len(current) == 0 {
+		return nil
+	}
+	return compareConstraint(base, current, path)
 }
 
 func (comparison schemaComparison) compareOptionalSchemas(

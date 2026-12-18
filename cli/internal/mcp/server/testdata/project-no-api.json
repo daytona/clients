@@ -180,10 +180,9 @@
             "type": "integer"
           },
           "path": {
-            "description": "File path; relative to workdir only when running.",
+            "description": "File path; relative to workdir only when running; no control, format or line-break characters.",
             "maxLength": 4096,
             "minLength": 1,
-            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
             "type": "string"
           },
           "sandbox": {
@@ -234,10 +233,9 @@
             "type": "string"
           },
           "path": {
-            "description": "Absolute path or relative to the working directory; no control or format characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory.",
+            "description": "Absolute path or relative to the working directory; no control, format or line-break characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory.",
             "maxLength": 4096,
             "minLength": 1,
-            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
             "type": "string"
           },
           "replace_all": {
@@ -341,10 +339,9 @@
             "type": "string"
           },
           "cwd": {
-            "description": "Absolute path or relative to the working directory; no control or format characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory. Omit for the working directory.",
+            "description": "Absolute path or relative to the working directory; no control, format or line-break characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory. Omit for the working directory.",
             "maxLength": 4096,
             "minLength": 1,
-            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
             "type": "string"
           },
           "env": {
@@ -456,10 +453,9 @@
             "type": "integer"
           },
           "path": {
-            "description": "Absolute path or relative to the working directory; no control or format characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory. Omit for the working directory.",
+            "description": "Absolute path or relative to the working directory; no control, format or line-break characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory. Omit for the working directory.",
             "maxLength": 4096,
             "minLength": 1,
-            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
             "type": "string"
           },
           "sandbox": {
@@ -864,10 +860,9 @@
             "type": "integer"
           },
           "path": {
-            "description": "Absolute path or relative to the working directory; no control or format characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory.",
+            "description": "Absolute path or relative to the working directory; no control, format or line-break characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory.",
             "maxLength": 4096,
             "minLength": 1,
-            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
             "type": "string"
           },
           "sandbox": {
@@ -905,10 +900,9 @@
             "type": "integer"
           },
           "path": {
-            "description": "File path; relative to workdir only when running.",
+            "description": "File path; relative to workdir only when running; no control, format or line-break characters.",
             "maxLength": 4096,
             "minLength": 1,
-            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
             "type": "string"
           },
           "sandbox": {
@@ -953,10 +947,9 @@
             "type": "string"
           },
           "path": {
-            "description": "Absolute path or relative to the working directory; no control or format characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory.",
+            "description": "Absolute path or relative to the working directory; no control, format or line-break characters. Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory.",
             "maxLength": 4096,
             "minLength": 1,
-            "pattern": "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
             "type": "string"
           },
           "sandbox": {
