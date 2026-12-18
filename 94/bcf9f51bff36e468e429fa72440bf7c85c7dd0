@@ -1,0 +1,18 @@
+sdk-go/README.md
+  h_5fc330b445be98 324-353
+sdk-python/README.md
+  h_5fc330b445be98 1541-1573
+sdk-typescript/README.md
+  h_5fc330b445be98 1259-1291
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "94bcf9f51bff36e468e429fa72440bf7c85c7dd0",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
