@@ -44,7 +44,7 @@ import { withConnectionRetry } from './utils/RetryAdapter'
 
 const packageJson = getPackageInfo()
 import { processStreamingResponse } from './utils/Stream'
-import { buildLogsFollowUrl, fetchBuildLogs } from './utils/ApiSuppliedUrl'
+import { REDIRECT_NOT_FOLLOWED_MESSAGE, buildLogsFollowUrl, fetchBuildLogs } from './utils/ApiSuppliedUrl'
 import {
   DaytonaEnvReader,
   endpointNamedInProcessEnv,
@@ -1173,6 +1173,14 @@ export class Daytona implements AsyncDisposable {
       // Deno use the http adapter; browsers and other runtimes the fetch adapter, which maxRedirects: 0 turns
       // into a manual-redirect fetch.
       adapter: withConnectionRetry(axios.getAdapter(['http', 'fetch'])),
+    })
+
+    // A browser answers the manual-redirect fetch that maxRedirects: 0 sends with an opaque
+    // response whose status is 0, which axios settles as a success without calling
+    // validateStatus. Only an unfollowed redirect gives status 0, so it is an error.
+    axiosInstance.interceptors.response.use((response) => {
+      if (response.status === 0) throw new DaytonaError(REDIRECT_NOT_FOLLOWED_MESSAGE)
+      return response
     })
 
     // Request interceptor: Inject trace context into headers

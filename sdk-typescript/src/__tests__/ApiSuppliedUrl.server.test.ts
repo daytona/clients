@@ -16,6 +16,7 @@ import {
   apiSuppliedUrlAllowed,
   buildLogsFollowUrl,
   fetchBuildLogs,
+  isUnfollowedRedirect,
 } from '../utils/ApiSuppliedUrl'
 import type { EventSubscriptionManager } from '../utils/EventSubscriptionManager'
 
@@ -289,6 +290,68 @@ describe('API requests', () => {
     } finally {
       await api.close()
       await elsewhere.close()
+    }
+  })
+})
+
+/** What a browser's fetch returns for a `redirect: 'manual'` request answered with a redirect. */
+function opaqueRedirect(): Response {
+  return {
+    type: 'opaqueredirect',
+    status: 0,
+    statusText: '',
+    ok: false,
+    redirected: false,
+    url: '',
+    headers: new Headers(),
+    body: null,
+    bodyUsed: false,
+    text: async () => '',
+    json: async () => undefined,
+    arrayBuffer: async () => new ArrayBuffer(0),
+    blob: async () => new Blob([]),
+    clone: () => opaqueRedirect(),
+  } as unknown as Response
+}
+
+describe('an unfollowed redirect in browsers', () => {
+  it('is a redirect for isUnfollowedRedirect, by type or by status 0', () => {
+    expect(isUnfollowedRedirect(opaqueRedirect())).toBe(true)
+    expect(isUnfollowedRedirect({ type: 'basic', status: 0 } as Response)).toBe(true)
+    expect(isUnfollowedRedirect({ type: 'basic', status: 302 } as Response)).toBe(true)
+    expect(isUnfollowedRedirect({ type: 'basic', status: 200 } as Response)).toBe(false)
+    expect(isUnfollowedRedirect({ type: 'cors', status: 404 } as Response)).toBe(false)
+  })
+
+  it('rejects an API or toolbox request through the fetch adapter instead of resolving it', async () => {
+    const requests: Request[] = []
+    const fetchStub = async (input: Request) => {
+      requests.push(input)
+      return opaqueRedirect()
+    }
+
+    const error = await failure(
+      Daytona.createAxiosInstance().get('https://proxy.example/toolbox/sb-1/files', {
+        // The adapter browsers get: axios' fetch adapter, driven with a stubbed fetch.
+        adapter: 'fetch',
+        env: { fetch: fetchStub as unknown as typeof fetch },
+      }),
+    )
+
+    expect(error.message).toBe(REDIRECT_NOT_FOLLOWED_MESSAGE)
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.redirect).toBe('manual')
+  })
+
+  it('rejects the build log stream on an opaque redirect', async () => {
+    const realFetch = global.fetch
+    global.fetch = (async () => opaqueRedirect()) as typeof fetch
+    try {
+      await expect(fetchBuildLogs('https://proxy.example/logs?follow=true', {})).rejects.toThrow(
+        REDIRECT_NOT_FOLLOWED_MESSAGE,
+      )
+    } finally {
+      global.fetch = realFetch
     }
   })
 })
