@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -66,6 +67,36 @@ func TestImagesBuildLifecycle(t *testing.T) {
 		}
 		return false, nil
 	})
+}
+
+func TestImagesPipInstallDashLeadingPackage(t *testing.T) {
+	// Given a pip step whose first package begins with a dash. Read as an
+	// option, `--dry-run` would let the build succeed without installing six.
+	client := newBuildClient(t)
+	ctx := testContext(t)
+	name := uniqueName(t, "gosdk-e2e-pip-operands")
+	cleanupImage(t, client, name)
+	builder := daytona.NewImageBuilder(smokeImage()).PipInstall("--dry-run", "six==1.17.0").Env("GOSDK_E2E_BUILD", name)
+
+	// When building it.
+	_, err := client.Images().BuildAndWait(ctx, builder, &daytona.BuildImageWaitOptions{
+		BuildImageOptions: daytona.BuildImageOptions{Name: name},
+		Timeout:           4 * time.Minute,
+	})
+
+	// Then pip reads the name as a requirement, which it refuses.
+	var failure *daytona.ImageBuildFailedError
+	require.ErrorAs(t, err, &failure)
+	var logs strings.Builder
+	for event, followErr := range client.Images().FollowBuildLogs(ctx, failure.ImageID, &daytona.FollowBuildLogsOptions{
+		Timeout: time.Minute,
+	}) {
+		require.NoError(t, followErr)
+		if chunk, ok := event.(daytona.BuildLogChunkEvent); ok {
+			logs.Write(chunk.Data)
+		}
+	}
+	require.Contains(t, logs.String(), "Invalid requirement: '--dry-run'")
 }
 
 func TestImagesBuildContext(t *testing.T) {
