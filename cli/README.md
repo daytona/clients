@@ -319,6 +319,19 @@ has no time limit while it keeps moving, and is retried, then fails (exit 8),
 once no bytes move for 60 seconds. `image create --ref` refuses empty or blank
 references locally.
 
+A directory context and a `sandbox cp -r` upload are archived file by file:
+each file is opened inside the directory without blocking on a FIFO, and
+archived only when it is still the regular file the directory walk listed
+(same device and inode; on Windows, same volume and file index, or, on a
+volume that reports no file index, only the same size and modification time,
+which does not detect a replacement that keeps both), with its size when
+opened. Apart from that Windows case, a file replaced, removed, cut short,
+or turned into a link or FIFO while the directory is archived fails the command with
+`<path> changed while the directory was being archived`;
+keep the directory unchanged until the command finishes. An entry that is not
+a regular file, directory or symbolic link when the walk lists it (a FIFO, a
+socket, a device) fails with `unsupported entry <path>`.
+
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import
 failures include the recorded build error and its code when available.
@@ -1774,8 +1787,10 @@ description of the key (no secret) in `api_key`.
 ### Toolbox requests
 
 The commands that talk to a sandbox's toolbox (`sandbox exec`, `sandbox
-process`, `sandbox port list`, `sandbox docker status`, and `sandbox cp` when
-it checks the remote path or copies a directory with `-r`) never send your API
+process`, `sandbox session`, `sandbox port list`, `sandbox port in-use`,
+`sandbox docker status`, `sandbox restart` of a sandbox that reboots in place,
+and `sandbox cp` when it checks the remote path or copies a directory with
+`-r`) never send your API
 credential there, whether it is a login or a static key. Before the first
 toolbox request, the CLI uses that credential to mint a sandbox access token
 (`POST /sandboxes/{id}/access-token`) for that one sandbox, with a five-minute
@@ -1783,10 +1798,11 @@ lifetime, no preview ports and only the operations the command needs:
 
 | Command | Operations |
 | --- | --- |
-| `sandbox exec`, `sandbox process ...` | `toolbox:exec` |
+| `sandbox exec`, `sandbox process ...`, `sandbox session ...` | `toolbox:exec` |
 | `sandbox cp` (remote path check) | `toolbox:fs` |
 | `sandbox cp -r` | `toolbox:exec` |
-| `sandbox port list` | none (port listing comes with any sandbox access token) |
+| `sandbox port list`, `sandbox port in-use` | none (the port routes come with any sandbox access token) |
+| `sandbox restart` (waiting for a sandbox that reboots in place) | none (the toolbox version route comes with any sandbox access token) |
 | `sandbox docker status` | `toolbox` |
 
 A command that keeps sending toolbox requests for longer than that (`process

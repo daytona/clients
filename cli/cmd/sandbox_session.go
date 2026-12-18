@@ -81,7 +81,7 @@ func newSandboxSessionCreateCommand() *cobra.Command {
 				return err
 			}
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -127,7 +127,7 @@ func newSandboxSessionListCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -161,7 +161,7 @@ func newSandboxSessionGetCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -210,7 +210,7 @@ func newSandboxSessionRunCommand() *cobra.Command {
 				cancel = deadlineCancel
 			}
 			defer cancel()
-			toolClient, _, _, err := sandboxToolboxClient(runCtx, a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(runCtx, a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return timeoutForDeadline(runCtx, timeout, err)
 			}
@@ -256,7 +256,7 @@ func newSandboxSessionStartCommand() *cobra.Command {
 				return err
 			}
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -280,7 +280,7 @@ func newSandboxSessionCommandsCommand() *cobra.Command {
 		Args:  cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			a := FromContext(cmd.Context())
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}
@@ -331,7 +331,7 @@ func newSandboxSessionDeleteCommand() *cobra.Command {
 			if err := a.PreflightConfirm("delete", target); err != nil {
 				return err
 			}
-			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(cmd.Context(), a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return err
 			}

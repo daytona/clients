@@ -64,7 +64,7 @@ func newSandboxCPSubcommand() *cobra.Command {
 				}
 			}
 			if srcRemote {
-				toolClient, target, _, signer, err := sandboxClients(cmd.Context(), a, src.SandboxID, cpOperations(recursive))
+				toolClient, target, _, signer, err := sandboxClients(cmd.Context(), a, src.SandboxID, cpCommandKey(cmd, recursive))
 				if err != nil {
 					return err
 				}
@@ -95,7 +95,7 @@ func newSandboxCPSubcommand() *cobra.Command {
 				}
 				return printCopyAck(a, args[0], localPath, n)
 			}
-			toolClient, target, _, signer, err := sandboxClients(cmd.Context(), a, dst.SandboxID, cpOperations(recursive))
+			toolClient, target, _, signer, err := sandboxClients(cmd.Context(), a, dst.SandboxID, cpCommandKey(cmd, recursive))
 			if err != nil {
 				return err
 			}
