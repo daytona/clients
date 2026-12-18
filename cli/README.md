@@ -1042,6 +1042,8 @@ token in the URL. Tokens minted without a helper must explicitly name
   revoke links other people use (`revoke_sandbox_signed_preview_urls`,
   `rotate_sandbox_signing_key`). They cannot mint credentials, set secret
   values or charge money. `api_writes` is not an authorization boundary.
+- Both MCP servers replace the connection's own credential with
+  `[redacted]` wherever it appears in a tool result.
 - Do not put secrets in model-visible `env` values; use secret references.
   Execution can still print anything the sandbox's processes can read.
   A file-only token can write code a later process runs: it is not an

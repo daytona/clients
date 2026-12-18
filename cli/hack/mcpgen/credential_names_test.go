@@ -17,7 +17,7 @@ func TestResponsePropertiesWithCredentialNamesNeedReview(t *testing.T) {
 	names := append(append([]string{
 		"authorization", "set_cookie", "session_id", "bearer", "jwt", "dsn",
 		"connection_string", "connectionString", "tls_cert", "client_certificate", "otp",
-	}, credname.Fragments...), credname.Words...)
+	}, credname.Fragments()...), credname.Words()...)
 	for _, name := range names {
 		walker := schemaWalker{active: make(map[*wireSchema]bool), unreviewed: make(map[string]bool), response: true}
 		wire := &wireSchema{Type: json.RawMessage(`"object"`), Properties: map[string]*wireSchema{

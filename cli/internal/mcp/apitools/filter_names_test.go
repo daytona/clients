@@ -18,7 +18,7 @@ func TestFilterRedactsEveryCredentialNameInOpenMaps(t *testing.T) {
 	names := append(append([]string{
 		"Authorization", "set_cookie", "session_id", "bearer_value", "id_jwt", "database_dsn",
 		"connection_string", "connectionString", "tlsCert", "client_certificate", "otp_code",
-	}, credname.Fragments...), credname.Words...)
+	}, credname.Fragments()...), credname.Words()...)
 	schema := &apiindex.Schema{Type: "object", Properties: map[string]*apiindex.Schema{
 		"labels": {Type: "object", Open: true},
 	}}
