@@ -107,6 +107,31 @@ def _preview_endpoint_from_api(payload: PreviewEndpointDto) -> PreviewEndpoint:
 
 
 class AsyncPortsService:
+    """Ports listening in a sandbox, and the preview URLs that reach them.
+
+    Choosing a preview helper:
+
+    * A URL that opens **without any credential** (anyone who has it can open
+      it, until the port is made private again, :meth:`unexpose` removes it,
+      or the sandbox is deleted): :meth:`expose` with ``public=True``, then
+      use the endpoint's ``url``.
+    * A private URL plus a token your own code sends in the
+      ``X-Daytona-Preview-Token`` header: :meth:`preview_link`.
+    * A private URL that **carries a token in its hostname** and expires (60 s
+      by default), for a browser or tool that cannot set headers:
+      :meth:`signed_preview_link`. It is not credential-free: whoever holds the
+      URL holds the token, until it expires or
+      :meth:`expire_signed_preview_links` is called.
+
+    Example::
+
+        endpoint = await sandbox.ports.expose(8080, public=True)
+        print(endpoint.url)  # opens without any credential
+
+        link = await sandbox.ports.signed_preview_link(8080, expires_in_seconds=3600)
+        print(link.url)  # private: the URL carries a token, valid until link.expires_at
+    """
+
     def __init__(
         self,
         _transport: Optional[AsyncTransport],
@@ -177,15 +202,23 @@ class AsyncPortsService:
             yield item
 
     async def expose(self, port: int, /, *, public: bool = False) -> PreviewEndpoint:
-        """Register a sandbox port as a preview endpoint.
+        """Register a sandbox port as a preview endpoint, privately or publicly.
+
+        ``expose(port, public=True)`` is the way to get a URL that opens
+        **without any credential**: anyone who has ``endpoint.url`` can open
+        it, until the port is made private again, :meth:`unexpose` removes
+        it, or the sandbox is deleted. Ports are private by default
+        (``public=False``).
 
         If the port is already exposed, returns the existing endpoint (updating
         its visibility if ``public`` differs from the current value; the change
         takes effect immediately on event delivery, at most 30 s if an event is
-        missed). Public endpoints need no credential. Programmatic access to a private one
-        needs the token from :meth:`preview_link` (see
-        :class:`~daytona.v2.types.PreviewLink`) or a :meth:`signed_preview_link`
-        URL.
+        missed). Access to a private endpoint needs the token from
+        :meth:`preview_link` (see :class:`~daytona.v2.types.PreviewLink`) or a
+        :meth:`signed_preview_link` URL, which carries a token.
+        Browsers may first see a preview warning page (unless the organization
+        turned it off); scripts and headless browsers skip it by sending
+        ``PREVIEW_WARNING_SKIP_HEADER: PREVIEW_WARNING_SKIP_HEADER_VALUE``.
         A sandbox that is deleted or being deleted raises
         :class:`~daytona.v2.errors.ConflictError` (``CONFLICT``).
 
@@ -194,6 +227,11 @@ class AsyncPortsService:
         :param public: When ``True`` the endpoint is publicly accessible
             without any credential.
         :returns: :class:`~daytona.v2.types.PreviewEndpoint` with the URL.
+
+        Example::
+
+            endpoint = await sandbox.ports.expose(8080, public=True)
+            print(endpoint.url)  # opens without any credential
         """
         preview_port(port)
         if not isinstance(public, bool):
@@ -209,7 +247,9 @@ class AsyncPortsService:
         """Preview URL plus access token for one sandbox port.
 
         Callers send the token in the ``X-Daytona-Preview-Token`` header.
-        Public endpoints need no token (``token == ""``). The
+        Public endpoints need no token (``token == ""``), but this call does not
+        make a port public: for a URL that opens without any credential, use
+        ``expose(port, public=True)``. The
         returned :class:`~daytona.v2.types.PreviewLink` also carries
         ``expires_at`` when the token's expiry is known. For private
         endpoints, a handle permitted to mint gets a short-lived sandbox
@@ -268,11 +308,14 @@ class AsyncPortsService:
     async def signed_preview_link(
         self, port: int, /, *, expires_in_seconds: Optional[int] = None
     ) -> SignedPreviewLink:
-        """Return a self-contained signed URL for one sandbox port.
+        """Return a private, time-limited URL that carries its own token.
 
-        The token is embedded in the hostname, so no extra headers or credentials
-        are needed — the right choice for handing a URL to a browser, a tool,
-        or any client that cannot set request headers.
+        The token is embedded in the hostname, so the URL works without
+        request headers: the right choice for handing a private port to a
+        browser, a tool, or any client that cannot set them. The URL is not
+        credential-free: it *is* the credential, and anyone who holds it can
+        open the port until it expires. For a URL that needs no credential at
+        all, use ``expose(port, public=True)``.
 
         The default lifetime is 60 seconds. Pass a longer ``expires_in_seconds``
         for multi-step use (the deployment caps the maximum, typically 7 days).
@@ -292,7 +335,7 @@ class AsyncPortsService:
         Example::
 
             link = await sandbox.ports.signed_preview_link(8080, expires_in_seconds=300)
-            # Hand link.url to a browser or another tool — no headers needed.
+            # link.url carries a token: no headers needed until link.expires_at.
         """
         preview_port(port)
         if expires_in_seconds is not None:

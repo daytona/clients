@@ -11,6 +11,11 @@ import (
 
 // Ports inspects listeners and manages a sandbox's preview endpoints.
 // Obtain it from Sandbox.Ports. It is safe for concurrent use.
+//
+// For a URL that opens without any credential, call Expose with
+// &ExposePortOptions{Public: true}. PreviewLink gives a private endpoint's URL
+// and a token to send in the X-Daytona-Preview-Token header; SignedPreviewLink
+// gives a private, time-limited URL that carries its token in the hostname.
 type Ports struct{ sandbox *Sandbox }
 
 // Ports returns the sandbox's port inspection and preview service.

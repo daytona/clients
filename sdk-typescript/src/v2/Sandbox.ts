@@ -614,6 +614,14 @@ export class Sandbox {
     return this.dockerNamespace
   }
 
+  /**
+   * Listening ports and preview URLs; see {@link PortsService}.
+   *
+   * A URL that opens without any credential: `ports.expose(port, { public: true })`.
+   * `ports.previewLink(port)` gives a private URL plus a token to send in the
+   * `X-Daytona-Preview-Token` header. `ports.signedPreviewLink(port)` gives a
+   * private, time-limited URL that carries a token.
+   */
   public get ports(): PortsService {
     this.portsNamespace ??= new PortsService(INTERNAL, this.toolboxTransport, this.api, this.id, (port) => this.auth.previewToken(port))
     return this.portsNamespace

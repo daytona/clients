@@ -1065,6 +1065,13 @@ class Sandbox:
 
     @property
     def ports(self) -> PortsService:
+        """Listening ports and preview URLs.
+
+        A URL that opens without any credential: ``ports.expose(port, public=True)``.
+        ``ports.preview_link(port)`` gives a private URL plus a token to send in
+        the ``X-Daytona-Preview-Token`` header. ``ports.signed_preview_link(port)``
+        gives a private, time-limited URL that carries a token.
+        """
         return PortsService(self._bridge.call_sync(lambda: self._impl.ports), self._bridge)
 
     @property

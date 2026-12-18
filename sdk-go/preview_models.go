@@ -59,7 +59,8 @@ type SignedPreviewLinkOptions struct {
 	ExpiresIn time.Duration
 }
 
-// SignedPreviewLink is a self-contained URL requiring no authentication header.
+// SignedPreviewLink is a private, time-limited URL that carries its own token,
+// so it needs no authentication header.
 type SignedPreviewLink struct {
 	// URL includes the signed token in its hostname.
 	URL string
