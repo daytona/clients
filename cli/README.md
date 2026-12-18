@@ -319,6 +319,14 @@ has no time limit while it keeps moving, and is retried, then fails (exit 8),
 once no bytes move for 60 seconds. `image create --ref` refuses empty or blank
 references locally.
 
+A directory context and a `sandbox cp -r` upload are archived file by file:
+each file is opened without following a symbolic link or blocking on a FIFO,
+and archived only when it is still the file the directory walk listed (same
+device and inode), with its size at that moment. A file replaced, removed, or
+turned into a link or FIFO while the directory is archived fails the command
+with `<path> changed while the directory was being archived`; keep the
+directory unchanged until the command finishes.
+
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import
 failures include the recorded build error and its code when available.

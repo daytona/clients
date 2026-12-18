@@ -16,6 +16,11 @@ import (
 
 var archiveBeforeRegularOpen func(target string)
 
+// archiveBeforeSourceOpen runs once the walk has listed a regular entry of a
+// directory being archived, just before the entry is opened (a test seam for
+// an entry replaced in between).
+var archiveBeforeSourceOpen func(current string)
+
 // archiveAfterParentPinned runs once a regular entry's parent directory is
 // open, just before the file is created in it (a test seam for swap races).
 var archiveAfterParentPinned func(target string)
@@ -55,8 +60,13 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", dir)
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", dir, err)
+	}
 	pr, pw := io.Pipe()
 	go func() {
+		defer root.Close()
 		tw := tar.NewWriter(pw)
 		err := WalkArchiveEntries(dir, filter, func(rel, current string, info os.FileInfo) error {
 			link := ""
@@ -82,17 +92,22 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 			if info.IsDir() {
 				header.Name += "/"
 			}
-			if err := tw.WriteHeader(header); err != nil {
-				return err
-			}
 			if info.IsDir() || link != "" {
-				return nil
+				return tw.WriteHeader(header)
 			}
-			file, err := os.Open(current)
+			file, size, err := openArchiveSource(root, rel, current, info)
 			if err != nil {
 				return err
 			}
-			_, err = io.Copy(tw, file)
+			header.Size = size
+			err = tw.WriteHeader(header)
+			if err == nil {
+				// Exactly the opened size: a file cut short since is refused,
+				// growth after the open is not read.
+				if _, err = io.CopyN(tw, file, size); errors.Is(err, io.EOF) {
+					err = archiveSourceChanged(current)
+				}
+			}
 			closeErr := file.Close()
 			if err == nil {
 				err = closeErr
@@ -106,6 +121,41 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 		_ = pw.CloseWithError(err)
 	}()
 	return pr, nil
+}
+
+// openArchiveSource opens the regular entry rel of root, which the walk
+// listed as info, for reading. The entry is opened without following a
+// symbolic link and without blocking on a FIFO, and the opened file must be
+// the regular file the walk listed (same device and inode): an entry
+// replaced since then is refused rather than read. size is the opened
+// file's size, the bytes the archive carries.
+func openArchiveSource(root *os.Root, rel, current string, info os.FileInfo) (*os.File, int64, error) {
+	if archiveBeforeSourceOpen != nil {
+		archiveBeforeSourceOpen(current)
+	}
+	file, err := openArchiveRegular(root, filepath.FromSlash(rel))
+	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return nil, 0, err
+		}
+		return nil, 0, errors.Join(archiveSourceChanged(current), err)
+	}
+	opened, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, 0, err
+	}
+	if !opened.Mode().IsRegular() || !os.SameFile(opened, info) {
+		_ = file.Close()
+		return nil, 0, archiveSourceChanged(current)
+	}
+	return file, opened.Size(), nil
+}
+
+// archiveSourceChanged is the error of an entry that is no longer the file
+// the walk listed.
+func archiveSourceChanged(current string) error {
+	return fmt.Errorf("%s changed while the directory was being archived; keep the directory unchanged until the command finishes", current)
 }
 
 // WalkArchiveEntries calls fn, in archive order, for every entry of dir the
