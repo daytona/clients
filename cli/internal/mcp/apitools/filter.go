@@ -9,19 +9,10 @@ import (
 	"strings"
 
 	"github.com/daytona/clients/cli/gen/mcp/apiindex"
+	"github.com/daytona/clients/cli/internal/mcp/credname"
 )
 
 type schemaSet []*apiindex.Schema
-
-func credentialName(name string) bool {
-	name = strings.ToLower(name)
-	for _, marker := range []string{"token", "signature", "password", "secret", "credential", "key", "url"} {
-		if strings.Contains(name, marker) {
-			return true
-		}
-	}
-	return false
-}
 
 func redacts(schema *apiindex.Schema) bool {
 	return schema.Redact || schema.WriteOnly || strings.EqualFold(schema.Format, "password")
@@ -56,7 +47,7 @@ func filterResponseNode(n *responseNode, declaring, possible schemaSet) int {
 				continue
 			}
 			possibleChildren, possiblyOpen := possible.property(name)
-			if (open || possiblyOpen) && credentialName(name) {
+			if (open || possiblyOpen) && credname.Matches(name) {
 				*child = responseNode{kind: '"', scalar: []byte(`"[redacted]"`)}
 				continue
 			}

@@ -76,7 +76,7 @@ func TestStructuredResultIsWithheldWhenItsCredentialCannotBeScrubbedAsJSON(t *te
 		StructuredContent: map[string]any{"count": 1234567890123},
 	}
 	// When
-	redactResult(ctx, call)
+	RedactResult(ctx, call)
 	// Then: the result is withheld as an error, and nothing carries the credential.
 	require.True(t, call.IsError)
 	require.Nil(t, call.StructuredContent)
@@ -92,7 +92,7 @@ func TestStructuredResultKeepsItsShapeWhenItsCredentialIsScrubbed(t *testing.T) 
 		StructuredContent: map[string]any{"message": "saw secret-token", "count": 12345678901234567},
 	}
 	// When
-	redactResult(ctx, call)
+	RedactResult(ctx, call)
 	// Then: the text and structure stay, with the credential replaced and the
 	// large integer kept as written.
 	require.False(t, call.IsError)
@@ -114,7 +114,7 @@ func TestStructuredResultIsScrubbedWhateverItsJSONEscapes(t *testing.T) {
 		},
 	}
 	// When
-	redactResult(ctx, call)
+	RedactResult(ctx, call)
 	// Then
 	raw, err := json.Marshal(call.StructuredContent)
 	require.NoError(t, err)
@@ -127,7 +127,7 @@ func TestStructuredResultIsWithheldWhenTwoKeysRedactToOne(t *testing.T) {
 	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
 	call := &mcp.CallToolResult{StructuredContent: map[string]any{"a-secret-token": 1, "a-[redacted]": 2}}
 	// When
-	redactResult(ctx, call)
+	RedactResult(ctx, call)
 	// Then
 	require.True(t, call.IsError)
 	require.Nil(t, call.StructuredContent)
@@ -143,9 +143,36 @@ func TestTextCopyOfAStructuredResultIsScrubbedWhateverItsJSONEscapes(t *testing.
 		StructuredContent: structured,
 	}
 	// When
-	redactResult(ctx, call)
+	RedactResult(ctx, call)
 	// Then: the JSON copy carries the scrubbed value, and other text is scrubbed.
 	require.False(t, call.IsError)
 	require.JSONEq(t, `{"echo":"[redacted]"}`, call.Content[0].(*mcp.TextContent).Text)
 	require.Equal(t, "note [redacted]", call.Content[1].(*mcp.TextContent).Text)
+}
+
+func TestRedactResultScrubsTheErrorCodeWithoutChangingASharedMetaMap(t *testing.T) {
+	// Given: a result whose error-code metadata holds the credential, in a
+	// map another result also holds.
+	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
+	shared := mcp.Meta{"com.daytona/error_code": "secret-token", "other": "kept"}
+	call := &mcp.CallToolResult{IsError: true, Meta: shared, Content: []mcp.Content{&mcp.TextContent{Text: "failed"}}}
+	// When
+	RedactResult(ctx, call)
+	// Then
+	require.Equal(t, "[redacted]", call.Meta["com.daytona/error_code"])
+	require.Equal(t, "kept", call.Meta["other"])
+	require.Equal(t, "secret-token", shared["com.daytona/error_code"])
+}
+
+func TestRedactResultScrubsTheErrorCodeOfASuccessfulResult(t *testing.T) {
+	// Given: a successful result whose error-code metadata holds the
+	// credential.
+	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
+	call := &mcp.CallToolResult{Meta: mcp.Meta{"com.daytona/error_code": "secret-token"},
+		Content: []mcp.Content{&mcp.TextContent{Text: "done"}}}
+	// When
+	RedactResult(ctx, call)
+	// Then: scrubbed too, and the result stays successful.
+	require.False(t, call.IsError)
+	require.Equal(t, "[redacted]", call.Meta["com.daytona/error_code"])
 }

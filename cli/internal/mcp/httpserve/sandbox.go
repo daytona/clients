@@ -304,6 +304,11 @@ func (h *Handler) sandboxServer(env sandboxtools.Env, results *server.ResultRele
 				return nil, err
 			}
 			switch value := result.(type) {
+			case *mcp.CallToolResult:
+				// The Daytona MCP's scrubbing, on every result, failed or not.
+				if value != nil {
+					server.RedactResult(ctx, value)
+				}
 			case *mcp.ListToolsResult:
 				// Never mutate the SDK's definitions slice.
 				filtered := make([]*mcp.Tool, 0, len(value.Tools))
