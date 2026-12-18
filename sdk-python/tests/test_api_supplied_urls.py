@@ -360,19 +360,14 @@ def _connect_and_close(url: str, options: dict[str, object]) -> None:
 
 
 class TestEventSocketsFollowNoRedirect:
-    def test_sync_client_is_built_without_handshake_redirects(
+    def test_sync_client_option_stops_at_a_handshake_redirect(
         self, recording_http_server: RecordingHttpServer, second_server: RecordingHttpServer
     ) -> None:
-        from daytona.internal import event_dispatcher
-
-        options = event_dispatcher._SYNC_WEBSOCKET_OPTIONS  # pyright: ignore[reportPrivateUsage]
-        assert options == {"websocket_extra_options": {"redirect_limit": 0}}
         _redirect(recording_http_server, f"{second_server.url.replace('http', 'ws')}/socket.io/")
-
         url = f"{recording_http_server.url.replace('http', 'ws')}/socket.io/"
 
-        # What python-engineio hands websocket-client: it stops at the redirect.
-        _connect_and_close(url, options["websocket_extra_options"])
+        # What python-engineio hands websocket-client from the dispatcher's options: it stops at the redirect.
+        _connect_and_close(url, {"redirect_limit": 0})
         assert len(recording_http_server.requests) == 1
         assert second_server.requests == []
 
@@ -396,6 +391,10 @@ class TestEventSocketsFollowNoRedirect:
             dispatcher.connect(timeout=1)
 
         assert built[0]["websocket_extra_options"] == {"redirect_limit": 0}
+        # The installed python-engineio takes the option and hands it to websocket-client.
+        monkeypatch.undo()
+        client = event_dispatcher.socketio.Client(**built[0])
+        assert client.eio.websocket_extra_options == {"redirect_limit": 0}
 
     async def test_async_sessions_refuse_a_handshake_redirect(
         self, recording_http_server: RecordingHttpServer, second_server: RecordingHttpServer

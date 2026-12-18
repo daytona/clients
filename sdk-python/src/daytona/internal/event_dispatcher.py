@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import asyncio
 import collections
-import inspect
 import logging
 import threading
 import time
@@ -20,15 +19,6 @@ import socketio
 from .http_client import refuse_redirects_trace_config
 
 logger = logging.getLogger(__name__)
-
-# The socket's auth token follows the handshake, so the sync client follows no handshake redirect
-# (websocket-client follows up to three by default). python-engineio releases without
-# websocket_extra_options cannot pass the option on.
-_SYNC_WEBSOCKET_OPTIONS: dict[str, Any] = (
-    {"websocket_extra_options": {"redirect_limit": 0}}
-    if "websocket_extra_options" in inspect.signature(cast(Callable[..., object], engineio.Client.__init__)).parameters
-    else {}
-)
 
 # Handler receives (event_name, raw_data).
 EventHandler = Callable[[str, Any], None]
@@ -622,7 +612,9 @@ class SyncEventDispatcher:
             reconnection_delay_max=30,
             logger=False,
             engineio_logger=False,
-            **_SYNC_WEBSOCKET_OPTIONS,
+            # The auth token follows the handshake, so no handshake redirect is followed
+            # (websocket-client follows up to three by default).
+            websocket_extra_options={"redirect_limit": 0},
         )
         with self._lock:
             self._sio = sio
