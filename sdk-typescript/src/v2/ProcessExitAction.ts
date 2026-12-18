@@ -3,10 +3,21 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+/*
+ * A sandbox's process exit action (`/sandboxes/{id}/process-exit-action`).
+ *
+ * Internal: not part of the public surface until the platform enables process
+ * exit actions. The calls take the sandbox's API transport and id instead of
+ * being `Sandbox` methods.
+ */
+
+import type { AxiosInstance } from 'axios'
 import type * as api from './gen/api-types.js'
+import { createDaytonaError } from './errors/DaytonaError.js'
 import { ProcessExitActionKind as KINDS, ProcessExitActionStatus as STATUSES } from './gen/api-enums.js'
 import { knownOrUnknown } from './knownValue.js'
 import { MAX_INT32, badRequest, headerText, optionKeys, snapshotOptions } from './options.js'
+import { pathSegment } from './pathSegment.js'
 import { checkResponse } from './responseFields.js'
 import type { ResponseFields } from './responseFields.js'
 
@@ -21,7 +32,7 @@ export type ProcessExitActionKind = 'delete' | 'stop' | 'pause'
  */
 export type ProcessExitActionStatus = 'unset' | 'armed' | 'fired' | 'unknown'
 
-/** Options of `sandbox.createProcessExitAction()`. */
+/** Options of `createProcessExitAction()`. */
 export interface CreateProcessExitActionOptions {
   /** The id of a process running in the sandbox (`ProcessInfo.pid` of a started process). */
   readonly pid: number
@@ -30,7 +41,7 @@ export interface CreateProcessExitActionOptions {
   readonly delaySeconds?: number
 }
 
-/** Options of `sandbox.cancelProcessExitAction()`. */
+/** Options of `cancelProcessExitAction()`. */
 export interface CancelProcessExitActionOptions {
   /**
    * The `id` of the action to cancel: only that action is cancelled, and
@@ -133,5 +144,93 @@ export function parseProcessExitAction(data: unknown): ProcessExitAction {
     ...(action !== undefined && { action: knownOrUnknown(action, KINDS), rawAction: action }),
     ...(delaySeconds !== undefined && { delaySeconds }),
     ...(wire.created_at != null && { createdAt: wire.created_at }),
+  })
+}
+
+function requireApi(api: AxiosInstance | undefined): AxiosInstance {
+  if (!api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
+  return api
+}
+
+/**
+ * Delete, stop or pause the sandbox when one of its processes exits
+ * (`POST /sandboxes/{id}/process-exit-action`).
+ *
+ * `pid` is the id of a process running in the sandbox (`ProcessInfo.pid` of
+ * a started process); `delaySeconds` waits that many whole seconds (0 to
+ * 86400) after it exits before the action runs. The action is armed with
+ * the client's credential, from outside the sandbox: nothing is placed
+ * inside it. A `delete` action also needs the permission to delete the
+ * sandbox. `stop` and `pause` need a persistent sandbox (`pause`: Linux,
+ * without volumes); on a sandbox with zero data retention they throw
+ * `FeatureNotEnabledError`.
+ *
+ * A sandbox holds one process exit action at a time: arming another throws
+ * `ConflictError` (cancel the current one first). The sandbox must be
+ * running; one that is not, or that does not support process exit actions
+ * yet, throws `ConflictError` too. A sandbox class without them (macOS), or
+ * `pause` outside Linux, throws `NotSupportedForClassError`, and a `pid`
+ * that is not a running process throws `BadRequestError`. The process is
+ * tracked by its identity, not its number: a later process that reuses the
+ * pid does not keep the action from firing. After `ServiceUnavailableError`
+ * the action may have been armed anyway: read it with
+ * `getProcessExitAction()` before arming again. @internal
+ */
+export async function createProcessExitAction(
+  api: AxiosInstance | undefined,
+  sandboxId: string,
+  options: CreateProcessExitActionOptions,
+): Promise<ProcessExitAction> {
+  const body = processExitActionBody(options)
+  const transport = requireApi(api)
+  const response = await transport.post<unknown>(`/sandboxes/${pathSegment(sandboxId, 'sandbox id')}/process-exit-action`, body)
+  return parseProcessExitAction(response.data)
+}
+
+/**
+ * Read the sandbox's process exit action (`GET /sandboxes/{id}/process-exit-action`).
+ * `status` is `unset` when none is armed, `armed` while the process runs or
+ * its delay has not elapsed, and `fired` once the action is being run. @internal
+ */
+export async function getProcessExitAction(api: AxiosInstance | undefined, sandboxId: string): Promise<ProcessExitAction> {
+  const transport = requireApi(api)
+  const response = await transport.get<unknown>(`/sandboxes/${pathSegment(sandboxId, 'sandbox id')}/process-exit-action`)
+  return parseProcessExitAction(response.data)
+}
+
+/**
+ * Cancel the sandbox's process exit action before it fires
+ * (`DELETE /sandboxes/{id}/process-exit-action`).
+ *
+ * Without `ifMatch` (omitted or `null`), the armed action is read first and
+ * cancelled; none armed throws `NotFoundError`. The read needs
+ * `read:sandboxes` too. With `ifMatch`, the action's `id` (from
+ * `createProcessExitAction()` or `getProcessExitAction()`), only that action
+ * is cancelled: another one armed since throws `PreconditionFailedError`
+ * (`STALE_PROCESS_EXIT_ACTION`) and stays armed, which can also happen
+ * without `ifMatch` when another action is armed between the read and the
+ * cancel. `ifMatch` must be a non-empty string of printable ASCII without
+ * leading or trailing spaces, or it throws `BadRequestError` before any
+ * request; the API answers any other id that is not an action id with
+ * `BadRequestError`.
+ *
+ * None armed throws `NotFoundError`; one that has already fired throws
+ * `ConflictError`. Cancelling a `delete` action, or one without `createdAt`,
+ * also needs the permission to delete the sandbox. @internal
+ */
+export async function cancelProcessExitAction(
+  api: AxiosInstance | undefined,
+  sandboxId: string,
+  options: CancelProcessExitActionOptions = {},
+): Promise<void> {
+  let ifMatch = cancelIfMatch(options)
+  const transport = requireApi(api)
+  if (ifMatch === undefined) {
+    const current = await getProcessExitAction(transport, sandboxId)
+    if (current.status === 'unset') throw createDaytonaError('the sandbox has no process exit action', 404, 'NOT_FOUND', 'SDK')
+    ifMatch = readIfMatch(current.id)
+  }
+  await transport.delete(`/sandboxes/${pathSegment(sandboxId, 'sandbox id')}/process-exit-action`, {
+    headers: { 'If-Match': ifMatch },
   })
 }
