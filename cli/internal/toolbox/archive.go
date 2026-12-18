@@ -128,9 +128,10 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 			}
 			return err
 		})
-		closeErr := tw.Close()
+		// On an error, end the stream without the tar trailer, so a reader
+		// that stops at the trailer still sees the error.
 		if err == nil {
-			err = closeErr
+			err = tw.Close()
 		}
 		_ = pw.CloseWithError(err)
 	}()
@@ -160,7 +161,9 @@ func newArchiveSource(root *os.Root) archiveSource {
 
 // open opens the regular entry rel, which the walk listed as info, for
 // reading. Its identity (device and inode, or volume and file index) is
-// kept from an lstat taken when the walk reports it, the entry is opened
+// kept from an lstat relative to the directory taken when the walk reports
+// it (sameWalkedEntry ties it to info where info carries an identity), the
+// entry is opened
 // without blocking on a FIFO and without leaving the directory, and the
 // opened file must be a regular file with that identity: an entry replaced,
 // removed, or turned into a link or a FIFO since then is refused rather
@@ -171,7 +174,7 @@ func (s archiveSource) open(rel, current string, info os.FileInfo) (*os.File, in
 	if err != nil {
 		return nil, 0, s.openError(current, err)
 	}
-	if !walked.Mode().IsRegular() || !os.SameFile(walked, info) {
+	if !walked.Mode().IsRegular() || !sameWalkedEntry(walked, info) {
 		return nil, 0, archiveSourceChanged(current)
 	}
 	if archiveBeforeSourceOpen != nil {
@@ -186,7 +189,7 @@ func (s archiveSource) open(rel, current string, info os.FileInfo) (*os.File, in
 		_ = file.Close()
 		return nil, 0, err
 	}
-	if !opened.Mode().IsRegular() || !os.SameFile(opened, walked) {
+	if !opened.Mode().IsRegular() || !sameOpenedFile(file, opened, walked) {
 		_ = file.Close()
 		return nil, 0, archiveSourceChanged(current)
 	}
@@ -194,6 +197,13 @@ func (s archiveSource) open(rel, current string, info os.FileInfo) (*os.File, in
 		archiveAfterSourceOpen(current)
 	}
 	return file, opened.Size(), nil
+}
+
+// sameUnidentifiedFile is the check of an opened file on a volume that
+// reports no file identity (a zero file index): the opened file has the
+// size and modification time of the entry the walk listed.
+func sameUnidentifiedFile(opened, walked os.FileInfo) bool {
+	return opened.Size() == walked.Size() && opened.ModTime().Equal(walked.ModTime())
 }
 
 // openError is the error of a failed lstat or open of current: the changed

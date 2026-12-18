@@ -28,3 +28,15 @@ func archiveEntryReplaced(err error) bool {
 	return errors.Is(err, fs.ErrNotExist) || errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EMLINK) ||
 		errors.Is(err, unix.ENOTDIR) || errors.Is(err, unix.ENXIO) || errors.Is(err, unix.EOPNOTSUPP)
 }
+
+// sameWalkedEntry reports whether walked, the lstat of an entry, is the file
+// the walk reported as info (itself an lstat).
+func sameWalkedEntry(walked, info os.FileInfo) bool {
+	return os.SameFile(walked, info)
+}
+
+// sameOpenedFile reports whether the opened file, whose fstat is opened, is
+// the entry the walk listed as walked.
+func sameOpenedFile(_ *os.File, opened, walked os.FileInfo) bool {
+	return os.SameFile(opened, walked)
+}

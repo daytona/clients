@@ -192,3 +192,77 @@ func TestArchiveSource_knowsTheRootsEscapeError(t *testing.T) {
 
 	require.NotNil(t, newArchiveSource(root).escapes)
 }
+
+func TestArchiveDirectory_archivesAnUntouchedDirectory(t *testing.T) {
+	dir, _ := archiveFixture(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "top.txt"), []byte("top"), 0o644))
+
+	rc, err := ArchiveDirectory(dir)
+	require.NoError(t, err)
+	data, err := io.ReadAll(rc)
+	_ = rc.Close()
+
+	require.NoError(t, err)
+	tr := tar.NewReader(bytes.NewReader(data))
+	contents := map[string]string{}
+	for {
+		header, err := tr.Next()
+		if err == io.EOF {
+			break
+		}
+		require.NoError(t, err)
+		body, err := io.ReadAll(tr)
+		require.NoError(t, err)
+		contents[header.Name] = string(body)
+	}
+	require.Equal(t, map[string]string{"sub/": "", "sub/kept.txt": strings.Repeat("k", len(outsideContent)), "top.txt": "top"}, contents)
+}
+
+func TestArchiveDirectory_endsAFailedArchiveWithoutTheTarTrailer(t *testing.T) {
+	dir, _ := archiveFixture(t)
+	archiveBeforeSourceOpen = func(current string) {
+		if filepath.Base(current) == "kept.txt" {
+			_ = os.Remove(current)
+		}
+	}
+	t.Cleanup(func() { archiveBeforeSourceOpen = nil })
+
+	rc, err := ArchiveDirectory(dir)
+	require.NoError(t, err)
+	defer rc.Close()
+	tr := tar.NewReader(rc)
+	for {
+		if _, err = tr.Next(); err != nil {
+			break
+		}
+	}
+
+	require.NotErrorIs(t, err, io.EOF, "a tar reader must see the failure, not a clean end of archive")
+	require.ErrorContains(t, err, filepath.Join(dir, "sub", "kept.txt")+" changed while the directory was being archived")
+}
+
+func TestSameUnidentifiedFile_comparesSizeAndModificationTime(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "f")
+	require.NoError(t, os.WriteFile(path, []byte("abc"), 0o644))
+	when := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	require.NoError(t, os.Chtimes(path, when, when))
+	walked, err := os.Lstat(path)
+	require.NoError(t, err)
+
+	same, err := os.Lstat(path)
+	require.NoError(t, err)
+	require.True(t, sameUnidentifiedFile(same, walked))
+
+	require.NoError(t, os.WriteFile(path, []byte("abcd"), 0o644))
+	require.NoError(t, os.Chtimes(path, when, when))
+	resized, err := os.Lstat(path)
+	require.NoError(t, err)
+	require.False(t, sameUnidentifiedFile(resized, walked))
+
+	require.NoError(t, os.WriteFile(path, []byte("xyz"), 0o644))
+	require.NoError(t, os.Chtimes(path, when, when.Add(time.Second)))
+	touched, err := os.Lstat(path)
+	require.NoError(t, err)
+	require.False(t, sameUnidentifiedFile(touched, walked))
+}
