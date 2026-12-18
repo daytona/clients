@@ -135,8 +135,9 @@ function previewTokenExpiry(token: string): string | undefined {
  * Choosing a preview helper:
  *
  * - A URL that opens **without any credential** (anyone who has it can open
- *   it, until the port is made private again): {@link PortsService.expose}
- *   with `{ public: true }`, then use the endpoint's `url`.
+ *   it, until the port is made private again, {@link PortsService.unexpose}
+ *   removes it, or the sandbox is deleted): {@link PortsService.expose} with
+ *   `{ public: true }`, then use the endpoint's `url`.
  * - A private URL plus a token your own code sends in the
  *   `X-Daytona-Preview-Token` header: {@link PortsService.previewLink}.
  * - A private URL that **carries a token in its hostname** and expires (60 s by
@@ -224,7 +225,8 @@ export class PortsService {
    *
    * `expose(port, { public: true })` is the way to get a URL that opens
    * **without any credential**: anyone who has `endpoint.url` can open it,
-   * until the port is made private again. Ports are private by default.
+   * until the port is made private again, {@link unexpose} removes it, or the
+   * sandbox is deleted. Ports are private by default.
    *
    * If the port is already exposed, returns the existing endpoint (updating its
    * visibility when `options.public` differs from the current value; the change

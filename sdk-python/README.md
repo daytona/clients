@@ -1884,13 +1884,19 @@ never preview ports: `expose()`, `preview_link()`, `signed_preview_link()` and
 `create_access_token(ports=...)` refuse them with `BadRequestError` before any
 request.
 
+A visibility change takes effect immediately on event delivery; at most 30 s
+if an event is missed.
+To skip the preview warning page when a headless browser opens a preview URL,
+send `{PREVIEW_WARNING_SKIP_HEADER: PREVIEW_WARNING_SKIP_HEADER_VALUE}` (both
+exported from `daytona.v2`) with its requests.
+
 Which preview helper to use:
 
 | You want | Call | The URL |
 |---|---|---|
-| A URL that opens without any credential | `expose(port, public=True)` | `endpoint.url`; anyone who has it can open it, until the port is made private again |
+| A URL that opens without any credential | `expose(port, public=True)` | `endpoint.url`; anyone who has it can open it, until the port is made private again, `unexpose(port)` removes it, or the sandbox is deleted |
 | A private URL your own code calls | `preview_link(port)` | `link.url`, with `link.token` sent in the `X-Daytona-Preview-Token` header |
-| A private URL for a browser or tool that cannot set headers | `signed_preview_link(port, expires_in_seconds=...)` | `link.url` carries a token in its hostname; anyone who holds it can open the port until `link.expires_at` (60 s by default) |
+| A private URL for a browser or tool that cannot set headers | `signed_preview_link(port, expires_in_seconds=...)` | `link.url` carries a token in its hostname; anyone who holds it can open the port until `link.expires_at` (60 s by default) or until `expire_signed_preview_links()` is called |
 
 ```python
 endpoint = sandbox.ports.expose(8080, public=True)
@@ -1903,11 +1909,7 @@ print(link.url)  # private: the URL carries a token, valid until link.expires_at
 A signed link is not credential-free: the URL is the credential. Ports are
 private by default, and `preview_link()` returns an empty token only for a port
 that is already public.
-A visibility change takes effect immediately on event delivery; at most 30 s
-if an event is missed.
-To skip the preview warning page when a headless browser opens a preview URL,
-send `{PREVIEW_WARNING_SKIP_HEADER: PREVIEW_WARNING_SKIP_HEADER_VALUE}` (both
-exported from `daytona.v2`) with its requests.
+
 `computer_use` needs a sandbox where desktop automation is available (an
 image with a desktop, where the platform offers it); elsewhere its calls raise
 `AddonUnavailableError` (503, `ADDON_UNAVAILABLE`). The

@@ -29,8 +29,9 @@ class PortsService:
     Choosing a preview helper:
 
     * A URL that opens **without any credential** (anyone who has it can open
-      it, until the port is made private again): :meth:`expose` with
-      ``public=True``, then use the endpoint's ``url``.
+      it, until the port is made private again, :meth:`unexpose` removes it,
+      or the sandbox is deleted): :meth:`expose` with ``public=True``, then
+      use the endpoint's ``url``.
     * A private URL plus a token your own code sends in the
       ``X-Daytona-Preview-Token`` header: :meth:`preview_link`.
     * A private URL that **carries a token in its hostname** and expires (60 s
@@ -81,8 +82,9 @@ class PortsService:
 
         ``expose(port, public=True)`` is the way to get a URL that opens
         **without any credential**: anyone who has ``endpoint.url`` can open
-        it, until the port is made private again. Ports are private by
-        default (``public=False``).
+        it, until the port is made private again, :meth:`unexpose` removes
+        it, or the sandbox is deleted. Ports are private by default
+        (``public=False``).
 
         If the port is already exposed, returns the existing endpoint (updating
         its visibility if ``public`` differs from the current value; the change
