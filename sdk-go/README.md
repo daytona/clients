@@ -608,12 +608,21 @@ lets the value reach any HTTPS host, including one that compromised code in
 the sandbox controls. A GB10 GPU sandbox takes no `Env` or `Secrets` yet.
 
 ```go
-_, err := client.Secrets().Set(ctx, "GITHUB_TOKEN", token, &daytona.SetSecretOptions{
+if _, err := client.Secrets().Set(ctx, "GITHUB_TOKEN", token, &daytona.SetSecretOptions{
 	AllowedDomains: []string{"api.github.com"},
-})
+}); err != nil {
+	return err
+}
 sandbox, err := client.Create(ctx, "py312", &daytona.CreateOptions{Secrets: []string{"GITHUB_TOKEN"}})
+if err != nil {
+	return err
+}
 // Code in the sandbox reads $GITHUB_TOKEN as usual; here the sandbox shell expands it:
 res, err := sandbox.Exec(ctx, `curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user`, nil)
+if err != nil {
+	return err
+}
+fmt.Println(res.ExitCode)
 ```
 
 `CreateOptions.Secrets` attaches project secrets by name;
