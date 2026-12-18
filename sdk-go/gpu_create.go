@@ -63,6 +63,8 @@ type CreateGPUOptions struct {
 	// Volumes attaches volumes.
 	Volumes []VolumeMount
 	// Env sets environment variables; nil omits it and an empty map sends {}.
+	// They are visible to all code in the sandbox: pass credentials for HTTPS
+	// APIs as Secrets instead, whose values never enter the sandbox.
 	Env map[string]string
 	// Resources requests CPU cores and MiB capacity; zero axes use defaults.
 	Resources *Resources

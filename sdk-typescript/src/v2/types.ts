@@ -721,6 +721,7 @@ export interface CreateSandboxOptions extends CreateRequestBaseOptions {
    */
   readonly desktop?: DesktopConfig
   readonly volumes?: readonly VolumeMount[]
+  /** Environment variables, visible to all code in the sandbox: pass credentials for HTTPS APIs as `secrets` instead, whose values never enter the sandbox. */
   readonly env?: Readonly<Record<string, string>>
   readonly resources?: Resources
   readonly cpuArch?: CpuArch
@@ -747,6 +748,7 @@ export interface CreateSandboxFromSnapshotOptions extends CreateRequestBaseOptio
 export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   /** Read-write disk volumes. Cannot be combined with `persistent: true`. */
   readonly volumes?: readonly VolumeMount[]
+  /** Environment variables, visible to all code in the sandbox: pass credentials for HTTPS APIs as `secrets` instead, whose values never enter the sandbox. */
   readonly env?: Readonly<Record<string, string>>
   /**
    * Project secret names or attachments with environment aliases, as on `create`.
@@ -806,6 +808,7 @@ export interface CreateGpuSandboxOptions extends CreateRequestBaseOptions {
    */
   readonly gpuCount?: number
   readonly volumes?: readonly VolumeMount[]
+  /** Environment variables, visible to all code in the sandbox: pass credentials for HTTPS APIs as `secrets` instead, whose values never enter the sandbox. */
   readonly env?: Readonly<Record<string, string>>
   readonly resources?: Resources
   readonly secrets?: readonly (string | SandboxSecretAttachment)[]
@@ -1305,6 +1308,7 @@ export interface ProcessStartOptions {
   /** Groups this process for `list({ tag })` and `killAll({ tag })`: a safe identifier (`[A-Za-z0-9._-]`, 1-128 characters, not `.` or `..`). */
   readonly tag?: string
   readonly cwd?: string
+  /** Extra environment variables, visible to all code in the sandbox: pass credentials for HTTPS APIs as project secrets instead. */
   readonly env?: Readonly<Record<string, string>>
   readonly user?: string
   readonly shell?: string

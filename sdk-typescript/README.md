@@ -675,7 +675,32 @@ console.log(labels)
 Use `sandbox.updateEnv(env, { unset })` to update the sandbox
 environment inherited by processes, PTYs and sessions started afterwards.
 Running processes are unchanged; `unset` removes only values previously set
-through `updateEnv()`, not image-defined environment variables.
+through `updateEnv()`, not image-defined environment variables. Environment
+variables are visible to all code in the sandbox: pass credentials for HTTPS
+APIs as [secrets](#secrets) instead.
+
+### Secrets
+
+Environment variables (`env` on the creates, `updateEnv()`, and the `env` of
+processes, sessions and interpreter contexts) are visible to all code in the
+sandbox, and to anything that code logs or uploads. For a credential the
+sandbox's code sends to an HTTPS API, use a project secret instead:
+`daytona.v2.secrets.set()` stores the value (write-only: it is never returned)
+with the hosts it may be sent to, and the `secrets` create option attaches it
+to a sandbox under an environment variable of the same name. That variable
+holds a placeholder: Daytona puts the real value in its place only in outbound
+HTTPS requests to the secret's allowed domains, so the value never enters the
+sandbox. Plain HTTP requests and other hosts do not get it.
+
+```ts
+await daytona.v2.secrets.set('GITHUB_TOKEN', token, { allowedDomains: ['api.github.com'] })
+const sandbox = await daytona.v2.create('py312', { secrets: ['GITHUB_TOKEN'] })
+// Code in the sandbox uses $GITHUB_TOKEN as usual:
+await sandbox.exec('curl -H "Authorization: Bearer $GITHUB_TOKEN" https://api.github.com/user')
+```
+
+On a running Linux sandbox, `sandbox.replaceSecrets()` changes the attached
+secrets (see [Surface overview](#surface-overview)).
 
 ### Secret search
 
@@ -1773,6 +1798,8 @@ a lone surrogate, in
 `create*({ env })` and `updateEnv()` alike. `updateEnv()` refuses reserved `DAYTONA_*` names in the keys it sets or
 unsets too (`DAYTONA_SANDBOX_ID`, for one), by the sandbox's own list, which
 differs from the create's: it accepts `DAYTONA_SANDBOX_TOKEN`, for one.
+All code in the sandbox can read its environment, so pass credentials for
+HTTPS APIs as [secrets](#secrets) rather than `env`.
 
 ### Telemetry from code in a sandbox
 

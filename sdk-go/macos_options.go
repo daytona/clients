@@ -47,6 +47,8 @@ type CreateMacOSOptions struct {
 	// Volumes attaches disk volumes; the API refuses these with Persistent true.
 	Volumes []VolumeMount
 	// Env sets environment variables; nil omits it and an empty map sends {}.
+	// They are visible to all code in the sandbox: pass credentials for HTTPS
+	// APIs as Secrets instead, whose values never enter the sandbox.
 	Env map[string]string
 	// Secrets attaches project secret names; nil omits it and an empty slice sends [].
 	// It cannot accompany SecretAttachments.

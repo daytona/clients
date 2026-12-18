@@ -275,7 +275,9 @@ class Daytona:
         forward proxy where outbound proxy support is enabled.
 
         ``secrets`` accepts project secret names or :class:`SandboxSecretAttachment`
-        objects with ``name`` and an optional ``env`` alias.
+        objects with ``name`` and an optional ``env`` alias. ``env`` values are
+        visible to all code in the sandbox; pass credentials for HTTPS APIs as
+        secrets, whose values never enter the sandbox.
 
         Creating Linux sandboxes requires Linux access enabled for the organization.
         Otherwise a caller holding ``write:sandboxes`` gets

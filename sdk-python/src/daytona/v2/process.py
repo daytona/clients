@@ -944,6 +944,8 @@ class AsyncProcessService:
         :param argv: Argument vector for shell-free execution.
         :param cwd: Working directory inside the sandbox.
         :param env: Extra environment variables merged into the process environment.
+            They are visible to all code in the sandbox; pass credentials for
+            HTTPS APIs as project secrets instead.
         :param shell: Shell binary to use (e.g. ``"bash"``); overrides auto-detection.
         :param stdin: ``"open"`` keeps stdin open for ``handle.write_stdin()``;
             ``"closed"`` (default) gives the process an empty stdin.
@@ -1080,6 +1082,8 @@ class AsyncProcessService:
         :param argv: Argument vector for shell-free execution.
         :param cwd: Working directory inside the sandbox.
         :param env: Extra environment variables merged into the process environment.
+            They are visible to all code in the sandbox; pass credentials for
+            HTTPS APIs as project secrets instead.
         :param shell: Shell binary to use (e.g. ``"bash"``); overrides auto-detection.
         :param timeout: Caller wait budget in seconds. Omit to wait until the process
             ends. Does not kill the process on expiry.

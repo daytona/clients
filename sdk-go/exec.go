@@ -16,6 +16,8 @@ type ExecOptions struct {
 	// sandbox's working directory.
 	Cwd string
 	// Env adds environment variables. Nil omits env; an empty non-nil map sends {}.
+	// They are visible to all code in the sandbox: pass credentials for HTTPS
+	// APIs as project secrets instead.
 	Env map[string]string
 	// User overrides the OS user.
 	User string

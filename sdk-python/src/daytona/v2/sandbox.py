@@ -915,6 +915,8 @@ class AsyncSandbox:
         :param argv: Argument vector for shell-free execution.
         :param cwd: Working directory inside the sandbox.
         :param env: Extra environment variables merged into the process environment.
+            They are visible to all code in the sandbox; pass credentials for
+            HTTPS APIs as project secrets instead.
         :param shell: Shell binary to use (e.g. ``"bash"``); overrides auto-detection.
         :param timeout: Caller wait budget in seconds. Omit to wait until the process
             ends. Does not kill the process; use ``execution_timeout`` for that.
@@ -1114,7 +1116,8 @@ class AsyncSandbox:
         environment. Running processes and already-running session kernels keep
         their current environment unchanged. ``unset`` removes only values
         previously set through ``update_env()``; image-level environment entries
-        remain untouched.
+        remain untouched. Environment variables are visible to all code in the
+        sandbox; pass credentials for HTTPS APIs as project secrets instead.
         """
         await self._require_toolbox().send(
             RequestSpec(
