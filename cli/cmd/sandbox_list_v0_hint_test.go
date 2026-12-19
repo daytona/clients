@@ -65,6 +65,7 @@ func TestSandboxList_emptyWithV0SandboxesHintsOnStderr(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, stdout)
 	require.Equal(t, v0SandboxesHint+"\n", stderr)
+	require.Contains(t, stderr, "brew install daytonaio/cli/daytona@0")
 }
 
 func TestSandboxList_emptySearchPageHintsOnStderr(t *testing.T) {

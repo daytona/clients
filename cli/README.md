@@ -82,7 +82,8 @@ profile, its "not logged in" error and `whoami` mention it when they find the
 listed with the 0.x CLI (`daytona-v0 sandbox list`). When an unfiltered
 `sandbox list` finds no Daytona v2 sandboxes in this project and the
 organization still has sandboxes on Daytona v0, it says so on stderr, naming
-`daytona-v0 sandbox list` and the API route `GET /migration/v0/sandboxes`;
+`daytona-v0 sandbox list` with its Homebrew install command and the API route
+`GET /migration/v0/sandboxes`;
 `--quiet` hides the note. The check works only with a credential of the
 organization's `default` project and is skipped silently otherwise.
 

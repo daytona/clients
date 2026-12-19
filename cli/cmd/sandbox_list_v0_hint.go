@@ -11,6 +11,7 @@ import (
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
+	"github.com/daytona/clients/cli/internal/app"
 )
 
 // v0HintTimeout bounds the Daytona v0 check after an empty `sandbox list`.
@@ -19,7 +20,7 @@ var v0HintTimeout = 5 * time.Second
 // v0HintMaxPages bounds the pages of the Daytona v0 list the check reads.
 const v0HintMaxPages = 5
 
-const v0SandboxesHint = "note: no Daytona v2 sandboxes in this project, but this organization still has sandboxes on Daytona v0. List them with `daytona-v0 sandbox list`, or see which ones can be imported with the API route `GET /migration/v0/sandboxes`."
+const v0SandboxesHint = "note: no Daytona v2 sandboxes in this project, but this organization still has sandboxes on Daytona v0. List them with the 0.x CLI, `daytona-v0 sandbox list` (" + app.LegacyCLIInstall + "), or see which ones can be imported with the API route `GET /migration/v0/sandboxes`."
 
 // hasV0Sandboxes reports whether the organization still has Daytona v0
 // sandboxes. Any failure reads as false: the migration routes answer only a

@@ -111,6 +111,9 @@ func (a *App) WithLegacyConfigHint(hint string) string {
 	return hint
 }
 
+// LegacyCLIInstall says where the 0.x CLI, available as `daytona-v0`, comes from.
+const LegacyCLIInstall = "Homebrew: `brew install daytonaio/cli/daytona@0`"
+
 // LegacyConfigHint points at the 0.x CLI when this CLI has no saved profile
 // and the 0.x CLI's config.json exists, and is empty otherwise. Profile
 // selection does not change: the 0.x file is never read.
@@ -126,7 +129,7 @@ func (a *App) LegacyConfigHint() string {
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("found the 0.x CLI's configuration (%s), which this CLI does not read; the 0.x CLI is available as `daytona-v0` (Homebrew: `brew install daytonaio/cli/daytona@0`)", path)
+	return fmt.Sprintf("found the 0.x CLI's configuration (%s), which this CLI does not read; the 0.x CLI is available as `daytona-v0` ("+LegacyCLIInstall+")", path)
 }
 
 // Credential returns the bearer for this invocation.
