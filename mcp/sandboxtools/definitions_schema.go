@@ -42,13 +42,17 @@ func countSchema(description string) *jsonschema.Schema {
 	return &jsonschema.Schema{Type: "integer", Description: description, Minimum: jsonschema.Ptr(0.0)}
 }
 
+// pathSchema has no pattern: parsePath refuses control, format and line-break
+// characters, and a pattern for them needs \p{…} classes that some JSON Schema
+// validators can't compile.
 func pathSchema() *jsonschema.Schema {
 	return &jsonschema.Schema{
 		Type: "string",
-		Description: "Absolute path or relative to the working directory; no control or format characters. " +
+		Description: "Absolute path or relative to the working directory; " +
+			"no control, format or line-break characters. " +
 			"Linux uses image WORKDIR, else user home; WORKDIR / and /root count as unset; " +
 			"HOME without WORKDIR is used. macOS uses user home; Windows uses the daemon's working directory.",
-		MinLength: jsonschema.Ptr(1), MaxLength: jsonschema.Ptr(4096), Pattern: "^[^\\p{Cc}\\p{Cf}\u2028\u2029]+$",
+		MinLength: jsonschema.Ptr(1), MaxLength: jsonschema.Ptr(4096),
 	}
 }
 
