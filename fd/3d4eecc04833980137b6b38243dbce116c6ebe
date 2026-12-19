@@ -1,0 +1,78 @@
+cli/internal/mcp/server/options.go
+  s_f165ae265d3292::t_7c646ff4fee2e3 54-55
+  s_f165ae265d3292::t_64e69bb45aeee3 31-34
+  s_f165ae265d3292::t_7e512419c8c6d5 35-36
+cli/internal/mcp/httpserve/query_test.go
+  s_f165ae265d3292::t_a23c65480f0c6b 73-79
+  s_f165ae265d3292::t_5a36c6c0d78bd3 24-28
+cli/internal/mcp/tools/create.go
+  s_f165ae265d3292::t_56ff6909ef8a16 146-150
+cli/internal/mcp/server/server.go
+  s_f165ae265d3292::t_fd6834f2a13165 64
+  s_f165ae265d3292::t_4344d8a1bab8ef 88
+  s_f165ae265d3292::t_e7610e0d1a517f 31-36
+cli/internal/mcp/httpserve/handler_test.go
+  s_f165ae265d3292::t_3caedf35d11058 82-83
+  s_f165ae265d3292::t_d08cef740f165c 153-174
+cli/internal/mcp/tools/list.go
+  s_f165ae265d3292::t_f611e4b5f8feeb 119-123
+cli/internal/mcp/httpserve/query.go
+  s_f165ae265d3292::t_b9371d6f01ffb4 42
+  s_f165ae265d3292::t_ac398cbcf355ba 96-101
+  s_f165ae265d3292::t_001141126af655 55-63
+  s_f165ae265d3292::t_cfda10028261a8 20-21
+cli/internal/mcp/httpserve/mcp.go
+  s_f165ae265d3292::t_d534103c9eed65 103
+cli/internal/mcp/server/instructions.go
+  s_f165ae265d3292::t_db7ddb51a56ed5 7-11
+  s_f165ae265d3292::t_52ee0c2ae6265d 17,19
+cli/cmd/mcp_test.go
+  s_f165ae265d3292::t_304be76c398b40 103-104
+cli/README.md
+  s_f165ae265d3292::t_5eaaf9ab5379b4 775
+  s_f165ae265d3292::t_2e769b19ba2ffc 727-731
+  s_f165ae265d3292::t_11ba69a81337c3 892-893
+  s_f165ae265d3292::t_31a00e3ea1663f 795-796
+cli/internal/mcp/tools/create_policy_test.go
+  s_f165ae265d3292::t_d6cd12526ce8b1 8
+  s_f165ae265d3292::t_60b3bfe946890d 136-169
+cli/internal/mcp/server/middleware.go
+  s_f165ae265d3292::t_679c69b8bf0a9c 51-53
+cli/internal/mcp/server/configuration_test.go
+  s_f165ae265d3292::t_7378b0b0a1946f 48-77
+cli/internal/mcp/server/modes_test.go
+  s_f165ae265d3292::t_0f39b57478929d 8
+  s_f165ae265d3292::t_5b517bc86c4b47 173-177
+  s_f165ae265d3292::t_311073cd0ecf84 191-211
+  s_f165ae265d3292::t_18314c89cc728c 121-125,130
+cli/cmd/mcp.go
+  s_f165ae265d3292::t_d9e2043a7ae636 40
+  s_f165ae265d3292::t_2b1fea56526650 61
+  s_f165ae265d3292::t_07c6fd9b31b50e 81
+cli/internal/mcp/tools/runtime.go
+  s_f165ae265d3292::t_b0b535853f524f 32-35
+  s_f165ae265d3292::t_f3406fd8668547 36-38
+docs/adr/0007-mcp-server.md
+  s_f165ae265d3292::t_c6f2ddef832c47 57-62
+  s_f165ae265d3292::t_cef217df731670 133
+changelog.d/mcp-api-opt-out.added.md
+  s_f165ae265d3292::t_c15dfd92e2de3b 1-6
+cli/internal/mcp/server/testdata/project-no-api.json
+  s_f165ae265d3292::t_9c0188e495a646 1-1096
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "fd3d4eecc04833980137b6b38243dbce116c6ebe",
+  "prompts": {},
+  "sessions": {
+    "s_f165ae265d3292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37aa1b6ffe7m3zHh7yL0raqA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}

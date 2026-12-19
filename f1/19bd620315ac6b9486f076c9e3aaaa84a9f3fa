@@ -1,0 +1,81 @@
+changelog.d/cli-project-name-search.changed.md
+  s_5f1c6a65c8e292::t_38dde6616f4592 1-10
+changelog.d/cli-project-search.added.md
+  s_5f1c6a65c8e292::t_5a753b06a2a034 1-9
+changelog.d/cli-service-account-org-key-commands.changed.md
+  s_5f1c6a65c8e292::t_174abde2632ef3 1-7
+changelog.d/cli-service-account-org-keys.added.md
+  s_5f1c6a65c8e292::t_fcaf0edef532df 1-9
+cli/README.md
+  s_5f1c6a65c8e292::t_3af50c56d53f93 88-101,577-623,722,727-728,1386,1623-1625
+cli/cmd/auth_login_command.go
+  s_5f1c6a65c8e292::t_0a39a646e759ae 42-45
+cli/cmd/blank_args_test.go
+  s_5f1c6a65c8e292::t_12ca3a618d5e09 105,132
+cli/cmd/command_more_test.go
+  s_5f1c6a65c8e292::t_7819a7fe311437 87
+cli/cmd/key.go
+  s_5f1c6a65c8e292::t_faf54689a8cb3a 13,37-43,47-49
+cli/cmd/key_helpers.go
+  s_5f1c6a65c8e292::t_7fad8f48b2241d 33-38,44,47,54,57
+cli/cmd/key_scaffold.go
+  s_5f1c6a65c8e292::t_d802d03b767847 21-30,42,44-62,68-70,75,84,88-93,104,120-121,123-130,135-146,167-169,182,184-188,204-226
+cli/cmd/login_only.go
+  s_5f1c6a65c8e292::t_3c469423ea6a08 24-28,30-31,81-85,140-156,158-160,162,164,167-196
+cli/cmd/login_only_test.go
+  s_5f1c6a65c8e292::t_a97705ee54c7a2 12,30-31,34,79,83,184,189,214,217-237,293-295,309-312,403,409-412,415,465
+cli/cmd/orgkey.go
+  s_5f1c6a65c8e292::t_ba7c06b9f31d55 8-11,17,19,24-25,28,33,36-37,41-43,45-78,80-81,83-92,96-212
+cli/cmd/orgkey_test.go
+  s_5f1c6a65c8e292::t_20101894912a7c 1-361
+cli/cmd/project.go
+  s_5f1c6a65c8e292::t_92261f0a65090f 41,67,115,129,133-140
+cli/cmd/project_lookup.go
+  s_5f1c6a65c8e292::t_55e7283ed51dbe 34,47-49,53
+cli/cmd/project_search.go
+  s_5f1c6a65c8e292::t_8eb5faf22477d6 1-197
+cli/cmd/project_search_test.go
+  s_5f1c6a65c8e292::t_0789b5fdab0b0c 1-288
+cli/gen/api/types.gen.go
+  s_5f1c6a65c8e292::t_6512b0422fde94 4993
+cli/gen/mcp/apiindex/index.json
+  s_5f1c6a65c8e292::t_76fe6ead9f9b12 3152,3892,5230-5427,6488,6490,6492-6503,6505,6508-6525,6527,6529-6530,6534-6538,6542-6546,6548-6622,6624-6631,6634-6638,6642-6643,9566-9821
+cli/hack/mcpgen/classification.json
+  s_5f1c6a65c8e292::t_a94a442b6ef34f 29,78
+cli/internal/app/clients.go
+  s_5f1c6a65c8e292::t_49857d21e57e0d 61-95
+cli/internal/auth/session.go
+  s_5f1c6a65c8e292::t_b2d9c5be41030c 84-86,94-102
+cli/internal/input/request_fields_gen.go
+  s_5f1c6a65c8e292::t_c1cf568f16dd23 21-42,59,109-130,146,229-251,268
+cli/internal/mgmt/client_keys.go
+  s_5f1c6a65c8e292::t_499b43d13e51f7 45-61
+cli/internal/mgmt/project_search.go
+  s_5f1c6a65c8e292::t_9abb5401dd7d77 1-139
+cli/internal/mgmt/project_search_test.go
+  s_5f1c6a65c8e292::t_74ee231d3f6c12 1-94
+contract/api-openapi.json
+  s_5f1c6a65c8e292::t_be526a613e61fa 5954
+sdk-go/internal/gen/api/models.gen.go
+  s_5f1c6a65c8e292::t_6f04041ae0d4f4 4993
+sdk-python/src/daytona/v2/_gen/api/models/mac_reservation_list_item.py
+  s_5f1c6a65c8e292::t_1a4093a00cf01f 66
+sdk-typescript/src/v2/gen/api.ts
+  s_5f1c6a65c8e292::t_a4814ac3d4c475 6407
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f119bd620315ac6b9486f076c9e3aaaa84a9f3fa",
+  "prompts": {},
+  "sessions": {
+    "s_5f1c6a65c8e292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d77293553ffe34gxiqXthjZzNt",
+        "model": "claude-opus-5-5-fast"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

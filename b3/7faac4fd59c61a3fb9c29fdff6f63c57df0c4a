@@ -1,0 +1,45 @@
+cli/internal/regions/regions.go
+  s_72bc98c8d323db::t_3f173ddc3dc76c 14,80-90,94-96,101,104-113,116-139,145-163
+  s_72bc98c8d323db::t_2759469b5afda0 164
+cli/internal/workload/resolve_name_test.go
+  s_72bc98c8d323db::t_709a1ebf2addc6 1-232
+cli/internal/workload/workload_test.go
+  s_72bc98c8d323db::t_709a1ebf2addc6 48-49,57
+cli/internal/regions/regions_test.go
+  s_72bc98c8d323db::t_0d8dbfff80310b 48
+  s_72bc98c8d323db::t_753c9b55ba6c75 209,215,235,242
+  s_72bc98c8d323db::t_bc02454db13fff 23-35,44-47,49-63,66-73
+cli/cmd/sandbox_port_test.go
+  s_72bc98c8d323db::t_43a45707703f16 33,36-37,57
+cli/internal/mcp/creds/apikey_regional_test.go
+  s_72bc98c8d323db::t_43a45707703f16 27,29-30,63
+cli/internal/workload/sandbox.go
+  s_72bc98c8d323db::t_7c9663b3f4bbc5 8,37-51,67-77,175-246
+  s_72bc98c8d323db::t_d889e396bab8d7 247
+cli/README.md
+  s_72bc98c8d323db::t_919014cff6106a 156-163
+changelog.d/cli-sandbox-name-with-hyphen.fixed.md
+  s_72bc98c8d323db::t_3606c242cbb733 1-10
+cli/internal/mcp/tools/runtime.go
+  s_72bc98c8d323db::t_29faf0e4018b86 61
+cli/internal/mcp/creds/cache_catalog_test.go
+  s_72bc98c8d323db::t_e237888497d3b1 38-40,53,63
+cli/internal/mcp/creds/cache_sandbox.go
+  s_72bc98c8d323db::t_29faf0e4018b86 114
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b37faac4fd59c61a3fb9c29fdff6f63c57df0c4a",
+  "prompts": {},
+  "sessions": {
+    "s_72bc98c8d323db": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d76ccbabcffeuyWjC3EI7BK488",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

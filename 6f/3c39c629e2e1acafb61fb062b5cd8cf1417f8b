@@ -1,0 +1,146 @@
+sdk-python/src/daytona/_async/sandbox.py
+  s_7fd747166fea4b::t_2ed96a9669e1a5 151,608
+  s_7fd747166fea4b::t_6927e9912daa0f 68
+  s_7fd747166fea4b::t_4eea4c731a28c5 892,929
+sdk-typescript/src/__tests__/Daytona.test.ts
+  s_7fd747166fea4b::t_33fb387448ca0a 850-868
+sdk-python/src/daytona/_utils/stream.py
+  s_7fd747166fea4b::t_a6a18fa692b620 18,68,70,72-73
+  s_7fd747166fea4b::t_222351b5e36607 17,58
+sdk-python/src/daytona/_utils/file_url_signing.py
+  s_7fd747166fea4b::t_7418341c453796 42,53
+  s_7fd747166fea4b::t_4eea4c731a28c5 13
+sdk-python/src/daytona/_async/snapshot.py
+  s_7fd747166fea4b::t_14e0350e2b569b 19,196
+sdk-go/pkg/daytona/code_interpreter.go
+  s_7fd747166fea4b::t_1e86c5ca531ff2 144-148
+sdk-ruby/lib/daytona/snapshot_service.rb
+  s_7fd747166fea4b::t_e20592f73d8644 272
+  s_7fd747166fea4b::t_be297e9a07fb53 18-19,25
+  s_7fd747166fea4b::t_88a43ecc2ff3c2 20
+sdk-python/src/daytona/_sync/snapshot.py
+  s_7fd747166fea4b::t_14e0350e2b569b 18,191
+artifacts/sdk-docs/ruby-sdk/snapshot.mdx
+  s_7fd747166fea4b::t_0b14dbfbbaaae8 15,25-26
+sdk-ruby/lib/daytona/sandbox.rb
+  s_7fd747166fea4b::t_a9e9bd59ac19d2 1118,1124,1132-1144,1147,1149-1155
+  s_7fd747166fea4b::t_e20592f73d8644 620,649,1156
+sdk-python/src/daytona/_utils/api_supplied_url.py
+  s_7fd747166fea4b::t_6376197c49053f 38
+  s_7fd747166fea4b::t_b1bb5085d7fc28 1-37,39-59,66-76
+  s_7fd747166fea4b::t_2ed96a9669e1a5 60-65
+sdk-ruby/lib/daytona/api_supplied_url.rb
+  s_7fd747166fea4b::t_88a43ecc2ff3c2 30
+  s_7fd747166fea4b::t_4f65dba6b2a9a6 1-29,31-92
+sdk-python/src/daytona/internal/shared_session.py
+  s_7fd747166fea4b::t_222351b5e36607 13-14,136
+sdk-python/src/daytona/_sync/daytona.py
+  s_7fd747166fea4b::t_14e0350e2b569b 35,627
+sdk-python/src/daytona/internal/event_dispatcher.py
+  s_7fd747166fea4b::t_b5162e3418d574 29
+  s_7fd747166fea4b::t_b1bbb1ad09208b 20-21
+  s_7fd747166fea4b::t_f82a23bd810762 24-26
+  s_7fd747166fea4b::t_6ed9b0f1ede151 8,27-28,30-32,625
+  s_7fd747166fea4b::t_96e95347f6b2d9 71-73
+sdk-python/src/daytona/internal/http_client.py
+  s_7fd747166fea4b::t_222351b5e36607 12-14,130-148
+sdk-ruby/spec/daytona/api_supplied_url_spec.rb
+  s_7fd747166fea4b::t_e512867a9a1e16 126
+  s_7fd747166fea4b::t_88a43ecc2ff3c2 185-186
+  s_7fd747166fea4b::t_a24fc540df8935 1-121,124-125,127-184,187-202,204-227
+  s_7fd747166fea4b::t_64be0e2ed3bacc 122-123,203
+sdk-python/src/daytona/_async/daytona.py
+  s_7fd747166fea4b::t_14e0350e2b569b 47,756
+sdk-python/tests/test_daytona.py
+  s_7fd747166fea4b::t_de11b792361855 226,245
+sdk-typescript/src/utils/ApiSuppliedUrl.ts
+  s_7fd747166fea4b::t_83542be1ffd717 95-96
+  s_7fd747166fea4b::t_6deaeac9cfae13 30-32
+  s_7fd747166fea4b::t_6db9c0975dfa77 11-18,50
+  s_7fd747166fea4b::t_d4fd7f25255f53 1-10,19-29,33-49,51-94,97-135
+sdk-typescript/src/Process.ts
+  s_7fd747166fea4b::t_a49376e53b7ca7 22,446-447,497-498,610-611,687
+sdk-typescript/src/Sandbox.ts
+  s_7fd747166fea4b::t_4bc4ed0a1a67c9 405
+  s_7fd747166fea4b::t_5f6f5ae37462ba 66-72,406-408,1475-1477,1509-1511,2072-2073
+sdk-go/pkg/daytona/api_supplied_url_test.go
+  s_7fd747166fea4b::t_5e172042d633d2 1-187,189-205,207-229
+  s_7fd747166fea4b::t_64be0e2ed3bacc 188,206
+sdk-go/pkg/errors/errors.go
+  s_7fd747166fea4b::t_90ab5e4b8f0fc2 343-349
+sdk-python/tests/test_async_daytona.py
+  s_7fd747166fea4b::t_a0e73d862339e7 545,566
+sdk-ruby/lib/daytona/sandbox_nodes.rb
+  s_7fd747166fea4b::t_a9e9bd59ac19d2 146-148
+  s_7fd747166fea4b::t_88a43ecc2ff3c2 145
+sdk-typescript/src/__tests__/ApiSuppliedUrl.server.test.ts
+  s_7fd747166fea4b::t_d3f47fd12af5da 222-224,266
+  s_7fd747166fea4b::t_b0b2abbe25f1d6 141,151,184-191
+  s_7fd747166fea4b::t_6db9c0975dfa77 208-209,270
+  s_7fd747166fea4b::t_6deaeac9cfae13 180-181,193
+  s_7fd747166fea4b::t_80c6e6181b0277 1-140,142-150,152-158,160-179,182-183,192,194-207,210-221,225-247,249-263,265,267-269,271-277
+  s_7fd747166fea4b::t_64be0e2ed3bacc 159,248,264
+sdk-typescript/src/CodeInterpreter.ts
+  s_7fd747166fea4b::t_a49376e53b7ca7 22,82
+  s_7fd747166fea4b::t_7e2f4a772fda44 83
+sdk-go/pkg/daytona/client.go
+  s_7fd747166fea4b::t_d3cfd24b0b408d 347,349-350,357,382-384
+sdk-go/pkg/daytona/api_supplied_url.go
+  s_7fd747166fea4b::t_7f17b781ffd9d9 1-115
+sdk-typescript/src/FileSystem.ts
+  s_7fd747166fea4b::t_a49376e53b7ca7 844,848
+  s_7fd747166fea4b::t_c3ac757652c149 23
+sdk-go/pkg/daytona/file_transfer.go
+  s_7fd747166fea4b::t_d3cfd24b0b408d 58-60,68,210
+  s_7fd747166fea4b::t_083418739ec6a8 172-174
+sdk-ruby/lib/daytona/sdk.rb
+  s_7fd747166fea4b::t_a9e9bd59ac19d2 20
+sdk-python/src/daytona/internal/toolbox_api_client_proxy.py
+  s_7fd747166fea4b::t_3d84229c3d4a2d 12,21-23,38,41,78
+sdk-typescript/src/SandboxNode.ts
+  s_7fd747166fea4b::t_567e701d37bd6b 18
+  s_7fd747166fea4b::t_5f6f5ae37462ba 92-95,144
+sdk-typescript/src/Snapshot.ts
+  s_7fd747166fea4b::t_8b66a1012ea9ca 12,251,254
+sdk-python/src/daytona/_sync/sandbox.py
+  s_7fd747166fea4b::t_4eea4c731a28c5 915-922,952-959
+  s_7fd747166fea4b::t_6927e9912daa0f 70
+  s_7fd747166fea4b::t_2ed96a9669e1a5 168,634
+sdk-ruby/lib/daytona/daytona.rb
+  s_7fd747166fea4b::t_be297e9a07fb53 66-67
+  s_7fd747166fea4b::t_e20592f73d8644 476
+sdk-python/tests/test_api_supplied_urls.py
+  s_7fd747166fea4b::t_f82a23bd810762 351-352,362-371,373,376-377,382-395,397-414
+  s_7fd747166fea4b::t_d748d135f43626 325
+  s_7fd747166fea4b::t_98f00b65f8a1da 148,201-206,250-252
+  s_7fd747166fea4b::t_a404995293bdbb 353-361,372,374-375,378-381
+  s_7fd747166fea4b::t_855cd6c751f984 1-147,149-200,207-249,253-324,326-350
+  s_7fd747166fea4b::t_3027f6c3bdde0b 396
+sdk-go/pkg/daytona/process.go
+  s_7fd747166fea4b::t_1e86c5ca531ff2 651-654,750-753,1097-1100,1188-1191
+sdk-typescript/src/__tests__/Snapshot.test.ts
+  s_7fd747166fea4b::t_f3cbf4152fc308 262-295,300-308
+  s_7fd747166fea4b::t_b0b2abbe25f1d6 296-299
+sdk-go/pkg/daytona/sandbox.go
+  s_7fd747166fea4b::t_d3cfd24b0b408d 894-896,1895-1897,1917-1919
+sdk-typescript/src/Daytona.ts
+  s_7fd747166fea4b::t_8b66a1012ea9ca 47,842,845,1166-1167
+sdk-python/tests/test_build_context_junctions.py
+  s_7fd747166fea4b::t_64be0e2ed3bacc 81,234,253,271
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "6f3c39c629e2e1acafb61fb062b5cd8cf1417f8b",
+  "prompts": {},
+  "sessions": {
+    "s_7fd747166fea4b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d75e95e0affeQco3QJGge6REvp",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

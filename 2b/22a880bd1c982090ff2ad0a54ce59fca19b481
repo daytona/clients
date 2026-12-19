@@ -1,0 +1,26 @@
+sdk-python/src/daytona/_sync/object_storage.py
+  s_7fd747166fea4b::t_1fe483c9f684ae 14,154,216
+sdk-python/tests/test_build_context_junctions.py
+  s_7fd747166fea4b::t_a7e642462c90c2 19
+  s_7fd747166fea4b::t_e900668d219a36 1-18,20-285
+sdk-python/src/daytona/_utils/dockerignore.py
+  s_7fd747166fea4b::t_1fe483c9f684ae 22,533-575,583,585,587-592,595,598,626,631-632,634-636,647,651
+sdk-python/src/daytona/_async/object_storage.py
+  s_7fd747166fea4b::t_1fe483c9f684ae 16,220,246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2b22a880bd1c982090ff2ad0a54ce59fca19b481",
+  "prompts": {},
+  "sessions": {
+    "s_7fd747166fea4b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d75e95e0affeQco3QJGge6REvp",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
