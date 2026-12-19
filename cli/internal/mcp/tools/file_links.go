@@ -43,7 +43,8 @@ func (r *Runtime) fileURL(ctx context.Context, in fileLinkInput, method string) 
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	if !validLinkPath(in.Path, 4096) {
-		return failure[fileLinkOutput](invalid("path must be nonempty, at most 4096 characters, with no control or format characters"))
+		return failure[fileLinkOutput](invalid(
+			"path must be nonempty, at most 4096 characters, with no control, format or line-break characters"))
 	}
 	maximum := int64(86400)
 	if method == http.MethodPost {
