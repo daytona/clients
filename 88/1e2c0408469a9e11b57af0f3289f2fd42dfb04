@@ -1,0 +1,23 @@
+cli/internal/mcp/tools/file_links.go
+  s_f165ae265d3292::t_c449f03d5191cc 46-47
+cli/internal/mcp/tools/links_metadata_test.go
+  s_f165ae265d3292::t_b15c5b2a666385 72-75,77-81,89-90,92-94
+  s_f165ae265d3292::t_1f5ca8c2509d3a 76,82-88,91,96
+  s_f165ae265d3292::t_87431dede88e21 15
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "881e2c0408469a9e11b57af0f3289f2fd42dfb04",
+  "prompts": {},
+  "sessions": {
+    "s_f165ae265d3292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37aa1b6ffe7m3zHh7yL0raqA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
