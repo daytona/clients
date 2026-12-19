@@ -177,6 +177,43 @@ func TestSandboxList_fromV0WithoutV0SandboxesPrintsNoHint(t *testing.T) {
 	require.Empty(t, stderr)
 }
 
+func v0SandboxesPageRequest(cursor, items, next string) expectedRequest {
+	query := "limit=1"
+	if cursor != "" {
+		query = "cursor=" + cursor + "&limit=1"
+	}
+	return expectedRequest{method: http.MethodGet, path: "/migration/v0/sandboxes", query: query, status: http.StatusOK,
+		response: `{"sandboxes":[` + items + `],"next_cursor":"` + next + `"}`}
+}
+
+func TestSandboxList_emptyV0PageWithANextCursorReadsOn(t *testing.T) {
+	// Given: the first Daytona v0 page is empty but not the last.
+	last := v0SandboxesRequest(v0SandboxFixture)
+	last.query = "cursor=v0-page-2&limit=1"
+	// When
+	_, stderr, err := runCLI(t, []string{"sandbox", "list"}, withRequests(sandboxListRequests(""),
+		v0SummaryRequest(true),
+		v0SandboxesPageRequest("", "", "v0-page-2"),
+		last,
+	))
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, v0SandboxesHint+"\n", stderr)
+}
+
+func TestSandboxList_emptyV0PagesStopAtTheCap(t *testing.T) {
+	// Given: a Daytona v0 list that keeps answering empty pages with a next cursor.
+	requests := withRequests(sandboxListRequests(""), v0SummaryRequest(true), v0SandboxesPageRequest("", "", "p1"))
+	for i := 1; i < v0HintMaxPages; i++ {
+		requests = append(requests, v0SandboxesPageRequest(fmt.Sprintf("p%d", i), "", fmt.Sprintf("p%d", i+1)))
+	}
+	// When: runCLI fails on any request beyond the script.
+	_, stderr, err := runCLI(t, []string{"sandbox", "list"}, requests)
+	// Then
+	require.NoError(t, err)
+	require.Empty(t, stderr)
+}
+
 func TestSandboxList_nonEmptyListSkipsTheV0Check(t *testing.T) {
 	// When: runCLI fails on any /migration request.
 	stdout, stderr, err := runCLI(t, []string{"sandbox", "list"}, sandboxListRequests(v2SandboxListItemFixture))
