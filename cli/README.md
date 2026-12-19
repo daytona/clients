@@ -79,13 +79,12 @@ not read: sign in again with `daytona login`, or keep using the 0.x CLI as
 `daytona-v0` (Homebrew `daytonaio/cli/daytona@0`). Until this CLI has a saved
 profile, its "not logged in" error and `whoami` mention it when they find the
 0.x file. `sandbox list` lists Daytona v2 sandboxes; Daytona v0 sandboxes are
-listed with the 0.x CLI (`daytona-v0 sandbox list`). When `sandbox list`
-without `--cursor` or `--region` finds no Daytona v2 sandboxes in this project
-(every region answered, no further page) and the organization still has
-sandboxes on Daytona v0, it says so on stderr, naming `daytona-v0 sandbox list`
-and the API route `GET /migration/v0/sandboxes` (not with `--quiet`). The check
-works only with a credential of the organization's `default` project and is
-skipped silently otherwise.
+listed with the 0.x CLI (`daytona-v0 sandbox list`). When an unfiltered
+`sandbox list` finds no Daytona v2 sandboxes in this project and the
+organization still has sandboxes on Daytona v0, it says so on stderr, naming
+`daytona-v0 sandbox list` and the API route `GET /migration/v0/sandboxes`;
+`--quiet` hides the note. The check works only with a credential of the
+organization's `default` project and is skipped silently otherwise.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with

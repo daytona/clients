@@ -45,7 +45,7 @@ func withRequests(requests []expectedRequest, more ...expectedRequest) []expecte
 	return append(append([]expectedRequest{}, requests...), more...)
 }
 
-// noHintStdout is the empty list's stdout in a format, when the organization
+// noHintStdout returns the empty list's stdout in format when the organization
 // has no Daytona v0 sandboxes.
 func noHintStdout(t *testing.T, format string) string {
 	t.Helper()
@@ -65,9 +65,6 @@ func TestSandboxList_emptyWithV0SandboxesHintsOnStderr(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, stdout)
 	require.Equal(t, v0SandboxesHint+"\n", stderr)
-	require.Contains(t, stderr, "no Daytona v2 sandboxes in this project")
-	require.Contains(t, stderr, "`daytona-v0 sandbox list`")
-	require.Contains(t, stderr, "the API route `GET /migration/v0/sandboxes`")
 }
 
 func TestSandboxList_emptySearchPageHintsOnStderr(t *testing.T) {
@@ -106,31 +103,35 @@ func TestSandboxList_emptyPageWithANextCursorSkipsTheV0Check(t *testing.T) {
 	require.Empty(t, stderr)
 }
 
-func TestHasV0Sandboxes_forbiddenNeverExchangesTheCredential(t *testing.T) {
-	// Given: a login-profile client, which retries a 403 through the exchange hook.
-	var requests atomic.Int32
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		requests.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusForbidden)
-		_, _ = io.WriteString(w, `{"code":"V0_MIGRATION_DEFAULT_PROJECT_ONLY","message":"use a credential of the default project","source":"DAYTONA_API"}`)
-	}))
-	defer server.Close()
-	home := api.New(server.URL, "cached-key", "test")
-	home.RetryForbidden = true
-	var exchanged atomic.Int32
-	home.OnUnauthorized = func(context.Context, string) (string, error) {
-		exchanged.Add(1)
-		return "fresh-key", nil
+func TestHasV0Sandboxes_refusalNeverExchangesTheCredential(t *testing.T) {
+	for _, status := range []int{http.StatusUnauthorized, http.StatusForbidden} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			// Given: a login-profile client, which retries a 401 or 403 through the exchange hook.
+			var requests atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, `{"code":"V0_MIGRATION_DEFAULT_PROJECT_ONLY","message":"use a credential of the default project","source":"DAYTONA_API"}`)
+			}))
+			defer server.Close()
+			home := api.New(server.URL, "cached-key", "test")
+			home.RetryForbidden = true
+			var exchanged atomic.Int32
+			home.OnUnauthorized = func(context.Context, string) (string, error) {
+				exchanged.Add(1)
+				return "fresh-key", nil
+			}
+			// When
+			found := hasV0Sandboxes(context.Background(), home)
+			// Then: one refused request, no exchange, and the caller's client is untouched.
+			require.False(t, found)
+			require.Equal(t, int32(1), requests.Load())
+			require.Equal(t, int32(0), exchanged.Load())
+			require.True(t, home.RetryForbidden)
+			require.NotNil(t, home.OnUnauthorized)
+		})
 	}
-	// When
-	found := hasV0Sandboxes(context.Background(), home)
-	// Then: one refused request, no exchange, and the caller's client is untouched.
-	require.False(t, found)
-	require.Equal(t, int32(1), requests.Load())
-	require.Equal(t, int32(0), exchanged.Load())
-	require.True(t, home.RetryForbidden)
-	require.NotNil(t, home.OnUnauthorized)
 }
 
 func TestSandboxList_notFromV0SkipsTheV0SandboxList(t *testing.T) {
@@ -218,13 +219,24 @@ func TestSandboxList_cursorOrRegionSkipsTheV0Check(t *testing.T) {
 	}
 }
 
-func TestSandboxList_partialListSkipsTheV0Check(t *testing.T) {
-	// Given: the home API lists no sandboxes and another region's API fails.
-	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer bad.Close()
-	var migration atomic.Int32
+// runSandboxListAt runs `sandbox list` against apiURL, for tests that need
+// their own server instead of runCLI's request script.
+func runSandboxListAt(t *testing.T, apiURL string, args ...string) (string, string, error) {
+	t.Helper()
+	t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
+	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
+	root := NewRoot(stdout, stderr)
+	root.SetArgs(append([]string{"--api-url", apiURL, "--api-key", "k", "-o", "json", "sandbox", "list"}, args...))
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	err := root.ExecuteContext(ctx)
+	return stdout.String(), stderr.String(), err
+}
+
+// partialListHome serves an empty home region and region-c from regionC, and
+// counts the /migration requests.
+func partialListHome(t *testing.T, regionC string, migration *atomic.Int32) *httptest.Server {
+	t.Helper()
 	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if writeSearchNotConfigured(w, r) {
 			return
@@ -232,7 +244,7 @@ func TestSandboxList_partialListSkipsTheV0Check(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
 		case r.URL.Path == "/regions":
-			_, _ = io.WriteString(w, regionsFixture(regionalAPIRow("region-c", bad.URL)))
+			_, _ = io.WriteString(w, regionsFixture(regionalAPIRow("region-c", regionC)))
 		case r.URL.Path == "/sandboxes":
 			_, _ = io.WriteString(w, `{"sandboxes":[],"next_cursor":null}`)
 		case strings.HasPrefix(r.URL.Path, "/migration/"):
@@ -243,17 +255,52 @@ func TestSandboxList_partialListSkipsTheV0Check(t *testing.T) {
 			w.WriteHeader(http.StatusNotFound)
 		}
 	}))
-	defer home.Close()
-	t.Setenv("DAYTONA_CONFIG_DIR", t.TempDir())
-	stdout, stderr := &bytes.Buffer{}, &bytes.Buffer{}
-	root := NewRoot(stdout, stderr)
-	root.SetArgs([]string{"--api-url", home.URL, "--api-key", "k", "-o", "json", "sandbox", "list"})
+	t.Cleanup(home.Close)
+	return home
+}
+
+func TestSandboxList_partialListSkipsTheV0Check(t *testing.T) {
+	// Given: the home API lists no sandboxes and another region's API fails.
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer bad.Close()
+	var migration atomic.Int32
+	home := partialListHome(t, bad.URL, &migration)
 	// When
-	err := root.ExecuteContext(context.Background())
-	// Then: an empty page from a partial list is not "no sandboxes on Daytona v2".
+	_, stderr, err := runSandboxListAt(t, home.URL)
+	// Then: an empty page from a partial list is not "no Daytona v2 sandboxes".
 	require.Equal(t, cerr.ExitPartial, cerr.ExitCode(err))
 	require.Equal(t, int32(0), migration.Load())
-	require.NotContains(t, stderr.String(), "Daytona v0")
+	require.NotContains(t, stderr, "Daytona v0")
+}
+
+func TestSandboxList_partialListWithoutANextCursorSkipsTheV0Check(t *testing.T) {
+	// Given: with --all, region-c fails on the first page and answers an empty
+	// last page on the retry, so the collected list is incomplete but has no
+	// next cursor.
+	var regionCRequests atomic.Int32
+	flaky := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if regionCRequests.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"sandboxes":[],"next_cursor":null}`)
+	}))
+	defer flaky.Close()
+	var migration atomic.Int32
+	home := partialListHome(t, flaky.URL, &migration)
+	// When
+	stdout, stderr, err := runSandboxListAt(t, home.URL, "--all")
+	// Then: only the incomplete flag blocks the check.
+	require.Equal(t, cerr.ExitPartial, cerr.ExitCode(err))
+	out := requireJSONStdout(t, stdout)
+	require.Equal(t, true, out["incomplete"])
+	require.Empty(t, out["next_cursor"])
+	require.Equal(t, int32(2), regionCRequests.Load())
+	require.Equal(t, int32(0), migration.Load())
+	require.NotContains(t, stderr, "Daytona v0")
 }
 
 func TestSandboxList_jsonStdoutIsUnchangedByTheV0Hint(t *testing.T) {
@@ -283,20 +330,40 @@ func TestSandboxList_slowV0CheckGivesUpPromptly(t *testing.T) {
 	saved := v0HintTimeout
 	v0HintTimeout = 100 * time.Millisecond
 	t.Cleanup(func() { v0HintTimeout = saved })
-	stall := v0SummaryRequest(true)
-	stall.check = func(_ *testing.T, r *http.Request, _ []byte) {
-		select {
-		case <-r.Context().Done():
-		case <-time.After(5 * time.Second):
+	var summaries, others atomic.Int32
+	release := make(chan struct{})
+	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if writeSearchNotConfigured(w, r) {
+			return
 		}
-	}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/regions":
+			_, _ = io.WriteString(w, regionsFixture())
+		case "/sandboxes":
+			_, _ = io.WriteString(w, `{"sandboxes":[],"next_cursor":null}`)
+		case "/migration/v0/summary":
+			summaries.Add(1)
+			select {
+			case <-r.Context().Done():
+			case <-release:
+			}
+		default:
+			others.Add(1)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	// Cleanups run last-in first-out: release the stalled handler, then close.
+	t.Cleanup(home.Close)
+	t.Cleanup(func() { close(release) })
 	// When
 	start := time.Now()
-	stdout, stderr, err := runCLIWithOptions(t, runCLIOptions{output: "json", contextTimeout: 10 * time.Second}, []string{"sandbox", "list"},
-		withRequests(sandboxListRequests(""), stall))
+	stdout, stderr, err := runSandboxListAt(t, home.URL)
 	// Then: no hint, and the list does not wait for the bridge.
 	require.NoError(t, err)
 	require.Less(t, time.Since(start), 3*time.Second)
 	require.Empty(t, requireJSONStdout(t, stdout)["items"])
 	require.Empty(t, stderr)
+	require.Equal(t, int32(1), summaries.Load())
+	require.Equal(t, int32(0), others.Load())
 }

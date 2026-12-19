@@ -26,10 +26,7 @@ const v0SandboxesHint = "note: no Daytona v2 sandboxes in this project, but this
 func hasV0Sandboxes(ctx context.Context, home *api.Client) bool {
 	ctx, cancel := context.WithTimeout(ctx, v0HintTimeout)
 	defer cancel()
-	client := *home
-	// A hint never mints or exchanges a credential.
-	client.OnUnauthorized = nil
-	client.RetryForbidden = false
+	client := home.WithoutExchange()
 	var summary gen.V0MigrationSummary
 	if err := client.Do(ctx, http.MethodGet, "/migration/v0/summary", nil, nil, &summary); err != nil || !summary.FromV0 {
 		return false

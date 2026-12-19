@@ -63,7 +63,7 @@ func newSandboxListCommand() *cobra.Command {
 			}
 			if len(list.Items) == 0 && !list.Incomplete && list.NextCursor == "" && flags.cursor == "" && a.Globals.Region == "" &&
 				cmd.Context().Err() == nil && hasV0Sandboxes(cmd.Context(), home) {
-				a.Info(v0SandboxesHint)
+				a.Info("%s", v0SandboxesHint)
 			}
 			return regions.PartialError(list)
 		},
