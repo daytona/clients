@@ -78,7 +78,12 @@ The 0.x CLI keeps its own configuration (`config.json`), which this CLI does
 not read: sign in again with `daytona login`, or keep using the 0.x CLI as
 `daytona-v0` (Homebrew `daytonaio/cli/daytona@0`). Until this CLI has a saved
 profile, its "not logged in" error and `whoami` mention it when they find the
-0.x file.
+0.x file. `sandbox list` lists Daytona v2 sandboxes; Daytona v0 sandboxes are
+listed with the 0.x CLI (`daytona-v0 sandbox list`). When `sandbox list`
+without `--cursor` or `--region` finds no sandboxes in any region and the
+organization still has sandboxes on Daytona v0, it says so on stderr (not with
+`--quiet`); the check needs a credential of the organization's `default`
+project and is skipped silently otherwise.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with
