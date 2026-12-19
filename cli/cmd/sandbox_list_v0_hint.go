@@ -16,7 +16,7 @@ import (
 // v0HintTimeout bounds the Daytona v0 check after an empty `sandbox list`.
 var v0HintTimeout = 5 * time.Second
 
-const v0SandboxesHint = "note: no sandboxes on Daytona v2. This organization still has sandboxes on Daytona v0: list them with `daytona-v0 sandbox list`, or see which ones can be imported with `GET /migration/v0/sandboxes`."
+const v0SandboxesHint = "note: no Daytona v2 sandboxes in this project, but this organization still has sandboxes on Daytona v0. List them with `daytona-v0 sandbox list`, or see which ones can be imported with the API route `GET /migration/v0/sandboxes`."
 
 // hasV0Sandboxes reports whether the organization still has Daytona v0
 // sandboxes. Any failure reads as false: the migration routes answer only a
@@ -29,6 +29,7 @@ func hasV0Sandboxes(ctx context.Context, home *api.Client) bool {
 	client := *home
 	// A hint never mints or exchanges a credential.
 	client.OnUnauthorized = nil
+	client.RetryForbidden = false
 	var summary gen.V0MigrationSummary
 	if err := client.Do(ctx, http.MethodGet, "/migration/v0/summary", nil, nil, &summary); err != nil || !summary.FromV0 {
 		return false

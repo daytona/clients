@@ -31,7 +31,7 @@ func newSandboxListCommand() *cobra.Command {
 	cmd := &cobra.Command{
 		Use:   "list",
 		Short: "List sandboxes",
-		Long:  "List sandboxes across regions.\nThe command lists Daytona v2 sandboxes; Daytona v0 sandboxes are listed with the 0.x CLI (`daytona-v0 sandbox list`).\nExamples:\n  daytona sandbox list\n  daytona sandbox list --region region-a --limit 20",
+		Long:  "List sandboxes across regions.\nThe command lists Daytona v2 sandboxes; Daytona v0 sandboxes are listed with the 0.x CLI (`daytona-v0 sandbox list`).\nWhen the list is empty, it also checks for Daytona v0 sandboxes, which works only with a credential of the organization's default project.\nExamples:\n  daytona sandbox list\n  daytona sandbox list --region region-a --limit 20",
 		Args:  cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			a := FromContext(cmd.Context())
@@ -61,7 +61,8 @@ func newSandboxListCommand() *cobra.Command {
 			if err := listOutRaw(a.Printer(), rawList(source.raws, list), sandboxListTable); err != nil {
 				return err
 			}
-			if len(list.Items) == 0 && !list.Incomplete && flags.cursor == "" && a.Globals.Region == "" && hasV0Sandboxes(cmd.Context(), home) {
+			if len(list.Items) == 0 && !list.Incomplete && list.NextCursor == "" && flags.cursor == "" && a.Globals.Region == "" &&
+				cmd.Context().Err() == nil && hasV0Sandboxes(cmd.Context(), home) {
 				a.Info(v0SandboxesHint)
 			}
 			return regions.PartialError(list)

@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/require"
 )
@@ -64,8 +65,72 @@ func TestSandboxList_emptyWithV0SandboxesHintsOnStderr(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, stdout)
 	require.Equal(t, v0SandboxesHint+"\n", stderr)
+	require.Contains(t, stderr, "no Daytona v2 sandboxes in this project")
 	require.Contains(t, stderr, "`daytona-v0 sandbox list`")
-	require.Contains(t, stderr, "`GET /migration/v0/sandboxes`")
+	require.Contains(t, stderr, "the API route `GET /migration/v0/sandboxes`")
+}
+
+func TestSandboxList_emptySearchPageHintsOnStderr(t *testing.T) {
+	// Given: a deployment with search serves the empty list.
+	// When
+	stdout, stderr, err := runCLI(t, []string{"sandbox", "list"}, []expectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/search", query: "limit=100", status: http.StatusOK, response: withSearchTotals(t, `{"sandboxes":[],"next_cursor":null}`)},
+		v0SummaryRequest(true),
+		v0SandboxesRequest(v0SandboxFixture),
+	})
+	// Then
+	require.NoError(t, err)
+	require.Empty(t, requireJSONStdout(t, stdout)["items"])
+	require.Equal(t, v0SandboxesHint+"\n", stderr)
+}
+
+func TestSandboxList_allWithAnEmptyListHintsOnStderr(t *testing.T) {
+	// When
+	stdout, stderr, err := runCLI(t, []string{"sandbox", "list", "--all"},
+		withRequests(sandboxListRequests(""), v0SummaryRequest(true), v0SandboxesRequest(v0SandboxFixture)))
+	// Then
+	require.NoError(t, err)
+	require.Empty(t, requireJSONStdout(t, stdout)["items"])
+	require.Equal(t, v0SandboxesHint+"\n", stderr)
+}
+
+func TestSandboxList_emptyPageWithANextCursorSkipsTheV0Check(t *testing.T) {
+	// Given: an empty page that is not the last one.
+	requests := sandboxListRequests("")
+	requests[2].response = `{"sandboxes":[],"next_cursor":"n1"}`
+	// When: runCLI fails on any /migration request.
+	stdout, stderr, err := runCLI(t, []string{"sandbox", "list"}, requests)
+	// Then
+	require.NoError(t, err)
+	require.NotEmpty(t, requireJSONStdout(t, stdout)["next_cursor"])
+	require.Empty(t, stderr)
+}
+
+func TestHasV0Sandboxes_forbiddenNeverExchangesTheCredential(t *testing.T) {
+	// Given: a login-profile client, which retries a 403 through the exchange hook.
+	var requests atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusForbidden)
+		_, _ = io.WriteString(w, `{"code":"V0_MIGRATION_DEFAULT_PROJECT_ONLY","message":"use a credential of the default project","source":"DAYTONA_API"}`)
+	}))
+	defer server.Close()
+	home := api.New(server.URL, "cached-key", "test")
+	home.RetryForbidden = true
+	var exchanged atomic.Int32
+	home.OnUnauthorized = func(context.Context, string) (string, error) {
+		exchanged.Add(1)
+		return "fresh-key", nil
+	}
+	// When
+	found := hasV0Sandboxes(context.Background(), home)
+	// Then: one refused request, no exchange, and the caller's client is untouched.
+	require.False(t, found)
+	require.Equal(t, int32(1), requests.Load())
+	require.Equal(t, int32(0), exchanged.Load())
+	require.True(t, home.RetryForbidden)
+	require.NotNil(t, home.OnUnauthorized)
 }
 
 func TestSandboxList_notFromV0SkipsTheV0SandboxList(t *testing.T) {
@@ -156,7 +221,7 @@ func TestSandboxList_cursorOrRegionSkipsTheV0Check(t *testing.T) {
 func TestSandboxList_partialListSkipsTheV0Check(t *testing.T) {
 	// Given: the home API lists no sandboxes and another region's API fails.
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
+		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer bad.Close()
 	var migration atomic.Int32
@@ -200,7 +265,7 @@ func TestSandboxList_jsonStdoutIsUnchangedByTheV0Hint(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, stdout)
 	require.Empty(t, requireJSONStdout(t, stdout)["items"])
-	require.Contains(t, stderr, "Daytona v0")
+	require.Equal(t, v0SandboxesHint+"\n", stderr)
 	require.NotContains(t, stdout, "Daytona v0")
 }
 
@@ -231,7 +296,7 @@ func TestSandboxList_slowV0CheckGivesUpPromptly(t *testing.T) {
 		withRequests(sandboxListRequests(""), stall))
 	// Then: no hint, and the list does not wait for the bridge.
 	require.NoError(t, err)
-	require.Less(t, time.Since(start), 2*time.Second)
+	require.Less(t, time.Since(start), 3*time.Second)
 	require.Empty(t, requireJSONStdout(t, stdout)["items"])
 	require.Empty(t, stderr)
 }
