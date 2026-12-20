@@ -14,43 +14,50 @@ import (
 )
 
 // openDirectoryIn opens (and with create, makes) the directory name inside
-// parent. A symlink or junction at name is refused, never followed.
-func openDirectoryIn(parent *os.Root, name string, target string, create bool) (*os.Root, error) {
+// parent. A symlink or junction at name is refused, never followed. created
+// is the directory's information when this call made it, else nil.
+func openDirectoryIn(parent *os.Root, name string, target string, create bool) (dir *os.Root, created os.FileInfo, err error) {
 	info, err := parent.Lstat(name)
+	made := false
 	if errors.Is(err, fs.ErrNotExist) {
 		if !create {
-			return nil, fs.ErrNotExist
+			return nil, nil, fs.ErrNotExist
 		}
-		if err := parent.Mkdir(name, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-			return nil, fmt.Errorf("create %s: %w", target, err)
+		mkErr := parent.Mkdir(name, 0o755)
+		if mkErr != nil && !errors.Is(mkErr, fs.ErrExist) {
+			return nil, nil, fmt.Errorf("create %s: %w", target, mkErr)
 		}
+		made = mkErr == nil
 		info, err = parent.Lstat(name)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("stat %s: %w", target, err)
+		return nil, nil, fmt.Errorf("stat %s: %w", target, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 || info.Mode()&os.ModeIrregular != 0 {
-		return nil, fmt.Errorf("refusing to extract through symlink %s", target)
+		return nil, nil, fmt.Errorf("refusing to extract through symlink %s", target)
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("%s exists and is not a directory", target)
+		return nil, nil, fmt.Errorf("%s exists and is not a directory", target)
 	}
-	dir, err := parent.OpenRoot(name)
+	dir, err = parent.OpenRoot(name)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", target, err)
+		return nil, nil, fmt.Errorf("open %s: %w", target, err)
 	}
 	// OpenRoot follows a link swapped in after the Lstat above; accept the
 	// handle only if it is the directory that was checked.
 	opened, err := dir.Stat(".")
 	if err != nil {
 		_ = dir.Close()
-		return nil, fmt.Errorf("stat %s: %w", target, err)
+		return nil, nil, fmt.Errorf("stat %s: %w", target, err)
 	}
 	if !os.SameFile(info, opened) {
 		_ = dir.Close()
-		return nil, fmt.Errorf("refusing to extract through symlink %s (replaced while opening)", target)
+		return nil, nil, fmt.Errorf("refusing to extract through symlink %s (replaced while opening)", target)
 	}
-	return dir, nil
+	if made {
+		created = info
+	}
+	return dir, created, nil
 }
 
 // openRegularIn creates a fresh file at name inside parent. An existing

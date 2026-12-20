@@ -25,6 +25,7 @@ import (
 type windowsArchiveExtractor struct {
 	rootPath string
 	root     *os.Root
+	dirs     createdDirectories
 }
 
 func newArchiveExtractor(dst string) (archiveExtractor, error) {
@@ -36,7 +37,7 @@ func newArchiveExtractor(dst string) (archiveExtractor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", rootPath, err)
 	}
-	return &windowsArchiveExtractor{rootPath: rootPath, root: root}, nil
+	return &windowsArchiveExtractor{rootPath: rootPath, root: root, dirs: newCreatedDirectories()}, nil
 }
 
 func (e *windowsArchiveExtractor) Close() error {
@@ -44,20 +45,52 @@ func (e *windowsArchiveExtractor) Close() error {
 }
 
 func (e *windowsArchiveExtractor) ExtractDirectory(relPath string, target string, mode os.FileMode) error {
-	parent, base, err := e.openParent(relPath, true)
+	parent, _, err := e.openParent(relPath, true)
 	if err != nil {
 		return err
 	}
 	defer closeUnlessRoot(e.root, parent)
-	dir, err := openDirectoryIn(parent, base, target, true)
+	dir, err := e.openOrCreateDir(parent, splitArchiveRel(relPath), target, true)
 	if err != nil {
 		return err
 	}
 	_ = dir.Close()
-	if err := parent.Chmod(base, mode); err != nil {
-		return fmt.Errorf("chmod %s: %w", target, err)
-	}
+	e.dirs.record(relPath, target, mode)
 	return nil
+}
+
+func (e *windowsArchiveExtractor) ApplyDirectoryModes() error {
+	return e.dirs.apply(func(relPath string, target string, created os.FileInfo, mode os.FileMode) error {
+		parent, base, err := e.openParent(relPath, false)
+		if err != nil {
+			return createdDirectoryChanged(target, err)
+		}
+		defer closeUnlessRoot(e.root, parent)
+		info, err := parent.Lstat(base)
+		if err != nil {
+			return createdDirectoryChanged(target, err)
+		}
+		if !info.IsDir() || !os.SameFile(info, created) {
+			return createdDirectoryChanged(target, nil)
+		}
+		if err := parent.Chmod(base, mode); err != nil {
+			return fmt.Errorf("chmod %s: %w", target, err)
+		}
+		return nil
+	})
+}
+
+// openOrCreateDir opens the last of parts inside parent (with create, making
+// it), and records a directory it makes as created by this extraction.
+func (e *windowsArchiveExtractor) openOrCreateDir(parent *os.Root, parts []string, target string, create bool) (*os.Root, error) {
+	dir, info, err := openDirectoryIn(parent, parts[len(parts)-1], target, create)
+	if err != nil {
+		return nil, err
+	}
+	if info != nil {
+		e.dirs.created(parts, info)
+	}
+	return dir, nil
 }
 
 func (e *windowsArchiveExtractor) OpenRegular(relPath string, target string, mode os.FileMode) (*os.File, error) {
@@ -159,9 +192,9 @@ func (e *windowsArchiveExtractor) openParent(relPath string, create bool) (*os.R
 	}
 	current := e.root
 	currentPath := e.rootPath
-	for _, part := range parts[:len(parts)-1] {
+	for i, part := range parts[:len(parts)-1] {
 		currentPath = filepath.Join(currentPath, part)
-		next, err := openDirectoryIn(current, part, currentPath, create)
+		next, err := e.openOrCreateDir(current, parts[:i+1], currentPath, create)
 		closeUnlessRoot(e.root, current)
 		if err != nil {
 			return nil, "", err

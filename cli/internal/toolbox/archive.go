@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 )
 
@@ -36,7 +37,12 @@ var archiveAfterParentPinned func(target string)
 
 type archiveExtractor interface {
 	Close() error
+	// ExtractDirectory makes the directory relPath if it is missing. Its mode
+	// is recorded for ApplyDirectoryModes only when this extraction made it.
 	ExtractDirectory(relPath string, target string, mode os.FileMode) error
+	// ApplyDirectoryModes sets the recorded modes, once every entry is
+	// written, so a read-only or 0000 directory does not stop its children.
+	ApplyDirectoryModes() error
 	OpenRegular(relPath string, target string, mode os.FileMode) (*os.File, error)
 	ExtractHardLink(header *tar.Header, relPath string, target string) error
 	ExtractSymlink(header *tar.Header, relPath string, target string) error
@@ -341,6 +347,16 @@ func ExtractArchive(r io.Reader, dst string) error {
 		return err
 	}
 	defer extractor.Close()
+	if err := extractEntries(r, dst, extractor); err != nil {
+		// What was extracted keeps its recorded modes; the entry's error is
+		// the one reported.
+		_ = extractor.ApplyDirectoryModes()
+		return err
+	}
+	return extractor.ApplyDirectoryModes()
+}
+
+func extractEntries(r io.Reader, dst string, extractor archiveExtractor) error {
 	root, err := filepath.Abs(dst)
 	if err != nil {
 		return fmt.Errorf("resolve destination %s: %w", dst, err)
@@ -415,4 +431,74 @@ func ExtractArchive(r io.Reader, dst string) error {
 			return fmt.Errorf("unsupported tar entry %s (%d)", header.Name, header.Typeflag)
 		}
 	}
+}
+
+// createdDirectories tracks the directories an extraction made and the modes
+// their entries recorded. A directory that existed before the extraction is
+// never in it, so its mode is left as it is.
+type createdDirectories struct {
+	// made holds each directory the extraction made, by slash-separated
+	// path relative to the destination, with its identity when made.
+	made  map[string]os.FileInfo
+	modes map[string]pendingDirectoryMode
+}
+
+type pendingDirectoryMode struct {
+	relPath string
+	target  string
+	mode    os.FileMode
+}
+
+func newCreatedDirectories() createdDirectories {
+	return createdDirectories{made: map[string]os.FileInfo{}, modes: map[string]pendingDirectoryMode{}}
+}
+
+func (c createdDirectories) created(parts []string, info os.FileInfo) {
+	c.made[strings.Join(parts, "/")] = info
+}
+
+// record keeps mode for relPath when the extraction made that directory; the
+// last entry for a directory wins.
+func (c createdDirectories) record(relPath string, target string, mode os.FileMode) {
+	key := strings.Join(splitArchiveRel(relPath), "/")
+	if _, ok := c.made[key]; ok {
+		c.modes[key] = pendingDirectoryMode{relPath: relPath, target: target, mode: mode}
+	}
+}
+
+// apply calls set for every recorded mode, deepest directory first, so a
+// parent's mode never blocks reaching its children. Every directory is
+// tried; the errors are joined.
+func (c createdDirectories) apply(set func(relPath string, target string, created os.FileInfo, mode os.FileMode) error) error {
+	keys := make([]string, 0, len(c.modes))
+	for key := range c.modes {
+		keys = append(keys, key)
+	}
+	sort.Slice(keys, func(i, j int) bool {
+		di, dj := strings.Count(keys[i], "/"), strings.Count(keys[j], "/")
+		if di != dj {
+			return di > dj
+		}
+		return keys[i] < keys[j]
+	})
+	var errs []error
+	for _, key := range keys {
+		pending := c.modes[key]
+		if err := set(pending.relPath, pending.target, c.made[key], pending.mode); err != nil {
+			errs = append(errs, err)
+		}
+		delete(c.modes, key)
+	}
+	return errors.Join(errs...)
+}
+
+// createdDirectoryChanged is the error of a directory the extraction made
+// that is no longer there, or no longer the same directory, when its mode
+// is set.
+func createdDirectoryChanged(target string, cause error) error {
+	err := fmt.Errorf("%s changed while the archive was extracted; its mode was not set", target)
+	if cause != nil {
+		return errors.Join(err, cause)
+	}
+	return err
 }
