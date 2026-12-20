@@ -4,75 +4,140 @@
 package auth
 
 import (
+	"encoding/binary"
+	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
+	"syscall"
 	"testing"
 )
 
 const procNetHeader = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode"
 
-func TestPeerUIDFromTableFindsTheIPv4ClientSocket(t *testing.T) {
-	// Given /proc/net/tcp with the listener, the connection's server side and its client
-	// side (127.0.0.1:40000 -> 127.0.0.1:8080) owned by uid 1001.
-	table := strings.Join([]string{
-		procNetHeader,
-		"   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1 0 100 0 0 10 0",
-		"   1: 0100007F:1F90 0100007F:9C40 01 00000000:00000000 00:00000000 00000000  1000        0 2 1 0 20 4 30 10 -1",
-		"   2: 0100007F:9C40 0100007F:1F90 01 00000000:00000000 00:00000000 00000000  1001        0 3 1 0 20 4 30 10 -1",
-	}, "\n")
-
-	// When the owner of the client 127.0.0.1:40000 is looked up.
-	uid, known := peerUIDFromTable(strings.NewReader(table), "127.0.0.1:40000", "127.0.0.1:8080")
-
-	// Then it is the client socket's owner, not the listener's.
-	if !known || uid != 1001 {
-		t.Fatalf("uid = %d, %v; want 1001", uid, known)
+// procNetAddr spells ip:port as this host's kernel does in /proc/net/tcp and tcp6: 32-bit
+// words in the host's byte order, and the port in big-endian hex.
+func procNetAddr(ip net.IP, port uint16) string {
+	if v4 := ip.To4(); v4 != nil {
+		ip = v4
 	}
-	if _, known := peerUIDFromTable(strings.NewReader(table), "127.0.0.1:40001", "127.0.0.1:8080"); known {
-		t.Error("a client socket that is not in the table was found")
+	var b strings.Builder
+	for i := 0; i < len(ip); i += 4 {
+		fmt.Fprintf(&b, "%08X", binary.NativeEndian.Uint32(ip[i:]))
+	}
+	fmt.Fprintf(&b, ":%04X", port)
+	return b.String()
+}
+
+func procNetRow(local, remote string, uid int) string {
+	return fmt.Sprintf("   0: %s %s 01 00000000:00000000 00:00000000 00000000  %d        0 1 1 0 20 4 30 10 -1", local, remote, uid)
+}
+
+func TestPeerUIDFromTablesFindsTheClientSocket(t *testing.T) {
+	loopback4 := net.IPv4(127, 0, 0, 1).To4()
+	mapped := net.IPv4(127, 0, 0, 1).To16()
+	loopback6 := net.IPv6loopback
+	// Given /proc/net/tcp with the listener's side and the client side of 127.0.0.1:40000 ->
+	// 127.0.0.1:8080 (uid 1001), and /proc/net/tcp6 with an IPv6 socket connected to
+	// ::ffff:127.0.0.1:8080 from ::ffff:127.0.0.1:40002 (uid 1002) and a ::1 client
+	// [::1]:40003 -> [::1]:8080 (uid 1003).
+	tcp := strings.Join([]string{
+		procNetHeader,
+		procNetRow(procNetAddr(loopback4, 8080), procNetAddr(loopback4, 40000), 1000),
+		procNetRow(procNetAddr(loopback4, 40000), procNetAddr(loopback4, 8080), 1001),
+	}, "\n")
+	tcp6 := strings.Join([]string{
+		procNetHeader,
+		procNetRow(procNetAddr(mapped, 40002), procNetAddr(mapped, 8080), 1002),
+		procNetRow(procNetAddr(loopback6, 8080), procNetAddr(loopback6, 40003), 1000),
+		procNetRow(procNetAddr(loopback6, 40003), procNetAddr(loopback6, 8080), 1003),
+	}, "\n")
+	tables := func() []io.Reader { return []io.Reader{strings.NewReader(tcp), strings.NewReader(tcp6)} }
+
+	for _, tc := range []struct {
+		remote, local string
+		uid           int
+		known         bool
+	}{
+		{"127.0.0.1:40000", "127.0.0.1:8080", 1001, true},
+		// The server reports an IPv6 socket connected to ::ffff:127.0.0.1 as 127.0.0.1.
+		{"127.0.0.1:40002", "127.0.0.1:8080", 1002, true},
+		{"[::1]:40003", "[::1]:8080", 1003, true},
+		{"127.0.0.1:40001", "127.0.0.1:8080", 0, false},
+		{"127.0.0.1:40003", "127.0.0.1:8080", 0, false},
+	} {
+		// When the owner of the client is looked up.
+		uid, known := peerUIDFromTables(tables(), tc.remote, tc.local)
+
+		// Then it is the client socket's owner, not the listener's.
+		if uid != tc.uid || known != tc.known {
+			t.Errorf("%s -> %s: uid = %d, %v; want %d, %v", tc.remote, tc.local, uid, known, tc.uid, tc.known)
+		}
 	}
 }
 
-func TestPeerUIDFromTableFindsTheIPv6ClientSocket(t *testing.T) {
-	// Given /proc/net/tcp6 with the listener on ::1, the connection's server side and its
-	// client side ([::1]:40000 -> [::1]:8080) owned by uid 1001.
-	loopback := "00000000000000000000000001000000"
-	table := strings.Join([]string{
-		procNetHeader,
-		"   0: " + loopback + ":1F90 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1 0 100 0 0 10 0",
-		"   1: " + loopback + ":1F90 " + loopback + ":9C40 01 00000000:00000000 00:00000000 00000000  1000        0 2 1 0 20 4 30 10 -1",
-		"   2: " + loopback + ":9C40 " + loopback + ":1F90 01 00000000:00000000 00:00000000 00000000  1001        0 3 1 0 20 4 30 10 -1",
-	}, "\n")
-
-	// When the owner of the client [::1]:40000 is looked up.
-	uid, known := peerUIDFromTable(strings.NewReader(table), "[::1]:40000", "[::1]:8080")
-
-	// Then it is the client socket's owner, not the listener's.
-	if !known || uid != 1001 {
-		t.Fatalf("uid = %d, %v; want 1001", uid, known)
+func TestProcNetAddrIsReadsOnlyTheHostByteOrder(t *testing.T) {
+	// 127.0.0.1 and 1.0.0.127 are the same bytes in opposite orders: exactly one of the
+	// two spellings is this host's.
+	loopback := net.IPv4(127, 0, 0, 1)
+	if procNetAddrIs("0100007F:1F90", loopback, 8080) == procNetAddrIs("7F000001:1F90", loopback, 8080) {
+		t.Error("both byte orders matched, or neither did")
 	}
-	if _, known := peerUIDFromTable(strings.NewReader(table), "127.0.0.1:40000", "127.0.0.1:8080"); known {
-		t.Error("an IPv4 client was found in an IPv6 table")
+	if !procNetAddrIs(procNetAddr(loopback, 8080), loopback, 8080) {
+		t.Error("the host's spelling did not match")
 	}
+}
+
+// dialLoopback opens a connection to the listener at ip:port from a socket of family.
+func dialLoopback(t *testing.T, family int, sa syscall.Sockaddr) net.Conn {
+	t.Helper()
+
+	fd, err := syscall.Socket(family, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		t.Skipf("cannot open a socket of family %d here: %v", family, err)
+	}
+	if err := syscall.Connect(fd, sa); err != nil {
+		_ = syscall.Close(fd)
+		t.Skipf("cannot connect from socket family %d here: %v", family, err)
+	}
+	f := os.NewFile(uintptr(fd), "client")
+	defer f.Close()
+	conn, err := net.FileConn(f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return conn
 }
 
 func TestLoopbackPeerUIDIsTheCurrentUserForOwnConnections(t *testing.T) {
-	for _, host := range []string{"127.0.0.1", "::1"} {
-		t.Run(host, func(t *testing.T) {
-			if host == "::1" && !ipv6LoopbackAvailable() {
+	for _, tc := range []struct {
+		name     string
+		listen   string
+		family   int
+		sockaddr func(port int) syscall.Sockaddr
+	}{
+		{"IPv4 socket to 127.0.0.1", "127.0.0.1", syscall.AF_INET, func(port int) syscall.Sockaddr {
+			return &syscall.SockaddrInet4{Port: port, Addr: [4]byte{127, 0, 0, 1}}
+		}},
+		{"IPv6 socket to ::ffff:127.0.0.1", "127.0.0.1", syscall.AF_INET6, func(port int) syscall.Sockaddr {
+			return &syscall.SockaddrInet6{Port: port, Addr: [16]byte{10: 0xff, 11: 0xff, 12: 127, 15: 1}}
+		}},
+		{"IPv6 socket to ::1", "::1", syscall.AF_INET6, func(port int) syscall.Sockaddr {
+			return &syscall.SockaddrInet6{Port: port, Addr: [16]byte{15: 1}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.listen == "::1" && !ipv6LoopbackAvailable() {
 				t.Skip("this host has no IPv6 loopback")
 			}
 			// Given a loopback connection this process opened.
-			listener, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+			listener, err := net.Listen("tcp", net.JoinHostPort(tc.listen, "0"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			defer listener.Close()
-			client, err := net.Dial("tcp", listener.Addr().String())
-			if err != nil {
-				t.Fatal(err)
-			}
+			client := dialLoopback(t, tc.family, tc.sockaddr(listener.Addr().(*net.TCPAddr).Port))
 			defer client.Close()
 			server, err := listener.Accept()
 			if err != nil {
@@ -83,12 +148,9 @@ func TestLoopbackPeerUIDIsTheCurrentUserForOwnConnections(t *testing.T) {
 			// When the owner of its client socket is looked up.
 			uid, known := loopbackPeerUID(server.RemoteAddr().String(), server.LocalAddr().String())
 
-			// Then it is this process's user (where /proc/net lists it).
-			if !known {
-				t.Skip("/proc/net does not list the connection here")
-			}
-			if uid != os.Getuid() {
-				t.Fatalf("uid = %d, want %d", uid, os.Getuid())
+			// Then it is found, and it is this process's user.
+			if !known || uid != os.Getuid() {
+				t.Fatalf("uid = %d, %v; want %d, true (server sees %s -> %s)", uid, known, os.Getuid(), server.RemoteAddr(), server.LocalAddr())
 			}
 		})
 	}

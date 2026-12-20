@@ -34,6 +34,8 @@ type identityProvider struct {
 	userCode  string
 	mu        sync.Mutex
 	challenge string
+	// onToken runs when the code is exchanged, before the token endpoint answers.
+	onToken func()
 }
 
 func newIdentityProvider(t *testing.T) *identityProvider {
@@ -56,8 +58,11 @@ func newIdentityProvider(t *testing.T) *identityProvider {
 		}
 		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 		idp.mu.Lock()
-		challenge := idp.challenge
+		challenge, onToken := idp.challenge, idp.onToken
 		idp.mu.Unlock()
+		if onToken != nil {
+			onToken()
+		}
 		if base64.RawURLEncoding.EncodeToString(sum[:]) != challenge {
 			http.Error(w, `{"error":"invalid_grant"}`, http.StatusBadRequest)
 			return
@@ -247,5 +252,35 @@ func TestAuthorizeIgnoresACallbackBuiltFromTheOpenedURL(t *testing.T) {
 	}
 	if status := otherStatus.Load(); status != http.StatusBadRequest {
 		t.Errorf("the other client's callback got %d, want %d", status, http.StatusBadRequest)
+	}
+}
+
+func TestAuthorizeFailsWhenASecondBrowserOpensTheLinkDuringTheExchange(t *testing.T) {
+	// Given the user's browser completes the sign-in.
+	idp := newIdentityProvider(t)
+	port := loginCallbackPort(t)
+	var opened atomic.Value
+	var secondStatus atomic.Int32
+	idp.onToken = func() {
+		// When another browser opens the sign-in link while the code is exchanged.
+		response, err := http.Get(opened.Load().(string))
+		if err == nil {
+			secondStatus.Store(int32(response.StatusCode))
+			_ = response.Body.Close()
+		}
+	}
+
+	token, err := runAuthorize(t, idp.oauth2Config(port), func(u string) error {
+		opened.Store(u)
+		go userBrowser(t, u)
+		return nil
+	})
+
+	// Then that browser is told, and the login ends without a token.
+	if status := secondStatus.Load(); status != http.StatusConflict {
+		t.Errorf("the second browser got %d, want %d", status, http.StatusConflict)
+	}
+	if err == nil || !strings.Contains(err.Error(), "another browser") || token != nil {
+		t.Fatalf("login = %v, %v; want an error about another browser and no token", token, err)
 	}
 }

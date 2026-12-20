@@ -83,12 +83,13 @@ func startLogin(t *testing.T) (*CallbackServer, <-chan loginOutcome) {
 	}()
 
 	t.Cleanup(func() {
-		// End a login a failed test left waiting, so its port is released.
+		// End a login a failed test left waiting, and release its port.
 		server.deliver(callbackResult{err: errors.New("test ended")})
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
 		}
+		server.Close()
 	})
 
 	return server, outcome
@@ -392,10 +393,133 @@ func TestCallbackServerRefusesAnUnknownStartPath(t *testing.T) {
 	assertCode(t, outcome, "the-code")
 }
 
+func TestCallbackServerSetsAnHttpOnlyLocalhostCookie(t *testing.T) {
+	server, _ := startLogin(t)
+
+	response := get(t, newBrowser(t, "127.0.0.1"), server.StartURL())
+
+	cookies := response.Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("cookies = %v; want one", cookies)
+	}
+	cookie := cookies[0]
+	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/" || cookie.Domain != "" {
+		t.Errorf("cookie %s; want HttpOnly, SameSite=Lax, Path=/ and no Domain", cookie)
+	}
+	if response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Referrer-Policy") != "no-referrer" {
+		t.Errorf("headers %v; want no-store and no-referrer", response.Header)
+	}
+}
+
+// otherUID is a user id that is neither this process's user nor root.
+func otherUID() int {
+	if os.Getuid() == 4242 {
+		return 4243
+	}
+	return 4242
+}
+
+// withPeer makes every request look as if it came from a socket uid owns (known=false:
+// whose owner could not be found), on a platform that can (supported) or cannot tell.
+func withPeer(t *testing.T, uid int, known, supported bool) {
+	t.Helper()
+
+	previousUID, previousSupported := peerUID, peerLookupSupported
+	peerUID = func(string, string) (int, bool) { return uid, known }
+	peerLookupSupported = supported
+	t.Cleanup(func() { peerUID, peerLookupSupported = previousUID, previousSupported })
+}
+
+func TestCallbackServerRefusesARequestWhoseOwnerCannotBeFound(t *testing.T) {
+	// Given a platform that tells socket owners, and requests whose owner it cannot find.
+	withPeer(t, 0, false, true)
+	server, outcome := startLogin(t)
+	browser := newBrowser(t, "127.0.0.1")
+
+	// When such a client loads the start URL and sends a callback.
+	start := get(t, browser, server.StartURL())
+	status := callback(t, browser, server, valid("other-account-code"))
+
+	// Then both are refused and the login keeps waiting.
+	if start.StatusCode != http.StatusForbidden || status != http.StatusForbidden {
+		t.Errorf("start = %d, callback = %d; want %d for both", start.StatusCode, status, http.StatusForbidden)
+	}
+	assertStillWaiting(t, outcome)
+}
+
+func TestCallbackServerAcceptsUnknownOwnersWhereThePlatformCannotTell(t *testing.T) {
+	// Given a platform without a socket-owner lookup.
+	withPeer(t, 0, false, false)
+	server, outcome := startLogin(t)
+
+	// When the browser starts and completes the login, then the cookie binding alone applies.
+	browser := startedBrowser(t, server, "127.0.0.1")
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestAcceptedPeerTrustsTheSudoUserOnlyForARootCLI(t *testing.T) {
+	// Given SUDO_UID names another user.
+	t.Setenv("SUDO_UID", strconv.Itoa(otherUID()))
+
+	// Then that user is accepted only when this process runs as root; this process's user
+	// and root always are.
+	if got := acceptedPeer(otherUID()); got != (os.Getuid() == 0) {
+		t.Errorf("acceptedPeer(SUDO_UID) = %v with uid %d", got, os.Getuid())
+	}
+	if !acceptedPeer(0) || !acceptedPeer(os.Getuid()) {
+		t.Error("root or this process's user was refused")
+	}
+	t.Setenv("SUDO_UID", "")
+	if acceptedPeer(otherUID()) {
+		t.Error("another user was accepted without SUDO_UID")
+	}
+}
+
+func TestCallbackServerAcceptsTheSudoUserWhenRunningAsRoot(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("needs the CLI to run as root")
+	}
+	// Given the CLI runs through sudo, and the browser as the user who ran it.
+	t.Setenv("SUDO_UID", "4242")
+	withPeer(t, 4242, true, true)
+	server, _ := startLogin(t)
+
+	// Then that user's browser can start the login, and another user's cannot.
+	startedBrowser(t, server, "127.0.0.1")
+	withPeer(t, 4243, true, true)
+	if status := get(t, newBrowser(t, "127.0.0.1"), server.StartURL()).StatusCode; status != http.StatusForbidden {
+		t.Errorf("another user's start = %d, want %d", status, http.StatusForbidden)
+	}
+}
+
+func TestCallbackServerReportsASecondBrowserThatOpensTheLinkAfterTheCallback(t *testing.T) {
+	// Given the first browser opened the link and completed the sign-in.
+	server, outcome := startLogin(t)
+	first := startedBrowser(t, server, "127.0.0.1")
+	callback(t, first, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+	if err := server.Conflict(); err != nil {
+		t.Fatalf("Conflict before a second browser = %v", err)
+	}
+
+	// When another browser opens the link before the CLI saved the tokens.
+	second := get(t, newBrowser(t, "127.0.0.1"), server.StartURL())
+
+	// Then that browser is told, and the login reports the conflict.
+	if second.StatusCode != http.StatusConflict {
+		t.Errorf("second start = %d, want %d", second.StatusCode, http.StatusConflict)
+	}
+	server.Close()
+	if err := server.Conflict(); err == nil || !strings.Contains(err.Error(), "not saved") {
+		t.Errorf("Conflict = %v; want the login not saved", err)
+	}
+}
+
 func TestCallbackServerRefusesRequestsFromAnotherLocalUser(t *testing.T) {
 	// Given requests come from sockets another local user owns.
 	var owner atomic.Int64
-	owner.Store(int64(os.Getuid() + 1))
+	owner.Store(int64(otherUID()))
 	previous := peerUID
 	peerUID = func(string, string) (int, bool) { return int(owner.Load()), true }
 	t.Cleanup(func() { peerUID = previous })

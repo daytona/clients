@@ -14,6 +14,8 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -43,12 +45,14 @@ appear in a process command line. The first request for the start URL binds the 
 that browser with a cookie and redirects it to the authorization URL. A callback is
 accepted only from that browser: the state alone does not complete the login. When the
 start URL is loaded again by a browser without the cookie, the login fails, since it can
-no longer tell which of the two browsers is the user's. On Linux, requests from a socket
-that another (non-root) local user owns are refused.
+no longer tell which of the two browsers is the user's; when that happens after the
+callback, Conflict reports it before the tokens are saved. On Linux, requests from a socket
+that another local user owns, or whose owner cannot be found, are refused.
 
 A callback with the wrong state, or from another browser, is refused and the server keeps
 waiting. The first accepted callback ends the login, with its code or with the provider's
-error; later requests cannot change that outcome.
+error; later requests cannot change that outcome. The server keeps answering until Close,
+so that a second browser on the start URL is still noticed while the code is exchanged.
 */
 type CallbackServer struct {
 	port          string
@@ -61,8 +65,9 @@ type CallbackServer struct {
 	server  *http.Server
 	results chan callbackResult
 
-	mu      sync.Mutex
-	started bool
+	mu       sync.Mutex
+	started  bool
+	conflict bool
 }
 
 /*
@@ -121,22 +126,36 @@ func (s *CallbackServer) StartURL() string {
 	return fmt.Sprintf("http://localhost:%s%s", s.port, s.startPath)
 }
 
-// Wait blocks until the login ends and returns its authorization code.
+// Wait blocks until the login ends and returns its authorization code. The server keeps
+// running; the caller closes it.
 func (s *CallbackServer) Wait() (string, error) {
 	result := <-s.results
+	if result.err != nil {
+		return "", result.err
+	}
+	return result.code, nil
+}
 
-	// Shutdown lets in-flight responses, such as the success page, reach the browser, and
-	// releases the port so a retried login can bind it again.
+// Conflict reports an error when the start URL was opened in a second browser, which leaves
+// it open which browser completed the login. Call it after exchanging the code, before
+// saving the tokens.
+func (s *CallbackServer) Conflict() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.conflict {
+		return nil
+	}
+	return fmt.Errorf("the sign-in link was also opened in another browser, so the login was not saved; run '%s login' again", internal.BinaryName)
+}
+
+// Close stops the server. Shutdown lets in-flight responses, such as the success page,
+// reach the browser, and releases the port so a retried login can bind it again.
+func (s *CallbackServer) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	if err := s.server.Shutdown(ctx); err != nil {
 		_ = s.server.Close()
 	}
-
-	if result.err != nil {
-		return "", result.err
-	}
-	return result.code, nil
 }
 
 func (s *CallbackServer) serveStart(w http.ResponseWriter, r *http.Request) {
@@ -156,7 +175,10 @@ func (s *CallbackServer) serveStart(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	if !first && !s.boundBrowser(r) {
-		http.Error(w, "This sign-in link was already opened in another browser. Return to the terminal and run the login again.", http.StatusConflict)
+		s.mu.Lock()
+		s.conflict = true
+		s.mu.Unlock()
+		http.Error(w, "This sign-in link was already opened in another browser (or this browser blocks cookies for localhost). Return to the terminal and run the login again, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusConflict)
 		s.deliver(callbackResult{err: fmt.Errorf("the sign-in link was opened in another browser before this one; run '%s login' again", internal.BinaryName)})
 		return
 	}
@@ -178,7 +200,7 @@ func (s *CallbackServer) serveCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !s.boundBrowser(r) {
-		http.Error(w, "This browser did not start the login. Return to the terminal and run the login again.", http.StatusBadRequest)
+		http.Error(w, "This browser did not start the login (or it blocks cookies for localhost). Return to the terminal and run the login again, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusBadRequest)
 		return
 	}
 
@@ -211,21 +233,46 @@ func (s *CallbackServer) boundBrowser(r *http.Request) bool {
 
 /*
 refusePeer answers 403 to a request from a socket that another local user owns, where the
-platform tells (Linux), and reports whether it did. A socket root owns is accepted: loopback
-relays (WSL 2's localhost forwarding, container port proxies) run as root and carry the
-user's own browser.
+platform tells (Linux), and reports whether it did. Where the platform tells, a socket whose
+owner cannot be found is refused too.
 */
 func (s *CallbackServer) refusePeer(w http.ResponseWriter, r *http.Request) bool {
-	local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
-	if !ok {
-		return false
+	uid, known := 0, false
+	if local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		uid, known = peerUID(r.RemoteAddr, local.String())
 	}
-	uid, known := peerUID(r.RemoteAddr, local.String())
-	if !known || uid == os.Getuid() || uid == 0 {
+
+	var why string
+	switch {
+	case !known && !peerLookupSupported:
 		return false
+	case !known:
+		why = "Could not tell which user on this machine sent this request."
+	case acceptedPeer(uid):
+		return false
+	default:
+		why = "This request came from another user's process on this machine."
 	}
-	http.Error(w, "This request came from another user's process on this machine.", http.StatusForbidden)
+	http.Error(w, why+" Return to the terminal, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusForbidden)
 	return true
+}
+
+/*
+acceptedPeer reports whether a request from a socket uid owns may take part in the login:
+this process's user; root, because loopback relays (WSL 2's localhost forwarding, container
+port proxies) run as root and carry the user's own browser; and, when the CLI itself runs
+as root through sudo, the user who ran sudo.
+*/
+func acceptedPeer(uid int) bool {
+	self := os.Getuid()
+	if uid == self || uid == 0 {
+		return true
+	}
+	if self != 0 {
+		return false
+	}
+	sudo, err := strconv.Atoi(strings.TrimSpace(os.Getenv("SUDO_UID")))
+	return err == nil && uid == sudo
 }
 
 // deliver keeps the first result; any later one is dropped.

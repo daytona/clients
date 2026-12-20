@@ -25,8 +25,14 @@ import (
 )
 
 var LoginCmd = &cobra.Command{
-	Use:     "login",
-	Short:   "Log in to Daytona",
+	Use:   "login",
+	Short: "Log in to Daytona",
+	Long: `Log in to Daytona with your browser or with an API key.
+
+The browser login opens (and prints) a one-time sign-in link on localhost that sends
+the browser on to the sign-in page. The login completes only in the browser that opened
+the link first. On a remote machine that your browser cannot reach on localhost, use
+--api-key.`,
 	Args:    cobra.NoArgs,
 	GroupID: internal.USER_GROUP,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -322,6 +328,7 @@ func authorize(ctx context.Context, oauth2Config oauth2.Config, authURLOptions .
 	if err != nil {
 		return nil, fmt.Errorf("authentication failed: %w", err)
 	}
+	defer callbackServer.Close()
 	startURL := callbackServer.StartURL()
 
 	view_common.RenderInfoMessageBold("Opening the browser for authentication ...")
@@ -340,6 +347,10 @@ func authorize(ctx context.Context, oauth2Config oauth2.Config, authURLOptions .
 	token, err := oauth2Config.Exchange(ctx, code, oauth2.VerifierOption(pkceVerifier))
 	if err != nil {
 		return nil, fmt.Errorf("failed to exchange token: %w", err)
+	}
+
+	if err := callbackServer.Conflict(); err != nil {
+		return nil, fmt.Errorf("authentication failed: %w", err)
 	}
 
 	return token, nil
