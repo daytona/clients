@@ -97,8 +97,12 @@ mirrored networking) is accepted, and the one-time link's browser binding
 still applies to it. When the tables cannot be read at that moment, the
 request is refused and the login keeps waiting; where they cannot be read at
 all when the login starts (no `/proc`), the browser binding alone applies.
-The login's port serves a few connections at a time, one request each: other
-processes connecting to it can delay the sign-in, not complete it.
+The link binds the login only to a browser that received its response; a
+request whose client is gone (reset, closed, or given up while waiting) does
+not. The login's port serves a few connections at a time, one request each.
+Another local user cannot complete your sign-in this way, but can make it
+wait or fail; if it fails, run `daytona login` again, or use
+`daytona login --device`.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with

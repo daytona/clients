@@ -295,3 +295,21 @@ func TestLoopbackLoginFailsWhenASecondBrowserOpensTheLinkAfterTheCallback(t *tes
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitAuth, cerr.ExitCode(err))
 }
+
+func TestLoopbackRepeatsANoticeAtMostOncePerInterval(t *testing.T) {
+	// Given requests another local user keeps sending.
+	withPeer(t, otherUID(), peerListed)
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+	var notices []string
+	lb.Notice = func(line string) { notices = append(notices, line) }
+
+	// When several are refused in a row.
+	for range 5 {
+		require.Equal(t, http.StatusForbidden, startStatus(t, lb))
+	}
+
+	// Then the terminal gets one notice.
+	require.Len(t, notices, 1)
+}

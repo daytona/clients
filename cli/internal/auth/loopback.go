@@ -50,12 +50,20 @@ type Loopback struct {
 
 	startPath string
 	cookie    string
-	binding   string
 	owner     peerOwner
+
+	// startMu handles one start request at a time, from its first check
+	// to the decision whether it bound the login.
+	startMu sync.Mutex
 
 	mu        sync.Mutex
 	authorize string
 	started   bool
+	// binding is the cookie value of the browser the login is bound to;
+	// each start attempt draws a new one, kept only when that browser got it.
+	binding string
+	// noticed limits repeated terminal notices (one per line per noticeEvery).
+	noticed map[string]time.Time
 	// conflict records that the start URL was opened in a second browser,
 	// also after the callback arrived: Conflict reports it before the
 	// tokens are saved.
@@ -68,10 +76,6 @@ func ListenLoopback(expectedState string) (*Loopback, error) {
 	if err != nil {
 		return nil, err
 	}
-	binding, err := randomURLSafe(32)
-	if err != nil {
-		return nil, err
-	}
 	// Decided before the port exists, so no other local user can affect it.
 	owner := newPeerOwner()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -80,7 +84,7 @@ func ListenLoopback(expectedState string) (*Loopback, error) {
 			WithHint("use `daytona login --device` instead")
 	}
 	ln = newLimitListener(ln, loopbackMaxConnections)
-	lb := &Loopback{ln: ln, owner: owner, result: make(chan LoopbackResult, 1), startPath: "/start/" + startToken, binding: binding}
+	lb := &Loopback{ln: ln, owner: owner, result: make(chan LoopbackResult, 1), startPath: "/start/" + startToken, noticed: map[string]time.Time{}}
 	lb.cookie = fmt.Sprintf("daytona_login_%d", lb.port())
 	mux := http.NewServeMux()
 	mux.HandleFunc("/start/", lb.serveStart)
@@ -140,7 +144,8 @@ func ListenLoopback(expectedState string) (*Loopback, error) {
 	// loopbackMaxConnections connections at a time: connections other local
 	// processes open to this port cannot use up the process's file
 	// descriptors, at worst they delay the browser until they time out.
-	lb.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second}
+	lb.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second,
+		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) }}
 	lb.srv.SetKeepAlivesEnabled(false)
 	go func() { _ = lb.srv.Serve(ln) }()
 	return lb, nil
@@ -165,15 +170,22 @@ func (l *Loopback) serveStart(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
+	l.startMu.Lock()
+	defer l.startMu.Unlock()
+	// A request whose client is already gone (it reset or closed the
+	// connection, or gave up while queued) is nobody's browser: it neither
+	// binds the login nor counts as a second browser.
+	if clientGone(r, false) {
+		return
+	}
 	l.mu.Lock()
-	authorize, first := l.authorize, !l.started
-	l.started = true
+	authorize, started := l.authorize, l.started
 	l.mu.Unlock()
 	if authorize == "" {
 		http.NotFound(w, r)
 		return
 	}
-	if !first && !l.boundBrowser(r) {
+	if started && !l.boundBrowser(r) {
 		// Another browser opened the start URL first: whichever of the two is
 		// the user's, the login can no longer be bound to it.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -185,19 +197,61 @@ func (l *Loopback) serveStart(w http.ResponseWriter, r *http.Request) {
 		l.deliver(LoopbackResult{Err: "the sign-in link was opened in another browser before this one; run `daytona login` again"})
 		return
 	}
-	if first {
-		// Not Secure: the listener serves plain HTTP on 127.0.0.1, where the
-		// browser would never send a Secure cookie back to the callback.
-		http.SetCookie(w, &http.Cookie{Name: l.cookie, Value: l.binding, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	if started {
+		http.Redirect(w, r, authorize, http.StatusFound)
+		return
 	}
+	binding, err := randomURLSafe(32)
+	if err != nil {
+		http.Error(w, "could not start the login", http.StatusInternalServerError)
+		return
+	}
+	// Not Secure: the listener serves plain HTTP on 127.0.0.1, where the
+	// browser would never send a Secure cookie back to the callback.
+	http.SetCookie(w, &http.Cookie{Name: l.cookie, Value: binding, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, authorize, http.StatusFound)
+	flushErr := http.NewResponseController(w).Flush()
+	afterStartWrite()
+	// The login is bound only to a browser that got the cookie.
+	if flushErr != nil || clientGone(r, true) {
+		return
+	}
+	l.mu.Lock()
+	l.started, l.binding = true, binding
+	l.mu.Unlock()
+}
+
+// afterStartWrite runs between writing a start response and checking that
+// its client got it; tests replace it.
+var afterStartWrite = func() {}
+
+type connKey struct{}
+
+// clientGone reports whether the client of r is gone. Before the response is
+// written (written=false): the request was cancelled (net/http saw the client
+// close or reset the connection) or, where the platform tells, the
+// connection is no longer open. After it, only a reset connection counts:
+// a browser may close its side, which also cancels the request, as soon as
+// it has read the response.
+func clientGone(r *http.Request, written bool) bool {
+	if !written && r.Context().Err() != nil {
+		return true
+	}
+	c, _ := r.Context().Value(connKey{}).(net.Conn)
+	if lc, ok := c.(*limitConn); ok {
+		c = lc.Conn
+	}
+	return connClosed(c, written)
 }
 
 // boundBrowser reports whether r comes from the browser that opened the
 // start URL first.
 func (l *Loopback) boundBrowser(r *http.Request) bool {
+	l.mu.Lock()
+	binding := l.binding
+	l.mu.Unlock()
 	c, err := r.Cookie(l.cookie)
-	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(l.binding)) == 1
+	return err == nil && binding != "" && subtle.ConstantTimeCompare([]byte(c.Value), []byte(binding)) == 1
 }
 
 // refusePeer refuses a request that another local user's process sent, or
@@ -249,10 +303,24 @@ func acceptedPeer(uid int) bool {
 	return err == nil && uid == sudo
 }
 
+// noticeEvery is how often one notice line is repeated at most, so that
+// repeated refused requests do not flood the terminal.
+const noticeEvery = 10 * time.Second
+
 func (l *Loopback) notice(line string) {
-	if l.Notice != nil {
-		l.Notice(line)
+	if l.Notice == nil {
+		return
 	}
+	l.mu.Lock()
+	last, seen := l.noticed[line]
+	now := time.Now()
+	if seen && now.Sub(last) < noticeEvery {
+		l.mu.Unlock()
+		return
+	}
+	l.noticed[line] = now
+	l.mu.Unlock()
+	l.Notice(line)
 }
 
 func (l *Loopback) deliver(res LoopbackResult) {
