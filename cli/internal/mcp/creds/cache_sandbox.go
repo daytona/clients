@@ -76,6 +76,18 @@ func (s *SandboxResolver) reset(generation uint64) {
 	s.catalogs.Clear()
 }
 
+// cached returns the cached access for id while generation is still the
+// current login generation; reset holds the same lock, so a token of an
+// earlier login is never returned once the change was seen.
+func (s *SandboxResolver) cached(id string, generation uint64) (SandboxAccess, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if generation != s.generation {
+		return SandboxAccess{}, false
+	}
+	return s.tokens.Get(id)
+}
+
 // api returns the provider's client with its login generation and the cache
 // epoch taken while that generation is current.
 func (s *SandboxResolver) api(ctx context.Context) (*api.Client, uint64, uint64, error) {
@@ -119,14 +131,14 @@ func (s *SandboxResolver) Sandbox(ctx context.Context, id string) (SandboxAccess
 	if err != nil {
 		return SandboxAccess{}, err
 	}
-	if cached, ok := s.tokens.Get(id); ok {
+	if cached, ok := s.cached(id, generation); ok {
 		return cached, nil
 	}
 	// A mint started under another login is never shared with this call.
 	flight := strconv.FormatUint(generation, 10) + "/" + id
 	for {
 		ch := s.flights.DoChan(flight, func() (any, error) {
-			if cached, ok := s.tokens.Get(id); ok {
+			if cached, ok := s.cached(id, generation); ok {
 				return sandboxMintResult{access: cached}, nil
 			}
 			access, err := s.mint(ctx, client, id, epoch)
