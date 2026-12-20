@@ -4,18 +4,26 @@
 package auth
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
 
-const testState = "expected-state"
+const (
+	testState   = "expected-state"
+	testAuthURL = "https://idp.example.test/authorize?state=" + testState + "&code_challenge=challenge"
+)
 
 type loginOutcome struct {
 	code string
@@ -55,78 +63,101 @@ func freeCallbackPort(t *testing.T) string {
 	return ""
 }
 
-// startLogin runs StartCallbackServer as the login command does and returns once the
-// receiver accepts connections on every loopback address it listens on.
-func startLogin(t *testing.T) (string, <-chan loginOutcome) {
+// startLogin starts the receiver as the login command does and waits for the login's end
+// in the background.
+func startLogin(t *testing.T) (*CallbackServer, <-chan loginOutcome) {
 	t.Helper()
 
-	port := freeCallbackPort(t)
+	freeCallbackPort(t)
+	server, err := StartCallbackServer(testState, testAuthURL)
+	if err != nil {
+		t.Fatalf("failed to start the callback server: %v", err)
+	}
+
 	outcome := make(chan loginOutcome, 1)
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		code, err := StartCallbackServer(testState)
+		code, err := server.Wait()
 		outcome <- loginOutcome{code: code, err: err}
 	}()
 
 	t.Cleanup(func() {
-		// End a login a failed test left waiting, so its port is released. This is registered
-		// before the readiness check, which can fail the test too.
+		// End a login a failed test left waiting, so its port is released.
+		server.deliver(callbackResult{err: errors.New("test ended")})
 		select {
 		case <-done:
-		default:
-			_, _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), url.Values{"state": {testState}, "code": {"cleanup"}})
-			select {
-			case <-done:
-			case <-time.After(5 * time.Second):
-			}
+		case <-time.After(5 * time.Second):
 		}
 	})
 
-	// The receiver binds 127.0.0.1 first and ::1 after it, so wait until both accept connections.
-	hosts := []string{"127.0.0.1"}
-	if ipv6LoopbackAvailable() {
-		hosts = append(hosts, "::1")
-	}
-	deadline := time.Now().Add(5 * time.Second)
-	for _, host := range hosts {
-		for {
-			conn, err := net.DialTimeout("tcp", net.JoinHostPort(host, port), 100*time.Millisecond)
-			if err == nil {
-				_ = conn.Close()
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("the callback receiver did not start on %s: %v", host, err)
-			}
-			time.Sleep(10 * time.Millisecond)
-		}
-	}
-
-	return port, outcome
+	return server, outcome
 }
 
-func callbackRequest(hostPort string, query url.Values) (int, error) {
-	client := &http.Client{
-		Timeout:   5 * time.Second,
-		Transport: &http.Transport{DisableKeepAlives: true},
-	}
-	response, err := client.Get(fmt.Sprintf("http://%s/callback?%s", hostPort, query.Encode()))
-	if err != nil {
-		return 0, err
-	}
-	_ = response.Body.Close()
-	return response.StatusCode, nil
-}
-
-func mustCallback(t *testing.T, port string, query url.Values) int {
+/*
+newBrowser is an HTTP client with its own cookies that, like a browser, reaches localhost
+on loopbackHost, and stops at a redirect so the test can follow it by hand.
+*/
+func newBrowser(t *testing.T, loopbackHost string) *http.Client {
 	t.Helper()
 
-	status, err := callbackRequest(net.JoinHostPort("127.0.0.1", port), query)
+	jar, err := cookiejar.New(nil)
 	if err != nil {
-		t.Fatalf("callback request failed: %v", err)
+		t.Fatal(err)
 	}
-	return status
+	dialer := &net.Dialer{Timeout: 5 * time.Second}
+	return &http.Client{
+		Jar:     jar,
+		Timeout: 5 * time.Second,
+		Transport: &http.Transport{
+			DisableKeepAlives: true,
+			DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+				host, port, err := net.SplitHostPort(address)
+				if err != nil {
+					return nil, err
+				}
+				if host != "localhost" {
+					return nil, fmt.Errorf("unexpected host %s", host)
+				}
+				return dialer.DialContext(ctx, "tcp", net.JoinHostPort(loopbackHost, port))
+			},
+		},
+		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+	}
+}
+
+func get(t *testing.T, client *http.Client, rawURL string) *http.Response {
+	t.Helper()
+
+	response, err := client.Get(rawURL)
+	if err != nil {
+		t.Fatalf("GET %s: %v", rawURL, err)
+	}
+	_ = response.Body.Close()
+	return response
+}
+
+// startedBrowser is the browser the CLI opened: it has loaded the start URL, which
+// redirected it to the authorization URL.
+func startedBrowser(t *testing.T, server *CallbackServer, loopbackHost string) *http.Client {
+	t.Helper()
+
+	browser := newBrowser(t, loopbackHost)
+	response := get(t, browser, server.StartURL())
+	if response.StatusCode != http.StatusFound || response.Header.Get("Location") != testAuthURL {
+		t.Fatalf("start URL answered %d, Location %q; want a redirect to the authorization URL", response.StatusCode, response.Header.Get("Location"))
+	}
+	return browser
+}
+
+func callbackAt(server *CallbackServer, query url.Values) string {
+	return fmt.Sprintf("http://localhost:%s/callback?%s", server.port, query.Encode())
+}
+
+func callback(t *testing.T, client *http.Client, server *CallbackServer, query url.Values) int {
+	t.Helper()
+
+	return get(t, client, callbackAt(server, query)).StatusCode
 }
 
 func awaitLogin(t *testing.T, outcome <-chan loginOutcome) loginOutcome {
@@ -151,6 +182,14 @@ func assertStillWaiting(t *testing.T, outcome <-chan loginOutcome) {
 	}
 }
 
+func assertCode(t *testing.T, outcome <-chan loginOutcome, want string) {
+	t.Helper()
+
+	if result := awaitLogin(t, outcome); result.err != nil || result.code != want {
+		t.Fatalf("login = %q, %v; want the code %q", result.code, result.err, want)
+	}
+}
+
 func valid(code string) url.Values {
 	return url.Values{"state": {testState}, "code": {code}}
 }
@@ -160,15 +199,34 @@ func wrongState() url.Values {
 }
 
 func TestCallbackServerReturnsTheCodeOfAValidCallback(t *testing.T) {
-	port, outcome := startLogin(t)
+	server, outcome := startLogin(t)
+	browser := startedBrowser(t, server, "127.0.0.1")
 
-	if status := mustCallback(t, port, valid("the-code")); status != http.StatusOK {
+	if status := callback(t, browser, server, valid("the-code")); status != http.StatusOK {
 		t.Errorf("status = %d, want %d", status, http.StatusOK)
 	}
 
-	result := awaitLogin(t, outcome)
-	if result.err != nil || result.code != "the-code" {
-		t.Fatalf("login = %q, %v; want the code", result.code, result.err)
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerStartURLCarriesNoAuthorizationParameters(t *testing.T) {
+	server, _ := startLogin(t)
+
+	start, err := url.Parse(server.StartURL())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if start.Scheme != "http" || start.Hostname() != "localhost" || start.Port() != server.port {
+		t.Errorf("start URL %s is not on localhost:%s", start, server.port)
+	}
+	if !strings.HasPrefix(start.Path, "/start/") || start.RawQuery != "" {
+		t.Errorf("start URL %s: want a /start/ path without a query", start)
+	}
+	for _, leaked := range []string{testState, "challenge", "idp.example.test"} {
+		if strings.Contains(start.String(), leaked) {
+			t.Errorf("start URL %s contains %q", start, leaked)
+		}
 	}
 }
 
@@ -178,17 +236,35 @@ func TestCallbackServerIsReachableOnBothLoopbackAddresses(t *testing.T) {
 			if host == "::1" && !ipv6LoopbackAvailable() {
 				t.Skip("this host has no IPv6 loopback")
 			}
-			port, outcome := startLogin(t)
+			server, outcome := startLogin(t)
+			browser := startedBrowser(t, server, host)
 
-			status, err := callbackRequest(net.JoinHostPort(host, port), valid("the-code"))
-			if err != nil || status != http.StatusOK {
-				t.Fatalf("callback on %s = %d, %v; want %d", host, status, err, http.StatusOK)
+			if status := callback(t, browser, server, valid("the-code")); status != http.StatusOK {
+				t.Fatalf("callback on %s = %d; want %d", host, status, http.StatusOK)
 			}
-			if result := awaitLogin(t, outcome); result.err != nil || result.code != "the-code" {
-				t.Fatalf("login = %q, %v; want the code", result.code, result.err)
-			}
+			assertCode(t, outcome, "the-code")
 		})
 	}
+}
+
+func TestCallbackServerAcceptsTheCallbackOnTheOtherLoopbackAddress(t *testing.T) {
+	if !ipv6LoopbackAvailable() {
+		t.Skip("this host has no IPv6 loopback")
+	}
+	// Given the browser loaded the start URL over 127.0.0.1.
+	server, outcome := startLogin(t)
+	started := startedBrowser(t, server, "127.0.0.1")
+
+	// When it reaches localhost over ::1 for the callback, with the same cookies.
+	overIPv6 := newBrowser(t, "::1")
+	overIPv6.Jar = started.Jar
+	status := callback(t, overIPv6, server, valid("the-code"))
+
+	// Then the login completes: the cookie belongs to localhost, not to an address.
+	if status != http.StatusOK {
+		t.Fatalf("status = %d, want %d", status, http.StatusOK)
+	}
+	assertCode(t, outcome, "the-code")
 }
 
 func TestCallbackServerIsNotReachableOnOtherAddresses(t *testing.T) {
@@ -206,19 +282,160 @@ func TestCallbackServerIsNotReachableOnOtherAddresses(t *testing.T) {
 		t.Skip("this host has no non-loopback address")
 	}
 
-	port, outcome := startLogin(t)
+	server, outcome := startLogin(t)
 
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
 	for _, ip := range external {
-		status, err := callbackRequest(net.JoinHostPort(ip.String(), port), wrongState())
-		if err == nil {
-			t.Errorf("a request to %s reached the callback receiver (status %d)", ip, status)
+		for _, path := range []string{server.startPath, "/callback?" + wrongState().Encode()} {
+			response, err := client.Get(fmt.Sprintf("http://%s%s", net.JoinHostPort(ip.String(), server.port), path))
+			if err == nil {
+				_ = response.Body.Close()
+				t.Errorf("a request to %s reached the callback receiver (status %d)", ip, response.StatusCode)
+			}
 		}
 	}
 	assertStillWaiting(t, outcome)
 }
 
+func TestCallbackServerRefusesACallbackBeforeTheStartURLIsLoaded(t *testing.T) {
+	// Given a login whose start URL no browser has loaded.
+	server, outcome := startLogin(t)
+
+	// When a client sends a callback with the state and its own code.
+	status := callback(t, newBrowser(t, "127.0.0.1"), server, valid("other-account-code"))
+
+	// Then it is refused and the login keeps waiting for the user's browser.
+	if status != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", status, http.StatusBadRequest)
+	}
+	assertStillWaiting(t, outcome)
+
+	callback(t, startedBrowser(t, server, "127.0.0.1"), server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerRefusesACallbackFromAnotherBrowser(t *testing.T) {
+	// Given the browser the CLI opened has started the login.
+	server, outcome := startLogin(t)
+	browser := startedBrowser(t, server, "127.0.0.1")
+
+	// When another client sends a callback with the state and its own code, a provider
+	// error, or a missing code.
+	other := newBrowser(t, "127.0.0.1")
+	for _, query := range []url.Values{
+		valid("other-account-code"),
+		{"state": {testState}, "error": {"access_denied"}},
+		{"state": {testState}},
+	} {
+		if status := callback(t, other, server, query); status != http.StatusBadRequest {
+			t.Errorf("status for %v = %d, want %d", query, status, http.StatusBadRequest)
+		}
+	}
+
+	// Then it is refused, the login keeps waiting, and the CLI's own browser still
+	// completes it.
+	assertStillWaiting(t, outcome)
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerFailsWhenTheStartURLIsOpenedByASecondBrowser(t *testing.T) {
+	// Given another client loaded the start URL before the user's browser.
+	server, outcome := startLogin(t)
+	first := startedBrowser(t, server, "127.0.0.1")
+
+	// When the user's browser loads it too.
+	second := get(t, newBrowser(t, "127.0.0.1"), server.StartURL())
+
+	// Then the login fails visibly, and a callback of the first client that arrives
+	// afterwards does not complete it.
+	if second.StatusCode != http.StatusConflict {
+		t.Errorf("second start: status = %d, want %d", second.StatusCode, http.StatusConflict)
+	}
+	if response, err := first.Get(callbackAt(server, valid("other-account-code"))); err == nil {
+		_ = response.Body.Close()
+	}
+	result := awaitLogin(t, outcome)
+	if result.code != "" || result.err == nil || !strings.Contains(result.err.Error(), "another browser") {
+		t.Fatalf("login = %q, %v; want an error about another browser", result.code, result.err)
+	}
+}
+
+func TestCallbackServerRedirectsAgainWhenTheSameBrowserReloadsTheStartURL(t *testing.T) {
+	server, outcome := startLogin(t)
+	browser := startedBrowser(t, server, "127.0.0.1")
+
+	reload := get(t, browser, server.StartURL())
+
+	if reload.StatusCode != http.StatusFound || reload.Header.Get("Location") != testAuthURL {
+		t.Errorf("reload answered %d, Location %q; want a redirect to the authorization URL", reload.StatusCode, reload.Header.Get("Location"))
+	}
+	assertStillWaiting(t, outcome)
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerRefusesAnUnknownStartPath(t *testing.T) {
+	server, outcome := startLogin(t)
+
+	for _, path := range []string{"/start/guess", "/start/", server.startPath + "x"} {
+		response := get(t, newBrowser(t, "127.0.0.1"), fmt.Sprintf("http://localhost:%s%s", server.port, path))
+		if response.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: status = %d, want %d", path, response.StatusCode, http.StatusNotFound)
+		}
+	}
+
+	// A guessed path does not use up the start URL.
+	browser := startedBrowser(t, server, "127.0.0.1")
+	assertStillWaiting(t, outcome)
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerRefusesRequestsFromAnotherLocalUser(t *testing.T) {
+	// Given requests come from sockets another local user owns.
+	var owner atomic.Int64
+	owner.Store(int64(os.Getuid() + 1))
+	previous := peerUID
+	peerUID = func(string, string) (int, bool) { return int(owner.Load()), true }
+	t.Cleanup(func() { peerUID = previous })
+	server, outcome := startLogin(t)
+	other := newBrowser(t, "127.0.0.1")
+
+	// When such a client loads the start URL and sends a callback.
+	start := get(t, other, server.StartURL())
+	status := callback(t, other, server, valid("other-account-code"))
+
+	// Then both are refused, the start URL is not used up, and the user's browser still
+	// completes the login.
+	if start.StatusCode != http.StatusForbidden || status != http.StatusForbidden {
+		t.Errorf("start = %d, callback = %d; want %d for both", start.StatusCode, status, http.StatusForbidden)
+	}
+	assertStillWaiting(t, outcome)
+	owner.Store(int64(os.Getuid()))
+	browser := startedBrowser(t, server, "127.0.0.1")
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerAcceptsRequestsRelayedByRoot(t *testing.T) {
+	// Given requests arrive through a loopback relay that root owns.
+	previous := peerUID
+	peerUID = func(string, string) (int, bool) { return 0, true }
+	t.Cleanup(func() { peerUID = previous })
+	server, outcome := startLogin(t)
+
+	// When the browser starts and completes the login.
+	browser := startedBrowser(t, server, "127.0.0.1")
+	callback(t, browser, server, valid("the-code"))
+
+	// Then the login completes.
+	assertCode(t, outcome, "the-code")
+}
+
 func TestCallbackServerIgnoresAWrongStateAndKeepsWaiting(t *testing.T) {
-	port, outcome := startLogin(t)
+	server, outcome := startLogin(t)
+	browser := startedBrowser(t, server, "127.0.0.1")
 
 	for _, query := range []url.Values{
 		wrongState(),
@@ -226,20 +443,19 @@ func TestCallbackServerIgnoresAWrongStateAndKeepsWaiting(t *testing.T) {
 		{"state": {"wrong"}, "error": {"access_denied"}},
 		{"state": {"wrong"}},
 	} {
-		if status := mustCallback(t, port, query); status != http.StatusBadRequest {
+		if status := callback(t, browser, server, query); status != http.StatusBadRequest {
 			t.Errorf("status for %v = %d, want %d", query, status, http.StatusBadRequest)
 		}
 	}
 	assertStillWaiting(t, outcome)
 
-	mustCallback(t, port, valid("the-code"))
-	if result := awaitLogin(t, outcome); result.err != nil || result.code != "the-code" {
-		t.Fatalf("login = %q, %v; want the code", result.code, result.err)
-	}
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
 }
 
 func TestCallbackServerSurvivesConcurrentWrongStateRequests(t *testing.T) {
-	port, outcome := startLogin(t)
+	server, outcome := startLogin(t)
+	browser := startedBrowser(t, server, "127.0.0.1")
 
 	var wg sync.WaitGroup
 	statuses := make([]int, 8)
@@ -247,7 +463,10 @@ func TestCallbackServerSurvivesConcurrentWrongStateRequests(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			statuses[i], _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), wrongState())
+			if response, err := browser.Get(callbackAt(server, wrongState())); err == nil {
+				_ = response.Body.Close()
+				statuses[i] = response.StatusCode
+			}
 		}()
 	}
 	wg.Wait()
@@ -258,43 +477,44 @@ func TestCallbackServerSurvivesConcurrentWrongStateRequests(t *testing.T) {
 	}
 	assertStillWaiting(t, outcome)
 
-	mustCallback(t, port, valid("the-code"))
-	if result := awaitLogin(t, outcome); result.err != nil || result.code != "the-code" {
-		t.Fatalf("login = %q, %v; want the code", result.code, result.err)
-	}
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
 }
 
 func TestCallbackServerKeepsTheCodeWhenAWrongStateRequestFollows(t *testing.T) {
-	port, outcome := startLogin(t)
+	server, outcome := startLogin(t)
+	browser := startedBrowser(t, server, "127.0.0.1")
 
-	mustCallback(t, port, valid("the-code"))
+	callback(t, browser, server, valid("the-code"))
 	// The receiver may already be shutting down; either way the request must not change the outcome.
-	_, _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), wrongState())
-
-	if result := awaitLogin(t, outcome); result.err != nil || result.code != "the-code" {
-		t.Fatalf("login = %q, %v; want the code", result.code, result.err)
+	if response, err := browser.Get(callbackAt(server, wrongState())); err == nil {
+		_ = response.Body.Close()
 	}
+
+	assertCode(t, outcome, "the-code")
 }
 
 func TestCallbackServerKeepsTheFirstOfTwoValidCallbacks(t *testing.T) {
-	port, outcome := startLogin(t)
+	server, outcome := startLogin(t)
+	browser := startedBrowser(t, server, "127.0.0.1")
 
 	// The first callback is answered before the second is sent, as when the page is reloaded.
-	if status := mustCallback(t, port, valid("first")); status != http.StatusOK {
+	if status := callback(t, browser, server, valid("first")); status != http.StatusOK {
 		t.Errorf("first callback: status = %d, want %d", status, http.StatusOK)
 	}
 	// The receiver may already be shutting down; either way the request must not change the outcome.
-	_, _ = callbackRequest(net.JoinHostPort("127.0.0.1", port), valid("second"))
-
-	if result := awaitLogin(t, outcome); result.err != nil || result.code != "first" {
-		t.Fatalf("login = %q, %v; want the first code", result.code, result.err)
+	if response, err := browser.Get(callbackAt(server, valid("second"))); err == nil {
+		_ = response.Body.Close()
 	}
+
+	assertCode(t, outcome, "first")
 }
 
 func TestCallbackServerEndsTheLoginOnAProviderErrorWithTheExpectedState(t *testing.T) {
-	port, outcome := startLogin(t)
+	server, outcome := startLogin(t)
+	browser := startedBrowser(t, server, "127.0.0.1")
 
-	status := mustCallback(t, port, url.Values{
+	status := callback(t, browser, server, url.Values{
 		"state":             {testState},
 		"error":             {"access_denied"},
 		"error_description": {"not allowed"},
@@ -310,9 +530,10 @@ func TestCallbackServerEndsTheLoginOnAProviderErrorWithTheExpectedState(t *testi
 }
 
 func TestCallbackServerEndsTheLoginWhenAValidCallbackHasNoCode(t *testing.T) {
-	port, outcome := startLogin(t)
+	server, outcome := startLogin(t)
+	browser := startedBrowser(t, server, "127.0.0.1")
 
-	if status := mustCallback(t, port, url.Values{"state": {testState}}); status != http.StatusBadRequest {
+	if status := callback(t, browser, server, url.Values{"state": {testState}}); status != http.StatusBadRequest {
 		t.Errorf("status = %d, want %d", status, http.StatusBadRequest)
 	}
 
@@ -336,15 +557,9 @@ func TestCallbackServerFailsWhenThePortIsTaken(t *testing.T) {
 			}
 			defer taken.Close()
 
-			outcome := make(chan loginOutcome, 1)
-			go func() {
-				code, err := StartCallbackServer(testState)
-				outcome <- loginOutcome{code: code, err: err}
-			}()
-
-			result := awaitLogin(t, outcome)
-			if result.err == nil || !strings.Contains(result.err.Error(), port) {
-				t.Fatalf("login = %q, %v; want an error naming port %s", result.code, result.err, port)
+			_, err = StartCallbackServer(testState, testAuthURL)
+			if err == nil || !strings.Contains(err.Error(), port) {
+				t.Fatalf("StartCallbackServer error = %v; want an error naming port %s", err, port)
 			}
 
 			// The failed login keeps nothing bound: every loopback address the test did not

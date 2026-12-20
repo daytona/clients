@@ -300,6 +300,9 @@ func loginWithAuth0(ctx context.Context) (*config.Token, error) {
 	return auth.NewToken(token, nil)
 }
 
+// openBrowser opens a URL in the user's browser; tests replace it.
+var openBrowser = browser.OpenURL
+
 // authorize runs the browser login: Authorization Code with PKCE (RFC 7636), which
 // replaces a client secret for this public client, and a local callback server.
 func authorize(ctx context.Context, oauth2Config oauth2.Config, authURLOptions ...oauth2.AuthCodeOption) (*oauth2.Token, error) {
@@ -312,15 +315,24 @@ func authorize(ctx context.Context, oauth2Config oauth2.Config, authURLOptions .
 
 	authURL := oauth2Config.AuthCodeURL(state, append(authURLOptions, oauth2.S256ChallengeOption(pkceVerifier))...)
 
+	// The browser opens a one-time local sign-in link that binds the login to it and
+	// redirects to the authorization URL, so only that link reaches the opener's command
+	// line and the terminal.
+	callbackServer, err := auth.StartCallbackServer(state, authURL)
+	if err != nil {
+		return nil, fmt.Errorf("authentication failed: %w", err)
+	}
+	startURL := callbackServer.StartURL()
+
 	view_common.RenderInfoMessageBold("Opening the browser for authentication ...")
 
 	view_common.RenderInfoMessage("If opening fails, visit:\n")
 
-	fmt.Println(authURL)
+	fmt.Println(startURL)
 
-	_ = browser.OpenURL(authURL)
+	_ = openBrowser(startURL)
 
-	code, err := auth.StartCallbackServer(state)
+	code, err := callbackServer.Wait()
 	if err != nil {
 		return nil, fmt.Errorf("authentication failed: %w", err)
 	}
