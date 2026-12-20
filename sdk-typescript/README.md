@@ -136,7 +136,9 @@ Next.js load theirs, so the variable could come from whatever directory the
 program runs in. When the variable names an endpoint other than the default
 and a dotenv file also sets it, `daytona.v2` (or `daytona.v0`) throws
 `BadRequestError` naming the file, before any request, even if you also
-exported the variable. The files checked are the `.env*` files in the working
+exported the variable. The files checked are `.env`, `.env.development`,
+`.env.production`, `.env.test`, `.env.<NODE_ENV>` and the `.local` variant of
+each (other names such as `.env.staging` are not checked) in the working
 directory, in the directory that was current when the SDK was imported and in
 the shell's `PWD` (usually the directory the program was started in), plus
 the file named by `--env-file`, `--env-file-if-exists`, `DOTENV_CONFIG_PATH`
