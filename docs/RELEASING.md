@@ -199,8 +199,9 @@ credentials can be used at all.
 
 Once the CLI release exists, the `attest-cli` job (`id-token: write` and
 `attestations: write`, no environment, so no second approval) downloads
-every asset from the release, checks that the tag names the built commit and
-that each asset matches this run's `SHA256SUMS` byte for byte, and records a
+every asset from the release, checks that the tag names the built commit,
+that the release holds exactly the built files and that each matches this
+run's `SHA256SUMS` byte for byte, and records a
 build-provenance attestation for all of them, `SHA256SUMS` included. It
 attests nothing when anything differs. It runs even when the Homebrew step
 after the release failed; when it fails, the release stays published and the

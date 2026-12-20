@@ -2002,6 +2002,10 @@ jobs:
           for binary in daytona-linux-amd64 daytona-linux-arm64 daytona-darwin-amd64 daytona-darwin-arm64 daytona-windows-amd64.exe daytona-windows-arm64.exe; do
             grep -qxF "$binary" <<<"$built" || { echo "::error::the build artifact has no ${binary}"; exit 1; }
           done
+          # The release holds exactly the built files: an asset beside them
+          # would stay downloadable without an attestation.
+          published="$(gh release view "$tag" --repo "$repo" --json assets --jq '.assets[].name' | LC_ALL=C sort)"
+          [ "$published" = "$built" ] || { echo "::error::release ${tag} has different assets than this build; nothing is attested"; diff <(echo "$built") <(echo "$published") || true; exit 1; }
           rm -rf release && mkdir release
           subjects=()
           while IFS= read -r name; do

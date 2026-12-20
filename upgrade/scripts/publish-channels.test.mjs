@@ -768,6 +768,7 @@ function attestFixture(context, { tagged = 'a'.repeat(40) } = {}) {
     'echo "$*" >> "$GH_LOG"',
     'case "$*" in',
     `  "api repos/daytona/clients/commits/v2.1.0 --jq .sha") echo ${tagged} ;;`,
+    '  "release view v2.1.0 --repo daytona/clients --json assets --jq .assets[].name") ls "$ROOT/published" ;;',
     '  "release download v2.1.0 --repo daytona/clients --pattern "*" --dir release")',
     '    [ -f "$ROOT/published/$7" ] || { echo "no assets match the file pattern" >&2; exit 1; }',
     '    cp "$ROOT/published/$7" "release/$7" ;;',
@@ -800,7 +801,8 @@ test('attest-cli: every published asset that matches the build is a subject, SHA
 for (const [title, change, message] of [
   ['a published binary that differs from the build', (root) => writeFileSync(join(root, 'published/daytona-linux-amd64'), 'other'), /FAILED/],
   ['a published SHA256SUMS that differs from the build', (root) => writeFileSync(join(root, 'published/SHA256SUMS'), 'other'), /SHA256SUMS that differs/],
-  ['a release missing an asset', (root) => rmSync(join(root, 'published/daytona-windows-arm64.exe')), /no assets match/],
+  ['a release missing an asset', (root) => rmSync(join(root, 'published/daytona-windows-arm64.exe')), /different assets than this build/],
+  ['a release with an asset the build does not have', (root) => writeFileSync(join(root, 'published/notes.txt'), 'x'), /different assets than this build/],
   ['a build file its SHA256SUMS does not list', (root) => writeFileSync(join(root, 'cli-dist/extra'), 'x'), /list different files/],
   ['a build without one of the six binaries', (root) => {
     rmSync(join(root, 'cli-dist/daytona-darwin-arm64'));
