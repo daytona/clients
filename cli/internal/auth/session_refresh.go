@@ -15,33 +15,46 @@ import (
 
 // AccessToken snapshots under the lock, refreshes outside it, then reconciles.
 // A concurrent token rotation wins, including when our consumed refresh fails.
+// The saved login is used only at the API URL it was saved for.
 func AccessToken(ctx context.Context, a *app.App) (string, error) {
+	token, _, err := accessToken(ctx, a)
+	return token, err
+}
+
+// accessToken also returns the login session (KeySession) the token belongs
+// to, so a caller can tell whether the profile still holds that login when
+// it saves something derived from the token.
+func accessToken(ctx context.Context, a *app.App) (string, string, error) {
 	var out, refreshToken, mintedBy, session string
 	var snapshotToken *config.Tokens
-	err := a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
+	err := a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
 		pc := cr.Profiles[a.Profile.Name]
 		if pc.OIDC == nil {
 			return false, false, cerr.New(cerr.ExitAuth, "not logged in").WithHint("run `daytona login`")
 		}
-		if time.Until(pc.OIDC.ExpiresAt) > refreshSkew {
-			out = pc.OIDC.AccessToken
-			return false, false, nil
-		}
-		if pc.OIDC.RefreshToken == "" {
-			return false, false, cerr.New(cerr.ExitAuth, "session expired").WithHint("run `daytona login` again")
+		if err := a.CheckSavedCredential(c, pc); err != nil {
+			return false, false, err
 		}
 		changed := pc.KeySession == ""
 		if changed {
 			pc.KeySession = uuid.NewString()
 			cr.Profiles[a.Profile.Name] = pc
 		}
-		refreshToken, mintedBy, session = pc.OIDC.RefreshToken, pc.OIDC.ClientID, pc.KeySession
+		session = pc.KeySession
+		if time.Until(pc.OIDC.ExpiresAt) > refreshSkew {
+			out = pc.OIDC.AccessToken
+			return false, changed, nil
+		}
+		if pc.OIDC.RefreshToken == "" {
+			return false, false, cerr.New(cerr.ExitAuth, "session expired").WithHint("run `daytona login` again")
+		}
+		refreshToken, mintedBy = pc.OIDC.RefreshToken, pc.OIDC.ClientID
 		snapshot := *pc.OIDC
 		snapshotToken = &snapshot
 		return false, changed, nil
 	})
 	if err != nil || snapshotToken == nil {
-		return out, err
+		return out, session, err
 	}
 	anon := a.AnonClient()
 	var fresh *config.Tokens
@@ -72,10 +85,13 @@ func AccessToken(ctx context.Context, a *app.App) (string, error) {
 	deadline := time.Now().Add(refreshRotationWait)
 	for {
 		recheck := false
-		err = a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
+		err = a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
 			pc := cr.Profiles[a.Profile.Name]
 			if pc.OIDC == nil || pc.KeySession != session {
 				return false, false, cerr.New(cerr.ExitAuth, "not logged in").WithHint("run `daytona login`")
+			}
+			if err := a.CheckSavedCredential(c, pc); err != nil {
+				return false, false, err
 			}
 			rotated := pc.OIDC.RefreshToken != snapshotToken.RefreshToken || pc.OIDC.AccessToken != snapshotToken.AccessToken
 			if rotated && time.Until(pc.OIDC.ExpiresAt) > refreshSkew {
@@ -95,11 +111,11 @@ func AccessToken(ctx context.Context, a *app.App) (string, error) {
 			return false, true, nil
 		})
 		if err != nil || !recheck {
-			return out, err
+			return out, session, err
 		}
 		select {
 		case <-ctx.Done():
-			return "", cerr.FromContext(ctx)
+			return "", "", cerr.FromContext(ctx)
 		case <-time.After(refreshRotationPoll):
 		}
 	}

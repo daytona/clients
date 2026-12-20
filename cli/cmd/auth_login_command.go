@@ -101,7 +101,7 @@ func loginToken(ctx context.Context, a *app.App, token string) error {
 		if c.ActiveProfile == "" {
 			c.ActiveProfile = name
 		}
-		cr.Profiles[name] = config.ProfileCredentials{Token: token}
+		cr.Profiles[name] = config.ProfileCredentials{Token: token, APIURL: base}
 		return true, true, nil
 	})
 	if err != nil {

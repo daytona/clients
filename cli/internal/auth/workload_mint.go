@@ -43,6 +43,9 @@ func (m keyMint) mint(ctx context.Context) (string, error) {
 		if pc.OIDC.AccessToken != m.client.Credential {
 			return false, false, cerr.New(cerr.ExitAuth, "session changed while minting a project key").WithHint("run the command again")
 		}
+		if err := a.CheckSavedCredential(c, pc); err != nil {
+			return false, false, err
+		}
 		if p, ok := c.Profile(a.Profile.Name); ok {
 			profileBase = strings.TrimRight(p.APIURL, "/")
 		}
@@ -86,9 +89,9 @@ func (m keyMint) mint(ctx context.Context) (string, error) {
 	}
 	minted := config.WorkloadKey{ProjectID: m.project, KeyID: resp.V.Id.String(), Key: resp.V.Token, Name: resp.V.Name, ExpiresAt: exp, Ceiling: ceiling, APIURL: m.client.BaseURL}
 	var superseded []config.WorkloadKey
-	err = a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
+	err = a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
 		pc, ok := cr.Profiles[a.Profile.Name]
-		if !ok || pc.KeySession != session || pc.OIDC == nil {
+		if !ok || pc.KeySession != session || pc.OIDC == nil || a.CheckSavedCredential(c, pc) != nil {
 			return false, false, cerr.New(cerr.ExitAuth, "session changed while minting a project key").WithHint("run the command again")
 		}
 		kept := make([]config.WorkloadKey, 0, len(pc.WorkloadKeys)+1)

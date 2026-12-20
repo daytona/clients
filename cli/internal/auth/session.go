@@ -13,6 +13,7 @@ import (
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/app"
 	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/daytona/clients/cli/internal/config"
 	"github.com/daytona/clients/cli/internal/mgmt"
 )
 
@@ -63,6 +64,9 @@ func ProviderFor(ctx context.Context, hc *http.Client, sc *ServerConfig, overrid
 }
 
 // Install preserves explicit credential precedence through SetCredentialResolver.
+// The saved credential is read again, with the profile it belongs to, each
+// time it is needed, so a long-running process follows a new login or a
+// logout of the profile.
 func Install(a *app.App) {
 	creds, err := a.Store.LoadCredentials()
 	if err != nil {
@@ -74,11 +78,28 @@ func Install(a *app.App) {
 	}
 	switch {
 	case pc.Token != "":
-		tok := pc.Token
-		a.SetCredentialResolver("profile-token", func(context.Context) (string, error) { return tok, nil })
+		a.SetCredentialResolver("profile-token", func(context.Context) (string, error) { return savedToken(a) })
 	case pc.OIDC != nil:
 		a.SetCredentialResolver("profile-oidc", func(ctx context.Context) (string, error) { return AccessToken(ctx, a) })
 	}
+}
+
+// savedToken returns the profile's saved static credential (`login --token`),
+// refused when it was saved for another API URL than this invocation's.
+func savedToken(a *app.App) (string, error) {
+	var tok string
+	err := a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
+		pc := cr.Profiles[a.Profile.Name]
+		if pc.Token == "" {
+			return false, false, cerr.New(cerr.ExitAuth, "not logged in").WithHint("the profile's saved credential was removed or replaced: run the command again, or `daytona login`")
+		}
+		if err := a.CheckSavedCredential(c, pc); err != nil {
+			return false, false, err
+		}
+		tok = pc.Token
+		return false, false, nil
+	})
+	return tok, err
 }
 
 // InstallProjectResolver resolves names for every credential source. A login

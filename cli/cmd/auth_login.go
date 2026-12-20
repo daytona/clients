@@ -121,6 +121,7 @@ func loginOIDC(ctx context.Context, a *app.App, device, browser bool, clientID s
 		// old login key atomically with the new tokens, before /me can block.
 		pc.WorkloadKeys, pc.PlatformTokens = nil, nil
 		pc.KeySession = loginSession
+		pc.APIURL = base
 		pc.Token = ""
 		pc.OIDC = &config.Tokens{AccessToken: ts.AccessToken, RefreshToken: ts.RefreshToken, IDToken: ts.IDToken, ExpiresAt: ts.ExpiresAt(now), ClientID: p.ClientID}
 		cr.Profiles[name] = pc

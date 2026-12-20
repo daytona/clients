@@ -5,6 +5,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -40,6 +42,68 @@ func (a *App) credentialURLError() error {
 	}
 	return cerr.Usage("profile %q's saved credential was issued for %s; it is not sent to %s", a.Profile.Name, a.savedAPIURL, a.APIURL()).
 		WithHint("pass --api-key / DAYTONA_API_KEY for that API, sign in there with `daytona login --api-url %s --profile NAME`, or drop --api-url / DAYTONA_V2_API_URL", a.APIURL())
+}
+
+// SavedCredentialOrigin is the API URL the profile's saved credential pc was
+// saved for: the one saved with it, else (credentials saved by earlier
+// releases) the profile's saved API URL in c.
+func SavedCredentialOrigin(c *config.Config, profile string, pc config.ProfileCredentials) string {
+	if strings.TrimSpace(pc.APIURL) != "" {
+		return resolveAPIURL(pc.APIURL)
+	}
+	if c != nil {
+		if p, ok := c.Profile(profile); ok {
+			return resolveAPIURL(p.APIURL)
+		}
+	}
+	return DefaultAPIURL
+}
+
+// CheckSavedCredential refuses the profile's saved credential pc, read with
+// c under the store lock, when it was saved for another API URL than this
+// invocation's: the profile was signed in to another API after this
+// invocation loaded it, or a login stopped between its two writes.
+func (a *App) CheckSavedCredential(c *config.Config, pc config.ProfileCredentials) error {
+	origin := SavedCredentialOrigin(c, a.Profile.Name, pc)
+	if sameAPIURL(origin, a.APIURL()) {
+		return nil
+	}
+	return cerr.New(cerr.ExitAuth, "profile %q's saved credential is for %s; it is not sent to %s", a.Profile.Name, origin, a.APIURL()).
+		WithHint("the profile was signed in to another API: run the command again, or sign in to %s with `daytona login --profile %s`", a.APIURL(), a.Profile.Name)
+}
+
+// SavedLogin identifies the saved credential this invocation uses: the
+// profile's login session or saved token, and the API URL it was saved for.
+// It changes when the profile is signed in again or logged out, and is empty
+// for an explicit credential, which the profile cannot change.
+func (a *App) SavedLogin() (string, error) {
+	if !a.savedCredential {
+		return "", nil
+	}
+	var id string
+	err := a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
+		pc, ok := cr.Profiles[a.Profile.Name]
+		if !ok || (pc.OIDC == nil && pc.Token == "") {
+			id = "none"
+			return false, false, nil
+		}
+		token := sha256.Sum256([]byte(pc.Token))
+		id = strings.Join([]string{SavedCredentialOrigin(c, a.Profile.Name, pc), pc.KeySession, hex.EncodeToString(token[:])}, "\n")
+		return false, false, nil
+	})
+	return id, err
+}
+
+// ClientWithCredential returns an API client for this invocation's API URL
+// that sends cred, a credential the caller resolved from the saved profile.
+func (a *App) ClientWithCredential(cred string) (*api.Client, error) {
+	if err := a.credentialURLError(); err != nil {
+		return nil, err
+	}
+	if err := a.checkCredential(cred); err != nil {
+		return nil, err
+	}
+	return a.newClient(a.APIURL(), cred), nil
 }
 
 // ReplaceCredentialResolver installs a resolver unconditionally. Used only by
