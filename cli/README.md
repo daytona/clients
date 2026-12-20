@@ -82,32 +82,41 @@ profile, its "not logged in" error and `whoami` mention it when they find the
 
 The browser login opens a one-time sign-in link on `127.0.0.1` (also printed,
 for when no browser opens) that sends the browser on to the identity
-provider. The login completes only in the browser that opened that link
-first: a sign-in response from any other browser is refused, and if the link
-is also opened in a second browser before the CLI saves the sign-in, the login
-stops with an error and saves nothing; run `daytona login` again then. A
-browser that blocks cookies for `127.0.0.1` cannot complete it; use
-`daytona login --device`. On Linux, requests to the login's port from another
-user's processes (over IPv4 or IPv6), as listed in the system's socket tables
-(`/proc/net`), are refused. Requests relayed by root on loopback (WSL 2's
-localhost forwarding, container port proxies) are accepted, and under
-`sudo daytona login` so are those of the user who ran `sudo`. A request whose
-owner the tables do not list (a relay from outside them, such as WSL 2's
-mirrored networking) is accepted, and the one-time link's browser binding
-still applies to it. When the tables cannot be read at that moment, the
-request is refused and the login keeps waiting; where they cannot be read at
-all when the login starts (no `/proc`), the browser binding alone applies.
-The link binds the login only to a browser that received its response; a
-request whose client is gone (reset, closed, or given up while waiting) does
-not. The login's port serves a few connections at a time, one request each.
-A process the socket tables list as another user's cannot complete your
-sign-in, but other local processes can make it wait or fail; if it fails, run
-`daytona login` again, or use `daytona login --device`. Where owners cannot be
-checked (macOS, Windows, a Linux without readable `/proc`), whoever opens the
-link first is the browser the login is bound to: a process that reads the
-link and opens it before your browser can sign you in to its account unless
-your browser opens the link before the CLI saves the sign-in, which stops the
-login. On a shared machine there, prefer `daytona login --device`.
+provider. The login is bound to the first client that receives that link's
+response (a cookie), and only a sign-in response carrying that cookie is
+accepted. If the link is also opened by a second client before the CLI saves
+the sign-in, the login stops with an error and saves nothing; run
+`daytona login` again then. A browser that blocks cookies for `127.0.0.1`
+cannot complete it; use `daytona login --device`.
+
+On Linux, the CLI also checks which user owns each request's connection, in
+the system's socket tables (`/proc/net`, IPv4 and IPv6):
+
+- a connection listed as another user's is refused; connections of your own
+  user, of root (loopback relays such as WSL 2's localhost forwarding and
+  container port proxies) and, under `sudo daytona login`, of the user who
+  ran `sudo` are accepted;
+- a connection the tables do not list (a relay from outside them, such as WSL
+  2's mirrored networking) is accepted;
+- a request is refused, and the login keeps waiting, when the tables cannot be
+  read at that moment.
+
+The owner check does not apply on macOS and Windows, nor on a Linux whose
+socket tables could not be read when the login started (no `/proc`). The CLI
+also tries to bind the login only to a client that is still connected when
+its response is written; where the connection's state cannot be read, a
+client that disconnects right after its request can still be the one the
+login is bound to, and the login then stops with the "opened in another
+browser" error when your browser opens the link.
+
+So, wherever the owner check applies, a process the socket tables list as
+another user's cannot complete your sign-in. Any local process (another
+user's where the owner check does not apply, any of your own) that reads the
+link and opens it before your browser gets the cookie and can follow the
+redirect; your browser opening the link afterwards stops the login before
+anything is saved. Other local processes can also make the login wait (the
+port serves a few connections at a time) or fail; if it fails, run
+`daytona login` again. On a shared machine, prefer `daytona login --device`.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with

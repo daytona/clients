@@ -20,8 +20,9 @@ const (
 // gone: before the response (written=false) anything but ESTABLISHED (the
 // client reset it, or closed its side, as a request abandoned in the accept
 // queue has); after it, only a reset connection. When the state cannot be
-// read, the client is not known to be gone: the cookie binding still
-// protects the callback.
+// read, the client is not known to be gone: a client that reset its
+// connection can then still bind the login (it holds the cookie but cannot
+// use it once gone; the user's browser then stops the login as a second one).
 func connClosed(c net.Conn, written bool) bool {
 	sc, ok := c.(syscall.Conn)
 	if !ok {

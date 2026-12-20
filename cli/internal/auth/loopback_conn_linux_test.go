@@ -90,15 +90,19 @@ func TestLoopbackStartWhoseClientResetsAfterTheResponseDoesNotBindTheLogin(t *te
 	// Given a client whose connection is reset right after the start
 	// response is written.
 	resets := make(chan *net.TCPConn, 1)
+	done := make(chan struct{})
+	var once sync.Once
 	prev := afterStartWrite
 	afterStartWrite = func() {
-		select {
-		case c := <-resets:
+		once.Do(func() {
+			// Only the first start request (this client's) is reset; the
+			// user's browser that follows is not.
+			c := <-resets
 			_ = c.SetLinger(0)
 			_ = c.Close()
 			time.Sleep(50 * time.Millisecond)
-		default:
-		}
+			close(done)
+		})
 	}
 	t.Cleanup(func() { afterStartWrite = prev })
 	lb, err := ListenLoopback("expected")
@@ -106,10 +110,13 @@ func TestLoopbackStartWhoseClientResetsAfterTheResponseDoesNotBindTheLogin(t *te
 	defer lb.Close()
 
 	// When it sends the start request.
-	c := rawStart(t, lb)
-	resets <- c
-	require.Eventually(t, func() bool { return len(resets) == 0 }, 5*time.Second, 10*time.Millisecond)
-	time.Sleep(100 * time.Millisecond)
+	resets <- rawStart(t, lb)
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the start request was not handled")
+	}
+	requireNeverStarted(t, lb)
 
 	// Then the login is not bound to it, and the user's browser completes.
 	requireRealBrowserCompletes(t, lb)
@@ -189,16 +196,24 @@ func startCookie(t *testing.T, c net.Conn, lb *Loopback) string {
 	return ""
 }
 
-// rawCallback sends the callback with cookie and returns its status.
-func rawCallback(t *testing.T, lb *Loopback, cookie string) int {
-	t.Helper()
+// rawCallback sends the callback with cookie and returns its status. It
+// makes no assertions, so it may run off the test goroutine.
+func rawCallback(browser *http.Client, lb *Loopback, cookie string) (int, error) {
 	req, err := http.NewRequest(http.MethodGet, lb.RedirectURI()+"?code=c1&state=expected", nil)
-	require.NoError(t, err)
+	if err != nil {
+		return 0, err
+	}
 	req.Header.Set("Cookie", cookie)
-	resp, err := newBrowser(t).Do(req)
-	require.NoError(t, err)
-	require.NoError(t, resp.Body.Close())
-	return resp.StatusCode
+	resp, err := browser.Do(req)
+	if err != nil {
+		return 0, err
+	}
+	return resp.StatusCode, resp.Body.Close()
+}
+
+type callbackResult struct {
+	status int
+	err    error
 }
 
 func TestLoopbackWaitsForTheStartDecisionBeforeCheckingACallback(t *testing.T) {
@@ -225,14 +240,25 @@ func TestLoopbackWaitsForTheStartDecisionBeforeCheckingACallback(t *testing.T) {
 
 	// When it calls back at once (the provider redirected straight back),
 	// and the callback has passed its owner check while the start is paused.
-	status := make(chan int, 1)
-	go func() { status <- rawCallback(t, lb, cookie) }()
+	status := make(chan callbackResult, 1)
+	browser := newBrowser(t)
+	go func() {
+		code, err := rawCallback(browser, lb, cookie)
+		status <- callbackResult{code, err}
+	}()
 	<-checked
 	time.Sleep(20 * time.Millisecond)
 	release()
 
 	// Then the callback is accepted and the login completes.
-	require.Equal(t, http.StatusOK, <-status)
+	var got callbackResult
+	select {
+	case got = <-status:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the callback did not complete")
+	}
+	require.NoError(t, got.err)
+	require.Equal(t, http.StatusOK, got.status)
 	res, err := lb.Wait(t.Context(), 5*time.Second)
 	require.NoError(t, err)
 	require.Equal(t, "c1", res.Code)
@@ -257,7 +283,8 @@ func TestLoopbackCookieOfAnAttemptThatDidNotBindIsRefused(t *testing.T) {
 	// When the user's browser then binds the login, and a callback with the
 	// earlier attempt's cookie arrives.
 	startedBrowser(t, lb)
-	status := rawCallback(t, lb, stale)
+	status, err := rawCallback(newBrowser(t), lb, stale)
+	require.NoError(t, err)
 
 	// Then that callback is refused: each attempt has its own cookie.
 	require.Equal(t, http.StatusBadRequest, status)

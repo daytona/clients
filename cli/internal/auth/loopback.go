@@ -38,7 +38,10 @@ type LoopbackResult struct {
 // URL; a callback is accepted only with that cookie, so the state and the
 // PKCE challenge alone, wherever they are read, cannot complete the login.
 // The start URL opened by a browser without the cookie after that fails the
-// login. On Linux, requests from a socket another local user owns are refused.
+// login. On Linux, while the socket tables were readable when the login
+// started, requests from a socket the tables list as another local user's
+// are refused (refusePeer). The cookie goes to whichever client gets the
+// first start response, so a client that is not a browser can also bind it.
 type Loopback struct {
 	ln     net.Listener
 	srv    *http.Server
