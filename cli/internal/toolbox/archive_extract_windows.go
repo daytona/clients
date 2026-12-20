@@ -66,17 +66,12 @@ func (e *windowsArchiveExtractor) ApplyDirectoryModes() error {
 			return createdDirectoryChanged(target, err)
 		}
 		defer closeUnlessRoot(e.root, parent)
-		info, err := parent.Lstat(base)
+		dir, err := parent.Open(base)
 		if err != nil {
 			return createdDirectoryChanged(target, err)
 		}
-		if !info.IsDir() || !os.SameFile(info, created) {
-			return createdDirectoryChanged(target, nil)
-		}
-		if err := parent.Chmod(base, mode); err != nil {
-			return fmt.Errorf("chmod %s: %w", target, err)
-		}
-		return nil
+		defer dir.Close()
+		return chmodCreatedDirectory(dir, created, target, mode)
 	})
 }
 

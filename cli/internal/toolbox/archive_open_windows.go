@@ -11,6 +11,8 @@ import (
 	"io"
 	"io/fs"
 	"os"
+
+	"golang.org/x/sys/windows"
 )
 
 // openDirectoryIn opens (and with create, makes) the directory name inside
@@ -136,6 +138,46 @@ func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *
 	}
 	if err := output.Close(); err != nil {
 		return fmt.Errorf("close %s: %w", target, err)
+	}
+	return nil
+}
+
+var procReOpenFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReOpenFile")
+
+// chmodCreatedDirectory sets mode on dir, an open handle, when it is still
+// the directory the extraction created. The mode is changed through a
+// second handle to the same open file (ReOpenFile adds the attribute-write
+// access the first lacks), whose identity is checked again, so a directory
+// renamed and replaced by name in between is never changed. As with
+// os.Chmod on Windows, a mode only sets or clears the read-only attribute.
+func chmodCreatedDirectory(dir *os.File, created os.FileInfo, target string, mode os.FileMode) error {
+	opened, err := dir.Stat()
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", target, err)
+	}
+	if !opened.IsDir() || !os.SameFile(opened, created) {
+		return createdDirectoryChanged(target, nil)
+	}
+	r, _, callErr := procReOpenFile.Call(
+		dir.Fd(),
+		uintptr(windows.FILE_READ_ATTRIBUTES|windows.FILE_WRITE_ATTRIBUTES),
+		uintptr(windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE),
+		uintptr(windows.FILE_FLAG_BACKUP_SEMANTICS),
+	)
+	if windows.Handle(r) == windows.InvalidHandle {
+		return fmt.Errorf("chmod %s: %w", target, callErr)
+	}
+	attrs := os.NewFile(r, target)
+	defer attrs.Close()
+	reopened, err := attrs.Stat()
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", target, err)
+	}
+	if !os.SameFile(reopened, created) {
+		return createdDirectoryChanged(target, nil)
+	}
+	if err := attrs.Chmod(mode); err != nil {
+		return fmt.Errorf("chmod %s: %w", target, err)
 	}
 	return nil
 }
