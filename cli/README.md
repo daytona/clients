@@ -79,7 +79,8 @@ With `--format json`, `sourceRepositoryDigest` is the commit the publish
 workflow ran at. A release built from that same commit (the usual case) has
 it as its tag's commit, which you can compare with
 `gh api repos/daytona/clients/commits/v<version> --jq .sha`; a release built
-from another commit says so in its release notes.
+from another commit says so in its release notes or in its publish
+run's summary.
 
 To check every asset, verify `SHA256SUMS` as above and then check the files
 you downloaded against it, in the directory that holds them:

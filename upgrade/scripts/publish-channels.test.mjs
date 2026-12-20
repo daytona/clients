@@ -317,7 +317,11 @@ for (const [title, githubSha, named] of [
     // Then
     assert.equal(result.status, 0, result.stdout + result.stderr);
     const create = readFileSync(join(root, 'gh.log'), 'utf8').split('\n').find((line) => line.startsWith('release create'));
-    assert.equal(create.includes('Built from abc (the tag\'s commit); the build-provenance attestation of these assets names the publish workflow\'s commit def.'), named, create);
+    if (named) {
+      assert.ok(create.includes('Built from abc (the tag\'s commit); the build-provenance attestation of these assets names the publish workflow\'s commit def.'), create);
+    } else {
+      assert.ok(!create.includes('Built from'), create);
+    }
   });
 }
 
