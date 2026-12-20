@@ -7,7 +7,10 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"strconv"
@@ -18,34 +21,75 @@ import (
 // IPv6 socket connected to ::ffff:127.0.0.1 is listed only in tcp6.
 var procNetTables = []string{"/proc/net/tcp", "/proc/net/tcp6"}
 
-// loopbackPeerUID returns the user that owns the client socket of a
-// connection from remoteAddr to the loopback listener on port; known is
-// false when no table lists it.
-func loopbackPeerUID(remoteAddr string, port int) (uid int, known bool) {
-	tables := make([]io.Reader, 0, len(procNetTables))
+// openProcTable opens one socket table; tests replace it.
+var openProcTable = func(path string) (io.ReadCloser, error) { return os.Open(path) }
+
+// platformPeerOwner decides, when the login starts, which socket tables this
+// host has: a table that does not exist or cannot be read then (no /proc in a
+// container, a restricted sandbox) is left out, and with none left the
+// lookup is unsupported, as on platforms without one. A table kept here
+// must be readable for every request; a read that fails later refuses the
+// request instead of skipping the check.
+func platformPeerOwner() peerOwner {
+	var tables []string
 	for _, path := range procNetTables {
-		f, err := os.Open(path)
-		if err != nil {
+		f, err := openProcTable(path)
+		if err == nil {
+			_ = f.Close()
+			tables = append(tables, path)
 			continue
 		}
-		defer func() { _ = f.Close() }()
-		tables = append(tables, f)
+		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission) {
+			tables = append(tables, path)
+		}
 	}
-	return peerUIDFromTables(tables, remoteAddr, port)
+	if len(tables) == 0 {
+		return func(string, int) (int, peerStatus) { return 0, peerUnsupported }
+	}
+	return func(remoteAddr string, port int) (int, peerStatus) {
+		return readPeerOwner(tables, remoteAddr, port)
+	}
+}
+
+// readPeerOwner reads every table and looks up the client socket of a
+// connection from remoteAddr to the loopback listener on port.
+func readPeerOwner(tables []string, remoteAddr string, port int) (int, peerStatus) {
+	readers := make([]io.Reader, 0, len(tables))
+	for _, path := range tables {
+		f, err := openProcTable(path)
+		if err != nil {
+			return 0, peerUnreadable
+		}
+		defer func() { _ = f.Close() }()
+		readers = append(readers, f)
+	}
+	uid, found, err := peerUIDFromTables(readers, remoteAddr, port)
+	switch {
+	case err != nil:
+		return 0, peerUnreadable
+	case found:
+		return uid, peerListed
+	default:
+		return 0, peerNotListed
+	}
 }
 
 // peerUIDFromTables finds, in /proc/net/tcp or tcp6 tables, the socket whose
 // local address is remoteAddr and whose remote address is 127.0.0.1:port
-// (in tcp6, the IPv4-mapped ::ffff:127.0.0.1).
-func peerUIDFromTables(tables []io.Reader, remoteAddr string, port int) (int, bool) {
+// (in tcp6, the IPv4-mapped ::ffff:127.0.0.1). An error means a table could
+// not be read in full, or the address cannot be looked up.
+func peerUIDFromTables(tables []io.Reader, remoteAddr string, port int) (int, bool, error) {
 	host, peerPort, err := net.SplitHostPort(remoteAddr)
 	if err != nil {
-		return 0, false
+		return 0, false, err
 	}
 	ip := net.ParseIP(host)
 	p, err := strconv.ParseUint(peerPort, 10, 16)
-	if ip == nil || err != nil {
-		return 0, false
+	if err != nil {
+		return 0, false, err
+	}
+	if ip == nil {
+		return 0, false, fmt.Errorf("unexpected client address %q", host)
 	}
 	loopback := net.IPv4(127, 0, 0, 1)
 	for _, table := range tables {
@@ -58,12 +102,15 @@ func peerUIDFromTables(tables []io.Reader, remoteAddr string, port int) (int, bo
 			}
 			uid, err := strconv.Atoi(fields[7])
 			if err != nil {
-				return 0, false
+				return 0, false, err
 			}
-			return uid, true
+			return uid, true, nil
+		}
+		if err := scanner.Err(); err != nil {
+			return 0, false, err
 		}
 	}
-	return 0, false
+	return 0, false, nil
 }
 
 // procNetAddrIs reports whether field, an address of /proc/net/tcp or tcp6,

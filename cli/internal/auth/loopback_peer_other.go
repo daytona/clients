@@ -5,5 +5,8 @@
 
 package auth
 
-// loopbackPeerUID cannot tell the owner of a loopback client socket here.
-func loopbackPeerUID(string, int) (int, bool) { return 0, false }
+// platformPeerOwner: socket owners cannot be looked up here; the start
+// link's cookie binding alone applies.
+func platformPeerOwner() peerOwner {
+	return func(string, int) (int, peerStatus) { return 0, peerUnsupported }
+}

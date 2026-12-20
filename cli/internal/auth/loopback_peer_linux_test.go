@@ -6,13 +6,16 @@ package auth
 import (
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 
@@ -37,11 +40,12 @@ func TestPeerUIDFromTablesFindsTheClientSocket(t *testing.T) {
 	tables := func() []io.Reader { return []io.Reader{strings.NewReader(tcp), strings.NewReader(tcp6)} }
 
 	// When the owners of the clients are looked up.
-	uid4, known4 := peerUIDFromTables(tables(), "127.0.0.1:40000", 8080)
-	uid6, known6 := peerUIDFromTables(tables(), "127.0.0.1:40002", 8080)
-	_, unknown := peerUIDFromTables(tables(), "127.0.0.1:40001", 8080)
+	uid4, known4, err4 := peerUIDFromTables(tables(), "127.0.0.1:40000", 8080)
+	uid6, known6, err6 := peerUIDFromTables(tables(), "127.0.0.1:40002", 8080)
+	_, unknown, errUnknown := peerUIDFromTables(tables(), "127.0.0.1:40001", 8080)
 
 	// Then each is its client socket's owner, not the listener's.
+	require.NoError(t, errors.Join(err4, err6, errUnknown))
 	require.True(t, known4)
 	require.Equal(t, 1001, uid4)
 	require.True(t, known6)
@@ -61,9 +65,10 @@ func dialLoopback(t *testing.T, ln net.Listener, family int) net.Conn {
 	t.Helper()
 	port := ln.Addr().(*net.TCPAddr).Port
 	fd, err := syscall.Socket(family, syscall.SOCK_STREAM, 0)
-	if err != nil {
-		t.Skipf("cannot create a socket of this family here: %v", err)
+	if family == syscall.AF_INET6 && errors.Is(err, syscall.EAFNOSUPPORT) {
+		t.Skip("this host has no IPv6 sockets")
 	}
+	require.NoError(t, err)
 	var sa syscall.Sockaddr = &syscall.SockaddrInet4{Port: port, Addr: [4]byte{127, 0, 0, 1}}
 	if family == syscall.AF_INET6 {
 		sa = &syscall.SockaddrInet6{Port: port, Addr: [16]byte{10: 0xff, 11: 0xff, 12: 127, 15: 1}}
@@ -96,26 +101,43 @@ func TestLoopbackPeerUIDIsTheCurrentUserForOwnConnections(t *testing.T) {
 			defer func() { _ = server.Close() }()
 
 			// When the owner of its client socket is looked up.
-			uid, known := loopbackPeerUID(server.RemoteAddr().String(), ln.Addr().(*net.TCPAddr).Port)
+			uid, status := platformPeerOwner()(server.RemoteAddr().String(), ln.Addr().(*net.TCPAddr).Port)
 
 			// Then it is found, and it is this process's user.
-			require.True(t, known)
+			require.Equal(t, peerListed, status)
 			require.Equal(t, os.Getuid(), uid)
 		})
 	}
 }
 
-// fakeProcNet points the socket-owner lookup at the given tcp and tcp6
-// tables instead of /proc/net.
-func fakeProcNet(t *testing.T, tcp, tcp6 string) {
+// fakeProcNet points the socket-owner lookup at a tcp and a tcp6 table,
+// header only, and returns the tcp table's path.
+func fakeProcNet(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
 	paths := []string{filepath.Join(dir, "tcp"), filepath.Join(dir, "tcp6")}
-	require.NoError(t, os.WriteFile(paths[0], []byte(tcp), 0o600))
-	require.NoError(t, os.WriteFile(paths[1], []byte(tcp6), 0o600))
+	for _, path := range paths {
+		require.NoError(t, os.WriteFile(path, []byte(procNetHeader+"\n"), 0o600))
+	}
 	prev := procNetTables
 	procNetTables = paths
 	t.Cleanup(func() { procNetTables = prev })
+	return paths[0]
+}
+
+// failProcTableOpens makes table opens fail with err once the first
+// succeeding opens have been made.
+func failProcTableOpens(t *testing.T, succeeding int, err error) {
+	t.Helper()
+	prev := openProcTable
+	var calls atomic.Int32
+	openProcTable = func(path string) (io.ReadCloser, error) {
+		if int(calls.Add(1)) > succeeding {
+			return nil, &fs.PathError{Op: "open", Path: path, Err: err}
+		}
+		return prev(path)
+	}
+	t.Cleanup(func() { openProcTable = prev })
 }
 
 // procNetRow is a /proc/net/tcp row for a client 127.0.0.1:local connected
@@ -156,8 +178,8 @@ func TestLoopbackRefusesOnlyAListedOwnerOfAnotherUser(t *testing.T) {
 		listed bool
 		want   int
 	}{
-		// Not in the socket tables (a relay from outside them, or tables
-		// that cannot be read): the cookie binding alone applies.
+		// Every table read, none lists the socket (a relay from outside
+		// them): the cookie binding alone applies.
 		{"owner not listed", false, http.StatusFound},
 		// Listed as another, non-root user: refused.
 		{"owner listed as another user", true, http.StatusForbidden},
@@ -165,15 +187,14 @@ func TestLoopbackRefusesOnlyAListedOwnerOfAnotherUser(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given a browser connecting from a known port, and socket
 			// tables that list its socket, or not.
+			tcp := fakeProcNet(t)
 			lb, err := ListenLoopback("expected")
 			require.NoError(t, err)
 			defer lb.Close()
 			port := freePort(t)
-			tcp := procNetHeader + "\n"
 			if tc.listed {
-				tcp += procNetRow(port, lb.port(), otherUID()) + "\n"
+				require.NoError(t, os.WriteFile(tcp, []byte(procNetHeader+"\n"+procNetRow(port, lb.port(), otherUID())+"\n"), 0o600))
 			}
-			fakeProcNet(t, tcp, procNetHeader+"\n")
 
 			// When it loads the start URL.
 			resp, err := browserFromPort(t, port).Get(lb.StartURL(fixtureAuthorizeURL))
@@ -184,4 +205,52 @@ func TestLoopbackRefusesOnlyAListedOwnerOfAnotherUser(t *testing.T) {
 			require.Equal(t, tc.want, resp.StatusCode)
 		})
 	}
+}
+
+func TestLoopbackRefusesARequestWhenTheTablesCannotBeRead(t *testing.T) {
+	for _, err := range []error{syscall.EMFILE, syscall.ENOENT, syscall.EACCES} {
+		t.Run(err.Error(), func(t *testing.T) {
+			// Given tables that were readable when the login started and
+			// cannot be opened when a request arrives (for example the
+			// process ran out of file descriptors).
+			fakeProcNet(t)
+			failProcTableOpens(t, len(procNetTables), err)
+			lb, err := ListenLoopback("expected")
+			require.NoError(t, err)
+			defer lb.Close()
+
+			// When a browser loads the start URL, then it is refused, not
+			// accepted unchecked.
+			require.Equal(t, http.StatusServiceUnavailable, startStatus(t, lb))
+		})
+	}
+}
+
+func TestLoopbackUsesTheCookieAloneWhenNoTableIsReadableAtStart(t *testing.T) {
+	for _, err := range []error{syscall.ENOENT, syscall.EACCES} {
+		t.Run(err.Error(), func(t *testing.T) {
+			// Given no table can be read when the login starts (no /proc,
+			// a restricted sandbox).
+			fakeProcNet(t)
+			failProcTableOpens(t, 0, err)
+			lb, err := ListenLoopback("expected")
+			require.NoError(t, err)
+			defer lb.Close()
+
+			// Then requests are accepted, and the cookie binding applies.
+			require.Equal(t, http.StatusFound, startStatus(t, lb))
+		})
+	}
+}
+
+func TestLoopbackKeepsATableThatFailedOtherwiseAtStart(t *testing.T) {
+	// Given the tables fail with another error when the login starts.
+	fakeProcNet(t)
+	failProcTableOpens(t, 0, syscall.EMFILE)
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+
+	// Then the lookup is not switched off: requests are refused.
+	require.Equal(t, http.StatusServiceUnavailable, startStatus(t, lb))
 }

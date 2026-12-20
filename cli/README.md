@@ -92,9 +92,13 @@ user's processes (over IPv4 or IPv6), as listed in the system's socket tables
 (`/proc/net`), are refused. Requests relayed by root on loopback (WSL 2's
 localhost forwarding, container port proxies) are accepted, and under
 `sudo daytona login` so are those of the user who ran `sudo`. A request whose
-owner the socket tables do not list (a relay from outside them, such as WSL
-2's mirrored networking, or tables the CLI cannot read) is accepted, and the
-one-time link's browser binding still applies to it.
+owner the tables do not list (a relay from outside them, such as WSL 2's
+mirrored networking) is accepted, and the one-time link's browser binding
+still applies to it. When the tables cannot be read at that moment, the
+request is refused and the login keeps waiting; where they cannot be read at
+all when the login starts (no `/proc`), the browser binding alone applies.
+The login's port serves a few connections at a time, one request each: other
+processes connecting to it can delay the sign-in, not complete it.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with

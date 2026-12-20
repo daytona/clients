@@ -51,6 +51,7 @@ type Loopback struct {
 	startPath string
 	cookie    string
 	binding   string
+	owner     peerOwner
 
 	mu        sync.Mutex
 	authorize string
@@ -71,12 +72,15 @@ func ListenLoopback(expectedState string) (*Loopback, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Decided before the port exists, so no other local user can affect it.
+	owner := newPeerOwner()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, cerr.Wrap(cerr.ExitFailure, err, "cannot open a loopback port for the browser redirect").
 			WithHint("use `daytona login --device` instead")
 	}
-	lb := &Loopback{ln: ln, result: make(chan LoopbackResult, 1), startPath: "/start/" + startToken, binding: binding}
+	ln = newLimitListener(ln, loopbackMaxConnections)
+	lb := &Loopback{ln: ln, owner: owner, result: make(chan LoopbackResult, 1), startPath: "/start/" + startToken, binding: binding}
 	lb.cookie = fmt.Sprintf("daytona_login_%d", lb.port())
 	mux := http.NewServeMux()
 	mux.HandleFunc("/start/", lb.serveStart)
@@ -132,7 +136,12 @@ func ListenLoopback(expectedState string) (*Loopback, error) {
 		}
 		lb.deliver(res)
 	})
-	lb.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	// One request per connection, each with a bounded read, over at most
+	// loopbackMaxConnections connections at a time: connections other local
+	// processes open to this port cannot use up the process's file
+	// descriptors, at worst they delay the browser until they time out.
+	lb.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second}
+	lb.srv.SetKeepAlivesEnabled(false)
 	go func() { _ = lb.srv.Serve(ln) }()
 	return lb, nil
 }
@@ -191,24 +200,38 @@ func (l *Loopback) boundBrowser(r *http.Request) bool {
 	return err == nil && subtle.ConstantTimeCompare([]byte(c.Value), []byte(l.binding)) == 1
 }
 
-// refusePeer answers 403 to a request from a socket that another local user
-// owns, and reports whether it did. Only an owner the system lists (Linux,
-// /proc/net/tcp and tcp6) is refused; a request whose owner is not listed
-// is accepted, because it comes from outside the system's socket tables (a
-// relay such as WSL 2's mirrored networking) or the tables cannot be read,
-// and the start link's cookie binding still applies to it. Accepted owners:
-// this process's user; root, because loopback relays (WSL 2's localhost
-// forwarding, container port proxies) run as root and carry the user's own
-// browser; and, when the CLI itself runs as root through sudo, the user who
-// ran sudo. A CLI running as root refuses relays that run as any other user.
+// refusePeer refuses a request that another local user's process sent, or
+// that cannot be checked, and reports whether it did. Where the platform
+// lists socket owners (Linux, /proc/net/tcp and tcp6, as found when the
+// login started):
+//   - a listed owner is accepted when it is this process's user; root,
+//     because loopback relays (WSL 2's localhost forwarding, container port
+//     proxies) run as root and carry the user's own browser; or, when the CLI
+//     itself runs as root through sudo, the user who ran sudo. Any other
+//     owner gets 403, so a CLI running as root refuses relays of other users.
+//   - a socket no table lists comes from outside the tables (a relay such as
+//     WSL 2's mirrored networking) and is accepted.
+//   - a table that cannot be read gives 503: the request is not checked, so
+//     it is not accepted either.
+//
+// Elsewhere, and where no table was readable when the login started, every
+// request is accepted. The start link's cookie binding applies in all cases.
 func (l *Loopback) refusePeer(w http.ResponseWriter, r *http.Request) bool {
-	uid, known := peerUID(r.RemoteAddr, l.port())
-	if !known || acceptedPeer(uid) {
+	uid, status := l.owner(r.RemoteAddr, l.port())
+	var code int
+	var why string
+	switch {
+	case status == peerUnsupported || status == peerNotListed:
 		return false
+	case status == peerListed && acceptedPeer(uid):
+		return false
+	case status == peerListed:
+		code, why = http.StatusForbidden, "this request came from another user's process on this machine"
+	default:
+		code, why = http.StatusServiceUnavailable, "could not check which user on this machine sent this request; try again"
 	}
-	const why = "this request came from another user's process on this machine"
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(http.StatusForbidden)
+	w.WriteHeader(code)
 	_ = loginFailedPage.Execute(w, struct{ Err string }{Err: why + ". Return to the terminal; `daytona login --device` signs in without this local link"})
 	l.notice("refused a browser request: " + why + "; still waiting — press Ctrl-C to abort, or use `daytona login --device`")
 	return true
@@ -288,9 +311,6 @@ func (l *Loopback) Close() {
 	_ = l.srv.Shutdown(ctx)
 }
 
-// peerUID is loopbackPeerUID; tests replace it.
-var peerUID = loopbackPeerUID
-
 // OpenBrowser tries the platform opener; returns an error the caller may
 // ignore (it prints the URL as a fallback). It is a variable so tests can
 // replace it — the default forks the OS opener, which a test must never do.
@@ -314,3 +334,51 @@ func openBrowser(u string) error {
 
 var loginFailedPage = template.Must(template.New("login-failed").Parse(
 	"<html><body><h2>Login failed</h2><p>{{.Err}}</p><p>You can close this tab.</p></body></html>"))
+
+// loopbackMaxConnections bounds the login listener's open connections; a
+// browser needs only a few.
+const loopbackMaxConnections = 16
+
+// limitListener accepts at most cap(slots) connections at a time; further
+// ones wait in the kernel's backlog until one closes.
+type limitListener struct {
+	net.Listener
+	slots     chan struct{}
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+func newLimitListener(ln net.Listener, n int) *limitListener {
+	return &limitListener{Listener: ln, slots: make(chan struct{}, n), closed: make(chan struct{})}
+}
+
+func (l *limitListener) Accept() (net.Conn, error) {
+	select {
+	case l.slots <- struct{}{}:
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+	c, err := l.Listener.Accept()
+	if err != nil {
+		<-l.slots
+		return nil, err
+	}
+	return &limitConn{Conn: c, release: func() { <-l.slots }}, nil
+}
+
+func (l *limitListener) Close() error {
+	l.closeOnce.Do(func() { close(l.closed) })
+	return l.Listener.Close()
+}
+
+type limitConn struct {
+	net.Conn
+	once    sync.Once
+	release func()
+}
+
+func (c *limitConn) Close() error {
+	err := c.Conn.Close()
+	c.once.Do(c.release)
+	return err
+}

@@ -5,8 +5,9 @@ authorization URL, and accepts the sign-in response only from the browser
 that opened that link first. A response from any other browser is refused,
 and the login stops without saving anything when the link is also opened in
 a second browser before the CLI saves the sign-in. On Linux, requests to the
-login's port from another user's processes, over IPv4 or IPv6, are refused;
-requests relayed by root on loopback (WSL 2, container port proxies), for
-`sudo daytona login` the invoking user's browser, and requests whose owner
-the system's socket tables do not list (such as WSL 2's mirrored
-networking) are accepted.
+login's port from another user's processes, over IPv4 or IPv6, are refused,
+and so are requests that cannot be checked because the system's socket
+tables cannot be read at that moment; requests relayed by root on loopback
+(WSL 2, container port proxies), for `sudo daytona login` the invoking
+user's browser, and requests whose owner the tables do not list (such as WSL
+2's mirrored networking) are accepted.

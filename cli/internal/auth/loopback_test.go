@@ -5,6 +5,7 @@ package auth
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -135,9 +136,7 @@ func TestLoopbackRefusesAnUnknownStartPath(t *testing.T) {
 
 func TestLoopbackRefusesRequestsFromAnotherLocalUser(t *testing.T) {
 	// Given every request comes from a socket another local user owns.
-	prev := peerUID
-	peerUID = func(string, int) (int, bool) { return otherUID(), true }
-	t.Cleanup(func() { peerUID = prev })
+	withPeer(t, otherUID(), peerListed)
 	lb, err := ListenLoopback("expected")
 	require.NoError(t, err)
 	defer lb.Close()
@@ -160,9 +159,7 @@ func TestLoopbackRefusesRequestsFromAnotherLocalUser(t *testing.T) {
 
 func TestLoopbackAcceptsRequestsRelayedByRoot(t *testing.T) {
 	// Given requests arrive through a loopback relay that root owns.
-	prev := peerUID
-	peerUID = func(string, int) (int, bool) { return 0, true }
-	t.Cleanup(func() { peerUID = prev })
+	withPeer(t, 0, peerListed)
 	lb, err := ListenLoopback("expected")
 	require.NoError(t, err)
 	defer lb.Close()
@@ -187,13 +184,56 @@ func otherUID() int {
 	return 4242
 }
 
-// withPeer makes every request look as if it came from a socket uid owns
-// (known=false: whose owner the system does not list).
-func withPeer(t *testing.T, uid int, known bool) {
+// withPeer makes the socket-owner lookup of listeners started afterwards
+// find uid with status for every request.
+func withPeer(t *testing.T, uid int, status peerStatus) {
 	t.Helper()
-	prev := peerUID
-	peerUID = func(string, int) (int, bool) { return uid, known }
-	t.Cleanup(func() { peerUID = prev })
+	prev := newPeerOwner
+	newPeerOwner = func() peerOwner { return func(string, int) (int, peerStatus) { return uid, status } }
+	t.Cleanup(func() { newPeerOwner = prev })
+}
+
+func TestLoopbackDecidesOnPeerStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		uid    int
+		status peerStatus
+		want   int
+	}{
+		{"no lookup on this host", 0, peerUnsupported, http.StatusFound},
+		{"owner not listed", 0, peerNotListed, http.StatusFound},
+		{"listed as this user", os.Getuid(), peerListed, http.StatusFound},
+		{"listed as another user", otherUID(), peerListed, http.StatusForbidden},
+		{"tables unreadable", 0, peerUnreadable, http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withPeer(t, tc.uid, tc.status)
+			lb, err := ListenLoopback("expected")
+			require.NoError(t, err)
+			defer lb.Close()
+			require.Equal(t, tc.want, startStatus(t, lb))
+		})
+	}
+}
+
+func TestLoopbackLimitsOpenConnections(t *testing.T) {
+	// Given a listener, and more idle connections to it than its limit.
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+	addr := fmt.Sprintf("127.0.0.1:%d", lb.port())
+	for range loopbackMaxConnections + 4 {
+		c, err := net.Dial("tcp", addr)
+		require.NoError(t, err)
+		defer func() { _ = c.Close() }()
+	}
+
+	// Then at most the limit of them are accepted.
+	limiter, ok := lb.ln.(*limitListener)
+	require.True(t, ok)
+	require.Eventually(t, func() bool { return len(limiter.slots) == loopbackMaxConnections }, 5*time.Second, 10*time.Millisecond)
+	time.Sleep(50 * time.Millisecond)
+	require.Equal(t, loopbackMaxConnections, len(limiter.slots))
 }
 
 func startStatus(t *testing.T, lb *Loopback) int {
@@ -210,15 +250,15 @@ func TestLoopbackAcceptsTheSudoUserWhenRunningAsRoot(t *testing.T) {
 	}
 	// Given the CLI runs through sudo, and the browser as the user who ran it.
 	t.Setenv("SUDO_UID", "4242")
-	withPeer(t, 4242, true)
-	lb, err := ListenLoopback("expected")
-	require.NoError(t, err)
-	defer lb.Close()
+	for uid, want := range map[int]int{4242: http.StatusFound, 4243: http.StatusForbidden} {
+		withPeer(t, uid, peerListed)
+		lb, err := ListenLoopback("expected")
+		require.NoError(t, err)
 
-	// Then that user's browser can start the login, and another user's cannot.
-	require.Equal(t, http.StatusFound, startStatus(t, lb))
-	withPeer(t, 4243, true)
-	require.Equal(t, http.StatusForbidden, startStatus(t, lb))
+		// Then that user's browser can start the login, and another user's cannot.
+		require.Equal(t, want, startStatus(t, lb))
+		lb.Close()
+	}
 }
 
 func TestAcceptedPeerTrustsTheSudoUserOnlyForARootCLI(t *testing.T) {
