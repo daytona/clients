@@ -84,9 +84,14 @@ The browser login opens a one-time sign-in link on `127.0.0.1` (also printed,
 for when no browser opens) that sends the browser on to the identity
 provider. The login completes only in the browser that opened that link
 first: a sign-in response from any other browser is refused, and if the link
-is opened in a second browser the login stops with an error; run
-`daytona login` again then. On Linux, requests to the login's port from
-another (non-root) user's processes are refused too.
+is also opened in a second browser before the CLI saves the sign-in, the login
+stops with an error and saves nothing; run `daytona login` again then. A
+browser that blocks cookies for `127.0.0.1` cannot complete it; use
+`daytona login --device`. On Linux, requests to the login's port from another
+user's processes (over IPv4 or IPv6) are refused, and so are requests whose
+owner the CLI cannot determine. Requests relayed by root on loopback (WSL 2,
+container port proxies) are accepted, and under `sudo daytona login` so are
+those of the user who ran `sudo`.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with
@@ -913,11 +918,12 @@ daytona mcp serve                        # HTTP on 127.0.0.1:8080; request beare
 `DAYTONA_API_KEY`, a saved profile token, or the profile's sign-in. Select
 `--profile`, `--org` / `DAYTONA_ORG`, and `--project` / `DAYTONA_PROJECT`
 as usual. A project key cannot select another project. When the profile is
-signed in again (as another user, or to another API) or logged out while
-`daytona mcp` runs, the next tool call drops every sandbox token, route and
-permission obtained under the earlier sign-in and uses the current one, or
-fails when the profile no longer holds a sign-in for the API the process
-started with. stdout is reserved for MCP; logs and notices go only to stderr.
+signed in again (as another user, with `login --token`, or to another API) or
+logged out while `daytona mcp` runs, the next tool call drops every sandbox
+token, route and permission obtained under the earlier sign-in and uses the
+current one, with the organization and project the profile now saves
+(`--org` / `--project` and their variables still apply), or fails when the
+profile no longer holds a sign-in for the API the process started with. stdout is reserved for MCP; logs and notices go only to stderr.
 
 `daytona mcp serve` requires each MCP request's own bearer and never uses your
 local sign-in as its callers' credential. Its endpoint is `/mcp`; select

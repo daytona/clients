@@ -91,8 +91,11 @@ func (m keyMint) mint(ctx context.Context) (string, error) {
 	var superseded []config.WorkloadKey
 	err = a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
 		pc, ok := cr.Profiles[a.Profile.Name]
-		if !ok || pc.KeySession != session || pc.OIDC == nil || a.CheckSavedCredential(c, pc) != nil {
+		if !ok || pc.KeySession != session || pc.OIDC == nil {
 			return false, false, cerr.New(cerr.ExitAuth, "session changed while minting a project key").WithHint("run the command again")
+		}
+		if err := a.CheckSavedCredential(c, pc); err != nil {
+			return false, false, err
 		}
 		kept := make([]config.WorkloadKey, 0, len(pc.WorkloadKeys)+1)
 		for _, k := range pc.WorkloadKeys {

@@ -5,11 +5,13 @@ package auth
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -129,12 +131,15 @@ func bindingApp(t *testing.T, apiURL, accessToken string, expiresIn time.Duratio
 
 // signIn writes what `daytona login` writes when it signs the profile in to
 // apiURL with accessToken: the profile's URL, a new session and new tokens,
-// with every cached derived credential cleared.
+// with every cached derived credential cleared. It reports failures with
+// t.Errorf, so fixture handlers may call it.
 func signIn(t *testing.T, a *app.App, apiURL, accessToken string, expiresIn time.Duration) {
 	t.Helper()
-	require.NoError(t, a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
+	err := a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
 		p, ok := c.Profile(a.Profile.Name)
-		require.True(t, ok)
+		if !ok {
+			return false, false, errors.New("profile missing")
+		}
 		p.APIURL = apiURL
 		p.Credential = "oidc"
 		pc := cr.Profiles[a.Profile.Name]
@@ -143,7 +148,10 @@ func signIn(t *testing.T, a *app.App, apiURL, accessToken string, expiresIn time
 		pc.OIDC = &config.Tokens{AccessToken: accessToken, RefreshToken: "rt-" + accessToken, ExpiresAt: time.Now().Add(expiresIn)}
 		cr.Profiles[a.Profile.Name] = pc
 		return true, true, nil
-	}))
+	})
+	if err != nil {
+		t.Errorf("sign in: %v", err)
+	}
 }
 
 // requireNoneOf fails when api received any of the given credentials.
@@ -308,7 +316,11 @@ func TestLogoutDuringExchangeWritesNoPlatformToken(t *testing.T) {
 	// Given a platform-token exchange in flight when the profile logs out.
 	apiA := newBindingAPI(t, true)
 	a := bindingApp(t, apiA.srv.URL, "jwt-a", time.Hour)
-	apiA.onToken = func() { require.NoError(t, Logout(t.Context(), a)) }
+	apiA.onToken = func() {
+		if err := Logout(t.Context(), a); err != nil {
+			t.Errorf("logout: %v", err)
+		}
+	}
 
 	// When the exchange returns.
 	token, _, err := PlatformToken(t.Context(), a, lifecycleProject, "")
@@ -322,25 +334,31 @@ func TestLogoutDuringExchangeWritesNoPlatformToken(t *testing.T) {
 }
 
 func TestPlatformTokenCachedByAnotherLoginIsNotReused(t *testing.T) {
-	// Given a cached platform token that belongs to an earlier login session
-	// of the profile (or carries no session, as written by earlier releases).
-	apiA := newBindingAPI(t, true)
-	a := bindingApp(t, apiA.srv.URL, "jwt-a", time.Hour)
-	require.NoError(t, a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
-		pc := cr.Profiles[a.Profile.Name]
-		pc.PlatformTokens = []config.PlatformToken{{ProjectID: lifecycleProject, Token: "earlier-login", ExpiresAt: time.Now().Add(4 * time.Minute), APIURL: apiA.srv.URL}}
-		cr.Profiles[a.Profile.Name] = pc
-		return false, true, nil
-	}))
+	for _, session := range []string{"earlier-session", ""} {
+		t.Run("session "+strconv.Quote(session), func(t *testing.T) {
+			// Given a cached platform token that belongs to an earlier login
+			// session of the profile, or carries no session (as written by
+			// earlier releases).
+			apiA := newBindingAPI(t, true)
+			a := bindingApp(t, apiA.srv.URL, "jwt-a", time.Hour)
+			require.NoError(t, a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
+				pc := cr.Profiles[a.Profile.Name]
+				require.NotEqual(t, session, pc.KeySession)
+				pc.PlatformTokens = []config.PlatformToken{{ProjectID: lifecycleProject, Token: "earlier-login", ExpiresAt: time.Now().Add(4 * time.Minute), APIURL: apiA.srv.URL, Session: session}}
+				cr.Profiles[a.Profile.Name] = pc
+				return false, true, nil
+			}))
 
-	// When the invocation asks for a platform token.
-	token, ok, err := PlatformToken(t.Context(), a, lifecycleProject, "")
+			// When the invocation asks for a platform token.
+			token, ok, err := PlatformToken(t.Context(), a, lifecycleProject, "")
 
-	// Then it exchanges its own login's token instead.
-	require.NoError(t, err)
-	require.True(t, ok)
-	require.Equal(t, "platform-token", token)
-	require.Equal(t, 1, apiA.exchanges)
+			// Then it exchanges its own login's token instead.
+			require.NoError(t, err)
+			require.True(t, ok)
+			require.Equal(t, "platform-token", token)
+			require.Equal(t, 1, apiA.exchanges)
+		})
+	}
 }
 
 func TestRefreshedLoginIsNotSavedAfterReloginElsewhere(t *testing.T) {
