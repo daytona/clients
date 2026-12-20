@@ -9,6 +9,7 @@
 
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -743,6 +744,111 @@ test('Latest is re-pinned after the Homebrew update, for stable releases only', 
   assert.ok(condition.includes("needs.gate.outputs.channel == 'stable'"), condition);
 });
 
+// ── attest-cli: build provenance for every CLI release asset ─────────────────
+
+const attestAssets = step('Download the published CLI assets and check them against this build');
+const cliAssets = ['daytona-darwin-amd64', 'daytona-darwin-arm64', 'daytona-linux-amd64', 'daytona-linux-arm64',
+  'daytona-windows-amd64.exe', 'daytona-windows-arm64.exe', 'install.ps1', 'install.sh'];
+const sha256 = (data) => createHash('sha256').update(data).digest('hex');
+
+// cli-dist/ as hack/build.sh writes it, and the same files published on the
+// release (published/), served by a gh that logs every call.
+function attestFixture(context, { tagged = 'a'.repeat(40) } = {}) {
+  const root = fixture(context);
+  mkdirSync(join(root, 'cli-dist'));
+  mkdirSync(join(root, 'published'));
+  for (const name of cliAssets) {
+    writeFileSync(join(root, 'cli-dist', name), `content of ${name}`);
+    writeFileSync(join(root, 'published', name), `content of ${name}`);
+  }
+  const sums = cliAssets.map((name) => `${sha256(`content of ${name}`)}  ${name}\n`).join('');
+  writeFileSync(join(root, 'cli-dist/SHA256SUMS'), sums);
+  writeFileSync(join(root, 'published/SHA256SUMS'), sums);
+  executable(join(root, 'bin/gh'), [
+    'echo "$*" >> "$GH_LOG"',
+    'case "$*" in',
+    `  "api repos/daytona/clients/commits/v2.1.0 --jq .sha") echo ${tagged} ;;`,
+    '  "release download v2.1.0 --repo daytona/clients --pattern "*" --dir release")',
+    '    [ -f "$ROOT/published/$7" ] || { echo "no assets match the file pattern" >&2; exit 1; }',
+    '    cp "$ROOT/published/$7" "release/$7" ;;',
+    '  *) echo "unexpected gh $*" >&2; exit 1 ;;',
+    'esac',
+  ].join('\n'));
+  return root;
+}
+
+function runAttestAssets(root) {
+  writeFileSync(join(root, 'output'), '');
+  const result = run(root, attestAssets, { CLI_VERSION: '2.1.0', SOURCE_SHA: 'a'.repeat(40), ROOT: root,
+    GH_LOG: join(root, 'gh.log'), GITHUB_OUTPUT: join(root, 'output') });
+  const output = readFileSync(join(root, 'output'), 'utf8');
+  const subjects = output.includes('subjects<<EOF\n') ? output.split('subjects<<EOF\n')[1].split('\nEOF')[0].split('\n') : [];
+  return { result, subjects };
+}
+
+test('attest-cli: every published asset that matches the build is a subject, SHA256SUMS included', (context) => {
+  // Given: a release whose assets are exactly this build's.
+  const root = attestFixture(context);
+  // When
+  const { result, subjects } = runAttestAssets(root);
+  // Then: the six binaries, both installers and SHA256SUMS, as downloaded from the release.
+  assert.equal(result.status, 0, result.stdout + result.stderr);
+  assert.deepEqual([...subjects].sort(), [...cliAssets, 'SHA256SUMS'].map((name) => `release/${name}`).sort());
+  for (const subject of subjects) assert.ok(existsSync(join(root, subject)), `${subject} not downloaded`);
+});
+
+for (const [title, change, message] of [
+  ['a published binary that differs from the build', (root) => writeFileSync(join(root, 'published/daytona-linux-amd64'), 'other'), /FAILED/],
+  ['a published SHA256SUMS that differs from the build', (root) => writeFileSync(join(root, 'published/SHA256SUMS'), 'other'), /SHA256SUMS that differs/],
+  ['a release missing an asset', (root) => rmSync(join(root, 'published/daytona-windows-arm64.exe')), /no assets match/],
+  ['a build file its SHA256SUMS does not list', (root) => writeFileSync(join(root, 'cli-dist/extra'), 'x'), /list different files/],
+  ['a build without one of the six binaries', (root) => {
+    rmSync(join(root, 'cli-dist/daytona-darwin-arm64'));
+    const sums = readFileSync(join(root, 'cli-dist/SHA256SUMS'), 'utf8').split('\n').filter((line) => !line.endsWith('daytona-darwin-arm64')).join('\n');
+    writeFileSync(join(root, 'cli-dist/SHA256SUMS'), sums);
+  }, /no daytona-darwin-arm64/],
+]) {
+  test(`attest-cli: nothing is attested for ${title}`, (context) => {
+    // Given
+    const root = attestFixture(context);
+    change(root);
+    // When
+    const { result, subjects } = runAttestAssets(root);
+    // Then
+    assert.notEqual(result.status, 0, result.stdout);
+    assert.match(result.stdout + result.stderr, message);
+    assert.deepEqual(subjects, []);
+  });
+}
+
+test('attest-cli: nothing is downloaded or attested when the tag names another commit', (context) => {
+  // Given: the release tag is not the commit this run built.
+  const root = attestFixture(context, { tagged: 'b'.repeat(40) });
+  // When
+  const { result, subjects } = runAttestAssets(root);
+  // Then
+  assert.notEqual(result.status, 0, result.stdout);
+  assert.match(result.stdout, /not the built commit/);
+  assert.deepEqual(subjects, []);
+  assert.doesNotMatch(readFileSync(join(root, 'gh.log'), 'utf8'), /release download/);
+});
+
+test('attest-cli: only the attesting job can write attestations, and it attests after the CLI release', () => {
+  // Given: the job graph of the workflow.
+  const job = (name) => workflow.split(`\n  ${name}:\n`)[1].split(/\n {2}(?=[a-z#])/)[0];
+  const attest = job('attest-cli');
+  // Then: least privilege, after the published release, with a SHA-pinned action.
+  assert.match(attest, /\n {4}permissions:\n {6}contents: read[^\n]*\n {6}id-token: write[^\n]*\n {6}attestations: write[^\n]*\n {4}steps:/);
+  assert.match(attest, /needs: \[gate, publish\]/);
+  assert.match(attest, /needs\.publish\.outputs\.cli == 'success'/);
+  assert.match(attest, /uses: actions\/attest@[0-9a-f]{40} # v\d/);
+  assert.match(attest, /subject-path: \$\{\{ steps\.assets\.outputs\.subjects \}\}/);
+  assert.doesNotMatch(attest, /environment:/);
+  const writers = [...workflow.matchAll(/\n {2}([a-z-]+):\n(?:(?! {2}[a-z-]+:\n)[^\n]*\n)*? {6}attestations: write/g)].map((m) => m[1]);
+  assert.deepEqual(writers.sort(), ['attest-cli', 'mcp-image']);
+  assert.match(job('summary'), /needs: \[[^\]]*\battest-cli\b/);
+});
+
 // ── concurrency: every stable version shares one group ───────────────────────
 
 // Evaluates the workflow's concurrency.group expression for a version input.
@@ -776,10 +882,12 @@ test('every stable version shares one concurrency group; pre-releases queue per 
   assert.ok(!rc.includes(stable[0]));
 });
 
-for (const [title, latestPin, expected] of [
+for (const [title, latestPin, expected, attest = 'success'] of [
   ['a failed Latest pin shows in the CLI row', 'failure', 'RELEASE PUBLISHED, LATEST PIN FAILED'],
   ['a pinned Latest leaves the CLI row published', 'success', ':white_check_mark: published'],
   ['a pre-release (no Latest pin) leaves the CLI row published', 'skipped', ':white_check_mark: published'],
+  ['a failed attestation shows in the CLI row and fails the run', 'success', 'RELEASE PUBLISHED, PROVENANCE ATTESTATION FAILED', 'failure'],
+  ['a cancelled attestation shows in the CLI row and fails the run', 'skipped', 'RELEASE PUBLISHED, PROVENANCE ATTESTATION CANCELLED', 'cancelled'],
 ]) {
   test(`summary: ${title}`, (context) => {
     // Given: the CLI release and the Homebrew update succeeded.
@@ -789,12 +897,12 @@ for (const [title, latestPin, expected] of [
     const result = run(root, step('Write run summary'), {
       GITHUB_STEP_SUMMARY: summary, VERSION: '2.0.0', VERSION_INPUT: 'v2.0.0', CHANNEL: 'stable', HOMEBREW_FORMULA: 'daytona',
       GATE_RESULT: 'success', REGISTRY_RESULT: 'success', PUBLISH_RESULT: latestPin === 'failure' ? 'failure' : 'success', TAG_RESULT: 'success',
-      CLI_VERSION: '2.0.0', CLI_BUILD: 'success', CLI_PUBLISH: 'success', HOMEBREW_PUBLISH: 'success', LATEST_PIN: latestPin,
+      CLI_VERSION: '2.0.0', CLI_BUILD: 'success', CLI_PUBLISH: 'success', HOMEBREW_PUBLISH: 'success', LATEST_PIN: latestPin, CLI_ATTEST: attest,
       PYPI_VERSION: '', NPM_VERSION: '', UPGRADE_NPM: '', UPGRADE_PYPI: '', PUBLISH_UPGRADE: 'false', FORCE: 'false',
       PY_BUILD: 'skipped', NPM_BUILD: 'skipped', UPGRADE_BUILD: 'skipped', SOURCE_REF: 'main', SOURCE_SHA: 'a'.repeat(40),
       WORKFLOW_REF: 'main', WORKFLOW_SHA: 'b'.repeat(40), ACTOR: 'someone', REPO: 'daytona/clients', SERVER: 'https://github.com' });
     // Then
-    assert.equal(result.status, latestPin === 'failure' ? 1 : 0, result.stdout + result.stderr);
+    assert.equal(result.status, latestPin === 'failure' || attest !== 'success' ? 1 : 0, result.stdout + result.stderr);
     const row = readFileSync(summary, 'utf8').split('\n').find((line) => line.startsWith('| CLI `daytona` |'));
     assert.ok(row.includes(expected), row);
   });

@@ -57,6 +57,22 @@ Or download the binary from the
 `PATH`: `daytona-linux-<amd64|arm64>`, `daytona-darwin-<amd64|arm64>`, or
 `daytona-windows-<amd64|arm64>.exe`; `SHA256SUMS` lists every asset.
 
+Every asset of a 2.x release (the binaries, the installers and `SHA256SUMS`)
+has a build-provenance attestation from the workflow that built and published
+it. Check a downloaded asset with the [GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify daytona-linux-amd64 --repo daytona/clients \
+  --signer-workflow daytona/clients/.github/workflows/sdk_publish.yaml
+```
+
+The command exits 0 only when the file's SHA-256 digest is attested by that
+workflow in this repository. Its output names the ref the workflow ran from;
+with `--format json`, `sourceRepositoryDigest` is the commit. Verifying `SHA256SUMS` this way and then checking the
+binaries against it (`sha256sum --check --ignore-missing SHA256SUMS`) covers
+every asset. Releases before the first one published with attestations have
+none.
+
 To build from source, clone the repository and run `go build -o daytona .` in
 `cli/`. The CLI builds the sandbox tools module from `../mcp` in the same
 checkout, so `go install github.com/daytona/clients/cli@<version>` does not
