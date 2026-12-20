@@ -173,13 +173,14 @@ func TestProfileDoesNotCacheAMintThatOutlivedTheLogin(t *testing.T) {
 	profile := NewProfile(a)
 	var once sync.Once
 	api.onMint = func() { once.Do(func() { signInAgain(t, a, api.srv.URL, "jwt-b") }) }
-	_, err := profile.Sandbox(t.Context(), "s1")
-	require.NoError(t, err)
 
-	// When the next tool call reaches the same sandbox.
+	// When that call returns, and the next tool call reaches the same sandbox.
+	_, firstErr := profile.Sandbox(t.Context(), "s1")
 	access, err := profile.Sandbox(t.Context(), "s1")
 
-	// Then it does not get the earlier login's token.
+	// Then the first call does not hand out the earlier login's token, and
+	// the next one gets a token minted under the new login.
+	require.ErrorIs(t, firstErr, errLoginChanged)
 	require.NoError(t, err)
 	require.Equal(t, "sbx-pt-jwt-b", access.Token)
 }

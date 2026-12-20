@@ -45,6 +45,8 @@ type sandboxMintResult struct {
 // change, before it returns a client of the new generation.
 type generationalAPI interface {
 	apiGeneration(context.Context) (*api.Client, uint64, error)
+	// loginGeneration reads the saved login again and returns its generation.
+	loginGeneration() (uint64, error)
 }
 
 // SandboxResolver belongs to one credential context; it never shares private
@@ -159,6 +161,16 @@ func (s *SandboxResolver) Sandbox(ctx context.Context, id string) (SandboxAccess
 			}
 			if result.Err != nil {
 				return SandboxAccess{}, result.Err
+			}
+			// A mint that the profile's login outlived is not handed out.
+			if g, ok := s.provider.(generationalAPI); ok {
+				current, err := g.loginGeneration()
+				if err != nil {
+					return SandboxAccess{}, err
+				}
+				if current != generation {
+					return SandboxAccess{}, errLoginChanged
+				}
 			}
 			return minted.access, nil
 		}

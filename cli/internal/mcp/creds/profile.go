@@ -149,6 +149,17 @@ func (p *Profile) client(ctx context.Context, c *api.Client, token string) *api.
 	return fresh
 }
 
+func (p *Profile) loginGeneration() (uint64, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	login, err := p.app.SavedLogin()
+	if err != nil {
+		return 0, err
+	}
+	p.follow(login)
+	return p.generation, nil
+}
+
 // follow moves the cached state to login, dropping it when login is not the
 // one it was obtained under.
 func (p *Profile) follow(login string) {
