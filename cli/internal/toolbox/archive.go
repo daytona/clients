@@ -235,7 +235,9 @@ func archiveSourceChanged(current string) error {
 // holds kept entries is reported just before the first of them, so the
 // archive never names a child without its parent. A directory that is not
 // kept and that the filter does not descend into is never read, and a
-// permission error on a directory that is not kept is ignored.
+// permission error on a directory that is not kept is ignored. When dir
+// itself is a symbolic link, the walk lists the directory it points to (as
+// for `dir/`); links inside the directory are reported as links.
 func WalkArchiveEntries(dir string, filter ArchiveFilter, fn func(rel, current string, info os.FileInfo) error) error {
 	type openDir struct {
 		rel, current string
@@ -245,7 +247,14 @@ func WalkArchiveEntries(dir string, filter ArchiveFilter, fn func(rel, current s
 		reported     bool
 	}
 	var open []openDir // the directories on the path to the current entry
-	return filepath.WalkDir(dir, func(current string, entry fs.DirEntry, walkErr error) error {
+	// WalkDir reports a root that is a link (or a Windows junction) as one
+	// entry and never reads the directory behind it; with a trailing
+	// separator the root resolves to that directory.
+	walkRoot := dir
+	if info, err := os.Lstat(dir); err == nil && !info.IsDir() && !os.IsPathSeparator(dir[len(dir)-1]) {
+		walkRoot += string(filepath.Separator)
+	}
+	return filepath.WalkDir(walkRoot, func(current string, entry fs.DirEntry, walkErr error) error {
 		rel, err := filepath.Rel(dir, current)
 		if err != nil {
 			return err
