@@ -5,7 +5,9 @@ package creds
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"strconv"
 	"sync"
 	"time"
 
@@ -37,6 +39,14 @@ type sandboxMintResult struct {
 	callerErr error
 }
 
+// generationalAPI is a provider whose credential can be replaced underneath
+// it (the CLI profile, when the profile is signed in again): the client comes
+// with the login generation it belongs to, and the provider calls reset on a
+// change, before it returns a client of the new generation.
+type generationalAPI interface {
+	apiGeneration(context.Context) (*api.Client, uint64, error)
+}
+
 // SandboxResolver belongs to one credential context; it never shares private
 // access between connections. HTTP front ends may retain one per cache identity.
 type SandboxResolver struct {
@@ -47,6 +57,48 @@ type SandboxResolver struct {
 	flights  singleflight.Group
 	mu       sync.Mutex
 	epoch    uint64
+	// generation is the provider's login generation the caches belong to.
+	generation uint64
+}
+
+// errLoginChanged ends a call whose provider kept changing login meanwhile.
+var errLoginChanged = errors.New("the profile's login changed during the call; run it again")
+
+// reset drops every route, token and catalog obtained under an earlier
+// login and keeps mints still in flight from caching their result.
+func (s *SandboxResolver) reset(generation uint64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.generation = generation
+	s.epoch++
+	s.routes.Clear()
+	s.tokens.Clear()
+	s.catalogs.Clear()
+}
+
+// api returns the provider's client with its login generation and the cache
+// epoch taken while that generation is current.
+func (s *SandboxResolver) api(ctx context.Context) (*api.Client, uint64, uint64, error) {
+	for range 3 {
+		var client *api.Client
+		var generation uint64
+		var err error
+		if g, ok := s.provider.(generationalAPI); ok {
+			client, generation, err = g.apiGeneration(ctx)
+		} else {
+			client, err = s.provider.API(ctx)
+		}
+		if err != nil {
+			return nil, 0, 0, err
+		}
+		s.mu.Lock()
+		current, epoch := generation == s.generation, s.epoch
+		s.mu.Unlock()
+		if current {
+			return client, generation, epoch, nil
+		}
+	}
+	return nil, 0, 0, errLoginChanged
 }
 
 func NewSandboxResolver(provider APIProvider) *SandboxResolver {
@@ -63,19 +115,21 @@ func (s *SandboxResolver) Sandbox(ctx context.Context, id string) (SandboxAccess
 		return SandboxAccess{}, err
 	}
 	// Resolve the caller's API credential before consulting derived access.
-	client, err := s.provider.API(ctx)
+	client, generation, epoch, err := s.api(ctx)
 	if err != nil {
 		return SandboxAccess{}, err
 	}
 	if cached, ok := s.tokens.Get(id); ok {
 		return cached, nil
 	}
+	// A mint started under another login is never shared with this call.
+	flight := strconv.FormatUint(generation, 10) + "/" + id
 	for {
-		ch := s.flights.DoChan(id, func() (any, error) {
+		ch := s.flights.DoChan(flight, func() (any, error) {
 			if cached, ok := s.tokens.Get(id); ok {
 				return sandboxMintResult{access: cached}, nil
 			}
-			access, err := s.mint(ctx, client, id)
+			access, err := s.mint(ctx, client, id, epoch)
 			return sandboxMintResult{access: access, callerErr: ctx.Err()}, err
 		})
 		select {
@@ -99,10 +153,7 @@ func (s *SandboxResolver) Sandbox(ctx context.Context, id string) (SandboxAccess
 	}
 }
 
-func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string) (SandboxAccess, error) {
-	s.mu.Lock()
-	epoch := s.epoch
-	s.mu.Unlock()
+func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string, epoch uint64) (SandboxAccess, error) {
 	route, ok := s.routes.Get(id)
 	if !ok {
 		org := s.provider.Project().OrgID
@@ -203,5 +254,5 @@ func (s *SandboxResolver) ForgetSandbox(id string) {
 	s.epoch++
 	s.routes.Delete(id)
 	s.tokens.Delete(id)
-	s.flights.Forget(id)
+	s.flights.Forget(strconv.FormatUint(s.generation, 10) + "/" + id)
 }
