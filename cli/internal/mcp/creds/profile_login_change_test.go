@@ -5,6 +5,7 @@ package creds
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -37,6 +38,8 @@ type loginAPI struct {
 	mu       sync.Mutex
 	received []string
 	mints    []string
+	details  []string
+	projects []string
 	onMint   func()
 }
 
@@ -69,12 +72,22 @@ func (f *loginAPI) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		write(map[string]string{"issuer": "http://" + r.Host})
 	case r.Method == http.MethodPost && r.URL.Path == "/auth/token":
+		var body struct {
+			ProjectID string `json:"project_id"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		f.mu.Lock()
+		f.projects = append(f.projects, body.ProjectID)
+		f.mu.Unlock()
 		write(map[string]any{"access_token": "pt-" + bearer, "issued_token_type": "urn:ietf:params:oauth:token-type:access_token", "token_type": "Bearer", "expires_in": 300})
 	case r.URL.Path == "/orgs":
 		write(map[string]any{"organizations": []map[string]any{{"id": loginChangeOrg, "name": "org", "membership": map[string]any{"grantable_project_permissions": []string{"write:sandboxes"}}}}})
 	case r.Method == http.MethodPost && r.URL.Path == "/projects/"+loginChangeProject+"/api-keys":
 		write(map[string]any{"id": uuid.NewString(), "name": "cli", "token": "key-" + bearer, "expires_at": time.Now().Add(24 * time.Hour).Format(time.RFC3339)})
 	case r.URL.Path == "/sandboxes/s1":
+		f.mu.Lock()
+		f.details = append(f.details, bearer)
+		f.mu.Unlock()
 		_, _ = io.WriteString(w, `{"id":"s1","class":"linux","status":"running","toolbox_proxy_url":"https://proxy.example.test"}`)
 	case r.URL.Path == "/sandboxes/s1/access-token":
 		f.mu.Lock()
@@ -122,16 +135,24 @@ func loginProfileApp(t *testing.T, apiURL, accessToken string) *app.App {
 	return a
 }
 
-// signInAgain writes what `daytona login` in another invocation writes.
+// signInAgain writes what `daytona login` in another invocation writes, as
+// the account identity: the credential and the saved context. It reports
+// failures with t.Errorf, so fixture handlers may call it.
 func signInAgain(t *testing.T, a *app.App, apiURL, accessToken string) {
 	t.Helper()
-	require.NoError(t, a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
+	err := a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
 		p, ok := c.Profile(a.Profile.Name)
-		require.True(t, ok)
+		if !ok {
+			return false, false, errors.New("profile missing")
+		}
 		p.APIURL = apiURL
+		p.Identity = accessToken
 		cr.Profiles[a.Profile.Name] = config.ProfileCredentials{APIURL: apiURL, KeySession: uuid.NewString(), OIDC: &config.Tokens{AccessToken: accessToken, ExpiresAt: time.Now().Add(time.Hour)}}
 		return true, true, nil
-	}))
+	})
+	if err != nil {
+		t.Errorf("sign in: %v", err)
+	}
 }
 
 func TestProfileDropsSandboxTokensWhenTheLoginChanges(t *testing.T) {
@@ -158,9 +179,15 @@ func TestProfileDropsSandboxTokensWhenTheLoginChanges(t *testing.T) {
 			signInAgain(t, a, api.srv.URL, "jwt-b")
 			access, err = profile.Sandbox(t.Context(), "s1")
 
-			// Then the call uses a sandbox token minted under the new login.
+			// Then the call uses a sandbox token minted under the new login,
+			// for a sandbox route read again under it.
 			require.NoError(t, err)
 			require.Equal(t, tc.second, access.Token)
+			api.mu.Lock()
+			details := append([]string(nil), api.details...)
+			api.mu.Unlock()
+			require.Len(t, details, 2)
+			require.Contains(t, details[1], "jwt-b")
 		})
 	}
 }
@@ -194,15 +221,101 @@ func TestProfileSendsNothingToTheFirstAPIAfterSigningInToAnother(t *testing.T) {
 	_, err := profile.API(t.Context())
 	require.NoError(t, err)
 	signInAgain(t, a, apiB.srv.URL, "jwt-b")
+	before := len(apiA.credentials())
 
 	// When a tool call needs the API or a sandbox.
 	_, apiErr := profile.API(t.Context())
 	_, sandboxErr := profile.Sandbox(t.Context(), "s1")
 
-	// Then both are refused and A receives no credential of B's login.
+	// Then both are refused and A receives no further request with any
+	// credential, the earlier login's included.
 	require.Error(t, apiErr)
 	require.Error(t, sandboxErr)
-	for _, got := range apiA.credentials() {
-		require.NotContains(t, got, "jwt-b")
-	}
+	require.Len(t, apiA.credentials(), before)
+}
+
+const otherProject = "33333333-3333-3333-3333-333333333333"
+
+// switchAccount writes what `daytona login` as another account writes after
+// its second step: a new credential and that account's saved project.
+func switchAccount(t *testing.T, a *app.App, accessToken, project string) {
+	t.Helper()
+	signInAgain(t, a, a.APIURL(), accessToken)
+	require.NoError(t, a.Store.Update(func(c *config.Config, _ *config.Credentials) (bool, bool, error) {
+		p, ok := c.Profile(a.Profile.Name)
+		require.True(t, ok)
+		p.ProjectByOrg = map[string]string{loginChangeOrg: project}
+		return true, false, nil
+	}))
+}
+
+func TestProfileFollowsTheSavedProjectOfANewAccount(t *testing.T) {
+	// Given a running MCP process, and the profile signed in as another
+	// account whose saved project is another one.
+	api := newLoginAPI(t, true)
+	a := loginProfileApp(t, api.srv.URL, "jwt-a")
+	profile := NewProfile(a)
+	_, err := profile.API(t.Context())
+	require.NoError(t, err)
+	switchAccount(t, a, "jwt-b", otherProject)
+
+	// When the next tool call needs the API.
+	_, err = profile.API(t.Context())
+
+	// Then it works in the new account's saved project.
+	require.NoError(t, err)
+	require.Equal(t, otherProject, profile.Project().ID)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	require.Equal(t, []string{loginChangeProject, otherProject}, api.projects)
+}
+
+func TestProfileKeepsAnExplicitProjectAcrossANewAccount(t *testing.T) {
+	// Given a running MCP process started with --project.
+	api := newLoginAPI(t, true)
+	a := loginProfileApp(t, api.srv.URL, "jwt-a")
+	reloaded, err := app.Load(app.Globals{Project: loginChangeProject}, io.Discard, io.Discard, func(key string) string {
+		if key == "DAYTONA_CONFIG_DIR" {
+			return a.Store.Dir
+		}
+		return ""
+	})
+	require.NoError(t, err)
+	auth.Install(reloaded)
+	auth.InstallWorkload(reloaded)
+	auth.InstallPlatformToken(reloaded)
+	profile := NewProfile(reloaded)
+	_, err = profile.API(t.Context())
+	require.NoError(t, err)
+
+	// When the profile is signed in as another account with another saved
+	// project, and the next tool call needs the API.
+	switchAccount(t, reloaded, "jwt-b", otherProject)
+	_, err = profile.API(t.Context())
+
+	// Then the explicit project still applies.
+	require.NoError(t, err)
+	require.Equal(t, loginChangeProject, profile.Project().ID)
+}
+
+func TestProfileFollowsALoginReplacedByASavedToken(t *testing.T) {
+	// Given a running MCP process on a browser login.
+	api := newLoginAPI(t, true)
+	a := loginProfileApp(t, api.srv.URL, "jwt-a")
+	profile := NewProfile(a)
+	_, err := profile.API(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, KindProfile, profile.Kind())
+
+	// When the profile is switched to a saved token (`login --token`).
+	require.NoError(t, a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
+		cr.Profiles[a.Profile.Name] = config.ProfileCredentials{APIURL: api.srv.URL, Token: "static-key"}
+		return false, true, nil
+	}))
+	client, err := profile.API(t.Context())
+
+	// Then the next call uses the saved token, as an API key.
+	require.NoError(t, err)
+	require.Equal(t, "static-key", client.Credential)
+	require.Equal(t, KindAPIKey, profile.Kind())
 }

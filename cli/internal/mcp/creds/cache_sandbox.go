@@ -184,7 +184,12 @@ func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string,
 		catalog, exists := s.catalogs.Get(org)
 		if !exists {
 			catalog = workload.NewCatalogCache()
-			s.catalogs.Set(org, catalog, time.Now().Add(10*time.Minute))
+			// A catalog of an earlier login is not kept for the next one.
+			s.mu.Lock()
+			if s.epoch == epoch {
+				s.catalogs.Set(org, catalog, time.Now().Add(10*time.Minute))
+			}
+			s.mu.Unlock()
 		}
 		resolved, err := workload.ResolveSandboxID(ctx, home, catalog, id)
 		if err != nil {

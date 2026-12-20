@@ -68,6 +68,7 @@ func ProviderFor(ctx context.Context, hc *http.Client, sc *ServerConfig, overrid
 // time it is needed, so a long-running process follows a new login or a
 // logout of the profile.
 func Install(a *app.App) {
+	a.ReinstallSavedCredential = func() { Install(a) }
 	creds, err := a.Store.LoadCredentials()
 	if err != nil {
 		return

@@ -106,6 +106,14 @@ type App struct {
 	orgIDResolved   bool
 	// projectFromOverride marks a project named by --project / DAYTONA_PROJECT.
 	projectFromOverride bool
+	// orgPinned and projectOverride keep --org / --project (and their
+	// variables) across ReloadSavedProfile.
+	orgPinned       bool
+	projectOverride string
+
+	// ReinstallSavedCredential installs the profile's saved credential again
+	// (set by the auth package); ReloadSavedProfile calls it.
+	ReinstallSavedCredential func()
 
 	// savedAPIURL is the API the selected profile's saved credential was
 	// issued for: the URL its login saved, else DefaultAPIURL.
@@ -236,6 +244,7 @@ func Load(g Globals, stdout, stderr io.Writer, getenv func(string) string) (*App
 	if o := firstNonEmpty(g.Org, getenv("DAYTONA_ORG")); o != "" {
 		a.Profile.OrgID = o
 		a.orgFromOverride = true
+		a.orgPinned = true
 	}
 	if p := firstNonEmpty(g.Project, getenv("DAYTONA_PROJECT")); p != "" {
 		if a.Profile.ProjectByOrg == nil {
@@ -243,6 +252,7 @@ func Load(g Globals, stdout, stderr io.Writer, getenv func(string) string) (*App
 		}
 		a.Profile.ProjectByOrg[a.Profile.OrgID] = p
 		a.projectFromOverride = true
+		a.projectOverride = p
 	}
 	return a, nil
 }

@@ -36,6 +36,9 @@ func NewProfile(a *app.App) *Profile {
 }
 
 func (p *Profile) Kind() Kind {
+	// The credential kind can change when the profile's login changes.
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	if p.app.HasExplicitCredential() || p.app.CredentialSource == "profile-token" {
 		return KindAPIKey
 	}
@@ -66,7 +69,9 @@ func (p *Profile) apiGeneration(ctx context.Context) (*api.Client, uint64, error
 		if err != nil {
 			return nil, 0, err
 		}
-		p.follow(before)
+		if err := p.follow(before); err != nil {
+			return nil, 0, err
+		}
 		c, token, err := p.resolve(ctx)
 		if err != nil {
 			return nil, 0, err
@@ -80,7 +85,9 @@ func (p *Profile) apiGeneration(ctx context.Context) (*api.Client, uint64, error
 		if after == before {
 			return p.client(ctx, c, token), p.generation, nil
 		}
-		p.follow(after)
+		if err := p.follow(after); err != nil {
+			return nil, 0, err
+		}
 		if attempt == 2 {
 			return nil, 0, errLoginChanged
 		}
@@ -156,25 +163,29 @@ func (p *Profile) loginGeneration() (uint64, error) {
 	if err != nil {
 		return 0, err
 	}
-	p.follow(login)
+	if err := p.follow(login); err != nil {
+		return 0, err
+	}
 	return p.generation, nil
 }
 
 // follow moves the cached state to login, dropping it when login is not the
-// one it was obtained under.
-func (p *Profile) follow(login string) {
+// one it was obtained under, and makes the App follow the profile's current
+// login, organization and project.
+func (p *Profile) follow(login string) error {
 	if login == p.login {
-		return
+		return nil
 	}
 	first := p.login == "" && p.generation == 0
 	p.login = login
 	if first {
-		return
+		return nil
 	}
 	p.generation++
 	p.rejected, p.current = "", ""
 	p.permissions.Clear()
 	p.resolver.reset(p.generation)
+	return p.app.ReloadSavedProfile()
 }
 
 func (p *Profile) APIForRegion(ctx context.Context, base string) (*api.Client, error) {
