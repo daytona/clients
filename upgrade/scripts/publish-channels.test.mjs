@@ -804,6 +804,10 @@ for (const [title, change, message] of [
   ['a release missing an asset', (root) => rmSync(join(root, 'published/daytona-windows-arm64.exe')), /different assets than this build/],
   ['a release with an asset the build does not have', (root) => writeFileSync(join(root, 'published/notes.txt'), 'x'), /different assets than this build/],
   ['a build file its SHA256SUMS does not list', (root) => writeFileSync(join(root, 'cli-dist/extra'), 'x'), /list different files/],
+  ['a build file whose name is not a plain asset name', (root) => {
+    writeFileSync(join(root, 'cli-dist/daytona-*'), 'x');
+    writeFileSync(join(root, 'cli-dist/SHA256SUMS'), `${readFileSync(join(root, 'cli-dist/SHA256SUMS'), 'utf8')}${sha256('x')}  daytona-*\n`);
+  }, /file name outside/],
   ['a build without one of the six binaries', (root) => {
     rmSync(join(root, 'cli-dist/daytona-darwin-arm64'));
     const sums = readFileSync(join(root, 'cli-dist/SHA256SUMS'), 'utf8').split('\n').filter((line) => !line.endsWith('daytona-darwin-arm64')).join('\n');

@@ -1998,6 +1998,7 @@ jobs:
           # or is SHA256SUMS itself, and the six binaries are among them.
           built="$(find cli-dist -maxdepth 1 -type f -printf '%f\n' | LC_ALL=C sort)"
           listed="$( { awk '{ name = $2; sub(/^\*/, "", name); print name }' cli-dist/SHA256SUMS; echo SHA256SUMS; } | LC_ALL=C sort)"
+          if grep -vqxE '[A-Za-z0-9][A-Za-z0-9._-]*' <<<"$built"; then echo "::error::the build artifact has a file name outside [A-Za-z0-9._-]"; exit 1; fi
           [ "$built" = "$listed" ] || { echo "::error::the build artifact and its SHA256SUMS list different files"; diff <(echo "$built") <(echo "$listed") || true; exit 1; }
           for binary in daytona-linux-amd64 daytona-linux-arm64 daytona-darwin-amd64 daytona-darwin-arm64 daytona-windows-amd64.exe daytona-windows-arm64.exe; do
             grep -qxF "$binary" <<<"$built" || { echo "::error::the build artifact has no ${binary}"; exit 1; }
