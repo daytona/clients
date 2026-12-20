@@ -4,11 +4,15 @@
 package auth
 
 import (
+	"bufio"
 	"fmt"
 	"net"
+	"net/http"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/require"
 )
 
@@ -64,11 +68,7 @@ func TestLoopbackStartFromAGoneClientDoesNotBindTheLogin(t *testing.T) {
 			newPeerOwner = prev
 
 			// Then the login is not bound to it.
-			time.Sleep(50 * time.Millisecond)
-			lb.mu.Lock()
-			started := lb.started
-			lb.mu.Unlock()
-			require.False(t, started)
+			requireNeverStarted(t, lb)
 			requireRealBrowserCompletes(t, lb)
 		})
 	}
@@ -131,4 +131,112 @@ func TestLoopbackAbandonedQueuedStartDoesNotFailTheLogin(t *testing.T) {
 
 	// Then the login was not bound to it, and the user's browser completes.
 	requireRealBrowserCompletes(t, lb)
+}
+
+// requireNeverStarted checks that the login stays unbound for a while.
+func requireNeverStarted(t *testing.T, lb *Loopback) {
+	t.Helper()
+	require.Never(t, func() bool {
+		lb.mu.Lock()
+		defer lb.mu.Unlock()
+		return lb.started
+	}, 300*time.Millisecond, 10*time.Millisecond)
+}
+
+// pauseAfterStartWrite holds every start request between writing its
+// response and deciding whether it bound the login, until the returned
+// release is called; paused receives once a request is held.
+func pauseAfterStartWrite(t *testing.T) (paused <-chan struct{}, release func()) {
+	t.Helper()
+	held, resume := make(chan struct{}, 1), make(chan struct{})
+	prev := afterStartWrite
+	afterStartWrite = func() {
+		held <- struct{}{}
+		<-resume
+	}
+	var once sync.Once
+	release = func() { once.Do(func() { close(resume) }) }
+	t.Cleanup(func() { release(); afterStartWrite = prev })
+	return held, release
+}
+
+// startCookie reads the start response's headers from c and returns its
+// binding cookie as a Cookie header value.
+func startCookie(t *testing.T, c net.Conn, lb *Loopback) string {
+	t.Helper()
+	require.NoError(t, c.SetReadDeadline(time.Now().Add(5*time.Second)))
+	resp, err := http.ReadResponse(bufio.NewReader(c), nil)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusFound, resp.StatusCode)
+	for _, ck := range resp.Cookies() {
+		if ck.Name == lb.cookie {
+			return ck.Name + "=" + ck.Value
+		}
+	}
+	t.Fatal("the start response set no binding cookie")
+	return ""
+}
+
+// rawCallback sends the callback with cookie and returns its status.
+func rawCallback(t *testing.T, lb *Loopback, cookie string) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, lb.RedirectURI()+"?code=c1&state=expected", nil)
+	require.NoError(t, err)
+	req.Header.Set("Cookie", cookie)
+	resp, err := newBrowser(t).Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	return resp.StatusCode
+}
+
+func TestLoopbackWaitsForTheStartDecisionBeforeCheckingACallback(t *testing.T) {
+	// Given a browser that got the start response's headers, while the
+	// start request has not yet recorded that it bound the login.
+	paused, release := pauseAfterStartWrite(t)
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+	c := rawStart(t, lb)
+	defer func() { _ = c.Close() }()
+	<-paused
+	cookie := startCookie(t, c, lb)
+
+	// When it calls back at once (the provider redirected straight back).
+	status := make(chan int, 1)
+	go func() { status <- rawCallback(t, lb, cookie) }()
+	time.Sleep(50 * time.Millisecond)
+	release()
+
+	// Then the callback is accepted and the login completes.
+	require.Equal(t, http.StatusOK, <-status)
+	res, err := lb.Wait(t.Context(), 5*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "c1", res.Code)
+}
+
+func TestLoopbackCookieOfAnAttemptThatDidNotBindIsRefused(t *testing.T) {
+	// Given a client that read the start response's cookie and then reset
+	// the connection, so its attempt did not bind the login.
+	paused, release := pauseAfterStartWrite(t)
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+	c := rawStart(t, lb)
+	<-paused
+	stale := startCookie(t, c, lb)
+	require.NoError(t, c.SetLinger(0))
+	require.NoError(t, c.Close())
+	time.Sleep(50 * time.Millisecond)
+	release()
+	requireNeverStarted(t, lb)
+
+	// When the user's browser then binds the login, and a callback with the
+	// earlier attempt's cookie arrives.
+	startedBrowser(t, lb)
+	status := rawCallback(t, lb, stale)
+
+	// Then that callback is refused: each attempt has its own cookie.
+	require.Equal(t, http.StatusBadRequest, status)
+	_, err = lb.Wait(t.Context(), 50*time.Millisecond)
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 }

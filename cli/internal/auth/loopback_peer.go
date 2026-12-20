@@ -8,8 +8,8 @@ type peerStatus int
 
 const (
 	// peerUnsupported: this host gives no socket owners (no lookup on this
-	// platform, or none of its tables were readable when the login started);
-	// the start link's cookie binding alone applies.
+	// platform, or every table was missing or access-denied when the login
+	// started); the start link's cookie binding alone applies.
 	peerUnsupported peerStatus = iota
 	// peerListed: the tables list the client socket's owner.
 	peerListed

@@ -254,3 +254,35 @@ func TestLoopbackKeepsATableThatFailedOtherwiseAtStart(t *testing.T) {
 	// Then the lookup is not switched off: requests are refused.
 	require.Equal(t, http.StatusServiceUnavailable, startStatus(t, lb))
 }
+
+// failingReader fails every read with err.
+type failingReader struct{ err error }
+
+func (r failingReader) Read([]byte) (int, error) { return 0, r.err }
+func (failingReader) Close() error               { return nil }
+
+func TestLoopbackLeavesOutATableWhoseReadIsRefusedAtStart(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want int
+	}{
+		// Refused for lack of permission: left out, the cookie alone applies.
+		{syscall.EACCES, http.StatusFound},
+		// Any other read error: kept, so requests are refused unchecked.
+		{syscall.EIO, http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.err.Error(), func(t *testing.T) {
+			// Given tables that open but cannot be read.
+			fakeProcNet(t)
+			prev := openProcTable
+			openProcTable = func(string) (io.ReadCloser, error) { return failingReader{err: tc.err}, nil }
+			t.Cleanup(func() { openProcTable = prev })
+			lb, err := ListenLoopback("expected")
+			require.NoError(t, err)
+			defer lb.Close()
+
+			// When a browser loads the start URL.
+			require.Equal(t, tc.want, startStatus(t, lb))
+		})
+	}
+}

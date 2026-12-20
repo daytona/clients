@@ -11,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"strconv"
+	"sync"
 	"testing"
 	"time"
 
@@ -251,13 +252,15 @@ func TestLoopbackAcceptsTheSudoUserWhenRunningAsRoot(t *testing.T) {
 	// Given the CLI runs through sudo, and the browser as the user who ran it.
 	t.Setenv("SUDO_UID", "4242")
 	for uid, want := range map[int]int{4242: http.StatusFound, 4243: http.StatusForbidden} {
-		withPeer(t, uid, peerListed)
-		lb, err := ListenLoopback("expected")
-		require.NoError(t, err)
+		t.Run(strconv.Itoa(uid), func(t *testing.T) {
+			withPeer(t, uid, peerListed)
+			lb, err := ListenLoopback("expected")
+			require.NoError(t, err)
+			defer lb.Close()
 
-		// Then that user's browser can start the login, and another user's cannot.
-		require.Equal(t, want, startStatus(t, lb))
-		lb.Close()
+			// Then that user's browser can start the login, and another user's cannot.
+			require.Equal(t, want, startStatus(t, lb))
+		})
 	}
 }
 
@@ -297,19 +300,68 @@ func TestLoopbackLoginFailsWhenASecondBrowserOpensTheLinkAfterTheCallback(t *tes
 }
 
 func TestLoopbackRepeatsANoticeAtMostOncePerInterval(t *testing.T) {
-	// Given requests another local user keeps sending.
+	// Given requests another local user keeps sending, and a short interval.
+	prev := noticeEvery
+	noticeEvery = 200 * time.Millisecond
+	t.Cleanup(func() { noticeEvery = prev })
 	withPeer(t, otherUID(), peerListed)
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+	var mu sync.Mutex
+	var notices []string
+	lb.Notice = func(line string) { mu.Lock(); notices = append(notices, line); mu.Unlock() }
+	count := func() int { mu.Lock(); defer mu.Unlock(); return len(notices) }
+
+	// When several are refused in a row, then again after the interval.
+	for range 5 {
+		require.Equal(t, http.StatusForbidden, startStatus(t, lb))
+	}
+	burst := count()
+	time.Sleep(noticeEvery + 50*time.Millisecond)
+	require.Equal(t, http.StatusForbidden, startStatus(t, lb))
+
+	// Then the terminal gets one notice per burst.
+	require.Equal(t, 1, burst)
+	require.Equal(t, 2, count())
+}
+
+func TestLoopbackThrottlesNoticesWhateverTheRequestCarries(t *testing.T) {
+	// Given callbacks with a wrong state, each with other provider text.
 	lb, err := ListenLoopback("expected")
 	require.NoError(t, err)
 	defer lb.Close()
 	var notices []string
 	lb.Notice = func(line string) { notices = append(notices, line) }
 
-	// When several are refused in a row.
-	for range 5 {
-		require.Equal(t, http.StatusForbidden, startStatus(t, lb))
+	// When several arrive.
+	for i := range 5 {
+		resp, err := newBrowser(t).Get(fmt.Sprintf("%s?state=wrong&error=e&error_description=text-%d", lb.RedirectURI(), i))
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
 	}
 
 	// Then the terminal gets one notice.
 	require.Len(t, notices, 1)
+}
+
+func TestLoopbackRefusesAnEmptyCookieBeforeAnyStart(t *testing.T) {
+	// Given a listener whose link no browser has opened yet.
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+	lb.StartURL(fixtureAuthorizeURL)
+
+	// When a callback carries the binding cookie with an empty value.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, lb.RedirectURI()+"?code=c1&state=expected", nil)
+	require.NoError(t, err)
+	req.Header.Set("Cookie", lb.cookie+"=")
+	resp, err := newBrowser(t).Do(req)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	// Then it is refused and the login keeps waiting.
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	_, err = lb.Wait(t.Context(), 50*time.Millisecond)
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 }

@@ -25,23 +25,21 @@ var procNetTables = []string{"/proc/net/tcp", "/proc/net/tcp6"}
 var openProcTable = func(path string) (io.ReadCloser, error) { return os.Open(path) }
 
 // platformPeerOwner decides, when the login starts, which socket tables this
-// host has: a table that does not exist or cannot be read then (no /proc in a
-// container, a restricted sandbox) is left out, and with none left the
-// lookup is unsupported, as on platforms without one. A table kept here
-// must be readable for every request; a read that fails later refuses the
-// request instead of skipping the check.
+// host has. Each table is opened and read in full: one that is missing, or
+// whose open or read is refused for lack of permission (no /proc in a
+// container, a restricted sandbox), is left out, and with none left the
+// lookup is unsupported, as on platforms without one. A table that fails
+// with any other error is kept. Every table kept must be readable for each
+// request; a read that fails then refuses the request instead of skipping
+// the check.
 func platformPeerOwner() peerOwner {
 	var tables []string
 	for _, path := range procNetTables {
-		f, err := openProcTable(path)
-		if err == nil {
-			_ = f.Close()
-			tables = append(tables, path)
+		err := probeProcTable(path)
+		if err != nil && (errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission)) {
 			continue
 		}
-		if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, fs.ErrPermission) {
-			tables = append(tables, path)
-		}
+		tables = append(tables, path)
 	}
 	if len(tables) == 0 {
 		return func(string, int) (int, peerStatus) { return 0, peerUnsupported }
@@ -49,6 +47,17 @@ func platformPeerOwner() peerOwner {
 	return func(remoteAddr string, port int) (int, peerStatus) {
 		return readPeerOwner(tables, remoteAddr, port)
 	}
+}
+
+// probeProcTable opens and reads one table to its end.
+func probeProcTable(path string) error {
+	f, err := openProcTable(path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	_, err = io.Copy(io.Discard, f)
+	return err
 }
 
 // readPeerOwner reads every table and looks up the client socket of a

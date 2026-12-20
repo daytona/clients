@@ -113,15 +113,21 @@ func ListenLoopback(expectedState string) (*Loopback, error) {
 				why += "; the provider reported: " + res.Err
 			}
 			_ = loginFailedPage.Execute(w, struct{ Err string }{Err: why + ". Return to the terminal and retry the login from the CLI"})
-			lb.notice("ignored a browser callback without a valid state (" + why + "); still waiting — press Ctrl-C to abort")
+			lb.notice("bad-state", "ignored a browser callback without a valid state ("+why+"); still waiting — press Ctrl-C to abort")
 			return
 		}
-		if !lb.boundBrowser(r) {
+		// A start request may still be deciding whether it bound the login:
+		// its browser can follow the redirect and call back as soon as the
+		// response headers arrive. Wait for that decision.
+		lb.startMu.Lock()
+		bound := lb.boundBrowser(r)
+		lb.startMu.Unlock()
+		if !bound {
 			// The state is right, but the browser is not the one the start
 			// URL was opened in.
 			w.WriteHeader(http.StatusBadRequest)
 			_ = loginFailedPage.Execute(w, struct{ Err string }{Err: "this browser did not start the login (or it blocks cookies for 127.0.0.1). Return to the terminal and retry the login from the CLI, or use `daytona login --device`"})
-			lb.notice("ignored a browser callback from a browser that did not start this login (or that blocks cookies for 127.0.0.1); still waiting — press Ctrl-C to abort, or use `daytona login --device`")
+			lb.notice("unbound-browser", "ignored a browser callback from a browser that did not start this login (or that blocks cookies for 127.0.0.1); still waiting — press Ctrl-C to abort, or use `daytona login --device`")
 			return
 		}
 		if res.Err == "" && res.Code == "" {
@@ -140,11 +146,12 @@ func ListenLoopback(expectedState string) (*Loopback, error) {
 		}
 		lb.deliver(res)
 	})
-	// One request per connection, each with a bounded read, over at most
-	// loopbackMaxConnections connections at a time: connections other local
-	// processes open to this port cannot use up the process's file
-	// descriptors, at worst they delay the browser until they time out.
-	lb.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second,
+	// One request per connection, each with bounded reads and writes, over at
+	// most loopbackMaxConnections connections at a time: connections other
+	// local processes open to this port cannot use up the process's file
+	// descriptors. They can still hold the connections, making the login
+	// wait or, when the browser gives up, fail.
+	lb.srv = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context { return context.WithValue(ctx, connKey{}, c) }}
 	lb.srv.SetKeepAlivesEnabled(false)
 	go func() { _ = lb.srv.Serve(ln) }()
@@ -176,6 +183,10 @@ func (l *Loopback) serveStart(w http.ResponseWriter, r *http.Request) {
 	// connection, or gave up while queued) is nobody's browser: it neither
 	// binds the login nor counts as a second browser.
 	if clientGone(r, false) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.WriteHeader(http.StatusBadRequest)
+		_ = loginFailedPage.Execute(w, struct{ Err string }{Err: "the connection that opened the sign-in link was closed. Reload this page, or use `daytona login --device`"})
+		l.notice("gone-start", "ignored a sign-in link request whose connection was already closed; still waiting — press Ctrl-C to abort, or use `daytona login --device`")
 		return
 	}
 	l.mu.Lock()
@@ -287,7 +298,7 @@ func (l *Loopback) refusePeer(w http.ResponseWriter, r *http.Request) bool {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(code)
 	_ = loginFailedPage.Execute(w, struct{ Err string }{Err: why + ". Return to the terminal; `daytona login --device` signs in without this local link"})
-	l.notice("refused a browser request: " + why + "; still waiting — press Ctrl-C to abort, or use `daytona login --device`")
+	l.notice(why, "refused a browser request: "+why+"; still waiting — press Ctrl-C to abort, or use `daytona login --device`")
 	return true
 }
 
@@ -303,22 +314,24 @@ func acceptedPeer(uid int) bool {
 	return err == nil && uid == sudo
 }
 
-// noticeEvery is how often one notice line is repeated at most, so that
-// repeated refused requests do not flood the terminal.
-const noticeEvery = 10 * time.Second
+// noticeEvery is how often a notice of one kind is printed at most, so that
+// repeated refused requests do not flood the terminal; tests shorten it.
+var noticeEvery = 10 * time.Second
 
-func (l *Loopback) notice(line string) {
+// notice prints line unless a notice of the same kind, a fixed string, was
+// printed within noticeEvery.
+func (l *Loopback) notice(kind, line string) {
 	if l.Notice == nil {
 		return
 	}
 	l.mu.Lock()
-	last, seen := l.noticed[line]
+	last, seen := l.noticed[kind]
 	now := time.Now()
 	if seen && now.Sub(last) < noticeEvery {
 		l.mu.Unlock()
 		return
 	}
-	l.noticed[line] = now
+	l.noticed[kind] = now
 	l.mu.Unlock()
 	l.Notice(line)
 }

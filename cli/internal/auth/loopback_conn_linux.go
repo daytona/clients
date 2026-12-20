@@ -19,7 +19,9 @@ const (
 // connClosed reports, from the kernel's TCP state, whether c's client is
 // gone: before the response (written=false) anything but ESTABLISHED (the
 // client reset it, or closed its side, as a request abandoned in the accept
-// queue has); after it, only a reset connection.
+// queue has); after it, only a reset connection. When the state cannot be
+// read, the client is not known to be gone: the cookie binding still
+// protects the callback.
 func connClosed(c net.Conn, written bool) bool {
 	sc, ok := c.(syscall.Conn)
 	if !ok {
@@ -27,7 +29,7 @@ func connClosed(c net.Conn, written bool) bool {
 	}
 	raw, err := sc.SyscallConn()
 	if err != nil {
-		return true
+		return false
 	}
 	var state uint8
 	var infoErr error
@@ -38,7 +40,7 @@ func connClosed(c net.Conn, written bool) bool {
 			state = info.State
 		}
 	}); err != nil || infoErr != nil {
-		return true
+		return false
 	}
 	if written {
 		return state == tcpClose

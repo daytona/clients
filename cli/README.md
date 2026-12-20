@@ -100,9 +100,14 @@ all when the login starts (no `/proc`), the browser binding alone applies.
 The link binds the login only to a browser that received its response; a
 request whose client is gone (reset, closed, or given up while waiting) does
 not. The login's port serves a few connections at a time, one request each.
-Another local user cannot complete your sign-in this way, but can make it
-wait or fail; if it fails, run `daytona login` again, or use
-`daytona login --device`.
+A process the socket tables list as another user's cannot complete your
+sign-in, but other local processes can make it wait or fail; if it fails, run
+`daytona login` again, or use `daytona login --device`. Where owners cannot be
+checked (macOS, Windows, a Linux without readable `/proc`), whoever opens the
+link first is the browser the login is bound to: a process that reads the
+link and opens it before your browser can sign you in to its account unless
+your browser opens the link before the CLI saves the sign-in, which stops the
+login. On a shared machine there, prefer `daytona login --device`.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with
