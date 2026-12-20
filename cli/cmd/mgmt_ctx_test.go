@@ -518,15 +518,22 @@ func TestLoginBrowserFlow(t *testing.T) {
 					}
 					redirect := authorize.Query().Get("redirect_uri")
 					resp, err := browserClient.Get(redirect + "?code=the-code&state=WRONG")
-					if err == nil {
-						if resp.StatusCode != http.StatusBadRequest {
-							t.Errorf("wrong-state callback status = %d", resp.StatusCode)
-						}
-						_ = resp.Body.Close()
+					if err != nil {
+						t.Errorf("wrong-state callback: %v", err)
+						return
+					}
+					_ = resp.Body.Close()
+					if resp.StatusCode != http.StatusBadRequest {
+						t.Errorf("wrong-state callback status = %d", resp.StatusCode)
 					}
 					resp, err = browserClient.Get(redirect + "?code=the-code&state=" + url.QueryEscape(authorize.Query().Get("state")))
-					if err == nil {
-						_ = resp.Body.Close()
+					if err != nil {
+						t.Errorf("callback: %v", err)
+						return
+					}
+					_ = resp.Body.Close()
+					if resp.StatusCode != http.StatusOK {
+						t.Errorf("callback status = %d", resp.StatusCode)
 					}
 					return
 				}

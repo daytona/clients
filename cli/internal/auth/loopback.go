@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -54,6 +55,10 @@ type Loopback struct {
 	mu        sync.Mutex
 	authorize string
 	started   bool
+	// conflict records that the start URL was opened in a second browser,
+	// also after the callback arrived: Conflict reports it before the
+	// tokens are saved.
+	conflict bool
 }
 
 // ListenLoopback binds an ephemeral 127.0.0.1 port.
@@ -107,8 +112,8 @@ func ListenLoopback(expectedState string) (*Loopback, error) {
 			// The state is right, but the browser is not the one the start
 			// URL was opened in.
 			w.WriteHeader(http.StatusBadRequest)
-			_ = loginFailedPage.Execute(w, struct{ Err string }{Err: "this browser did not start the login. Return to the terminal and retry the login from the CLI"})
-			lb.notice("ignored a browser callback from a browser that did not start this login; still waiting — press Ctrl-C to abort")
+			_ = loginFailedPage.Execute(w, struct{ Err string }{Err: "this browser did not start the login (or it blocks cookies for 127.0.0.1). Return to the terminal and retry the login from the CLI, or use `daytona login --device`"})
+			lb.notice("ignored a browser callback from a browser that did not start this login (or that blocks cookies for 127.0.0.1); still waiting — press Ctrl-C to abort, or use `daytona login --device`")
 			return
 		}
 		if res.Err == "" && res.Code == "" {
@@ -165,10 +170,15 @@ func (l *Loopback) serveStart(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusConflict)
 		_ = loginFailedPage.Execute(w, struct{ Err string }{Err: "this sign-in link was already opened in another browser. Return to the terminal and run the login again"})
+		l.mu.Lock()
+		l.conflict = true
+		l.mu.Unlock()
 		l.deliver(LoopbackResult{Err: "the sign-in link was opened in another browser before this one; run `daytona login` again"})
 		return
 	}
 	if first {
+		// Not Secure: the listener serves plain HTTP on 127.0.0.1, where the
+		// browser would never send a Secure cookie back to the callback.
 		http.SetCookie(w, &http.Cookie{Name: l.cookie, Value: l.binding, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	}
 	http.Redirect(w, r, authorize, http.StatusFound)
@@ -182,20 +192,43 @@ func (l *Loopback) boundBrowser(r *http.Request) bool {
 }
 
 // refusePeer answers 403 to a request from a socket that another local user
-// owns, where the platform tells (Linux), and reports whether it did. A
-// socket root owns is accepted: loopback relays (WSL 2's localhost
-// forwarding, container port proxies) run as root and carry the user's own
-// browser.
+// owns, where the platform tells (Linux), and reports whether it did. Where
+// the platform tells, a socket whose owner cannot be found is refused too.
+// Accepted owners: this process's user; root, because loopback relays (WSL
+// 2's localhost forwarding, container port proxies) run as root and carry
+// the user's own browser; and, when the CLI itself runs as root through
+// sudo, the user who ran sudo. A CLI running as root refuses relays that run
+// as any other user.
 func (l *Loopback) refusePeer(w http.ResponseWriter, r *http.Request) bool {
 	uid, known := peerUID(r.RemoteAddr, l.port())
-	if !known || uid == os.Getuid() || uid == 0 {
+	var why string
+	switch {
+	case !known && !peerLookupSupported:
 		return false
+	case !known:
+		why = "could not tell which user on this machine sent this request"
+	case acceptedPeer(uid):
+		return false
+	default:
+		why = "this request came from another user's process on this machine"
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusForbidden)
-	_ = loginFailedPage.Execute(w, struct{ Err string }{Err: "this request came from another user's process on this machine"})
-	l.notice("refused a browser request from another user's process on this machine; still waiting — press Ctrl-C to abort")
+	_ = loginFailedPage.Execute(w, struct{ Err string }{Err: why + ". Return to the terminal; `daytona login --device` signs in without this local link"})
+	l.notice("refused a browser request: " + why + "; still waiting — press Ctrl-C to abort, or use `daytona login --device`")
 	return true
+}
+
+func acceptedPeer(uid int) bool {
+	self := os.Getuid()
+	if uid == self || uid == 0 {
+		return true
+	}
+	if self != 0 {
+		return false
+	}
+	sudo, err := strconv.Atoi(strings.TrimSpace(os.Getenv("SUDO_UID")))
+	return err == nil && uid == sudo
 }
 
 func (l *Loopback) notice(line string) {
@@ -224,17 +257,33 @@ func (l *Loopback) RedirectURI() string {
 }
 
 // Wait blocks for the redirect or ctx/timeout.
+// The listener keeps answering after a result, so that a second browser on
+// the start URL is still noticed (Conflict); the caller closes it.
 func (l *Loopback) Wait(ctx context.Context, timeout time.Duration) (LoopbackResult, error) {
-	defer l.Close()
 	select {
 	case r := <-l.result:
 		return r, nil
 	case <-time.After(timeout):
+		l.Close()
 		return LoopbackResult{}, cerr.New(cerr.ExitTimeout, "timed out waiting for the browser login").
 			WithHint("run `daytona login` again, or `daytona login --device` on a remote host")
 	case <-ctx.Done():
+		l.Close()
 		return LoopbackResult{}, cerr.New(cerr.ExitInterrupted, "interrupted")
 	}
+}
+
+// Conflict reports an error when the start URL was opened in a second
+// browser, which leaves it open which browser completed the login. Call it
+// after exchanging the code, before saving the tokens.
+func (l *Loopback) Conflict() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if !l.conflict {
+		return nil
+	}
+	return cerr.New(cerr.ExitAuth, "the sign-in link was also opened in another browser; the login was not saved").
+		WithHint("run `daytona login` again, or use `daytona login --device`")
 }
 
 // Close stops the listener.

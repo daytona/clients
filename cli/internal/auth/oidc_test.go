@@ -195,6 +195,7 @@ func TestLoopback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer lb.Close()
 	uri := lb.RedirectURI()
 	browser := startedBrowser(t, lb)
 	go func() {

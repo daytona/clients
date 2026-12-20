@@ -9,6 +9,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"strconv"
 	"testing"
 	"time"
 
@@ -135,7 +136,7 @@ func TestLoopbackRefusesAnUnknownStartPath(t *testing.T) {
 func TestLoopbackRefusesRequestsFromAnotherLocalUser(t *testing.T) {
 	// Given every request comes from a socket another local user owns.
 	prev := peerUID
-	peerUID = func(string, int) (int, bool) { return os.Getuid() + 1, true }
+	peerUID = func(string, int) (int, bool) { return otherUID(), true }
 	t.Cleanup(func() { peerUID = prev })
 	lb, err := ListenLoopback("expected")
 	require.NoError(t, err)
@@ -176,4 +177,115 @@ func TestLoopbackAcceptsRequestsRelayedByRoot(t *testing.T) {
 	res, err := lb.Wait(t.Context(), 5*time.Second)
 	require.NoError(t, err)
 	require.Equal(t, "c1", res.Code)
+}
+
+// otherUID is a user id that is neither this process's user nor root.
+func otherUID() int {
+	if os.Getuid() == 4242 {
+		return 4243
+	}
+	return 4242
+}
+
+// withPeer makes every request look as if it came from a socket uid owns
+// (known=false: whose owner could not be found), on a platform that can
+// (supported) or cannot tell.
+func withPeer(t *testing.T, uid int, known, supported bool) {
+	t.Helper()
+	prevUID, prevSupported := peerUID, peerLookupSupported
+	peerUID = func(string, int) (int, bool) { return uid, known }
+	peerLookupSupported = supported
+	t.Cleanup(func() { peerUID, peerLookupSupported = prevUID, prevSupported })
+}
+
+func startStatus(t *testing.T, lb *Loopback) int {
+	t.Helper()
+	resp, err := newBrowser(t).Get(lb.StartURL(fixtureAuthorizeURL))
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	return resp.StatusCode
+}
+
+func TestLoopbackRefusesARequestWhoseOwnerCannotBeFound(t *testing.T) {
+	// Given a platform that tells socket owners, and a request whose owner
+	// it cannot find.
+	withPeer(t, 0, false, true)
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+	var notices []string
+	lb.Notice = func(line string) { notices = append(notices, line) }
+
+	// When it loads the start URL.
+	status := startStatus(t, lb)
+
+	// Then it is refused, with a notice that names the way out.
+	require.Equal(t, http.StatusForbidden, status)
+	require.Len(t, notices, 1)
+	require.Contains(t, notices[0], "could not tell which user")
+	require.Contains(t, notices[0], "--device")
+}
+
+func TestLoopbackAcceptsUnknownOwnersWhereThePlatformCannotTell(t *testing.T) {
+	// Given a platform without a socket-owner lookup.
+	withPeer(t, 0, false, false)
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+
+	// When the browser loads the start URL, then the cookie binding alone
+	// applies.
+	require.Equal(t, http.StatusFound, startStatus(t, lb))
+}
+
+func TestLoopbackAcceptsTheSudoUserWhenRunningAsRoot(t *testing.T) {
+	if os.Getuid() != 0 {
+		t.Skip("needs the CLI to run as root")
+	}
+	// Given the CLI runs through sudo, and the browser as the user who ran it.
+	t.Setenv("SUDO_UID", "4242")
+	withPeer(t, 4242, true, true)
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+
+	// Then that user's browser can start the login, and another user's cannot.
+	require.Equal(t, http.StatusFound, startStatus(t, lb))
+	withPeer(t, 4243, true, true)
+	require.Equal(t, http.StatusForbidden, startStatus(t, lb))
+}
+
+func TestAcceptedPeerTrustsTheSudoUserOnlyForARootCLI(t *testing.T) {
+	// Given SUDO_UID names a user.
+	t.Setenv("SUDO_UID", strconv.Itoa(otherUID()))
+
+	// Then that user is accepted only when this process runs as root.
+	require.Equal(t, os.Getuid() == 0, acceptedPeer(otherUID()))
+	require.True(t, acceptedPeer(0))
+	require.True(t, acceptedPeer(os.Getuid()))
+}
+
+func TestLoopbackLoginFailsWhenASecondBrowserOpensTheLinkAfterTheCallback(t *testing.T) {
+	// Given the first browser opened the link and completed the sign-in.
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+	first := startedBrowser(t, lb)
+	resp, err := first.Get(lb.RedirectURI() + "?code=c1&state=expected")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+	res, err := lb.Wait(t.Context(), 5*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "c1", res.Code)
+	require.NoError(t, lb.Conflict())
+
+	// When another browser opens the link before the CLI saved the tokens.
+	second := startStatus(t, lb)
+
+	// Then that browser is told, and the login reports the conflict.
+	require.Equal(t, http.StatusConflict, second)
+	lb.Close()
+	err = lb.Conflict()
+	require.Error(t, err)
+	require.Equal(t, cerr.ExitAuth, cerr.ExitCode(err))
 }

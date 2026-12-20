@@ -78,6 +78,7 @@ func loginOIDC(ctx context.Context, a *app.App, device, browser bool, clientID s
 		if err != nil {
 			return err
 		}
+		defer lb.Close()
 		lb.Notice = func(line string) { fmt.Fprintln(a.Stderr, output.SanitizeLine(line)) }
 		// The browser opens a one-time loopback URL that binds the login to
 		// it and redirects to the authorization URL; only that short URL
@@ -98,6 +99,12 @@ func loginOIDC(ctx context.Context, a *app.App, device, browser bool, clientID s
 		}
 		ts, err = auth.ExchangeCode(ctx, anon.HTTP, p, pk, res.Code, lb.RedirectURI())
 		if err != nil {
+			return err
+		}
+		// Stop the listener (it lets requests under way finish) before
+		// asking whether a second browser opened the link.
+		lb.Close()
+		if err := lb.Conflict(); err != nil {
 			return err
 		}
 	}
