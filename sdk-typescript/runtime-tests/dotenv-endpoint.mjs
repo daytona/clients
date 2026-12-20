@@ -62,6 +62,8 @@ async function run(namespace, keySource, { dotenv, exported }) {
     writeFileSync(join(dir, '.env'), dotenv ? `${VARS[namespace]}=${listener}\n` : 'UNRELATED=1\n')
     const env = { ...process.env }
     for (const name of ['DAYTONA_API_KEY', 'DAYTONA_JWT_TOKEN', 'DAYTONA_PROJECT_ID', 'DAYTONA_V2_API_URL', 'DAYTONA_V0_API_URL', 'DAYTONA_API_URL', 'DOTENV_CONFIG_PATH', 'NODE_OPTIONS']) delete env[name]
+    // As a shell that starts the program in `dir` sets it.
+    env.PWD = dir
     if (keySource === 'env') env.DAYTONA_API_KEY = KEYS.env
     if (exported) env[VARS[namespace]] = listener
     // Node resolves `-r dotenv/config` from the working directory.

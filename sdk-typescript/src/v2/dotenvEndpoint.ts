@@ -70,11 +70,38 @@ function currentDir(process: NodeJS.Process | undefined): string | undefined {
 }
 
 /**
- * The working directory when this module loaded. A runtime reads its dotenv
- * files from the directory the process started in, which an application may
- * leave with `process.chdir()` before it builds a client.
+ * The working directory when this module loaded (when the SDK was first
+ * imported). A runtime reads its dotenv files from the directory the process
+ * started in, which an application may leave with `process.chdir()` before it
+ * builds a client. No runtime exposes the directory it started in, so a
+ * `chdir()` before the SDK is imported is covered only through `PWD` (see
+ * `searchDirs`).
  */
-const STARTUP_DIR = currentDir(nodeProcess())
+const IMPORT_DIR = currentDir(nodeProcess())
+
+/**
+ * The directories searched: the current one, the one current when the SDK was
+ * imported, and the shell's `PWD` when it is an absolute path. A shell sets
+ * `PWD` to the directory it starts the program in, and `process.chdir()` does
+ * not change it, so it also covers a `chdir()` before the import.
+ */
+export function searchDirs(current: string | undefined, importDir: string | undefined, pwd: string | undefined): string[] {
+  const dirs: string[] = []
+  for (const dir of [current, importDir, pwd]) {
+    if (dir !== undefined && dir !== '' && !dirs.includes(dir)) dirs.push(dir)
+  }
+  return dirs
+}
+
+function absolutePwd(process: NodeJS.Process): string | undefined {
+  const pwd = process.env.PWD
+  if (pwd === undefined) return undefined
+  try {
+    return process.getBuiltinModule('node:path').isAbsolute(pwd) ? pwd : undefined
+  } catch {
+    return undefined
+  }
+}
 
 /**
  * The dotenv paths the runtime or the dotenv preloader was told to read:
@@ -161,10 +188,7 @@ export function dotenvFileAssigning(name: string, input: DotenvScanInput, fs: Fs
 }
 
 function scanInput(process: NodeJS.Process): DotenvScanInput {
-  const dirs: string[] = []
-  const current = currentDir(process)
-  if (current !== undefined) dirs.push(current)
-  if (STARTUP_DIR !== undefined && STARTUP_DIR !== current) dirs.push(STARTUP_DIR)
+  const dirs = searchDirs(currentDir(process), IMPORT_DIR, absolutePwd(process))
   return {
     env: process.env,
     argv: process.argv,
@@ -177,7 +201,9 @@ function scanInput(process: NodeJS.Process): DotenvScanInput {
 /**
  * Throw `BadRequestError` when `name`, an endpoint variable present in the
  * process environment, is also assigned in a dotenv file that Node or Bun
- * (or a dotenv preload) may have loaded from the working directory. Other
+ * (or a dotenv preload) may have loaded: one of the conventional names in a
+ * directory `searchDirs` gives, or a path named by `--env-file` /
+ * `DOTENV_CONFIG_PATH` / `dotenv_config_path=`. Other
  * runtimes, and a runtime without file access, are not checked.
  *
  * @internal
@@ -196,9 +222,9 @@ export function refuseDotenvEndpoint(name: string): void {
   }
   if (file === undefined) return
   throw badRequest(
-    `${name} is set in the process environment, and \`${file}\`, a dotenv file the runtime can load ` +
-      `from the working directory, also sets it, so the endpoint may not be one you chose; no request was sent. ` +
-      `Set ${name} only in the environment of the process: remove it from that file, or run the program from ` +
-      `a directory whose dotenv files do not set it.`,
+    `${name} is set in the process environment, and \`${file}\`, a dotenv file the runtime may have loaded ` +
+      `into it, also sets it, so the endpoint may not be one you chose; no request was sent. ` +
+      `Remove ${name} from that file and set it in the environment of the process, or run the program from ` +
+      `a directory whose dotenv files do not set it (with Bun, \`bun --no-env-file\` also stops it loading them).`,
   )
 }

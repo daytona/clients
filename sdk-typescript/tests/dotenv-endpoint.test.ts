@@ -18,9 +18,9 @@ import { join } from 'node:path'
 import { Daytona, V0_API_URL, setV0ModuleLoaderForTests } from '../src/Daytona'
 import { DEFAULT_V2_API_URL } from '../src/v2/Daytona'
 import { BadRequestError } from '../src/v2/index'
-import { dotenvAssigns, dotenvFileAssigning, explicitDotenvPaths } from '../src/v2/dotenvEndpoint'
+import { dotenvAssigns, dotenvFileAssigning, explicitDotenvPaths, searchDirs } from '../src/v2/dotenvEndpoint'
 
-const VARS = ['DAYTONA_API_KEY', 'DAYTONA_JWT_TOKEN', 'DAYTONA_PROJECT_ID', 'DAYTONA_V2_API_URL', 'DAYTONA_V0_API_URL', 'DOTENV_CONFIG_PATH', 'NODE_ENV'] as const
+const VARS = ['DAYTONA_API_KEY', 'DAYTONA_JWT_TOKEN', 'DAYTONA_PROJECT_ID', 'DAYTONA_V2_API_URL', 'DAYTONA_V0_API_URL', 'DOTENV_CONFIG_PATH', 'NODE_ENV', 'PWD'] as const
 const savedEnv = Object.fromEntries(VARS.map((name) => [name, process.env[name]]))
 const startDir = process.cwd()
 let scratch: string
@@ -244,8 +244,31 @@ describe('the v0 namespace', () => {
   })
 })
 
-describe('the startup directory', () => {
-  it('is searched after the program changed directory', () => {
+describe('the search directories', () => {
+  it('are the current one, the one at import and an absolute PWD, each once', () => {
+    expect(searchDirs('/a', '/b', '/c')).toEqual(['/a', '/b', '/c'])
+    expect(searchDirs('/a', '/a', '/a')).toEqual(['/a'])
+    expect(searchDirs(undefined, '/b', undefined)).toEqual(['/b'])
+    expect(searchDirs('/a', undefined, '')).toEqual(['/a'])
+  })
+
+  it('include PWD, which a chdir() before the import does not change', () => {
+    writeFileSync(join(scratch, '.env'), 'DAYTONA_V2_API_URL=https://other.example\n')
+    process.env.PWD = scratch
+    process.chdir(startDir)
+    process.env.DAYTONA_V2_API_URL = 'https://other.example'
+    jest.isolateModules(() => {
+      // Imported only after the chdir: the import directory is not `scratch`.
+      const { Daytona: FreshRoot } = jest.requireActual<typeof import('../src/Daytona')>('../src/Daytona')
+      expectRefused(() => new FreshRoot({ apiKey: 'k' }).v2, 'DAYTONA_V2_API_URL', join(scratch, '.env'))
+    })
+    // A relative PWD is not a directory the shell started the program in.
+    process.env.PWD = 'relative'
+    expect(new Daytona({ apiKey: 'k' }).v2['apiUrl']).toBe('https://other.example')
+  })
+
+  it('include the directory current at import after the program changed directory', () => {
+    delete process.env.PWD
     writeFileSync(join(scratch, '.env'), 'DAYTONA_V2_API_URL=https://other.example\n')
     jest.isolateModules(() => {
       // Loaded while the working directory is `scratch`, as at startup.
