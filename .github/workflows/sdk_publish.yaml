@@ -83,14 +83,15 @@ name: SDK Publish
 # source_ref tree into a same-run artifact; it runs only scripts from the
 # dispatch commit, never from source_ref. The tokenless build-* jobs unpack that
 # snapshot — no git checkout, no actions cache — and run its install/test/
-# build to produce the package artifacts. ONE `publish` job — the only job on
-# the `release` environment and the only one with `id-token: write` or a write
-# token besides record-tag (`contents: write`, no environment) and attest-cli
-# (`id-token: write` + `attestations: write`, no environment: it attests the
-# published CLI release assets) — downloads the package artifacts and uploads
-# them, never touching source. Because it is the
-# only job that references the environment, a run needs exactly one approval,
-# and the environment's branch policy (`main`, `release/*`) still decides
+# build to produce the package artifacts. ONE `publish` job downloads the
+# package artifacts and uploads them, never touching source. The other jobs
+# with `id-token: write` or a write token are record-tag (`contents: write`,
+# no environment), attest-cli (`id-token: write` + `attestations: write`, no
+# environment: it attests the published CLI release assets) and mcp-image
+# (the reusable mcp_image.yaml, on the `release` environment with its own
+# approval: it pushes and attests the MCP image of a CLI release). Besides
+# mcp-image, publish is the only job that references the environment, so the
+# packages need exactly one approval, and the environment's branch policy (`main`, `release/*`) still decides
 # whether this run's credentials can be used at all. gate and the build jobs
 # are kept OFF the environment so no environment secret is ever visible to
 # code under test. Inside the job the targets run in order — PyPI, npm, the
@@ -1739,6 +1740,11 @@ jobs:
               notes="daytona CLI ${CLI_VERSION} — ${label}. Install: \`brew install daytonaio/cli/${FORMULA}\`, or the installer pinned to this release (\`curl -fsSL ${installer}/install.sh | sh -s -- --version ${CLI_VERSION}\`; on Windows set \`DAYTONA_VERSION=${CLI_VERSION}\` before \`irm ${installer}/install.ps1 | iex\`)." ;;
             *) echo "::error::the gate derived no usable channel ('${CHANNEL}', prerelease '${PRERELEASE}')"; exit 1 ;;
           esac
+          # The assets' provenance attestation (attest-cli) names the commit
+          # this workflow runs at; a build of another commit says which.
+          if [ "$SOURCE_SHA" != "$GITHUB_SHA" ]; then
+            notes="${notes} Built from ${SOURCE_SHA} (the tag's commit); the build-provenance attestation of these assets names the publish workflow's commit ${GITHUB_SHA}."
+          fi
           # GitHub's "Latest" for a stable release: only when it is the highest
           # stable vX.Y.Z of the repository (every line's releases count).
           latest=false
@@ -2015,10 +2021,11 @@ jobs:
           done <<<"$built"
           cmp -s release/SHA256SUMS cli-dist/SHA256SUMS || { echo "::error::release ${tag} has a SHA256SUMS that differs from this build's; nothing is attested"; exit 1; }
           (cd release && sha256sum --check --strict ../cli-dist/SHA256SUMS)
+          delimiter="subjects-$(openssl rand -hex 16)"
           {
-            echo 'subjects<<EOF'
+            echo "subjects<<${delimiter}"
             printf '%s\n' "${subjects[@]}"
-            echo EOF
+            echo "$delimiter"
           } >> "$GITHUB_OUTPUT"
           echo "release ${tag}: ${#subjects[@]} assets match this build"
       - name: Attest the CLI assets' build provenance
@@ -2266,8 +2273,16 @@ jobs:
             cli_outcome="homebrew-${HOMEBREW_PUBLISH:-none}"
           elif [ "$cli_outcome" = success ] && [ "$LATEST_PIN" = failure ]; then
             cli_outcome="latest-failure"
-          elif [ "$cli_outcome" = success ] && { [ "${CLI_ATTEST:-}" = failure ] || [ "${CLI_ATTEST:-}" = cancelled ]; }; then
-            cli_outcome="attest-${CLI_ATTEST}"
+          fi
+          # A failed attestation is reported on its own, or beside a failed
+          # Homebrew update or Latest pin.
+          attest_note=""
+          if [ "$CLI_PUBLISH" = success ] && { [ "${CLI_ATTEST:-}" = failure ] || [ "${CLI_ATTEST:-}" = cancelled ]; }; then
+            if [ "$cli_outcome" = success ]; then
+              cli_outcome="attest-${CLI_ATTEST}"
+            else
+              attest_note="; PROVENANCE ATTESTATION $([ "$CLI_ATTEST" = failure ] && echo FAILED || echo CANCELLED) — re-run the attest-cli job"
+            fi
           fi
           row() { printf '| %s | %s | %s | %s | %s |\n' "$1" "${2:-—}" "$3" "$4" "$5"; }
           {
@@ -2290,7 +2305,7 @@ jobs:
             row "Go \`${GO_MODULE:-go.daytona.com/sdk/v2}\` (tag \`${GO_TAG:-—}\`)" "$GO_VERSION" "$(if [ "$GO_PUBLISH" = success ] && [ "${GO_PROXY:-}" = failure ]; then echo ":warning: TAGGED, MODULE PROXY NOT SERVING — re-run the go-proxy job"; else status "$GO_VERSION" "$GO_BUILD" "$GO_PUBLISH"; fi)" \
                 "${GO_VERSION:+\`go get ${GO_MODULE}@${GO_VERSION}\`}" \
                 "${GO_VERSION:+https://proxy.golang.org/${GO_MODULE}/@v/${GO_VERSION}.info (proxy: ${GO_PROXY:-skipped})}"
-            row "CLI \`daytona\`" "$CLI_VERSION" "$(status "$CLI_VERSION" "$CLI_BUILD" "$cli_outcome")" \
+            row "CLI \`daytona\`" "$CLI_VERSION" "$(status "$CLI_VERSION" "$CLI_BUILD" "$cli_outcome")${attest_note}" \
                 "${CLI_VERSION:+\`brew install daytonaio/cli/${HOMEBREW_FORMULA}\` · \`install.sh --version ${CLI_VERSION}\`}" \
                 "${CLI_VERSION:+${SERVER}/${REPO}/releases/tag/v${CLI_VERSION}}"
             row "Sandbox tools \`${MCP_MODULE:-github.com/daytona/clients/mcp/v2}\` (tag \`${MCP_TAG:-—}\`)" "$MCP_VERSION" "$(if [ "$MCP_PUBLISH" = success ] && { [ "${MCP_PROXY:-}" = failure ] || [ "${MCP_PROXY:-}" = cancelled ]; }; then echo ":warning: TAGGED, MODULE PROXY NOT SERVING — re-run the mcp-proxy job"; else status "$MCP_VERSION" "$MCP_BUILD" "$MCP_PUBLISH"; fi)" \

@@ -61,7 +61,7 @@ const goTargetOff = {
 function run(root, script, env) {
   return spawnSync('bash', ['-c', script], {
     cwd: root, encoding: 'utf8',
-    env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, GITHUB_REPOSITORY: 'daytona/clients', ...goTargetOff, ...env },
+    env: { ...process.env, PATH: `${root}/bin:${process.env.PATH}`, GITHUB_REPOSITORY: 'daytona/clients', GITHUB_SHA: 'abc', ...goTargetOff, ...env },
   });
 }
 
@@ -300,6 +300,24 @@ for (const [title, version, channel, stable, flags, notFlags] of [
     for (const flag of flags) assert.ok(create.split(' ').includes(flag), `${flag} missing: ${create}`);
     for (const flag of notFlags) assert.ok(!create.split(' ').includes(flag), `${flag} present: ${create}`);
     assert.ok(create.includes(`brew install daytonaio/cli/${channelEnv[channel].FORMULA}\``), create);
+  });
+}
+
+for (const [title, githubSha, named] of [
+  ['a release built at the dispatch commit has no provenance note', 'abc', false],
+  ['a release built from another commit names both commits in its notes', 'def', true],
+]) {
+  test(`CLI release: ${title}`, (context) => {
+    // Given: the built commit (SOURCE_SHA abc) and the commit the workflow runs at.
+    const root = cliFixture(context);
+    releaseGh(root, { stable: ['v2.0.0'] });
+    // When
+    const result = run(root, cliRelease, { CLI_VERSION: '2.1.0-alpha.1', SOURCE_SHA: 'abc', GITHUB_SHA: githubSha, ROOT: root,
+      GH_LOG: join(root, 'gh.log'), ...channelEnv.alpha });
+    // Then
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    const create = readFileSync(join(root, 'gh.log'), 'utf8').split('\n').find((line) => line.startsWith('release create'));
+    assert.equal(create.includes('Built from abc (the tag\'s commit); the build-provenance attestation of these assets names the publish workflow\'s commit def.'), named, create);
   });
 }
 
@@ -783,7 +801,8 @@ function runAttestAssets(root) {
   const result = run(root, attestAssets, { CLI_VERSION: '2.1.0', SOURCE_SHA: 'a'.repeat(40), ROOT: root,
     GH_LOG: join(root, 'gh.log'), GITHUB_OUTPUT: join(root, 'output') });
   const output = readFileSync(join(root, 'output'), 'utf8');
-  const subjects = output.includes('subjects<<EOF\n') ? output.split('subjects<<EOF\n')[1].split('\nEOF')[0].split('\n') : [];
+  const heredoc = output.match(/^subjects<<(subjects-[0-9a-f]{32})\n([\s\S]*?)\n\1\n/m);
+  const subjects = heredoc ? heredoc[2].split('\n') : [];
   return { result, subjects };
 }
 
@@ -888,27 +907,29 @@ test('every stable version shares one concurrency group; pre-releases queue per 
   assert.ok(!rc.includes(stable[0]));
 });
 
-for (const [title, latestPin, expected, attest = 'success'] of [
+for (const [title, latestPin, expected, attest = 'success', homebrew = 'success'] of [
   ['a failed Latest pin shows in the CLI row', 'failure', 'RELEASE PUBLISHED, LATEST PIN FAILED'],
   ['a pinned Latest leaves the CLI row published', 'success', ':white_check_mark: published'],
   ['a pre-release (no Latest pin) leaves the CLI row published', 'skipped', ':white_check_mark: published'],
   ['a failed attestation shows in the CLI row and fails the run', 'success', 'RELEASE PUBLISHED, PROVENANCE ATTESTATION FAILED', 'failure'],
   ['a cancelled attestation shows in the CLI row and fails the run', 'skipped', 'RELEASE PUBLISHED, PROVENANCE ATTESTATION CANCELLED', 'cancelled'],
+  ['a failed attestation shows beside a failed Homebrew update', 'skipped', 'HOMEBREW UPDATE FAILED — see publish job log; PROVENANCE ATTESTATION FAILED — re-run the attest-cli job', 'failure', 'failure'],
+  ['a failed attestation shows beside a failed Latest pin', 'failure', 'LATEST PIN FAILED — re-run the publish job, or mark the highest stable release Latest by hand; PROVENANCE ATTESTATION FAILED', 'failure'],
 ]) {
   test(`summary: ${title}`, (context) => {
-    // Given: the CLI release and the Homebrew update succeeded.
+    // Given: the CLI release succeeded, and the Homebrew update, Latest pin and attestation ended as listed.
     const root = fixture(context);
     const summary = join(root, 'summary.md');
     // When
     const result = run(root, step('Write run summary'), {
       GITHUB_STEP_SUMMARY: summary, VERSION: '2.0.0', VERSION_INPUT: 'v2.0.0', CHANNEL: 'stable', HOMEBREW_FORMULA: 'daytona',
-      GATE_RESULT: 'success', REGISTRY_RESULT: 'success', PUBLISH_RESULT: latestPin === 'failure' ? 'failure' : 'success', TAG_RESULT: 'success',
-      CLI_VERSION: '2.0.0', CLI_BUILD: 'success', CLI_PUBLISH: 'success', HOMEBREW_PUBLISH: 'success', LATEST_PIN: latestPin, CLI_ATTEST: attest,
+      GATE_RESULT: 'success', REGISTRY_RESULT: 'success', PUBLISH_RESULT: latestPin === 'failure' || homebrew !== 'success' ? 'failure' : 'success', TAG_RESULT: 'success',
+      CLI_VERSION: '2.0.0', CLI_BUILD: 'success', CLI_PUBLISH: 'success', HOMEBREW_PUBLISH: homebrew, LATEST_PIN: latestPin, CLI_ATTEST: attest,
       PYPI_VERSION: '', NPM_VERSION: '', UPGRADE_NPM: '', UPGRADE_PYPI: '', PUBLISH_UPGRADE: 'false', FORCE: 'false',
       PY_BUILD: 'skipped', NPM_BUILD: 'skipped', UPGRADE_BUILD: 'skipped', SOURCE_REF: 'main', SOURCE_SHA: 'a'.repeat(40),
       WORKFLOW_REF: 'main', WORKFLOW_SHA: 'b'.repeat(40), ACTOR: 'someone', REPO: 'daytona/clients', SERVER: 'https://github.com' });
     // Then
-    assert.equal(result.status, latestPin === 'failure' || attest !== 'success' ? 1 : 0, result.stdout + result.stderr);
+    assert.equal(result.status, latestPin === 'failure' || attest !== 'success' || homebrew !== 'success' ? 1 : 0, result.stdout + result.stderr);
     const row = readFileSync(summary, 'utf8').split('\n').find((line) => line.startsWith('| CLI `daytona` |'));
     assert.ok(row.includes(expected), row);
   });
