@@ -210,8 +210,13 @@ kept). Check a published release with
 `gh attestation verify <asset> --repo daytona/clients --signer-workflow daytona/clients/.github/workflows/sdk_publish.yaml`.
 The attestation names the commit the workflow ran at, so it names the
 release commit when the run builds its own dispatch commit (no `source_ref`,
-or a `source_ref` at that same commit); a run that publishes another commit
-through `source_ref` says so in its summary.
+or a `source_ref` at that same commit). A run that publishes another commit
+through `source_ref` (a pre-release of a branch, a stable release of an older
+`main` commit, a resume after `main` moved) still attests the built bytes, but
+the attestation then names the dispatch commit: the release notes of a
+release it creates and the attest job's summary name both commits. For the
+attestation to name the tag's commit, dispatch from `main` while it is still
+at the commit to release.
 
 For each release:
 
@@ -607,8 +612,8 @@ sdk-typescript/package-lock.json`).
 - [ ] Stable / rc: the prepare-release PR merged before publishing
 - [ ] The run summary shows every requested target published
 - [ ] The version's tag points at the published commit
-- [ ] CLI: `gh attestation verify` passes for an asset downloaded from the
-      release (`attest-cli` job)
+- [ ] CLI (`publish_cli=true`): `gh attestation verify` passes for an asset
+      downloaded from the release (`attest-cli` job)
 - [ ] Go: `sdk-go/<version>` points at the same source commit and
       `go list -m go.daytona.com/sdk/v2@<version>` resolves it
 - [ ] The first stable 2.x release: [its procedure](#the-first-stable-release-200)
