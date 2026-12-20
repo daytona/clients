@@ -11,6 +11,7 @@ import { SANDBOX_EVENTS_CONFIG_KEYS, V2_CONFIG_KEYS } from './types.js'
 import type { DaytonaConfig, SandboxEventsConfig } from './types.js'
 import { DEFAULT_MAX_RESPONSE_BYTES, maxResponseBytesOption } from './bodyLimit.js'
 import { ambientText } from './pyText.js'
+import { refuseDotenvEndpoint } from './dotenvEndpoint.js'
 
 /**
  * The default Daytona Cloud v2 API, used unless `DAYTONA_V2_API_URL` (a
@@ -145,7 +146,8 @@ export function clientConnectionConfig(given: DaytonaConfig): ClientConnectionCo
   // the 0.x SDK); read through the computed-key env lookup (bundler-safe).
   // Ambient values are trimmed and a blank one is unset; a slash-only URL
   // is unset too.
-  const apiUrl = optionalNonBlankEnv('DAYTONA_V2_API_URL')?.replace(/\/+$/, '') || DEFAULT_V2_API_URL
+  const envApiUrl = optionalNonBlankEnv('DAYTONA_V2_API_URL')?.replace(/\/+$/, '')
+  const apiUrl = envApiUrl || DEFAULT_V2_API_URL
   // Explicit values are used as given (a credential trimmed of surrounding
   // whitespace, see `credential`); an explicitly empty one is an error,
   // never "unset". An explicit credential wins over the ambient environment:
@@ -177,6 +179,9 @@ export function clientConnectionConfig(given: DaytonaConfig): ClientConnectionCo
   if (jwtToken && !projectId) {
     throw new BadRequestError('jwtToken requires projectId (in DaytonaConfig or as DAYTONA_PROJECT_ID)', { statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
   }
+  // An endpoint other than the default that a working-directory dotenv file
+  // may have supplied is refused before any request (see dotenvEndpoint.ts).
+  if (envApiUrl && envApiUrl !== DEFAULT_V2_API_URL) refuseDotenvEndpoint('DAYTONA_V2_API_URL')
   const base = apiUrl.replace(/\/+$/, '') || DEFAULT_V2_API_URL
   // Hub registry identity: the API key, or for JWT auth the project plus an
   // opaque per-token id. The token must be part of it — two users' JWTs for

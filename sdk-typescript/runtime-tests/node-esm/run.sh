@@ -8,3 +8,8 @@ install_sdk
 make_context_dir
 result="$(node test.mjs)"
 assert_response "$result"
+# A working-directory dotenv file loaded by `node --env-file` or a dotenv
+# preload must not choose the API endpoint (dotenv-endpoint.mjs).
+npm install --silent --no-save dotenv
+node "$RUNTIME_TESTS_DIR/dotenv-endpoint.mjs" node-env-file
+node "$RUNTIME_TESTS_DIR/dotenv-endpoint.mjs" node-dotenv-preload

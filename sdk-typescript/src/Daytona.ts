@@ -9,6 +9,7 @@ import { SDK_VERSION } from './version.js'
 import { DEFAULT_V2_API_URL, Daytona as DaytonaV2 } from './v2/Daytona.js'
 import { badRequest } from './v2/options.js'
 import { ambientText } from './v2/pyText.js'
+import { refuseDotenvEndpoint } from './v2/dotenvEndpoint.js'
 import { DaytonaError as DaytonaErrorV2, NotSupportedError } from './v2/errors/DaytonaError.js'
 import {
   DaytonaAuthenticationError as RootDaytonaAuthenticationError,
@@ -272,6 +273,10 @@ export class Daytona {
     const otelEnabled: unknown = this.config.otelEnabled
     if (otelEnabled != null && typeof otelEnabled !== 'boolean') throw badRequest('otelEnabled must be a boolean')
     const otelPackagesDir = v0OtelPackagesDir(this.config)
+    // Checked before v0 loads: an endpoint a working-directory dotenv file may
+    // have supplied is refused (see v2/dotenvEndpoint.ts).
+    const apiUrl = v0ApiUrl()
+    if (apiUrl !== V0_API_URL) refuseDotenvEndpoint('DAYTONA_V0_API_URL')
     let V0Daytona: V0DaytonaConstructor | undefined
     try {
       const module = this.loadV0Module()
@@ -289,7 +294,7 @@ export class Daytona {
       jwtToken: this.config.jwtToken,
       organizationId: this.config.organizationId,
       target: this.config.target,
-      apiUrl: v0ApiUrl(),
+      apiUrl,
       // Python parity (`otel_enabled` reaches v0 too). v0 at v0.242.0 has no
       // pool-size field and takes its timeout in its own unit, so
       // connectionPoolMaxsize / requestTimeoutSeconds stay v2-only (ROOT_CONFIG_ROUTING).
