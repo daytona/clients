@@ -1,0 +1,227 @@
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+"""``read_many`` returns exactly one result per requested path and refuses a
+bulk download response that does not answer the request it was sent for."""
+
+from __future__ import annotations
+
+import contextlib
+import http.server
+import json
+import threading
+from typing import Iterator, List, Sequence
+
+import httpx
+import pytest
+from _handles import lazy_sandbox
+
+from daytona import Daytona, DaytonaConfig
+from daytona.v2._core import bulk_download_spec, parse_bulk_read_result
+from daytona.v2.errors import BadRequestError
+from daytona.v2.filesystem import AsyncFileSystemService
+from daytona.v2.types import BulkReadError
+
+BOUNDARY = "B"
+CONTENT_TYPE = f"multipart/form-data; boundary={BOUNDARY}"
+
+
+def _file(path: str, body: bytes) -> bytes:
+    return (
+        (
+            f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="{path}"\r\n'
+            "Content-Type: application/octet-stream\r\n\r\n"
+        ).encode()
+        + body
+        + b"\r\n"
+    )
+
+
+def _error(path: str, code: str = "FILE_NOT_FOUND") -> bytes:
+    payload = {"path": path, "code": code, "message": f"{path}: failed", "source": "DAYTONA_DAEMON"}
+    return (
+        f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="error"; filename="{path}"\r\n'
+        f"Content-Type: application/json\r\n\r\n{json.dumps(payload)}\r\n"
+    ).encode()
+
+
+def _response(*parts: bytes, tail: bytes = b"") -> bytes:
+    return b"".join(parts) + f"--{BOUNDARY}--\r\n".encode() + tail
+
+
+def _parse(body: bytes, paths: Sequence[str]):  # type: ignore[no-untyped-def]
+    return parse_bulk_read_result(body, paths=paths, content_type=CONTENT_TYPE)
+
+
+def test_one_part_per_requested_path_is_read() -> None:
+    result = _parse(_response(_file("/a", b"one"), _error("/b")), ["/a", "/b"])
+
+    assert result.files == {"/a": b"one"}
+    assert [entry.path for entry in result.errors] == ["/b"]
+
+
+@pytest.mark.parametrize(
+    ("body", "message"),
+    [
+        (_response(_file("/a", b"one"), _file("/a", b"two")), "second part for /a"),
+        # An error part right after the file part of the same path answers that path only.
+        (_response(_file("/a", b"one"), _error("/a")), "no part for /b"),
+        (_response(_error("/a"), _file("/a", b"one")), "second part for /a"),
+        (_response(_error("/a"), _error("/a")), "second part for /a"),
+        (_response(_file("/a", b"one"), _file("/c", b"x")), "part for /c, which was not requested"),
+        (_response(_file("/a", b"one"), _error("/c")), "part for /c, which was not requested"),
+        (_response(_file("/a", b"one")), "no part for /b"),
+        (_response(), "no part for /a"),
+        (
+            _response(_file("/a", b"one"), _file("/b", b"two"), tail=_file("/c", b"x")),
+            "data after the closing delimiter",
+        ),
+        (_response(_file("/a", b"one"), _file("/b", b"two"), tail=b"x"), "data after the closing delimiter"),
+    ],
+)
+def test_a_response_that_does_not_answer_the_request_is_refused(body: bytes, message: str) -> None:
+    with pytest.raises(BadRequestError, match=message) as info:
+        _parse(body, ["/a", "/b"])
+    assert (info.value.status_code, info.value.code, info.value.source) == (400, "BAD_REQUEST", "SDK")
+
+
+@pytest.mark.parametrize("closing", [b"--B--", b"--B--\r\n", b"--B-- \t\r\n"])
+def test_a_closing_delimiter_that_ends_the_body_is_complete(closing: bytes) -> None:
+    assert _parse(_file("/a", b"one") + closing, ["/a"]).files == {"/a": b"one"}
+
+
+def test_a_failure_while_a_file_is_sent_reports_only_the_error() -> None:
+    result = _parse(
+        _response(_file("/a", b"partial"), _error("/a", "FILE_READ_FAILED"), _file("/b", b"two")),
+        ["/a", "/b"],
+    )
+
+    assert result.files == {"/b": b"two"}
+    assert result.errors == (
+        BulkReadError(path="/a", message="/a: failed", code="FILE_READ_FAILED", source="DAYTONA_DAEMON"),
+    )
+
+
+def test_a_part_without_a_name_is_refused() -> None:
+    unnamed = f"--{BOUNDARY}\r\nX-Other: 1\r\n\r\nrest\r\n".encode()
+    with pytest.raises(BadRequestError, match="part without a name"):
+        _parse(_response(_file("/a", b"one"), unnamed, _file("/b", b"two")), ["/a", "/b"])
+
+
+def test_a_named_part_of_another_kind_is_skipped() -> None:
+    other = f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="summary"\r\n\r\n{{}}\r\n'.encode()
+    result = _parse(_response(_file("/a", b"one"), other, _file("/b", b"two")), ["/a", "/b"])
+    assert result.files == {"/a": b"one", "/b": b"two"}
+
+
+def test_a_windows_sandbox_names_the_path_with_backslashes() -> None:
+    result = _parse(_response(_file("\\w\\a", b"one"), _error("\\w\\b")), ["/w/a", "/w/b"])
+
+    assert result.files == {"\\w\\a": b"one"}
+    assert [entry.path for entry in result.errors] == ["\\w\\b"]
+
+
+def test_a_backslash_path_on_another_sandbox_is_its_own_path() -> None:
+    result = _parse(_response(_file("\\a", b"one"), _file("/a", b"two")), ["/a", "\\a"])
+    assert result.files == {"\\a": b"one", "/a": b"two"}
+
+
+# File content that looks like further parts, as a fixed-boundary sandbox frames it.
+_LOOKS_LIKE_PARTS = (
+    b"text\r\n--B\r\n"
+    b'Content-Disposition: form-data; name="file"; filename="/b"\r\n\r\nother\r\n'
+    b"--B\r\n"
+    b'Content-Disposition: form-data; name="file"; filename="/c"\r\n\r\nextra'
+)
+
+
+@pytest.mark.parametrize(
+    ("parts", "paths"),
+    [
+        # The look-alike parts come before the real part of /b.
+        ((_file("/a", _LOOKS_LIKE_PARTS), _file("/b", b"real")), ["/a", "/b"]),
+        # The real part of /b comes first.
+        ((_file("/b", b"real"), _file("/a", _LOOKS_LIKE_PARTS)), ["/b", "/a"]),
+        # An early closing delimiter inside the content.
+        ((_file("/a", b"text\r\n--B--\r\n"), _file("/b", b"real")), ["/a", "/b"]),
+        # A look-alike error part for a file that was read.
+        (
+            (
+                _file("/a", b"text\r\n" + _error("/b")[:-2]),
+                _file("/b", b"real"),
+            ),
+            ["/a", "/b"],
+        ),
+        # Ordinary text with a delimiter line followed by more text.
+        ((_file("/a", b"line\r\n--B\r\nnext: line\r\n\r\nmore"), _file("/b", b"real")), ["/a", "/b"]),
+    ],
+)
+def test_file_content_that_looks_like_parts_never_changes_another_result(
+    parts: tuple[bytes, ...], paths: List[str]
+) -> None:
+    with pytest.raises(BadRequestError):
+        _parse(_response(*parts), paths)
+
+
+def test_each_path_is_requested_once() -> None:
+    assert bulk_download_spec(["/a", "/b", "/a"], timeout=None).json_body == {"paths": ["/a", "/b"]}
+
+
+@pytest.mark.anyio
+async def test_read_many_checks_the_response_against_the_paths_it_sent() -> None:
+    sent: list[object] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        sent.append(request.content)
+        return httpx.Response(
+            200,
+            headers={"content-type": CONTENT_TYPE},
+            content=_response(_file("/a", b"1"), _file("/c", b"3")),
+        )
+
+    class Transport:
+        async def request(self, method: str, path: str, **kwargs: object) -> httpx.Response:
+            return respond(httpx.Request(method, "http://t" + path, json=kwargs.get("json")))
+
+    fs = AsyncFileSystemService(Transport())  # type: ignore[arg-type]
+    with pytest.raises(BadRequestError, match="part for /c, which was not requested"):
+        await fs.read_many(["/a", "/b", "/a"])
+    assert sent == [b'{"paths":["/a","/b"]}']
+
+
+@contextlib.contextmanager
+def _bulk_server(bodies: List[bytes]) -> Iterator[str]:
+    class Handler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, *_args: object) -> None:
+            pass
+
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            body = bodies.pop(0)
+            self.send_response(200)
+            self.send_header("Content-Type", CONTENT_TYPE)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+    server.daemon_threads = True
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{server.server_address[1]}"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_the_sync_client_checks_the_response_too() -> None:
+    good = _response(_file("/a", b"1"), _error("/b"))
+    repeated = _response(_file("/a", b"1"), _file("/b", b"2"), _file("/b", b"3"))
+    with _bulk_server([good, repeated]) as base, Daytona(DaytonaConfig(api_key="k")) as root:
+        sandbox = lazy_sandbox(root.v2, "sbx", toolbox_url=base, access_token="t")
+        assert sandbox.fs.read_many(["/a", "/b"]).files == {"/a": b"1"}
+        with pytest.raises(BadRequestError, match="second part for /b"):
+            sandbox.fs.read_many(["/a", "/b"])

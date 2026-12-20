@@ -1528,6 +1528,12 @@ id). `downloadFile()` is Node.js-only (a browser build throws
 `presignedDownloadUrl()`, which the browser downloads directly, are the
 options.
 
+`readMany(paths)` reads each path once and returns one entry per path, in
+`files` (keyed by path) or in `errors`; a file that fails while it is sent is
+in `errors` only. A response that answers a path that was not asked for,
+answers a path twice, leaves one out, or carries data after its end throws
+`BadRequestError`.
+
 `uploadFile(localPath, remotePath, { onProgress, signal, atomic })` and
 `downloadFile(remotePath, localPath, { onProgress, signal })` stream directly
 between disk and the sandbox instead of buffering the whole file in memory.

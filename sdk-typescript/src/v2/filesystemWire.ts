@@ -15,32 +15,100 @@ const HEADER_DECODER = new TextDecoder('latin1')
 const BODY_DECODER = new TextDecoder()
 const ENCODER = new TextEncoder()
 
-export function parseBulkReadResult(body: Uint8Array, contentType?: string): BulkReadResult {
-  const files: Record<string, Uint8Array> = {}
+/**
+ * The answer to a bulk download of `paths`: one `file` or `error` part per
+ * requested path. A part for a path that was not requested, a second part for
+ * a path, a missing path, a part without a name and data after the closing
+ * delimiter are the malformed-response error; a named part of another kind is
+ * skipped. An `error` part right after the
+ * `file` part of the same path is a failure while that file was sent: the
+ * error is reported and the incomplete file is not.
+ */
+export function parseBulkReadResult(body: Uint8Array, paths: readonly string[], contentType?: string): BulkReadResult {
+  const matcher = new BulkReadMatcher(paths)
+  const files = new Map<string, Uint8Array>()
   const errors: BulkReadError[] = []
+  let previousFile: string | undefined
   for (const part of parseMultipart(body, multipartBoundary(contentType))) {
     const disposition = part.headers['content-disposition'] ?? ''
     const name = contentDispositionName(disposition)
-    switch (name) {
-      case 'file': {
-        const path = contentDispositionFilename(disposition)
-        if (path === undefined) {
-          throw createDaytonaError('multipart file part missing filename', 400, 'BAD_REQUEST', 'SDK')
-        }
-        // An own data property even for a file named `__proto__` (plain
-        // assignment would set the object's prototype instead).
-        Object.defineProperty(files, path, { value: part.body, enumerable: true, writable: true, configurable: true })
-        break
+    if (name === undefined) {
+      // No version of the response has one: file content cut the part short.
+      throw bulkDownloadMismatch('a part without a name')
+    }
+    if (name === 'file') {
+      const path = contentDispositionFilename(disposition)
+      if (path === undefined) {
+        throw createDaytonaError('multipart file part missing filename', 400, 'BAD_REQUEST', 'SDK')
       }
-      case 'error': {
-        errors.push(bulkReadErrorFromPart(part.body))
-        break
+      matcher.take(path)
+      files.set(path, part.body)
+      previousFile = path
+      continue
+    }
+    if (name === 'error') {
+      const entry = bulkReadErrorFromPart(part.body)
+      if (previousFile !== undefined && entry.path === previousFile) {
+        files.delete(previousFile)
+      } else {
+        matcher.take(entry.path)
       }
-      default:
-        break
+      errors.push(entry)
+    }
+    previousFile = undefined
+  }
+  matcher.finish()
+  const record: Record<string, Uint8Array> = {}
+  for (const [path, data] of files) {
+    // An own data property even for a file named `__proto__` (plain
+    // assignment would set the object's prototype instead).
+    Object.defineProperty(record, path, { value: data, enumerable: true, writable: true, configurable: true })
+  }
+  return deepFrozen({ files: record, errors })
+}
+
+function bulkDownloadMismatch(problem: string): DaytonaError {
+  return createDaytonaError(`bulk download response has ${problem}`, 400, 'BAD_REQUEST', 'SDK')
+}
+
+/**
+ * Pairs each part of a bulk download response with one requested path. A part
+ * names its path as requested, or, from a Windows sandbox, with every `/`
+ * written as a backslash.
+ */
+class BulkReadMatcher {
+  private readonly unanswered: Set<string>
+  private readonly windows = new Map<string, string[]>()
+  private readonly known: Set<string>
+
+  constructor(paths: readonly string[]) {
+    this.unanswered = new Set(paths)
+    for (const path of this.unanswered) {
+      const spelling = path.replaceAll('/', '\\')
+      if (spelling !== path) {
+        const list = this.windows.get(spelling)
+        if (list === undefined) this.windows.set(spelling, [path])
+        else list.push(path)
+      }
+    }
+    this.known = new Set([...this.unanswered, ...this.windows.keys()])
+  }
+
+  take(spelling: string): void {
+    for (const path of [spelling, ...(this.windows.get(spelling) ?? [])]) {
+      if (this.unanswered.delete(path)) return
+    }
+    if (this.known.has(spelling)) {
+      throw bulkDownloadMismatch(`a second part for ${spelling}`)
+    }
+    throw bulkDownloadMismatch(`a part for ${spelling}, which was not requested`)
+  }
+
+  finish(): void {
+    for (const path of this.unanswered) {
+      throw bulkDownloadMismatch(`no part for ${path}`)
     }
   }
-  return deepFrozen({ files, errors })
 }
 
 function multipartBoundary(contentType?: string): string {
@@ -67,6 +135,11 @@ function parseMultipart(body: Uint8Array, boundary: string): ReadonlyArray<{ rea
   let position = marker.length
   while (position < body.length) {
     if (startsWithBytes(body, asciiBytes('--'), position)) {
+      let rest = position + 2
+      while (body[rest] === 0x20 || body[rest] === 0x09) rest += 1
+      if (rest !== body.length && !(rest + 2 === body.length && startsWithBytes(body, asciiBytes('\r\n'), rest))) {
+        throw bulkDownloadMismatch('data after the closing delimiter')
+      }
       return parts
     }
     if (!startsWithBytes(body, asciiBytes('\r\n'), position)) {

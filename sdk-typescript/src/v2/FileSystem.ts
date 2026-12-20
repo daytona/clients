@@ -464,6 +464,12 @@ export class FileSystemService {
    * `downloadFile()`, which streams to disk with progress and cancellation;
    * it is Node.js-only, so in a browser the in-memory reads and
    * `presignedDownloadUrl()` are the options.
+   *
+   * Each path is read once, and the result holds one entry per path, in
+   * `files` or in `errors`. A file that fails while it is sent is in `errors`
+   * only. A response that answers a path that was not asked for, answers a
+   * path twice, leaves one out, or carries data after its end throws
+   * `BadRequestError`.
    */
   public async readMany(paths: readonly string[], options?: ReadManyOptions): Promise<BulkReadResult> {
     const checkedPaths = pathSequence('paths', paths).map((path, index) => sandboxPath(`paths[${index}]`, path))
@@ -471,13 +477,15 @@ export class FileSystemService {
     // postRaw: the body carries per-path errors on non-2xx statuses, which
     // the parser interprets — but a 401 still throws into the transport's
     // one-retry mint path instead of being swallowed as a payload.
-    const response = await this.transport.postRaw<ArrayBuffer | Uint8Array>('/files/bulk-download', { paths: checkedPaths }, transferRequest({
+    // Each path is asked for once: the sandbox answers one part per path.
+    const requested = [...new Set(checkedPaths)]
+    const response = await this.transport.postRaw<ArrayBuffer | Uint8Array>('/files/bulk-download', { paths: requested }, transferRequest({
       responseType: 'arraybuffer',
       ...limit,
     })).catch((error: unknown) => { throw withPerCallHint(error, FILE_READ_HINT) })
     const body = toUint8Array(response.data)
     if (response.status !== 200) throw bulkReadHttpError(response.status, body, contentTypeHeader(response.headers))
-    return parseBulkReadResult(body, contentTypeHeader(response.headers))
+    return parseBulkReadResult(body, requested, contentTypeHeader(response.headers))
   }
 
   /**

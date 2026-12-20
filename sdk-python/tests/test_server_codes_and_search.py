@@ -369,7 +369,7 @@ def test_read_many_keeps_a_per_file_file_read_failed() -> None:
         b"Content-Type: application/json\r\n\r\n" + error + b"\r\n--DAYTONA-FILE-BOUNDARY--\r\n"
     )
 
-    result = parse_bulk_read_result(body)
+    result = parse_bulk_read_result(body, paths=["/w/a", "/w/b"])
 
     assert dict(result.files) == {"/w/a": b"hi"}
     assert result.errors == (

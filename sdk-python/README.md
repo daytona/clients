@@ -1802,6 +1802,12 @@ boolean or a string included, is a `BadRequestError`). For large files, or conte
 with progress and cancellation (for a recording, pass its `file_path`, not its
 id).
 
+`read_many(paths)` reads each path once and returns one entry per path, in
+`files` (keyed by path) or in `errors`; a file that fails while it is sent is
+in `errors` only. A response that answers a path that was not asked for,
+answers a path twice, leaves one out, or carries data after its end raises
+`BadRequestError`.
+
 `upload_file()` streams a local regular file in chunks (a directory raises
 `BadRequestError`), reports `on_progress(bytes,
 total)`, accepts `cancel=` via any event-like object with `is_set()` (anything

@@ -14,7 +14,14 @@ import (
 	"unicode/utf8"
 )
 
-func parseFileMultipart(body []byte, contentType string) (*BulkReadResult, error) {
+// parseFileMultipart reads the answer to a bulk download of paths: one file or
+// error part per requested path. A part for a path that was not requested, a
+// second part for a path, a missing path, a part without a name and data after
+// the closing delimiter are ErrBadRequest; a named part of another kind is
+// skipped. An error part right after the file part of the same path is a
+// failure while that file was sent: the error is reported and the incomplete
+// file is not.
+func parseFileMultipart(body []byte, contentType string, paths []string) (*BulkReadResult, error) {
 	boundary := "DAYTONA-FILE-BOUNDARY"
 	if contentType != "" {
 		_, params, err := mime.ParseMediaType(contentType)
@@ -28,12 +35,21 @@ func parseFileMultipart(body []byte, contentType string) (*BulkReadResult, error
 	if !bytes.HasPrefix(body, []byte("--"+boundary)) {
 		return nil, badRequest("invalid multipart response boundary")
 	}
-	result := &BulkReadResult{Files: make(map[string][]byte), Errors: []BulkReadError{}}
+	parts := bulkReadParts{
+		result:  &BulkReadResult{Files: make(map[string][]byte), Errors: []BulkReadError{}},
+		matcher: newBulkReadMatcher(paths),
+	}
 	reader := multipart.NewReader(bytes.NewReader(body), boundary)
 	for {
 		part, err := reader.NextRawPart()
 		if errors.Is(err, io.EOF) {
-			return result, nil
+			if epilogueErr := checkNoEpilogue(body, boundary); epilogueErr != nil {
+				return nil, epilogueErr
+			}
+			if missingErr := parts.matcher.finish(); missingErr != nil {
+				return nil, missingErr
+			}
+			return parts.result, nil
 		}
 		if err != nil {
 			return nil, wrapFileMultipartError(err)
@@ -43,7 +59,7 @@ func parseFileMultipart(body []byte, contentType string) (*BulkReadResult, error
 		if bodyErr := errors.Join(readErr, closeErr); bodyErr != nil {
 			return nil, wrapFileMultipartError(bodyErr)
 		}
-		if partErr := addFilePart(result, part.Header.Get("Content-Disposition"), data); partErr != nil {
+		if partErr := parts.add(part.Header.Get("Content-Disposition"), data); partErr != nil {
 			return nil, partErr
 		}
 	}
@@ -55,31 +71,139 @@ func wrapFileMultipartError(err error) *Error {
 	return result
 }
 
-func addFilePart(result *BulkReadResult, disposition string, data []byte) error {
+type bulkReadParts struct {
+	result       *BulkReadResult
+	matcher      *bulkReadMatcher
+	previousFile string
+	afterFile    bool
+}
+
+func (p *bulkReadParts) add(disposition string, data []byte) error {
+	afterFile, previousFile := p.afterFile, p.previousFile
+	p.afterFile, p.previousFile = false, ""
 	if disposition == "" {
-		return nil
+		// No version of the response has one: file content cut the part short.
+		return bulkReadMismatch("a part without a name")
 	}
 	_, params, err := mime.ParseMediaType(disposition)
 	if err != nil {
 		return badRequest("invalid multipart content disposition")
 	}
 	switch params["name"] {
+	case "":
+		return bulkReadMismatch("a part without a name")
 	case "file":
 		filename, nameErr := filePartName(disposition, params)
 		if nameErr != nil {
 			return nameErr
 		}
-		result.Files[filename] = data
+		if takeErr := p.matcher.take(filename); takeErr != nil {
+			return takeErr
+		}
+		p.result.Files[filename] = data
+		p.afterFile, p.previousFile = true, filename
 	case "error":
 		entry, parseErr := parseFileReadError(data)
 		if parseErr != nil {
 			return parseErr
 		}
-		result.Errors = append(result.Errors, entry)
+		if afterFile && entry.Path == previousFile {
+			delete(p.result.Files, previousFile)
+		} else if takeErr := p.matcher.take(entry.Path); takeErr != nil {
+			return takeErr
+		}
+		p.result.Errors = append(p.result.Errors, entry)
 	default:
 		// Future multipart part types are ignored.
 	}
 	return nil
+}
+
+func bulkReadMismatch(problem string) *Error {
+	return badRequest("bulk download response has " + problem)
+}
+
+// bulkReadMatcher pairs each part of a bulk download response with one
+// requested path. A part names its path as requested, or, from a Windows
+// sandbox, with every / written as a backslash.
+type bulkReadMatcher struct {
+	requested  []string
+	unanswered map[string]bool
+	windows    map[string][]string
+}
+
+func newBulkReadMatcher(paths []string) *bulkReadMatcher {
+	matcher := &bulkReadMatcher{unanswered: make(map[string]bool, len(paths)), windows: make(map[string][]string)}
+	for _, path := range paths {
+		if _, seen := matcher.unanswered[path]; seen {
+			continue
+		}
+		matcher.requested = append(matcher.requested, path)
+		matcher.unanswered[path] = true
+		if spelling := strings.ReplaceAll(path, "/", `\`); spelling != path {
+			matcher.windows[spelling] = append(matcher.windows[spelling], path)
+		}
+	}
+	return matcher
+}
+
+func (m *bulkReadMatcher) take(spelling string) error {
+	for _, path := range append([]string{spelling}, m.windows[spelling]...) {
+		if m.unanswered[path] {
+			m.unanswered[path] = false
+			return nil
+		}
+	}
+	_, requested := m.unanswered[spelling]
+	if _, windows := m.windows[spelling]; requested || windows {
+		return bulkReadMismatch("a second part for " + spelling)
+	}
+	return bulkReadMismatch("a part for " + spelling + ", which was not requested")
+}
+
+func (m *bulkReadMatcher) finish() error {
+	for _, path := range m.requested {
+		if m.unanswered[path] {
+			return bulkReadMismatch("no part for " + path)
+		}
+	}
+	return nil
+}
+
+// checkNoEpilogue refuses data after the closing delimiter, which
+// multipart.Reader leaves unread. The reader ends at the first line that is
+// the closing delimiter (optional spaces or tabs, then a line break or the end
+// of the body), so that line must end the body.
+func checkNoEpilogue(body []byte, boundary string) error {
+	closing := []byte("--" + boundary + "--")
+	newline := []byte("\r\n")
+	if end := bytes.IndexByte(body, '\n'); end > 0 && body[end-1] != '\r' {
+		newline = []byte("\n")
+	}
+	for start := 0; ; {
+		found := bytes.Index(body[start:], closing)
+		if found < 0 {
+			return bulkReadMismatch("no closing delimiter")
+		}
+		position := start + found
+		start = position + 1
+		if position != 0 && !bytes.HasSuffix(body[:position], newline) {
+			continue
+		}
+		rest := body[position+len(closing):]
+		line := rest
+		if end := bytes.IndexByte(rest, '\n'); end >= 0 {
+			line = rest[:end+1]
+		}
+		trimmed := bytes.TrimLeft(line, " \t")
+		if len(trimmed) != 0 && !bytes.Equal(trimmed, newline) {
+			continue
+		}
+		if len(line) != len(rest) {
+			return bulkReadMismatch("data after the closing delimiter")
+		}
+		return nil
+	}
 }
 
 func filePartName(disposition string, params map[string]string) (string, error) {

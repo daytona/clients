@@ -2185,8 +2185,13 @@ def file_bulk_upload_spec(
 
 
 def bulk_download_spec(paths: Sequence[str], *, timeout: Optional[float]) -> RequestSpec:
+    """Each path is asked for once: the sandbox answers one part per path."""
     return RequestSpec(
-        "POST", "/files/bulk-download", json_body={"paths": list(paths)}, timeout=timeout, transfer=True
+        "POST",
+        "/files/bulk-download",
+        json_body={"paths": list(dict.fromkeys(paths))},
+        timeout=timeout,
+        transfer=True,
     )
 
 
@@ -2269,21 +2274,81 @@ def parse_replace_result(payload: JsonValue) -> ReplaceResult:
     return ReplaceResult(file=model.file, success=model.success, error=model.error)
 
 
-def parse_bulk_read_result(content: bytes, *, content_type: Optional[str] = None) -> BulkReadResult:
+def parse_bulk_read_result(
+    content: bytes, *, paths: Sequence[str], content_type: Optional[str] = None
+) -> BulkReadResult:
+    """The answer to a bulk download of ``paths``: one ``file`` or ``error``
+    part per requested path. A part for a path that was not requested, a
+    second part for a path, a missing path, a part without a name and data
+    after the closing delimiter are the malformed-response error; a named
+    part of another kind is skipped. An ``error`` part right after the ``file`` part of the same path
+    is a failure while that file was sent: the error is reported and the
+    incomplete file is not."""
+    matcher = _BulkReadMatcher(paths)
     files: Dict[str, bytes] = {}
     errors: List[BulkReadError] = []
+    previous_file: Optional[str] = None
     for headers, body in _parse_multipart(content, _multipart_boundary(content_type)):
         disposition = headers.get("content-disposition", "")
         part_name = _content_disposition_name(disposition)
+        if part_name is None:
+            # No version of the response has one: file content cut the part short.
+            raise create_error("bulk download response has a part without a name", 400, "BAD_REQUEST", "SDK")
         if part_name == "file":
             path = _content_disposition_filename(disposition)
             if path is None:
                 raise create_error("multipart file part missing filename", 400, "BAD_REQUEST", "SDK")
+            matcher.take(path)
             files[path] = body
+            previous_file = path
             continue
         if part_name == "error":
-            errors.append(_bulk_read_error(body))
+            entry = _bulk_read_error(body)
+            if previous_file is not None and entry.path == previous_file:
+                del files[previous_file]
+            else:
+                matcher.take(entry.path)
+            errors.append(entry)
+        previous_file = None
+    matcher.finish()
     return BulkReadResult(files=files, errors=tuple(errors))
+
+
+class _BulkReadMatcher:
+    """Pairs each part of a bulk download response with one requested path.
+
+    A part names its path as requested, or, from a Windows sandbox, with
+    every ``/`` written as a backslash."""
+
+    def __init__(self, paths: Sequence[str]) -> None:
+        self._unanswered = dict.fromkeys(paths)
+        self._windows: Dict[str, List[str]] = {}
+        for path in self._unanswered:
+            spelling = path.replace("/", "\\")
+            if spelling != path:
+                self._windows.setdefault(spelling, []).append(path)
+        self._known = {*self._unanswered, *self._windows}
+
+    def take(self, spelling: str) -> None:
+        candidates = [spelling, *self._windows.get(spelling, ())]
+        for path in candidates:
+            if path in self._unanswered:
+                del self._unanswered[path]
+                return
+        if spelling in self._known:
+            raise create_error(
+                f"bulk download response has a second part for {spelling}", 400, "BAD_REQUEST", "SDK"
+            )
+        raise create_error(
+            f"bulk download response has a part for {spelling}, which was not requested",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+
+    def finish(self) -> None:
+        for path in self._unanswered:
+            raise create_error(f"bulk download response has no part for {path}", 400, "BAD_REQUEST", "SDK")
 
 
 def _bulk_read_error(body: bytes) -> BulkReadError:
@@ -3038,6 +3103,10 @@ def _parse_multipart(body: bytes, boundary: str) -> List[Tuple[Dict[str, str], b
     position = len(marker)
     while position < len(body):
         if body[position : position + 2] == b"--":
+            if body[position + 2 :].lstrip(b" \t") not in (b"", b"\r\n"):
+                raise create_error(
+                    "bulk download response has data after the closing delimiter", 400, "BAD_REQUEST", "SDK"
+                )
             return parts
         if body[position : position + 2] != b"\r\n":
             raise create_error("invalid multipart response delimiter", 400, "BAD_REQUEST", "SDK")

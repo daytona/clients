@@ -35,9 +35,9 @@ func TestFileGrep_whenLineExceedsInt32_rejectsResponse(t *testing.T) {
 	}
 }
 
-func TestReadMany_whenPartHasNoDisposition_skipsExtension(t *testing.T) {
-	// Given an extension part precedes a file and a per-file error.
-	body := "--boundary\r\nContent-Type: application/octet-stream\r\n\r\nextension\r\n" +
+func TestReadMany_whenPartHasOtherName_skipsExtension(t *testing.T) {
+	// Given a named extension part precedes a file and a per-file error.
+	body := "--boundary\r\nContent-Disposition: form-data; name=\"summary\"\r\n\r\nextension\r\n" +
 		"--boundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\n\r\ncontent\r\n" +
 		"--boundary\r\nContent-Disposition: form-data; name=\"error\"\r\n\r\n" +
 		"{\"path\":\"/missing\",\"message\":\"not found\"}\r\n--boundary--\r\n"

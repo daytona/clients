@@ -234,6 +234,12 @@ class FileSystemService:
         only a 200 multipart body reaches the parser. The limits are those of
         :meth:`read_bytes`; ``max_response_bytes`` applies to the whole
         multipart body.
+
+        Each path is read once, and the result holds one entry per path, in
+        ``files`` or in ``errors``. A file that fails while it is sent is in
+        ``errors`` only. A response that answers a path that was not asked
+        for, answers a path twice, leaves one out, or carries data after its
+        end raises ``BadRequestError``.
         """
         return self._bridge.call(lambda: self._impl.read_many(paths, max_response_bytes=max_response_bytes))
 
