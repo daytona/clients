@@ -172,7 +172,7 @@ async def test_read_many_checks_the_response_against_the_paths_it_sent() -> None
     sent: list[object] = []
 
     def respond(request: httpx.Request) -> httpx.Response:
-        sent.append(request.content)
+        sent.append(json.loads(request.content))
         return httpx.Response(
             200,
             headers={"content-type": CONTENT_TYPE},
@@ -186,7 +186,7 @@ async def test_read_many_checks_the_response_against_the_paths_it_sent() -> None
     fs = AsyncFileSystemService(Transport())  # type: ignore[arg-type]
     with pytest.raises(BadRequestError, match="part for /c, which was not requested"):
         await fs.read_many(["/a", "/b", "/a"])
-    assert sent == [b'{"paths":["/a","/b"]}']
+    assert sent == [{"paths": ["/a", "/b"]}]
 
 
 @contextlib.contextmanager
