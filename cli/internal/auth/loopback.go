@@ -182,10 +182,13 @@ func (l *Loopback) boundBrowser(r *http.Request) bool {
 }
 
 // refusePeer answers 403 to a request from a socket that another local user
-// owns, where the platform tells (Linux), and reports whether it did.
+// owns, where the platform tells (Linux), and reports whether it did. A
+// socket root owns is accepted: loopback relays (WSL 2's localhost
+// forwarding, container port proxies) run as root and carry the user's own
+// browser.
 func (l *Loopback) refusePeer(w http.ResponseWriter, r *http.Request) bool {
 	uid, known := peerUID(r.RemoteAddr, l.port())
-	if !known || uid == os.Getuid() {
+	if !known || uid == os.Getuid() || uid == 0 {
 		return false
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")

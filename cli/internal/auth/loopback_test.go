@@ -156,3 +156,24 @@ func TestLoopbackRefusesRequestsFromAnotherLocalUser(t *testing.T) {
 	_, err = lb.Wait(t.Context(), 10*time.Millisecond)
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 }
+
+func TestLoopbackAcceptsRequestsRelayedByRoot(t *testing.T) {
+	// Given requests arrive through a loopback relay that root owns.
+	prev := peerUID
+	peerUID = func(string, int) (int, bool) { return 0, true }
+	t.Cleanup(func() { peerUID = prev })
+	lb, err := ListenLoopback("expected")
+	require.NoError(t, err)
+	defer lb.Close()
+
+	// When the browser starts and completes the login.
+	browser := startedBrowser(t, lb)
+	resp, err := browser.Get(lb.RedirectURI() + "?code=c1&state=expected")
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	// Then the login completes.
+	res, err := lb.Wait(t.Context(), 5*time.Second)
+	require.NoError(t, err)
+	require.Equal(t, "c1", res.Code)
+}

@@ -86,7 +86,7 @@ provider. The login completes only in the browser that opened that link
 first: a sign-in response from any other browser is refused, and if the link
 is opened in a second browser the login stops with an error; run
 `daytona login` again then. On Linux, requests to the login's port from
-another user's processes are refused too.
+another (non-root) user's processes are refused too.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with
