@@ -349,6 +349,8 @@ func authorize(ctx context.Context, oauth2Config oauth2.Config, authURLOptions .
 		return nil, fmt.Errorf("failed to exchange token: %w", err)
 	}
 
+	// Close waits for in-flight requests, so no second browser can be noticed after the check.
+	callbackServer.Close()
 	if err := callbackServer.Conflict(); err != nil {
 		return nil, fmt.Errorf("authentication failed: %w", err)
 	}

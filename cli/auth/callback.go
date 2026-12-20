@@ -47,7 +47,7 @@ accepted only from that browser: the state alone does not complete the login. Wh
 start URL is loaded again by a browser without the cookie, the login fails, since it can
 no longer tell which of the two browsers is the user's; when that happens after the
 callback, Conflict reports it before the tokens are saved. On Linux, requests from a socket
-that another local user owns, or whose owner cannot be found, are refused.
+that another local user owns are refused.
 
 A callback with the wrong state, or from another browser, is refused and the server keeps
 waiting. The first accepted callback ends the login, with its code or with the provider's
@@ -137,8 +137,8 @@ func (s *CallbackServer) Wait() (string, error) {
 }
 
 // Conflict reports an error when the start URL was opened in a second browser, which leaves
-// it open which browser completed the login. Call it after exchanging the code, before
-// saving the tokens.
+// it open which browser completed the login. Call it after exchanging the code and after
+// Close, before saving the tokens.
 func (s *CallbackServer) Conflict() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -233,8 +233,10 @@ func (s *CallbackServer) boundBrowser(r *http.Request) bool {
 
 /*
 refusePeer answers 403 to a request from a socket that another local user owns, where the
-platform tells (Linux), and reports whether it did. Where the platform tells, a socket whose
-owner cannot be found is refused too.
+platform tells (Linux), and reports whether it did. A request whose owner is not listed is
+accepted, with the cookie binding alone: every loopback socket of a local user is listed, so
+it comes from outside the host's socket tables (WSL 2 mirrored networking, where Windows
+injects the packets) or the tables cannot be read (some sandboxes, Android).
 */
 func (s *CallbackServer) refusePeer(w http.ResponseWriter, r *http.Request) bool {
 	uid, known := 0, false
@@ -242,18 +244,10 @@ func (s *CallbackServer) refusePeer(w http.ResponseWriter, r *http.Request) bool
 		uid, known = peerUID(r.RemoteAddr, local.String())
 	}
 
-	var why string
-	switch {
-	case !known && !peerLookupSupported:
+	if !known || acceptedPeer(uid) {
 		return false
-	case !known:
-		why = "Could not tell which user on this machine sent this request."
-	case acceptedPeer(uid):
-		return false
-	default:
-		why = "This request came from another user's process on this machine."
 	}
-	http.Error(w, why+" Return to the terminal, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusForbidden)
+	http.Error(w, "This request came from another user's process on this machine. Return to the terminal, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusForbidden)
 	return true
 }
 

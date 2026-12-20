@@ -419,43 +419,13 @@ func otherUID() int {
 	return 4242
 }
 
-// withPeer makes every request look as if it came from a socket uid owns (known=false:
-// whose owner could not be found), on a platform that can (supported) or cannot tell.
-func withPeer(t *testing.T, uid int, known, supported bool) {
+// withPeer makes every request look as if it came from a socket uid owns.
+func withPeer(t *testing.T, uid int) {
 	t.Helper()
 
-	previousUID, previousSupported := peerUID, peerLookupSupported
-	peerUID = func(string, string) (int, bool) { return uid, known }
-	peerLookupSupported = supported
-	t.Cleanup(func() { peerUID, peerLookupSupported = previousUID, previousSupported })
-}
-
-func TestCallbackServerRefusesARequestWhoseOwnerCannotBeFound(t *testing.T) {
-	// Given a platform that tells socket owners, and requests whose owner it cannot find.
-	withPeer(t, 0, false, true)
-	server, outcome := startLogin(t)
-	browser := newBrowser(t, "127.0.0.1")
-
-	// When such a client loads the start URL and sends a callback.
-	start := get(t, browser, server.StartURL())
-	status := callback(t, browser, server, valid("other-account-code"))
-
-	// Then both are refused and the login keeps waiting.
-	if start.StatusCode != http.StatusForbidden || status != http.StatusForbidden {
-		t.Errorf("start = %d, callback = %d; want %d for both", start.StatusCode, status, http.StatusForbidden)
-	}
-	assertStillWaiting(t, outcome)
-}
-
-func TestCallbackServerAcceptsUnknownOwnersWhereThePlatformCannotTell(t *testing.T) {
-	// Given a platform without a socket-owner lookup.
-	withPeer(t, 0, false, false)
-	server, outcome := startLogin(t)
-
-	// When the browser starts and completes the login, then the cookie binding alone applies.
-	browser := startedBrowser(t, server, "127.0.0.1")
-	callback(t, browser, server, valid("the-code"))
-	assertCode(t, outcome, "the-code")
+	previous := peerUID
+	peerUID = func(string, string) (int, bool) { return uid, true }
+	t.Cleanup(func() { peerUID = previous })
 }
 
 func TestAcceptedPeerTrustsTheSudoUserOnlyForARootCLI(t *testing.T) {
@@ -482,12 +452,12 @@ func TestCallbackServerAcceptsTheSudoUserWhenRunningAsRoot(t *testing.T) {
 	}
 	// Given the CLI runs through sudo, and the browser as the user who ran it.
 	t.Setenv("SUDO_UID", "4242")
-	withPeer(t, 4242, true, true)
+	withPeer(t, 4242)
 	server, _ := startLogin(t)
 
 	// Then that user's browser can start the login, and another user's cannot.
 	startedBrowser(t, server, "127.0.0.1")
-	withPeer(t, 4243, true, true)
+	withPeer(t, 4243)
 	if status := get(t, newBrowser(t, "127.0.0.1"), server.StartURL()).StatusCode; status != http.StatusForbidden {
 		t.Errorf("another user's start = %d, want %d", status, http.StatusForbidden)
 	}

@@ -14,20 +14,20 @@ import (
 	"strings"
 )
 
-// peerLookupSupported: Linux lists every socket's owner in /proc/net.
-var peerLookupSupported = true
-
 // procNetTables are the socket tables a loopback client can appear in. An IPv6 socket
 // connected to ::ffff:127.0.0.1 is listed only in tcp6, although the server reports its
 // address as 127.0.0.1.
 var procNetTables = []string{"/proc/net/tcp", "/proc/net/tcp6"}
+
+// openProcNet opens a socket table; tests replace it.
+var openProcNet = func(path string) (io.ReadCloser, error) { return os.Open(path) }
 
 // loopbackPeerUID returns the user that owns the client socket of a connection from
 // remoteAddr to the listener at localAddr; known is false when no table lists it.
 func loopbackPeerUID(remoteAddr, localAddr string) (uid int, known bool) {
 	tables := make([]io.Reader, 0, len(procNetTables))
 	for _, path := range procNetTables {
-		f, err := os.Open(path)
+		f, err := openProcNet(path)
 		if err != nil {
 			continue
 		}

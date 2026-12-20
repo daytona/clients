@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"strings"
 	"syscall"
@@ -152,6 +153,83 @@ func TestLoopbackPeerUIDIsTheCurrentUserForOwnConnections(t *testing.T) {
 			if !known || uid != os.Getuid() {
 				t.Fatalf("uid = %d, %v; want %d, true (server sees %s -> %s)", uid, known, os.Getuid(), server.RemoteAddr(), server.LocalAddr())
 			}
+		})
+	}
+}
+
+/*
+withProcNet replaces the socket tables the lookup reads: each table is the real one passed
+through rewrite, or cannot be opened when rewrite is nil.
+*/
+func withProcNet(t *testing.T, rewrite func(table string) string) {
+	t.Helper()
+
+	previous := openProcNet
+	openProcNet = func(path string) (io.ReadCloser, error) {
+		if rewrite == nil {
+			return nil, os.ErrPermission
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return io.NopCloser(strings.NewReader(rewrite(string(content)))), nil
+	}
+	t.Cleanup(func() { openProcNet = previous })
+}
+
+// ownedBy rewrites every socket row of a table to belong to uid.
+func ownedBy(uid int) func(string) string {
+	return func(table string) string {
+		lines := strings.Split(table, "\n")
+		for i, line := range lines {
+			fields := strings.Fields(line)
+			if i == 0 || len(fields) < 8 {
+				continue
+			}
+			fields[7] = fmt.Sprint(uid)
+			lines[i] = strings.Join(fields, " ")
+		}
+		return strings.Join(lines, "\n")
+	}
+}
+
+func TestCallbackServerRefusesAKnownOtherUserOnTheRealLookup(t *testing.T) {
+	// Given the socket tables list every client socket as another user's.
+	withProcNet(t, ownedBy(otherUID()))
+	server, outcome := startLogin(t)
+	other := newBrowser(t, "127.0.0.1")
+
+	// When such a client loads the start URL and sends a callback.
+	start := get(t, other, server.StartURL())
+	status := callback(t, other, server, valid("other-account-code"))
+
+	// Then both are refused, and the login keeps waiting.
+	if start.StatusCode != http.StatusForbidden || status != http.StatusForbidden {
+		t.Errorf("start = %d, callback = %d; want %d for both", start.StatusCode, status, http.StatusForbidden)
+	}
+	assertStillWaiting(t, outcome)
+}
+
+func TestCallbackServerAcceptsAnOwnerTheTablesDoNotList(t *testing.T) {
+	for name, rewrite := range map[string]func(string) string{
+		// WSL 2 mirrored networking: the client has no Linux socket.
+		"not listed": func(table string) string { return strings.SplitN(table, "\n", 2)[0] + "\n" },
+		// Some sandboxes and Android: the tables cannot be read.
+		"unreadable": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given the socket tables do not tell who owns the client socket.
+			withProcNet(t, rewrite)
+			server, outcome := startLogin(t)
+
+			// When the browser starts and completes the login, then the cookie binding
+			// alone applies.
+			browser := startedBrowser(t, server, "127.0.0.1")
+			if status := callback(t, browser, server, valid("the-code")); status != http.StatusOK {
+				t.Errorf("callback = %d, want %d", status, http.StatusOK)
+			}
+			assertCode(t, outcome, "the-code")
 		})
 	}
 }
