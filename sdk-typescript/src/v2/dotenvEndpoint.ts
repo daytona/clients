@@ -186,7 +186,8 @@ export function refuseDotenvEndpoint(name: string): void {
   const process = nodeProcess()
   let file: string | undefined
   try {
-    // Missing before Node 22.3 / 20.16 and in older Bun releases: then no scan.
+    // Every Node release the SDK supports (>= 22.15) and current Bun have it;
+    // a runtime that only imitates `process` may not: then no scan.
     if (process?.getBuiltinModule === undefined) return
     file = dotenvFileAssigning(name, scanInput(process), process.getBuiltinModule('node:fs'), process.getBuiltinModule('node:path'))
   } catch {
