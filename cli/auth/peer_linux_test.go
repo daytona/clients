@@ -17,6 +17,7 @@ import (
 	"sync/atomic"
 	"syscall"
 	"testing"
+	"time"
 )
 
 const procNetHeader = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode"
@@ -343,4 +344,136 @@ func TestCallbackServerUsesTheCookieAloneWhenNoTableWasReadableAtTheStart(t *tes
 			assertCode(t, outcome, "the-code")
 		})
 	}
+}
+
+// acceptedPair returns a loopback connection's client and server sides.
+func acceptedPair(t *testing.T) (*net.TCPConn, net.Conn) {
+	t.Helper()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	client, err := net.Dial("tcp", listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	server, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close(); _ = server.Close() })
+	return client.(*net.TCPConn), server
+}
+
+func eventuallyState(t *testing.T, conn net.Conn, want uint8) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		state, ok := tcpState(conn)
+		if ok && state == want {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("state = %d, %v; want %d", state, ok, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestTCPStateFollowsTheClient(t *testing.T) {
+	// A connection is established until its client closes it (CLOSE_WAIT) or resets it
+	// (CLOSE).
+	client, server := acceptedPair(t)
+	eventuallyState(t, &limitConn{Conn: server, release: func() {}}, tcpEstablished)
+	_ = client.Close()
+	eventuallyState(t, server, tcpCloseWait)
+
+	client, server = acceptedPair(t)
+	_ = client.SetLinger(0)
+	_ = client.Close()
+	eventuallyState(t, server, tcpClose)
+}
+
+// holdSlots opens n idle connections to host:port and waits until the server has accepted
+// them; the returned function closes them.
+func holdSlots(t *testing.T, host, port string, n int) func() {
+	t.Helper()
+
+	held := make([]net.Conn, 0, n)
+	release := func() {
+		for _, conn := range held {
+			_ = conn.Close()
+		}
+		held = held[:0]
+	}
+	t.Cleanup(release)
+	for range n {
+		conn, err := net.Dial("tcp", net.JoinHostPort(host, port))
+		if err != nil {
+			t.Fatal(err)
+		}
+		held = append(held, conn)
+	}
+	time.Sleep(200 * time.Millisecond)
+	return release
+}
+
+func TestCallbackServerLimitsConnectionsAndIgnoresAnAbandonedQueuedStart(t *testing.T) {
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		t.Run(host, func(t *testing.T) {
+			if host == "::1" && !ipv6LoopbackAvailable() {
+				t.Skip("this host has no IPv6 loopback")
+			}
+			// Given every connection slot of the listener is held.
+			server, outcome := startLogin(t)
+			release := holdSlots(t, host, server.port, maxLoginConnections)
+
+			// When the user's browser loads the start URL, it is not served; it gives up.
+			impatient := newBrowser(t, host)
+			impatient.Timeout = 300 * time.Millisecond
+			if response, err := impatient.Get(server.StartURL()); err == nil {
+				_ = response.Body.Close()
+				t.Fatalf("the start URL was served (%d) while every slot was held", response.StatusCode)
+			}
+
+			// Then, once the slots free up, the abandoned request does not start the login:
+			// the browser's next load is the first one, and it completes the login.
+			release()
+			time.Sleep(200 * time.Millisecond)
+			browser := startedBrowser(t, server, host)
+			callback(t, browser, server, valid("the-code"))
+			assertCode(t, outcome, "the-code")
+			if err := server.Conflict(); err != nil {
+				t.Errorf("Conflict = %v", err)
+			}
+		})
+	}
+}
+
+func TestCallbackServerIgnoresAStartThatIsResetBeforeItIsServed(t *testing.T) {
+	// Given a client that sends the start request and resets the connection while it waits
+	// in the accept queue.
+	server, outcome := startLogin(t)
+	release := holdSlots(t, "127.0.0.1", server.port, maxLoginConnections)
+	conn, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", server.port))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: localhost:%s\r\n\r\n", server.startPath, server.port); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.(*net.TCPConn).SetLinger(0)
+	_ = conn.Close()
+
+	// When it is served after the slots free up.
+	release()
+	time.Sleep(200 * time.Millisecond)
+
+	// Then the user's browser is still the first one and completes the login.
+	browser := startedBrowser(t, server, "127.0.0.1")
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
 }

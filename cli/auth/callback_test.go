@@ -770,3 +770,82 @@ func TestCallbackServerFailsWhenThePortIsTaken(t *testing.T) {
 		})
 	}
 }
+
+/*
+withConnStates makes the next start-request connection checks report states, in order (0:
+unknown), and the real state after them.
+*/
+func withConnStates(t *testing.T, states ...uint8) {
+	t.Helper()
+
+	var mu sync.Mutex
+	previous := connState
+	connState = func(conn net.Conn) (uint8, bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		if len(states) == 0 {
+			return previous(conn)
+		}
+		state := states[0]
+		states = states[1:]
+		return state, state != 0
+	}
+	t.Cleanup(func() { connState = previous })
+}
+
+const tcpClose = 7
+
+func TestCallbackServerIgnoresAStartWhoseClientIsGoneBeforeTheResponse(t *testing.T) {
+	for name, state := range map[string]uint8{"reset": tcpClose, "gave up": tcpCloseWait} {
+		t.Run(name, func(t *testing.T) {
+			// Given a start request whose client is gone when it is handled.
+			withConnStates(t, state)
+			server, outcome := startLogin(t)
+			gone := get(t, newBrowser(t, "127.0.0.1"), server.StartURL())
+
+			// Then it got no cookie and did not start the login: the user's browser is
+			// still the first one and completes it.
+			if len(gone.Cookies()) != 0 || gone.StatusCode == http.StatusFound {
+				t.Errorf("gone client got %d with cookies %v", gone.StatusCode, gone.Cookies())
+			}
+			browser := startedBrowser(t, server, "127.0.0.1")
+			callback(t, browser, server, valid("the-code"))
+			assertCode(t, outcome, "the-code")
+			if err := server.Conflict(); err != nil {
+				t.Errorf("Conflict = %v", err)
+			}
+		})
+	}
+}
+
+func TestCallbackServerDoesNotBindAClientThatResetsAfterTheResponse(t *testing.T) {
+	// Given a start request whose client resets the connection right after the response.
+	withConnStates(t, tcpEstablished, tcpClose)
+	server, outcome := startLogin(t)
+	gone := newBrowser(t, "127.0.0.1")
+	get(t, gone, server.StartURL())
+
+	// Then the cookie it was sent binds nothing, and the user's browser is the first one.
+	if status := callback(t, gone, server, valid("other-code")); status != http.StatusBadRequest {
+		t.Errorf("callback with the unbound cookie = %d, want %d", status, http.StatusBadRequest)
+	}
+	browser := startedBrowser(t, server, "127.0.0.1")
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerBindsAClientThatClosesAfterReadingTheResponse(t *testing.T) {
+	// Given a browser that closes its connection once it has read the start response.
+	withConnStates(t, tcpEstablished, tcpCloseWait)
+	server, outcome := startLogin(t)
+	startedBrowser(t, server, "127.0.0.1")
+
+	// Then it is the first browser: a second one gets 409, and its callback completes.
+	if status := get(t, newBrowser(t, "127.0.0.1"), server.StartURL()).StatusCode; status != http.StatusConflict {
+		t.Errorf("second browser = %d, want %d", status, http.StatusConflict)
+	}
+	result := awaitLogin(t, outcome)
+	if result.err == nil || !strings.Contains(result.err.Error(), "another browser") {
+		t.Fatalf("login = %q, %v; want the conflict", result.code, result.err)
+	}
+}

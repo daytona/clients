@@ -31,8 +31,9 @@ var LoginCmd = &cobra.Command{
 
 The browser login opens (and prints) a one-time sign-in link on localhost that sends
 the browser on to the sign-in page. The login completes only in the browser that opened
-the link first. On a remote machine that your browser cannot reach on localhost, use
---api-key.`,
+the link first. Another process on this machine cannot complete the login, but it can
+make it fail or wait; run the login again then. On a remote machine that your browser
+cannot reach on localhost, use --api-key.`,
 	Args:    cobra.NoArgs,
 	GroupID: internal.USER_GROUP,
 	RunE: func(cmd *cobra.Command, args []string) error {

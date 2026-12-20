@@ -41,8 +41,11 @@ hosts resolve that to ::1 first.
 
 The browser is not sent to the authorization URL directly: the CLI opens and prints a
 one-time start URL on this server (StartURL), so the state and the PKCE challenge never
-appear in a process command line. The first request for the start URL binds the login to
-that browser with a cookie and redirects it to the authorization URL. A callback is
+appear in a process command line. The first request for the start URL whose response
+reaches a connected client binds the login to that browser with a cookie and redirects it
+to the authorization URL; a request whose client is gone (it reset the connection, or gave
+up while waiting) binds nothing, so it cannot make the user's browser a second one. A
+callback is
 accepted only from that browser: the state alone does not complete the login. When the
 start URL is loaded again by a browser without the cookie, the login fails, since it can
 no longer tell which of the two browsers is the user's; when that happens after the
@@ -51,8 +54,10 @@ that another local user owns are refused (see refusePeer).
 
 Each loopback listener serves at most maxLoginConnections connections at a time, without
 keep-alive, so a flood of connections from another process cannot exhaust this process's
-file descriptors. Such a flood can still delay or block the browser until it stops, which
-makes the login fail or time out, but cannot complete it.
+file descriptors. Another local process cannot complete the login, but it can make it fail
+or wait: a flood keeps the browser from being served while it lasts, and a request whose
+owner the socket tables do not list (or any request where there is no owner lookup) that
+binds first makes the user's browser a second one. The user then runs the login again.
 
 A callback with the wrong state, or from another browser, is refused and the server keeps
 waiting. The first accepted callback ends the login, with its code or with the provider's
@@ -65,7 +70,6 @@ type CallbackServer struct {
 	authURL       string
 	startPath     string
 	cookieName    string
-	binding       string
 	// peerTables are the socket tables the owner lookup reads, fixed when the login
 	// starts; none means there is no lookup on this host.
 	peerTables []string
@@ -73,9 +77,13 @@ type CallbackServer struct {
 	server  *http.Server
 	results chan callbackResult
 
+	startMu  sync.Mutex
 	mu       sync.Mutex
 	started  bool
 	conflict bool
+	// binding is the cookie value of the browser that loaded the start URL first; empty
+	// until then.
+	binding string
 }
 
 /*
@@ -88,11 +96,6 @@ func StartCallbackServer(expectedState, authURL string) (*CallbackServer, error)
 	if err != nil {
 		return nil, err
 	}
-	binding, err := randomToken()
-	if err != nil {
-		return nil, err
-	}
-
 	// Probed before the port is open, so no other user can influence the answer.
 	tables := probePeerTables()
 
@@ -108,7 +111,6 @@ func StartCallbackServer(expectedState, authURL string) (*CallbackServer, error)
 		authURL:       authURL,
 		startPath:     "/start/" + startToken,
 		cookieName:    "daytona_login_" + port,
-		binding:       binding,
 		peerTables:    tables,
 		results:       make(chan callbackResult, 1),
 	}
@@ -117,7 +119,15 @@ func StartCallbackServer(expectedState, authURL string) (*CallbackServer, error)
 	mux.HandleFunc("/start/", s.serveStart)
 	mux.HandleFunc("/callback", s.serveCallback)
 
-	s.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second}
+	s.server = &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       10 * time.Second,
+		WriteTimeout:      10 * time.Second,
+		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
+			return context.WithValue(ctx, connContextKey{}, conn)
+		},
+	}
 	s.server.SetKeepAlivesEnabled(false)
 	for _, listener := range listeners {
 		go func() {
@@ -182,23 +192,51 @@ func (s *CallbackServer) serveStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.mu.Lock()
-	first := !s.started
-	s.started = true
-	s.mu.Unlock()
+	// One start request at a time, so that only one can become the first browser.
+	s.startMu.Lock()
+	defer s.startMu.Unlock()
 
-	if !first && !s.boundBrowser(r) {
-		s.mu.Lock()
-		s.conflict = true
-		s.mu.Unlock()
-		http.Error(w, "This sign-in link was already opened in another browser (or this browser blocks cookies for localhost). Return to the terminal and run the login again, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusConflict)
-		s.deliver(callbackResult{err: fmt.Errorf("the sign-in link was opened in another browser before this one; run '%s login' again", internal.BinaryName)})
+	// A request whose client is already gone (it reset the connection, or gave up while
+	// the request waited in the accept queue) is neither the first browser nor a second one.
+	if !s.clientConnected(r, false) {
 		return
 	}
-	if first {
-		http.SetCookie(w, &http.Cookie{Name: s.cookieName, Value: s.binding, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
+
+	s.mu.Lock()
+	started := s.started
+	s.mu.Unlock()
+
+	if started {
+		if !s.boundBrowser(r) {
+			s.mu.Lock()
+			s.conflict = true
+			s.mu.Unlock()
+			http.Error(w, "This sign-in link was already opened in another browser (or this browser blocks cookies for localhost). Return to the terminal and run the login again, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusConflict)
+			s.deliver(callbackResult{err: fmt.Errorf("the sign-in link was opened in another browser before this one; run '%s login' again", internal.BinaryName)})
+			return
+		}
+		http.Redirect(w, r, s.authURL, http.StatusFound)
+		return
 	}
+
+	// Each attempt gets its own binding, committed only once its response was written to a
+	// client that is still connected; a cookie of an attempt that was not committed binds
+	// nothing.
+	binding, err := randomToken()
+	if err != nil {
+		http.Error(w, "Could not start the login. Return to the terminal and run the login again.", http.StatusInternalServerError)
+		return
+	}
+	http.SetCookie(w, &http.Cookie{Name: s.cookieName, Value: binding, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, s.authURL, http.StatusFound)
+	if err := http.NewResponseController(w).Flush(); err != nil || !s.clientConnected(r, true) {
+		return
+	}
+
+	s.mu.Lock()
+	s.started = true
+	s.binding = binding
+	s.mu.Unlock()
 }
 
 func (s *CallbackServer) serveCallback(w http.ResponseWriter, r *http.Request) {
@@ -240,9 +278,44 @@ func (s *CallbackServer) serveCallback(w http.ResponseWriter, r *http.Request) {
 
 // boundBrowser reports whether r comes from the browser that loaded the start URL first.
 func (s *CallbackServer) boundBrowser(r *http.Request) bool {
+	s.mu.Lock()
+	binding := s.binding
+	s.mu.Unlock()
 	cookie, err := r.Cookie(s.cookieName)
-	return err == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(s.binding)) == 1
+	return binding != "" && err == nil && subtle.ConstantTimeCompare([]byte(cookie.Value), []byte(binding)) == 1
 }
+
+// Linux TCP states (include/net/tcp_states.h).
+const (
+	tcpEstablished = 1
+	tcpCloseWait   = 8
+)
+
+/*
+clientConnected reports whether the client of r is still connected, as far as this host
+tells. Before the response, the connection must be established: a client that already sent
+its FIN (gave up) or reset the connection is gone. After the response was written, a FIN is
+fine (a browser may close once it has read the response), but a reset means the response
+may never have been read. Where the TCP state cannot be read, only a request whose context
+net/http already canceled (the client went away) counts as gone.
+*/
+func (s *CallbackServer) clientConnected(r *http.Request, responded bool) bool {
+	if !responded && r.Context().Err() != nil {
+		return false
+	}
+	conn, ok := r.Context().Value(connContextKey{}).(net.Conn)
+	if !ok {
+		return true
+	}
+	state, ok := connState(conn)
+	if !ok {
+		return true
+	}
+	return state == tcpEstablished || (responded && state == tcpCloseWait)
+}
+
+// connContextKey keys the request's connection in its context.
+type connContextKey struct{}
 
 /*
 refusePeer refuses a request that the socket tables say another local user sent, where the
@@ -304,10 +377,12 @@ func (s *CallbackServer) deliver(result callbackResult) {
 	}
 }
 
-// probePeerTables and peerUID are peerTables and loopbackPeerUID; tests replace them.
+// probePeerTables, peerUID and connState are peerTables, loopbackPeerUID and tcpState;
+// tests replace them.
 var (
 	probePeerTables = peerTables
 	peerUID         = loopbackPeerUID
+	connState       = tcpState
 )
 
 // maxLoginConnections bounds the connections each login listener serves at a time. A

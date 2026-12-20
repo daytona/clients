@@ -15,6 +15,9 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"syscall"
+
+	"golang.org/x/sys/unix"
 )
 
 // procNetTables are the socket tables a loopback client can appear in. An IPv6 socket
@@ -137,4 +140,27 @@ func procNetAddrIs(field string, ip net.IP, port uint16) bool {
 		binary.NativeEndian.PutUint32(raw[i:], binary.BigEndian.Uint32(words[i:]))
 	}
 	return raw.Equal(ip)
+}
+
+// tcpState returns the kernel's TCP state of conn's socket (tcpEstablished, ...).
+func tcpState(conn net.Conn) (uint8, bool) {
+	if limited, ok := conn.(*limitConn); ok {
+		conn = limited.Conn
+	}
+	sc, ok := conn.(syscall.Conn)
+	if !ok {
+		return 0, false
+	}
+	raw, err := sc.SyscallConn()
+	if err != nil {
+		return 0, false
+	}
+	var info *unix.TCPInfo
+	var infoErr error
+	if err := raw.Control(func(fd uintptr) {
+		info, infoErr = unix.GetsockoptTCPInfo(int(fd), unix.IPPROTO_TCP, unix.TCP_INFO)
+	}); err != nil || infoErr != nil {
+		return 0, false
+	}
+	return info.State, true
 }
