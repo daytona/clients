@@ -47,7 +47,12 @@ accepted only from that browser: the state alone does not complete the login. Wh
 start URL is loaded again by a browser without the cookie, the login fails, since it can
 no longer tell which of the two browsers is the user's; when that happens after the
 callback, Conflict reports it before the tokens are saved. On Linux, requests from a socket
-that another local user owns are refused.
+that another local user owns are refused (see refusePeer).
+
+Each loopback listener serves at most maxLoginConnections connections at a time, without
+keep-alive, so a flood of connections from another process cannot exhaust this process's
+file descriptors. Such a flood can still delay or block the browser until it stops, which
+makes the login fail or time out, but cannot complete it.
 
 A callback with the wrong state, or from another browser, is refused and the server keeps
 waiting. The first accepted callback ends the login, with its code or with the provider's
@@ -61,6 +66,9 @@ type CallbackServer struct {
 	startPath     string
 	cookieName    string
 	binding       string
+	// peerTables are the socket tables the owner lookup reads, fixed when the login
+	// starts; none means there is no lookup on this host.
+	peerTables []string
 
 	server  *http.Server
 	results chan callbackResult
@@ -85,6 +93,9 @@ func StartCallbackServer(expectedState, authURL string) (*CallbackServer, error)
 		return nil, err
 	}
 
+	// Probed before the port is open, so no other user can influence the answer.
+	tables := probePeerTables()
+
 	port := config.GetAuth0CallbackPort()
 	listeners, err := listenLoopback(port)
 	if err != nil {
@@ -98,6 +109,7 @@ func StartCallbackServer(expectedState, authURL string) (*CallbackServer, error)
 		startPath:     "/start/" + startToken,
 		cookieName:    "daytona_login_" + port,
 		binding:       binding,
+		peerTables:    tables,
 		results:       make(chan callbackResult, 1),
 	}
 
@@ -105,10 +117,11 @@ func StartCallbackServer(expectedState, authURL string) (*CallbackServer, error)
 	mux.HandleFunc("/start/", s.serveStart)
 	mux.HandleFunc("/callback", s.serveCallback)
 
-	s.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second}
+	s.server = &http.Server{Handler: mux, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second}
+	s.server.SetKeepAlivesEnabled(false)
 	for _, listener := range listeners {
 		go func() {
-			if err := s.server.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			if err := s.server.Serve(newLimitListener(listener, maxLoginConnections)); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				s.deliver(callbackResult{err: fmt.Errorf("login callback server failed: %w", err)})
 			}
 		}()
@@ -232,23 +245,37 @@ func (s *CallbackServer) boundBrowser(r *http.Request) bool {
 }
 
 /*
-refusePeer answers 403 to a request from a socket that another local user owns, where the
-platform tells (Linux), and reports whether it did. A request whose owner is not listed is
-accepted, with the cookie binding alone: every loopback socket of a local user is listed, so
-it comes from outside the host's socket tables (WSL 2 mirrored networking, where Windows
-injects the packets) or the tables cannot be read (some sandboxes, Android).
+refusePeer refuses a request that the socket tables say another local user sent, where the
+host has them (Linux), and reports whether it did:
+  - no tables when the login started (no /proc, or not readable: some sandboxes, Android):
+    accepted, with the cookie binding alone, as on other platforms;
+  - a table that cannot be read now: 503, because another user can cause that (by
+    exhausting this process's file descriptors), so it is never taken for "not listed";
+  - the client socket is not listed: accepted, with the cookie binding alone. Every loopback
+    socket of a local user is listed, so it comes from outside the host's socket tables
+    (WSL 2 mirrored networking, where Windows injects the packets);
+  - listed, and not an accepted owner (acceptedPeer): 403.
 */
 func (s *CallbackServer) refusePeer(w http.ResponseWriter, r *http.Request) bool {
-	uid, known := 0, false
-	if local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
-		uid, known = peerUID(r.RemoteAddr, local.String())
-	}
-
-	if !known || acceptedPeer(uid) {
+	if len(s.peerTables) == 0 {
 		return false
 	}
-	http.Error(w, "This request came from another user's process on this machine. Return to the terminal, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusForbidden)
-	return true
+
+	uid, listed, err := 0, false, errors.New("no server address")
+	if local, ok := r.Context().Value(http.LocalAddrContextKey).(net.Addr); ok {
+		uid, listed, err = peerUID(s.peerTables, r.RemoteAddr, local.String())
+	}
+
+	switch {
+	case err != nil:
+		http.Error(w, "Could not check which user on this machine sent this request. Try again, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusServiceUnavailable)
+		return true
+	case !listed || acceptedPeer(uid):
+		return false
+	default:
+		http.Error(w, "This request came from another user's process on this machine. Return to the terminal, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusForbidden)
+		return true
+	}
 }
 
 /*
@@ -277,8 +304,58 @@ func (s *CallbackServer) deliver(result callbackResult) {
 	}
 }
 
-// peerUID is loopbackPeerUID; tests replace it.
-var peerUID = loopbackPeerUID
+// probePeerTables and peerUID are peerTables and loopbackPeerUID; tests replace them.
+var (
+	probePeerTables = peerTables
+	peerUID         = loopbackPeerUID
+)
+
+// maxLoginConnections bounds the connections each login listener serves at a time. A
+// browser opens a handful; further connections wait in the kernel's accept queue.
+const maxLoginConnections = 32
+
+// limitListener accepts at most a fixed number of connections at a time.
+type limitListener struct {
+	net.Listener
+	slots chan struct{}
+	done  chan struct{}
+	close sync.Once
+}
+
+func newLimitListener(listener net.Listener, n int) *limitListener {
+	return &limitListener{Listener: listener, slots: make(chan struct{}, n), done: make(chan struct{})}
+}
+
+func (l *limitListener) Accept() (net.Conn, error) {
+	select {
+	case l.slots <- struct{}{}:
+	case <-l.done:
+		return nil, net.ErrClosed
+	}
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		<-l.slots
+		return nil, err
+	}
+	return &limitConn{Conn: conn, release: sync.OnceFunc(func() { <-l.slots })}, nil
+}
+
+func (l *limitListener) Close() error {
+	l.close.Do(func() { close(l.done) })
+	return l.Listener.Close()
+}
+
+// limitConn frees its listener's slot when it is closed.
+type limitConn struct {
+	net.Conn
+	release func()
+}
+
+func (c *limitConn) Close() error {
+	err := c.Conn.Close()
+	c.release()
+	return err
+}
 
 func randomToken() (string, error) {
 	b := make([]byte, 32)

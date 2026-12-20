@@ -7,7 +7,10 @@ import (
 	"bufio"
 	"encoding/binary"
 	"encoding/hex"
+	"errors"
+	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"strconv"
@@ -22,33 +25,59 @@ var procNetTables = []string{"/proc/net/tcp", "/proc/net/tcp6"}
 // openProcNet opens a socket table; tests replace it.
 var openProcNet = func(path string) (io.ReadCloser, error) { return os.Open(path) }
 
-// loopbackPeerUID returns the user that owns the client socket of a connection from
-// remoteAddr to the listener at localAddr; known is false when no table lists it.
-func loopbackPeerUID(remoteAddr, localAddr string) (uid int, known bool) {
-	tables := make([]io.Reader, 0, len(procNetTables))
+/*
+peerTables returns the socket tables the owner lookup reads for this login. It runs when the
+login starts, before its port is open, so no other user can influence the answer. A table
+that does not exist or that this user may not read is left out; with none left, the lookup
+is not available on this host and the cookie binding alone applies. A table that fails for
+any other reason is kept, so that its reads fail, and refuse, at request time.
+*/
+func peerTables() []string {
+	var tables []string
 	for _, path := range procNetTables {
 		f, err := openProcNet(path)
-		if err != nil {
+		if errors.Is(err, fs.ErrNotExist) || errors.Is(err, fs.ErrPermission) {
 			continue
 		}
+		if err == nil {
+			_ = f.Close()
+		}
+		tables = append(tables, path)
+	}
+	return tables
+}
+
+/*
+loopbackPeerUID returns the user that owns the client socket of a connection from remoteAddr
+to the listener at localAddr, read from tables. listed is false when the tables were read
+and do not list it. err is set when a table could not be read: another user can cause that
+(by exhausting this process's file descriptors), so it never means "not listed".
+*/
+func loopbackPeerUID(tables []string, remoteAddr, localAddr string) (uid int, listed bool, err error) {
+	readers := make([]io.Reader, 0, len(tables))
+	for _, path := range tables {
+		f, err := openProcNet(path)
+		if err != nil {
+			return 0, false, err
+		}
 		defer f.Close()
-		tables = append(tables, f)
+		readers = append(readers, f)
 	}
 
-	return peerUIDFromTables(tables, remoteAddr, localAddr)
+	return peerUIDFromTables(readers, remoteAddr, localAddr)
 }
 
 // peerUIDFromTables finds, in /proc/net/tcp or tcp6 tables, the socket whose local address
 // is remoteAddr and whose remote address is localAddr. IPv4 addresses also match their
 // IPv4-mapped form (::ffff:a.b.c.d) in tcp6.
-func peerUIDFromTables(tables []io.Reader, remoteAddr, localAddr string) (int, bool) {
+func peerUIDFromTables(tables []io.Reader, remoteAddr, localAddr string) (int, bool, error) {
 	clientIP, clientPort, ok := splitAddr(remoteAddr)
 	if !ok {
-		return 0, false
+		return 0, false, fmt.Errorf("unexpected client address %q", remoteAddr)
 	}
 	serverIP, serverPort, ok := splitAddr(localAddr)
 	if !ok {
-		return 0, false
+		return 0, false, fmt.Errorf("unexpected server address %q", localAddr)
 	}
 
 	for _, table := range tables {
@@ -61,12 +90,15 @@ func peerUIDFromTables(tables []io.Reader, remoteAddr, localAddr string) (int, b
 			}
 			uid, err := strconv.Atoi(fields[7])
 			if err != nil {
-				return 0, false
+				return 0, false, fmt.Errorf("unexpected socket owner %q", fields[7])
 			}
-			return uid, true
+			return uid, true, nil
+		}
+		if err := scanner.Err(); err != nil {
+			return 0, false, err
 		}
 	}
-	return 0, false
+	return 0, false, nil
 }
 
 func splitAddr(addr string) (net.IP, uint16, bool) {

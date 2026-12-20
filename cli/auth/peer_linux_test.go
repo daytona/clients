@@ -5,12 +5,16 @@ package auth
 
 import (
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"testing"
 )
@@ -69,7 +73,10 @@ func TestPeerUIDFromTablesFindsTheClientSocket(t *testing.T) {
 		{"127.0.0.1:40003", "127.0.0.1:8080", 0, false},
 	} {
 		// When the owner of the client is looked up.
-		uid, known := peerUIDFromTables(tables(), tc.remote, tc.local)
+		uid, known, err := peerUIDFromTables(tables(), tc.remote, tc.local)
+		if err != nil {
+			t.Fatalf("%s -> %s: %v", tc.remote, tc.local, err)
+		}
 
 		// Then it is the client socket's owner, not the listener's.
 		if uid != tc.uid || known != tc.known {
@@ -147,35 +154,51 @@ func TestLoopbackPeerUIDIsTheCurrentUserForOwnConnections(t *testing.T) {
 			defer server.Close()
 
 			// When the owner of its client socket is looked up.
-			uid, known := loopbackPeerUID(server.RemoteAddr().String(), server.LocalAddr().String())
+			uid, known, err := loopbackPeerUID(procNetTables, server.RemoteAddr().String(), server.LocalAddr().String())
 
 			// Then it is found, and it is this process's user.
-			if !known || uid != os.Getuid() {
-				t.Fatalf("uid = %d, %v; want %d, true (server sees %s -> %s)", uid, known, os.Getuid(), server.RemoteAddr(), server.LocalAddr())
+			if err != nil || !known || uid != os.Getuid() {
+				t.Fatalf("uid = %d, %v, %v; want %d, true (server sees %s -> %s)", uid, known, err, os.Getuid(), server.RemoteAddr(), server.LocalAddr())
 			}
 		})
 	}
 }
 
-/*
-withProcNet replaces the socket tables the lookup reads: each table is the real one passed
-through rewrite, or cannot be opened when rewrite is nil.
-*/
-func withProcNet(t *testing.T, rewrite func(table string) string) {
+// procNetOpener opens a socket table; tests switch between them while a login runs.
+type procNetOpener func(path string) (io.ReadCloser, error)
+
+// withProcNet makes the lookup open its socket tables with the opener the returned function
+// was last given.
+func withProcNet(t *testing.T, opener procNetOpener) func(procNetOpener) {
 	t.Helper()
 
+	var current atomic.Value
+	current.Store(opener)
 	previous := openProcNet
-	openProcNet = func(path string) (io.ReadCloser, error) {
-		if rewrite == nil {
-			return nil, os.ErrPermission
-		}
+	openProcNet = func(path string) (io.ReadCloser, error) { return current.Load().(procNetOpener)(path) }
+	t.Cleanup(func() { openProcNet = previous })
+	return func(next procNetOpener) { current.Store(next) }
+}
+
+// rewritten opens the real table passed through rewrite.
+func rewritten(rewrite func(table string) string) procNetOpener {
+	return func(path string) (io.ReadCloser, error) {
 		content, err := os.ReadFile(path)
 		if err != nil {
 			return nil, err
 		}
 		return io.NopCloser(strings.NewReader(rewrite(string(content)))), nil
 	}
-	t.Cleanup(func() { openProcNet = previous })
+}
+
+func unchanged(table string) string { return table }
+
+// notListing keeps only a table's header line.
+func notListing(table string) string { return strings.SplitN(table, "\n", 2)[0] + "\n" }
+
+// failing fails to open every table with err.
+func failing(err error) procNetOpener {
+	return func(string) (io.ReadCloser, error) { return nil, err }
 }
 
 // ownedBy rewrites every socket row of a table to belong to uid.
@@ -194,9 +217,60 @@ func ownedBy(uid int) func(string) string {
 	}
 }
 
+func TestPeerTablesLeavesOutOnlyMissingOrForbiddenTables(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		errs   map[string]error
+		tables []string
+	}{
+		{"both readable", nil, procNetTables},
+		{"no tcp6", map[string]error{"/proc/net/tcp6": fs.ErrNotExist}, procNetTables[:1]},
+		{"no /proc", map[string]error{"/proc/net/tcp": fs.ErrNotExist, "/proc/net/tcp6": fs.ErrNotExist}, nil},
+		{"not permitted", map[string]error{"/proc/net/tcp": fs.ErrPermission, "/proc/net/tcp6": syscall.EACCES}, nil},
+		// Any other failure is kept, so that the lookup fails, and refuses, per request.
+		{"too many open files", map[string]error{"/proc/net/tcp": syscall.EMFILE, "/proc/net/tcp6": syscall.EMFILE}, procNetTables},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			withProcNet(t, func(path string) (io.ReadCloser, error) {
+				if err := tc.errs[path]; err != nil {
+					return nil, err
+				}
+				return io.NopCloser(strings.NewReader(procNetHeader)), nil
+			})
+
+			if got := peerTables(); !slices.Equal(got, tc.tables) {
+				t.Errorf("peerTables() = %v, want %v", got, tc.tables)
+			}
+		})
+	}
+}
+
+// failingReader fails after its content.
+type failingReader struct{ io.Reader }
+
+func (r failingReader) Read(p []byte) (int, error) {
+	n, err := r.Reader.Read(p)
+	if err == io.EOF {
+		return n, syscall.EIO
+	}
+	return n, err
+}
+
+func TestLoopbackPeerUIDReportsATableItCannotRead(t *testing.T) {
+	// Given the tables cannot be opened, or a read fails partway.
+	withProcNet(t, failing(syscall.EMFILE))
+	_, _, openErr := loopbackPeerUID(procNetTables, "127.0.0.1:40000", "127.0.0.1:8080")
+	_, _, readErr := peerUIDFromTables([]io.Reader{failingReader{strings.NewReader(procNetHeader + "\n")}}, "127.0.0.1:40000", "127.0.0.1:8080")
+
+	// Then the lookup fails instead of reporting the client as not listed.
+	if !errors.Is(openErr, syscall.EMFILE) || !errors.Is(readErr, syscall.EIO) {
+		t.Errorf("errors = %v, %v; want EMFILE and EIO", openErr, readErr)
+	}
+}
+
 func TestCallbackServerRefusesAKnownOtherUserOnTheRealLookup(t *testing.T) {
 	// Given the socket tables list every client socket as another user's.
-	withProcNet(t, ownedBy(otherUID()))
+	withProcNet(t, rewritten(ownedBy(otherUID())))
 	server, outcome := startLogin(t)
 	other := newBrowser(t, "127.0.0.1")
 
@@ -211,21 +285,58 @@ func TestCallbackServerRefusesAKnownOtherUserOnTheRealLookup(t *testing.T) {
 	assertStillWaiting(t, outcome)
 }
 
-func TestCallbackServerAcceptsAnOwnerTheTablesDoNotList(t *testing.T) {
-	for name, rewrite := range map[string]func(string) string{
-		// WSL 2 mirrored networking: the client has no Linux socket.
-		"not listed": func(table string) string { return strings.SplitN(table, "\n", 2)[0] + "\n" },
-		// Some sandboxes and Android: the tables cannot be read.
-		"unreadable": nil,
-	} {
-		t.Run(name, func(t *testing.T) {
-			// Given the socket tables do not tell who owns the client socket.
-			withProcNet(t, rewrite)
+func TestCallbackServerAcceptsAClientTheTablesDoNotList(t *testing.T) {
+	// Given the socket tables are readable but do not list the client socket, as with
+	// WSL 2 mirrored networking.
+	withProcNet(t, rewritten(notListing))
+	server, outcome := startLogin(t)
+
+	// When the browser starts and completes the login, then the cookie binding alone
+	// applies.
+	browser := startedBrowser(t, server, "127.0.0.1")
+	if status := callback(t, browser, server, valid("the-code")); status != http.StatusOK {
+		t.Errorf("callback = %d, want %d", status, http.StatusOK)
+	}
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerRefusesARequestWhenATableCannotBeReadThen(t *testing.T) {
+	// Given the tables were readable when the login started, and another process has
+	// since exhausted this process's file descriptors.
+	use := withProcNet(t, rewritten(ownedBy(otherUID())))
+	server, outcome := startLogin(t)
+	use(failing(syscall.EMFILE))
+	other := newBrowser(t, "127.0.0.1")
+
+	// When a client loads the start URL and sends a callback.
+	start := get(t, other, server.StartURL())
+	status := callback(t, other, server, valid("other-account-code"))
+
+	// Then both are refused, the start URL is not used up, and once the tables can be read
+	// again the user's browser completes the login.
+	if start.StatusCode != http.StatusServiceUnavailable || status != http.StatusServiceUnavailable {
+		t.Errorf("start = %d, callback = %d; want %d for both", start.StatusCode, status, http.StatusServiceUnavailable)
+	}
+	assertStillWaiting(t, outcome)
+	use(rewritten(unchanged))
+	browser := startedBrowser(t, server, "127.0.0.1")
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerUsesTheCookieAloneWhenNoTableWasReadableAtTheStart(t *testing.T) {
+	for _, startErr := range []error{fs.ErrNotExist, syscall.EACCES} {
+		t.Run(startErr.Error(), func(t *testing.T) {
+			// Given no socket table could be read when the login started.
+			use := withProcNet(t, failing(startErr))
 			server, outcome := startLogin(t)
 
-			// When the browser starts and completes the login, then the cookie binding
-			// alone applies.
+			// When the tables later list the client as another user's, or fail to open.
+			use(rewritten(ownedBy(otherUID())))
 			browser := startedBrowser(t, server, "127.0.0.1")
+			use(failing(syscall.EMFILE))
+
+			// Then that decision stands for the login: the cookie binding alone applies.
 			if status := callback(t, browser, server, valid("the-code")); status != http.StatusOK {
 				t.Errorf("callback = %d, want %d", status, http.StatusOK)
 			}

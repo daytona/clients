@@ -5,5 +5,9 @@
 
 package auth
 
+// peerTables is empty here: there is no socket-owner lookup, and the cookie binding alone
+// applies.
+func peerTables() []string { return nil }
+
 // loopbackPeerUID cannot tell the owner of a loopback client socket here.
-func loopbackPeerUID(string, string) (int, bool) { return 0, false }
+func loopbackPeerUID([]string, string, string) (int, bool, error) { return 0, false, nil }

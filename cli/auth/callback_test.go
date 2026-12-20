@@ -409,6 +409,98 @@ func TestCallbackServerSetsAnHttpOnlyLocalhostCookie(t *testing.T) {
 	if response.Header.Get("Cache-Control") != "no-store" || response.Header.Get("Referrer-Policy") != "no-referrer" {
 		t.Errorf("headers %v; want no-store and no-referrer", response.Header)
 	}
+
+	// A client that keeps connections alive is answered with Connection: close.
+	keepAlive := newBrowser(t, "127.0.0.1")
+	keepAlive.Transport.(*http.Transport).DisableKeepAlives = false
+	if reload := get(t, keepAlive, server.StartURL()); !reload.Close {
+		t.Error("the connection was kept alive")
+	}
+}
+
+func TestLimitListenerServesAtMostItsLimitAtATime(t *testing.T) {
+	// Given a listener limited to two connections, serving two.
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener := newLimitListener(inner, 2)
+	defer listener.Close()
+	for range 3 {
+		client, err := net.Dial("tcp", inner.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer client.Close()
+	}
+	first, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := listener.Accept(); err != nil {
+		t.Fatal(err)
+	}
+
+	// When a third connection is waiting.
+	accepted := make(chan error, 1)
+	go func() {
+		conn, err := listener.Accept()
+		if err == nil {
+			_ = conn.Close()
+		}
+		accepted <- err
+	}()
+
+	// Then it is accepted only once one of the two is closed.
+	select {
+	case err := <-accepted:
+		t.Fatalf("a third connection was accepted (%v) while two were open", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	_ = first.Close()
+	_ = first.Close()
+	select {
+	case err := <-accepted:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the third connection was not accepted after a slot freed")
+	}
+}
+
+func TestLimitListenerCloseEndsAWaitingAccept(t *testing.T) {
+	inner, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	listener := newLimitListener(inner, 1)
+	client, err := net.Dial("tcp", inner.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	held, err := listener.Accept()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+
+	accepted := make(chan error, 1)
+	go func() {
+		_, err := listener.Accept()
+		accepted <- err
+	}()
+	_ = listener.Close()
+
+	select {
+	case err := <-accepted:
+		if !errors.Is(err, net.ErrClosed) {
+			t.Errorf("Accept = %v, want net.ErrClosed", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("Accept kept waiting after Close")
+	}
 }
 
 // otherUID is a user id that is neither this process's user nor root.
@@ -419,13 +511,24 @@ func otherUID() int {
 	return 4242
 }
 
+/*
+withPeerLookup gives logins started afterwards a socket-owner lookup that answers every
+request with lookup.
+*/
+func withPeerLookup(t *testing.T, lookup func() (int, bool, error)) {
+	t.Helper()
+
+	previousProbe, previousUID := probePeerTables, peerUID
+	probePeerTables = func() []string { return []string{"fake"} }
+	peerUID = func([]string, string, string) (int, bool, error) { return lookup() }
+	t.Cleanup(func() { probePeerTables, peerUID = previousProbe, previousUID })
+}
+
 // withPeer makes every request look as if it came from a socket uid owns.
 func withPeer(t *testing.T, uid int) {
 	t.Helper()
 
-	previous := peerUID
-	peerUID = func(string, string) (int, bool) { return uid, true }
-	t.Cleanup(func() { peerUID = previous })
+	withPeerLookup(t, func() (int, bool, error) { return uid, true, nil })
 }
 
 func TestAcceptedPeerTrustsTheSudoUserOnlyForARootCLI(t *testing.T) {
@@ -490,9 +593,7 @@ func TestCallbackServerRefusesRequestsFromAnotherLocalUser(t *testing.T) {
 	// Given requests come from sockets another local user owns.
 	var owner atomic.Int64
 	owner.Store(int64(otherUID()))
-	previous := peerUID
-	peerUID = func(string, string) (int, bool) { return int(owner.Load()), true }
-	t.Cleanup(func() { peerUID = previous })
+	withPeerLookup(t, func() (int, bool, error) { return int(owner.Load()), true, nil })
 	server, outcome := startLogin(t)
 	other := newBrowser(t, "127.0.0.1")
 
@@ -514,9 +615,7 @@ func TestCallbackServerRefusesRequestsFromAnotherLocalUser(t *testing.T) {
 
 func TestCallbackServerAcceptsRequestsRelayedByRoot(t *testing.T) {
 	// Given requests arrive through a loopback relay that root owns.
-	previous := peerUID
-	peerUID = func(string, string) (int, bool) { return 0, true }
-	t.Cleanup(func() { peerUID = previous })
+	withPeerLookup(t, func() (int, bool, error) { return 0, true, nil })
 	server, outcome := startLogin(t)
 
 	// When the browser starts and completes the login.
