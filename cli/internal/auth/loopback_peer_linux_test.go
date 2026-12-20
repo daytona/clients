@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"testing"
@@ -56,7 +57,9 @@ func dialLoopback(t *testing.T, ln net.Listener, family int) net.Conn {
 	t.Helper()
 	port := ln.Addr().(*net.TCPAddr).Port
 	fd, err := syscall.Socket(family, syscall.SOCK_STREAM, 0)
-	require.NoError(t, err)
+	if err != nil {
+		t.Skipf("cannot create a socket of this family here: %v", err)
+	}
 	var sa syscall.Sockaddr = &syscall.SockaddrInet4{Port: port, Addr: [4]byte{127, 0, 0, 1}}
 	if family == syscall.AF_INET6 {
 		sa = &syscall.SockaddrInet6{Port: port, Addr: [16]byte{10: 0xff, 11: 0xff, 12: 127, 15: 1}}
@@ -96,4 +99,14 @@ func TestLoopbackPeerUIDIsTheCurrentUserForOwnConnections(t *testing.T) {
 			require.Equal(t, os.Getuid(), uid)
 		})
 	}
+}
+
+func TestPeerLookupIsUnsupportedWithoutReadableTables(t *testing.T) {
+	// Given no socket table can be read (no /proc).
+	prev := procNetTables
+	procNetTables = []string{filepath.Join(t.TempDir(), "missing")}
+	t.Cleanup(func() { procNetTables = prev })
+
+	// Then the lookup counts as unsupported, so the cookie binding applies.
+	require.False(t, peerLookupSupported())
 }

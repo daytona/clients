@@ -194,7 +194,7 @@ func withPeer(t *testing.T, uid int, known, supported bool) {
 	t.Helper()
 	prevUID, prevSupported := peerUID, peerLookupSupported
 	peerUID = func(string, int) (int, bool) { return uid, known }
-	peerLookupSupported = supported
+	peerLookupSupported = func() bool { return supported }
 	t.Cleanup(func() { peerUID, peerLookupSupported = prevUID, prevSupported })
 }
 

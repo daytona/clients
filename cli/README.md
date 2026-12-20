@@ -89,9 +89,12 @@ stops with an error and saves nothing; run `daytona login` again then. A
 browser that blocks cookies for `127.0.0.1` cannot complete it; use
 `daytona login --device`. On Linux, requests to the login's port from another
 user's processes (over IPv4 or IPv6) are refused, and so are requests whose
-owner the CLI cannot determine. Requests relayed by root on loopback (WSL 2,
-container port proxies) are accepted, and under `sudo daytona login` so are
-those of the user who ran `sudo`.
+owner the CLI cannot determine while it can read the system's socket tables
+(`/proc/net`). Requests relayed by root on loopback (WSL 2's default
+localhost forwarding, container port proxies) are accepted, and under
+`sudo daytona login` so are those of the user who ran `sudo`. A setup that
+forwards the browser's connection without a local socket owner (such as WSL
+2's mirrored networking) is refused; use `daytona login --device` there.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with
@@ -923,7 +926,10 @@ logged out while `daytona mcp` runs, the next tool call drops every sandbox
 token, route and permission obtained under the earlier sign-in and uses the
 current one, with the organization and project the profile now saves
 (`--org` / `--project` and their variables still apply), or fails when the
-profile no longer holds a sign-in for the API the process started with. stdout is reserved for MCP; logs and notices go only to stderr.
+profile no longer holds a sign-in for the API the process started with. This
+also covers a sign-in between starting `daytona mcp` and its first tool call.
+A `daytona mcp` started with no sign-in at all does not pick up a later one:
+restart it after `daytona login`. stdout is reserved for MCP; logs and notices go only to stderr.
 
 `daytona mcp serve` requires each MCP request's own bearer and never uses your
 local sign-in as its callers' credential. Its endpoint is `/mcp`; select
