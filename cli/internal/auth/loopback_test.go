@@ -188,14 +188,12 @@ func otherUID() int {
 }
 
 // withPeer makes every request look as if it came from a socket uid owns
-// (known=false: whose owner could not be found), on a platform that can
-// (supported) or cannot tell.
-func withPeer(t *testing.T, uid int, known, supported bool) {
+// (known=false: whose owner the system does not list).
+func withPeer(t *testing.T, uid int, known bool) {
 	t.Helper()
-	prevUID, prevSupported := peerUID, peerLookupSupported
+	prev := peerUID
 	peerUID = func(string, int) (int, bool) { return uid, known }
-	peerLookupSupported = func() bool { return supported }
-	t.Cleanup(func() { peerUID, peerLookupSupported = prevUID, prevSupported })
+	t.Cleanup(func() { peerUID = prev })
 }
 
 func startStatus(t *testing.T, lb *Loopback) int {
@@ -206,52 +204,20 @@ func startStatus(t *testing.T, lb *Loopback) int {
 	return resp.StatusCode
 }
 
-func TestLoopbackRefusesARequestWhoseOwnerCannotBeFound(t *testing.T) {
-	// Given a platform that tells socket owners, and a request whose owner
-	// it cannot find.
-	withPeer(t, 0, false, true)
-	lb, err := ListenLoopback("expected")
-	require.NoError(t, err)
-	defer lb.Close()
-	var notices []string
-	lb.Notice = func(line string) { notices = append(notices, line) }
-
-	// When it loads the start URL.
-	status := startStatus(t, lb)
-
-	// Then it is refused, with a notice that names the way out.
-	require.Equal(t, http.StatusForbidden, status)
-	require.Len(t, notices, 1)
-	require.Contains(t, notices[0], "could not tell which user")
-	require.Contains(t, notices[0], "--device")
-}
-
-func TestLoopbackAcceptsUnknownOwnersWhereThePlatformCannotTell(t *testing.T) {
-	// Given a platform without a socket-owner lookup.
-	withPeer(t, 0, false, false)
-	lb, err := ListenLoopback("expected")
-	require.NoError(t, err)
-	defer lb.Close()
-
-	// When the browser loads the start URL, then the cookie binding alone
-	// applies.
-	require.Equal(t, http.StatusFound, startStatus(t, lb))
-}
-
 func TestLoopbackAcceptsTheSudoUserWhenRunningAsRoot(t *testing.T) {
 	if os.Getuid() != 0 {
 		t.Skip("needs the CLI to run as root")
 	}
 	// Given the CLI runs through sudo, and the browser as the user who ran it.
 	t.Setenv("SUDO_UID", "4242")
-	withPeer(t, 4242, true, true)
+	withPeer(t, 4242, true)
 	lb, err := ListenLoopback("expected")
 	require.NoError(t, err)
 	defer lb.Close()
 
 	// Then that user's browser can start the login, and another user's cannot.
 	require.Equal(t, http.StatusFound, startStatus(t, lb))
-	withPeer(t, 4243, true, true)
+	withPeer(t, 4243, true)
 	require.Equal(t, http.StatusForbidden, startStatus(t, lb))
 }
 

@@ -14,19 +14,6 @@ import (
 	"strings"
 )
 
-// peerLookupSupported reports whether socket owners can be looked up here:
-// Linux lists them in /proc/net, unless no table is readable (no /proc in a
-// container or chroot).
-var peerLookupSupported = func() bool {
-	for _, path := range procNetTables {
-		if f, err := os.Open(path); err == nil {
-			_ = f.Close()
-			return true
-		}
-	}
-	return false
-}
-
 // procNetTables are the socket tables a loopback client can appear in: an
 // IPv6 socket connected to ::ffff:127.0.0.1 is listed only in tcp6.
 var procNetTables = []string{"/proc/net/tcp", "/proc/net/tcp6"}

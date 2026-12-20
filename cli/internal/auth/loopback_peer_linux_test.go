@@ -4,8 +4,12 @@
 package auth
 
 import (
+	"encoding/binary"
+	"encoding/hex"
+	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,12 +105,83 @@ func TestLoopbackPeerUIDIsTheCurrentUserForOwnConnections(t *testing.T) {
 	}
 }
 
-func TestPeerLookupIsUnsupportedWithoutReadableTables(t *testing.T) {
-	// Given no socket table can be read (no /proc).
+// fakeProcNet points the socket-owner lookup at the given tcp and tcp6
+// tables instead of /proc/net.
+func fakeProcNet(t *testing.T, tcp, tcp6 string) {
+	t.Helper()
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "tcp"), filepath.Join(dir, "tcp6")}
+	require.NoError(t, os.WriteFile(paths[0], []byte(tcp), 0o600))
+	require.NoError(t, os.WriteFile(paths[1], []byte(tcp6), 0o600))
 	prev := procNetTables
-	procNetTables = []string{filepath.Join(t.TempDir(), "missing")}
+	procNetTables = paths
 	t.Cleanup(func() { procNetTables = prev })
+}
 
-	// Then the lookup counts as unsupported, so the cookie binding applies.
-	require.False(t, peerLookupSupported())
+// procNetRow is a /proc/net/tcp row for a client 127.0.0.1:local connected
+// to 127.0.0.1:remote, owned by uid, in this host's byte order.
+func procNetRow(local, remote, uid int) string {
+	var addr [4]byte
+	binary.NativeEndian.PutUint32(addr[:], binary.BigEndian.Uint32([]byte{127, 0, 0, 1}))
+	a := strings.ToUpper(hex.EncodeToString(addr[:]))
+	return fmt.Sprintf("   0: %s:%04X %s:%04X 01 00000000:00000000 00:00000000 00000000 %5d        0 1 1 0 20 4 30 10 -1", a, local, a, remote, uid)
+}
+
+const procNetHeader = "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode"
+
+// browserFromPort is a browser whose connections come from 127.0.0.1:port.
+func browserFromPort(t *testing.T, port int) *http.Client {
+	t.Helper()
+	dialer := &net.Dialer{LocalAddr: &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port}}
+	transport := &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true}
+	t.Cleanup(transport.CloseIdleConnections)
+	browser := newBrowser(t)
+	browser.Transport = transport
+	return browser
+}
+
+// freePort is a loopback port nothing listens on now.
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	port := ln.Addr().(*net.TCPAddr).Port
+	require.NoError(t, ln.Close())
+	return port
+}
+
+func TestLoopbackRefusesOnlyAListedOwnerOfAnotherUser(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		listed bool
+		want   int
+	}{
+		// Not in the socket tables (a relay from outside them, or tables
+		// that cannot be read): the cookie binding alone applies.
+		{"owner not listed", false, http.StatusFound},
+		// Listed as another, non-root user: refused.
+		{"owner listed as another user", true, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given a browser connecting from a known port, and socket
+			// tables that list its socket, or not.
+			lb, err := ListenLoopback("expected")
+			require.NoError(t, err)
+			defer lb.Close()
+			port := freePort(t)
+			tcp := procNetHeader + "\n"
+			if tc.listed {
+				tcp += procNetRow(port, lb.port(), otherUID()) + "\n"
+			}
+			fakeProcNet(t, tcp, procNetHeader+"\n")
+
+			// When it loads the start URL.
+			resp, err := browserFromPort(t, port).Get(lb.StartURL(fixtureAuthorizeURL))
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			// Then only the listed other user is refused.
+			require.Equal(t, tc.want, resp.StatusCode)
+		})
+	}
 }

@@ -88,13 +88,13 @@ is also opened in a second browser before the CLI saves the sign-in, the login
 stops with an error and saves nothing; run `daytona login` again then. A
 browser that blocks cookies for `127.0.0.1` cannot complete it; use
 `daytona login --device`. On Linux, requests to the login's port from another
-user's processes (over IPv4 or IPv6) are refused, and so are requests whose
-owner the CLI cannot determine while it can read the system's socket tables
-(`/proc/net`). Requests relayed by root on loopback (WSL 2's default
+user's processes (over IPv4 or IPv6), as listed in the system's socket tables
+(`/proc/net`), are refused. Requests relayed by root on loopback (WSL 2's
 localhost forwarding, container port proxies) are accepted, and under
-`sudo daytona login` so are those of the user who ran `sudo`. A setup that
-forwards the browser's connection without a local socket owner (such as WSL
-2's mirrored networking) is refused; use `daytona login --device` there.
+`sudo daytona login` so are those of the user who ran `sudo`. A request whose
+owner the socket tables do not list (a relay from outside them, such as WSL
+2's mirrored networking, or tables the CLI cannot read) is accepted, and the
+one-time link's browser binding still applies to it.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with

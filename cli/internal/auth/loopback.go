@@ -192,27 +192,21 @@ func (l *Loopback) boundBrowser(r *http.Request) bool {
 }
 
 // refusePeer answers 403 to a request from a socket that another local user
-// owns, where the platform tells (Linux), and reports whether it did. Where
-// the platform tells (its socket tables are readable), a socket whose owner
-// cannot be found there is refused too.
-// Accepted owners: this process's user; root, because loopback relays (WSL
-// 2's localhost forwarding, container port proxies) run as root and carry
-// the user's own browser; and, when the CLI itself runs as root through
-// sudo, the user who ran sudo. A CLI running as root refuses relays that run
-// as any other user.
+// owns, and reports whether it did. Only an owner the system lists (Linux,
+// /proc/net/tcp and tcp6) is refused; a request whose owner is not listed
+// is accepted, because it comes from outside the system's socket tables (a
+// relay such as WSL 2's mirrored networking) or the tables cannot be read,
+// and the start link's cookie binding still applies to it. Accepted owners:
+// this process's user; root, because loopback relays (WSL 2's localhost
+// forwarding, container port proxies) run as root and carry the user's own
+// browser; and, when the CLI itself runs as root through sudo, the user who
+// ran sudo. A CLI running as root refuses relays that run as any other user.
 func (l *Loopback) refusePeer(w http.ResponseWriter, r *http.Request) bool {
 	uid, known := peerUID(r.RemoteAddr, l.port())
-	var why string
-	switch {
-	case !known && !peerLookupSupported():
+	if !known || acceptedPeer(uid) {
 		return false
-	case !known:
-		why = "could not tell which user on this machine sent this request"
-	case acceptedPeer(uid):
-		return false
-	default:
-		why = "this request came from another user's process on this machine"
 	}
+	const why = "this request came from another user's process on this machine"
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(http.StatusForbidden)
 	_ = loginFailedPage.Execute(w, struct{ Err string }{Err: why + ". Return to the terminal; `daytona login --device` signs in without this local link"})
