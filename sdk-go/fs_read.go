@@ -57,9 +57,11 @@ func (f *FileSystem) WriteText(ctx context.Context, path, text string, opts *Wri
 // A Content-Length mismatch returns ErrConnection, as with ReadFile.
 // Invalid Timeout returns ErrBadRequest before any request.
 // Each path is read once, and the result holds one entry per path, in Files or
-// in Errors; a file that fails while it is sent is in Errors only. A response
-// that answers a path that was not asked for, answers a path twice, leaves one
-// out, or carries data after its end returns ErrBadRequest.
+// in Errors, under the path as it was passed (a Windows sandbox's backslash
+// spelling is mapped back to it); a file that fails while it is sent is in
+// Errors only. A response that answers a path that was not asked for, answers
+// a path twice (other than a file followed by its error), leaves one out, or
+// carries data after its end returns ErrBadRequest.
 func (f *FileSystem) ReadMany(ctx context.Context, paths []string, opts *ReadFileOptions) (
 	result *BulkReadResult, failure error,
 ) {

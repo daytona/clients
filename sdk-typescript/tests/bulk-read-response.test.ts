@@ -85,10 +85,46 @@ describe('a bulk download response', () => {
     expect(texts(parse(response([file('/a', 'one'), other, file('/b', 'two')]), ['/a', '/b']).files)).toEqual({ '/a': 'one', '/b': 'two' })
   })
 
-  it('from a Windows sandbox names the path with backslashes', () => {
+  it('from a Windows sandbox is keyed by the requested path', () => {
     const result = parse(response([file('\\w\\a', 'one'), error('\\w\\b')]), ['/w/a', '/w/b'])
-    expect(texts(result.files)).toEqual({ '\\w\\a': 'one' })
-    expect(result.errors.map((entry) => entry.path)).toEqual(['\\w\\b'])
+    expect(texts(result.files)).toEqual({ '/w/a': 'one' })
+    expect(result.errors.map((entry) => entry.path)).toEqual(['/w/b'])
+  })
+
+  it('from a Windows sandbox matches a failure while a file is sent in either spelling', () => {
+    const result = parse(response([file('\\w\\a', 'partial'), error('/w/a', 'FILE_READ_FAILED'), file('\\w\\b', 'two')]), ['/w/a', '/w/b'])
+    expect(texts(result.files)).toEqual({ '/w/b': 'two' })
+    expect(result.errors.map((entry) => [entry.path, entry.code])).toEqual([['/w/a', 'FILE_READ_FAILED']])
+  })
+
+  it('keeps both requested spellings of a Windows path as their own entries', () => {
+    expect(texts(parse(response([file('\\a\\b', 'one'), file('\\a\\b', 'two')]), ['/a/b', '\\a\\b']).files)).toEqual({ '\\a\\b': 'one', '/a/b': 'two' })
+  })
+
+  it.each([
+    ['form-data; name=file; filename="/a"', '/a'],
+    ['FORM-DATA ; Name = "file" ; Filename = "/a"', '/a'],
+    ['form-data; name="file"; filename="/a\\"b"', '/a"b'],
+    ['form-data; name="file"; filename="/a; name=x"', '/a; name=x'],
+    ["form-data; name=\"file\"; filename=\"/x\"; filename*=utf-8''%2Fa%20b", '/a b'],
+    ['form-data; name="file"; filename="/a";', '/a'],
+  ])('reads the Content-Disposition %j as MIME parameters', (disposition, path) => {
+    const part = `--${BOUNDARY}\r\nContent-Disposition: ${disposition}\r\n\r\none\r\n`
+    expect(texts(parse(response([part]), [path]).files)).toEqual({ [path]: 'one' })
+  })
+
+  it.each([
+    ['form-data; filename="/a"', 'part without a name'],
+    ['form-data; xname="file"; filename="/a"', 'part without a name'],
+    ['form-data; name="file', 'invalid multipart content disposition'],
+    ['form-data; name="file"; name="error"; filename="/a"', 'invalid multipart content disposition'],
+    ['form-data x; name="file"; filename="/a"', 'invalid multipart content disposition'],
+    ["form-data; name=\"file\"; filename*=iso-8859-1''%E9", 'filename* must use UTF-8'],
+  ])('refuses the Content-Disposition %j', (disposition, message) => {
+    const part = `--${BOUNDARY}\r\nContent-Disposition: ${disposition}\r\n\r\none\r\n`
+    expect(() => parse(response([part]), ['/a'])).toThrow(expect.objectContaining({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining(message),
+    }))
   })
 
   it('keeps a backslash path from another sandbox as its own path', () => {

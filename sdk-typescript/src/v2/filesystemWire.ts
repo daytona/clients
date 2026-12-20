@@ -17,12 +17,13 @@ const ENCODER = new TextEncoder()
 
 /**
  * The answer to a bulk download of `paths`: one `file` or `error` part per
- * requested path. A part for a path that was not requested, a second part for
- * a path, a missing path, a part without a name and data after the closing
- * delimiter are the malformed-response error; a named part of another kind is
- * skipped. An `error` part right after the
- * `file` part of the same path is a failure while that file was sent: the
- * error is reported and the incomplete file is not.
+ * requested path, keyed (`files`) and named (`errors[].path`) by the path as
+ * it was requested. A part for a path that was not requested, a second part
+ * for a path, a missing path, a part without a name and data after the
+ * closing delimiter are the malformed-response error; a named part of another
+ * kind is skipped. An `error` part right after the `file` part of the same
+ * path is a failure while that file was sent: the error is reported and the
+ * incomplete file is not.
  */
 export function parseBulkReadResult(body: Uint8Array, paths: readonly string[], contentType?: string): BulkReadResult {
   const matcher = new BulkReadMatcher(paths)
@@ -31,29 +32,31 @@ export function parseBulkReadResult(body: Uint8Array, paths: readonly string[], 
   let previousFile: string | undefined
   for (const part of parseMultipart(body, multipartBoundary(contentType))) {
     const disposition = part.headers['content-disposition'] ?? ''
-    const name = contentDispositionName(disposition)
-    if (name === undefined) {
+    const params = disposition === '' ? new Map<string, string>() : contentDispositionParams(disposition)
+    const name = params.get('name') ?? ''
+    if (name === '') {
       // No version of the response has one: file content cut the part short.
       throw bulkDownloadMismatch('a part without a name')
     }
     if (name === 'file') {
-      const path = contentDispositionFilename(disposition)
+      const path = contentDispositionFilename(params)
       if (path === undefined) {
         throw createDaytonaError('multipart file part missing filename', 400, 'BAD_REQUEST', 'SDK')
       }
-      matcher.take(path)
-      files.set(path, part.body)
-      previousFile = path
+      previousFile = matcher.take(path)
+      files.set(previousFile, part.body)
       continue
     }
     if (name === 'error') {
       const entry = bulkReadErrorFromPart(part.body)
-      if (previousFile !== undefined && entry.path === previousFile) {
+      let requested: string
+      if (previousFile !== undefined && BulkReadMatcher.names(entry.path, previousFile)) {
         files.delete(previousFile)
+        requested = previousFile
       } else {
-        matcher.take(entry.path)
+        requested = matcher.take(entry.path)
       }
-      errors.push(entry)
+      errors.push({ ...entry, path: requested })
     }
     previousFile = undefined
   }
@@ -94,9 +97,14 @@ class BulkReadMatcher {
     this.known = new Set([...this.unanswered, ...this.windows.keys()])
   }
 
-  take(spelling: string): void {
+  static names(spelling: string, requested: string): boolean {
+    return spelling === requested || spelling === requested.replaceAll('/', '\\')
+  }
+
+  /** The requested path `spelling` answers, marked answered. */
+  take(spelling: string): string {
     for (const path of [spelling, ...(this.windows.get(spelling) ?? [])]) {
-      if (this.unanswered.delete(path)) return
+      if (this.unanswered.delete(path)) return path
     }
     if (this.known.has(spelling)) {
       throw bulkDownloadMismatch(`a second part for ${spelling}`)
@@ -179,21 +187,93 @@ function parseMultipartHeaders(rawHeaders: Uint8Array): Record<string, string> {
   return headers
 }
 
-function contentDispositionName(header: string): string | undefined {
-  return /name="([^"]+)"/i.exec(header)?.[1]
+const MIME_TSPECIALS = '()<>@,;:\\"/[]?='
+const MIME_SPACE = /^[ \t\r\n\v\f]+/
+
+function invalidDisposition(): DaytonaError {
+  return createDaytonaError('invalid multipart content disposition', 400, 'BAD_REQUEST', 'SDK')
 }
 
-function contentDispositionFilename(header: string): string | undefined {
-  const filenameStar = /filename\*=utf-8''([^;]+)/i.exec(header)?.[1]
-  if (filenameStar !== undefined) {
-    try {
-      return decodeURIComponent(filenameStar)
-    } catch {
-      // Bad percent-encoding or invalid UTF-8: malformed, as in the Python SDK.
-      throw malformedResponse('bulk download file part: filename* is not valid percent-encoded UTF-8')
-    }
+function trimMimeSpace(text: string): string {
+  return text.replace(MIME_SPACE, '')
+}
+
+/** A leading RFC 2045 token and the rest, as Go's `mime` package reads it. */
+function mimeToken(text: string): readonly [string, string] {
+  let end = 0
+  while (end < text.length && text[end]! > ' ' && text[end]! < '\x7f' && !MIME_TSPECIALS.includes(text[end]!)) end += 1
+  return [text.slice(0, end), text.slice(end)]
+}
+
+/** A token or quoted-string parameter value and the rest; `undefined` when malformed. */
+function mimeValue(text: string): readonly [string, string] | undefined {
+  if (!text.startsWith('"')) {
+    const [token, rest] = mimeToken(text)
+    return token === '' ? undefined : [token, rest]
   }
-  return /filename="([^"]*)"/i.exec(header)?.[1]
+  let value = ''
+  for (let index = 1; index < text.length; index += 1) {
+    const char = text[index]!
+    if (char === '"') return [value, text.slice(index + 1)]
+    // A backslash escapes only a tspecial; before anything else it is a literal backslash.
+    if (char === '\\' && index + 1 < text.length && MIME_TSPECIALS.includes(text[index + 1]!)) {
+      value += text[index + 1]
+      index += 1
+      continue
+    }
+    if (char === '\r' || char === '\n') return undefined
+    value += char
+  }
+  return undefined
+}
+
+/**
+ * The parameters of a Content-Disposition header (lower-case names), read as
+ * Go's `mime.ParseMediaType` reads them; `filename*` is kept raw.
+ */
+function contentDispositionParams(header: string): Map<string, string> {
+  const semicolon = header.indexOf(';')
+  const base = semicolon < 0 ? header : header.slice(0, semicolon)
+  let [disposition, rest] = mimeToken(trimMimeSpace(base).replace(/[ \t\r\n\v\f]+$/, ''))
+  if (rest.startsWith('/')) {
+    const [subtype, after] = mimeToken(rest.slice(1))
+    rest = subtype === '' ? '/' : after
+  }
+  if (disposition === '' || rest !== '') throw invalidDisposition()
+  const params = new Map<string, string>()
+  let text = header.slice(base.length)
+  while (trimMimeSpace(text) !== '') {
+    text = trimMimeSpace(text)
+    if (!text.startsWith(';')) throw invalidDisposition()
+    text = trimMimeSpace(text.slice(1))
+    if (text === '') break
+    const [name, afterName] = mimeToken(text)
+    text = trimMimeSpace(afterName)
+    if (name === '' || !text.startsWith('=')) throw invalidDisposition()
+    const parsed = mimeValue(trimMimeSpace(text.slice(1)))
+    if (parsed === undefined) throw invalidDisposition()
+    const [value, afterValue] = parsed
+    text = afterValue
+    const key = name.toLowerCase()
+    const existing = params.get(key)
+    if (existing !== undefined && existing !== value) throw invalidDisposition()
+    params.set(key, value)
+  }
+  return params
+}
+
+function contentDispositionFilename(params: ReadonlyMap<string, string>): string | undefined {
+  const raw = params.get('filename*')
+  if (raw === undefined) return params.get('filename')
+  if (!raw.toLowerCase().startsWith("utf-8''")) {
+    throw malformedResponse('bulk download file part: filename* must use UTF-8')
+  }
+  try {
+    return decodeURIComponent(raw.slice("utf-8''".length))
+  } catch {
+    // Bad percent-encoding or invalid UTF-8: malformed, as in the Python and Go SDKs.
+    throw malformedResponse('bulk download file part: filename* is not valid percent-encoded UTF-8')
+  }
 }
 
 const ERROR_PART = 'bulk download error part'

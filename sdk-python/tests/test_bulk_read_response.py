@@ -114,11 +114,58 @@ def test_a_named_part_of_another_kind_is_skipped() -> None:
     assert result.files == {"/a": b"one", "/b": b"two"}
 
 
-def test_a_windows_sandbox_names_the_path_with_backslashes() -> None:
+def test_a_windows_sandbox_answer_is_keyed_by_the_requested_path() -> None:
     result = _parse(_response(_file("\\w\\a", b"one"), _error("\\w\\b")), ["/w/a", "/w/b"])
 
-    assert result.files == {"\\w\\a": b"one"}
-    assert [entry.path for entry in result.errors] == ["\\w\\b"]
+    assert result.files == {"/w/a": b"one"}
+    assert [entry.path for entry in result.errors] == ["/w/b"]
+
+
+def test_a_windows_failure_while_a_file_is_sent_matches_either_spelling() -> None:
+    body = _response(_file("\\w\\a", b"partial"), _error("/w/a", "FILE_READ_FAILED"), _file("\\w\\b", b"two"))
+    result = _parse(body, ["/w/a", "/w/b"])
+
+    assert result.files == {"/w/b": b"two"}
+    assert [(entry.path, entry.code) for entry in result.errors] == [("/w/a", "FILE_READ_FAILED")]
+
+
+def test_both_spellings_of_a_windows_path_keep_their_own_entries() -> None:
+    result = _parse(_response(_file("\\a\\b", b"one"), _file("\\a\\b", b"two")), ["/a/b", "\\a\\b"])
+    assert result.files == {"\\a\\b": b"one", "/a/b": b"two"}
+
+
+@pytest.mark.parametrize(
+    ("disposition", "path"),
+    [
+        ('form-data; name=file; filename="/a"', "/a"),
+        ('FORM-DATA ; Name = "file" ; Filename = "/a"', "/a"),
+        ('form-data; name="file"; filename="/a\\"b"', '/a"b'),
+        ('form-data; name="file"; filename="/a; name=x"', "/a; name=x"),
+        ('form-data; name="file"; filename="/x"; filename*=utf-8\'\'%2Fa%20b', "/a b"),
+        ('form-data; name="file"; filename="/a";', "/a"),
+    ],
+)
+def test_content_disposition_parameters_are_parsed_as_mime_parameters(disposition: str, path: str) -> None:
+    part = f"--{BOUNDARY}\r\nContent-Disposition: {disposition}\r\n\r\none\r\n".encode()
+    assert _parse(_response(part), [path]).files == {path: b"one"}
+
+
+@pytest.mark.parametrize(
+    ("disposition", "message"),
+    [
+        ('form-data; filename="/a"', "part without a name"),
+        ('form-data; xname="file"; filename="/a"', "part without a name"),
+        ('form-data; name="file', "invalid multipart content disposition"),
+        ('form-data; name="file"; name="error"; filename="/a"', "invalid multipart content disposition"),
+        ('form-data x; name="file"; filename="/a"', "invalid multipart content disposition"),
+        ("form-data; name=\"file\"; filename*=iso-8859-1''%E9", "filename\\* must use UTF-8"),
+    ],
+)
+def test_a_malformed_content_disposition_is_refused(disposition: str, message: str) -> None:
+    part = f"--{BOUNDARY}\r\nContent-Disposition: {disposition}\r\n\r\none\r\n".encode()
+    with pytest.raises(BadRequestError, match=message) as info:
+        _parse(_response(part), ["/a"])
+    assert (info.value.status_code, info.value.code, info.value.source) == (400, "BAD_REQUEST", "SDK")
 
 
 def test_a_backslash_path_on_another_sandbox_is_its_own_path() -> None:

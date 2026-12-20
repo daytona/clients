@@ -15,7 +15,8 @@ import (
 )
 
 // parseFileMultipart reads the answer to a bulk download of paths: one file or
-// error part per requested path. A part for a path that was not requested, a
+// error part per requested path, keyed (Files) and named (Errors[].Path) by the
+// path as it was requested. A part for a path that was not requested, a
 // second part for a path, a missing path, a part without a name and data after
 // the closing delimiter are ErrBadRequest; a named part of another kind is
 // skipped. An error part right after the file part of the same path is a
@@ -97,22 +98,28 @@ func (p *bulkReadParts) add(disposition string, data []byte) error {
 		if nameErr != nil {
 			return nameErr
 		}
-		if takeErr := p.matcher.take(filename); takeErr != nil {
+		requested, takeErr := p.matcher.take(filename)
+		if takeErr != nil {
 			return takeErr
 		}
-		p.result.Files[filename] = data
-		p.afterFile, p.previousFile = true, filename
+		p.result.Files[requested] = data
+		p.afterFile, p.previousFile = true, requested
 	case "error":
 		entry, parseErr := parseFileReadError(data)
 		if parseErr != nil {
 			return parseErr
 		}
-		if afterFile && entry.Path == previousFile {
+		requested := previousFile
+		if afterFile && namesPath(entry.Path, previousFile) {
 			delete(p.result.Files, previousFile)
-		} else if takeErr := p.matcher.take(entry.Path); takeErr != nil {
-			return takeErr
+		} else {
+			var takeErr error
+			if requested, takeErr = p.matcher.take(entry.Path); takeErr != nil {
+				return takeErr
+			}
 		}
-		p.result.Errors = append(p.result.Errors, entry)
+		p.result.Errors = append(p.result.Errors,
+			BulkReadError{Path: requested, Message: entry.Message, Code: entry.Code, Source: entry.Source})
 	default:
 		// Future multipart part types are ignored.
 	}
@@ -147,18 +154,25 @@ func newBulkReadMatcher(paths []string) *bulkReadMatcher {
 	return matcher
 }
 
-func (m *bulkReadMatcher) take(spelling string) error {
+// namesPath reports whether spelling names the requested path, as requested
+// or in a Windows sandbox's backslash spelling.
+func namesPath(spelling, requested string) bool {
+	return spelling == requested || spelling == strings.ReplaceAll(requested, "/", `\`)
+}
+
+// take marks the requested path that spelling answers and returns it.
+func (m *bulkReadMatcher) take(spelling string) (string, error) {
 	for _, path := range append([]string{spelling}, m.windows[spelling]...) {
 		if m.unanswered[path] {
 			m.unanswered[path] = false
-			return nil
+			return path, nil
 		}
 	}
 	_, requested := m.unanswered[spelling]
 	if _, windows := m.windows[spelling]; requested || windows {
-		return bulkReadMismatch("a second part for " + spelling)
+		return "", bulkReadMismatch("a second part for " + spelling)
 	}
-	return bulkReadMismatch("a part for " + spelling + ", which was not requested")
+	return "", bulkReadMismatch("a part for " + spelling + ", which was not requested")
 }
 
 func (m *bulkReadMatcher) finish() error {

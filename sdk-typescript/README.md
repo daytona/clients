@@ -1529,10 +1529,11 @@ id). `downloadFile()` is Node.js-only (a browser build throws
 options.
 
 `readMany(paths)` reads each path once and returns one entry per path, in
-`files` (keyed by path) or in `errors`; a file that fails while it is sent is
-in `errors` only. A response that answers a path that was not asked for,
-answers a path twice, leaves one out, or carries data after its end throws
-`BadRequestError`.
+`files` or in `errors`, under the path as you passed it (a Windows sandbox's
+backslash spelling is mapped back to it); a file that fails while it is sent
+is in `errors` only. A response that answers a path that was not asked for,
+answers a path twice (other than a file followed by its error), leaves one
+out, or carries data after its end throws `BadRequestError`.
 
 `uploadFile(localPath, remotePath, { onProgress, signal, atomic })` and
 `downloadFile(remotePath, localPath, { onProgress, signal })` stream directly

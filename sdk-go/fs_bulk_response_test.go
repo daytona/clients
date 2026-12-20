@@ -107,14 +107,28 @@ func TestParseFileMultipart_whenFileFailsWhileSent_reportsOnlyTheError(t *testin
 	require.Equal(t, []BulkReadError{{Path: "/a", Message: "/a: failed", Code: "FILE_READ_FAILED", Source: "DAYTONA_DAEMON"}}, result.Errors)
 }
 
-func TestParseFileMultipart_whenWindowsSandbox_matchesBackslashPaths(t *testing.T) {
+func TestParseFileMultipart_whenWindowsSandbox_keysByRequestedPath(t *testing.T) {
 	// Given / When
 	result, err := parseFileMultipart([]byte(bulkResponse("", bulkFile(`\w\a`, "one"), bulkError(`\w\b`, "FILE_NOT_FOUND"))),
 		bulkContentType, []string{"/w/a", "/w/b"})
 	// Then
 	require.NoError(t, err)
-	require.Equal(t, map[string]string{`\w\a`: "one"}, bulkTexts(result.Files))
-	require.Equal(t, `\w\b`, result.Errors[0].Path)
+	require.Equal(t, map[string]string{"/w/a": "one"}, bulkTexts(result.Files))
+	require.Equal(t, "/w/b", result.Errors[0].Path)
+
+	// A failure while a file is sent matches it in either spelling.
+	result, err = parseFileMultipart([]byte(bulkResponse("",
+		bulkFile(`\w\a`, "partial"), bulkError("/w/a", "FILE_READ_FAILED"), bulkFile(`\w\b`, "two"))),
+		bulkContentType, []string{"/w/a", "/w/b"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"/w/b": "two"}, bulkTexts(result.Files))
+	require.Equal(t, []BulkReadError{{Path: "/w/a", Message: "/w/a: failed", Code: "FILE_READ_FAILED", Source: "DAYTONA_DAEMON"}}, result.Errors)
+
+	// Both requested spellings of one path keep their own entries.
+	result, err = parseFileMultipart([]byte(bulkResponse("", bulkFile(`\a\b`, "one"), bulkFile(`\a\b`, "two"))),
+		bulkContentType, []string{"/a/b", `\a\b`})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{`\a\b`: "one", "/a/b": "two"}, bulkTexts(result.Files))
 
 	// A backslash path from another sandbox is its own path.
 	result, err = parseFileMultipart([]byte(bulkResponse("", bulkFile(`\a`, "one"), bulkFile("/a", "two"))),
@@ -148,6 +162,45 @@ func TestParseFileMultipart_whenContentLooksLikeParts_neverChangesAnotherResult(
 			_, err := parseFileMultipart([]byte(bulkResponse("", tc.parts...)), bulkContentType, tc.paths)
 			require.ErrorIs(t, err, ErrBadRequest)
 		})
+	}
+}
+
+func TestParseFileMultipart_whenNamedPartOfOtherKind_skipsIt(t *testing.T) {
+	// Given a named part of another kind between the two requested files.
+	other := "--B\r\nContent-Disposition: form-data; name=\"summary\"\r\n\r\n{}\r\n"
+	// When
+	result, err := parseFileMultipart([]byte(bulkResponse("", bulkFile("/a", "one"), other, bulkFile("/b", "two"))),
+		bulkContentType, []string{"/a", "/b"})
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"/a": "one", "/b": "two"}, bulkTexts(result.Files))
+}
+
+func TestParseFileMultipart_whenContentDisposition_readsMIMEParameters(t *testing.T) {
+	for _, tc := range []struct{ disposition, path string }{
+		{`form-data; name=file; filename="/a"`, "/a"},
+		{`FORM-DATA ; Name = "file" ; Filename = "/a"`, "/a"},
+		{`form-data; name="file"; filename="/a\"b"`, `/a"b`},
+		{`form-data; name="file"; filename="/a; name=x"`, "/a; name=x"},
+		{`form-data; name="file"; filename="/x"; filename*=utf-8''%2Fa%20b`, "/a b"},
+		{`form-data; name="file"; filename="/a";`, "/a"},
+	} {
+		part := "--B\r\nContent-Disposition: " + tc.disposition + "\r\n\r\none\r\n"
+		result, err := parseFileMultipart([]byte(bulkResponse("", part)), bulkContentType, []string{tc.path})
+		require.NoError(t, err, tc.disposition)
+		require.Equal(t, map[string]string{tc.path: "one"}, bulkTexts(result.Files), tc.disposition)
+	}
+	for _, disposition := range []string{
+		`form-data; filename="/a"`,
+		`form-data; xname="file"; filename="/a"`,
+		`form-data; name="file`,
+		`form-data; name="file"; name="error"; filename="/a"`,
+		`form-data x; name="file"; filename="/a"`,
+		`form-data; name="file"; filename*=iso-8859-1''%E9`,
+	} {
+		part := "--B\r\nContent-Disposition: " + disposition + "\r\n\r\none\r\n"
+		_, err := parseFileMultipart([]byte(bulkResponse("", part)), bulkContentType, []string{"/a"})
+		require.ErrorIs(t, err, ErrBadRequest, disposition)
 	}
 }
 

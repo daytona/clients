@@ -352,10 +352,11 @@ err = sandbox.FS().DownloadFile(ctx, "/home/daytona/result.txt", "result.txt", n
 (`localPath must not be a directory`) before any request. `ReadText` of content
 that is not valid UTF-8 returns `ErrBadRequest` naming the path; read such a
 file with `ReadFile`. `ReadMany` reads each path once and returns one entry per
-path, in `Files` or in `Errors`; a file that fails while it is sent is in
-`Errors` only. A response that answers a path that was not asked for, answers a
-path twice, leaves one out, or carries data after its end returns
-`ErrBadRequest`.
+path, in `Files` or in `Errors`, under the path as you passed it (a Windows
+sandbox's backslash spelling is mapped back to it); a file that fails while it
+is sent is in `Errors` only. A response that answers a path that was not asked
+for, answers a path twice (other than a file followed by its error), leaves one
+out, or carries data after its end returns `ErrBadRequest`.
 
 **Git.**
 
