@@ -524,7 +524,14 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   `allowDomains` — `allowDomains: []` resolves no tenant name (a domain list,
   even an empty one, also denies TCP 80/443 to `allowCidrs` unless the name is
   listed); `blockAll: true` with no allow list refuses every lookup except
-  platform-reserved names. `outboundProxy: { url, credentialsSecret }`
+  platform-reserved names. `passthroughDomains` lists entries of
+  `allowDomains` whose TCP 443 connections are forwarded by SNI without TLS
+  termination, so the client sees the upstream's own certificate (for
+  certificate pinning, mTLS and HTTP/2). Secrets are never substituted on
+  those connections: the API refuses (400) an entry that is not in
+  `allowDomains` or that a bound secret's `allowedDomains` cover. An empty
+  list is the same as omitting it, and the policy reads it back as
+  `passthroughDomains`, absent when there are none. `outboundProxy: { url, credentialsSecret }`
   (`OutboundProxyInput`) sends the sandbox's web egress through an HTTP or
   HTTPS forward proxy on create and on `updateNetworkPolicy`;
   `credentialsSecret` names a project secret holding `username:password`

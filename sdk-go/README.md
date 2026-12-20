@@ -705,6 +705,15 @@ each attached secret with the environment variable it is injected under
 (`SandboxSecretBinding{Name, Env}`); it is empty when the response carries
 none, which is also what an API that does not report bindings gives.
 
+**TLS passthrough.** `NetworkPolicySpec.PassthroughDomains` lists entries of
+`AllowDomains` whose TCP 443 connections are forwarded by SNI without TLS
+termination, so the client sees the upstream's own certificate (for
+certificate pinning, mTLS and HTTP/2). Secrets are never substituted on those
+connections: the API refuses (`ErrBadRequest`) an entry that is not in
+`AllowDomains` or that a bound secret's allowed domains cover. An empty list
+is the same as a nil one, and `GetNetworkPolicy` reports it as
+`NetworkPolicy.PassthroughDomains`, nil when there are none.
+
 **Outbound proxy.** `NetworkPolicySpec.OutboundProxy` sends a sandbox's web
 egress through an HTTP or HTTPS forward proxy, on create using
 `CreateOptions.NetworkPolicy` or `CreateMacOSOptions.NetworkPolicy`, and

@@ -13,7 +13,7 @@ from .errors import create_error
 from .types import JsonObject, JsonValue, NetworkPolicy, NetworkPolicyInfo, NetworkPolicyInput, OutboundProxy
 
 _INPUT_FIELDS: Final[frozenset[str]] = frozenset(
-    {"block_all", "allow_cidrs", "allow_domains", "outbound_proxy"}
+    {"block_all", "allow_cidrs", "allow_domains", "passthrough_domains", "outbound_proxy"}
 )
 _OUTBOUND_PROXY_FIELDS: Final[frozenset[str]] = frozenset({"url", "credentials_secret"})
 
@@ -76,6 +76,11 @@ def serialize_network_policy_input(value: NetworkPolicyInput) -> JsonObject:
         )
     if block_all is not None:
         body["block_all"] = block_all
+    if "passthrough_domains" in value:
+        body["passthrough_domains"] = _request_string_list(
+            value["passthrough_domains"],
+            field_name="network_policy.passthrough_domains",
+        )
     if "outbound_proxy" in value:
         raw_proxy: object = value["outbound_proxy"]
         body["outbound_proxy"] = None if raw_proxy is None else _serialize_outbound_proxy(raw_proxy)
@@ -160,6 +165,14 @@ def _optional_policy(value: JsonValue, *, field_name: str) -> NetworkPolicy | No
                 payload.get("allow_domains"),
                 field_name=f"{field_name}.allow_domains",
             )
+        ),
+        # The API omits an empty passthrough list; an empty one is read as absent too.
+        passthrough_domains=_tuple_or_none(
+            _optional_response_string_list(
+                payload.get("passthrough_domains"),
+                field_name=f"{field_name}.passthrough_domains",
+            )
+            or None
         ),
         outbound_proxy=_optional_outbound_proxy(
             payload.get("outbound_proxy"),

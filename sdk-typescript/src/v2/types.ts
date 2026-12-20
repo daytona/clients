@@ -395,6 +395,15 @@ export interface NetworkPolicyInput {
   readonly blockAll?: boolean | null
   readonly allowCidrs?: readonly string[]
   readonly allowDomains?: readonly string[] | null
+  /**
+   * Domains whose TCP 443 connections are forwarded by SNI without TLS
+   * termination, so the client sees the upstream's own certificate (for
+   * certificate pinning, mTLS and HTTP/2). Each entry must also be an entry
+   * of `allowDomains`. Secrets are never substituted on these connections:
+   * the API refuses an entry that a bound secret's `allowedDomains` cover.
+   * An empty list is the same as omitting it.
+   */
+  readonly passthroughDomains?: readonly string[]
   /** Sends web egress through a forward proxy. `null` sends an explicit "not proxied". */
   readonly outboundProxy?: OutboundProxyInput | null
 }
@@ -431,6 +440,8 @@ export interface NetworkPolicy {
   readonly blockAll: boolean
   readonly allowCidrs: readonly string[]
   readonly allowDomains?: readonly string[]
+  /** Domains forwarded without TLS termination; absent when there are none. */
+  readonly passthroughDomains?: readonly string[]
   /** Absent when egress is not proxied. */
   readonly outboundProxy?: OutboundProxy
 }

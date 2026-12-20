@@ -584,9 +584,21 @@ class OutboundProxyInput(TypedDict):
 
 
 class NetworkPolicyInput(TypedDict, total=False):
+    """A network-policy request.
+
+    ``passthrough_domains`` lists domains whose TCP 443 connections are
+    forwarded by SNI without TLS termination, so the client sees the
+    upstream's own certificate (for certificate pinning, mTLS and HTTP/2).
+    Each entry must also be an entry of ``allow_domains``. Secrets are never
+    substituted on these connections: the API refuses an entry that a bound
+    secret's ``allowed_domains`` cover. An empty list is the same as omitting
+    it.
+    """
+
     block_all: bool | None
     allow_cidrs: Sequence[str]
     allow_domains: Optional[Sequence[str]]
+    passthrough_domains: Sequence[str]
     outbound_proxy: Optional[OutboundProxyInput]
 
 
@@ -608,6 +620,8 @@ class NetworkPolicy:
     block_all: bool = False
     allow_cidrs: tuple[str, ...] = ()
     allow_domains: Optional[tuple[str, ...]] = None
+    # Domains forwarded without TLS termination; None when there are none.
+    passthrough_domains: Optional[tuple[str, ...]] = None
     # None when egress is not proxied.
     outbound_proxy: Optional[OutboundProxy] = None
 

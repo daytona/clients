@@ -569,7 +569,14 @@ one image's id and another image's name is ambiguous: `list_builds` and
   `allow_domains` — `allow_domains=[]` resolves no tenant name (a domain list,
   even an empty one, also denies TCP 80/443 to `allow_cidrs` unless the name is
   listed); `block_all=True` with no allow list refuses every lookup except
-  platform-managed names. `outbound_proxy={"url": ..., "credentials_secret": ...}`
+  platform-managed names. `passthrough_domains` lists entries of
+  `allow_domains` whose TCP 443 connections are forwarded by SNI without TLS
+  termination, so the client sees the upstream's own certificate (for
+  certificate pinning, mTLS and HTTP/2). Secrets are never substituted on
+  those connections: the API refuses (400) an entry that is not in
+  `allow_domains` or that a bound secret's `allowed_domains` cover. An empty
+  list is the same as omitting it, and the policy reads it back as
+  `passthrough_domains`, `None` when there are none. `outbound_proxy={"url": ..., "credentials_secret": ...}`
   (`OutboundProxyInput`) sends the sandbox's web egress through an HTTP or
   HTTPS forward proxy on create and on `update_network_policy`;
   `credentials_secret` names a project secret holding `username:password`
