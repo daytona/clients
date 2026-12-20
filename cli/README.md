@@ -331,8 +331,8 @@ or turned into a link or FIFO while the directory is archived fails the command 
 keep the directory unchanged until the command finishes. An entry that is not
 a regular file, directory or symbolic link when the walk lists it (a FIFO, a
 socket, a device) fails with `unsupported entry <path>`. A `sandbox cp -r`
-upload whose source is a symbolic link to a directory copies that
-directory's content, as `cp -r` does; only the source link itself is
+upload whose source is a symbolic link (or, on Windows, a junction) to a
+directory copies that directory's content, as `cp -r` does; only the source link itself is
 followed, and links inside the directory are copied as links, under the
 same rule as any other link: one whose target is absolute, volume-qualified
 or parent-relative (`..`) fails the upload.
