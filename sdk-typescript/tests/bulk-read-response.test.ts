@@ -109,6 +109,11 @@ describe('a bulk download response', () => {
     expect(texts(parse(response([file('\\a\\b', 'one'), file('\\a\\b', 'two')]), ['/a/b', '\\a\\b']).files)).toEqual({ '\\a\\b': 'one', '/a/b': 'two' })
   })
 
+  it('reads a part with a long header name', () => {
+    const headers = `${'X'.repeat(500_000)}: y\r\nContent-Disposition: form-data; name="file"; filename="/a"\r\n\r\n`
+    expect(texts(parse(`--${BOUNDARY}\r\n${headers}one\r\n--${BOUNDARY}--\r\n`, ['/a']).files)).toEqual({ '/a': 'one' })
+  })
+
   // Shared with the Python and Go suites (sdk-python/tests/fixtures/bulk-read-part-headers.json).
   it.each(partHeaderCases.cases.map((entry) => [entry.name, entry] as const))('reads the part headers with %s as in every SDK', (_name, entry) => {
     const headers = 'latin1' in entry && entry.latin1 ? Uint8Array.from(entry.headers, (char) => char.charCodeAt(0)) : encoder.encode(entry.headers)

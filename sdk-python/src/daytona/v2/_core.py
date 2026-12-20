@@ -151,7 +151,8 @@ MultipartPart = Tuple[Optional[str], Union[str, bytes]]
 DAYTONA_FILE_BOUNDARY = "DAYTONA-FILE-BOUNDARY"
 _MULTIPART_BOUNDARY_RE = re.compile(r'\bboundary\s*=\s*(?:"([^"]+)"|([^;]+))', re.IGNORECASE)
 _MIME_TSPECIALS = '()<>@,;:\\"/[]?='
-_MIME_SPACE = " \t\r\n\v\f"
+# Go's unicode.IsSpace: what its mime package trims around parameters.
+_MIME_SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 ModelT = TypeVar("ModelT")
 
 
@@ -3271,11 +3272,13 @@ def _content_disposition_filename(params: Mapping[str, str]) -> Optional[str]:
     encoded = params.get("filename*")
     if encoded is None:
         return params.get("filename")
-    if not encoded.lower().startswith("utf-8''"):
+    # RFC 5987: charset'language'value; any language tag is accepted.
+    fields = encoded.split("'", 2)
+    if len(fields) != 3 or fields[0].lower() != "utf-8":
         raise create_error(
             "expected bulk download file part: filename* must use UTF-8", 400, "BAD_REQUEST", "SDK"
         )
-    encoded = encoded[len("utf-8''") :]
+    encoded = fields[2]
     # Bad percent-encoding or invalid UTF-8 is malformed, as in the TypeScript and Go SDKs.
     try:
         if re.search(r"%(?![0-9A-Fa-f]{2})", encoded):

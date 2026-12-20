@@ -147,6 +147,12 @@ _REFUSED_MESSAGES = {
 }
 
 
+def test_a_long_header_name_is_read() -> None:
+    headers = "X" * 500_000 + ': y\r\nContent-Disposition: form-data; name="file"; filename="/a"\r\n\r\n'
+    body = f"--{BOUNDARY}\r\n{headers}one\r\n--{BOUNDARY}--\r\n".encode()
+    assert _parse(body, ["/a"]).files == {"/a": b"one"}
+
+
 @pytest.mark.parametrize("case", _PART_HEADER_CASES, ids=[case["name"] for case in _PART_HEADER_CASES])
 def test_part_headers_are_read_as_in_every_sdk(case: dict[str, Any]) -> None:
     """Shared with the TypeScript and Go suites (fixtures/bulk-read-part-headers.json)."""

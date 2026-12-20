@@ -72,6 +72,21 @@
       "path": "/a"
     },
     {
+      "name": "a language tag in filename*",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename*=utf-8'en'%2Fa\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "no-break spaces around parameters",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\" \r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "a next-line character before a parameter",
+      "headers": "Content-Disposition: form-data;name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a"
+    },
+    {
       "name": "no name parameter",
       "headers": "Content-Disposition: form-data; filename=\"/a\"\r\n\r\n",
       "path": "/a",
@@ -185,6 +200,18 @@
       "path": "/a",
       "refused": "disposition",
       "latin1": true
+    },
+    {
+      "name": "a byte-order mark before a parameter",
+      "headers": "Content-Disposition: form-data;﻿name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "filename* without its language field",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename*=utf-8'%2Fa\r\n\r\n",
+      "path": "/a",
+      "refused": "filename"
     },
     {
       "name": "filename* in another charset",

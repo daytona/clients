@@ -231,6 +231,13 @@ func TestParseFileMultipart_whenPartHeaders_readsThemAsEverySDK(t *testing.T) {
 	}
 }
 
+func TestParseFileMultipart_whenHeaderNameIsLong_readsThePart(t *testing.T) {
+	headers := strings.Repeat("X", 500_000) + ": y\r\nContent-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\n\r\n"
+	result, err := parseFileMultipart([]byte("--B\r\n"+headers+"one\r\n--B--\r\n"), bulkContentType, []string{"/a"})
+	require.NoError(t, err)
+	require.Equal(t, map[string]string{"/a": "one"}, bulkTexts(result.Files))
+}
+
 func TestReadMany_asksForEachPathOnceAndChecksTheResponse(t *testing.T) {
 	// Given a response with a part for a path that was not requested.
 	fake := newFakeServer(t, map[string]http.HandlerFunc{"POST /files/bulk-download": func(w http.ResponseWriter, _ *http.Request) {

@@ -6,6 +6,7 @@ package daytona
 import (
 	"net/url"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -15,7 +16,6 @@ import (
 
 const (
 	mimeTSpecials = `()<>@,;:\"/[]?=`
-	mimeSpace     = " \t\r\n\v\f"
 )
 
 func invalidDisposition() *Error {
@@ -70,21 +70,21 @@ func dispositionParams(header string) (map[string]string, error) {
 	}
 	params := make(map[string]string)
 	text := header[len(base):]
-	for strings.TrimLeft(text, mimeSpace) != "" {
-		text = strings.TrimLeft(text, mimeSpace)
+	for strings.TrimLeftFunc(text, unicode.IsSpace) != "" {
+		text = strings.TrimLeftFunc(text, unicode.IsSpace)
 		if !strings.HasPrefix(text, ";") {
 			return nil, invalidDisposition()
 		}
-		text = strings.TrimLeft(text[1:], mimeSpace)
+		text = strings.TrimLeftFunc(text[1:], unicode.IsSpace)
 		if text == "" {
 			break
 		}
 		name, afterName := mimeToken(text)
-		text = strings.TrimLeft(afterName, mimeSpace)
+		text = strings.TrimLeftFunc(afterName, unicode.IsSpace)
 		if name == "" || !strings.HasPrefix(text, "=") {
 			return nil, invalidDisposition()
 		}
-		value, afterValue, ok := mimeValue(strings.TrimLeft(text[1:], mimeSpace))
+		value, afterValue, ok := mimeValue(strings.TrimLeftFunc(text[1:], unicode.IsSpace))
 		if !ok {
 			return nil, invalidDisposition()
 		}
@@ -103,7 +103,7 @@ func dispositionParams(header string) (map[string]string, error) {
 
 // validDispositionType reports whether base is one token, or two joined by a slash.
 func validDispositionType(base string) bool {
-	disposition, rest := mimeToken(strings.Trim(base, mimeSpace))
+	disposition, rest := mimeToken(strings.TrimFunc(base, unicode.IsSpace))
 	if strings.HasPrefix(rest, "/") {
 		subtype, after := mimeToken(rest[1:])
 		rest = after
@@ -125,10 +125,12 @@ func filePartName(params map[string]string) (string, error) {
 		}
 		return filename, nil
 	}
-	if !strings.HasPrefix(strings.ToLower(raw), "utf-8''") {
+	// RFC 5987: charset'language'value; any language tag is accepted.
+	fields := strings.SplitN(raw, "'", 3)
+	if len(fields) != 3 || !strings.EqualFold(fields[0], "utf-8") {
 		return "", badRequest("expected bulk download file part: filename* must use UTF-8")
 	}
-	decoded, err := url.PathUnescape(raw[len("utf-8''"):])
+	decoded, err := url.PathUnescape(fields[2])
 	if err != nil || !utf8.ValidString(decoded) {
 		return "", badRequest("expected bulk download file part: filename* is not valid percent-encoded UTF-8")
 	}

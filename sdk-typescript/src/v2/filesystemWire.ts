@@ -221,7 +221,7 @@ function readPartHeaders(body: Uint8Array, start: number): readonly [ReadonlyMap
     if (name.length === 0 || name.some((byte) => !HEADER_NAME_BYTES.has(byte) && byte !== 0x20)) throw invalidHeaders()
     if (value.some((byte) => (byte < 0x20 && byte !== 0x09) || byte === 0x7f)) throw invalidHeaders()
     // A name with a space is kept as it is, so it never matches a known header.
-    const key = String.fromCharCode(...name)
+    const key = BODY_DECODER.decode(name)
     const normalized = key.includes(' ') ? key : key.toLowerCase()
     if (!headers.has(normalized)) {
       let skip = 0
@@ -243,7 +243,10 @@ function headerText(value: Uint8Array | undefined): string {
 }
 
 const MIME_TSPECIALS = '()<>@,;:\\"/[]?='
-const MIME_SPACE = /^[ \t\r\n\v\f]+/
+// Go's unicode.IsSpace: what its mime package trims around parameters.
+const MIME_SPACE_CLASS = '[\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]'
+const MIME_SPACE = new RegExp(`^${MIME_SPACE_CLASS}+`)
+const MIME_SPACE_END = new RegExp(`${MIME_SPACE_CLASS}+$`)
 
 function invalidDisposition(): DaytonaError {
   return createDaytonaError('invalid multipart content disposition', 400, 'BAD_REQUEST', 'SDK')
@@ -290,7 +293,7 @@ function mimeValue(text: string): readonly [string, string] | undefined {
 function contentDispositionParams(header: string): Map<string, string> {
   const semicolon = header.indexOf(';')
   const base = semicolon < 0 ? header : header.slice(0, semicolon)
-  let [disposition, rest] = mimeToken(trimMimeSpace(base).replace(/[ \t\r\n\v\f]+$/, ''))
+  let [disposition, rest] = mimeToken(trimMimeSpace(base).replace(MIME_SPACE_END, ''))
   if (rest.startsWith('/')) {
     const [subtype, after] = mimeToken(rest.slice(1))
     rest = subtype === '' ? '/' : after
@@ -324,11 +327,14 @@ function contentDispositionParams(header: string): Map<string, string> {
 function contentDispositionFilename(params: ReadonlyMap<string, string>): string | undefined {
   const raw = params.get('filename*')
   if (raw === undefined) return params.get('filename')
-  if (!raw.toLowerCase().startsWith("utf-8''")) {
+  // RFC 5987: charset'language'value; any language tag is accepted.
+  const charsetEnd = raw.indexOf("'")
+  const languageEnd = charsetEnd < 0 ? -1 : raw.indexOf("'", charsetEnd + 1)
+  if (languageEnd < 0 || raw.slice(0, charsetEnd).toLowerCase() !== 'utf-8') {
     throw malformedResponse('bulk download file part: filename* must use UTF-8')
   }
   try {
-    return decodeURIComponent(raw.slice("utf-8''".length))
+    return decodeURIComponent(raw.slice(languageEnd + 1))
   } catch {
     // Bad percent-encoding or invalid UTF-8: malformed, as in the Python and Go SDKs.
     throw malformedResponse('bulk download file part: filename* is not valid percent-encoded UTF-8')
