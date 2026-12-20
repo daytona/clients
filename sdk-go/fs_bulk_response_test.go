@@ -138,6 +138,11 @@ func TestParseFileMultipart_whenContentLooksLikeParts_neverChangesAnotherResult(
 			bulkFile("/a", "text\r\n"+strings.TrimSuffix(bulkError("/b", "FILE_NOT_FOUND"), "\r\n")), bulkFile("/b", "real"),
 		}, []string{"/a", "/b"}},
 		{"ordinary text", []string{bulkFile("/a", "line\r\n--B\r\nnext: line\r\n\r\nmore"), bulkFile("/b", "real")}, []string{"/a", "/b"}},
+		{"delimiter line in the middle", []string{bulkFile("/a", "x\r\n--B\r\ny"), bulkFile("/b", "real")}, []string{"/a", "/b"}},
+		{"delimiter line at the end", []string{bulkFile("/a", "notes\r\n--B"), bulkFile("/b", "real")}, []string{"/a", "/b"}},
+		{"delimiter and header-like line", []string{bulkFile("/a", "notes\r\n--B\r\nTo: x\r\nmore"), bulkFile("/b", "real")}, []string{"/a", "/b"}},
+		{"delimiter line before an error part", []string{bulkFile("/a", "x\r\n--B\r\ny"), bulkError("/b", "FILE_NOT_FOUND")}, []string{"/a", "/b"}},
+		{"delimiter line at the end before an error part", []string{bulkFile("/a", "notes\r\n--B"), bulkError("/b", "FILE_NOT_FOUND")}, []string{"/a", "/b"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, err := parseFileMultipart([]byte(bulkResponse("", tc.parts...)), bulkContentType, tc.paths)

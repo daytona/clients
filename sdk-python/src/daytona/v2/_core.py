@@ -3137,9 +3137,12 @@ def _multipart_boundary(content_type: Optional[str]) -> str:
 def _parse_multipart_headers(raw_headers: bytes) -> Dict[str, str]:
     headers: Dict[str, str] = {}
     for header_line in raw_headers.decode("latin-1").split("\r\n"):
+        if not header_line:
+            continue
         name, sep, value = header_line.partition(":")
         if not sep:
-            continue
+            # As in Go's reader: a delimiter line inside file content is followed by content, not headers.
+            raise create_error("invalid multipart response headers", 400, "BAD_REQUEST", "SDK")
         headers[name.strip().lower()] = value.strip()
     return headers
 

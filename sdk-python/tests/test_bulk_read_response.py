@@ -154,6 +154,13 @@ _LOOKS_LIKE_PARTS = (
         ),
         # Ordinary text with a delimiter line followed by more text.
         ((_file("/a", b"line\r\n--B\r\nnext: line\r\n\r\nmore"), _file("/b", b"real")), ["/a", "/b"]),
+        # A delimiter line with no blank line after it: in the middle, at the end,
+        # followed by a header-like line, and before an error part.
+        ((_file("/a", b"x\r\n--B\r\ny"), _file("/b", b"real")), ["/a", "/b"]),
+        ((_file("/a", b"notes\r\n--B"), _file("/b", b"real")), ["/a", "/b"]),
+        ((_file("/a", b"notes\r\n--B\r\nTo: x\r\nmore"), _file("/b", b"real")), ["/a", "/b"]),
+        ((_file("/a", b"x\r\n--B\r\ny"), _error("/b")), ["/a", "/b"]),
+        ((_file("/a", b"notes\r\n--B"), _error("/b")), ["/a", "/b"]),
     ],
 )
 def test_file_content_that_looks_like_parts_never_changes_another_result(

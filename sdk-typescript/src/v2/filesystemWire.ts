@@ -166,9 +166,13 @@ function parseMultipartHeaders(rawHeaders: Uint8Array): Record<string, string> {
   // No prototype: a part header named `__proto__` is an ordinary entry.
   const headers = Object.create(null) as Record<string, string>
   for (const line of HEADER_DECODER.decode(rawHeaders).split('\r\n')) {
+    if (line === '') {
+      continue
+    }
     const separator = line.indexOf(':')
     if (separator < 0) {
-      continue
+      // As in Go's reader: a delimiter line inside file content is followed by content, not headers.
+      throw createDaytonaError('invalid multipart response headers', 400, 'BAD_REQUEST', 'SDK')
     }
     headers[line.slice(0, separator).trim().toLowerCase()] = line.slice(separator + 1).trim()
   }

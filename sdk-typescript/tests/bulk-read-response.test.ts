@@ -108,6 +108,11 @@ describe('file content that looks like parts', () => {
     ['as an early closing delimiter', [file('/a', 'text\r\n--B--\r\n'), file('/b', 'real')], ['/a', '/b']],
     ['as an error part for a file that was read', [file('/a', `text\r\n${error('/b').slice(0, -2)}`), file('/b', 'real')], ['/a', '/b']],
     ['as ordinary text with a delimiter line', [file('/a', 'line\r\n--B\r\nnext: line\r\n\r\nmore'), file('/b', 'real')], ['/a', '/b']],
+    ['as a delimiter line in the middle, no blank line after it', [file('/a', 'x\r\n--B\r\ny'), file('/b', 'real')], ['/a', '/b']],
+    ['as a delimiter line at the end', [file('/a', 'notes\r\n--B'), file('/b', 'real')], ['/a', '/b']],
+    ['as a delimiter line and a header-like line', [file('/a', 'notes\r\n--B\r\nTo: x\r\nmore'), file('/b', 'real')], ['/a', '/b']],
+    ['as a delimiter line before an error part', [file('/a', 'x\r\n--B\r\ny'), error('/b')], ['/a', '/b']],
+    ['as a delimiter line at the end before an error part', [file('/a', 'notes\r\n--B'), error('/b')], ['/a', '/b']],
   ])('%s never changes another result', (_name, parts, paths) => {
     expect(() => parse(response(parts), paths)).toThrow(BadRequestError)
   })
