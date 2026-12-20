@@ -71,6 +71,7 @@ func TestParseFileMultipart_whenResponseDoesNotAnswerRequest_refuses(t *testing.
 		{"no parts", bulkResponse(""), "no part for /a"},
 		{"part after closing", bulkResponse(bulkFile("/c", "x"), bulkFile("/a", "one"), bulkFile("/b", "two")), "data after the closing delimiter"},
 		{"bytes after closing", bulkResponse("x", bulkFile("/a", "one"), bulkFile("/b", "two")), "data after the closing delimiter"},
+		{"text after closing on its line", bulkFile("/a", "one") + bulkFile("/b", "two") + "--B-- x", "closing delimiter"},
 		{"part without a name", bulkResponse("", bulkFile("/a", "one"), "--B\r\nX-Other: 1\r\n\r\nrest\r\n", bulkFile("/b", "two")), "part without a name"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
