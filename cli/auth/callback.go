@@ -49,15 +49,16 @@ callback is accepted only from that browser: the state alone does not complete t
 A callback that arrives while a start request is still being handled waits for it. When the
 start URL is loaded again by a browser without the cookie, the login fails, since it can
 no longer tell which of the two browsers is the user's; when that happens after the
-callback, Conflict reports it before the tokens are saved. On Linux, requests from a socket
-that another local user owns are refused (see refusePeer).
+callback, Conflict reports it before the tokens are saved. The server cannot tell a browser
+from any other HTTP client: whichever client loads the start URL first gets the cookie and
+the authorization URL. On Linux, where the socket tables can be read, requests from a socket
+that another local user owns are refused (see refusePeer); where they cannot, or do not
+list the client, the cookie binding alone applies.
 
 Each loopback listener serves at most maxLoginConnections connections at a time, without
 keep-alive, so a flood of connections from another process cannot exhaust this process's
-file descriptors. Another local process cannot complete the login, but it can make it fail
-or wait: a flood keeps the browser from being served while it lasts, and a request whose
-owner the socket tables do not list (or any request where there is no owner lookup) that
-binds first makes the user's browser a second one. The user then runs the login again.
+file descriptors. A flood can still keep the browser from being served while it lasts, so
+the login fails or waits, and the user runs it again.
 
 A callback with the wrong state, or from another browser, is refused and the server keeps
 waiting. The first accepted callback ends the login, with its code or with the provider's
@@ -168,7 +169,7 @@ func (s *CallbackServer) Conflict() error {
 	if !s.conflict {
 		return nil
 	}
-	return fmt.Errorf("the sign-in link was also opened in another browser, so the login was not saved; run '%s login' again", internal.BinaryName)
+	return fmt.Errorf("the sign-in link was also opened in another browser, so the login was not saved; run '%s login' again, or log in with an API key: %s login --api-key", internal.BinaryName, internal.BinaryName)
 }
 
 // Close stops the server. Shutdown lets in-flight responses, such as the success page,
@@ -212,7 +213,7 @@ func (s *CallbackServer) serveStart(w http.ResponseWriter, r *http.Request) {
 			s.conflict = true
 			s.mu.Unlock()
 			http.Error(w, "This sign-in link was already opened in another browser (or this browser blocks cookies for localhost). Return to the terminal and run the login again, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusConflict)
-			s.deliver(callbackResult{err: fmt.Errorf("the sign-in link was opened in another browser before this one; run '%s login' again", internal.BinaryName)})
+			s.deliver(callbackResult{err: fmt.Errorf("the sign-in link was opened in another browser before this one; run '%s login' again, or log in with an API key: %s login --api-key", internal.BinaryName, internal.BinaryName)})
 			return
 		}
 		http.Redirect(w, r, s.authURL, http.StatusFound)
@@ -227,13 +228,8 @@ func (s *CallbackServer) serveStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not start the login. Return to the terminal and run the login again.", http.StatusInternalServerError)
 		return
 	}
-	// The whole response is its header, without a body, so a browser that closes the
-	// connection after reading it leaves nothing unread and closes it normally (FIN), which
-	// the check after the response accepts; a reset there means it was not read.
 	http.SetCookie(w, &http.Cookie{Name: s.cookieName, Value: binding, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	w.Header().Set("Location", s.authURL)
-	w.Header().Set("Content-Length", "0")
-	w.WriteHeader(http.StatusFound)
+	http.Redirect(w, r, s.authURL, http.StatusFound)
 	if err := http.NewResponseController(w).Flush(); err != nil || !s.clientConnected(r, true) {
 		return
 	}

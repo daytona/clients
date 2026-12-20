@@ -437,9 +437,11 @@ func TestLimitListenerServesAtMostItsLimitAtATime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := listener.Accept(); err != nil {
+	second, err := listener.Accept()
+	if err != nil {
 		t.Fatal(err)
 	}
+	defer second.Close()
 
 	// When a third connection is waiting.
 	accepted := make(chan error, 1)

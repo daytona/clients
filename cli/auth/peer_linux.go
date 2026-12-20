@@ -83,25 +83,28 @@ func peerUIDFromTables(tables []io.Reader, remoteAddr, localAddr string) (int, b
 		return 0, false, fmt.Errorf("unexpected server address %q", localAddr)
 	}
 
+	// Every table is read to its end before a match counts: on a read error the scanner still
+	// returns the partial last line, whose owner field may be cut short.
+	uid, listed := 0, false
 	for _, table := range tables {
 		scanner := bufio.NewScanner(table)
 		for scanner.Scan() {
 			fields := strings.Fields(scanner.Text())
 			// sl local_address rem_address st tx_queue:rx_queue tr:tm->when retrnsmt uid ...
-			if len(fields) < 8 || !procNetAddrIs(fields[1], clientIP, clientPort) || !procNetAddrIs(fields[2], serverIP, serverPort) {
+			if listed || len(fields) < 8 || !procNetAddrIs(fields[1], clientIP, clientPort) || !procNetAddrIs(fields[2], serverIP, serverPort) {
 				continue
 			}
-			uid, err := strconv.Atoi(fields[7])
+			owner, err := strconv.Atoi(fields[7])
 			if err != nil {
 				return 0, false, fmt.Errorf("unexpected socket owner %q", fields[7])
 			}
-			return uid, true, nil
+			uid, listed = owner, true
 		}
 		if err := scanner.Err(); err != nil {
 			return 0, false, err
 		}
 	}
-	return 0, false, nil
+	return uid, listed, nil
 }
 
 func splitAddr(addr string) (net.IP, uint16, bool) {

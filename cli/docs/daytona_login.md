@@ -7,10 +7,12 @@ Log in to Daytona
 Log in to Daytona with your browser or with an API key.
 
 The browser login opens (and prints) a one-time sign-in link on localhost that sends
-the browser on to the sign-in page. The login completes only in the browser that opened
-the link first. Another process on this machine cannot complete the login, but it can
-make it fail or wait; run the login again then. On a remote machine that your browser
-cannot reach on localhost, use --api-key.
+the browser on to the sign-in page. The login can be completed only with the cookie that
+the link gives to the first client that opens it; if the link is opened again without
+that cookie, the login stops and saves nothing. On Linux, where the system's socket
+tables can be read, requests from other users' processes are refused. Another process
+can still make the login fail or wait; run the login again then, or use --api-key. On a
+remote machine that your browser cannot reach on localhost, use --api-key.
 
 ```
 daytona login [flags]

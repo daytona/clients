@@ -24,10 +24,8 @@ const procNetHeader = "  sl  local_address rem_address   st tx_queue rx_queue tr
 
 // procNetAddr spells ip:port as this host's kernel does in /proc/net/tcp and tcp6: 32-bit
 // words in the host's byte order, and the port in big-endian hex.
+// A 4-byte IP is spelled as in tcp, a 16-byte one (also IPv4-mapped) as in tcp6.
 func procNetAddr(ip net.IP, port uint16) string {
-	if v4 := ip.To4(); v4 != nil {
-		ip = v4
-	}
 	var b strings.Builder
 	for i := 0; i < len(ip); i += 4 {
 		fmt.Fprintf(&b, "%08X", binary.NativeEndian.Uint32(ip[i:]))
@@ -93,7 +91,7 @@ func TestProcNetAddrIsReadsOnlyTheHostByteOrder(t *testing.T) {
 	if procNetAddrIs("0100007F:1F90", loopback, 8080) == procNetAddrIs("7F000001:1F90", loopback, 8080) {
 		t.Error("both byte orders matched, or neither did")
 	}
-	if !procNetAddrIs(procNetAddr(loopback, 8080), loopback, 8080) {
+	if !procNetAddrIs(procNetAddr(loopback.To4(), 8080), loopback, 8080) {
 		t.Error("the host's spelling did not match")
 	}
 }
@@ -124,21 +122,27 @@ func TestLoopbackPeerUIDIsTheCurrentUserForOwnConnections(t *testing.T) {
 		name     string
 		listen   string
 		family   int
+		table    string
 		sockaddr func(port int) syscall.Sockaddr
 	}{
-		{"IPv4 socket to 127.0.0.1", "127.0.0.1", syscall.AF_INET, func(port int) syscall.Sockaddr {
+		{"IPv4 socket to 127.0.0.1", "127.0.0.1", syscall.AF_INET, "/proc/net/tcp", func(port int) syscall.Sockaddr {
 			return &syscall.SockaddrInet4{Port: port, Addr: [4]byte{127, 0, 0, 1}}
 		}},
-		{"IPv6 socket to ::ffff:127.0.0.1", "127.0.0.1", syscall.AF_INET6, func(port int) syscall.Sockaddr {
+		{"IPv6 socket to ::ffff:127.0.0.1", "127.0.0.1", syscall.AF_INET6, "/proc/net/tcp6", func(port int) syscall.Sockaddr {
 			return &syscall.SockaddrInet6{Port: port, Addr: [16]byte{10: 0xff, 11: 0xff, 12: 127, 15: 1}}
 		}},
-		{"IPv6 socket to ::1", "::1", syscall.AF_INET6, func(port int) syscall.Sockaddr {
+		{"IPv6 socket to ::1", "::1", syscall.AF_INET6, "/proc/net/tcp6", func(port int) syscall.Sockaddr {
 			return &syscall.SockaddrInet6{Port: port, Addr: [16]byte{15: 1}}
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.listen == "::1" && !ipv6LoopbackAvailable() {
 				t.Skip("this host has no IPv6 loopback")
+			}
+			// The tables the login would read on this host.
+			tables := peerTables()
+			if !slices.Contains(tables, tc.table) {
+				t.Skipf("%s cannot be read here", tc.table)
 			}
 			// Given a loopback connection this process opened.
 			listener, err := net.Listen("tcp", net.JoinHostPort(tc.listen, "0"))
@@ -155,7 +159,7 @@ func TestLoopbackPeerUIDIsTheCurrentUserForOwnConnections(t *testing.T) {
 			defer server.Close()
 
 			// When the owner of its client socket is looked up.
-			uid, known, err := loopbackPeerUID(procNetTables, server.RemoteAddr().String(), server.LocalAddr().String())
+			uid, known, err := loopbackPeerUID(tables, server.RemoteAddr().String(), server.LocalAddr().String())
 
 			// Then it is found, and it is this process's user.
 			if err != nil || !known || uid != os.Getuid() {
@@ -266,6 +270,31 @@ func TestLoopbackPeerUIDReportsATableItCannotRead(t *testing.T) {
 	// Then the lookup fails instead of reporting the client as not listed.
 	if !errors.Is(openErr, syscall.EMFILE) || !errors.Is(readErr, syscall.EIO) {
 		t.Errorf("errors = %v, %v; want EMFILE and EIO", openErr, readErr)
+	}
+}
+
+func TestPeerUIDFromTablesFailsWhenAReadFailsAfterTheMatchingRow(t *testing.T) {
+	loopback := net.IPv4(127, 0, 0, 1).To4()
+	row := procNetRow(procNetAddr(loopback, 40000), procNetAddr(loopback, 8080), 10001)
+	for name, tables := range map[string][]string{
+		// The read fails partway through the owner field: "10001" is cut to "1000".
+		"cut in the matching row": {procNetHeader + "\n" + row[:strings.Index(row, "10001")+4]},
+		"after the matching row":  {procNetHeader + "\n" + row + "\n"},
+		"in a later table":        {procNetHeader + "\n" + row + "\n", procNetHeader + "\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			readers := make([]io.Reader, len(tables))
+			for i, table := range tables {
+				readers[i] = strings.NewReader(table)
+			}
+			readers[len(readers)-1] = failingReader{readers[len(readers)-1]}
+
+			uid, listed, err := peerUIDFromTables(readers, "127.0.0.1:40000", "127.0.0.1:8080")
+
+			if !errors.Is(err, syscall.EIO) {
+				t.Errorf("lookup = %d, %v, %v; want EIO", uid, listed, err)
+			}
+		})
 	}
 }
 
