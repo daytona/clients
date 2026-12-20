@@ -330,7 +330,16 @@ or turned into a link or FIFO while the directory is archived fails the command 
 `<path> changed while the directory was being archived`;
 keep the directory unchanged until the command finishes. An entry that is not
 a regular file, directory or symbolic link when the walk lists it (a FIFO, a
-socket, a device) fails with `unsupported entry <path>`.
+socket, a device) fails with `unsupported entry <path>`. A `sandbox cp -r`
+upload whose source is a symbolic link to a directory copies that
+directory's content, as `cp -r` does; only the source link itself is
+followed, and links inside the directory are copied as links.
+
+A `sandbox cp -r` download sets the permission bits recorded in the archive on
+the local directories it creates, once their content is written (so a
+read-only directory in the sandbox does not stop the copy), and leaves the
+mode of local directories that already exist unchanged, at any depth; files
+it writes get their recorded bits.
 
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import
