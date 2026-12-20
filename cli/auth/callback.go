@@ -45,8 +45,8 @@ appear in a process command line. The first request for the start URL whose resp
 reaches a connected client binds the login to that browser with a cookie and redirects it
 to the authorization URL; a request whose client is gone (it reset the connection, or gave
 up while waiting) binds nothing, so it cannot make the user's browser a second one. A
-callback is
-accepted only from that browser: the state alone does not complete the login. When the
+callback is accepted only from that browser: the state alone does not complete the login.
+A callback that arrives while a start request is still being handled waits for it. When the
 start URL is loaded again by a browser without the cookie, the login fails, since it can
 no longer tell which of the two browsers is the user's; when that happens after the
 callback, Conflict reports it before the tokens are saved. On Linux, requests from a socket
@@ -227,8 +227,13 @@ func (s *CallbackServer) serveStart(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Could not start the login. Return to the terminal and run the login again.", http.StatusInternalServerError)
 		return
 	}
+	// The whole response is its header, without a body, so a browser that closes the
+	// connection after reading it leaves nothing unread and closes it normally (FIN), which
+	// the check after the response accepts; a reset there means it was not read.
 	http.SetCookie(w, &http.Cookie{Name: s.cookieName, Value: binding, Path: "/", HttpOnly: true, SameSite: http.SameSiteLaxMode})
-	http.Redirect(w, r, s.authURL, http.StatusFound)
+	w.Header().Set("Location", s.authURL)
+	w.Header().Set("Content-Length", "0")
+	w.WriteHeader(http.StatusFound)
 	if err := http.NewResponseController(w).Flush(); err != nil || !s.clientConnected(r, true) {
 		return
 	}
@@ -250,6 +255,10 @@ func (s *CallbackServer) serveCallback(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "State invalid", http.StatusBadRequest)
 		return
 	}
+	// The browser can send the callback as soon as it has the start response, before that
+	// request has committed its binding; wait for it.
+	s.startMu.Lock()
+	s.startMu.Unlock() //nolint:staticcheck // an empty critical section: only waits for an in-flight start
 	if !s.boundBrowser(r) {
 		http.Error(w, "This browser did not start the login (or it blocks cookies for localhost). Return to the terminal and run the login again, or log in with an API key: "+internal.BinaryName+" login --api-key.", http.StatusBadRequest)
 		return

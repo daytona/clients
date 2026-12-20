@@ -825,12 +825,94 @@ func TestCallbackServerDoesNotBindAClientThatResetsAfterTheResponse(t *testing.T
 	gone := newBrowser(t, "127.0.0.1")
 	get(t, gone, server.StartURL())
 
-	// Then the cookie it was sent binds nothing, and the user's browser is the first one.
+	// Then the cookie it was sent binds nothing, before and after the user's browser binds
+	// the login, and the user's browser completes it.
 	if status := callback(t, gone, server, valid("other-code")); status != http.StatusBadRequest {
 		t.Errorf("callback with the unbound cookie = %d, want %d", status, http.StatusBadRequest)
 	}
 	browser := startedBrowser(t, server, "127.0.0.1")
+	if status := callback(t, gone, server, valid("other-code")); status != http.StatusBadRequest {
+		t.Errorf("callback with the unbound cookie after the user bound = %d, want %d", status, http.StatusBadRequest)
+	}
 	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerRefusesAnEmptyCookieBeforeAnyStart(t *testing.T) {
+	// Given a login whose start URL no browser has loaded, so nothing is bound yet.
+	server, outcome := startLogin(t)
+
+	// When a client sends a callback with the state and an empty login cookie.
+	request, err := http.NewRequest(http.MethodGet, callbackAt(server, valid("other-code")), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Cookie", server.cookieName+"=")
+	response, err := newBrowser(t, "127.0.0.1").Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = response.Body.Close()
+
+	// Then it is refused and the login keeps waiting.
+	if response.StatusCode != http.StatusBadRequest {
+		t.Errorf("status = %d, want %d", response.StatusCode, http.StatusBadRequest)
+	}
+	assertStillWaiting(t, outcome)
+}
+
+func TestCallbackServerTreatsAnUnknownConnectionStateAsConnected(t *testing.T) {
+	// Given a host that cannot tell the TCP state of a connection (macOS, Windows).
+	withConnStates(t, 0, 0)
+	server, outcome := startLogin(t)
+
+	// Then the browser that loads the start URL is bound and completes the login.
+	browser := startedBrowser(t, server, "127.0.0.1")
+	callback(t, browser, server, valid("the-code"))
+	assertCode(t, outcome, "the-code")
+}
+
+func TestCallbackServerChecksACallbackOnlyAfterItsStartRequestCommitted(t *testing.T) {
+	// Given the start request's handler is held after its response was sent, until the
+	// browser's callback has reached the server.
+	callbackArrived := make(chan struct{})
+	var lookups atomic.Int32
+	withPeerLookup(t, func() (int, bool, error) {
+		if lookups.Add(1) == 2 {
+			close(callbackArrived)
+		}
+		return os.Getuid(), true, nil
+	})
+	var checks atomic.Int32
+	previous := connState
+	connState = func(net.Conn) (uint8, bool) {
+		if checks.Add(1) == 2 {
+			<-callbackArrived
+		}
+		return tcpEstablished, true
+	}
+	t.Cleanup(func() { connState = previous })
+	server, outcome := startLogin(t)
+	browser := newBrowser(t, "127.0.0.1")
+	started := make(chan error, 1)
+	go func() {
+		response, err := browser.Get(server.StartURL())
+		if err == nil {
+			_ = response.Body.Close()
+		}
+		started <- err
+	}()
+	if err := <-started; err != nil {
+		t.Fatal(err)
+	}
+
+	// When the browser sends the callback at once.
+	status := callback(t, browser, server, valid("the-code"))
+
+	// Then the callback waits for the start request to commit, and completes the login.
+	if status != http.StatusOK {
+		t.Errorf("callback = %d, want %d", status, http.StatusOK)
+	}
 	assertCode(t, outcome, "the-code")
 }
 
