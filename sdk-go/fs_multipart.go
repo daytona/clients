@@ -9,9 +9,7 @@ import (
 	"io"
 	"mime"
 	"mime/multipart"
-	"net/url"
 	"strings"
-	"unicode/utf8"
 )
 
 // parseFileMultipart reads the answer to a bulk download of paths: one file or
@@ -86,15 +84,15 @@ func (p *bulkReadParts) add(disposition string, data []byte) error {
 		// No version of the response has one: file content cut the part short.
 		return bulkReadMismatch("a part without a name")
 	}
-	_, params, err := mime.ParseMediaType(disposition)
+	params, err := dispositionParams(disposition)
 	if err != nil {
-		return badRequest("invalid multipart content disposition")
+		return err
 	}
 	switch params["name"] {
 	case "":
 		return bulkReadMismatch("a part without a name")
 	case "file":
-		filename, nameErr := filePartName(disposition, params)
+		filename, nameErr := filePartName(params)
 		if nameErr != nil {
 			return nameErr
 		}
@@ -218,47 +216,6 @@ func checkNoEpilogue(body []byte, boundary string) error {
 		}
 		return nil
 	}
-}
-
-func filePartName(disposition string, params map[string]string) (string, error) {
-	// mime.ParseMediaType silently ignores invalid RFC 5987 encodings. The SDK
-	// contract rejects them instead; decode this attribute before using fallback.
-	header := disposition + ";"
-	start, quoted := 0, false
-	for i := 0; i < len(header); i++ {
-		if header[i] == '\\' && quoted {
-			i++
-			continue
-		}
-		if header[i] == '"' {
-			quoted = !quoted
-		}
-		if header[i] != ';' || quoted {
-			continue
-		}
-		parameter := header[start:i]
-		start = i + 1
-		name, value, found := strings.Cut(strings.TrimSpace(parameter), "=")
-		if found && strings.EqualFold(name, "filename*") {
-			value = strings.Trim(value, "\"")
-			encoded, valid := strings.CutPrefix(strings.ToLower(value), "utf-8''")
-			if !valid {
-				return "", badRequest("multipart filename* must use UTF-8")
-			}
-			// Preserve the original case of the encoded filename.
-			decoded, err := url.PathUnescape(value[len(value)-len(encoded):])
-			if err != nil || !utf8.ValidString(decoded) {
-				return "", badRequest("multipart filename* is not percent-encoded UTF-8")
-			}
-			return decoded, nil
-		}
-	}
-	filename, exists := params["filename"]
-	if !exists {
-		return "", badRequest("multipart file part missing filename")
-	}
-	// Do not call multipart.Part.FileName: it discards directory components.
-	return filename, nil
 }
 
 func parseFileReadError(data []byte) (BulkReadError, error) {

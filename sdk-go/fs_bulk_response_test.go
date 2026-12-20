@@ -5,8 +5,10 @@ package daytona
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
+	"os"
 	"strings"
 	"testing"
 
@@ -176,31 +178,56 @@ func TestParseFileMultipart_whenNamedPartOfOtherKind_skipsIt(t *testing.T) {
 	require.Equal(t, map[string]string{"/a": "one", "/b": "two"}, bulkTexts(result.Files))
 }
 
-func TestParseFileMultipart_whenContentDisposition_readsMIMEParameters(t *testing.T) {
-	for _, tc := range []struct{ disposition, path string }{
-		{`form-data; name=file; filename="/a"`, "/a"},
-		{`FORM-DATA ; Name = "file" ; Filename = "/a"`, "/a"},
-		{`form-data; name="file"; filename="/a\"b"`, `/a"b`},
-		{`form-data; name="file"; filename="/a; name=x"`, "/a; name=x"},
-		{`form-data; name="file"; filename="/x"; filename*=utf-8''%2Fa%20b`, "/a b"},
-		{`form-data; name="file"; filename="/a";`, "/a"},
-	} {
-		part := "--B\r\nContent-Disposition: " + tc.disposition + "\r\n\r\none\r\n"
-		result, err := parseFileMultipart([]byte(bulkResponse("", part)), bulkContentType, []string{tc.path})
-		require.NoError(t, err, tc.disposition)
-		require.Equal(t, map[string]string{tc.path: "one"}, bulkTexts(result.Files), tc.disposition)
+type partHeaderCase struct {
+	Name    string `json:"name"`
+	Headers string `json:"headers"`
+	Path    string `json:"path"`
+	Refused string `json:"refused"`
+	Latin1  bool   `json:"latin1"`
+}
+
+// Go wraps net/textproto's header errors; the other classes match the Python
+// and TypeScript messages.
+var partHeaderRefusals = map[string]string{
+	"unnamed":     "part without a name",
+	"headers":     "malformed multipart response",
+	"disposition": "invalid multipart content disposition",
+	"filename":    "filename",
+}
+
+func TestParseFileMultipart_whenPartHeaders_readsThemAsEverySDK(t *testing.T) {
+	// Shared with the Python and TypeScript suites.
+	data, err := os.ReadFile("../sdk-python/tests/fixtures/bulk-read-part-headers.json")
+	if errors.Is(err, os.ErrNotExist) && os.Getenv("DAYTONA_SDK_GO_REQUIRE_FIXTURES") == "" {
+		t.Skip("shared fixture is absent from the published module")
 	}
-	for _, disposition := range []string{
-		`form-data; filename="/a"`,
-		`form-data; xname="file"; filename="/a"`,
-		`form-data; name="file`,
-		`form-data; name="file"; name="error"; filename="/a"`,
-		`form-data x; name="file"; filename="/a"`,
-		`form-data; name="file"; filename*=iso-8859-1''%E9`,
-	} {
-		part := "--B\r\nContent-Disposition: " + disposition + "\r\n\r\none\r\n"
-		_, err := parseFileMultipart([]byte(bulkResponse("", part)), bulkContentType, []string{"/a"})
-		require.ErrorIs(t, err, ErrBadRequest, disposition)
+	require.NoError(t, err)
+	var fixture struct {
+		Cases []partHeaderCase `json:"cases"`
+	}
+	require.NoError(t, json.Unmarshal(data, &fixture))
+	require.NotEmpty(t, fixture.Cases)
+	for _, tc := range fixture.Cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			headers := []byte(tc.Headers)
+			if tc.Latin1 {
+				headers = headers[:0:0]
+				for _, char := range tc.Headers {
+					headers = append(headers, byte(char))
+				}
+			}
+			body := append(append([]byte("--B\r\n"), headers...), "one\r\n--B--\r\n"...)
+			// When
+			result, parseErr := parseFileMultipart(body, bulkContentType, []string{tc.Path})
+			// Then
+			if tc.Refused == "" {
+				require.NoError(t, parseErr)
+				require.Equal(t, map[string]string{tc.Path: "one"}, bulkTexts(result.Files))
+				return
+			}
+			require.ErrorIs(t, parseErr, ErrBadRequest)
+			require.ErrorContains(t, parseErr, partHeaderRefusals[tc.Refused])
+		})
 	}
 }
 

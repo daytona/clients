@@ -15,6 +15,14 @@ import { FileSystemService } from '../src/v2/FileSystem'
 import { parseBulkReadResult } from '../src/v2/filesystemWire'
 import { HttpTransport } from '../src/v2/http'
 import { INTERNAL } from '../src/v2/internal'
+import partHeaderCases from '../../sdk-python/tests/fixtures/bulk-read-part-headers.json'
+
+const REFUSED_MESSAGES = {
+  unnamed: 'part without a name',
+  headers: 'invalid multipart response headers',
+  disposition: 'invalid multipart content disposition',
+  filename: 'filename',
+} as const
 
 const BOUNDARY = 'B'
 const CONTENT_TYPE = `multipart/form-data; boundary=${BOUNDARY}`
@@ -101,29 +109,17 @@ describe('a bulk download response', () => {
     expect(texts(parse(response([file('\\a\\b', 'one'), file('\\a\\b', 'two')]), ['/a/b', '\\a\\b']).files)).toEqual({ '\\a\\b': 'one', '/a/b': 'two' })
   })
 
-  it.each([
-    ['form-data; name=file; filename="/a"', '/a'],
-    ['FORM-DATA ; Name = "file" ; Filename = "/a"', '/a'],
-    ['form-data; name="file"; filename="/a\\"b"', '/a"b'],
-    ['form-data; name="file"; filename="/a; name=x"', '/a; name=x'],
-    ["form-data; name=\"file\"; filename=\"/x\"; filename*=utf-8''%2Fa%20b", '/a b'],
-    ['form-data; name="file"; filename="/a";', '/a'],
-  ])('reads the Content-Disposition %j as MIME parameters', (disposition, path) => {
-    const part = `--${BOUNDARY}\r\nContent-Disposition: ${disposition}\r\n\r\none\r\n`
-    expect(texts(parse(response([part]), [path]).files)).toEqual({ [path]: 'one' })
-  })
-
-  it.each([
-    ['form-data; filename="/a"', 'part without a name'],
-    ['form-data; xname="file"; filename="/a"', 'part without a name'],
-    ['form-data; name="file', 'invalid multipart content disposition'],
-    ['form-data; name="file"; name="error"; filename="/a"', 'invalid multipart content disposition'],
-    ['form-data x; name="file"; filename="/a"', 'invalid multipart content disposition'],
-    ["form-data; name=\"file\"; filename*=iso-8859-1''%E9", 'filename* must use UTF-8'],
-  ])('refuses the Content-Disposition %j', (disposition, message) => {
-    const part = `--${BOUNDARY}\r\nContent-Disposition: ${disposition}\r\n\r\none\r\n`
-    expect(() => parse(response([part]), ['/a'])).toThrow(expect.objectContaining({
-      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining(message),
+  // Shared with the Python and Go suites (sdk-python/tests/fixtures/bulk-read-part-headers.json).
+  it.each(partHeaderCases.cases.map((entry) => [entry.name, entry] as const))('reads the part headers with %s as in every SDK', (_name, entry) => {
+    const headers = 'latin1' in entry && entry.latin1 ? Uint8Array.from(entry.headers, (char) => char.charCodeAt(0)) : encoder.encode(entry.headers)
+    const body = new Uint8Array([...encoder.encode(`--${BOUNDARY}\r\n`), ...headers, ...encoder.encode(`one\r\n--${BOUNDARY}--\r\n`)])
+    const read = () => parseBulkReadResult(body, [entry.path], CONTENT_TYPE)
+    if (!('refused' in entry)) {
+      expect(texts(read().files)).toEqual({ [entry.path]: 'one' })
+      return
+    }
+    expect(read).toThrow(expect.objectContaining({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining(REFUSED_MESSAGES[entry.refused as keyof typeof REFUSED_MESSAGES]),
     }))
   })
 

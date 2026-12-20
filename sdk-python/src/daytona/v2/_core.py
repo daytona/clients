@@ -2289,7 +2289,11 @@ def parse_bulk_read_result(
     errors: List[BulkReadError] = []
     previous_file: Optional[str] = None
     for headers, body in _parse_multipart(content, _multipart_boundary(content_type)):
-        disposition = headers.get("content-disposition", "")
+        raw_disposition = headers.get("content-disposition", b"")
+        try:
+            disposition = raw_disposition.decode("utf-8")
+        except UnicodeDecodeError:
+            raise _invalid_disposition() from None
         params = _content_disposition_params(disposition) if disposition else {}
         part_name = params.get("name", "")
         if not part_name:
@@ -3103,11 +3107,11 @@ def _find_multipart_delimiter(body: bytes, marker: bytes, start: int) -> int:
     return -1
 
 
-def _parse_multipart(body: bytes, boundary: str) -> List[Tuple[Dict[str, str], bytes]]:
+def _parse_multipart(body: bytes, boundary: str) -> List[Tuple[Dict[str, bytes], bytes]]:
     marker = f"--{boundary}".encode("ascii")
     if not body.startswith(marker):
         raise create_error("invalid multipart response boundary", 400, "BAD_REQUEST", "SDK")
-    parts: List[Tuple[Dict[str, str], bytes]] = []
+    parts: List[Tuple[Dict[str, bytes], bytes]] = []
     position = len(marker)
     while position < len(body):
         if body[position : position + 2] == b"--":
@@ -3118,12 +3122,7 @@ def _parse_multipart(body: bytes, boundary: str) -> List[Tuple[Dict[str, str], b
             return parts
         if body[position : position + 2] != b"\r\n":
             raise create_error("invalid multipart response delimiter", 400, "BAD_REQUEST", "SDK")
-        header_start = position + 2
-        header_end = body.find(b"\r\n\r\n", header_start)
-        if header_end == -1:
-            raise create_error("invalid multipart response headers", 400, "BAD_REQUEST", "SDK")
-        headers = _parse_multipart_headers(body[header_start:header_end])
-        body_start = header_end + 4
+        headers, body_start = _read_part_headers(body, position + 2)
         next_boundary = _find_multipart_delimiter(body, marker, body_start)
         if next_boundary == -1:
             raise create_error("unterminated multipart response", 400, "BAD_REQUEST", "SDK")
@@ -3142,17 +3141,56 @@ def _multipart_boundary(content_type: Optional[str]) -> str:
     return boundary.strip() or DAYTONA_FILE_BOUNDARY
 
 
-def _parse_multipart_headers(raw_headers: bytes) -> Dict[str, str]:
-    headers: Dict[str, str] = {}
-    for header_line in raw_headers.decode("latin-1").split("\r\n"):
-        if not header_line:
-            continue
-        name, sep, value = header_line.partition(":")
-        if not sep:
-            # As in Go's reader: a delimiter line inside file content is followed by content, not headers.
-            raise create_error("invalid multipart response headers", 400, "BAD_REQUEST", "SDK")
-        headers[name.strip().lower()] = value.strip()
-    return headers
+def _invalid_headers() -> DaytonaError:
+    return create_error("invalid multipart response headers", 400, "BAD_REQUEST", "SDK")
+
+
+# Header name bytes Go's net/textproto accepts (RFC 7230 token characters).
+_HEADER_NAME_BYTES = frozenset(
+    b"!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+)
+
+
+def _read_part_headers(body: bytes, start: int) -> Tuple[Dict[str, bytes], int]:
+    """One part's header block from ``start``, read as Go's ``net/textproto``
+    reads it, and the offset of the part's body. Lines end with LF or CRLF; a
+    line that starts with a space or tab continues the one before it; any
+    other line needs a colon (a delimiter line inside file content is followed
+    by content, not headers). Names are case-insensitive, and the first of a
+    repeated header wins."""
+    lines: List[bytes] = []
+    position = start
+    while True:
+        end = body.find(b"\n", position)
+        if end == -1:
+            raise _invalid_headers()
+        line = body[position:end]
+        position = end + 1
+        if line.endswith(b"\r"):
+            line = line[:-1]
+        if not line:
+            break
+        lines.append(line)
+    headers: Dict[str, bytes] = {}
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if line[:1] in (b" ", b"\t") or b":" not in line:
+            raise _invalid_headers()
+        joined = line.strip(b" \t")
+        while index < len(lines) and lines[index][:1] in (b" ", b"\t"):
+            joined += b" " + lines[index].strip(b" \t")
+            index += 1
+        name, _, value = joined.partition(b":")
+        if not name or any(byte not in _HEADER_NAME_BYTES and byte != 0x20 for byte in name):
+            raise _invalid_headers()
+        if any(byte < 0x20 and byte != 0x09 or byte == 0x7F for byte in value):
+            raise _invalid_headers()
+        # A name with a space is kept as it is, so it never matches a known header.
+        key = name.decode("ascii")
+        headers.setdefault(key if " " in key else key.lower(), value.lstrip(b" \t"))
+    return headers, position
 
 
 def _invalid_disposition() -> DaytonaError:
@@ -3192,7 +3230,8 @@ def _mime_value(text: str) -> Optional[Tuple[str, str]]:
 
 def _content_disposition_params(header: str) -> Dict[str, str]:
     """The parameters of a Content-Disposition header (lower-case names), read
-    as Go's ``mime.ParseMediaType`` reads them; ``filename*`` is kept raw."""
+    with the MIME grammar of Go's ``mime`` package, as the TypeScript and Go
+    SDKs read them; ``filename*`` is kept raw."""
     base, _, _ = header.partition(";")
     disposition, rest = _mime_token(base.strip(_MIME_SPACE))
     if rest.startswith("/"):
@@ -3218,6 +3257,10 @@ def _content_disposition_params(header: str) -> Dict[str, str]:
             raise _invalid_disposition()
         value, text = parsed
         name = name.lower()
+        # RFC 2231 forms (name*, name*0, filename*0*) are not sent; only the
+        # RFC 5987 filename* is read, so every SDK reads a header the same way.
+        if "*" in name and name != "filename*":
+            raise _invalid_disposition()
         if params.get(name, value) != value:
             raise _invalid_disposition()
         params[name] = value

@@ -11,7 +11,7 @@ import { nestedDeeperThan } from './jsonDepth.js'
 
 const DAYTONA_FILE_BOUNDARY = 'DAYTONA-FILE-BOUNDARY'
 const MULTIPART_BOUNDARY_RE = /\bboundary\s*=\s*(?:"([^"]+)"|([^;]+))/i
-const HEADER_DECODER = new TextDecoder('latin1')
+const HEADER_DECODER = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true })
 const BODY_DECODER = new TextDecoder()
 const ENCODER = new TextEncoder()
 
@@ -31,7 +31,7 @@ export function parseBulkReadResult(body: Uint8Array, paths: readonly string[], 
   const errors: BulkReadError[] = []
   let previousFile: string | undefined
   for (const part of parseMultipart(body, multipartBoundary(contentType))) {
-    const disposition = part.headers['content-disposition'] ?? ''
+    const disposition = headerText(part.headers.get('content-disposition'))
     const params = disposition === '' ? new Map<string, string>() : contentDispositionParams(disposition)
     const name = params.get('name') ?? ''
     if (name === '') {
@@ -134,12 +134,12 @@ export function copyArrayBuffer(value: Uint8Array): ArrayBuffer {
   return copy.buffer
 }
 
-function parseMultipart(body: Uint8Array, boundary: string): ReadonlyArray<{ readonly headers: Record<string, string>; readonly body: Uint8Array }> {
+function parseMultipart(body: Uint8Array, boundary: string): ReadonlyArray<{ readonly headers: ReadonlyMap<string, Uint8Array>; readonly body: Uint8Array }> {
   const marker = asciiBytes(`--${boundary}`)
   if (!startsWithBytes(body, marker, 0)) {
     throw createDaytonaError('invalid multipart response boundary', 400, 'BAD_REQUEST', 'SDK')
   }
-  const parts: Array<{ readonly headers: Record<string, string>; readonly body: Uint8Array }> = []
+  const parts: Array<{ readonly headers: ReadonlyMap<string, Uint8Array>; readonly body: Uint8Array }> = []
   let position = marker.length
   while (position < body.length) {
     if (startsWithBytes(body, asciiBytes('--'), position)) {
@@ -153,13 +153,7 @@ function parseMultipart(body: Uint8Array, boundary: string): ReadonlyArray<{ rea
     if (!startsWithBytes(body, asciiBytes('\r\n'), position)) {
       throw createDaytonaError('invalid multipart response delimiter', 400, 'BAD_REQUEST', 'SDK')
     }
-    const headerStart = position + 2
-    const headerEnd = indexOfBytes(body, asciiBytes('\r\n\r\n'), headerStart)
-    if (headerEnd < 0) {
-      throw createDaytonaError('invalid multipart response headers', 400, 'BAD_REQUEST', 'SDK')
-    }
-    const headers = parseMultipartHeaders(body.slice(headerStart, headerEnd))
-    const bodyStart = headerEnd + 4
+    const [headers, bodyStart] = readPartHeaders(body, position + 2)
     const nextBoundary = indexOfDelimiter(body, marker, bodyStart)
     if (nextBoundary < 0) {
       throw createDaytonaError('unterminated multipart response', 400, 'BAD_REQUEST', 'SDK')
@@ -170,21 +164,82 @@ function parseMultipart(body: Uint8Array, boundary: string): ReadonlyArray<{ rea
   throw createDaytonaError('unterminated multipart response', 400, 'BAD_REQUEST', 'SDK')
 }
 
-function parseMultipartHeaders(rawHeaders: Uint8Array): Record<string, string> {
-  // No prototype: a part header named `__proto__` is an ordinary entry.
-  const headers = Object.create(null) as Record<string, string>
-  for (const line of HEADER_DECODER.decode(rawHeaders).split('\r\n')) {
-    if (line === '') {
-      continue
-    }
-    const separator = line.indexOf(':')
-    if (separator < 0) {
-      // As in Go's reader: a delimiter line inside file content is followed by content, not headers.
-      throw createDaytonaError('invalid multipart response headers', 400, 'BAD_REQUEST', 'SDK')
-    }
-    headers[line.slice(0, separator).trim().toLowerCase()] = line.slice(separator + 1).trim()
+function invalidHeaders(): DaytonaError {
+  return createDaytonaError('invalid multipart response headers', 400, 'BAD_REQUEST', 'SDK')
+}
+
+// Header name bytes Go's net/textproto accepts (RFC 7230 token characters).
+const HEADER_NAME_BYTES = new Set(asciiBytes("!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"))
+
+function trimSpaceTab(bytes: Uint8Array): Uint8Array {
+  let start = 0
+  let end = bytes.length
+  while (start < end && (bytes[start] === 0x20 || bytes[start] === 0x09)) start += 1
+  while (end > start && (bytes[end - 1] === 0x20 || bytes[end - 1] === 0x09)) end -= 1
+  return bytes.subarray(start, end)
+}
+
+function startsWithSpaceTab(bytes: Uint8Array | undefined): boolean {
+  return bytes !== undefined && (bytes[0] === 0x20 || bytes[0] === 0x09)
+}
+
+/**
+ * One part's header block from `start`, read as Go's `net/textproto` reads
+ * it, and the offset of the part's body. Lines end with LF or CRLF; a line
+ * that starts with a space or tab continues the one before it; any other line
+ * needs a colon (a delimiter line inside file content is followed by content,
+ * not headers). Names are case-insensitive, and the first of a repeated
+ * header wins.
+ */
+function readPartHeaders(body: Uint8Array, start: number): readonly [ReadonlyMap<string, Uint8Array>, number] {
+  const lines: Uint8Array[] = []
+  let position = start
+  for (;;) {
+    const end = body.indexOf(0x0a, position)
+    if (end < 0) throw invalidHeaders()
+    let line = body.subarray(position, end)
+    position = end + 1
+    if (line[line.length - 1] === 0x0d) line = line.subarray(0, line.length - 1)
+    if (line.length === 0) break
+    lines.push(line)
   }
-  return headers
+  const headers = new Map<string, Uint8Array>()
+  for (let index = 0; index < lines.length;) {
+    const line = lines[index]!
+    index += 1
+    if (startsWithSpaceTab(line) || !line.includes(0x3a)) throw invalidHeaders()
+    const pieces = [trimSpaceTab(line)]
+    while (startsWithSpaceTab(lines[index])) {
+      pieces.push(Uint8Array.of(0x20), trimSpaceTab(lines[index]!))
+      index += 1
+    }
+    const joined = new Uint8Array(pieces.reduce((total, piece) => total + piece.length, 0))
+    pieces.reduce((offset, piece) => (joined.set(piece, offset), offset + piece.length), 0)
+    const colon = joined.indexOf(0x3a)
+    const name = joined.subarray(0, colon)
+    const value = joined.subarray(colon + 1)
+    if (name.length === 0 || name.some((byte) => !HEADER_NAME_BYTES.has(byte) && byte !== 0x20)) throw invalidHeaders()
+    if (value.some((byte) => (byte < 0x20 && byte !== 0x09) || byte === 0x7f)) throw invalidHeaders()
+    // A name with a space is kept as it is, so it never matches a known header.
+    const key = String.fromCharCode(...name)
+    const normalized = key.includes(' ') ? key : key.toLowerCase()
+    if (!headers.has(normalized)) {
+      let skip = 0
+      while (value[skip] === 0x20 || value[skip] === 0x09) skip += 1
+      headers.set(normalized, value.subarray(skip))
+    }
+  }
+  return [headers, position]
+}
+
+/** A header value as text; one that is not UTF-8 is refused. */
+function headerText(value: Uint8Array | undefined): string {
+  if (value === undefined) return ''
+  try {
+    return HEADER_DECODER.decode(value)
+  } catch {
+    throw invalidDisposition()
+  }
 }
 
 const MIME_TSPECIALS = '()<>@,;:\\"/[]?='
@@ -228,8 +283,9 @@ function mimeValue(text: string): readonly [string, string] | undefined {
 }
 
 /**
- * The parameters of a Content-Disposition header (lower-case names), read as
- * Go's `mime.ParseMediaType` reads them; `filename*` is kept raw.
+ * The parameters of a Content-Disposition header (lower-case names), read with
+ * the MIME grammar of Go's `mime` package, as the Python and Go SDKs read them;
+ * `filename*` is kept raw.
  */
 function contentDispositionParams(header: string): Map<string, string> {
   const semicolon = header.indexOf(';')
@@ -255,6 +311,9 @@ function contentDispositionParams(header: string): Map<string, string> {
     const [value, afterValue] = parsed
     text = afterValue
     const key = name.toLowerCase()
+    // RFC 2231 forms (name*, name*0, filename*0*) are not sent; only the
+    // RFC 5987 filename* is read, so every SDK reads a header the same way.
+    if (key.includes('*') && key !== 'filename*') throw invalidDisposition()
     const existing = params.get(key)
     if (existing !== undefined && existing !== value) throw invalidDisposition()
     params.set(key, value)

@@ -9,8 +9,10 @@ from __future__ import annotations
 import contextlib
 import http.server
 import json
+import re
 import threading
-from typing import Iterator, List, Sequence
+from pathlib import Path
+from typing import Any, Iterator, List, Sequence
 
 import httpx
 import pytest
@@ -134,37 +136,27 @@ def test_both_spellings_of_a_windows_path_keep_their_own_entries() -> None:
     assert result.files == {"\\a\\b": b"one", "/a/b": b"two"}
 
 
-@pytest.mark.parametrize(
-    ("disposition", "path"),
-    [
-        ('form-data; name=file; filename="/a"', "/a"),
-        ('FORM-DATA ; Name = "file" ; Filename = "/a"', "/a"),
-        ('form-data; name="file"; filename="/a\\"b"', '/a"b'),
-        ('form-data; name="file"; filename="/a; name=x"', "/a; name=x"),
-        ('form-data; name="file"; filename="/x"; filename*=utf-8\'\'%2Fa%20b', "/a b"),
-        ('form-data; name="file"; filename="/a";', "/a"),
-    ],
-)
-def test_content_disposition_parameters_are_parsed_as_mime_parameters(disposition: str, path: str) -> None:
-    part = f"--{BOUNDARY}\r\nContent-Disposition: {disposition}\r\n\r\none\r\n".encode()
-    assert _parse(_response(part), [path]).files == {path: b"one"}
+_PART_HEADER_CASES = json.loads(
+    (Path(__file__).parent / "fixtures/bulk-read-part-headers.json").read_text("utf-8")
+)["cases"]
+_REFUSED_MESSAGES = {
+    "unnamed": "part without a name",
+    "headers": "invalid multipart response headers",
+    "disposition": "invalid multipart content disposition",
+    "filename": "filename",
+}
 
 
-@pytest.mark.parametrize(
-    ("disposition", "message"),
-    [
-        ('form-data; filename="/a"', "part without a name"),
-        ('form-data; xname="file"; filename="/a"', "part without a name"),
-        ('form-data; name="file', "invalid multipart content disposition"),
-        ('form-data; name="file"; name="error"; filename="/a"', "invalid multipart content disposition"),
-        ('form-data x; name="file"; filename="/a"', "invalid multipart content disposition"),
-        ("form-data; name=\"file\"; filename*=iso-8859-1''%E9", "filename\\* must use UTF-8"),
-    ],
-)
-def test_a_malformed_content_disposition_is_refused(disposition: str, message: str) -> None:
-    part = f"--{BOUNDARY}\r\nContent-Disposition: {disposition}\r\n\r\none\r\n".encode()
-    with pytest.raises(BadRequestError, match=message) as info:
-        _parse(_response(part), ["/a"])
+@pytest.mark.parametrize("case", _PART_HEADER_CASES, ids=[case["name"] for case in _PART_HEADER_CASES])
+def test_part_headers_are_read_as_in_every_sdk(case: dict[str, Any]) -> None:
+    """Shared with the TypeScript and Go suites (fixtures/bulk-read-part-headers.json)."""
+    headers = case["headers"].encode("latin-1" if case.get("latin1") else "utf-8")
+    body = f"--{BOUNDARY}\r\n".encode() + headers + f"one\r\n--{BOUNDARY}--\r\n".encode()
+    if "refused" not in case:
+        assert _parse(body, [case["path"]]).files == {case["path"]: b"one"}
+        return
+    with pytest.raises(BadRequestError, match=re.escape(_REFUSED_MESSAGES[case["refused"]])) as info:
+        _parse(body, [case["path"]])
     assert (info.value.status_code, info.value.code, info.value.source) == (400, "BAD_REQUEST", "SDK")
 
 

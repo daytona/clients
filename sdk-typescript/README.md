@@ -1533,7 +1533,8 @@ options.
 backslash spelling is mapped back to it); a file that fails while it is sent
 is in `errors` only. A response that answers a path that was not asked for,
 answers a path twice (other than a file followed by its error), leaves one
-out, or carries data after its end throws `BadRequestError`.
+out, has a part without a name or with malformed headers, or carries data after
+its end throws `BadRequestError`.
 
 `uploadFile(localPath, remotePath, { onProgress, signal, atomic })` and
 `downloadFile(remotePath, localPath, { onProgress, signal })` stream directly

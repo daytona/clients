@@ -470,8 +470,8 @@ export class FileSystemService {
    * sandbox's backslash spelling is mapped back to it). A file that fails while
    * it is sent is in `errors` only. A response that answers a path that was
    * not asked for, answers a path twice (other than a file followed by its
-   * error), leaves one out, or carries data after its end throws
-   * `BadRequestError`.
+   * error), leaves one out, has a part without a name or with malformed
+   * headers, or carries data after its end throws `BadRequestError`.
    */
   public async readMany(paths: readonly string[], options?: ReadManyOptions): Promise<BulkReadResult> {
     const checkedPaths = pathSequence('paths', paths).map((path, index) => sandboxPath(`paths[${index}]`, path))
