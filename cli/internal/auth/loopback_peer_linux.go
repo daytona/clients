@@ -101,25 +101,29 @@ func peerUIDFromTables(tables []io.Reader, remoteAddr string, port int) (int, bo
 		return 0, false, fmt.Errorf("unexpected client address %q", host)
 	}
 	loopback := net.IPv4(127, 0, 0, 1)
+	// Every table is read to its end before a match counts: on a read error
+	// the scanner still returns the partial last line, whose owner field may
+	// be cut short.
+	uid, listed := 0, false
 	for _, table := range tables {
 		scanner := bufio.NewScanner(table)
 		for scanner.Scan() {
 			fields := strings.Fields(scanner.Text())
 			// sl local_address rem_address st tx_queue:rx_queue tr:tm->when retrnsmt uid ...
-			if len(fields) < 8 || !procNetAddrIs(fields[1], ip, uint16(p)) || !procNetAddrIs(fields[2], loopback, uint16(port)) {
+			if listed || len(fields) < 8 || !procNetAddrIs(fields[1], ip, uint16(p)) || !procNetAddrIs(fields[2], loopback, uint16(port)) {
 				continue
 			}
-			uid, err := strconv.Atoi(fields[7])
+			owner, err := strconv.Atoi(fields[7])
 			if err != nil {
 				return 0, false, err
 			}
-			return uid, true, nil
+			uid, listed = owner, true
 		}
 		if err := scanner.Err(); err != nil {
 			return 0, false, err
 		}
 	}
-	return 0, false, nil
+	return uid, listed, nil
 }
 
 // procNetAddrIs reports whether field, an address of /proc/net/tcp or tcp6,

@@ -286,3 +286,39 @@ func TestLoopbackLeavesOutATableWhoseReadIsRefusedAtStart(t *testing.T) {
 		})
 	}
 }
+
+// failAtEnd returns r's content, then fails with EIO instead of io.EOF.
+type failAtEnd struct{ r io.Reader }
+
+func (f failAtEnd) Read(p []byte) (int, error) {
+	n, err := f.r.Read(p)
+	if errors.Is(err, io.EOF) {
+		return n, syscall.EIO
+	}
+	return n, err
+}
+
+func TestPeerUIDFromTablesFailsWhenAReadFailsAfterTheMatchingRow(t *testing.T) {
+	row := procNetRow(40000, 8080, 10001)
+	for name, tables := range map[string][]string{
+		// The read fails partway through the owner field: "10001" is cut to "1000".
+		"cut in the matching row": {procNetHeader + "\n" + row[:strings.Index(row, "10001")+4]},
+		"after the matching row":  {procNetHeader + "\n" + row + "\n"},
+		"in a later table":        {procNetHeader + "\n" + row + "\n", procNetHeader + "\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given socket tables whose last read fails with EIO.
+			readers := make([]io.Reader, len(tables))
+			for i, table := range tables {
+				readers[i] = strings.NewReader(table)
+			}
+			readers[len(readers)-1] = failAtEnd{readers[len(readers)-1]}
+
+			// When the client's owner is looked up.
+			uid, listed, err := peerUIDFromTables(readers, "127.0.0.1:40000", 8080)
+
+			// Then the lookup fails instead of reporting an owner.
+			require.ErrorIs(t, err, syscall.EIO, "lookup = %d, %v", uid, listed)
+		})
+	}
+}
