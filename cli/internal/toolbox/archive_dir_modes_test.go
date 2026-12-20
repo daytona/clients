@@ -47,40 +47,45 @@ func restoreModes(t *testing.T, root string) {
 }
 
 func TestExtractArchive_keepsModeOfExistingDirectories(t *testing.T) {
-	for name, mode := range map[string]int64{"0777": 0o777, "0755": 0o755, "0000": 0o000, "0500": 0o500} {
-		t.Run(name, func(t *testing.T) {
-			// Given a destination whose sub/ and sub/deep/ exist at 0700,
-			// each with a file the archive does not name.
-			dst := t.TempDir()
-			restoreModes(t, dst)
-			for _, dir := range []string{"sub", "sub/deep"} {
-				path := filepath.Join(dst, filepath.FromSlash(dir))
-				require.NoError(t, os.Mkdir(path, 0o700))
-				require.NoError(t, os.Chmod(path, 0o700))
-				require.NoError(t, os.WriteFile(filepath.Join(path, "local.txt"), []byte("local"), 0o600))
-			}
-			stream := writeTar(t,
-				&tar.Header{Name: "sub/", Typeflag: tar.TypeDir, Mode: mode},
-				&tar.Header{Name: "sub/deep/", Typeflag: tar.TypeDir, Mode: mode},
-				&tar.Header{Name: "sub/deep/new.txt", Typeflag: tar.TypeReg, Mode: 0o644, Size: 1},
-				&tar.Header{Name: "sub/new.txt", Typeflag: tar.TypeReg, Mode: 0o644, Size: 1},
-			)
+	// The sandbox's `tar -C dir -cf - .` names entries `./sub/`; other
+	// writers name them `sub/`.
+	for _, prefix := range []string{"./", ""} {
+		for name, mode := range map[string]int64{"0777": 0o777, "0755": 0o755, "0000": 0o000, "0500": 0o500} {
+			t.Run(prefix+"sub "+name, func(t *testing.T) {
+				// Given a destination whose sub/ and sub/deep/ exist at 0700,
+				// each with a file the archive does not name.
+				dst := t.TempDir()
+				restoreModes(t, dst)
+				for _, dir := range []string{"sub", "sub/deep"} {
+					path := filepath.Join(dst, filepath.FromSlash(dir))
+					require.NoError(t, os.Mkdir(path, 0o700))
+					require.NoError(t, os.Chmod(path, 0o700))
+					require.NoError(t, os.WriteFile(filepath.Join(path, "local.txt"), []byte("local"), 0o600))
+				}
+				stream := writeTar(t,
+					&tar.Header{Name: prefix, Typeflag: tar.TypeDir, Mode: mode},
+					&tar.Header{Name: prefix + "sub/", Typeflag: tar.TypeDir, Mode: mode},
+					&tar.Header{Name: prefix + "sub/deep/", Typeflag: tar.TypeDir, Mode: mode},
+					&tar.Header{Name: prefix + "sub/deep/new.txt", Typeflag: tar.TypeReg, Mode: 0o644, Size: 1},
+					&tar.Header{Name: prefix + "sub/new.txt", Typeflag: tar.TypeReg, Mode: 0o644, Size: 1},
+				)
 
-			// When a stream with entries for them is extracted.
-			require.NoError(t, ExtractArchive(stream, dst))
+				// When a stream with entries for them is extracted.
+				require.NoError(t, ExtractArchive(stream, dst))
 
-			// Then the copy completes and both keep their mode and files.
-			for _, dir := range []string{"sub", "sub/deep"} {
-				path := filepath.Join(dst, filepath.FromSlash(dir))
-				requirePerm(t, path, 0o700)
-				data, err := os.ReadFile(filepath.Join(path, "local.txt"))
-				require.NoError(t, err)
-				require.Equal(t, "local", string(data))
-				data, err = os.ReadFile(filepath.Join(path, "new.txt"))
-				require.NoError(t, err)
-				require.Equal(t, "x", string(data))
-			}
-		})
+				// Then the copy completes and both keep their mode and files.
+				for _, dir := range []string{"sub", "sub/deep"} {
+					path := filepath.Join(dst, filepath.FromSlash(dir))
+					requirePerm(t, path, 0o700)
+					data, err := os.ReadFile(filepath.Join(path, "local.txt"))
+					require.NoError(t, err)
+					require.Equal(t, "local", string(data))
+					data, err = os.ReadFile(filepath.Join(path, "new.txt"))
+					require.NoError(t, err)
+					require.Equal(t, "x", string(data))
+				}
+			})
+		}
 	}
 }
 

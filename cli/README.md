@@ -333,13 +333,17 @@ a regular file, directory or symbolic link when the walk lists it (a FIFO, a
 socket, a device) fails with `unsupported entry <path>`. A `sandbox cp -r`
 upload whose source is a symbolic link to a directory copies that
 directory's content, as `cp -r` does; only the source link itself is
-followed, and links inside the directory are copied as links.
+followed, and links inside the directory are copied as links, under the
+same rule as any other link: one whose target is absolute, volume-qualified
+or parent-relative (`..`) fails the upload.
 
 A `sandbox cp -r` download sets the permission bits recorded in the archive on
-the local directories it creates, once their content is written (so a
-read-only directory in the sandbox does not stop the copy), and leaves the
-mode of local directories that already exist unchanged, at any depth; files
-it writes get their recorded bits.
+the directories it creates inside the copied directory, once their content is
+written (so a read-only directory in the sandbox does not stop the copy), and
+leaves the mode of local directories that already exist unchanged, at any
+depth. The copied directory itself keeps its mode, or gets the default mode
+when the copy creates it. Files it writes get their recorded bits. On Windows
+a mode only sets or clears the read-only attribute.
 
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import

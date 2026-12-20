@@ -80,7 +80,7 @@ func TestArchiveDirectory_archivesLinkedDirectoryContent_whenSourceIsSymlink(t *
 	require.Equal(t, "sub", target)
 }
 
-func TestArchiveDirectory_followsOnlyTheSourceLink_whenLinkPointsAtLink(t *testing.T) {
+func TestArchiveDirectory_followsSourceLinkChain(t *testing.T) {
 	// Given a link to a link to a directory.
 	dir := filepath.Join(t.TempDir(), "project")
 	require.NoError(t, os.MkdirAll(dir, 0o755))
