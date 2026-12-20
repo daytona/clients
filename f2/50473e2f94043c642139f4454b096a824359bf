@@ -1,0 +1,29 @@
+cli/README.md
+  s_c9615b1def9122::t_cb2693b0e4d93f 85-86
+cli/cmd/sandbox_list_v0_hint.go
+  s_c9615b1def9122::t_8fd9c5153c6a00 23
+  s_c9615b1def9122::t_03d51b15c13aaa 14
+cli/internal/app/clients.go
+  s_c9615b1def9122::t_cd78a0c3dbb894 114-116
+  s_c9615b1def9122::t_2c879c28bd6156 132
+cli/cmd/sandbox_list_v0_hint_test.go
+  s_c9615b1def9122::t_9c5902fa5cc32f 68
+changelog.d/cli-sandbox-list-v0-hint.added.md
+  s_c9615b1def9122::t_6feaa31daa876d 4-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "f250473e2f94043c642139f4454b096a824359bf",
+  "prompts": {},
+  "sessions": {
+    "s_c9615b1def9122": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "a59e7142-8e8b-43b9-b0d8-3ccd9d6a653a",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}

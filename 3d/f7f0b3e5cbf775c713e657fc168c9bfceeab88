@@ -1,0 +1,31 @@
+cli/cmd/sandbox_list_v0_hint.go
+  s_d7bbbccea3d59b::t_6be6e55a2bce25 29
+cli/README.md
+  s_d7bbbccea3d59b::t_45a99354353057 82-87
+cli/internal/api/client.go
+  s_d7bbbccea3d59b::t_f36042a307f9d9 137-145
+cli/cmd/sandbox.go
+  s_d7bbbccea3d59b::t_fb5f2c3d9a331d 66
+cli/internal/api/client_test.go
+  s_d7bbbccea3d59b::t_45c04295b50b9b 209-247
+changelog.d/cli-sandbox-list-v0-hint.added.md
+  s_d7bbbccea3d59b::t_a810e9d23e453e 1-8
+cli/cmd/sandbox_list_v0_hint_test.go
+  s_d7bbbccea3d59b::t_935cb7efe63310 48,106-133,222-239,247,258-293,295-296,298-301,303,333-337,339-358,361,367-368
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "3df7f0b3e5cbf775c713e657fc168c9bfceeab88",
+  "prompts": {},
+  "sessions": {
+    "s_d7bbbccea3d59b": {
+      "agent_id": {
+        "tool": "cursor",
+        "id": "5a0d4f7f-8f2c-4ab7-b7d1-8e7b427d4592",
+        "model": "claude-opus-5-5-high"
+      },
+      "human_author": "Nikola Radisic <radisicc@yahoo.com>"
+    }
+  }
+}
