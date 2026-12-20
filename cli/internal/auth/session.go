@@ -73,6 +73,9 @@ func Install(a *app.App) {
 	if err != nil {
 		return
 	}
+	if a.CredentialSource == "" {
+		a.RecordLoadedLogin(creds)
+	}
 	pc, ok := creds.Profiles[a.Profile.Name]
 	if !ok {
 		return

@@ -26,12 +26,16 @@ type Profile struct {
 	// login identifies the saved login the cached state belongs to, and
 	// generation counts its changes (app.App.SavedLogin).
 	login      string
+	followed   bool
 	generation uint64
 }
 
 func NewProfile(a *app.App) *Profile {
 	p := &Profile{app: a, permissions: NewCache[[32]byte, bool](1)}
 	p.resolver = NewSandboxResolver(p)
+	// The baseline is the login the App was loaded with at process start,
+	// so a login between start and the first tool call is followed too.
+	p.login, p.followed = a.LoadedLogin()
 	return p
 }
 
@@ -171,21 +175,27 @@ func (p *Profile) loginGeneration() (uint64, error) {
 
 // follow moves the cached state to login, dropping it when login is not the
 // one it was obtained under, and makes the App follow the profile's current
-// login, organization and project.
+// login, organization and project. Without a recorded baseline (an App not
+// loaded through auth.Install), the first call only records one. login is
+// recorded only once the reload succeeded, so a failed reload is tried again
+// by the next call.
 func (p *Profile) follow(login string) error {
-	if login == p.login {
+	if !p.followed {
+		p.login, p.followed = login, true
 		return nil
 	}
-	first := p.login == "" && p.generation == 0
-	p.login = login
-	if first {
+	if login == p.login {
 		return nil
 	}
 	p.generation++
 	p.rejected, p.current = "", ""
 	p.permissions.Clear()
 	p.resolver.reset(p.generation)
-	return p.app.ReloadSavedProfile()
+	if err := p.app.ReloadSavedProfile(); err != nil {
+		return err
+	}
+	p.login = login
+	return nil
 }
 
 func (p *Profile) APIForRegion(ctx context.Context, base string) (*api.Client, error) {

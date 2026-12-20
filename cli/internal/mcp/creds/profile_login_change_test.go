@@ -308,14 +308,83 @@ func TestProfileFollowsALoginReplacedByASavedToken(t *testing.T) {
 	require.Equal(t, KindProfile, profile.Kind())
 
 	// When the profile is switched to a saved token (`login --token`).
-	require.NoError(t, a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
-		cr.Profiles[a.Profile.Name] = config.ProfileCredentials{APIURL: api.srv.URL, Token: "static-key"}
-		return false, true, nil
-	}))
+	saveToken(t, a, api.srv.URL, "static-key")
 	client, err := profile.API(t.Context())
 
 	// Then the next call uses the saved token, as an API key.
 	require.NoError(t, err)
 	require.Equal(t, "static-key", client.Credential)
 	require.Equal(t, KindAPIKey, profile.Kind())
+}
+
+// saveToken writes what `login --token` writes.
+func saveToken(t *testing.T, a *app.App, apiURL, token string) {
+	t.Helper()
+	require.NoError(t, a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
+		p, ok := c.Profile(a.Profile.Name)
+		require.True(t, ok)
+		*p = config.Profile{Name: p.Name, APIURL: apiURL, Credential: "token", OIDCClientID: p.OIDCClientID}
+		cr.Profiles[a.Profile.Name] = config.ProfileCredentials{APIURL: apiURL, Token: token}
+		return true, true, nil
+	}))
+}
+
+func TestProfileFollowsANewAccountSignedInBeforeTheFirstCall(t *testing.T) {
+	// Given an MCP process started on one account, and the profile signed in
+	// as another account, with another saved project, before any tool call.
+	api := newLoginAPI(t, true)
+	a := loginProfileApp(t, api.srv.URL, "jwt-a")
+	profile := NewProfile(a)
+	switchAccount(t, a, "jwt-b", otherProject)
+
+	// When the first tool call needs the API.
+	_, err := profile.API(t.Context())
+
+	// Then it uses the new account in its saved project.
+	require.NoError(t, err)
+	require.Equal(t, otherProject, profile.Project().ID)
+	api.mu.Lock()
+	defer api.mu.Unlock()
+	require.Equal(t, []string{otherProject}, api.projects)
+}
+
+func TestProfileFollowsABrowserLoginThatReplacedATokenBeforeTheFirstCall(t *testing.T) {
+	// Given an MCP process started on a saved token, and the profile signed
+	// in with a browser login before any tool call.
+	api := newLoginAPI(t, true)
+	dir := t.TempDir()
+	st, err := config.Open(dir)
+	require.NoError(t, err)
+	require.NoError(t, st.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
+		require.NoError(t, c.Upsert(config.Profile{Name: "default", APIURL: api.srv.URL, Credential: "token"}))
+		c.ActiveProfile = "default"
+		cr.Profiles["default"] = config.ProfileCredentials{APIURL: api.srv.URL, Token: "static-key"}
+		return true, true, nil
+	}))
+	a, err := app.Load(app.Globals{}, io.Discard, io.Discard, func(key string) string {
+		if key == "DAYTONA_CONFIG_DIR" {
+			return dir
+		}
+		return ""
+	})
+	require.NoError(t, err)
+	auth.Install(a)
+	auth.InstallWorkload(a)
+	auth.InstallPlatformToken(a)
+	profile := NewProfile(a)
+	require.Equal(t, KindAPIKey, profile.Kind())
+	switchAccount(t, a, "jwt-b", loginChangeProject)
+	require.NoError(t, a.Store.Update(func(c *config.Config, _ *config.Credentials) (bool, bool, error) {
+		p, _ := c.Profile("default")
+		p.Credential, p.OrgID = "oidc", loginChangeOrg
+		return true, false, nil
+	}))
+
+	// When the first tool call needs the API.
+	client, err := profile.API(t.Context())
+
+	// Then it uses a platform token of the browser login.
+	require.NoError(t, err)
+	require.Equal(t, KindProfile, profile.Kind())
+	require.Equal(t, "pt-jwt-b", client.Credential)
 }

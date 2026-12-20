@@ -84,20 +84,43 @@ func (a *App) SavedLogin() (string, error) {
 	}
 	var id string
 	err := a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
-		identity := ""
-		if p, ok := c.Profile(a.Profile.Name); ok {
-			identity = p.Identity
-		}
-		pc, ok := cr.Profiles[a.Profile.Name]
-		if !ok || (pc.OIDC == nil && pc.Token == "") {
-			id = "none\n" + identity
-			return false, false, nil
-		}
-		token := sha256.Sum256([]byte(pc.Token))
-		id = strings.Join([]string{SavedCredentialOrigin(c, a.Profile.Name, pc), pc.KeySession, hex.EncodeToString(token[:]), identity}, "\n")
+		id = a.savedLoginID(c, cr)
 		return false, false, nil
 	})
 	return id, err
+}
+
+func (a *App) savedLoginID(c *config.Config, cr *config.Credentials) string {
+	identity := ""
+	if p, ok := c.Profile(a.Profile.Name); ok {
+		identity = p.Identity
+	}
+	pc, ok := cr.Profiles[a.Profile.Name]
+	if !ok || (pc.OIDC == nil && pc.Token == "") {
+		return "none\n" + identity
+	}
+	token := sha256.Sum256([]byte(pc.Token))
+	return strings.Join([]string{SavedCredentialOrigin(c, a.Profile.Name, pc), pc.KeySession, hex.EncodeToString(token[:]), identity}, "\n")
+}
+
+// RecordLoadedLogin records which saved login this App was loaded with: the
+// profile as Load read it and the credentials cr the saved credential was
+// installed from. A long-running process compares it with SavedLogin to
+// notice a login that happened after it started.
+func (a *App) RecordLoadedLogin(cr *config.Credentials) {
+	if a.HasExplicitCredential() || a.Config == nil {
+		return
+	}
+	id := a.savedLoginID(a.Config, cr)
+	a.loadedLogin = &id
+}
+
+// LoadedLogin returns what RecordLoadedLogin recorded (ok=false: nothing).
+func (a *App) LoadedLogin() (string, bool) {
+	if a.loadedLogin == nil {
+		return "", false
+	}
+	return *a.loadedLogin, true
 }
 
 // ReloadSavedProfile makes a long-running process (`daytona mcp`) follow the

@@ -114,6 +114,8 @@ type App struct {
 	// ReinstallSavedCredential installs the profile's saved credential again
 	// (set by the auth package); ReloadSavedProfile calls it.
 	ReinstallSavedCredential func()
+	// loadedLogin is the saved login this App was loaded with (RecordLoadedLogin).
+	loadedLogin *string
 
 	// savedAPIURL is the API the selected profile's saved credential was
 	// issued for: the URL its login saved, else DefaultAPIURL.
