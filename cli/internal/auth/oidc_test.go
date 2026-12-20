@@ -196,8 +196,9 @@ func TestLoopback(t *testing.T) {
 		t.Fatal(err)
 	}
 	uri := lb.RedirectURI()
+	browser := startedBrowser(t, lb)
 	go func() {
-		resp, err := http.Get(uri + "?code=c1&state=s1")
+		resp, err := browser.Get(uri + "?code=c1&state=s1")
 		if err == nil {
 			resp.Body.Close()
 		}
@@ -229,8 +230,9 @@ func TestLoopback_stateMismatchReturns400AndKeepsWaiting(t *testing.T) {
 		t.Fatalf("status %d", wrong.StatusCode)
 	}
 
+	browser := startedBrowser(t, lb)
 	go func() {
-		resp, reqErr := http.Get(lb.RedirectURI() + "?code=c1&state=expected")
+		resp, reqErr := browser.Get(lb.RedirectURI() + "?code=c1&state=expected")
 		if reqErr == nil {
 			resp.Body.Close()
 		}
@@ -252,7 +254,7 @@ func TestLoopbackErrorPageEscapesProviderText(t *testing.T) {
 	}
 	defer lb.Close()
 	evil := `<script>alert(1)</script>"onload="x`
-	resp, err := http.Get(lb.RedirectURI() + "?error=access_denied&state=state&error_description=" + url.QueryEscape(evil))
+	resp, err := startedBrowser(t, lb).Get(lb.RedirectURI() + "?error=access_denied&state=state&error_description=" + url.QueryEscape(evil))
 	if err != nil {
 		t.Fatal(err)
 	}

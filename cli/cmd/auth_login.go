@@ -79,7 +79,10 @@ func loginOIDC(ctx context.Context, a *app.App, device, browser bool, clientID s
 			return err
 		}
 		lb.Notice = func(line string) { fmt.Fprintln(a.Stderr, output.SanitizeLine(line)) }
-		u := auth.AuthorizeURL(p, pk, lb.RedirectURI())
+		// The browser opens a one-time loopback URL that binds the login to
+		// it and redirects to the authorization URL; only that short URL
+		// appears in the opener's command line and on the terminal.
+		u := lb.StartURL(auth.AuthorizeURL(p, pk, lb.RedirectURI()))
 		// Always print the URL; opening a browser is only a convenience.
 		if err := auth.OpenBrowser(u); err != nil {
 			fmt.Fprintf(a.Stderr, "Open this URL to sign in:\n%s\n", output.SanitizeLine(u))

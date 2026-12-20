@@ -27,7 +27,9 @@ or '-', excluding '.' and '..'.
 
 Default at a terminal: opens your browser (authorization code + PKCE on a
 loopback redirect) and prints the URL too — nothing to type, approve and you
-are done. Without a terminal (agents, CI) or inside an SSH session (where a
+are done. The URL is a one-time link on 127.0.0.1 that sends the browser on to
+the identity provider; the login completes only in the browser that opened it
+first. Without a terminal (agents, CI) or inside an SSH session (where a
 browser on your machine cannot reach this host's loopback redirect) the CLI
 switches to the device flow automatically; --device forces it — you open a URL
 on any device and enter a short code.
