@@ -139,10 +139,13 @@ cancel the armed action, as Python's omitted / `None` `if_match` and
 TypeScript's omitted / `null` `ifMatch` do; Python and TypeScript refuse an
 explicit `""`.
 TypeScript alone refuses a non-default `DAYTONA_V2_API_URL` /
-`DAYTONA_V0_API_URL` that a dotenv file Node or Bun may have loaded from the
-working directory also sets (`src/v2/dotenvEndpoint.ts`): Bun, `node
---env-file` and dotenv preloads put such a file into the environment before
-the program runs, while no Python or Go runtime does.
+`DAYTONA_V0_API_URL` that a dotenv file Node or Bun may have loaded also sets
+(`src/v2/dotenvEndpoint.ts`): the `.env*` files of the current directory, the
+directory current when the SDK was imported and the shell's `PWD`, plus
+`--env-file` / `--env-file-if-exists` / `DOTENV_CONFIG_PATH` /
+`dotenv_config_path=` paths. Bun, `node --env-file` and dotenv preloads put
+such a file into the environment before the program runs, while no Python or
+Go runtime does.
 
 Versions are NOT bumped per PR, nor anywhere else in git: the tracked
 `version` fields in `sdk-python/pyproject.toml`, `sdk-typescript/package.json` and

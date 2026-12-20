@@ -129,13 +129,20 @@ when it is unset the SDK uses its built-in default API URL. `daytona.v0`
 always targets Daytona's v0 API URL. SDK 2.x never routes using `DAYTONA_API_URL`, the
 0.x SDK's variable.
 Set `DAYTONA_V2_API_URL` (and the test-only `DAYTONA_V0_API_URL`) in the
-environment of the process, not in a dotenv file. Bun loads the working
-directory's `.env` files on its own, as `node --env-file` and dotenv preloads
-(`node -r dotenv/config`) load theirs, so the variable could come from
-whatever directory the program runs in: when the variable is set and a dotenv
-file there (or the one named by `--env-file` / `DOTENV_CONFIG_PATH`) also sets
-it, `daytona.v2` (or `daytona.v0`) throws `BadRequestError` naming the file,
-before any request. The default endpoint is always accepted.
+environment of the process, never in a dotenv file. Bun loads the working
+directory's `.env` files on its own, as `node --env-file`, dotenv preloads
+(`node -r dotenv/config`), `import 'dotenv/config'` and frameworks such as
+Next.js load theirs, so the variable could come from whatever directory the
+program runs in. When the variable names an endpoint other than the default
+and a dotenv file also sets it, `daytona.v2` (or `daytona.v0`) throws
+`BadRequestError` naming the file, before any request, even if you also
+exported the variable. The files checked are the `.env*` files in the working
+directory, in the directory that was current when the SDK was imported and in
+the shell's `PWD` (the directory the program was started in), plus the file
+named by `--env-file` or `DOTENV_CONFIG_PATH`. To fix it, remove the variable
+from that file and set it in the environment of the process, or run the
+program from a directory whose dotenv files do not set it; with Bun,
+`bun --no-env-file` also stops the files loading.
 `daytona.v2` reads `DAYTONA_*` variables from the process environment only;
 `daytona.v0` keeps the 0.x SDK's behaviour of also reading `.env.local` /
 `.env` when `dotenv` is installed. Export the key, or pass `apiKey`, so both
