@@ -138,8 +138,9 @@ and a dotenv file also sets it, `daytona.v2` (or `daytona.v0`) throws
 `BadRequestError` naming the file, before any request, even if you also
 exported the variable. The files checked are the `.env*` files in the working
 directory, in the directory that was current when the SDK was imported and in
-the shell's `PWD` (the directory the program was started in), plus the file
-named by `--env-file` or `DOTENV_CONFIG_PATH`. To fix it, remove the variable
+the shell's `PWD` (usually the directory the program was started in), plus
+the file named by `--env-file`, `--env-file-if-exists`, `DOTENV_CONFIG_PATH`
+or a `dotenv_config_path=` argument. To fix it, remove the variable
 from that file and set it in the environment of the process, or run the
 program from a directory whose dotenv files do not set it; with Bun,
 `bun --no-env-file` also stops the files loading.
