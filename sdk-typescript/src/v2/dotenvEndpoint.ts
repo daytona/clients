@@ -30,6 +30,8 @@ export interface DotenvScanInput {
   readonly execArgv: readonly string[]
   /** The directories a pre-loading runtime may have read a dotenv file from. */
   readonly dirs: readonly string[]
+  /** Whether environment names ignore letter case (Windows). */
+  readonly ignoreCase?: boolean
 }
 
 /**
@@ -123,12 +125,13 @@ function escapeRegExp(text: string): string {
 /**
  * Whether a dotenv file's text assigns `name`, on any line, in any of the
  * forms the loaders accept (`NAME=…`, `export NAME=…`, the dotenv package's
- * `NAME: …`), letter case ignored (Windows environments ignore it). A line
+ * `NAME: …`). Letter case counts unless `ignoreCase` (Windows, whose
+ * environment names ignore it). A line
  * inside a multi-line quoted value counts too: reporting such a file is
  * preferred to depending on how each loader reads quotes.
  */
-export function dotenvAssigns(text: string, name: string): boolean {
-  const pattern = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${escapeRegExp(name)}[ \\t]*(?:=|:)`, 'i')
+export function dotenvAssigns(text: string, name: string, ignoreCase = false): boolean {
+  const pattern = new RegExp(`^[ \\t]*(?:export[ \\t]+)?${escapeRegExp(name)}[ \\t]*(?:=|:)`, ignoreCase ? 'i' : '')
   return text
     .replace(/^\uFEFF/, '')
     .split(/\r\n|\r|\n/)
@@ -152,7 +155,7 @@ export function dotenvFileAssigning(name: string, input: DotenvScanInput, fs: Fs
     } catch {
       continue
     }
-    if (dotenvAssigns(text, name)) return file
+    if (dotenvAssigns(text, name, input.ignoreCase === true)) return file
   }
   return undefined
 }
@@ -167,6 +170,7 @@ function scanInput(process: NodeJS.Process): DotenvScanInput {
     argv: process.argv,
     execArgv: process.execArgv,
     dirs,
+    ignoreCase: process.platform === 'win32',
   }
 }
 

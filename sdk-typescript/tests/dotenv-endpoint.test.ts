@@ -85,12 +85,16 @@ describe('dotenvAssigns', () => {
     ['\uFEFFDAYTONA_V2_API_URL=http://x'],
     ['A=1\r\nDAYTONA_V2_API_URL=\r\n'],
     ['A=1\rDAYTONA_V2_API_URL=x'],
-    ['daytona_v2_api_url=http://x\n'],
     // A line inside a quoted value counts: a loader that reads quotes
     // differently would assign it.
     ['A="first\nDAYTONA_V2_API_URL=http://x\n"\n'],
   ])('finds the variable in %j', (text) => {
     expect(dotenvAssigns(text, 'DAYTONA_V2_API_URL')).toBe(true)
+  })
+
+  it('ignores letter case only when asked to (Windows)', () => {
+    expect(dotenvAssigns('daytona_v2_api_url=http://x\n', 'DAYTONA_V2_API_URL')).toBe(false)
+    expect(dotenvAssigns('daytona_v2_api_url=http://x\n', 'DAYTONA_V2_API_URL', true)).toBe(true)
   })
 
   it.each([
