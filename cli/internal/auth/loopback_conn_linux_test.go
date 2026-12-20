@@ -5,10 +5,13 @@ package auth
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
+	"os"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -58,6 +61,8 @@ func TestLoopbackStartFromAGoneClientDoesNotBindTheLogin(t *testing.T) {
 			lb, err := ListenLoopback("expected")
 			require.NoError(t, err)
 			defer lb.Close()
+			notices := make(chan string, 4)
+			lb.Notice = func(line string) { notices <- line }
 			c := rawStart(t, lb)
 			if reset {
 				require.NoError(t, c.SetLinger(0))
@@ -67,8 +72,15 @@ func TestLoopbackStartFromAGoneClientDoesNotBindTheLogin(t *testing.T) {
 			close(gone)
 			newPeerOwner = prev
 
-			// Then the login is not bound to it.
+			// Then the login is not bound to it, the terminal says why, and
+			// the user's browser still completes it.
 			requireNeverStarted(t, lb)
+			select {
+			case line := <-notices:
+				require.Contains(t, line, "ignored a sign-in link request whose connection was already closed")
+			case <-time.After(5 * time.Second):
+				t.Fatal("no notice for the dropped start request")
+			}
 			requireRealBrowserCompletes(t, lb)
 		})
 	}
@@ -193,18 +205,30 @@ func TestLoopbackWaitsForTheStartDecisionBeforeCheckingACallback(t *testing.T) {
 	// Given a browser that got the start response's headers, while the
 	// start request has not yet recorded that it bound the login.
 	paused, release := pauseAfterStartWrite(t)
+	checked := make(chan struct{}, 2)
+	prev := newPeerOwner
+	newPeerOwner = func() peerOwner {
+		return func(string, int) (int, peerStatus) {
+			checked <- struct{}{}
+			return os.Getuid(), peerListed
+		}
+	}
+	t.Cleanup(func() { newPeerOwner = prev })
 	lb, err := ListenLoopback("expected")
 	require.NoError(t, err)
 	defer lb.Close()
 	c := rawStart(t, lb)
 	defer func() { _ = c.Close() }()
+	<-checked
 	<-paused
 	cookie := startCookie(t, c, lb)
 
-	// When it calls back at once (the provider redirected straight back).
+	// When it calls back at once (the provider redirected straight back),
+	// and the callback has passed its owner check while the start is paused.
 	status := make(chan int, 1)
 	go func() { status <- rawCallback(t, lb, cookie) }()
-	time.Sleep(50 * time.Millisecond)
+	<-checked
+	time.Sleep(20 * time.Millisecond)
 	release()
 
 	// Then the callback is accepted and the login completes.
@@ -239,4 +263,30 @@ func TestLoopbackCookieOfAnAttemptThatDidNotBindIsRefused(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, status)
 	_, err = lb.Wait(t.Context(), 50*time.Millisecond)
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+}
+
+// failingRawConn is a syscall.Conn whose socket cannot be reached.
+type failingRawConn struct{ net.Conn }
+
+func (failingRawConn) SyscallConn() (syscall.RawConn, error) {
+	return nil, errors.New("no raw connection")
+}
+
+func TestConnClosedTreatsAnUnreadableStateAsNotGone(t *testing.T) {
+	// Given connections whose TCP state cannot be read: one already closed
+	// (its descriptor is gone), and one without a raw connection.
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer func() { _ = ln.Close() }()
+	closed, err := net.Dial("tcp", ln.Addr().String())
+	require.NoError(t, err)
+	require.NoError(t, closed.Close())
+	noRaw := failingRawConn{Conn: closed}
+
+	// Then neither is taken as gone, before or after the response: the
+	// cookie binding still protects the callback.
+	for _, c := range []net.Conn{closed, noRaw} {
+		require.False(t, connClosed(c, false))
+		require.False(t, connClosed(c, true))
+	}
 }
