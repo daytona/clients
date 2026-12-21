@@ -23,8 +23,10 @@ import (
 // exists.
 
 // http2StreamReset receives the standard library's HTTP/2 stream error
-// through its As method, which fills any struct with these field names and
-// convertible types (the shape of golang.org/x/net/http2.StreamError).
+// through its As method (net/http/h2_error.go), which fills any struct with
+// these field names and convertible types (the shape of
+// golang.org/x/net/http2.StreamError). The stream-reset tests drive the real
+// net/http HTTP/2 server and transport, so they fail if that ever changes.
 type http2StreamReset struct {
 	StreamID uint32
 	Code     uint32
