@@ -57,6 +57,42 @@ Or download the binary from the
 `PATH`: `daytona-linux-<amd64|arm64>`, `daytona-darwin-<amd64|arm64>`, or
 `daytona-windows-<amd64|arm64>.exe`; `SHA256SUMS` lists every asset.
 
+Each 2.x release published with build provenance carries an attestation for
+every asset (the binaries, the installers and `SHA256SUMS`) from the workflow
+that built and published it. Check a downloaded asset with the
+[GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify daytona-linux-amd64 --repo daytona/clients \
+  --signer-workflow daytona/clients/.github/workflows/sdk_publish.yaml
+```
+
+The command exits 0 only when the file's SHA-256 digest is attested by that
+workflow in this repository. Releases published before attestations were
+added have none. The attestation is recorded by a job that runs after the
+release is created, so a release can exist without it for a while, or until
+that job is re-run if it failed: when the command finds no attestation for a
+recent release, the release's "SDK Publish" run on the repository's Actions
+page shows whether its attest job finished.
+
+With `--format json`, `sourceRepositoryDigest` is the commit the publish
+workflow ran at. A release built from that same commit (the usual case) has
+it as its tag's commit, which you can compare with
+`gh api repos/daytona/clients/commits/v<version> --jq .sha`; a release built
+from another commit says so in its release notes or in its publish
+run's summary.
+
+To check every asset, verify `SHA256SUMS` as above and then check the files
+you downloaded against it, in the directory that holds them:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS      # Linux
+shasum -a 256 --check --ignore-missing SHA256SUMS  # macOS
+```
+
+`--ignore-missing` checks only the listed files that are present (it fails
+when none is); drop it to require every asset listed in `SHA256SUMS`.
+
 To build from source, clone the repository and run `go build -o daytona .` in
 `cli/`. The CLI builds the sandbox tools module from `../mcp` in the same
 checkout, so `go install github.com/daytona/clients/cli@<version>` does not

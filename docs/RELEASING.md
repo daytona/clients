@@ -197,6 +197,27 @@ published are skipped). The
 environment's deployment-branch policy still decides whether a run's
 credentials can be used at all.
 
+Once the CLI release exists, the `attest-cli` job (`id-token: write` and
+`attestations: write`, no environment, so no second approval) downloads
+every asset from the release, checks that the tag names the built commit,
+that the release holds exactly the built files and that each matches this
+run's `SHA256SUMS` byte for byte, and records a
+build-provenance attestation for all of them, `SHA256SUMS` included. It
+attests nothing when anything differs. It runs even when the Homebrew step
+after the release failed; when it fails, the release stays published and the
+summary says so: re-run that job (within the 7 days the `cli-dist` artifact is
+kept). Check a published release with
+`gh attestation verify <asset> --repo daytona/clients --signer-workflow daytona/clients/.github/workflows/sdk_publish.yaml`.
+The attestation names the commit the workflow ran at, so it names the
+release commit when the run builds its own dispatch commit (no `source_ref`,
+or a `source_ref` at that same commit). A run that publishes another commit
+through `source_ref` (a pre-release of a branch, a stable release of an older
+`main` commit, a resume after `main` moved) still attests the built bytes, but
+the attestation then names the dispatch commit: the release notes of a
+release it creates and the attest job's summary name both commits. For the
+attestation to name the tag's commit, dispatch from `main` while it is still
+at the commit to release.
+
 For each release:
 
 1. **Prepare** (stable and release-candidate versions): run
@@ -591,6 +612,8 @@ sdk-typescript/package-lock.json`).
 - [ ] Stable / rc: the prepare-release PR merged before publishing
 - [ ] The run summary shows every requested target published
 - [ ] The version's tag points at the published commit
+- [ ] CLI (`publish_cli=true`): `gh attestation verify` passes for an asset
+      downloaded from the release (`attest-cli` job)
 - [ ] Go: `sdk-go/<version>` points at the same source commit and
       `go list -m go.daytona.com/sdk/v2@<version>` resolves it
 - [ ] The first stable 2.x release: [its procedure](#the-first-stable-release-200)
