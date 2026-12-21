@@ -132,6 +132,14 @@ Use Go's language conventions (`context.Context`, `time.Duration`, owned
 structs and `errors.Is` / `errors.As`), documented in
 [`sdk-go/DEVELOPMENT.md`](sdk-go/DEVELOPMENT.md). Go has one flat package and
 no bundled v0 namespace; the 0.x SDK remains a separate module.
+TypeScript alone refuses a non-default `DAYTONA_V2_API_URL` /
+`DAYTONA_V0_API_URL` that a dotenv file Node or Bun may have loaded also sets
+(`src/v2/dotenvEndpoint.ts`): the `.env*` files of the current directory, the
+directory current when the SDK was imported and the shell's `PWD`, plus
+`--env-file` / `--env-file-if-exists` / `DOTENV_CONFIG_PATH` /
+`dotenv_config_path=` paths. Bun, `node --env-file` and dotenv preloads put
+such a file into the environment before the program runs, while no Python or
+Go runtime does.
 For `sandbox.mcp.endpoint`, Go's `MCPEndpointOptions.TTL` of 0 keeps the server
 default; Python and TypeScript instead omit the option and refuse an explicit 0.
 For `CancelProcessExitAction`, Go's nil options or empty `IfMatch` read and

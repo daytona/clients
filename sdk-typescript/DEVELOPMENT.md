@@ -282,6 +282,24 @@ wire carries `null`; only the public result reads it as `undefined`).
   `DAYTONA_V2_API_URL`, or falls back to `DEFAULT_V2_API_URL`;
   `DAYTONA_API_URL` belongs to the 0.x SDK and nothing in 2.x reads it. Set
   environment overrides before constructing a client.
+- A non-default `DAYTONA_V2_API_URL` (when the v2 client is built) or
+  `DAYTONA_V0_API_URL` (when `root.v0` is first built, before v0 loads) is
+  refused with `BadRequestError` when a dotenv file that Node or Bun may have
+  loaded also assigns it (`src/v2/dotenvEndpoint.ts`): the conventional
+  `.env*` names Bun and Next.js load (plus `.env.<NODE_ENV>`), `--env-file` /
+  `--env-file-if-exists` paths, `DOTENV_CONFIG_PATH` and `dotenv_config_path=`,
+  in the current directory, the directory current when the SDK module was
+  imported, and the shell's `PWD` when it is absolute (a shell sets it to the
+  directory it starts the program in and `process.chdir()` leaves it alone).
+  No runtime exposes the directory it started in, so a `chdir()` before the
+  import followed by a launch with a stale or missing `PWD` is not covered
+  (the 0.x check has the same limit). Only the name's presence counts, never
+  its value. The scan runs only where `process.versions` reports Node or Bun
+  and `process.getBuiltinModule` exists, never on Deno or in browsers
+  (workerd with `nodejs_compat` may scan its virtual file system, which holds
+  no dotenv files). Python and Go have no counterpart: no Python or Go runtime
+  loads a working-directory dotenv file before the program. `runtime-tests/dotenv-endpoint.mjs`
+  runs the cases under Bun, `node --env-file` and `node -r dotenv/config`.
 - `scripts/build-v0.mjs` emits the unbundled stub when `src/v0/` is absent;
   publish builds require the bundle. When present it builds
   `dist/cjs/v0` (`tsconfig.v0.json`) and the
