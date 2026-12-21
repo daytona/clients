@@ -132,6 +132,14 @@ Use Go's language conventions (`context.Context`, `time.Duration`, owned
 structs and `errors.Is` / `errors.As`), documented in
 [`sdk-go/DEVELOPMENT.md`](sdk-go/DEVELOPMENT.md). Go has one flat package and
 no bundled v0 namespace; the 0.x SDK remains a separate module.
+Go's transport speaks HTTP/2 where the server offers it, so its `do` sends an
+ordinary read (a GET with no body, no call-specific `Timeout`, no `OnSend`,
+not a `Transfer`) again after an HTTP/2 stream reset with `INTERNAL_ERROR` or
+`REFUSED_STREAM`: at most three attempts with the page reads' pauses, inside
+one request deadline and the caller's context deadline (`stream_reset.go`). A
+page read leaves that to its walk, so a page keeps at most three reads. Python,
+and TypeScript on Node.js, Bun and Deno, speak HTTP/1.1, which has no stream
+resets; in browsers fetch hides the protocol and the cause of a failure.
 For `sandbox.mcp.endpoint`, Go's `MCPEndpointOptions.TTL` of 0 keeps the server
 default; Python and TypeScript instead omit the option and refuse an explicit 0.
 
@@ -1815,8 +1823,11 @@ TypeScript tool).
   `fork()` returns the handle however its wait ends with an SDK error:
   budget spent, terminal state, or a failed read (any `DaytonaError`).
   The fallback batch rounds retry a transient failure
-  within the budget; the confirming reads and the final check's read do
-  not. A
+  within the budget; the wait itself does not retry the confirming reads
+  or the final check's read. Below the wait, Go's transport alone sends a
+  lone confirming read (a plain GET) again after an HTTP/2 stream reset, as
+  it does every ordinary read (see the Go paragraph of the parity
+  contract). A
   raised create or fork means the request itself failed, except for
   a create's `SandboxTerminalStateError`,
   `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they

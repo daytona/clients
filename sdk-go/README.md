@@ -792,6 +792,15 @@ since that page was partly consumed.
 option and returns every match or an error, so retry a failed lookup by
 calling it again.
 
+A plain read (a GET such as `Images.Get` or `Sandbox.Refresh`, not a
+readiness hold, wait, stream or file transfer) is sent again when the server
+resets its HTTP/2 stream with `INTERNAL_ERROR` or `REFUSED_STREAM`: at most
+three reads, pausing about 0.5 then 1 second, all within one request timeout
+and the context's deadline. The last reset is returned as an `ErrConnection`
+error. A page read of a walk leaves this to the walk's own retry, so a page
+still gets at most three reads. Requests that change something are never sent
+again after a reset.
+
 `Fork`, `CaptureImage` and `CreateSnapshot` retry only
 `ErrSandboxTransitionInProgress` for up to 30 seconds from the first attempt.
 The API's retry delay is clamped to 1–5 seconds; other conflicts are returned

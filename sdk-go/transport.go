@@ -47,7 +47,7 @@ type (
 	}
 )
 
-func (t *transport) do(ctx context.Context, spec apiRequest) (failure error) {
+func (t *transport) doOnce(ctx context.Context, spec apiRequest) (failure error) {
 	response, err := t.open(ctx, spec, false)
 	if err != nil {
 		return err
