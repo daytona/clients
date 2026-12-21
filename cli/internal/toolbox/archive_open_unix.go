@@ -18,6 +18,7 @@ import (
 type unixArchiveExtractor struct {
 	rootPath string
 	root     *os.File
+	dirs     createdDirectories
 }
 
 func newArchiveExtractor(dst string) (archiveExtractor, error) {
@@ -52,7 +53,7 @@ func newArchiveExtractor(dst string) (archiveExtractor, error) {
 		_ = root.Close()
 		return nil, fmt.Errorf("destination %s changed while opening the archive root", dst)
 	}
-	return &unixArchiveExtractor{rootPath: rootPath, root: root}, nil
+	return &unixArchiveExtractor{rootPath: rootPath, root: root, dirs: newCreatedDirectories()}, nil
 }
 
 func (e *unixArchiveExtractor) Close() error {
@@ -64,11 +65,41 @@ func (e *unixArchiveExtractor) ExtractDirectory(relPath string, target string, m
 	if err != nil {
 		return err
 	}
-	defer dir.Close()
-	if err := dir.Chmod(mode); err != nil {
-		return fmt.Errorf("chmod %s: %w", target, err)
-	}
+	_ = dir.Close()
+	e.dirs.record(relPath, target, mode)
 	return nil
+}
+
+func (e *unixArchiveExtractor) ApplyDirectoryModes() error {
+	return e.dirs.apply(func(relPath string, target string, created os.FileInfo, mode os.FileMode) error {
+		parts := splitArchiveRel(relPath)
+		dir, err := duplicateDir(e.root)
+		if err != nil {
+			return err
+		}
+		currentPath := e.rootPath
+		for _, part := range parts {
+			currentPath = filepath.Join(currentPath, part)
+			next, _, err := openDirectoryAt(dir, part, currentPath, false)
+			_ = dir.Close()
+			if err != nil {
+				return createdDirectoryChanged(target, err)
+			}
+			dir = next
+		}
+		defer dir.Close()
+		opened, err := dir.Stat()
+		if err != nil {
+			return fmt.Errorf("stat %s: %w", target, err)
+		}
+		if !os.SameFile(opened, created) {
+			return createdDirectoryChanged(target, nil)
+		}
+		if err := dir.Chmod(mode); err != nil {
+			return fmt.Errorf("chmod %s: %w", target, err)
+		}
+		return nil
+	})
 }
 
 func (e *unixArchiveExtractor) OpenRegular(relPath string, target string, mode os.FileMode) (*os.File, error) {
@@ -155,9 +186,10 @@ func (e *unixArchiveExtractor) ensureDir(relPath string) (*os.File, error) {
 		return nil, err
 	}
 	currentPath := e.rootPath
-	for _, part := range splitArchiveRel(relPath) {
+	parts := splitArchiveRel(relPath)
+	for i, part := range parts {
 		currentPath = filepath.Join(currentPath, part)
-		next, err := openDirectoryAt(current, part, currentPath, true)
+		next, err := e.openOrCreateDir(current, parts[:i+1], currentPath, true)
 		if err != nil {
 			_ = current.Close()
 			return nil, err
@@ -166,6 +198,22 @@ func (e *unixArchiveExtractor) ensureDir(relPath string) (*os.File, error) {
 		current = next
 	}
 	return current, nil
+}
+
+// openOrCreateDir opens the last of parts inside parent (with create, making
+// it), and records a directory it makes as created by this extraction.
+func (e *unixArchiveExtractor) openOrCreateDir(parent *os.File, parts []string, target string, create bool) (*os.File, error) {
+	dir, created, err := openDirectoryAt(parent, parts[len(parts)-1], target, create)
+	if err != nil || !created {
+		return dir, err
+	}
+	info, err := dir.Stat()
+	if err != nil {
+		_ = dir.Close()
+		return nil, fmt.Errorf("stat %s: %w", target, err)
+	}
+	e.dirs.created(parts, info)
+	return dir, nil
 }
 
 func (e *unixArchiveExtractor) openParent(relPath string, create bool) (*os.File, string, string, error) {
@@ -179,9 +227,9 @@ func (e *unixArchiveExtractor) openParent(relPath string, create bool) (*os.File
 		return nil, "", "", err
 	}
 	currentPath := e.rootPath
-	for _, part := range parts[:len(parts)-1] {
+	for i, part := range parts[:len(parts)-1] {
 		currentPath = filepath.Join(currentPath, part)
-		next, openErr := openDirectoryAt(current, part, currentPath, create)
+		next, openErr := e.openOrCreateDir(current, parts[:i+1], currentPath, create)
 		if openErr != nil {
 			_ = current.Close()
 			return nil, "", "", openErr

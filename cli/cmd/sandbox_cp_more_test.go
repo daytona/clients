@@ -107,6 +107,67 @@ func TestToolboxCP_recursiveUploadIntoTrailingSlashDestinationUsesSourceBasename
 	require.Equal(t, map[string]any{"source": localDir, "destination": "sbx:/remote/src", "recursive": true}, requireJSONStdout(t, stdout))
 }
 
+func TestToolboxCP_recursiveUploadOfLinkedDirectoryArchivesItsContent(t *testing.T) {
+	// Given a source directory named through a symbolic link.
+	tempDir := t.TempDir()
+	localDir := filepath.Join(tempDir, "src")
+	require.NoError(t, os.MkdirAll(filepath.Join(localDir, "sub"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(localDir, "sub", "demo.txt"), []byte("payload"), 0o600))
+	link := filepath.Join(tempDir, "alias")
+	if err := os.Symlink(localDir, link); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	oldTempPath := newSandboxArchiveTempPath
+	newSandboxArchiveTempPath = func() (string, error) { return "/tmp/.daytona-cp-test.tar", nil }
+	defer func() { newSandboxArchiveTempPath = oldTempPath }()
+	var names []string
+	var content string
+
+	// When it is uploaded with -r into a directory.
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "cp", "-r", link, "sbx:/remote/"}, []toolboxExpectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/sbx", status: 200, auth: true, response: toolboxSandboxDetailFixture("sbx", "linux", "running")},
+		{method: http.MethodPost, path: "/sandboxes/sbx/files/sign", status: 200, auth: true, response: signedFileURLFixture(t, "POST", "/tmp/.daytona-cp-test.tar"), check: expectSignFileRequest("POST", "/tmp/.daytona-cp-test.tar")},
+		{method: http.MethodPost, path: "/test-tools/sbx/files/upload", status: 200, auth: false, check: func(t *testing.T, r *http.Request, body []byte) {
+			// check runs on the handler goroutine: assert, never require.
+			_, params, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+			if !assert.NoError(t, err) {
+				return
+			}
+			part, err := multipart.NewReader(bytes.NewReader(body), params["boundary"]).NextPart()
+			if !assert.NoError(t, err) {
+				return
+			}
+			archive := tar.NewReader(part)
+			for {
+				header, err := archive.Next()
+				if err == io.EOF {
+					return
+				}
+				if !assert.NoError(t, err) {
+					return
+				}
+				names = append(names, header.Name)
+				if header.Name == "sub/demo.txt" {
+					data, _ := io.ReadAll(archive)
+					content = string(data)
+				}
+			}
+		}},
+		{method: http.MethodPost, path: "/test-tools/sbx/processes", status: 201, auth: true, query: map[string][]string{"logs": {"text"}, "waitMs": {"1000"}}, response: `{"id":"proc","state":"terminal","kind":"exec","stdin":"closed","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-09-13T00:00:00Z","reason":"exited","exitCode":0,"logs":{"frames":[],"nextCursor":"c1","truncatedHead":false,"eof":true}}`, check: func(t *testing.T, _ *http.Request, body []byte) {
+			var payload map[string]any
+			if assert.NoError(t, json.Unmarshal(body, &payload)) {
+				assert.Equal(t, []any{"sh", "-c", `mkdir -p "$2" && tar -xf "$1" -C "$2" && rm -f "$1"`, "sh", "/tmp/.daytona-cp-test.tar", "/remote/alias"}, payload["argv"])
+			}
+		}},
+	})
+
+	// Then the archive carries the linked directory's content, under the
+	// link's name.
+	require.NoError(t, err)
+	require.Equal(t, []string{"sub/", "sub/demo.txt"}, names)
+	require.Equal(t, "payload", content)
+}
+
 func TestToolboxCP_recursiveUploadRemoteExtractFailureStillRemovesArchive(t *testing.T) {
 	tempDir := t.TempDir()
 	localDir := filepath.Join(tempDir, "src")

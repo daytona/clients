@@ -11,46 +11,55 @@ import (
 	"io"
 	"io/fs"
 	"os"
+
+	"golang.org/x/sys/windows"
 )
 
 // openDirectoryIn opens (and with create, makes) the directory name inside
-// parent. A symlink or junction at name is refused, never followed.
-func openDirectoryIn(parent *os.Root, name string, target string, create bool) (*os.Root, error) {
+// parent. A symlink or junction at name is refused, never followed. created
+// is the directory's information when this call made it, else nil.
+func openDirectoryIn(parent *os.Root, name string, target string, create bool) (dir *os.Root, created os.FileInfo, err error) {
 	info, err := parent.Lstat(name)
+	made := false
 	if errors.Is(err, fs.ErrNotExist) {
 		if !create {
-			return nil, fs.ErrNotExist
+			return nil, nil, fs.ErrNotExist
 		}
-		if err := parent.Mkdir(name, 0o755); err != nil && !errors.Is(err, fs.ErrExist) {
-			return nil, fmt.Errorf("create %s: %w", target, err)
+		mkErr := parent.Mkdir(name, 0o755)
+		if mkErr != nil && !errors.Is(mkErr, fs.ErrExist) {
+			return nil, nil, fmt.Errorf("create %s: %w", target, mkErr)
 		}
+		made = mkErr == nil
 		info, err = parent.Lstat(name)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("stat %s: %w", target, err)
+		return nil, nil, fmt.Errorf("stat %s: %w", target, err)
 	}
 	if info.Mode()&os.ModeSymlink != 0 || info.Mode()&os.ModeIrregular != 0 {
-		return nil, fmt.Errorf("refusing to extract through symlink %s", target)
+		return nil, nil, fmt.Errorf("refusing to extract through symlink %s", target)
 	}
 	if !info.IsDir() {
-		return nil, fmt.Errorf("%s exists and is not a directory", target)
+		return nil, nil, fmt.Errorf("%s exists and is not a directory", target)
 	}
-	dir, err := parent.OpenRoot(name)
+	dir, err = parent.OpenRoot(name)
 	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", target, err)
+		return nil, nil, fmt.Errorf("open %s: %w", target, err)
 	}
 	// OpenRoot follows a link swapped in after the Lstat above; accept the
 	// handle only if it is the directory that was checked.
 	opened, err := dir.Stat(".")
 	if err != nil {
 		_ = dir.Close()
-		return nil, fmt.Errorf("stat %s: %w", target, err)
+		return nil, nil, fmt.Errorf("stat %s: %w", target, err)
 	}
 	if !os.SameFile(info, opened) {
 		_ = dir.Close()
-		return nil, fmt.Errorf("refusing to extract through symlink %s (replaced while opening)", target)
+		return nil, nil, fmt.Errorf("refusing to extract through symlink %s (replaced while opening)", target)
 	}
-	return dir, nil
+	if made {
+		created = info
+	}
+	return dir, created, nil
 }
 
 // openRegularIn creates a fresh file at name inside parent. An existing
@@ -129,6 +138,46 @@ func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *
 	}
 	if err := output.Close(); err != nil {
 		return fmt.Errorf("close %s: %w", target, err)
+	}
+	return nil
+}
+
+var procReOpenFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReOpenFile")
+
+// chmodCreatedDirectory sets mode on dir, an open handle, when it is still
+// the directory the extraction created. The mode is changed through a
+// second handle to the same open file (ReOpenFile adds the attribute-write
+// access the first lacks), whose identity is checked again, so a directory
+// renamed and replaced by name in between is never changed. As with
+// os.Chmod on Windows, a mode only sets or clears the read-only attribute.
+func chmodCreatedDirectory(dir *os.File, created os.FileInfo, target string, mode os.FileMode) error {
+	opened, err := dir.Stat()
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", target, err)
+	}
+	if !opened.IsDir() || !os.SameFile(opened, created) {
+		return createdDirectoryChanged(target, nil)
+	}
+	r, _, callErr := procReOpenFile.Call(
+		dir.Fd(),
+		uintptr(windows.FILE_READ_ATTRIBUTES|windows.FILE_WRITE_ATTRIBUTES),
+		uintptr(windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE),
+		uintptr(windows.FILE_FLAG_BACKUP_SEMANTICS),
+	)
+	if windows.Handle(r) == windows.InvalidHandle {
+		return fmt.Errorf("chmod %s: %w", target, callErr)
+	}
+	attrs := os.NewFile(r, target)
+	defer attrs.Close()
+	reopened, err := attrs.Stat()
+	if err != nil {
+		return fmt.Errorf("stat %s: %w", target, err)
+	}
+	if !os.SameFile(reopened, created) {
+		return createdDirectoryChanged(target, nil)
+	}
+	if err := attrs.Chmod(mode); err != nil {
+		return fmt.Errorf("chmod %s: %w", target, err)
 	}
 	return nil
 }

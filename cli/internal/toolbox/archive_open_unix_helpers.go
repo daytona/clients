@@ -75,49 +75,56 @@ func duplicateDir(dir *os.File) (*os.File, error) {
 	return file, nil
 }
 
-func openDirectoryAt(parent *os.File, name string, target string, create bool) (*os.File, error) {
+// openDirectoryAt opens the directory name inside parent, refusing a link.
+// With create, a missing directory is made; created reports whether this
+// call made it.
+func openDirectoryAt(parent *os.File, name string, target string, create bool) (*os.File, bool, error) {
 	fd, err := unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err == nil {
 		file := os.NewFile(uintptr(fd), target)
 		if file == nil {
 			_ = unix.Close(fd)
-			return nil, fmt.Errorf("wrap %s handle: %w", target, unix.EINVAL)
+			return nil, false, fmt.Errorf("wrap %s handle: %w", target, unix.EINVAL)
 		}
-		return file, nil
+		return file, false, nil
 	}
 	var stat unix.Stat_t
 	statErr := unix.Fstatat(int(parent.Fd()), name, &stat, unix.AT_SYMLINK_NOFOLLOW)
 	if statErr == nil {
 		if stat.Mode&unix.S_IFMT == unix.S_IFLNK {
-			return nil, fmt.Errorf("refusing to extract through symlink %s", target)
+			return nil, false, fmt.Errorf("refusing to extract through symlink %s", target)
 		}
 		if stat.Mode&unix.S_IFMT != unix.S_IFDIR {
-			return nil, fmt.Errorf("%s exists and is not a directory", target)
+			return nil, false, fmt.Errorf("%s exists and is not a directory", target)
 		}
-		return nil, err
+		return nil, false, err
 	}
 	if !errors.Is(statErr, unix.ENOENT) {
-		return nil, statErr
+		return nil, false, statErr
 	}
 	if !create {
-		return nil, os.ErrNotExist
+		return nil, false, os.ErrNotExist
 	}
-	if mkErr := unix.Mkdirat(int(parent.Fd()), name, 0o755); mkErr != nil && !errors.Is(mkErr, unix.EEXIST) {
-		return nil, fmt.Errorf("create %s: %w", target, mkErr)
+	created := true
+	if mkErr := unix.Mkdirat(int(parent.Fd()), name, 0o755); mkErr != nil {
+		if !errors.Is(mkErr, unix.EEXIST) {
+			return nil, false, fmt.Errorf("create %s: %w", target, mkErr)
+		}
+		created = false
 	}
 	fd, err = unix.Openat(int(parent.Fd()), name, unix.O_RDONLY|unix.O_DIRECTORY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
 		if errors.Is(err, unix.ELOOP) {
-			return nil, fmt.Errorf("refusing to extract through symlink %s", target)
+			return nil, false, fmt.Errorf("refusing to extract through symlink %s", target)
 		}
-		return nil, fmt.Errorf("open %s: %w", target, err)
+		return nil, false, fmt.Errorf("open %s: %w", target, err)
 	}
 	file := os.NewFile(uintptr(fd), target)
 	if file == nil {
 		_ = unix.Close(fd)
-		return nil, fmt.Errorf("wrap %s handle: %w", target, unix.EINVAL)
+		return nil, false, fmt.Errorf("wrap %s handle: %w", target, unix.EINVAL)
 	}
-	return file, nil
+	return file, created, nil
 }
 
 func unlinkIfExists(parent *os.File, base string) error {
