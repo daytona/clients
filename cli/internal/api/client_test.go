@@ -206,6 +206,45 @@ func TestOnUnauthorizedIsToldTheRefusedCredential_afterEachRearm(t *testing.T) {
 	}
 }
 
+func TestWithoutExchange_refusalStandsAndOriginalKeepsItsHook(t *testing.T) {
+	// Given a client that exchanges its credential after a 401 or 403.
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path == "/unauthorized" {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer srv.Close()
+	c := New(srv.URL, "cached", "test")
+	c.RetryForbidden = true
+	var exchanges atomic.Int32
+	c.OnUnauthorized = func(context.Context, string) (string, error) {
+		exchanges.Add(1)
+		return "fresh", nil
+	}
+	plain := c.WithoutExchange()
+	for _, path := range []string{"/unauthorized", "/forbidden"} {
+		// When
+		err := plain.Do(t.Context(), http.MethodGet, path, nil, nil, nil)
+		// Then the refusal stands, with no exchange and no retry.
+		if err == nil {
+			t.Fatalf("%s: no error", path)
+		}
+	}
+	if n := exchanges.Load(); n != 0 {
+		t.Fatalf("%d exchanges", n)
+	}
+	if n := requests.Load(); n != 2 {
+		t.Fatalf("%d requests, want 2", n)
+	}
+	if plain.Credential != "cached" || !c.RetryForbidden || c.OnUnauthorized == nil {
+		t.Fatalf("copy changed the credential or the original client")
+	}
+}
+
 type baseTransport struct{ base string }
 
 func (baseTransport) RoundTrip(*http.Request) (*http.Response, error) {

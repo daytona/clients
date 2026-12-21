@@ -226,7 +226,7 @@ describe('fs.readMany', () => {
       '--B\r\nContent-Disposition: form-data; name="file"; filename="/w/a"\r\nContent-Type: application/octet-stream\r\n\r\nhi\r\n' +
         `--B\r\nContent-Disposition: form-data; name="error"\r\nContent-Type: application/json\r\n\r\n${error}\r\n--B--\r\n`,
     )
-    const result = parseBulkReadResult(body, 'multipart/form-data; boundary=B')
+    const result = parseBulkReadResult(body, ['/w/a', '/w/b'], 'multipart/form-data; boundary=B')
     expect(Object.keys(result.files)).toEqual(['/w/a'])
     expect(result.errors).toStrictEqual([{ path: '/w/b', code: 'FILE_READ_FAILED', message: '/w/b: read failed', source: 'DAYTONA_DAEMON' }])
   })

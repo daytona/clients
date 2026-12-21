@@ -4948,7 +4948,7 @@ describe('toolbox service request shaping', () => {
     transport.postRaw.mockResolvedValue({
       data: multipartFixture([
         {
-          headers: ['Content-Disposition: form-data; name="file"; filename="bin.dat"', 'Content-Type: application/octet-stream'],
+          headers: ['Content-Disposition: form-data; name="file"; filename="/bin.dat"', 'Content-Type: application/octet-stream'],
           body: new Uint8Array(payload),
         },
       ], boundary),
@@ -4960,7 +4960,7 @@ describe('toolbox service request shaping', () => {
     const result = await fs.readMany(['/bin.dat'])
 
     expect(result.errors).toEqual([])
-    expect(Buffer.from(result.files['bin.dat'] ?? new Uint8Array()).equals(payload)).toBe(true)
+    expect(Buffer.from(result.files['/bin.dat'] ?? new Uint8Array()).equals(payload)).toBe(true)
   })
 
   it('parses bulk filesystem reads using the response boundary header', async () => {
@@ -4970,7 +4970,7 @@ describe('toolbox service request shaping', () => {
       data: multipartFixture([
         {
           headers: [
-            'Content-Disposition: form-data; name="file"; filename="dir/?.txt"; filename*=utf-8\'\'dir%2F%C3%BC.txt',
+            'Content-Disposition: form-data; name="file"; filename="/dir/?.txt"; filename*=utf-8\'\'%2Fdir%2F%C3%BC.txt',
             'Content-Type: application/octet-stream',
           ],
           body: new TextEncoder().encode('hello\r\n--DAYTONA-FILE-BOUNDARY\r\nworld'),
@@ -4995,7 +4995,7 @@ describe('toolbox service request shaping', () => {
       { paths: ['/dir/ü.txt', '/nope.txt'] },
       { responseType: 'arraybuffer', timeout: 0, daytona: { transfer: true } },
     ])
-    const downloaded = result.files['dir/ü.txt']
+    const downloaded = result.files['/dir/ü.txt']
     expect(downloaded).toBeDefined()
     if (!downloaded) throw new Error('expected bulk read file payload')
     expect(new TextDecoder().decode(downloaded)).toBe('hello\r\n--DAYTONA-FILE-BOUNDARY\r\nworld')
@@ -8896,7 +8896,7 @@ describe('toolbox service request shaping', () => {
         .workdir('/workspace')
         .toDockerfile(),
     ).toBe(
-      "FROM python:3.12\nRUN pip install x\nRUN python -m pip install numpy 'pandas>=2.0' 'it'\"'\"'s'\n" +
+      "FROM python:3.12\nRUN pip install x\nRUN python -m pip install -- numpy 'pandas>=2.0' 'it'\"'\"'s'\n" +
         'ENV APP_ENV="dev mode"\nWORKDIR /workspace\n',
     )
     expect(ImageBuilder.fromDockerfile('FROM python:3.12\n\n').toDockerfile()).toBe('FROM python:3.12\n')
@@ -14296,7 +14296,7 @@ describe('toolbox surface', () => {
     const nest = depth - 1
     const body = `{"path":"/a","message":"m","x":${'['.repeat(nest)}${']'.repeat(nest)}}`
     const part = `--DAYTONA-FILE-BOUNDARY\r\nContent-Disposition: form-data; name="error"\r\nContent-Type: application/json\r\n\r\n${body}\r\n--DAYTONA-FILE-BOUNDARY--\r\n`
-    const parse = () => parseBulkReadResult(new TextEncoder().encode(part))
+    const parse = () => parseBulkReadResult(new TextEncoder().encode(part), ['/a'])
     if (readable) expect(parse().errors).toEqual([{ path: '/a', message: 'm' }])
     else expect(parse).toThrow('expected bulk download error part: the JSON is nested too deeply')
   })
@@ -14310,7 +14310,7 @@ describe('toolbox surface', () => {
   ])('rejects a malformed bulk download error part (%s), like the Python SDK', async (body, message) => {
     const { parseBulkReadResult } = await import('../src/v2/filesystemWire')
     const part = `--DAYTONA-FILE-BOUNDARY\r\nContent-Disposition: form-data; name="error"\r\nContent-Type: application/json\r\n\r\n${body}\r\n--DAYTONA-FILE-BOUNDARY--\r\n`
-    expect(() => parseBulkReadResult(new TextEncoder().encode(part))).toThrow(`expected ${message}`)
+    expect(() => parseBulkReadResult(new TextEncoder().encode(part), ['/a'])).toThrow(`expected ${message}`)
   })
 
   it.each([
@@ -14396,7 +14396,7 @@ describe('toolbox surface', () => {
     const head = encoder.encode('--DAYTONA-FILE-BOUNDARY\r\nContent-Disposition: form-data; name="error"\r\nContent-Type: application/json\r\n\r\n{"path":"/a","message":"')
     const tail = encoder.encode('"}\r\n--DAYTONA-FILE-BOUNDARY--\r\n')
     const body = new Uint8Array([...head, 0xff, ...tail])
-    expect(() => parseBulkReadResult(body)).toThrow('expected bulk download error part: the data is not JSON')
+    expect(() => parseBulkReadResult(body, ['/a'])).toThrow('expected bulk download error part: the data is not JSON')
   })
 
   // Closing deletes the context through its path id: one that could not be
@@ -14493,7 +14493,7 @@ describe('toolbox surface', () => {
     const encoder = new TextEncoder()
     const head = encoder.encode('--DAYTONA-FILE-BOUNDARY\r\nContent-Disposition: form-data; name="error"\r\nContent-Type: application/json\r\n\r\n')
     const tail = encoder.encode('{"path":"/a","message":"m"}\r\n--DAYTONA-FILE-BOUNDARY--\r\n')
-    expect(() => parseBulkReadResult(new Uint8Array([...head, 0xef, 0xbb, 0xbf, ...tail]))).toThrow('expected bulk download error part: the data is not JSON')
+    expect(() => parseBulkReadResult(new Uint8Array([...head, 0xef, 0xbb, 0xbf, ...tail]), ['/a'])).toThrow('expected bulk download error part: the data is not JSON')
   })
 
   it('checks the session an isolated run creates', async () => {
@@ -14528,7 +14528,7 @@ describe('toolbox surface', () => {
   it.each(['%zz', '%ff'])('refuses a bulk download file part with a bad filename* (%s), like the Python SDK', async (filename) => {
     const { parseBulkReadResult } = await import('../src/v2/filesystemWire')
     const part = `--DAYTONA-FILE-BOUNDARY\r\nContent-Disposition: form-data; name="file"; filename*=utf-8''${filename}\r\n\r\nx\r\n--DAYTONA-FILE-BOUNDARY--\r\n`
-    expect(() => parseBulkReadResult(new TextEncoder().encode(part))).toThrow('filename* is not valid percent-encoded UTF-8')
+    expect(() => parseBulkReadResult(new TextEncoder().encode(part), ['/a'])).toThrow('filename* is not valid percent-encoded UTF-8')
   })
 
   it.each([5, null, ''])('refuses deleteContext(%p) before any request, like the Python SDK', async (context) => {

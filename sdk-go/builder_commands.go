@@ -22,9 +22,11 @@ func (b *ImageBuilder) RunCommands(commands ...string) *ImageBuilder {
 	return b.appendSteps(lines, nil)
 }
 
-// PipInstall adds python -m pip install with POSIX-shell-quoted packages.
-// At least one nonblank package is required; pip options can be written with
-// RunCommands. Invalid input fails compilation with ErrBadRequest.
+// PipInstall adds python -m pip install -- with POSIX-shell-quoted packages.
+// The -- ends pip's option list, so every package is parsed as a requirement,
+// one beginning with - included. At least one nonblank package is required;
+// pip options can be written with RunCommands. Invalid input fails
+// compilation with ErrBadRequest.
 func (b *ImageBuilder) PipInstall(packages ...string) *ImageBuilder {
 	if len(packages) == 0 {
 		return b.appendSteps(nil, badRequest("PipInstall requires at least one package"))
@@ -37,7 +39,7 @@ func (b *ImageBuilder) PipInstall(packages ...string) *ImageBuilder {
 		}
 		quoted[i] = builderShellQuote(text)
 	}
-	return b.RunCommands("python -m pip install " + strings.Join(quoted, " "))
+	return b.RunCommands("python -m pip install -- " + strings.Join(quoted, " "))
 }
 
 // Workdir adds WORKDIR. Dockerfile variable substitution is preserved. Blank,

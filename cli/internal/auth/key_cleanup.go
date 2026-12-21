@@ -6,7 +6,6 @@ package auth
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/daytona/clients/cli/internal/api"
@@ -26,13 +25,12 @@ type LoginKeyCleanup struct {
 }
 
 // SnapshotLoginKeys must be called under the store lock, before removing or
-// replacing credentials. Keys without an API URL belong to the saved API,
-// including its implicit default; invocation overrides do not prove their origin.
+// replacing credentials. The login and its keys without an API URL belong to
+// the API the login was saved for (for logins saved by earlier releases, the
+// profile's saved API, including its implicit default); invocation overrides
+// do not prove their origin.
 func SnapshotLoginKeys(profile config.Profile, pc config.ProfileCredentials) LoginKeyCleanup {
-	base := strings.TrimRight(strings.TrimSpace(profile.APIURL), "/")
-	if base == "" {
-		base = app.DefaultAPIURL
-	}
+	base := app.SavedCredentialOrigin(&config.Config{Profiles: []config.Profile{profile}}, profile.Name, pc)
 	snapshot := LoginKeyCleanup{base: base, clientID: profile.OIDCClientID}
 	if pc.OIDC != nil {
 		snapshot.tokens = *pc.OIDC

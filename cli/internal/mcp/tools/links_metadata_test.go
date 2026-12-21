@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -68,19 +69,31 @@ func TestFileLinkRelativePathsAgreeWithSandboxWorkingDirectory(t *testing.T) {
 }
 
 func TestFileLinkRejectsUnsafePathBeforeRequests(t *testing.T) {
-	for _, path := range []string{"/bad\npath", "/bad\u200bpath", "/bad\u2028path", "/" + strings.Repeat("界", 4096)} {
-		t.Run(fmt.Sprintf("%q", path[:min(len(path), 30)]), func(t *testing.T) {
-			// Given.
-			runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
-				t.Errorf("unexpected request: %s", req.URL.Path)
-				w.WriteHeader(500)
+	// The schema refuses an oversized path. The handler refuses the characters,
+	// with a message that names every kind it refuses.
+	refused := "BAD_REQUEST: path must be nonempty, at most 4096 characters, " +
+		"with no control, format or line-break characters"
+	for _, tool := range []string{"sandbox_download_url", "sandbox_upload_url"} {
+		for _, tt := range []struct{ path, message string }{
+			{"/bad\npath", refused}, {"/bad\u200bpath", refused}, {"/bad\u2028path", refused}, {"/bad\u2029path", refused},
+			{"/" + strings.Repeat("界", 4096), ""},
+		} {
+			t.Run(fmt.Sprintf("%s/%q", tool, tt.path[:min(len(tt.path), 30)]), func(t *testing.T) {
+				// Given.
+				runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+					t.Errorf("unexpected request: %s", req.URL.Path)
+					w.WriteHeader(500)
+				})
+				client, definitions := projectClient(t, runtime)
+				// When.
+				result := callProject(t, client, definitions[tool], map[string]any{"sandbox": "s1", "path": tt.path})
+				// Then.
+				require.True(t, result.IsError)
+				if tt.message != "" {
+					require.Equal(t, tt.message, result.Content[0].(*mcp.TextContent).Text)
+				}
 			})
-			client, definitions := projectClient(t, runtime)
-			// When.
-			result := callProject(t, client, definitions["sandbox_download_url"], map[string]any{"sandbox": "s1", "path": path})
-			// Then.
-			require.True(t, result.IsError)
-		})
+		}
 	}
 }
 

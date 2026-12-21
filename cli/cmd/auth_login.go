@@ -78,8 +78,12 @@ func loginOIDC(ctx context.Context, a *app.App, device, browser bool, clientID s
 		if err != nil {
 			return err
 		}
+		defer lb.Close()
 		lb.Notice = func(line string) { fmt.Fprintln(a.Stderr, output.SanitizeLine(line)) }
-		u := auth.AuthorizeURL(p, pk, lb.RedirectURI())
+		// The browser opens a one-time loopback URL that binds the login to
+		// it and redirects to the authorization URL; only that short URL
+		// appears in the opener's command line and on the terminal.
+		u := lb.StartURL(auth.AuthorizeURL(p, pk, lb.RedirectURI()))
 		// Always print the URL; opening a browser is only a convenience.
 		if err := auth.OpenBrowser(u); err != nil {
 			fmt.Fprintf(a.Stderr, "Open this URL to sign in:\n%s\n", output.SanitizeLine(u))
@@ -95,6 +99,12 @@ func loginOIDC(ctx context.Context, a *app.App, device, browser bool, clientID s
 		}
 		ts, err = auth.ExchangeCode(ctx, anon.HTTP, p, pk, res.Code, lb.RedirectURI())
 		if err != nil {
+			return err
+		}
+		// Stop the listener (it lets requests under way finish) before
+		// asking whether a second browser opened the link.
+		lb.Close()
+		if err := lb.Conflict(); err != nil {
 			return err
 		}
 	}
@@ -121,6 +131,7 @@ func loginOIDC(ctx context.Context, a *app.App, device, browser bool, clientID s
 		// old login key atomically with the new tokens, before /me can block.
 		pc.WorkloadKeys, pc.PlatformTokens = nil, nil
 		pc.KeySession = loginSession
+		pc.APIURL = base
 		pc.Token = ""
 		pc.OIDC = &config.Tokens{AccessToken: ts.AccessToken, RefreshToken: ts.RefreshToken, IDToken: ts.IDToken, ExpiresAt: ts.ExpiresAt(now), ClientID: p.ClientID}
 		cr.Profiles[name] = pc

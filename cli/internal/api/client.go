@@ -134,6 +134,15 @@ func (c *Client) WithCredential(cred string) *Client {
 	return &cp
 }
 
+// WithoutExchange returns a shallow copy that never exchanges or retries its
+// credential: a 401 or 403 answer stands.
+func (c *Client) WithoutExchange() *Client {
+	cp := *c
+	cp.OnUnauthorized = nil
+	cp.RetryForbidden = false
+	return &cp
+}
+
 // RearmUnauthorized lets the client consult OnUnauthorized again after its
 // next 401 (or 403 with RetryForbidden): for a client used across a long
 // command, whose short-lived credential can expire more than once.

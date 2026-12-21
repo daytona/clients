@@ -194,6 +194,7 @@ func TestSandboxList_aSearchAnswerThatIsNotAPageDoesNotFallBack(t *testing.T) {
 	// When
 	_, _, err := runCLI(t, []string{"sandbox", "list"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/search", query: "limit=100", status: http.StatusOK, response: `{"id":"x"}`, skipResponseContract: true},
+		v0SummaryRequest(false),
 	})
 	// Then: only secret and volume lists treat such a body as "search not
 	// served"; the sandbox list reads no list route.

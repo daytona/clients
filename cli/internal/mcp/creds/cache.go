@@ -92,3 +92,11 @@ func (c *Cache[K, V]) DeleteIf(key K, match func(V) bool) {
 		}
 	}
 }
+
+// Clear removes every entry.
+func (c *Cache[K, V]) Clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.order.Init()
+	clear(c.items)
+}

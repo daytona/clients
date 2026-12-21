@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"go.daytona.com/sdk/v2/internal/gen/api"
 )
 
 const processExitActionID = "0123456789abcdef0123456789abcdef"
@@ -38,17 +40,17 @@ func TestCreateProcessExitActionSendsTheProcessAndAction(t *testing.T) {
 	})
 	sandbox := newMutatorSandbox(t, fake)
 	// When a delete is armed on a process with a delay.
-	armed, err := sandbox.CreateProcessExitAction(t.Context(), &CreateProcessExitActionOptions{
-		PID: 4242, Action: ProcessExitActionDelete, Delay: 30 * time.Second,
+	armed, err := sandbox.createProcessExitAction(t.Context(), &createProcessExitActionOptions{
+		PID: 4242, Action: processExitActionDelete, Delay: 30 * time.Second,
 	})
 	// Then the body names them and the armed action comes back.
 	require.NoError(t, err)
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(fake.requests()[0].Body, &body))
 	require.Equal(t, map[string]any{"pid": float64(4242), "action": "delete", "delay_seconds": float64(30)}, body)
-	require.Equal(t, &ProcessExitAction{
-		Status: ProcessExitActionStatusArmed, RawStatus: "armed", ID: processExitActionID, PID: 4242,
-		Action: ProcessExitActionDelete, RawAction: "delete", Delay: 30 * time.Second,
+	require.Equal(t, &processExitAction{
+		Status: processExitActionStatusArmed, RawStatus: "armed", ID: processExitActionID, PID: 4242,
+		Action: processExitActionDelete, RawAction: "delete", Delay: 30 * time.Second,
 		CreatedAt: time.Date(2026, 12, 18, 8, 0, 0, 0, time.UTC),
 	}, armed)
 }
@@ -60,7 +62,7 @@ func TestCreateProcessExitActionSendsAZeroDelayByDefault(t *testing.T) {
 	})
 	sandbox := newMutatorSandbox(t, fake)
 	// When
-	_, err := sandbox.CreateProcessExitAction(t.Context(), &CreateProcessExitActionOptions{PID: 7, Action: ProcessExitActionStop})
+	_, err := sandbox.createProcessExitAction(t.Context(), &createProcessExitActionOptions{PID: 7, Action: processExitActionStop})
 	// Then
 	require.NoError(t, err)
 	require.JSONEq(t, `{"pid":7,"action":"stop","delay_seconds":0}`, string(fake.requests()[0].Body))
@@ -75,10 +77,10 @@ func TestGetProcessExitActionReadsAnUnsetAction(t *testing.T) {
 	})
 	sandbox := newMutatorSandbox(t, fake)
 	// When
-	current, err := sandbox.GetProcessExitAction(t.Context())
+	current, err := sandbox.getProcessExitAction(t.Context())
 	// Then every field but the status is zero.
 	require.NoError(t, err)
-	require.Equal(t, &ProcessExitAction{Status: ProcessExitActionStatusUnset, RawStatus: "unset"}, current)
+	require.Equal(t, &processExitAction{Status: processExitActionStatusUnset, RawStatus: "unset"}, current)
 }
 
 func TestGetProcessExitActionKeepsUnknownValuesRaw(t *testing.T) {
@@ -90,12 +92,12 @@ func TestGetProcessExitActionKeepsUnknownValuesRaw(t *testing.T) {
 	})
 	sandbox := newMutatorSandbox(t, fake)
 	// When
-	current, err := sandbox.GetProcessExitAction(t.Context())
+	current, err := sandbox.getProcessExitAction(t.Context())
 	// Then
 	require.NoError(t, err)
-	require.Equal(t, ProcessExitActionKindUnknown, current.Action)
+	require.Equal(t, processExitActionKindUnknown, current.Action)
 	require.Equal(t, "hibernate", current.RawAction)
-	require.Equal(t, ProcessExitActionStatusUnknown, current.Status)
+	require.Equal(t, processExitActionStatusUnknown, current.Status)
 	require.Equal(t, "cooling", current.RawStatus)
 	require.True(t, current.CreatedAt.IsZero())
 }
@@ -109,10 +111,10 @@ func TestGetProcessExitActionReadsAnEmptyActionAsUnknown(t *testing.T) {
 	})
 	sandbox := newMutatorSandbox(t, fake)
 	// When
-	current, err := sandbox.GetProcessExitAction(t.Context())
+	current, err := sandbox.getProcessExitAction(t.Context())
 	// Then it reads as unknown, as in Python and TypeScript.
 	require.NoError(t, err)
-	require.Equal(t, ProcessExitActionKindUnknown, current.Action)
+	require.Equal(t, processExitActionKindUnknown, current.Action)
 	require.Empty(t, current.RawAction)
 }
 
@@ -137,7 +139,7 @@ func TestGetProcessExitActionRefusesAResponseThatBreaksTheContract(t *testing.T)
 			})
 			sandbox := newMutatorSandbox(t, fake)
 			// When
-			_, err := sandbox.GetProcessExitAction(t.Context())
+			_, err := sandbox.getProcessExitAction(t.Context())
 			// Then
 			require.ErrorIs(t, err, ErrBadRequest)
 		})
@@ -153,7 +155,7 @@ func TestCancelProcessExitActionSendsTheIDAsIfMatch(t *testing.T) {
 	})
 	sandbox := newMutatorSandbox(t, fake)
 	// When
-	err := sandbox.CancelProcessExitAction(t.Context(), &IfMatchOptions{IfMatch: processExitActionID})
+	err := sandbox.cancelProcessExitAction(t.Context(), &IfMatchOptions{IfMatch: processExitActionID})
 	// Then
 	require.NoError(t, err)
 	require.Len(t, fake.requests(), 1)
@@ -172,7 +174,7 @@ func TestCancelProcessExitActionWithoutIfMatchCancelsTheArmedAction(t *testing.T
 			})
 			sandbox := newMutatorSandbox(t, fake)
 			// When it is cancelled without an ID.
-			err := sandbox.CancelProcessExitAction(t.Context(), opts)
+			err := sandbox.cancelProcessExitAction(t.Context(), opts)
 			// Then its ID is read first and sent.
 			require.NoError(t, err)
 			requests := fake.requests()
@@ -195,7 +197,7 @@ func TestCancelProcessExitActionRefusesAReadIDThatIsNoHeaderValue(t *testing.T) 
 			})
 			sandbox := newMutatorSandbox(t, fake)
 			// When
-			err := sandbox.CancelProcessExitAction(t.Context(), nil)
+			err := sandbox.cancelProcessExitAction(t.Context(), nil)
 			// Then no cancel is sent.
 			require.ErrorIs(t, err, ErrBadRequest)
 			require.ErrorContains(t, err, "cannot be sent as If-Match")
@@ -211,7 +213,7 @@ func TestCancelProcessExitActionWithNothingArmedIsNotFound(t *testing.T) {
 	})
 	sandbox := newMutatorSandbox(t, fake)
 	// When
-	err := sandbox.CancelProcessExitAction(t.Context(), nil)
+	err := sandbox.cancelProcessExitAction(t.Context(), nil)
 	// Then no cancel is sent.
 	require.ErrorIs(t, err, ErrNotFound)
 	var failure *Error
@@ -240,7 +242,7 @@ func TestCancelProcessExitActionRefusals(t *testing.T) {
 			})
 			sandbox := newMutatorSandbox(t, fake)
 			// When
-			err := sandbox.CancelProcessExitAction(t.Context(), &IfMatchOptions{IfMatch: processExitActionID})
+			err := sandbox.cancelProcessExitAction(t.Context(), &IfMatchOptions{IfMatch: processExitActionID})
 			// Then the typed error comes back once, without a retry.
 			require.ErrorIs(t, err, tc.want)
 			require.Len(t, fake.requests(), 1)
@@ -249,25 +251,25 @@ func TestCancelProcessExitActionRefusals(t *testing.T) {
 }
 
 func TestProcessExitActionArgumentsAreCheckedBeforeAnyRequest(t *testing.T) {
-	create := func(opts *CreateProcessExitActionOptions) func(*Sandbox) error {
+	create := func(opts *createProcessExitActionOptions) func(*Sandbox) error {
 		return func(sandbox *Sandbox) error {
-			_, err := sandbox.CreateProcessExitAction(t.Context(), opts)
+			_, err := sandbox.createProcessExitAction(t.Context(), opts)
 			return err
 		}
 	}
 	cancel := func(opts *IfMatchOptions) func(*Sandbox) error {
-		return func(sandbox *Sandbox) error { return sandbox.CancelProcessExitAction(t.Context(), opts) }
+		return func(sandbox *Sandbox) error { return sandbox.cancelProcessExitAction(t.Context(), opts) }
 	}
 	for name, call := range map[string]func(*Sandbox) error{
 		"nil options":       create(nil),
-		"zero pid":          create(&CreateProcessExitActionOptions{PID: 0, Action: ProcessExitActionDelete}),
-		"negative pid":      create(&CreateProcessExitActionOptions{PID: -1, Action: ProcessExitActionDelete}),
-		"pid above int32":   create(&CreateProcessExitActionOptions{PID: math.MaxInt32 + 1, Action: ProcessExitActionDelete}),
-		"unknown action":    create(&CreateProcessExitActionOptions{PID: 1, Action: "restart"}),
-		"unknown sentinel":  create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionKindUnknown}),
-		"negative delay":    create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: -time.Second}),
-		"delay above a day": create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: 24*time.Hour + time.Second}),
-		"fractional delay":  create(&CreateProcessExitActionOptions{PID: 1, Action: ProcessExitActionDelete, Delay: 1500 * time.Millisecond}),
+		"zero pid":          create(&createProcessExitActionOptions{PID: 0, Action: processExitActionDelete}),
+		"negative pid":      create(&createProcessExitActionOptions{PID: -1, Action: processExitActionDelete}),
+		"pid above int32":   create(&createProcessExitActionOptions{PID: math.MaxInt32 + 1, Action: processExitActionDelete}),
+		"unknown action":    create(&createProcessExitActionOptions{PID: 1, Action: "restart"}),
+		"unknown sentinel":  create(&createProcessExitActionOptions{PID: 1, Action: processExitActionKindUnknown}),
+		"negative delay":    create(&createProcessExitActionOptions{PID: 1, Action: processExitActionDelete, Delay: -time.Second}),
+		"delay above a day": create(&createProcessExitActionOptions{PID: 1, Action: processExitActionDelete, Delay: 24*time.Hour + time.Second}),
+		"fractional delay":  create(&createProcessExitActionOptions{PID: 1, Action: processExitActionDelete, Delay: 1500 * time.Millisecond}),
 		"leading space":     cancel(&IfMatchOptions{IfMatch: " id"}),
 		"header injection":  cancel(&IfMatchOptions{IfMatch: "id\r\nX-Injected: 1"}),
 	} {
@@ -285,4 +287,18 @@ func TestProcessExitActionArgumentsAreCheckedBeforeAnyRequest(t *testing.T) {
 			require.Empty(t, fake.requests())
 		})
 	}
+}
+
+func TestProcessExitActionConstantsMatchTheContractEnums(t *testing.T) {
+	// The constants are written by hand; the checks read the contract enums.
+	require.Equal(t, []api.ProcessExitActionKind{
+		api.ProcessExitActionKindDelete, api.ProcessExitActionKindStop, api.ProcessExitActionKindPause,
+	}, []api.ProcessExitActionKind{
+		api.ProcessExitActionKind(processExitActionDelete), api.ProcessExitActionKind(processExitActionStop),
+		api.ProcessExitActionKind(processExitActionPause),
+	})
+	require.Equal(t, []api.ProcessExitActionStatus{api.Unset, api.Armed, api.Fired}, []api.ProcessExitActionStatus{
+		api.ProcessExitActionStatus(processExitActionStatusUnset), api.ProcessExitActionStatus(processExitActionStatusArmed),
+		api.ProcessExitActionStatus(processExitActionStatusFired),
+	})
 }

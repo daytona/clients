@@ -52,6 +52,20 @@ describe('apiSuppliedUrlAllowed', () => {
     ['http:/part', 'http://api.internal', false],
     ['https://user@/part', HTTPS_API, false],
     ['https://:443/part', HTTPS_API, false],
+    // A backslash anywhere: URL parsers disagree on the host of such a URL.
+    ['http://127.0.0.2:4000\\@127.0.0.1/proxy', HTTPS_API, false],
+    ['http://evil.invalid\\@127.0.0.1/proxy', HTTPS_API, false],
+    ['http://evil.invalid\\@127.0.0.1/proxy', 'http://api.internal', false],
+    [`http://127.0.0.1\\@${PUBLIC}/proxy`, HTTPS_API, false],
+    ['https://evil.invalid\\@storage.invalid/part', HTTPS_API, false],
+    ['http://127.0.0.1:4000/pro\\xy', HTTPS_API, false],
+    ['https://storage.invalid/part?sig=a\\b', HTTPS_API, false],
+    // The loopback exception needs a URL the HTTP client reads with the same host.
+    ['http://localhost:abc/proxy', HTTPS_API, false],
+    // Any https host, an internationalized label anywhere in it included.
+    ['https://www.b\u00fccher.invalid/part', HTTPS_API, true],
+    ['https://storage.\u043f\u0440\u0438\u043c\u0435\u0440.invalid/part', HTTPS_API, true],
+    ['https://xn--bcher-kva.invalid/part', HTTPS_API, true],
   ])('%s under %s -> %s', (url, apiUrl, allowed) => {
     expect(apiSuppliedUrlAllowed(url, apiUrl)).toBe(allowed)
   })
