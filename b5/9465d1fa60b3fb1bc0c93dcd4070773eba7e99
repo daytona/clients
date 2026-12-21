@@ -1,0 +1,29 @@
+changelog.d/cli-mcp-login-change.fixed.md
+  s_b52a184afe7e20::t_a85fef9e7a8daf 1-5
+cli/internal/mcp/creds/profile.go
+  s_b52a184afe7e20::t_22c120b8d09e2f 70,81,88-92,98,106,116,126,129,133-136,149
+  s_b52a184afe7e20::t_fb9f198c6627d5 26-29,51-59,63-69,71-80,82-87,150-166
+cli/internal/mcp/creds/profile_login_change_test.go
+  s_b52a184afe7e20::t_c7a18c755fdf1f 1-138,142-207
+  s_b52a184afe7e20::t_e195aaa396d94c 139-141
+cli/internal/mcp/creds/cache_sandbox.go
+  s_b52a184afe7e20::t_81d768d16743f1 8,10,42-49,60-101,118,125-126,128,132,156,257
+cli/internal/mcp/creds/cache.go
+  s_b52a184afe7e20::t_81d768d16743f1 95-102
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b59465d1fa60b3fb1bc0c93dcd4070773eba7e99",
+  "prompts": {},
+  "sessions": {
+    "s_b52a184afe7e20": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6cb2daf5ffe7XCLTQxNK210mb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

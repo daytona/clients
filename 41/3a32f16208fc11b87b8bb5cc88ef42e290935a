@@ -1,0 +1,18 @@
+cli/cmd/auth/login.go
+  h_e7759ddd73fa65 36-38
+cli/docs/daytona_login.md
+  h_e7759ddd73fa65 13-15
+cli/hack/docs/daytona_login.yaml
+  h_e7759ddd73fa65 10-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "413a32f16208fc11b87b8bb5cc88ef42e290935a",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

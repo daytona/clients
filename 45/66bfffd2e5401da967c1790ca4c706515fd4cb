@@ -1,0 +1,35 @@
+cli/internal/mcp/credname/credname.go
+  s_f8b5f97b00fd1c::t_39b9dd504bbd12 1-73
+cli/hack/mcpgen/schema.go
+  s_f8b5f97b00fd1c::t_65d6d206b3ba75 97
+  s_f8b5f97b00fd1c::t_01dc2f058598ad 11-12
+cli/hack/mcpgen/README.md
+  s_f8b5f97b00fd1c::t_ec415d86b933f6 11-12
+  s_f8b5f97b00fd1c::t_18c657e2cb0644 57-60
+cli/internal/mcp/apitools/filter_names_test.go
+  s_f8b5f97b00fd1c::t_969490b296f2ed 1-41
+cli/internal/mcp/credname/credname_test.go
+  s_f8b5f97b00fd1c::t_3f42aa0ab74022 1-38
+cli/internal/mcp/apitools/filter.go
+  s_f8b5f97b00fd1c::t_65d6d206b3ba75 12,50
+cli/hack/mcpgen/credential_names_test.go
+  s_f8b5f97b00fd1c::t_969490b296f2ed 1-33
+changelog.d/mcp-credential-names.changed.md
+  s_f8b5f97b00fd1c::t_3637fa03c14503 1-6
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4566bfffd2e5401da967c1790ca4c706515fd4cb",
+  "prompts": {},
+  "sessions": {
+    "s_f8b5f97b00fd1c": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d75e969b0ffer2eRCGM8pBhMxp",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

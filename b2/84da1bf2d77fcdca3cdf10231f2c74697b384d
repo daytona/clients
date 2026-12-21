@@ -1,0 +1,18 @@
+changelog.d/cli-archive-replaced-entry.changed.md
+  h_e7759ddd73fa65 8-9,11-12
+cli/README.md
+  h_e7759ddd73fa65 328-329
+docs/adr/0006-image-builder-local-context.md
+  h_e7759ddd73fa65 193-194
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b284da1bf2d77fcdca3cdf10231f2c74697b384d",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

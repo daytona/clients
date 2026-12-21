@@ -1,0 +1,36 @@
+cli/auth/callback_test.go
+  s_325a470ffe1ec2::t_a2baa11a2d3699 841
+  s_325a470ffe1ec2::t_e2e13e395afef8 773-840,842-851
+cli/cmd/auth/login.go
+  s_325a470ffe1ec2::t_5bd35febf39ecb 34-36
+cli/docs/daytona_login.md
+  s_325a470ffe1ec2::t_5bd35febf39ecb 11-13
+cli/hack/docs/daytona_login.yaml
+  s_325a470ffe1ec2::t_5bd35febf39ecb 8-10
+cli/auth/peer_linux.go
+  s_325a470ffe1ec2::t_592f390c9eb6a5 18-20,144-165
+  s_325a470ffe1ec2::t_2e282c2b049ac4 166
+cli/auth/callback.go
+  s_325a470ffe1ec2::t_a11e35bb20ae73 80,84-86,122-130,195-204,206,209-218,221-228,230,232-239,281-283,285-314,317-319,380-381,385
+  s_325a470ffe1ec2::t_5bd35febf39ecb 44-48,57-60
+cli/auth/peer_other.go
+  s_325a470ffe1ec2::t_592f390c9eb6a5 8-9,16-18
+cli/auth/peer_linux_test.go
+  s_325a470ffe1ec2::t_a2baa11a2d3699 20,348-479
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "9fb1c5531429d527f831dc7702110e9c6b44047b",
+  "prompts": {},
+  "sessions": {
+    "s_325a470ffe1ec2": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6c885c7affeKL5WaOJUPnwcT8",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

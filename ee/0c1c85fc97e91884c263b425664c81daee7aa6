@@ -1,0 +1,28 @@
+sdk-ruby/spec/daytona/api_supplied_url_spec.rb
+  s_7fd747166fea4b::t_1dc51e98536b3a 36-40,93,174-182
+  s_7fd747166fea4b::t_18db57975aac65 183-184
+sdk-ruby/lib/daytona/api_supplied_url.rb
+  s_7fd747166fea4b::t_1dc51e98536b3a 36,61-72,75-76,79-86
+sdk-ruby/lib/daytona/daytona.rb
+  s_7fd747166fea4b::t_1dc51e98536b3a 476
+sdk-ruby/lib/daytona/snapshot_service.rb
+  s_7fd747166fea4b::t_1dc51e98536b3a 18-20
+artifacts/sdk-docs/ruby-sdk/snapshot.mdx
+  s_7fd747166fea4b::t_2682a6e6942c78 25-27
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "ee0c1c85fc97e91884c263b425664c81daee7aa6",
+  "prompts": {},
+  "sessions": {
+    "s_7fd747166fea4b": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d75e95e0affeQco3QJGge6REvp",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

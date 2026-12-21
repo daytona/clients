@@ -1,0 +1,19 @@
+changelog.d/cli-archive-replaced-entry.changed.md
+  s_876b62803e0ee6::t_862ec1c7b2fd94 11-12
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "90732ee03b08cd7df961f8bb1b88c07cc4145c2e",
+  "prompts": {},
+  "sessions": {
+    "s_876b62803e0ee6": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "53463f54-d351-440e-a261-1178d446a5c2",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
