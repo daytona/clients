@@ -167,7 +167,7 @@ func TestReservationCreate_dryRunPricesFromTheCatalog(t *testing.T) {
 	fractional.response = strings.NewReplacer(`"cents_per_hour":135.12`, `"cents_per_hour":120.01`, `"period_cents":3243`, `"period_cents":2881`).Replace(catalog.response)
 	stdout, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--count", "3", "--periods", "2", "--dry-run"}, []expectedRequest{routing, fractional})
 	require.NoError(t, err)
-	require.JSONEq(t, `{"region":"region-b","model":"m4-10c-16g","count":3,"available":4,"period_cents":2881,"total_cents":17283}`, stdout)
+	require.JSONEq(t, `{"region":"region-b","model":"m4-10c-16g","count":3,"available":4,"period_cents":2881,"total_cents":17282}`, stdout)
 
 	limited := catalog
 	limited.response = strings.Replace(catalog.response, `"max_reservation_periods":30`, `"max_reservation_periods":1`, 1)
@@ -189,6 +189,44 @@ func TestReservationCreate_dryRunPricesFromTheCatalog(t *testing.T) {
 	_, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--model", "m9-1c-1g", "--dry-run"}, []expectedRequest{routing, catalog})
 	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
 	require.Equal(t, "error: unknown Mac model \"m9-1c-1g\" in region region-b (see `daytona mac-model list --region region-b`)\n", stderrOf(err))
+}
+
+// The total is the balance the purchase needs: the hourly rate times the
+// Mac-hours of every Mac and period, rounded up to a whole cent once
+// (MacPrice.cents_per_hour in contract/api-openapi.json).
+func TestReservationCreate_dryRunRoundsTheWholePurchaseOnce(t *testing.T) {
+	routing := expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()}
+	for _, tc := range []struct {
+		centsPerHour, periodCents string
+		count, periods            string
+		totalCents                string
+		text                      string
+	}{
+		{"134.92", "3239", "1", "1", "3239", "$32.39 per Mac per 24 h, $32.39 for the first period"},
+		{"134.92", "3239", "3", "1", "9715", "$32.39 per Mac per 24 h, $97.15 for the first period"},
+		{"134.92", "3239", "100", "1", "323808", "$32.39 per Mac per 24 h, $3238.08 for the first period"},
+		{"134.92", "3239", "1", "2", "6477", "$32.39 per Mac per 24 h, $64.77 for 2 periods"},
+		{"134.92", "3239", "3", "2", "19429", "$32.39 per Mac per 24 h, $194.29 for 2 periods"},
+		{"134.92", "3239", "3", "30", "291428", "$32.39 per Mac per 24 h, $2914.28 for 30 periods"},
+		// 720 hours at 1.1 is exactly 792 cents; the float64 product is above it.
+		{"1.1", "27", "1", "30", "792", "$0.27 per Mac per 24 h, $7.92 for 30 periods"},
+		{"1.1", "27", "30", "1", "792", "$0.27 per Mac per 24 h, $7.92 for the first period"},
+	} {
+		t.Run(tc.count+" Macs, "+tc.periods+" periods at "+tc.centsPerHour, func(t *testing.T) {
+			catalog := expectedRequest{
+				method: http.MethodGet, path: "/mac-catalog", query: "region_ids=region-b", status: 200,
+				response: strings.NewReplacer(`"cents_per_hour":135.12`, `"cents_per_hour":`+tc.centsPerHour, `"period_cents":3243`, `"period_cents":`+tc.periodCents).Replace(macCatalogFixture()),
+			}
+			args := []string{"reservation", "create", "--region", "region-b", "--count", tc.count, "--periods", tc.periods, "--dry-run"}
+			stdout, _, err := runCLI(t, args, []expectedRequest{routing, catalog})
+			require.NoError(t, err)
+			require.JSONEq(t, `{"region":"region-b","model":"m4-10c-16g","count":`+tc.count+`,"available":4,"period_cents":`+tc.periodCents+`,"total_cents":`+tc.totalCents+`}`, stdout)
+
+			stdout, _, err = runCLIWithOutput(t, "table", args, []expectedRequest{routing, catalog})
+			require.NoError(t, err)
+			require.Equal(t, "would reserve "+tc.count+" x m4-10c-16g in region-b: "+tc.text+"; 4 available now\n", stdout)
+		})
+	}
 }
 
 func TestReservationCommands_rejectMalformedCatalogLimit(t *testing.T) {
