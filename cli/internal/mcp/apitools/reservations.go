@@ -47,8 +47,16 @@ func (e executor) checkValues(call apiRequest) error {
 	return nil
 }
 
+// checkStart runs for every status the API starts a macOS sandbox from: it
+// cold-boots a paused sandbox as well as a stopped one, and routes a stopping
+// or pausing one once it settles. Each of those starts can buy a reservation.
 func (e executor) checkStart(ctx context.Context, sandbox workload.ResolvedSandbox) error {
-	if sandbox.Detail.Class != "macos" || sandbox.Detail.Status != "stopped" {
+	if sandbox.Detail.Class != "macos" {
+		return nil
+	}
+	switch sandbox.Detail.Status {
+	case "stopped", "paused", "stopping", "pausing":
+	default:
 		return nil
 	}
 	op, exists := apiindex.Lookup("list_reservations")
