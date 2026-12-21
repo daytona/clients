@@ -205,22 +205,29 @@ func TestRuntimePausedMacStartRequiresLiveRegionalReservation(t *testing.T) {
 	}
 }
 
-func TestRuntimeLinuxStartDoesNotReadReservations(t *testing.T) {
-	// Given
-	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
-		return runtimeReply{status: 202, body: runtimeAccepted}
-	})
-	session := runtimeSession(t, &runtimeDeps{regional: upstream.client(), kind: "api_key", writes: true,
-		detail: gen.Sandbox{Class: "linux", Status: "paused", RegionId: "earth"}})
-	// When
-	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
-		Arguments: map[string]any{"operation": "start_sandbox",
-			"path_params": map[string]string{"sandbox_id": "sbx_fixture"}}})
-	// Then
-	require.False(t, result.IsError)
-	requests := upstream.requests()
-	require.Len(t, requests, 1)
-	require.Equal(t, "/sandboxes/sbx_fixture/start", requests[0].request.URL.Path)
+func TestRuntimeStartThatCannotBootAMacDoesNotReadReservations(t *testing.T) {
+	for _, detail := range []gen.Sandbox{
+		{Class: "linux", Status: "paused", RegionId: "earth"},
+		{Class: "macos", Status: "running", RegionId: "earth"},
+	} {
+		t.Run(string(detail.Class)+"/"+detail.Status, func(t *testing.T) {
+			// Given
+			upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+				return runtimeReply{status: 202, body: runtimeAccepted}
+			})
+			session := runtimeSession(t, &runtimeDeps{regional: upstream.client(), kind: "api_key", writes: true,
+				detail: detail})
+			// When
+			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_write",
+				Arguments: map[string]any{"operation": "start_sandbox",
+					"path_params": map[string]string{"sandbox_id": "sbx_fixture"}}})
+			// Then
+			require.False(t, result.IsError)
+			requests := upstream.requests()
+			require.Len(t, requests, 1)
+			require.Equal(t, "/sandboxes/sbx_fixture/start", requests[0].request.URL.Path)
+		})
+	}
 }
 
 func TestRuntimePausedMacResumeDoesNotReadReservations(t *testing.T) {
