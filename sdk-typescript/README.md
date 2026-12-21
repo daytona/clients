@@ -996,9 +996,9 @@ The resulting sandbox reports its assigned resources (`sandbox.memoryMib` and
 `createTimeoutSeconds` work as on `create()`: a named create derives its
 idempotency key from the name and stamps `labels.name`.
 
-Creating a macOS sandbox, starting a stopped one, reserving a Mac or renewing a
-reservation, and turning a reservation's auto-renew on require macOS access
-to be enabled for your organization: otherwise the API answers `403`
+Creating a macOS sandbox, starting a stopped or paused one, reserving a Mac or
+renewing a reservation, and turning a reservation's auto-renew on require macOS
+access to be enabled for your organization: otherwise the API answers `403`
 `FEATURE_NOT_ENABLED` (thrown as `FeatureNotEnabledError`). Reading sandboxes
 and reservations, turning auto-renew off, `pause()` and `resume()` are not gated.
 
