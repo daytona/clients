@@ -104,6 +104,8 @@ func TestCompareContractsAllowsOnlyCautiousAnnotationChanges(t *testing.T) {
 		{"open world dropped", hints, `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true}`, false},
 		{"unset open world turns true", `{"readOnlyHint":false}`, `{"readOnlyHint":false,"openWorldHint":true}`, false},
 		{"null open world turns true", `{"openWorldHint":null}`, `{"openWorldHint":true}`, false},
+		{"null annotations turn empty", `null`, `{}`, false},
+		{"empty annotations turn null", `{}`, `null`, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

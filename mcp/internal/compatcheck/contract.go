@@ -169,8 +169,9 @@ func compareAnnotations(name string, old, next json.RawMessage) []string {
 		return nil
 	}
 	changed := []string{name + ": annotations changed"}
+	// Only two objects have hints to compare: null turning into {} changed.
 	var before, after map[string]json.RawMessage
-	if json.Unmarshal(old, &before) != nil || json.Unmarshal(next, &after) != nil {
+	if json.Unmarshal(old, &before) != nil || json.Unmarshal(next, &after) != nil || before == nil || after == nil {
 		return changed
 	}
 	for _, key := range unionKeys(before, after) {
