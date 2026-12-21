@@ -198,7 +198,7 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 					return err
 				}
 				if inPlace {
-					final, err := waitForRebootedSandbox(cmd.Context(), resolved, timeout)
+					final, err := waitForRebootedSandbox(cmd.Context(), resolved, timeout, toolboxCommandKey(cmd))
 					if err != nil {
 						return err
 					}

@@ -20,64 +20,58 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestToolboxCommands_mintSandboxAccessTokenLimitedToTheirOperations(t *testing.T) {
+// toolboxOperationCase runs one toolbox command until its first toolbox
+// request and pins the operations of the sandbox access token it minted.
+type toolboxOperationCase struct {
+	// command is the command's key in toolboxOperations.
+	command    string
+	args       []string
+	expected   []toolboxExpectedRequest
+	operations []any
+}
+
+func toolboxOperationCases(t *testing.T) []toolboxOperationCase {
 	src := filepath.Join(t.TempDir(), "source")
 	require.NoError(t, os.WriteFile(src, []byte("payload"), 0o600))
 	detail := toolboxExpectedRequest{method: http.MethodGet, path: "/sandboxes/sbx", status: 200, auth: true, response: toolboxSandboxDetailFixture("sbx", "linux", "running")}
-	for _, tc := range []struct {
-		name       string
-		args       []string
-		toolbox    toolboxExpectedRequest
-		operations []any
-	}{
-		{
-			name:       "exec",
-			args:       []string{"sandbox", "exec", "sbx", "--", "true"},
-			toolbox:    toolboxExpectedRequest{method: http.MethodPost, path: "/test-tools/sbx/processes", status: 201, auth: true, response: `{"id":"proc","state":"terminal","kind":"exec","stdin":"closed","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-09-13T00:00:00Z","reason":"exited","exitCode":0,"logs":{"frames":[],"nextCursor":"c1","truncatedHead":false,"eof":true}}`},
-			operations: []any{"toolbox:exec"},
-		},
-		{
-			name:       "process list",
-			args:       []string{"sandbox", "process", "list", "sbx"},
-			toolbox:    toolboxExpectedRequest{method: http.MethodGet, path: "/test-tools/sbx/processes", status: 200, auth: true, response: `{"items":[]}`},
-			operations: []any{"toolbox:exec"},
-		},
-		{
-			name:       "process logs",
-			args:       []string{"sandbox", "process", "logs", "sbx", "p1"},
-			toolbox:    toolboxExpectedRequest{method: http.MethodGet, path: "/test-tools/sbx/processes/p1/logs", status: 200, auth: true, response: `{"frames":[],"nextCursor":"c1","truncatedHead":false,"eof":true}`},
-			operations: []any{"toolbox:exec"},
-		},
-		{
-			name:       "port list needs no operation",
-			args:       []string{"sandbox", "port", "list", "sbx"},
-			toolbox:    toolboxExpectedRequest{method: http.MethodGet, path: "/test-tools/sbx/port", status: 200, auth: true, response: `{"ports":[]}`},
-			operations: []any{},
-		},
-		{
-			name:       "docker status",
-			args:       []string{"sandbox", "docker", "status", "sbx"},
-			toolbox:    toolboxExpectedRequest{method: http.MethodGet, path: "/test-tools/sbx/docker/status", status: 200, auth: true, response: `{"state":"ready","owner":"daemon"}`},
-			operations: []any{"toolbox"},
-		},
-		{
-			name:       "cp remote path check",
-			args:       []string{"sandbox", "cp", src, "sbx:/destination"},
-			toolbox:    toolboxExpectedRequest{method: http.MethodGet, path: "/test-tools/sbx/files/info", status: 403, auth: true, response: `{"code":"FILE_ACCESS_DENIED","message":"denied"}`},
-			operations: []any{"toolbox:fs"},
-		},
-		{
-			name:       "cp -r runs tar",
-			args:       []string{"sandbox", "cp", "-r", "sbx:/remote", filepath.Join(t.TempDir(), "out")},
-			toolbox:    toolboxExpectedRequest{method: http.MethodPost, path: "/test-tools/sbx/processes", status: 400, auth: true, response: `{"code":"PROCESS_START_FAILED","source":"DAYTONA_DAEMON","message":"cannot start command"}`},
-			operations: []any{"toolbox:exec"},
-		},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
+	notFound := `{"code":"PROCESS_NOT_FOUND","message":"process p1 not found"}`
+	toolbox := func(method, path string) []toolboxExpectedRequest {
+		return []toolboxExpectedRequest{detail, {method: method, path: "/test-tools/sbx" + path, status: 404, auth: true, response: notFound}}
+	}
+	exec := []any{"toolbox:exec"}
+	return []toolboxOperationCase{
+		{command: "sandbox exec", args: []string{"sandbox", "exec", "sbx", "--", "true"}, expected: []toolboxExpectedRequest{detail, {method: http.MethodPost, path: "/test-tools/sbx/processes", status: 201, auth: true, response: `{"id":"proc","state":"terminal","kind":"exec","stdin":"closed","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-09-13T00:00:00Z","reason":"exited","exitCode":0,"logs":{"frames":[],"nextCursor":"c1","truncatedHead":false,"eof":true}}`}}, operations: exec},
+		{command: "sandbox process list", args: []string{"sandbox", "process", "list", "sbx"}, expected: []toolboxExpectedRequest{detail, {method: http.MethodGet, path: "/test-tools/sbx/processes", status: 200, auth: true, response: `{"items":[]}`}}, operations: exec},
+		{command: "sandbox process get", args: []string{"sandbox", "process", "get", "sbx", "p1"}, expected: toolbox(http.MethodGet, "/processes/p1"), operations: exec},
+		{command: "sandbox process wait", args: []string{"sandbox", "process", "wait", "sbx", "p1"}, expected: toolbox(http.MethodGet, "/processes/p1/wait"), operations: exec},
+		{command: "sandbox process signal", args: []string{"sandbox", "process", "signal", "sbx", "p1", "TERM"}, expected: toolbox(http.MethodPost, "/processes/p1/signals"), operations: exec},
+		{command: "sandbox process kill", args: []string{"sandbox", "process", "kill", "sbx", "p1"}, expected: toolbox(http.MethodPost, "/processes/p1/signals"), operations: exec},
+		{command: "sandbox process kill-all", args: []string{"sandbox", "process", "kill-all", "sbx", "--tag", "build.1"}, expected: []toolboxExpectedRequest{detail, {method: http.MethodPost, path: "/test-tools/sbx/processes:kill", status: 200, auth: true, response: `{"processIds":[]}`}}, operations: exec},
+		{command: "sandbox process attach", args: []string{"sandbox", "process", "attach", "sbx", "p1"}, expected: toolbox(http.MethodGet, "/processes/p1"), operations: exec},
+		{command: "sandbox process logs", args: []string{"sandbox", "process", "logs", "sbx", "p1"}, expected: []toolboxExpectedRequest{detail, {method: http.MethodGet, path: "/test-tools/sbx/processes/p1/logs", status: 200, auth: true, response: `{"frames":[],"nextCursor":"c1","truncatedHead":false,"eof":true}`}}, operations: exec},
+		{command: "sandbox session create", args: []string{"sandbox", "session", "create", "sbx"}, expected: toolbox(http.MethodPost, "/processes"), operations: exec},
+		{command: "sandbox session list", args: []string{"sandbox", "session", "list", "sbx"}, expected: []toolboxExpectedRequest{detail, {method: http.MethodGet, path: "/test-tools/sbx/processes", status: 200, auth: true, response: `{"items":[]}`}}, operations: exec},
+		{command: "sandbox session get", args: []string{"sandbox", "session", "get", "sbx", "p1"}, expected: toolbox(http.MethodGet, "/processes/p1"), operations: exec},
+		{command: "sandbox session run", args: []string{"sandbox", "session", "run", "sbx", "p1", "--", "true"}, expected: toolbox(http.MethodPost, "/processes"), operations: exec},
+		{command: "sandbox session start", args: []string{"sandbox", "session", "start", "sbx", "p1", "--", "true"}, expected: toolbox(http.MethodPost, "/processes"), operations: exec},
+		{command: "sandbox session commands", args: []string{"sandbox", "session", "commands", "sbx", "p1"}, expected: toolbox(http.MethodGet, "/processes/p1"), operations: exec},
+		{command: "sandbox session delete", args: []string{"sandbox", "session", "delete", "sbx", "p1", "--yes"}, expected: toolbox(http.MethodGet, "/processes/p1"), operations: exec},
+		{command: "sandbox cp", args: []string{"sandbox", "cp", src, "sbx:/destination"}, expected: []toolboxExpectedRequest{detail, {method: http.MethodGet, path: "/test-tools/sbx/files/info", status: 403, auth: true, response: `{"code":"FILE_ACCESS_DENIED","message":"denied"}`}}, operations: []any{"toolbox:fs"}},
+		{command: "sandbox cp -r", args: []string{"sandbox", "cp", "-r", "sbx:/remote", filepath.Join(t.TempDir(), "out")}, expected: []toolboxExpectedRequest{detail, {method: http.MethodPost, path: "/test-tools/sbx/processes", status: 400, auth: true, response: `{"code":"PROCESS_START_FAILED","source":"DAYTONA_DAEMON","message":"cannot start command"}`}}, operations: exec},
+		{command: "sandbox port list", args: []string{"sandbox", "port", "list", "sbx"}, expected: []toolboxExpectedRequest{detail, {method: http.MethodGet, path: "/test-tools/sbx/port", status: 200, auth: true, response: `{"ports":[]}`}}, operations: []any{}},
+		{command: "sandbox port in-use", args: []string{"sandbox", "port", "in-use", "sbx", "3000"}, expected: []toolboxExpectedRequest{detail, {method: http.MethodGet, path: "/test-tools/sbx/port/3000/in-use", status: 200, auth: true, response: `{"isInUse":false}`}}, operations: []any{}},
+		{command: "sandbox restart", args: []string{"sandbox", "restart", restartID}, expected: []toolboxExpectedRequest{inPlaceResolve(), inPlaceAccepted(), versionProbe(http.StatusNotFound, "NOT_FOUND")}, operations: []any{}},
+		{command: "sandbox docker status", args: []string{"sandbox", "docker", "status", "sbx"}, expected: []toolboxExpectedRequest{detail, {method: http.MethodGet, path: "/test-tools/sbx/docker/status", status: 200, auth: true, response: `{"state":"ready","owner":"daemon"}`}}, operations: []any{"toolbox"}},
+	}
+}
+
+func TestToolboxCommands_mintSandboxAccessTokenLimitedToTheirOperations(t *testing.T) {
+	for _, tc := range toolboxOperationCases(t) {
+		t.Run(tc.command, func(t *testing.T) {
 			// Given a static API key.
 			var mints []map[string]any
 			// When the command reaches the toolbox.
-			_, _, _ = runToolboxCLIWithOptions(t, runToolboxCLIOptions{output: "json", mints: &mints}, tc.args, []toolboxExpectedRequest{detail, tc.toolbox})
+			_, _, _ = runToolboxCLIWithOptions(t, runToolboxCLIOptions{output: "json", mints: &mints}, tc.args, tc.expected)
 			// Then it minted one short-lived token limited to its operations and
 			// no preview ports (the harness checks the toolbox bearer is that
 			// token, never the API key).
@@ -85,6 +79,35 @@ func TestToolboxCommands_mintSandboxAccessTokenLimitedToTheirOperations(t *testi
 			require.Equal(t, map[string]any{"operations": tc.operations, "ports": []any{}, "ttl_seconds": float64(300)}, mints[0])
 		})
 	}
+}
+
+func TestToolboxOperations_listEveryToolboxCommandOnce_andEachIsPinned(t *testing.T) {
+	// Every command that builds a toolbox client is listed in
+	// toolboxOperations (an unlisted one fails before minting), so the list
+	// is the inventory of toolbox commands: each entry names a real command
+	// and has a case above that runs it and pins its operations.
+	root := NewRoot(io.Discard, io.Discard)
+	pinned := map[string]bool{}
+	for _, tc := range toolboxOperationCases(t) {
+		require.False(t, pinned[tc.command], "%q is pinned twice", tc.command)
+		pinned[tc.command] = true
+	}
+	for command := range toolboxOperations {
+		path := strings.Fields(strings.TrimSuffix(command, " -r"))
+		found, rest, err := root.Find(path)
+		require.NoError(t, err, command)
+		require.Empty(t, rest, "%q names no command", command)
+		require.Equal(t, command, cpCommandKey(found, strings.HasSuffix(command, " -r")), "%q is not a command path", command)
+		assert.True(t, pinned[command], "toolbox command %q has no case pinning its operations", command)
+	}
+	for command := range pinned {
+		assert.Contains(t, toolboxOperations, command, "pinned command %q is not listed in toolboxOperations", command)
+	}
+}
+
+func TestToolboxOperationsFor_refusesACommandThatIsNotListed(t *testing.T) {
+	_, err := toolboxOperationsFor("sandbox nothing")
+	require.ErrorContains(t, err, `no sandbox access token operations are listed for "sandbox nothing"`)
 }
 
 func TestSandboxCP_mintsNoSandboxAccessToken_whenItMakesNoToolboxRequest(t *testing.T) {
