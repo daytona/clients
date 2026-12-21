@@ -47,8 +47,11 @@ func (e executor) checkValues(call apiRequest) error {
 	return nil
 }
 
+// checkStart runs for a macOS start in any status, as the CLI's start
+// confirmation does: the API cold-boots a paused (or pausing) sandbox as well
+// as a stopped one, and either start can buy a reservation.
 func (e executor) checkStart(ctx context.Context, sandbox workload.ResolvedSandbox) error {
-	if sandbox.Detail.Class != "macos" || sandbox.Detail.Status != "stopped" {
+	if sandbox.Detail.Class != "macos" {
 		return nil
 	}
 	op, exists := apiindex.Lookup("list_reservations")

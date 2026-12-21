@@ -24,7 +24,7 @@ func TestRuntimeToolDefinitionsFitDiscoveryBudget(t *testing.T) {
 	raw, err := json.Marshal(result)
 	require.NoError(t, err)
 	t.Logf("tools/list: %d characters", utf8.RuneCount(raw))
-	require.LessOrEqual(t, utf8.RuneCount(raw), 4500)
+	require.LessOrEqual(t, utf8.RuneCount(raw), 4600)
 }
 
 func TestRuntimeSearchReturnsMachineReadableBodySchema(t *testing.T) {

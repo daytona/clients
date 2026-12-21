@@ -41,7 +41,7 @@ func Register(s *mcp.Server, deps Deps) {
 		"Read an operation from daytona_api_search. Returns filtered JSON, etag and next_cursor; follow that cursor to continue.", true), e.read)
 	if deps.WritesEnabled() {
 		register(s, tool("daytona_api_write",
-			"Run a write from daytona_api_search. May delete resources, expose ports, change secret bindings or revoke links. Creates get cleanup defaults. Cannot buy Mac reservations; read first for if_match.", false), e.write)
+			"Run a write from daytona_api_search. May delete resources, expose ports, change secret bindings or revoke links. Creates get cleanup defaults. Cannot buy Mac reservations, but a running or paused macOS sandbox keeps its auto-renewing one renewing. Read first for if_match.", false), e.write)
 	}
 }
 

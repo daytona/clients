@@ -120,7 +120,7 @@
         "openWorldHint": false,
         "readOnlyHint": false
       },
-      "description": "Run a write from daytona_api_search. May delete resources, expose ports, change secret bindings or revoke links. Creates get cleanup defaults. Cannot buy Mac reservations; read first for if_match.",
+      "description": "Run a write from daytona_api_search. May delete resources, expose ports, change secret bindings or revoke links. Creates get cleanup defaults. Cannot buy Mac reservations, but a running or paused macOS sandbox keeps its auto-renewing one renewing. Read first for if_match.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

@@ -1041,7 +1041,9 @@ token in the URL. Tokens minted without a helper must explicitly name
   `public: true`, `set_sandbox_network_policy`, `set_sandbox_secrets`) or
   revoke links other people use (`revoke_sandbox_signed_preview_urls`,
   `rotate_sandbox_signing_key`). They cannot mint credentials, set secret
-  values or charge money. `api_writes` is not an authorization boundary.
+  values or buy a Mac reservation, but a macOS sandbox that runs or is
+  paused on a reservation with auto-renew on keeps that reservation
+  renewing. `api_writes` is not an authorization boundary.
 - Do not put secrets in model-visible `env` values; use secret references.
   Execution can still print anything the sandbox's processes can read.
   A file-only token can write code a later process runs: it is not an
