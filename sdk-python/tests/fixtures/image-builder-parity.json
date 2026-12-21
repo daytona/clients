@@ -128,9 +128,32 @@
           ]
         ]
       ],
-      "dockerfile": "FROM python:3.12\nRUN python -m pip install 'numpy>=1.26' requests\n",
+      "dockerfile": "FROM python:3.12\nRUN python -m pip install -- 'numpy>=1.26' requests\n",
       "request": {
-        "dockerfile": "FROM python:3.12\nRUN python -m pip install 'numpy>=1.26' requests\n"
+        "dockerfile": "FROM python:3.12\nRUN python -m pip install -- 'numpy>=1.26' requests\n"
+      }
+    },
+    {
+      "name": "packages beginning with a dash stay requirements",
+      "source": {
+        "registry": "python:3.12"
+      },
+      "steps": [
+        [
+          "pip",
+          [
+            "--index-url=https://index.example.invalid/simple",
+            "-iexample",
+            "-rrequirements.txt",
+            "-e .",
+            "--",
+            "requests"
+          ]
+        ]
+      ],
+      "dockerfile": "FROM python:3.12\nRUN python -m pip install -- --index-url=https://index.example.invalid/simple -iexample -rrequirements.txt '-e .' -- requests\n",
+      "request": {
+        "dockerfile": "FROM python:3.12\nRUN python -m pip install -- --index-url=https://index.example.invalid/simple -iexample -rrequirements.txt '-e .' -- requests\n"
       }
     },
     {
@@ -195,9 +218,9 @@
           "/app"
         ]
       ],
-      "dockerfile": "FROM python:3.12-slim-bookworm\nRUN apt-get update\nRUN apt-get install -y gcc gfortran build-essential\nRUN pip install --upgrade pip\nRUN echo 'debconf debconf/frontend select Noninteractive' | debconf-set-selections\nRUN python -m pip install 'numpy>=1.26'\nWORKDIR /app\n",
+      "dockerfile": "FROM python:3.12-slim-bookworm\nRUN apt-get update\nRUN apt-get install -y gcc gfortran build-essential\nRUN pip install --upgrade pip\nRUN echo 'debconf debconf/frontend select Noninteractive' | debconf-set-selections\nRUN python -m pip install -- 'numpy>=1.26'\nWORKDIR /app\n",
       "request": {
-        "dockerfile": "FROM python:3.12-slim-bookworm\nRUN apt-get update\nRUN apt-get install -y gcc gfortran build-essential\nRUN pip install --upgrade pip\nRUN echo 'debconf debconf/frontend select Noninteractive' | debconf-set-selections\nRUN python -m pip install 'numpy>=1.26'\nWORKDIR /app\n"
+        "dockerfile": "FROM python:3.12-slim-bookworm\nRUN apt-get update\nRUN apt-get install -y gcc gfortran build-essential\nRUN pip install --upgrade pip\nRUN echo 'debconf debconf/frontend select Noninteractive' | debconf-set-selections\nRUN python -m pip install -- 'numpy>=1.26'\nWORKDIR /app\n"
       }
     },
     {

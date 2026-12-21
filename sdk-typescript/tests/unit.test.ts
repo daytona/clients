@@ -8896,7 +8896,7 @@ describe('toolbox service request shaping', () => {
         .workdir('/workspace')
         .toDockerfile(),
     ).toBe(
-      "FROM python:3.12\nRUN pip install x\nRUN python -m pip install numpy 'pandas>=2.0' 'it'\"'\"'s'\n" +
+      "FROM python:3.12\nRUN pip install x\nRUN python -m pip install -- numpy 'pandas>=2.0' 'it'\"'\"'s'\n" +
         'ENV APP_ENV="dev mode"\nWORKDIR /workspace\n',
     )
     expect(ImageBuilder.fromDockerfile('FROM python:3.12\n\n').toDockerfile()).toBe('FROM python:3.12\n')

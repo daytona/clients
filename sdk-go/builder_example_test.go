@@ -23,7 +23,7 @@ func ExampleImageBuilder() {
 	fmt.Print(dockerfile)
 	// Output:
 	// FROM python:3.13-slim
-	// RUN python -m pip install 'requests>=2'
+	// RUN python -m pip install -- 'requests>=2'
 	// ENV APP_MODE="production"
 	// WORKDIR /app
 	// CMD ["python", "app.py"]

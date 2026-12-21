@@ -7370,7 +7370,7 @@ async def test_daytona_create_validates_image_source_class_rules_before_posting(
 # ("ImageBuilder renders the parity vector byte-identically"): the Dockerfile
 # text must render identically in both SDKs.
 PARITY_DOCKERFILE = (
-    "FROM python:3.12\nRUN pip install x\nRUN python -m pip install numpy 'pandas>=2.0' 'it'\"'\"'s'\n"
+    "FROM python:3.12\nRUN pip install x\nRUN python -m pip install -- numpy 'pandas>=2.0' 'it'\"'\"'s'\n"
     'ENV APP_ENV="dev mode"\nWORKDIR /workspace\n'
 )
 
