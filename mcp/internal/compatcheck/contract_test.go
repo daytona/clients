@@ -73,6 +73,57 @@ func TestCompareContractsRejectsBreakingChanges(t *testing.T) {
 	}
 }
 
+func TestCompareContractsAllowsOnlyCautiousAnnotationChanges(t *testing.T) {
+	const hints = `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`
+	tests := []struct {
+		name, before, after string
+		compatible          bool
+	}{
+		{
+			"destructive and open world turn true", hints,
+			`{"readOnlyHint":false,"destructiveHint":true,"idempotentHint":true,"openWorldHint":true}`, true,
+		},
+		{
+			"open world turns true", hints,
+			`{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}`, true,
+		},
+		{"destructive turns false", `{"destructiveHint":true}`, `{"destructiveHint":false}`, false},
+		{"open world turns false", `{"openWorldHint":true}`, `{"openWorldHint":false}`, false},
+		{
+			"read-only turns true", hints,
+			`{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":false}`, false,
+		},
+		{
+			"idempotent turns false", hints,
+			`{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":false,"openWorldHint":false}`, false,
+		},
+		{
+			"open world turns true while read-only turns true", hints,
+			`{"readOnlyHint":true,"destructiveHint":false,"idempotentHint":true,"openWorldHint":true}`, false,
+		},
+		{"open world dropped", hints, `{"readOnlyHint":false,"destructiveHint":false,"idempotentHint":true}`, false},
+		{"unset open world turns true", `{"readOnlyHint":false}`, `{"readOnlyHint":false,"openWorldHint":true}`, false},
+		{"null open world turns true", `{"openWorldHint":null}`, `{"openWorldHint":true}`, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			// Given
+			base, current := fixtureContract(t), fixtureContract(t)
+			base.Tools[0].Annotations = json.RawMessage(tt.before)
+			current.Tools[0].Annotations = json.RawMessage(tt.after)
+			// When
+			changes, err := compareContracts(base, current)
+			// Then
+			require.NoError(t, err)
+			if tt.compatible {
+				require.Empty(t, changes)
+			} else {
+				require.Equal(t, []string{"sandbox_example: annotations changed"}, changes)
+			}
+		})
+	}
+}
+
 func TestCompareContractsAllowsDescriptionsAndAdditions(t *testing.T) {
 	// Given
 	base := fixtureContract(t)

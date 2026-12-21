@@ -20,15 +20,15 @@ var sandboxStatuses = []gen.SandboxStatus{
 	gen.SandboxStatusLost,
 }
 
-func annotations(read, destructive, idempotent bool) *mcp.ToolAnnotations {
+func annotations(read, destructive, idempotent, open bool) *mcp.ToolAnnotations {
 	return &mcp.ToolAnnotations{ReadOnlyHint: read, DestructiveHint: &destructive,
-		IdempotentHint: idempotent, OpenWorldHint: new(bool)}
+		IdempotentHint: idempotent, OpenWorldHint: &open}
 }
 
 func definition(name, description string) *mcp.Tool {
 	return &mcp.Tool{Name: name, Description: description,
 		Meta:        mcp.Meta{"anthropic/maxResultSizeChars": 80000},
-		Annotations: annotations(false, false, false)}
+		Annotations: annotations(false, false, false, false)}
 }
 
 // add derives typed schemas, then applies the same documented limits enforced

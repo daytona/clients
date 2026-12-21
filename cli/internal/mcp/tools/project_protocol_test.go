@@ -51,13 +51,16 @@ func TestProjectDefinitionsAndFixedSandbox(t *testing.T) {
 			// When.
 			_, definitions := projectClient(t, runtime)
 			// Then.
-			expected := map[string][3]bool{
-				"sandbox_preview_url": {}, "sandbox_upload_url": {}, "sandbox_download_url": {},
+			// Read-only, destructive, idempotent and open-world hints.
+			expected := map[string][4]bool{
+				"sandbox_preview_url":  {false, false, false, true},
+				"sandbox_upload_url":   {false, true, false, true},
+				"sandbox_download_url": {false, false, false, true},
 			}
 			if fixed == "" {
-				expected["sandbox_create"] = [3]bool{}
-				expected["sandbox_list"] = [3]bool{true, false, true}
-				expected["sandbox_delete"] = [3]bool{false, true, true}
+				expected["sandbox_create"] = [4]bool{false, true, false, true}
+				expected["sandbox_list"] = [4]bool{true, false, true, false}
+				expected["sandbox_delete"] = [4]bool{false, true, true, false}
 			}
 			require.Len(t, definitions, len(expected))
 			for name, annotation := range expected {
@@ -66,7 +69,7 @@ func TestProjectDefinitionsAndFixedSandbox(t *testing.T) {
 				require.Equal(t, annotation[0], tool.Annotations.ReadOnlyHint)
 				require.Equal(t, annotation[1], *tool.Annotations.DestructiveHint)
 				require.Equal(t, annotation[2], tool.Annotations.IdempotentHint)
-				require.False(t, *tool.Annotations.OpenWorldHint)
+				require.Equal(t, annotation[3], *tool.Annotations.OpenWorldHint)
 				require.NotNil(t, tool.OutputSchema)
 				data, err := json.Marshal(tool.InputSchema)
 				require.NoError(t, err)

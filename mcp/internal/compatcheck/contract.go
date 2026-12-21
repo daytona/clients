@@ -124,9 +124,7 @@ func compareContracts(base, current contract) ([]string, error) {
 			changes = append(changes, old.Name+": tool removed or renamed")
 			continue
 		}
-		if !equalJSON(old.Annotations, next.Annotations) {
-			changes = append(changes, old.Name+": annotations changed")
-		}
+		changes = append(changes, compareAnnotations(old.Name, old.Annotations, next.Annotations)...)
 		differences, err := compareSchemas(old.InputSchema, next.InputSchema, old.Name+".input")
 		if err != nil {
 			return nil, err
@@ -161,6 +159,40 @@ func compareContracts(base, current contract) ([]string, error) {
 	}
 	slices.Sort(changes)
 	return changes, nil
+}
+
+// compareAnnotations reports a tool's changed annotations. VERSIONING.md allows
+// one change within 2.x: destructiveHint or openWorldHint turning from false to
+// true, which only makes clients more careful.
+func compareAnnotations(name string, old, next json.RawMessage) []string {
+	if equalJSON(old, next) {
+		return nil
+	}
+	changed := []string{name + ": annotations changed"}
+	var before, after map[string]json.RawMessage
+	if json.Unmarshal(old, &before) != nil || json.Unmarshal(next, &after) != nil {
+		return changed
+	}
+	for _, key := range unionKeys(before, after) {
+		if equalJSON(before[key], after[key]) {
+			continue
+		}
+		if (key == "destructiveHint" || key == "openWorldHint") && turnedTrue(before[key], after[key]) {
+			continue
+		}
+		return changed
+	}
+	return nil
+}
+
+// turnedTrue reports whether a hint went from an explicit false to true. An
+// unset or null hint has no value to compare.
+func turnedTrue(before, after json.RawMessage) bool {
+	var was, is *bool
+	if json.Unmarshal(before, &was) != nil || json.Unmarshal(after, &is) != nil {
+		return false
+	}
+	return was != nil && is != nil && !*was && *is
 }
 
 func unionKeys(left, right map[string]json.RawMessage) []string {
