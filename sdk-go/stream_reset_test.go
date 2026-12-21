@@ -247,6 +247,80 @@ func TestStreamResetPauseStaysInsideTheRequestTimeout(t *testing.T) {
 	require.Empty(t, *pauses)
 }
 
+func TestStreamResetLaterAttemptGetsWhatIsLeft(t *testing.T) {
+	// Given a one-second request timeout, a reset first read and a second
+	// read that never answers.
+	pauses := recordResetPauses(t)
+	var log requestLog
+	server := resetServer(t, func(_ http.ResponseWriter, r *http.Request) bool {
+		if log.add(r) == 1 {
+			return false
+		}
+		<-r.Context().Done()
+		return true
+	})
+	client := resetTestClient(t, server, WithRequestTimeout(time.Second))
+
+	// When reading the image (the recorded pause returns at once).
+	started := time.Now()
+	_, err := client.Images().Get(t.Context(), "img_g", nil)
+	elapsed := time.Since(started)
+
+	// Then the second read times out when the shared deadline, less the
+	// 500 ms pause, runs out: well before a fresh one-second timeout.
+	require.ErrorIs(t, err, ErrClientTimeout)
+	require.Equal(t, []time.Duration{500 * time.Millisecond}, *pauses)
+	require.Len(t, log.all(), 2)
+	require.Greater(t, elapsed, 350*time.Millisecond)
+	require.Less(t, elapsed, 850*time.Millisecond)
+}
+
+func TestStreamResetPauseStaysInsideTheCallerDeadline(t *testing.T) {
+	// Given a caller deadline shorter than the first pause.
+	pauses := recordResetPauses(t)
+	var log requestLog
+	server := resetServer(t, func(_ http.ResponseWriter, r *http.Request) bool {
+		log.add(r)
+		return false
+	})
+	client := resetTestClient(t, server)
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+
+	// When reading the image.
+	_, err := client.Images().Get(ctx, "img_k", nil)
+
+	// Then the reset itself is returned, not a timeout.
+	require.ErrorIs(t, err, ErrConnection)
+	require.ErrorContains(t, err, "INTERNAL_ERROR")
+	require.Len(t, log.all(), 1)
+	require.Empty(t, *pauses)
+}
+
+func TestStreamResetPageKeepsThreeReads(t *testing.T) {
+	// Given a server that resets every page read.
+	streamPauses := recordResetPauses(t)
+	pagePauses := recordPageRetryPauses(t)
+	var log requestLog
+	server := resetServer(t, func(_ http.ResponseWriter, r *http.Request) bool {
+		log.add(r)
+		return false
+	})
+	client := resetTestClient(t, server)
+
+	// When walking the images.
+	var walkErr error
+	for _, err := range client.Images().ListAll(t.Context(), nil) {
+		walkErr = err
+	}
+
+	// Then the page gets three reads in all, paced by the walk alone.
+	require.ErrorIs(t, walkErr, ErrConnection)
+	require.Len(t, log.all(), 3)
+	require.Len(t, *pagePauses, 2)
+	require.Empty(t, *streamPauses)
+}
+
 func TestStreamResetPauseEndsOnCancellation(t *testing.T) {
 	// Given a pause that the caller's cancellation interrupts.
 	var log requestLog

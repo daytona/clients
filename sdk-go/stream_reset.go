@@ -12,15 +12,19 @@ import (
 
 // An HTTP/2 server (or a proxy in front of it) may reset one stream of a
 // shared connection, before or after sending the response headers, with
-// INTERNAL_ERROR or REFUSED_STREAM. An ordinary read — a GET with no body,
-// under the client's request timeout (not a hold, wait, stream or transfer,
-// which set their own timeout and leave retries to their callers) — is then
-// sent again, with the page reads' attempts and pauses (page.go: at most
-// three reads, pausing 500 ms then 1 s, each 80-100 % of it). Every attempt
-// shares the one request deadline: a pause that would not fit returns the
-// reset instead. Caller cancellation and Client.Close end a pause at once.
-// The Python and TypeScript clients speak HTTP/1.1, where no stream reset
-// exists.
+// INTERNAL_ERROR or REFUSED_STREAM. An ordinary read is then sent again: a GET
+// with no body, under the client's request timeout (no call-specific
+// Timeout), with no OnSend and not a Transfer. Holds and waits set their own
+// Timeout and batched rounds set OnSend, so their callers keep their own retry
+// policies; a lone confirming read of a sandbox wait and a sandbox refresh are
+// ordinary reads. The attempts and pauses are the page reads' (page.go: at
+// most three reads, pausing 500 ms then 1 s, each 80-100 % of it), and a page
+// read leaves them to its walk (pageReadContext), so a page still gets at most
+// three reads. Every attempt shares the one request deadline, and the caller's
+// context deadline: a pause that would not fit returns the reset instead.
+// Caller cancellation and Client.Close end a pause at once. Python, and
+// TypeScript on Node.js, Bun and Deno, speak HTTP/1.1, where no stream reset
+// exists; in browsers fetch hides the protocol and the cause of a failure.
 
 // http2StreamReset receives the standard library's HTTP/2 stream error
 // through its As method (net/http/h2_error.go), which fills any struct with
@@ -45,6 +49,13 @@ const (
 // streamResetPause is a seam for tests.
 var streamResetPause = artifactPause
 
+type pageReadKey struct{}
+
+// pageReadContext marks ctx as a page read, whose walk retries a reset itself.
+func pageReadContext(ctx context.Context) context.Context {
+	return context.WithValue(ctx, pageReadKey{}, true)
+}
+
 // streamReset reports whether err is a stream reset a read may be sent again
 // after.
 func streamReset(err error) bool {
@@ -61,13 +72,15 @@ func resendsAfterStreamReset(spec apiRequest) bool {
 // do sends spec and reads its whole response, sending an ordinary read again
 // after a stream reset (above).
 func (t *transport) do(ctx context.Context, spec apiRequest) error {
-	if !resendsAfterStreamReset(spec) {
+	if !resendsAfterStreamReset(spec) || ctx.Value(pageReadKey{}) != nil {
 		return t.doOnce(ctx, spec)
 	}
-	budget := t.owner.config.timeout
 	var deadline time.Time
-	if budget > 0 {
+	if budget := t.owner.config.timeout; budget > 0 {
 		deadline = time.Now().Add(budget)
+	}
+	if callerDeadline, ok := ctx.Deadline(); ok && (deadline.IsZero() || callerDeadline.Before(deadline)) {
+		deadline = callerDeadline
 	}
 	attempt := spec
 	for retry := 0; ; retry++ {
@@ -75,7 +88,7 @@ func (t *transport) do(ctx context.Context, spec apiRequest) error {
 		if err == nil || retry+1 >= streamResetAttempts || !streamReset(err) {
 			return err
 		}
-		pause := time.Duration(float64(pageReadDelays[retry]) * (0.8 + 0.2*pageRetryJitter()))
+		pause := pageReadPause(retry)
 		if !deadline.IsZero() {
 			remaining := time.Until(deadline) - pause
 			if remaining <= 0 {

@@ -171,8 +171,12 @@ err = s.toolbox().do(ctx, toolboxRequest{Path: "/files", Result: &response})
 - `do` sends an ordinary read (GET, no body, zero `Timeout`, no `OnSend`, not
   `Transfer`) again after an HTTP/2 stream reset with `INTERNAL_ERROR` or
   `REFUSED_STREAM` (`stream_reset.go`): the page reads' three attempts and
-  pauses, all inside one request deadline. Requests with their own `Timeout`
-  (holds, waits) and batched rounds keep their callers' retry policies.
+  pauses (`pageReadPause`), inside one request deadline and the caller's
+  context deadline. Requests with their own `Timeout` (holds, wait slices)
+  and batched rounds (`OnSend`) keep their callers' retry policies; a lone
+  confirming read of a sandbox wait and `Sandbox.Refresh` are ordinary reads
+  and are resent. `readPage` marks its context (`pageReadContext`) so a page
+  read is sent once per walk attempt and the page keeps three reads in all.
 - `MaxResponseBytes` overrides the buffered-body cap; zero uses the client
   default and `NoLimit` disables it. `ResponseBody` receives buffered raw bytes
   when needed, and `ResponseHeaders` receives a cloned header map.

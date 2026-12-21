@@ -93,8 +93,14 @@ func pageRetryDelay(err error, retry int) (time.Duration, bool) {
 	if detail.RetryAfter > pageReadMaxDelay {
 		return 0, false
 	}
-	delay := time.Duration(float64(pageReadDelays[retry]) * (0.8 + 0.2*pageRetryJitter()))
-	return max(delay, detail.RetryAfter), true
+	return max(pageReadPause(retry), detail.RetryAfter), true
+}
+
+// pageReadPause is the pause before read retry+2: 80-100 % of
+// pageReadDelays[retry]. A plain read sent again after an HTTP/2 stream reset
+// (stream_reset.go) pauses the same.
+func pageReadPause(retry int) time.Duration {
+	return time.Duration(float64(pageReadDelays[retry]) * (0.8 + 0.2*pageRetryJitter()))
 }
 
 // readPage reads one page, again after a transient failure (see
@@ -103,6 +109,9 @@ func pageRetryDelay(err error, retry int) (time.Duration, bool) {
 func readPage[T any](ctx context.Context, cursor string,
 	fetch func(context.Context, string) (*Page[T], error),
 ) (*Page[T], error) {
+	// The page's three reads are the whole budget: the transport does not
+	// also send a reset read again (stream_reset.go).
+	ctx = pageReadContext(ctx)
 	for retry := 0; ; retry++ {
 		page, err := fetch(ctx, cursor)
 		if err == nil {
