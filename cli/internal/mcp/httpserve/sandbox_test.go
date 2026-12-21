@@ -37,6 +37,8 @@ type sandboxRig struct {
 	handler *Handler
 	mu      sync.Mutex
 	seen    []*http.Request
+	// answer, when set, serves the proxy's requests it reports handled.
+	answer func(http.ResponseWriter, *http.Request) bool
 }
 
 func newSandboxRig(t *testing.T) *sandboxRig {
@@ -59,7 +61,11 @@ func newSandboxRig(t *testing.T) *sandboxRig {
 	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, request *http.Request) {
 		r.mu.Lock()
 		r.seen = append(r.seen, request.Clone(request.Context()))
+		answer := r.answer
 		r.mu.Unlock()
+		if answer != nil && answer(w, request) {
+			return
+		}
 		switch {
 		case strings.HasSuffix(request.URL.Path, "/files/download"):
 			w.Header().Set("Content-Type", "application/octet-stream")
