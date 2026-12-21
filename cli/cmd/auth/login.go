@@ -25,8 +25,19 @@ import (
 )
 
 var LoginCmd = &cobra.Command{
-	Use:     "login",
-	Short:   "Log in to Daytona",
+	Use:   "login",
+	Short: "Log in to Daytona",
+	Long: `Log in to Daytona with your browser or with an API key.
+
+The browser login opens (and prints) a one-time sign-in link on localhost that sends
+the browser on to the sign-in page. The login can be completed only with the cookie that
+the link gives to the first client that opens it; if the link is opened again without
+that cookie, the login stops and saves nothing. On Linux, where the system's socket
+tables can be read, requests from another user's process are refused (root, and the
+user who ran sudo, are allowed; a request the tables do not list relies on the cookie
+alone). Another process
+can still make the login fail or wait; run the login again then, or use --api-key. On a
+remote machine that your browser cannot reach on localhost, use --api-key.`,
 	Args:    cobra.NoArgs,
 	GroupID: internal.USER_GROUP,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -300,6 +311,9 @@ func loginWithAuth0(ctx context.Context) (*config.Token, error) {
 	return auth.NewToken(token, nil)
 }
 
+// openBrowser opens a URL in the user's browser; tests replace it.
+var openBrowser = browser.OpenURL
+
 // authorize runs the browser login: Authorization Code with PKCE (RFC 7636), which
 // replaces a client secret for this public client, and a local callback server.
 func authorize(ctx context.Context, oauth2Config oauth2.Config, authURLOptions ...oauth2.AuthCodeOption) (*oauth2.Token, error) {
@@ -312,15 +326,25 @@ func authorize(ctx context.Context, oauth2Config oauth2.Config, authURLOptions .
 
 	authURL := oauth2Config.AuthCodeURL(state, append(authURLOptions, oauth2.S256ChallengeOption(pkceVerifier))...)
 
+	// The browser opens a one-time local sign-in link that binds the login to it and
+	// redirects to the authorization URL, so only that link reaches the opener's command
+	// line and the terminal.
+	callbackServer, err := auth.StartCallbackServer(state, authURL)
+	if err != nil {
+		return nil, fmt.Errorf("authentication failed: %w", err)
+	}
+	defer callbackServer.Close()
+	startURL := callbackServer.StartURL()
+
 	view_common.RenderInfoMessageBold("Opening the browser for authentication ...")
 
 	view_common.RenderInfoMessage("If opening fails, visit:\n")
 
-	fmt.Println(authURL)
+	fmt.Println(startURL)
 
-	_ = browser.OpenURL(authURL)
+	_ = openBrowser(startURL)
 
-	code, err := auth.StartCallbackServer(state)
+	code, err := callbackServer.Wait()
 	if err != nil {
 		return nil, fmt.Errorf("authentication failed: %w", err)
 	}
@@ -328,6 +352,12 @@ func authorize(ctx context.Context, oauth2Config oauth2.Config, authURLOptions .
 	token, err := oauth2Config.Exchange(ctx, code, oauth2.VerifierOption(pkceVerifier))
 	if err != nil {
 		return nil, fmt.Errorf("failed to exchange token: %w", err)
+	}
+
+	// Close waits for in-flight requests, so no second browser can be noticed after the check.
+	callbackServer.Close()
+	if err := callbackServer.Conflict(); err != nil {
+		return nil, fmt.Errorf("authentication failed: %w", err)
 	}
 
 	return token, nil
