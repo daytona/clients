@@ -63,8 +63,10 @@ not removed from a connection.
 The toggle does not disable ordinary sandbox writes such as execution,
 file edits, creation or deletion. It prevents model mistakes, not a
 malicious client using the permissions its credential already grants.
-Credential-minting, secret-value and money-charging API operations are not
-callable through the API tools; credential fields in results are redacted.
+Credential-minting, secret-value and Mac-reservation-buying API operations
+are not callable through the API tools; a macOS sandbox that runs or is
+paused on a reservation with auto-renew on keeps that reservation renewing.
+Credential fields in results are redacted.
 Tool annotations inform a client's approval policy; they do not enforce it.
 
 ### One-sandbox mode without printing a token
