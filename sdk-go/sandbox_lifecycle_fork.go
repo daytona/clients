@@ -106,7 +106,9 @@ func (s *Sandbox) Fork(ctx context.Context, opts *ForkOptions) (*Sandbox, error)
 // and one still moving toward them from the state it moves to, so a read taken
 // during that move (or one that lags it) names the state the fork follows. A
 // fork of a running source lands resting and is then started; a memory fork of
-// a paused Linux source rests paused; every other fork rests stopped. A source
+// a paused Linux source rests paused; a memory fork of a paused source of a
+// class this SDK does not know may rest paused or stopped; every other fork
+// rests stopped. A source
 // state that names none of them waits for the first resting state the fork
 // reaches.
 func forkWaitTargets(source SandboxInfo, memory *bool) []SandboxState {
@@ -114,10 +116,14 @@ func forkWaitTargets(source SandboxInfo, memory *bool) []SandboxState {
 	case SandboxStateStarted, SandboxStateQueued, SandboxStateCreating, SandboxStateStarting:
 		return []SandboxState{SandboxStateStarted}
 	case SandboxStatePaused, SandboxStatePausing:
-		if source.Class == SandboxClassLinux && (memory == nil || *memory) {
+		switch {
+		case memory != nil && !*memory, source.Class == SandboxClassMacOS, source.Class == SandboxClassGPU:
+			return []SandboxState{SandboxStateStopped}
+		case source.Class == SandboxClassLinux:
 			return []SandboxState{SandboxStatePaused}
+		default:
+			return []SandboxState{SandboxStatePaused, SandboxStateStopped}
 		}
-		return []SandboxState{SandboxStateStopped}
 	case SandboxStateStopped, SandboxStateStopping:
 		return []SandboxState{SandboxStateStopped}
 	case SandboxStateDestroying, SandboxStateDestroyed, SandboxStateError, SandboxStateUnknown:

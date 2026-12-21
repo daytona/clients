@@ -76,6 +76,8 @@ def test_a_stop_wait_holds_its_long_poll_exactly_once_the_sandbox_is_stopping(
         ("pausing", "linux", None, ["paused"]),
         ("pausing", "linux", False, ["stopped"]),
         ("paused", "macos", None, ["stopped"]),
+        ("paused", "unknown", None, ["paused", "stopped"]),
+        ("pausing", "unknown", False, ["stopped"]),
         ("stopping", "linux", None, ["stopped"]),
         ("stopped", "linux", True, ["stopped"]),
         ("unknown", "linux", None, ["started", "paused", "stopped"]),

@@ -3347,13 +3347,18 @@ def _fork_wait_targets(
     one still moving toward them from the state it moves to, so a read taken
     during that move (or one that lags it) names the state the fork follows.
     A fork of a running source lands resting and is then started; a memory fork
-    of a paused Linux source rests ``paused``; every other fork rests
-    ``stopped``. A source state that names none of them waits for the first
+    of a paused Linux source rests ``paused``; a memory fork of a paused source
+    of a class this SDK does not know may rest ``paused`` or ``stopped``; every
+    other fork rests ``stopped``. A source state that names none of them waits for the first
     resting state the fork reaches.
     """
-    paused_rest: list[SandboxWaitState] = (
-        ["paused"] if sandbox_class == "linux" and memory is not False else ["stopped"]
-    )
+    paused_rest: list[SandboxWaitState]
+    if memory is False or sandbox_class in ("macos", "gpu"):
+        paused_rest = ["stopped"]
+    elif sandbox_class == "linux":
+        paused_rest = ["paused"]
+    else:
+        paused_rest = ["paused", "stopped"]
     match source_state:
         case "started" | "queued" | "creating" | "starting":
             return ["started"]

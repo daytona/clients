@@ -217,7 +217,9 @@ function isForkableClass(value: string | undefined): value is ForkableClass {
  * moving toward them from the state it moves to, so a read taken during that
  * move (or one that lags it) names the state the fork follows. A fork of a
  * running source lands resting and is then started; a memory fork of a paused
- * Linux source rests `paused`; every other fork rests `stopped`. A source
+ * Linux source rests `paused`; a memory fork of a paused source of a class this
+ * SDK does not know may rest `paused` or `stopped`; every other fork rests
+ * `stopped`. A source
  * state that names none of them waits for the first resting state the fork
  * reaches.
  */
@@ -230,7 +232,8 @@ export function forkWaitStates(sourceState: SandboxState, sandboxClass: SandboxC
       return ['started']
     case 'paused':
     case 'pausing':
-      return sandboxClass === 'linux' && memory !== false ? ['paused'] : ['stopped']
+      if (memory === false || sandboxClass === 'macos' || sandboxClass === 'gpu') return ['stopped']
+      return sandboxClass === 'linux' ? ['paused'] : ['paused', 'stopped']
     case 'stopped':
     case 'stopping':
       return ['stopped']

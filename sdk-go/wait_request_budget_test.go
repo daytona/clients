@@ -108,6 +108,8 @@ func TestForkWaitTargetsFollowTheSourceTransition(t *testing.T) {
 		{SandboxStatePausing, SandboxClassLinux, nil, []SandboxState{SandboxStatePaused}},
 		{SandboxStatePausing, SandboxClassLinux, &memoryOff, []SandboxState{SandboxStateStopped}},
 		{SandboxStatePaused, SandboxClassMacOS, nil, []SandboxState{SandboxStateStopped}},
+		{SandboxStatePaused, SandboxClassUnknown, nil, []SandboxState{SandboxStatePaused, SandboxStateStopped}},
+		{SandboxStatePausing, SandboxClassUnknown, &memoryOff, []SandboxState{SandboxStateStopped}},
 		{SandboxStateStopping, SandboxClassLinux, nil, []SandboxState{SandboxStateStopped}},
 		{SandboxStateUnknown, SandboxClassLinux, nil, []SandboxState{SandboxStateStarted, SandboxStatePaused, SandboxStateStopped}},
 		{SandboxStateError, SandboxClassLinux, nil, []SandboxState{SandboxStateStarted, SandboxStatePaused, SandboxStateStopped}},
