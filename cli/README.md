@@ -123,6 +123,44 @@ organization still has sandboxes on Daytona v0, it says so on stderr, naming
 `--quiet` hides the note. The check works only with a credential of the
 organization's `default` project and is skipped silently otherwise.
 
+The browser login opens a one-time sign-in link on `127.0.0.1` (also printed,
+for when no browser opens) that sends the browser on to the identity
+provider. The login is bound to the first client that receives that link's
+response (a cookie), and only a sign-in response carrying that cookie is
+accepted. If the link is also opened by a second client before the CLI saves
+the sign-in, the login stops with an error and saves nothing; run
+`daytona login` again then. A browser that blocks cookies for `127.0.0.1`
+cannot complete it; use `daytona login --device`.
+
+On Linux, the CLI also checks which user owns each request's connection, in
+the system's socket tables (`/proc/net`, IPv4 and IPv6):
+
+- a connection listed as another user's is refused; connections of your own
+  user, of root (loopback relays such as WSL 2's localhost forwarding and
+  container port proxies) and, under `sudo daytona login`, of the user who
+  ran `sudo` are accepted;
+- a connection the tables do not list (a relay from outside them, such as WSL
+  2's mirrored networking) is accepted;
+- a request is refused, and the login keeps waiting, when the tables cannot be
+  read at that moment.
+
+The owner check does not apply on macOS and Windows, nor on a Linux whose
+socket tables could not be read when the login started (no `/proc`). The CLI
+also tries to bind the login only to a client that is still connected when
+its response is written; where the connection's state cannot be read, a
+client that disconnects right after its request can still be the one the
+login is bound to, and the login then stops with the "opened in another
+browser" error when your browser opens the link.
+
+So, wherever the owner check applies, a process the socket tables list as
+another user's cannot complete your sign-in. Any local process (another
+user's where the owner check does not apply, any of your own) that reads the
+link and opens it before your browser gets the cookie and can follow the
+redirect; your browser opening the link afterwards stops the login before
+anything is saved. Other local processes can also make the login wait (the
+port serves a few connections at a time) or fail; if it fails, run
+`daytona login` again. On a shared machine, prefer `daytona login --device`.
+
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with
 `daytona org use <name>` and `daytona project use <name>`; override for one
@@ -959,8 +997,16 @@ daytona mcp serve                        # HTTP on 127.0.0.1:8080; request beare
 `daytona mcp` resolves credentials as other CLI commands do: `--api-key` /
 `DAYTONA_API_KEY`, a saved profile token, or the profile's sign-in. Select
 `--profile`, `--org` / `DAYTONA_ORG`, and `--project` / `DAYTONA_PROJECT`
-as usual. A project key cannot select another project. stdout is reserved
-for MCP; logs and notices go only to stderr.
+as usual. A project key cannot select another project. When the profile is
+signed in again (as another user, with `login --token`, or to another API) or
+logged out while `daytona mcp` runs, the next tool call drops every sandbox
+token, route and permission obtained under the earlier sign-in and uses the
+current one, with the organization and project the profile now saves
+(`--org` / `--project` and their variables still apply), or fails when the
+profile no longer holds a sign-in for the API the process started with. This
+also covers a sign-in between starting `daytona mcp` and its first tool call.
+A `daytona mcp` started with no sign-in at all does not pick up a later one:
+restart it after `daytona login`. stdout is reserved for MCP; logs and notices go only to stderr.
 
 `daytona mcp serve` requires each MCP request's own bearer and never uses your
 local sign-in as its callers' credential. Its endpoint is `/mcp`; select
@@ -1758,10 +1804,18 @@ it. With no credential at all, a command that needs an organization or project
 reports "not logged in" (exit 3) before asking for either.
 
 A saved credential (a login or `login --token`) belongs to the API URL it was
-saved with. With `--api-url` or `DAYTONA_V2_API_URL` naming another API, the
-CLI refuses to send it there, or to refresh or exchange it there (exit 2):
-pass `--api-key` / `DAYTONA_API_KEY` for that API, or sign in to it with
-`daytona login --api-url URL --profile NAME`.
+saved with, and is sent, refreshed and exchanged only there. With `--api-url`
+or `DAYTONA_V2_API_URL` naming another API, the CLI refuses to send it there,
+or to refresh or exchange it there (exit 2): pass `--api-key` /
+`DAYTONA_API_KEY` for that API, or sign in to it with
+`daytona login --api-url URL --profile NAME`. A command that started before
+the same profile was signed in to another API, or a running `daytona mcp`,
+reads the new credential with the URL it was saved for, and refuses it
+(exit 3) before any request instead of sending it to the API it started with;
+run the command again. The same holds for a profile whose credential was
+saved for another API URL than the profile names (a login that stopped
+halfway). Credentials saved by releases before this check belong to the
+profile's saved API URL.
 
 After a browser or device `daytona login`, sandbox, image, secret, and registry commands
 use automatically refreshed, project-scoped credentials. Platform tokens expire
@@ -1773,7 +1827,11 @@ on Daytona V2. A replacement attempts to revoke its superseded key.
 Browser/device relogin clears cached login keys and platform tokens before
 publishing the new session, then attempts to revoke the old login's keys with
 its old credential at its saved API, within a three-second total budget.
-This also applies when switching accounts or API URLs.
+This also applies when switching accounts or API URLs. A platform token is
+cached for the sign-in it was exchanged from: one whose exchange finishes
+after the profile was signed in again or logged out is neither saved nor
+used (the command fails with exit 3; run it again), and a cached one is used
+only while that sign-in is the profile's.
 
 `daytona logout` removes this profile's saved tokens and key cache first, then
 attempts to revoke its cached login-minted project keys at the profile's saved

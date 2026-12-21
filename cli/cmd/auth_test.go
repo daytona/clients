@@ -4,9 +4,7 @@
 package cmd
 
 import (
-	"fmt"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -909,19 +907,8 @@ func TestLoginBrowserFlagOverridesSSHDetection(t *testing.T) {
 	callbackErr := make(chan error, 1)
 	auth.OpenBrowser = func(u string) error {
 		go func() {
-			parsed, err := url.Parse(u)
-			if err != nil {
-				callbackErr <- fmt.Errorf("authorize URL: %w", err)
-				return
-			}
-			q := parsed.Query()
-			resp, err := http.Get(q.Get("redirect_uri") + "?code=the-code&state=" + url.QueryEscape(q.Get("state")))
-			if err != nil {
-				callbackErr <- fmt.Errorf("loopback callback: %w", err)
-				return
-			}
-			_ = resp.Body.Close()
-			callbackErr <- nil
+			_, err := completeBrowserLogin(u, "the-code")
+			callbackErr <- err
 		}()
 		return nil
 	}

@@ -434,23 +434,22 @@ func TestLoginBrowserFlow(t *testing.T) {
 		for time.Now().Before(deadline) {
 			b, _ := os.ReadFile(errFile)
 			for _, line := range strings.Split(string(b), "\n") {
-				if strings.HasPrefix(line, f.srv.URL+"/idp/authorize?") {
-					u, _ := url.Parse(line)
-					q := u.Query()
-					redirect := q.Get("redirect_uri")
-					if q.Get("code_challenge_method") != "S256" || q.Get("audience") != "aud" || !strings.Contains(q.Get("scope"), "offline_access") {
-						t.Errorf("authorize params: %v", q)
+				if isSignInURL(line) {
+					authorize, err := completeBrowserLogin(line, "the-code")
+					if err != nil {
+						t.Error(err)
+						return
 					}
-					resp, err := http.Get(redirect + "?code=the-code&state=" + url.QueryEscape(q.Get("state")))
-					if err == nil {
-						_ = resp.Body.Close()
+					q := authorize.Query()
+					if !strings.HasPrefix(authorize.String(), f.srv.URL+"/idp/authorize?") || q.Get("code_challenge_method") != "S256" || q.Get("audience") != "aud" || !strings.Contains(q.Get("scope"), "offline_access") {
+						t.Errorf("authorize URL: %v", authorize)
 					}
 					return
 				}
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
-		t.Error("never saw the authorize URL")
+		t.Error("never saw the sign-in URL")
 	}()
 	// run() captures stderr in memory; tee it to a file the browser goroutine can poll.
 	stdout, stderr, code := runWithStderrFile(t, d, errFile, "login", "--api-url", f.srv.URL)
@@ -483,11 +482,9 @@ func TestLoginBrowserFlow(t *testing.T) {
 		for time.Now().Before(deadline) {
 			b, _ := os.ReadFile(errFile)
 			for _, line := range strings.Split(string(b), "\n") {
-				if strings.HasPrefix(line, f.srv.URL+"/idp/authorize?") {
-					u, _ := url.Parse(line)
-					resp, err := http.Get(u.Query().Get("redirect_uri") + "?code=the-code&state=" + url.QueryEscape(u.Query().Get("state")))
-					if err == nil {
-						_ = resp.Body.Close()
+				if isSignInURL(line) {
+					if _, err := completeBrowserLogin(line, "the-code"); err != nil {
+						t.Error(err)
 					}
 					return
 				}
@@ -513,19 +510,30 @@ func TestLoginBrowserFlow(t *testing.T) {
 		for time.Now().Before(deadline) {
 			b, _ := os.ReadFile(errFile)
 			for _, line := range strings.Split(string(b), "\n") {
-				if strings.HasPrefix(line, f.srv.URL+"/idp/authorize?") {
-					u, _ := url.Parse(line)
-					redirect := u.Query().Get("redirect_uri")
-					resp, err := http.Get(redirect + "?code=the-code&state=WRONG")
-					if err == nil {
-						if resp.StatusCode != http.StatusBadRequest {
-							t.Errorf("wrong-state callback status = %d", resp.StatusCode)
-						}
-						_ = resp.Body.Close()
+				if isSignInURL(line) {
+					browserClient, authorize, err := startBrowserLogin(line)
+					if err != nil {
+						t.Error(err)
+						return
 					}
-					resp, err = http.Get(redirect + "?code=the-code&state=" + url.QueryEscape(u.Query().Get("state")))
-					if err == nil {
-						_ = resp.Body.Close()
+					redirect := authorize.Query().Get("redirect_uri")
+					resp, err := browserClient.Get(redirect + "?code=the-code&state=WRONG")
+					if err != nil {
+						t.Errorf("wrong-state callback: %v", err)
+						return
+					}
+					_ = resp.Body.Close()
+					if resp.StatusCode != http.StatusBadRequest {
+						t.Errorf("wrong-state callback status = %d", resp.StatusCode)
+					}
+					resp, err = browserClient.Get(redirect + "?code=the-code&state=" + url.QueryEscape(authorize.Query().Get("state")))
+					if err != nil {
+						t.Errorf("callback: %v", err)
+						return
+					}
+					_ = resp.Body.Close()
+					if resp.StatusCode != http.StatusOK {
+						t.Errorf("callback status = %d", resp.StatusCode)
 					}
 					return
 				}

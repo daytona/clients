@@ -19,22 +19,24 @@ import (
 // until the network path can attempt cleanup, rather than silently pruned here.
 func cachedWorkloadKeyAny(a *app.App, projectID string) (string, bool, error) {
 	// Entries without an API URL use the saved profile URL as their origin.
-	c, err := a.Store.LoadConfig()
-	if err != nil {
-		return "", false, err
-	}
-	p, ok := c.Profile(a.Profile.Name)
-	profileOrigin := ok && strings.TrimRight(p.APIURL, "/") == a.APIURL()
-	return lookupWorkloadKey(a, func(k config.WorkloadKey) bool {
+	return lookupWorkloadKey(a, func(c *config.Config, k config.WorkloadKey) bool {
+		p, ok := c.Profile(a.Profile.Name)
+		profileOrigin := ok && strings.TrimRight(p.APIURL, "/") == a.APIURL()
 		return k.ProjectID == projectID && k.Source == "" && ((k.APIURL == "" && profileOrigin) || k.APIURL == a.APIURL())
 	})
 }
 
-func lookupWorkloadKey(a *app.App, want func(config.WorkloadKey) bool) (string, bool, error) {
+// lookupWorkloadKey returns an unexpired key of the saved login that want
+// accepts, reading the profile and its credentials together.
+func lookupWorkloadKey(a *app.App, want func(*config.Config, config.WorkloadKey) bool) (string, bool, error) {
 	var key string
-	err := a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
-		for _, k := range cr.Profiles[a.Profile.Name].WorkloadKeys {
-			if want(k) && k.ExpiresAt.After(time.Now().Add(refreshSkew)) {
+	err := a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
+		pc := cr.Profiles[a.Profile.Name]
+		if pc.OIDC == nil || a.CheckSavedCredential(c, pc) != nil {
+			return false, false, nil
+		}
+		for _, k := range pc.WorkloadKeys {
+			if want(c, k) && k.ExpiresAt.After(time.Now().Add(refreshSkew)) {
 				key = k.Key
 			}
 		}

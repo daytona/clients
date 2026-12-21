@@ -5,6 +5,8 @@ package app
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -40,6 +42,140 @@ func (a *App) credentialURLError() error {
 	}
 	return cerr.Usage("profile %q's saved credential was issued for %s; it is not sent to %s", a.Profile.Name, a.savedAPIURL, a.APIURL()).
 		WithHint("pass --api-key / DAYTONA_API_KEY for that API, sign in there with `daytona login --api-url %s --profile NAME`, or drop --api-url / DAYTONA_V2_API_URL", a.APIURL())
+}
+
+// SavedCredentialOrigin is the API URL the profile's saved credential pc was
+// saved for: the one saved with it, else (credentials saved by earlier
+// releases) the profile's saved API URL in c.
+func SavedCredentialOrigin(c *config.Config, profile string, pc config.ProfileCredentials) string {
+	if strings.TrimSpace(pc.APIURL) != "" {
+		return resolveAPIURL(pc.APIURL)
+	}
+	if c != nil {
+		if p, ok := c.Profile(profile); ok {
+			return resolveAPIURL(p.APIURL)
+		}
+	}
+	return DefaultAPIURL
+}
+
+// CheckSavedCredential refuses the profile's saved credential pc, read with
+// c under the store lock, when it was saved for another API URL than this
+// invocation's: the profile was signed in to another API after this
+// invocation loaded it, or a login stopped between its two writes.
+func (a *App) CheckSavedCredential(c *config.Config, pc config.ProfileCredentials) error {
+	origin := SavedCredentialOrigin(c, a.Profile.Name, pc)
+	if sameAPIURL(origin, a.APIURL()) {
+		return nil
+	}
+	return cerr.New(cerr.ExitAuth, "profile %q's saved credential is for %s; it is not sent to %s", a.Profile.Name, origin, a.APIURL()).
+		WithHint("the profile was signed in to another API: run the command again, or sign in to %s with `daytona login --profile %s`", a.APIURL(), a.Profile.Name)
+}
+
+// SavedLogin identifies the saved credential this invocation follows: the
+// profile's login session or saved token, the API URL it was saved for and
+// the account the profile's context was saved for. It changes when the
+// profile is signed in again (also when login's second write selects the new
+// account's organization) or logged out, and is empty for an explicit
+// credential, which the profile cannot change.
+func (a *App) SavedLogin() (string, error) {
+	if a.HasExplicitCredential() {
+		return "", nil
+	}
+	var id string
+	err := a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
+		id = a.savedLoginID(c, cr)
+		return false, false, nil
+	})
+	return id, err
+}
+
+func (a *App) savedLoginID(c *config.Config, cr *config.Credentials) string {
+	identity := ""
+	if p, ok := c.Profile(a.Profile.Name); ok {
+		identity = p.Identity
+	}
+	pc, ok := cr.Profiles[a.Profile.Name]
+	if !ok || (pc.OIDC == nil && pc.Token == "") {
+		return "none\n" + identity
+	}
+	token := sha256.Sum256([]byte(pc.Token))
+	return strings.Join([]string{SavedCredentialOrigin(c, a.Profile.Name, pc), pc.KeySession, hex.EncodeToString(token[:]), identity}, "\n")
+}
+
+// RecordLoadedLogin records which saved login this App was loaded with: the
+// profile as Load read it and the credentials cr the saved credential was
+// installed from. A long-running process compares it with SavedLogin to
+// notice a login that happened after it started.
+func (a *App) RecordLoadedLogin(cr *config.Credentials) {
+	if a.HasExplicitCredential() || a.Config == nil {
+		return
+	}
+	id := a.savedLoginID(a.Config, cr)
+	a.loadedLogin = &id
+}
+
+// LoadedLogin returns what RecordLoadedLogin recorded (ok=false: nothing).
+func (a *App) LoadedLogin() (string, bool) {
+	if a.loadedLogin == nil {
+		return "", false
+	}
+	return *a.loadedLogin, true
+}
+
+// ReloadSavedProfile makes a long-running process (`daytona mcp`) follow the
+// profile after its login changed: it reads the profile's saved organization
+// and project again (keeping --org / --project and their variables), forgets
+// what it learned about the previous credential, and installs the saved
+// credential that is there now, whatever its kind. The API URL stays the
+// invocation's, so a credential saved for another API is still refused. An
+// explicit credential is left as it is.
+func (a *App) ReloadSavedProfile() error {
+	if a.HasExplicitCredential() {
+		return nil
+	}
+	cfg, err := a.Store.LoadConfig()
+	if err != nil {
+		return err
+	}
+	a.Config = cfg
+	saved := config.Profile{Name: a.Profile.Name}
+	if p, ok := cfg.Profile(a.Profile.Name); ok {
+		saved = *p
+	}
+	if !a.orgPinned {
+		a.Profile.OrgID = saved.OrgID
+		a.orgFromOverride, a.orgIDResolved = false, false
+		projects := make(map[string]string, len(saved.ProjectByOrg)+1)
+		for org, project := range saved.ProjectByOrg {
+			projects[org] = project
+		}
+		if a.projectOverride != "" {
+			projects[a.Profile.OrgID] = a.projectOverride
+		}
+		a.Profile.ProjectByOrg = projects
+	} else if a.projectOverride == "" {
+		a.Profile.ProjectByOrg = map[string]string{a.Profile.OrgID: saved.ProjectByOrg[a.Profile.OrgID]}
+	}
+	a.Profile.Identity, a.Profile.Credential, a.Profile.OIDCClientID = saved.Identity, saved.Credential, saved.OIDCClientID
+	a.staticKeyProject = nil
+	a.CredentialSource, a.credentialFn, a.savedCredential = "", nil, false
+	if a.ReinstallSavedCredential != nil {
+		a.ReinstallSavedCredential()
+	}
+	return nil
+}
+
+// ClientWithCredential returns an API client for this invocation's API URL
+// that sends cred, a credential the caller resolved from the saved profile.
+func (a *App) ClientWithCredential(cred string) (*api.Client, error) {
+	if err := a.credentialURLError(); err != nil {
+		return nil, err
+	}
+	if err := a.checkCredential(cred); err != nil {
+		return nil, err
+	}
+	return a.newClient(a.APIURL(), cred), nil
 }
 
 // ReplaceCredentialResolver installs a resolver unconditionally. Used only by

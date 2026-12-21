@@ -79,7 +79,8 @@ func TestPlatformTokenIsNotReusedForAnotherAPIURL(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, st.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
 		pc := cr.Profiles["default"]
-		pc.PlatformTokens = []config.PlatformToken{{ProjectID: testProjP1, Token: "pt_saved", ExpiresAt: time.Now().Add(time.Hour), APIURL: saved.srv.URL}}
+		pc.KeySession = "login-session"
+		pc.PlatformTokens = []config.PlatformToken{{ProjectID: testProjP1, Token: "pt_saved", ExpiresAt: time.Now().Add(time.Hour), APIURL: saved.srv.URL, Session: "login-session"}}
 		cr.Profiles["default"] = pc
 		return false, true, nil
 	}))
@@ -108,4 +109,35 @@ func TestPlatformTokenIsNotReusedForAnotherAPIURL(t *testing.T) {
 	})
 	_, errb, code = run(t, d, nil, "sandbox", "list", "-o", "json")
 	require.Equal(t, 0, code, errb)
+}
+
+// A saved token records the API URL it was saved for; a profile whose saved
+// credential belongs to another API than the profile names (a login that
+// stopped between its two writes) sends it nowhere.
+func TestSavedTokenIsBoundToTheAPIURLItWasSavedFor(t *testing.T) {
+	// Given a token saved for API B, while the profile names API A.
+	apiA, apiB := newFakeAPI(t), newFakeAPI(t)
+	d := cfgDir(t)
+	_, errb, code := run(t, d, nil, "login", "--token", "dtn_b", "--api-url", apiB.srv.URL)
+	require.Equal(t, 0, code, errb)
+	st, err := config.Open(d)
+	require.NoError(t, err)
+	cr, err := st.LoadCredentials()
+	require.NoError(t, err)
+	require.Equal(t, apiB.srv.URL, cr.Profiles["default"].APIURL)
+	require.NoError(t, st.Update(func(c *config.Config, _ *config.Credentials) (bool, bool, error) {
+		p, ok := c.Profile("default")
+		require.True(t, ok)
+		p.APIURL = apiA.srv.URL
+		return true, false, nil
+	}))
+
+	// When a command runs with the profile.
+	_, errb, code = run(t, d, nil, "sandbox", "list", "-o", "json")
+
+	// Then it is refused before any request.
+	require.Equal(t, cerr.ExitAuth, code, errb)
+	require.Contains(t, errb, "saved credential is for "+apiB.srv.URL)
+	require.Empty(t, apiA.requests)
+	require.Empty(t, apiB.requests)
 }

@@ -40,7 +40,8 @@ func InstallPlatformToken(a *app.App) {
 // Three phases like AccessToken: (1) under the lock, a cached unexpired
 // token is returned; (2) outside the lock, the issuer probe and the RFC 8693
 // exchange (bounded network); (3) under the lock again, a token a concurrent
-// invocation exchanged meanwhile wins, else ours is stored. `rejected` is a
+// invocation exchanged meanwhile wins, else ours is stored; a token whose
+// login the profile no longer holds is discarded. `rejected` is a
 // cached token the server refused — dropped first so it is never handed back.
 func PlatformToken(ctx context.Context, a *app.App, projectID, rejected string) (string, bool, error) {
 	if a.CredentialSource != "profile-oidc" {
@@ -76,11 +77,12 @@ func PlatformToken(ctx context.Context, a *app.App, projectID, rejected string) 
 	if !issuer {
 		return "", false, nil
 	}
-	jwt, err := AccessToken(ctx, a)
+	jwt, session, err := accessToken(ctx, a)
 	if err != nil {
 		return "", false, err
 	}
-	mc, err := a.Client(ctx)
+	// The exchange sends one login's token as both bearer and subject.
+	mc, err := a.ClientWithCredential(jwt)
 	if err != nil {
 		return "", false, err
 	}
@@ -112,18 +114,31 @@ func PlatformToken(ctx context.Context, a *app.App, projectID, rejected string) 
 		Token:     resp.AccessToken,
 		ExpiresAt: time.Now().Add(time.Duration(resp.ExpiresIn) * time.Second),
 		APIURL:    origin,
+		Session:   session,
 	}
 
 	out := minted.Token
-	err = a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
-		pc := cr.Profiles[a.Profile.Name]
+	var replaced error
+	err = a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
+		pc, ok := cr.Profiles[a.Profile.Name]
+		// The token belongs to the login it was exchanged from: when the
+		// profile no longer holds that login (a new login or a logout
+		// finished meanwhile), it is neither saved nor returned.
+		if !ok || pc.OIDC == nil || pc.KeySession != session {
+			replaced = cerr.New(cerr.ExitAuth, "the profile's login changed while exchanging a platform token").WithHint("run the command again")
+			return false, false, replaced
+		}
+		if err := a.CheckSavedCredential(c, pc); err != nil {
+			replaced = err
+			return false, false, err
+		}
 		now := time.Now()
 		kept := make([]config.PlatformToken, 0, len(pc.PlatformTokens)+1)
 		for _, t := range pc.PlatformTokens {
 			if t.ExpiresAt.Before(now.Add(platformTokenSkew)) {
 				continue
 			}
-			if t.ProjectID == projectID && t.APIURL == origin {
+			if usablePlatformToken(t, projectID, origin, session) {
 				// A concurrent invocation exchanged first; its token is as
 				// good as ours and already on disk — converge on it.
 				out = t.Token
@@ -135,7 +150,7 @@ func PlatformToken(ctx context.Context, a *app.App, projectID, rejected string) 
 			kept = append(kept, minted)
 		} else {
 			for _, t := range pc.PlatformTokens {
-				if t.ProjectID == projectID && t.APIURL == origin && t.Token == out {
+				if usablePlatformToken(t, projectID, origin, session) && t.Token == out {
 					kept = append(kept, t)
 					break
 				}
@@ -145,6 +160,9 @@ func PlatformToken(ctx context.Context, a *app.App, projectID, rejected string) 
 		cr.Profiles[a.Profile.Name] = pc
 		return false, true, nil
 	})
+	if replaced != nil {
+		return "", false, replaced
+	}
 	if err != nil {
 		// The token still serves this invocation.
 		a.Info("warning: could not cache the platform token (%v); the next invocation will exchange again", err)
@@ -152,19 +170,27 @@ func PlatformToken(ctx context.Context, a *app.App, projectID, rejected string) 
 	return out, true, nil
 }
 
+// usablePlatformToken reports whether a cached token is one for the project,
+// minted by this invocation's API from the saved login's session.
+func usablePlatformToken(t config.PlatformToken, projectID, origin, session string) bool {
+	return t.ProjectID == projectID && t.APIURL == origin && session != "" && t.Session == session
+}
+
 // cachedPlatformToken returns an unexpired cached token for the project that
-// this invocation's API minted, pruning expired ones under the lock.
+// this invocation's API minted from the saved login, pruning expired ones
+// under the lock.
 func cachedPlatformToken(a *app.App, projectID string) (string, bool) {
 	var tok string
 	origin := a.APIURL()
-	_ = a.Store.Update(func(_ *config.Config, cr *config.Credentials) (bool, bool, error) {
+	_ = a.Store.Update(func(c *config.Config, cr *config.Credentials) (bool, bool, error) {
 		pc := cr.Profiles[a.Profile.Name]
+		usable := pc.OIDC != nil && a.CheckSavedCredential(c, pc) == nil
 		now := time.Now()
 		kept := pc.PlatformTokens[:0]
 		for _, t := range pc.PlatformTokens {
 			if t.ExpiresAt.After(now.Add(platformTokenSkew)) {
 				kept = append(kept, t)
-				if t.ProjectID == projectID && t.APIURL == origin {
+				if usable && usablePlatformToken(t, projectID, origin, pc.KeySession) {
 					tok = t.Token
 				}
 			}

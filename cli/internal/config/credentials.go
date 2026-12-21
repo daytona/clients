@@ -33,7 +33,12 @@ type WorkloadKey struct {
 }
 
 type ProfileCredentials struct {
-	// KeySession fences in-flight mints against logout/credential replacement.
+	// APIURL is the API the saved login or token was saved for; it is sent,
+	// refreshed and exchanged only there. Credentials saved by earlier
+	// releases have none and belong to the profile's saved API URL.
+	APIURL string `yaml:"api_url,omitempty"`
+	// KeySession identifies the saved login: a login replaces it, and it
+	// fences in-flight mints and exchanges against logout and replacement.
 	KeySession     string          `yaml:"key_session,omitempty"`
 	Token          string          `yaml:"token,omitempty"`
 	OIDC           *Tokens         `yaml:"oidc,omitempty"`
@@ -49,6 +54,10 @@ type PlatformToken struct {
 	// The API that minted the token; it is only ever sent back there.
 	// Entries without it (written by older releases) are not reused.
 	APIURL string `yaml:"api_url,omitempty"`
+	// The login session (ProfileCredentials.KeySession) whose token was
+	// exchanged; the token is reused only while that login is saved.
+	// Entries without it (written by older releases) are not reused.
+	Session string `yaml:"session,omitempty"`
 }
 
 type Credentials struct {
