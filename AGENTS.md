@@ -132,6 +132,11 @@ Use Go's language conventions (`context.Context`, `time.Duration`, owned
 structs and `errors.Is` / `errors.As`), documented in
 [`sdk-go/DEVELOPMENT.md`](sdk-go/DEVELOPMENT.md). Go has one flat package and
 no bundled v0 namespace; the 0.x SDK remains a separate module.
+Go's transport speaks HTTP/2 where the server offers it, so its `do` sends an
+ordinary read (a GET with no body and no call-specific timeout) again after an
+HTTP/2 stream reset with `INTERNAL_ERROR` or `REFUSED_STREAM`, with the page
+reads' attempts and pauses inside one request deadline (`stream_reset.go`);
+Python and TypeScript speak HTTP/1.1, which has no stream resets.
 For `sandbox.mcp.endpoint`, Go's `MCPEndpointOptions.TTL` of 0 keeps the server
 default; Python and TypeScript instead omit the option and refuse an explicit 0.
 
