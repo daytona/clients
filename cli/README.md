@@ -524,8 +524,9 @@ daytona sandbox delete <id>
 
 `--gpu-type` names the GPU type, or several in order of preference
 (repeatable or comma-separated): `gb10` (a whole NVIDIA DGX Spark), `h100`,
-or any other type name, which is sent as given; shell completion offers
-`gb10` and `h100`. Without it the platform picks its default type.
+`t4` (NVIDIA T4), or any other type name, which is sent as given; shell
+completion offers `gb10`, `h100` and `t4`. Without it the platform picks its
+default type.
 `--gpu-count` is the number of GPUs (default 1), each a whole card no other
 sandbox uses. The API validates the types and the count, and names the valid
 values when it refuses one (exit 2).

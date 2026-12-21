@@ -122,15 +122,15 @@ it.each([
 })
 
 it('types GpuType as the offered slugs', () => {
-  const offered: GpuType[] = ['gb10', 'h100']
-  expect(offered).toEqual(['gb10', 'h100'])
+  const offered: GpuType[] = ['gb10', 'h100', 't4']
+  expect(offered).toEqual(['gb10', 'h100', 't4'])
   // @ts-expect-error GpuType names only the offered slugs
   const unlisted: GpuType = 'future-gpu'
   void unlisted
 })
 
 it('lists the contract GpuType values, no more, no fewer', () => {
-  const offered: Record<GpuType, true> = { gb10: true, h100: true }
+  const offered: Record<GpuType, true> = { gb10: true, h100: true, t4: true }
   expect(Object.keys(offered).sort()).toEqual([...API_GPU_TYPES].sort())
 })
 
