@@ -46,7 +46,9 @@ func Register(s *mcp.Server, deps Deps) {
 }
 
 func tool(name, description string, read bool) *mcp.Tool {
-	destructive, open := !read, false
+	// A write is open-world as well as destructive: it can import an image from
+	// any registry, mint preview links and make ports public.
+	destructive, open := !read, !read
 	return &mcp.Tool{Name: name, Description: description,
 		Meta: mcp.Meta{"anthropic/maxResultSizeChars": 80000},
 		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: read, DestructiveHint: &destructive,
