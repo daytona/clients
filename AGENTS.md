@@ -1823,10 +1823,11 @@ TypeScript tool).
   `fork()` returns the handle however its wait ends with an SDK error:
   budget spent, terminal state, or a failed read (any `DaytonaError`).
   The fallback batch rounds retry a transient failure
-  within the budget; the confirming reads and the final check's read do
-  not (Go's transport sends a lone confirming read, a plain GET, again after
-  an HTTP/2 stream reset, as it does every ordinary read; see the Go
-  paragraph of the parity contract). A
+  within the budget; the wait itself does not retry the confirming reads
+  or the final check's read. Below the wait, Go's transport alone sends a
+  lone confirming read (a plain GET) again after an HTTP/2 stream reset, as
+  it does every ordinary read (see the Go paragraph of the parity
+  contract). A
   raised create or fork means the request itself failed, except for
   a create's `SandboxTerminalStateError`,
   `SandboxCreateRequestTimeoutError` and `SandboxCreateConnectionError` (they
