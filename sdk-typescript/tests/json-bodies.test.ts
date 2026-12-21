@@ -94,7 +94,7 @@ describe('JSON response bodies', () => {
     const body = new TextEncoder().encode(
       '--XyZ\r\nContent-Disposition: form-data; name="file"; filename="/a"\r\nContent-Type: application/octet-stream\r\n\r\nhi\r\n--XyZ--\r\n',
     )
-    const result = parseBulkReadResult(body, 'Multipart/Form-Data; Boundary="XyZ"')
+    const result = parseBulkReadResult(body, ['/a'], 'Multipart/Form-Data; Boundary="XyZ"')
     expect(new TextDecoder().decode(result.files['/a'])).toBe('hi')
   })
 

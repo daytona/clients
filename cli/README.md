@@ -57,6 +57,42 @@ Or download the binary from the
 `PATH`: `daytona-linux-<amd64|arm64>`, `daytona-darwin-<amd64|arm64>`, or
 `daytona-windows-<amd64|arm64>.exe`; `SHA256SUMS` lists every asset.
 
+Each 2.x release published with build provenance carries an attestation for
+every asset (the binaries, the installers and `SHA256SUMS`) from the workflow
+that built and published it. Check a downloaded asset with the
+[GitHub CLI](https://cli.github.com):
+
+```sh
+gh attestation verify daytona-linux-amd64 --repo daytona/clients \
+  --signer-workflow daytona/clients/.github/workflows/sdk_publish.yaml
+```
+
+The command exits 0 only when the file's SHA-256 digest is attested by that
+workflow in this repository. Releases published before attestations were
+added have none. The attestation is recorded by a job that runs after the
+release is created, so a release can exist without it for a while, or until
+that job is re-run if it failed: when the command finds no attestation for a
+recent release, the release's "SDK Publish" run on the repository's Actions
+page shows whether its attest job finished.
+
+With `--format json`, `sourceRepositoryDigest` is the commit the publish
+workflow ran at. A release built from that same commit (the usual case) has
+it as its tag's commit, which you can compare with
+`gh api repos/daytona/clients/commits/v<version> --jq .sha`; a release built
+from another commit says so in its release notes or in its publish
+run's summary.
+
+To check every asset, verify `SHA256SUMS` as above and then check the files
+you downloaded against it, in the directory that holds them:
+
+```sh
+sha256sum --check --ignore-missing SHA256SUMS      # Linux
+shasum -a 256 --check --ignore-missing SHA256SUMS  # macOS
+```
+
+`--ignore-missing` checks only the listed files that are present (it fails
+when none is); drop it to require every asset listed in `SHA256SUMS`.
+
 To build from source, clone the repository and run `go build -o daytona .` in
 `cli/`. The CLI builds the sandbox tools module from `../mcp` in the same
 checkout, so `go install github.com/daytona/clients/cli@<version>` does not
@@ -78,7 +114,52 @@ The 0.x CLI keeps its own configuration (`config.json`), which this CLI does
 not read: sign in again with `daytona login`, or keep using the 0.x CLI as
 `daytona-v0` (Homebrew `daytonaio/cli/daytona@0`). Until this CLI has a saved
 profile, its "not logged in" error and `whoami` mention it when they find the
-0.x file.
+0.x file. `sandbox list` lists Daytona v2 sandboxes; Daytona v0 sandboxes are
+listed with the 0.x CLI (`daytona-v0 sandbox list`). When an unfiltered
+`sandbox list` finds no Daytona v2 sandboxes in this project and the
+organization still has sandboxes on Daytona v0, it says so on stderr, naming
+`daytona-v0 sandbox list` with its Homebrew install command and the API route
+`GET /migration/v0/sandboxes`;
+`--quiet` hides the note. The check works only with a credential of the
+organization's `default` project and is skipped silently otherwise.
+
+The browser login opens a one-time sign-in link on `127.0.0.1` (also printed,
+for when no browser opens) that sends the browser on to the identity
+provider. The login is bound to the first client that receives that link's
+response (a cookie), and only a sign-in response carrying that cookie is
+accepted. If the link is also opened by a second client before the CLI saves
+the sign-in, the login stops with an error and saves nothing; run
+`daytona login` again then. A browser that blocks cookies for `127.0.0.1`
+cannot complete it; use `daytona login --device`.
+
+On Linux, the CLI also checks which user owns each request's connection, in
+the system's socket tables (`/proc/net`, IPv4 and IPv6):
+
+- a connection listed as another user's is refused; connections of your own
+  user, of root (loopback relays such as WSL 2's localhost forwarding and
+  container port proxies) and, under `sudo daytona login`, of the user who
+  ran `sudo` are accepted;
+- a connection the tables do not list (a relay from outside them, such as WSL
+  2's mirrored networking) is accepted;
+- a request is refused, and the login keeps waiting, when the tables cannot be
+  read at that moment.
+
+The owner check does not apply on macOS and Windows, nor on a Linux whose
+socket tables could not be read when the login started (no `/proc`). The CLI
+also tries to bind the login only to a client that is still connected when
+its response is written; where the connection's state cannot be read, a
+client that disconnects right after its request can still be the one the
+login is bound to, and the login then stops with the "opened in another
+browser" error when your browser opens the link.
+
+So, wherever the owner check applies, a process the socket tables list as
+another user's cannot complete your sign-in. Any local process (another
+user's where the owner check does not apply, any of your own) that reads the
+link and opens it before your browser gets the cookie and can follow the
+redirect; your browser opening the link afterwards stops the login before
+anything is saved. Other local processes can also make the login wait (the
+port serves a few connections at a time) or fail; if it fails, run
+`daytona login` again. On a shared machine, prefer `daytona login --device`.
 
 A browser or device login selects your personal organization and its default
 project the first time and remembers your last choice afterwards. Switch with
@@ -318,6 +399,19 @@ and `sandbox cp` never filters. A large context is uploaded in parts; a part
 has no time limit while it keeps moving, and is retried, then fails (exit 8),
 once no bytes move for 60 seconds. `image create --ref` refuses empty or blank
 references locally.
+
+A directory context and a `sandbox cp -r` upload are archived file by file:
+each file is opened inside the directory without blocking on a FIFO, and
+archived only when it is still the regular file the directory walk listed
+(same device and inode; on Windows, same volume and file index, or, on a
+volume that reports no file index, only the same size and modification time,
+which does not detect a replacement that keeps both), with its size when
+opened. Apart from that Windows case, a file replaced, removed, cut short,
+or turned into a link or FIFO while the directory is archived fails the command with
+`<path> changed while the directory was being archived`;
+keep the directory unchanged until the command finishes. An entry that is not
+a regular file, directory or symbolic link when the walk lists it (a FIFO, a
+socket, a device) fails with `unsupported entry <path>`.
 
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import
@@ -753,7 +847,6 @@ The CLI itself sends no telemetry of its own.
 | `sandbox` | `create`, `create-from-snapshot`, `create-macos`, `create-gpu`, `list`, `search`, `get`, `wait`, `start`, `stop`, `pause`, `resume`, `restart`, `fork`, `delete`, `update`, `logs`, `usage`, `exec`, `ssh`, `cp`, `access-token` |
 | `sandbox secrets` | `get`, `set` |
 | `sandbox network-policy` | `get`, `set`, `reset` |
-| `sandbox exit-action` | `create`, `get`, `cancel` |
 | `sandbox port` | `list`, `in-use`, `endpoints`, `expose`, `unexpose`, `preview-url` (and `preview-url expire`) |
 | `sandbox process` | `list`, `get`, `wait`, `signal`, `kill`, `kill-all` (needs process containment: not on macOS), `logs`, `attach` |
 | `sandbox docker` | `status` |
@@ -904,8 +997,16 @@ daytona mcp serve                        # HTTP on 127.0.0.1:8080; request beare
 `daytona mcp` resolves credentials as other CLI commands do: `--api-key` /
 `DAYTONA_API_KEY`, a saved profile token, or the profile's sign-in. Select
 `--profile`, `--org` / `DAYTONA_ORG`, and `--project` / `DAYTONA_PROJECT`
-as usual. A project key cannot select another project. stdout is reserved
-for MCP; logs and notices go only to stderr.
+as usual. A project key cannot select another project. When the profile is
+signed in again (as another user, with `login --token`, or to another API) or
+logged out while `daytona mcp` runs, the next tool call drops every sandbox
+token, route and permission obtained under the earlier sign-in and uses the
+current one, with the organization and project the profile now saves
+(`--org` / `--project` and their variables still apply), or fails when the
+profile no longer holds a sign-in for the API the process started with. This
+also covers a sign-in between starting `daytona mcp` and its first tool call.
+A `daytona mcp` started with no sign-in at all does not pick up a later one:
+restart it after `daytona login`. stdout is reserved for MCP; logs and notices go only to stderr.
 
 `daytona mcp serve` requires each MCP request's own bearer and never uses your
 local sign-in as its callers' credential. Its endpoint is `/mcp`; select
@@ -1044,6 +1145,8 @@ token in the URL. Tokens minted without a helper must explicitly name
   values or buy a Mac reservation, but a macOS sandbox that runs or is
   paused on a reservation with auto-renew on keeps that reservation
   renewing. `api_writes` is not an authorization boundary.
+- Both MCP servers replace the connection's own credential with
+  `[redacted]` in a tool result's text, structured content and error code.
 - Do not put secrets in model-visible `env` values; use secret references.
   Execution can still print anything the sandbox's processes can read.
   A file-only token can write code a later process runs: it is not an
@@ -1297,27 +1400,6 @@ never prompts:
   and `sandbox secrets set` also show the environment variable each attached
   secret is injected under (`bindings`, as `name:variable`; the `bindings`
   field in JSON/YAML output).
-- `sandbox exit-action create <id> --pid N --action delete|stop|pause
-  [--delay 30s]` deletes, stops or pauses a running sandbox once the process
-  with that PID exits (and the delay, at most 24h, has passed). It is armed
-  with your credential from outside the sandbox, so nothing is placed inside
-  it. A sandbox holds one action at a time; `get` shows it (`unset`, `armed`
-  or `fired`) and its `id`, and `cancel` cancels it before it fires: with
-  `--if-match <id>` only that action (another one armed since is refused with
-  412 and stays armed), without it whatever is armed. A CI job that starts its
-  work in a sandbox can arm `delete` on the work's PID and exit; the sandbox is
-  deleted when the work ends. The process must still be running when the
-  action is armed. The PID is the `pid` of a running process, as
-  `sandbox process list <id> -o json` shows it (or `ProcessInfo.pid` of a
-  process an SDK started):
-
-  ```sh
-  daytona sandbox exit-action create "$SANDBOX" --pid "$PID" --action delete
-  ```
-
-  Cancelling a `delete` action, or one with no `created_at` (armed in a
-  sandbox whose memory this one was restored from), needs `delete:sandboxes`.
-
 - `sandbox access-token <id>` mints a scoped, short-lived token for one
   sandbox (`--operations`, `--ports`, each comma-separated or `none`;
   `--ttl`) and prints it: treat the output as a secret.
@@ -1724,10 +1806,18 @@ it. With no credential at all, a command that needs an organization or project
 reports "not logged in" (exit 3) before asking for either.
 
 A saved credential (a login or `login --token`) belongs to the API URL it was
-saved with. With `--api-url` or `DAYTONA_V2_API_URL` naming another API, the
-CLI refuses to send it there, or to refresh or exchange it there (exit 2):
-pass `--api-key` / `DAYTONA_API_KEY` for that API, or sign in to it with
-`daytona login --api-url URL --profile NAME`.
+saved with, and is sent, refreshed and exchanged only there. With `--api-url`
+or `DAYTONA_V2_API_URL` naming another API, the CLI refuses to send it there,
+or to refresh or exchange it there (exit 2): pass `--api-key` /
+`DAYTONA_API_KEY` for that API, or sign in to it with
+`daytona login --api-url URL --profile NAME`. A command that started before
+the same profile was signed in to another API, or a running `daytona mcp`,
+reads the new credential with the URL it was saved for, and refuses it
+(exit 3) before any request instead of sending it to the API it started with;
+run the command again. The same holds for a profile whose credential was
+saved for another API URL than the profile names (a login that stopped
+halfway). Credentials saved by releases before this check belong to the
+profile's saved API URL.
 
 After a browser or device `daytona login`, sandbox, image, secret, and registry commands
 use automatically refreshed, project-scoped credentials. Platform tokens expire
@@ -1739,7 +1829,11 @@ on Daytona V2. A replacement attempts to revoke its superseded key.
 Browser/device relogin clears cached login keys and platform tokens before
 publishing the new session, then attempts to revoke the old login's keys with
 its old credential at its saved API, within a three-second total budget.
-This also applies when switching accounts or API URLs.
+This also applies when switching accounts or API URLs. A platform token is
+cached for the sign-in it was exchanged from: one whose exchange finishes
+after the profile was signed in again or logged out is neither saved nor
+used (the command fails with exit 3; run it again), and a cached one is used
+only while that sign-in is the profile's.
 
 `daytona logout` removes this profile's saved tokens and key cache first, then
 attempts to revoke its cached login-minted project keys at the profile's saved
@@ -1776,8 +1870,10 @@ description of the key (no secret) in `api_key`.
 ### Toolbox requests
 
 The commands that talk to a sandbox's toolbox (`sandbox exec`, `sandbox
-process`, `sandbox port list`, `sandbox docker status`, and `sandbox cp` when
-it checks the remote path or copies a directory with `-r`) never send your API
+process`, `sandbox session`, `sandbox port list`, `sandbox port in-use`,
+`sandbox docker status`, `sandbox restart` of a sandbox that reboots in place,
+and `sandbox cp` when it checks the remote path or copies a directory with
+`-r`) never send your API
 credential there, whether it is a login or a static key. Before the first
 toolbox request, the CLI uses that credential to mint a sandbox access token
 (`POST /sandboxes/{id}/access-token`) for that one sandbox, with a five-minute
@@ -1785,10 +1881,11 @@ lifetime, no preview ports and only the operations the command needs:
 
 | Command | Operations |
 | --- | --- |
-| `sandbox exec`, `sandbox process ...` | `toolbox:exec` |
+| `sandbox exec`, `sandbox process ...`, `sandbox session ...` | `toolbox:exec` |
 | `sandbox cp` (remote path check) | `toolbox:fs` |
 | `sandbox cp -r` | `toolbox:exec` |
-| `sandbox port list` | none (port listing comes with any sandbox access token) |
+| `sandbox port list`, `sandbox port in-use` | none (the port routes come with any sandbox access token) |
+| `sandbox restart` (waiting for a sandbox that reboots in place) | none (the toolbox version route comes with any sandbox access token) |
 | `sandbox docker status` | `toolbox` |
 
 A command that keeps sending toolbox requests for longer than that (`process

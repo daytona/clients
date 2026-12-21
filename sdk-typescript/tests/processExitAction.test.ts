@@ -3,9 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { AxiosInstance } from 'axios'
 import { Daytona } from '../src/v2/Daytona'
 import { BadRequestError, ConflictError, NotFoundError, NotSupportedForClassError, PreconditionFailedError, codes } from '../src/v2/index'
-import type { CreateProcessExitActionOptions, ProcessExitAction } from '../src/v2/index'
+import { cancelProcessExitAction, createProcessExitAction, getProcessExitAction } from '../src/v2/ProcessExitAction'
+import type { CreateProcessExitActionOptions, ProcessExitAction } from '../src/v2/ProcessExitAction'
+import type { Sandbox } from '../src/v2/Sandbox'
 import { lazySandbox } from './lazySandbox'
 import type { PlannedResponse } from './networkPolicyTestServer'
 import { jsonBody, sentRequest, startFakeApi } from './networkPolicyTestServer'
@@ -19,6 +22,11 @@ const ARMED = {
   status: 'armed',
   created_at: '2026-12-18T08:00:00Z',
 }
+// The internal calls take the sandbox's API transport (a private field) and id.
+function handle(sandbox: Sandbox): [AxiosInstance | undefined, string] {
+  return [sandbox['api'], sandbox.id]
+}
+
 const UNSET = { id: null, pid: null, action: null, delay_seconds: null, status: 'unset', created_at: null }
 
 async function withSandbox<T>(responses: PlannedResponse[], run: (sandbox: ReturnType<typeof lazySandbox>) => Promise<T>) {
@@ -40,7 +48,7 @@ describe('sandbox process exit action', () => {
   it('posts the process and action and returns the armed action', async () => {
     const { api, result } = await withSandbox(
       [{ status: 201, headers: { ETag: `"${ARM_ID}"` }, body: ARMED }],
-      (sandbox) => sandbox.createProcessExitAction({ pid: 4242, action: 'delete', delaySeconds: 30 }),
+      (sandbox) => createProcessExitAction(...handle(sandbox), { pid: 4242, action: 'delete', delaySeconds: 30 }),
     )
     const request = sentRequest(api, 1)
     expect([request.method, request.path]).toEqual(['POST', '/sandboxes/sbx/process-exit-action'])
@@ -61,13 +69,13 @@ describe('sandbox process exit action', () => {
 
   it('sends a zero delay when none is given', async () => {
     const { api } = await withSandbox([{ status: 201, body: { ...ARMED, action: 'stop', delay_seconds: 0 } }], (sandbox) =>
-      sandbox.createProcessExitAction({ pid: 7, action: 'stop' }),
+      createProcessExitAction(...handle(sandbox), { pid: 7, action: 'stop' }),
     )
     expect(jsonBody(sentRequest(api, 1))).toEqual({ pid: 7, action: 'stop', delay_seconds: 0 })
   })
 
   it('reads an unset action with every other field absent', async () => {
-    const { api, result } = await withSandbox([{ status: 200, body: UNSET }], (sandbox) => sandbox.getProcessExitAction())
+    const { api, result } = await withSandbox([{ status: 200, body: UNSET }], (sandbox) => getProcessExitAction(...handle(sandbox)))
     const request = sentRequest(api, 1)
     expect([request.method, request.path]).toEqual(['GET', '/sandboxes/sbx/process-exit-action'])
     expect(result).toEqual({ status: 'unset', rawStatus: 'unset' })
@@ -77,7 +85,7 @@ describe('sandbox process exit action', () => {
   it('keeps values this release does not know on the raw fields', async () => {
     const { result } = await withSandbox(
       [{ status: 200, body: { ...ARMED, action: 'hibernate', status: 'cooling', created_at: null } }],
-      (sandbox) => sandbox.getProcessExitAction(),
+      (sandbox) => getProcessExitAction(...handle(sandbox)),
     )
     expect(result).toMatchObject({ action: 'unknown', rawAction: 'hibernate', status: 'unknown', rawStatus: 'cooling' })
     expect(result.createdAt).toBeUndefined()
@@ -94,14 +102,14 @@ describe('sandbox process exit action', () => {
     [{ ...UNSET, pid: 7 }, 'pid'],
     [{ ...UNSET, action: 'delete' }, 'action'],
   ])('refuses a response that breaks the contract (%j)', async (body, field) => {
-    const failure = withSandbox([{ status: 200, body }], (sandbox) => sandbox.getProcessExitAction())
+    const failure = withSandbox([{ status: 200, body }], (sandbox) => getProcessExitAction(...handle(sandbox)))
     await expect(failure).rejects.toBeInstanceOf(BadRequestError)
     await expect(failure).rejects.toMatchObject({ source: 'SDK', message: expect.stringContaining(field) })
   })
 
   it('cancels with the action id as If-Match', async () => {
     const { api, result } = await withSandbox([{ status: 204, body: '' }], (sandbox) =>
-      sandbox.cancelProcessExitAction({ ifMatch: ARM_ID }),
+      cancelProcessExitAction(...handle(sandbox), { ifMatch: ARM_ID }),
     )
     const request = sentRequest(api, 1)
     expect(result).toBeUndefined()
@@ -116,7 +124,7 @@ describe('sandbox process exit action', () => {
     [409, 'NOT_SUPPORTED_FOR_CLASS', NotSupportedForClassError],
   ] as const)('raises the typed error of a %d %s cancel refusal', async (status, code, errorClass) => {
     const failure = withSandbox([{ status, body: { code, message: 'refused', source: 'DAYTONA_API' } }], (sandbox) =>
-      sandbox.cancelProcessExitAction({ ifMatch: ARM_ID }),
+      cancelProcessExitAction(...handle(sandbox), { ifMatch: ARM_ID }),
     )
     await expect(failure).rejects.toBeInstanceOf(errorClass)
     await expect(failure).rejects.toMatchObject({ code })
@@ -143,7 +151,7 @@ describe('sandbox process exit action', () => {
     [null, 'CreateProcessExitActionOptions'],
   ])('refuses %j before any request', async (options, message) => {
     const { api } = await withSandbox([], async (sandbox) => {
-      const failure = sandbox.createProcessExitAction(options as unknown as CreateProcessExitActionOptions)
+      const failure = createProcessExitAction(...handle(sandbox), options as unknown as CreateProcessExitActionOptions)
       await expect(failure).rejects.toBeInstanceOf(BadRequestError)
       await expect(failure).rejects.toMatchObject({ source: 'SDK', message: expect.stringContaining(message) })
     })
@@ -152,7 +160,7 @@ describe('sandbox process exit action', () => {
 
   it('without ifMatch, reads the armed action and cancels it', async () => {
     const { api } = await withSandbox([{ status: 200, body: ARMED }, { status: 204, body: '' }], (sandbox) =>
-      sandbox.cancelProcessExitAction(),
+      cancelProcessExitAction(...handle(sandbox)),
     )
     expect(api.requests.map((r) => [r.method, r.path])).toEqual([
       ['GET', '/sandboxes/sbx/process-exit-action'],
@@ -163,7 +171,7 @@ describe('sandbox process exit action', () => {
 
   it('reads ifMatch null as omitted, as Python reads None', async () => {
     const { api } = await withSandbox([{ status: 200, body: ARMED }, { status: 204, body: '' }], (sandbox) =>
-      sandbox.cancelProcessExitAction({ ifMatch: null }),
+      cancelProcessExitAction(...handle(sandbox), { ifMatch: null }),
     )
     expect(api.requests.map((r) => r.method)).toEqual(['GET', 'DELETE'])
     expect(sentRequest(api, 2, 1).headers['if-match']).toBe(ARM_ID)
@@ -173,7 +181,7 @@ describe('sandbox process exit action', () => {
     'without ifMatch, refuses a read id %j that is no header value before the cancel',
     async (id) => {
       const { api } = await withSandbox([{ status: 200, body: { ...ARMED, id } }], async (sandbox) => {
-        const failure = sandbox.cancelProcessExitAction()
+        const failure = cancelProcessExitAction(...handle(sandbox))
         await expect(failure).rejects.toBeInstanceOf(BadRequestError)
         await expect(failure).rejects.toMatchObject({ source: 'SDK', message: expect.stringContaining('cannot be sent as If-Match') })
       })
@@ -183,7 +191,7 @@ describe('sandbox process exit action', () => {
 
   it('without ifMatch and nothing armed, throws NotFoundError and sends no cancel', async () => {
     const { api } = await withSandbox([{ status: 200, body: UNSET }], async (sandbox) => {
-      const failure = sandbox.cancelProcessExitAction({})
+      const failure = cancelProcessExitAction(...handle(sandbox), {})
       await expect(failure).rejects.toBeInstanceOf(NotFoundError)
       await expect(failure).rejects.toMatchObject({ source: 'SDK' })
     })
@@ -192,7 +200,7 @@ describe('sandbox process exit action', () => {
 
   it('names the action id when ifMatch is missing', async () => {
     await withSandbox([], async (sandbox) => {
-      await expect(sandbox.cancelProcessExitAction({ ifMatch: '' })).rejects.toMatchObject({
+      await expect(cancelProcessExitAction(...handle(sandbox), { ifMatch: '' })).rejects.toMatchObject({
         message: 'ifMatch must be a non-empty string (the id of the process exit action)',
       })
     })
@@ -202,7 +210,7 @@ describe('sandbox process exit action', () => {
     'refuses cancel options %j before any request',
     async (options) => {
       const { api } = await withSandbox([], async (sandbox) => {
-        await expect(sandbox.cancelProcessExitAction(options as unknown as { ifMatch: string })).rejects.toBeInstanceOf(BadRequestError)
+        await expect(cancelProcessExitAction(...handle(sandbox), options as unknown as { ifMatch: string })).rejects.toBeInstanceOf(BadRequestError)
       })
       expect(api.requests).toHaveLength(0)
     },

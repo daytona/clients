@@ -56,6 +56,13 @@ func (f *FileSystem) WriteText(ctx context.Context, path, text string, opts *Wri
 // A missing file appears in Errors; an HTTP failure fails the whole call.
 // A Content-Length mismatch returns ErrConnection, as with ReadFile.
 // Invalid Timeout returns ErrBadRequest before any request.
+// Each path is read once, and the result holds one entry per path, in Files or
+// in Errors, under the path as it was passed (a Windows sandbox's backslash
+// spelling is mapped back to it); a file that fails while it is sent is in
+// Errors only. A response that answers a path that was not asked for, answers
+// a path twice (other than a file followed by its error), leaves one out, has a
+// part without a name or with malformed headers, or carries data after its end
+// returns ErrBadRequest.
 func (f *FileSystem) ReadMany(ctx context.Context, paths []string, opts *ReadFileOptions) (
 	result *BulkReadResult, failure error,
 ) {
@@ -63,6 +70,8 @@ func (f *FileSystem) ReadMany(ctx context.Context, paths []string, opts *ReadFil
 	if err != nil {
 		return nil, err
 	}
+	// Each path is asked for once: the sandbox answers one part per path.
+	checked = uniquePaths(checked)
 	spec := toolboxRequest{
 		Method: http.MethodPost, Path: "/files/bulk-download",
 		Body: struct {
@@ -75,7 +84,7 @@ func (f *FileSystem) ReadMany(ctx context.Context, paths []string, opts *ReadFil
 	if err != nil {
 		return nil, err
 	}
-	return parseFileMultipart(body, headers.Get("Content-Type"))
+	return parseFileMultipart(body, headers.Get("Content-Type"), checked)
 }
 
 func (f *FileSystem) readFileResponse(ctx context.Context, spec toolboxRequest) (
@@ -110,4 +119,17 @@ func fileReadOptions(spec *toolboxRequest, opts *ReadFileOptions) {
 	if opts != nil {
 		spec.MaxResponseBytes, spec.Timeout = opts.MaxResponseBytes, opts.Timeout
 	}
+}
+
+// uniquePaths keeps the first of each path, in order.
+func uniquePaths(paths []string) []string {
+	seen := make(map[string]bool, len(paths))
+	unique := make([]string, 0, len(paths))
+	for _, path := range paths {
+		if !seen[path] {
+			seen[path] = true
+			unique = append(unique, path)
+		}
+	}
+	return unique
 }

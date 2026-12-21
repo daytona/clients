@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -111,13 +112,8 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 				// Successful results too: a proxy that echoed its bearer, or a
 				// file that holds the caller's key, never puts it in the
 				// model's transcript.
-				redactResult(ctx, call)
-			}
-			if call, ok := result.(*mcp.CallToolResult); ok && call != nil && call.IsError {
-				if code, ok := call.Meta["com.daytona/error_code"].(string); ok {
-					call.Meta["com.daytona/error_code"] = creds.RedactTokens(ctx, code)
-				}
-				if opts.Sandbox != "" {
+				RedactResult(ctx, call)
+				if call.IsError && opts.Sandbox != "" {
 					result = tools.OneSandboxResult(call)
 				}
 			}
@@ -138,10 +134,28 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 	}
 }
 
-// redactResult removes this request's credentials from a tool result's text
-// and from its structured content. The structured content is scrubbed as
-// decoded JSON values, so a credential matches however the JSON escapes it.
-func redactResult(ctx context.Context, call *mcp.CallToolResult) {
+// RedactResult removes this request's credentials (those recorded with
+// creds.WithTokenRedaction and creds.ObserveToken) from a tool result: its
+// text, its structured content and its error-code metadata. The Daytona MCP
+// and the Sandbox MCP apply it to every tool result, successful or failed.
+func RedactResult(ctx context.Context, call *mcp.CallToolResult) {
+	redactContent(ctx, call)
+	if code, ok := call.Meta[errorCodeMeta].(string); ok {
+		if redacted := creds.RedactTokens(ctx, code); redacted != code {
+			// A copy: the result's metadata map may be shared.
+			meta := maps.Clone(call.Meta)
+			meta[errorCodeMeta] = redacted
+			call.Meta = meta
+		}
+	}
+}
+
+const errorCodeMeta = "com.daytona/error_code"
+
+// redactContent scrubs a tool result's text and structured content. The
+// structured content is scrubbed as decoded JSON values, so a credential
+// matches however the JSON escapes it.
+func redactContent(ctx context.Context, call *mcp.CallToolResult) {
 	// The SDK's text copy of a typed result is the structured content's JSON,
 	// byte for byte; it takes the scrubbed JSON, so no escape form survives.
 	var original, scrubbedJSON []byte

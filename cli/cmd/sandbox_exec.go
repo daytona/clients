@@ -59,7 +59,6 @@ func newSandboxCommand() *cobra.Command {
 		newSandboxAccessTokenCommand(),
 		newSandboxSecretsSubcommand(),
 		newSandboxNetworkPolicySubcommand(),
-		newSandboxExitActionSubcommand(),
 	)
 	return cmd
 }
@@ -132,7 +131,7 @@ func newSandboxExecSubcommand() *cobra.Command {
 				cancel = deadlineCancel
 			}
 			defer cancel()
-			toolClient, _, _, err := sandboxToolboxClient(execCtx, a, args[0])
+			toolClient, _, _, err := sandboxToolboxClient(execCtx, a, args[0], toolboxCommandKey(cmd))
 			if err != nil {
 				return timeoutForDeadline(execCtx, timeout, err)
 			}

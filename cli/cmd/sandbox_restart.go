@@ -52,14 +52,17 @@ var restartFailedCodes = map[string]bool{api.CodeSandboxNotRunning: true, api.Co
 // that answers that the sandbox is not running, or that it failed to start,
 // ends the wait with one read: a status other than running (the reboot
 // failed) is a conflict, else the toolbox's error stands.
-func waitForRebootedSandbox(ctx context.Context, resolved workload.ResolvedSandbox, timeout time.Duration) (api.Raw[gen.Sandbox], error) {
+func waitForRebootedSandbox(ctx context.Context, resolved workload.ResolvedSandbox, timeout time.Duration, command string) (api.Raw[gen.Sandbox], error) {
 	target, err := toolboxclient.TargetFromDetail(resolved.Detail, resolved.Client.ConfiguredURL)
 	if err != nil {
 		return api.Raw[gen.Sandbox]{}, err
 	}
+	toolClient, err := scopedToolboxClient(resolved.Client, target, command)
+	if err != nil {
+		return api.Raw[gen.Sandbox]{}, err
+	}
 	deadline := time.Now().Add(timeout)
-	// GET /version is a metadata route: a token granting no operation reaches it.
-	waitErr := scopedToolboxClient(resolved.Client, target, []string{}).WaitReachable(ctx, timeout)
+	waitErr := toolClient.WaitReachable(ctx, timeout)
 	var daemon *toolboxclient.DaemonError
 	if waitErr != nil && !(errors.As(waitErr, &daemon) && restartFailedCodes[daemon.Code]) {
 		return api.Raw[gen.Sandbox]{}, waitErr

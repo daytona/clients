@@ -475,9 +475,9 @@ surfaces the 403. A mint answered with 405/501 only stops the handle from
 minting ports-scoped preview tokens. A toolbox URL from the API
 (`toolbox_proxy_url`, never a caller's `toolbox_url`) must pass
 `_core.api_supplied_url_allowed` (checked as given: no ASCII control
-character, no surrounding space, a host; then `https`, or `http` to
-`localhost`, `127.0.0.1`, `::1` as written, case aside, or under an `http` API
-URL); otherwise
+character, no backslash, no surrounding space, a host; then `https`, or `http`
+to `localhost`, `127.0.0.1`, `::1` as written, case aside, and the host httpx
+connects to, or under an `http` API URL); otherwise
 `_check_api_toolbox_url` sets `AsyncTransport.refuse_base_url`, which every
 request raises in `_request_token`, before a credential is resolved, and which
 the pre-signed and MCP URL builders check (`check_base_url`). Build-context

@@ -1247,7 +1247,7 @@ def test_read_many_refuses_an_error_part_with_a_byte_order_mark() -> None:
     from daytona.v2._core import parse_bulk_read_result
 
     with pytest.raises(BadRequestError, match="bulk download error part: the data is not JSON"):
-        parse_bulk_read_result(_error_part(b'\xef\xbb\xbf{"path": "/a", "message": "m"}'))
+        parse_bulk_read_result(_error_part(b'\xef\xbb\xbf{"path": "/a", "message": "m"}'), paths=["/a"])
 
 
 @pytest.mark.anyio
@@ -1321,7 +1321,7 @@ def test_read_many_rejects_a_malformed_error_part(body: bytes, message: str) -> 
     from daytona.v2._core import parse_bulk_read_result
 
     with pytest.raises(BadRequestError, match=message):
-        parse_bulk_read_result(_error_part(body))
+        parse_bulk_read_result(_error_part(body), paths=["/a"])
 
 
 def test_read_many_reads_a_contract_error_part() -> None:
@@ -1329,7 +1329,7 @@ def test_read_many_reads_a_contract_error_part() -> None:
     from daytona.v2.types import BulkReadError
 
     result = parse_bulk_read_result(
-        _error_part(b'{"path": "/a", "message": "missing", "code": "FILE_NOT_FOUND"}')
+        _error_part(b'{"path": "/a", "message": "missing", "code": "FILE_NOT_FOUND"}'), paths=["/a"]
     )
 
     assert result.errors == (BulkReadError(path="/a", message="missing", code="FILE_NOT_FOUND", source=None),)
@@ -1513,7 +1513,7 @@ def test_read_many_refuses_an_error_part_that_is_not_utf_8() -> None:
     from daytona.v2._core import parse_bulk_read_result
 
     with pytest.raises(BadRequestError, match="bulk download error part: the data is not JSON"):
-        parse_bulk_read_result(_error_part(b'{"path": "/a", "message": "\xff"}'))
+        parse_bulk_read_result(_error_part(b'{"path": "/a", "message": "\xff"}'), paths=["/a"])
 
 
 @pytest.mark.parametrize(("context_id", "language"), [("c", 5), ("c", ""), (5, "python"), ("", "python")])
@@ -1688,7 +1688,7 @@ def test_read_many_refuses_a_file_part_with_a_bad_filename_star(filename: str) -
         b"x\r\n--DAYTONA-FILE-BOUNDARY--\r\n"
     )
     with pytest.raises(BadRequestError, match="filename\\* is not valid percent-encoded UTF-8"):
-        parse_bulk_read_result(part)
+        parse_bulk_read_result(part, paths=["/a"])
 
 
 @pytest.mark.anyio
@@ -2365,7 +2365,7 @@ def test_a_mixed_case_multipart_boundary_parameter_is_read() -> None:
         b"Content-Type: application/octet-stream\r\n\r\n"
         b"hi\r\n--XyZ--\r\n"
     )
-    result = parse_bulk_read_result(body, content_type='Multipart/Form-Data; Boundary="XyZ"')
+    result = parse_bulk_read_result(body, paths=["/a"], content_type='Multipart/Form-Data; Boundary="XyZ"')
     assert result.files == {"/a": b"hi"}
 
 
@@ -2618,9 +2618,9 @@ def test_a_bulk_read_file_named_proto_is_an_ordinary_key() -> None:
     from daytona.v2._core import parse_bulk_read_result
 
     body = b'--B\r\nContent-Disposition: form-data; name="file"; filename="__proto__"\r\n\r\nhi\r\n--B--\r\n'
-    assert parse_bulk_read_result(body, content_type="multipart/form-data; boundary=B").files == {
-        "__proto__": b"hi"
-    }
+    assert parse_bulk_read_result(
+        body, paths=["__proto__"], content_type="multipart/form-data; boundary=B"
+    ).files == {"__proto__": b"hi"}
 
 
 # Shared with the TypeScript SDK's unit.test.ts: a process record's timeoutMs

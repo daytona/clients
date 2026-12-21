@@ -41,16 +41,17 @@ function writtenHostname(raw: string): string | undefined {
 /**
  * Whether the client may send to `url`, a URL the API returned (a toolbox
  * proxy URL, a build-context part URL), checked exactly as given: no ASCII
- * control character, no leading or trailing space, a host, and `https:`, or
- * plain `http:` to a loopback host (`localhost`, `127.0.0.1`, `[::1]`, as
- * written, case aside) or when the client's own API URL `apiUrl` is plain
- * `http:`. The Python and Go SDKs apply the same rule.
+ * control character, no backslash, no leading or trailing space, a host, and
+ * `https:`, or plain `http:` to a loopback host (`localhost`, `127.0.0.1`,
+ * `[::1]`, as written, case aside) or when the client's own API URL `apiUrl`
+ * is plain `http:`. The Python and Go SDKs apply the same rule.
  * @internal
  */
 export function apiSuppliedUrlAllowed(url: string, apiUrl: string | undefined): boolean {
   // The WHATWG parser strips surrounding spaces and drops tabs and newlines,
-  // so the URL is checked before anything parses it.
-  if (url.startsWith(' ') || url.endsWith(' ') || /[\x00-\x1f\x7f]/.test(url)) return false
+  // so the URL is checked before anything parses it. It also reads a
+  // backslash as `/`, which the Python and Go parsers do not.
+  if (url.startsWith(' ') || url.endsWith(' ') || /[\x00-\x1f\x7f\\]/.test(url)) return false
   if (writtenHostname(url) === undefined) return false
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(url)?.[1]?.toLowerCase()
   if (scheme === 'https') return true

@@ -93,7 +93,9 @@ async def test_parsed_result_collections_are_tuples_and_hashable_without_dicts()
     log_page = parse_log_page(page)
     info = parse_process(expect_process_dto(process))
     bulk = parse_bulk_write_result({"files": [{"path": "/a", "bytes": 1}], "errors": ["failed"]})
-    read = parse_bulk_read_result(b"--boundary--\r\n", content_type="multipart/mixed; boundary=boundary")
+    read = parse_bulk_read_result(
+        b"--boundary--\r\n", paths=[], content_type="multipart/mixed; boundary=boundary"
+    )
     status = expect_status_response(
         {
             "currentBranch": "main",

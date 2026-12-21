@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/daytona/clients/cli/internal/mcp/credname"
 )
 
 type schemaWalker struct {
@@ -92,7 +94,7 @@ func (w *schemaWalker) walk(raw *wireSchema, pos schemaPosition) *Schema {
 		if child == nil {
 			child = &Schema{Redact: w.response}
 		}
-		if w.response && (sensitive(key) || w.marked(raw.Properties[key])) {
+		if w.response && (credname.Matches(key) || w.marked(raw.Properties[key])) {
 			switch w.review.Properties[childPos.name] {
 			case "keep":
 				// Password and write-only markers always win.
@@ -181,16 +183,6 @@ func schemaType(raw json.RawMessage, nullable bool) (string, bool, []*Schema) {
 		return "null", nullable, nil // Only null, not any value.
 	}
 	return single, nullable, nil
-}
-
-func sensitive(name string) bool {
-	name = strings.ToLower(name)
-	for _, part := range []string{"token", "signature", "password", "secret", "credential", "key", "url"} {
-		if strings.Contains(name, part) {
-			return true
-		}
-	}
-	return false
 }
 
 func short(text string) string {

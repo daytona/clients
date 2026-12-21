@@ -72,7 +72,9 @@ export class ImageBuilder {
 
   public pipInstall(...packages: readonly string[]): ImageBuilder {
     const resolved = assertTextList(packages, 'ImageBuilder.pipInstall packages').map((pkg) => lineText(pkg, 'ImageBuilder.pipInstall package'))
-    return this.runCommands(`python -m pip install ${resolved.map(shellQuote).join(' ')}`)
+    // Quoting does not stop pip from reading a leading `-` as an option; `--`
+    // ends the option list, so every package is parsed as a requirement.
+    return this.runCommands(`python -m pip install -- ${resolved.map(shellQuote).join(' ')}`)
   }
 
   public addLocalFile(localPath: string, remotePath: string): ImageBuilder {

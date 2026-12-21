@@ -2246,7 +2246,7 @@ async def test_filesystem_read_many_parses_multipart_successes_and_errors():
     boundary = "sdk-boundary-123"
     body = (
         f"--{boundary}\r\n"
-        'Content-Disposition: form-data; name="file"; filename="dir/?.txt"; filename*=utf-8\'\'dir%2F%C3%BC.txt\r\n'
+        'Content-Disposition: form-data; name="file"; filename="/dir/?.txt"; filename*=utf-8\'\'%2Fdir%2F%C3%BC.txt\r\n'
         "Content-Type: application/octet-stream\r\n"
         "\r\n"
         "hello\r\n--DAYTONA-FILE-BOUNDARY\r\nworld\r\n"
@@ -2275,7 +2275,7 @@ async def test_filesystem_read_many_parses_multipart_successes_and_errors():
 
     result = await fs.read_many(["/dir/ü.txt", "/nope.txt"])
 
-    assert result.files == {"dir/ü.txt": b"hello\r\n--DAYTONA-FILE-BOUNDARY\r\nworld"}
+    assert result.files == {"/dir/ü.txt": b"hello\r\n--DAYTONA-FILE-BOUNDARY\r\nworld"}
     assert len(result.errors) == 1
     assert result.errors[0].path == "/nope.txt"
     assert result.errors[0].code == "FILE_NOT_FOUND"
@@ -2297,7 +2297,7 @@ async def test_filesystem_read_many_keeps_payload_bytes_that_look_like_the_bound
     body = (
         (
             f"--{boundary}\r\n"
-            'Content-Disposition: form-data; name="file"; filename="bin.dat"\r\n'
+            'Content-Disposition: form-data; name="file"; filename="/bin.dat"\r\n'
             "Content-Type: application/octet-stream\r\n"
             "\r\n"
         ).encode()
@@ -2317,7 +2317,7 @@ async def test_filesystem_read_many_keeps_payload_bytes_that_look_like_the_bound
 
     result = await fs.read_many(["/bin.dat"])
 
-    assert result.files == {"bin.dat": payload}
+    assert result.files == {"/bin.dat": payload}
     assert result.errors == ()
 
 
@@ -7370,7 +7370,7 @@ async def test_daytona_create_validates_image_source_class_rules_before_posting(
 # ("ImageBuilder renders the parity vector byte-identically"): the Dockerfile
 # text must render identically in both SDKs.
 PARITY_DOCKERFILE = (
-    "FROM python:3.12\nRUN pip install x\nRUN python -m pip install numpy 'pandas>=2.0' 'it'\"'\"'s'\n"
+    "FROM python:3.12\nRUN pip install x\nRUN python -m pip install -- numpy 'pandas>=2.0' 'it'\"'\"'s'\n"
     'ENV APP_ENV="dev mode"\nWORKDIR /workspace\n'
 )
 

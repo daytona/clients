@@ -1,0 +1,247 @@
+{
+  "description": "Part header blocks of a bulk download response, read the same way by the Python, TypeScript and Go SDKs. Each case is one part: '--B' CRLF, then 'headers' (UTF-8, or latin-1 when 'latin1' is true), then 'one', then CRLF '--B--' CRLF, read for [path]. Without 'refused' the part answers 'path'; 'refused' names the class of BAD_REQUEST error: unnamed, headers, disposition or filename.",
+  "cases": [
+    {
+      "name": "the daemon's form",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\"; filename*=utf-8''%2Fa\r\nContent-Type: application/octet-stream\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "token parameter values",
+      "headers": "Content-Disposition: form-data; name=file; filename=\"/a\"\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "parameter names and spacing in any case",
+      "headers": "Content-Disposition: FORM-DATA ; Name = \"file\" ; Filename = \"/a\"\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "an escaped quote in a quoted value",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\\\"b\"\r\n\r\n",
+      "path": "/a\"b"
+    },
+    {
+      "name": "a semicolon in a quoted value",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a; name=x\"\r\n\r\n",
+      "path": "/a; name=x"
+    },
+    {
+      "name": "filename* over filename",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/x\"; filename*=utf-8''%2Fa%20b\r\n\r\n",
+      "path": "/a b"
+    },
+    {
+      "name": "a quoted filename*",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename*=\"utf-8''%2Fa\\\"\"\r\n\r\n",
+      "path": "/a\""
+    },
+    {
+      "name": "a trailing semicolon",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\";\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "a UTF-8 filename",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/é\"\r\n\r\n",
+      "path": "/é"
+    },
+    {
+      "name": "a folded header",
+      "headers": "Content-Disposition: form-data;\r\n name=\"file\";\r\n\tfilename=\"/a\"\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "LF line endings",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\"\nContent-Type: text/plain\n\n",
+      "path": "/a"
+    },
+    {
+      "name": "a header name in another case",
+      "headers": "content-DISPOSITION: form-data; name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "the first of two Content-Disposition headers",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\nContent-Disposition: form-data; name=\"summary\"\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "a header value with non-ASCII text",
+      "headers": "X-Note: é\r\nContent-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "a language tag in filename*",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename*=utf-8'en'%2Fa\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "no-break spaces around parameters",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\" \r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "a next-line character before a parameter",
+      "headers": "Content-Disposition: form-data;name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a"
+    },
+    {
+      "name": "no name parameter",
+      "headers": "Content-Disposition: form-data; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "unnamed"
+    },
+    {
+      "name": "name only inside another parameter name",
+      "headers": "Content-Disposition: form-data; xname=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "unnamed"
+    },
+    {
+      "name": "no Content-Disposition header",
+      "headers": "Content-Type: application/octet-stream\r\n\r\n",
+      "path": "/a",
+      "refused": "unnamed"
+    },
+    {
+      "name": "a blank line before the headers",
+      "headers": "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "unnamed"
+    },
+    {
+      "name": "a space before the colon",
+      "headers": "Content-Disposition : form-data; name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "unnamed"
+    },
+    {
+      "name": "a header line without a colon",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\nnot a header\r\n\r\n",
+      "path": "/a",
+      "refused": "headers"
+    },
+    {
+      "name": "a first header line that starts with a space",
+      "headers": " Content-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "headers"
+    },
+    {
+      "name": "a header name with a separator",
+      "headers": "Content(Disposition): x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "headers"
+    },
+    {
+      "name": "a header value with a control character",
+      "headers": "X-Note: a\u0001b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "headers"
+    },
+    {
+      "name": "a header line with an empty name",
+      "headers": ": x\r\nContent-Disposition: form-data; name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "headers"
+    },
+    {
+      "name": "an unterminated quoted value",
+      "headers": "Content-Disposition: form-data; name=\"file\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "two different values for one parameter",
+      "headers": "Content-Disposition: form-data; name=\"file\"; name=\"error\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "text after the disposition type",
+      "headers": "Content-Disposition: form-data x; name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "a token value with a separator",
+      "headers": "Content-Disposition: form-data; name=file; filename=/a\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "an RFC 2231 name*",
+      "headers": "Content-Disposition: form-data; name*=utf-8''file; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "an RFC 2231 name continuation",
+      "headers": "Content-Disposition: form-data; name=\"error\"; name*0=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "an RFC 2231 filename continuation",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/x\"; filename*0=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "an encoded RFC 2231 filename continuation",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename*0*=utf-8''%2Fa\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "a Content-Disposition that is not UTF-8",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/é\"\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition",
+      "latin1": true
+    },
+    {
+      "name": "a byte-order mark before a parameter",
+      "headers": "Content-Disposition: form-data;﻿name=\"file\"; filename=\"/a\"\r\n\r\n",
+      "path": "/a",
+      "refused": "disposition"
+    },
+    {
+      "name": "filename* without its language field",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename*=utf-8'%2Fa\r\n\r\n",
+      "path": "/a",
+      "refused": "filename"
+    },
+    {
+      "name": "filename* in another charset",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\"; filename*=iso-8859-1''%2Fa\r\n\r\n",
+      "path": "/a",
+      "refused": "filename"
+    },
+    {
+      "name": "filename* with a space before the equals sign",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename=\"/a\"; filename* =iso-8859-1''%2Fa\r\n\r\n",
+      "path": "/a",
+      "refused": "filename"
+    },
+    {
+      "name": "filename* with bad percent-encoding",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename*=utf-8''%zz\r\n\r\n",
+      "path": "/a",
+      "refused": "filename"
+    },
+    {
+      "name": "filename* that is not UTF-8",
+      "headers": "Content-Disposition: form-data; name=\"file\"; filename*=utf-8''%ff\r\n\r\n",
+      "path": "/a",
+      "refused": "filename"
+    },
+    {
+      "name": "a file part without a filename",
+      "headers": "Content-Disposition: form-data; name=\"file\"\r\n\r\n",
+      "path": "/a",
+      "refused": "filename"
+    }
+  ]
+}

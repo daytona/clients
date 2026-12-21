@@ -16,6 +16,20 @@ import (
 
 var archiveBeforeRegularOpen func(target string)
 
+// archiveBeforeSourceOpen runs once the walk has listed a regular entry of a
+// directory being archived and its identity is kept, just before the entry
+// is opened (a test seam for an entry replaced in between).
+var archiveBeforeSourceOpen func(current string)
+
+// archiveAfterSourceOpen runs once a regular entry of a directory being
+// archived is open and checked, just before it is read (a test seam for a
+// file cut short in between).
+var archiveAfterSourceOpen func(current string)
+
+// archiveOpenSource opens a regular entry of a directory being archived; a
+// test replaces it to inject open errors.
+var archiveOpenSource = openArchiveRegular
+
 // archiveAfterParentPinned runs once a regular entry's parent directory is
 // open, just before the file is created in it (a test seam for swap races).
 var archiveAfterParentPinned func(target string)
@@ -55,10 +69,20 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 	if !info.IsDir() {
 		return nil, fmt.Errorf("%s is not a directory", dir)
 	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", dir, err)
+	}
+	source := newArchiveSource(root)
 	pr, pw := io.Pipe()
 	go func() {
+		defer root.Close()
 		tw := tar.NewWriter(pw)
 		err := WalkArchiveEntries(dir, filter, func(rel, current string, info os.FileInfo) error {
+			mode := info.Mode()
+			if !mode.IsRegular() && !mode.IsDir() && mode&os.ModeSymlink == 0 {
+				return fmt.Errorf("unsupported entry %s (only regular files, directories, and symlinks can be archived)", current)
+			}
 			link := ""
 			if info.Mode()&os.ModeSymlink != 0 {
 				// Archive the link itself (like tar does). Extraction refuses
@@ -82,30 +106,127 @@ func ArchiveDirectoryFiltered(dir string, filter ArchiveFilter) (io.ReadCloser, 
 			if info.IsDir() {
 				header.Name += "/"
 			}
-			if err := tw.WriteHeader(header); err != nil {
-				return err
-			}
 			if info.IsDir() || link != "" {
-				return nil
+				return tw.WriteHeader(header)
 			}
-			file, err := os.Open(current)
+			file, size, err := source.open(rel, current, info)
 			if err != nil {
 				return err
 			}
-			_, err = io.Copy(tw, file)
+			header.Size = size
+			err = tw.WriteHeader(header)
+			if err == nil {
+				// Exactly the opened size: a file cut short since is refused,
+				// growth after the open is not read.
+				if _, err = io.CopyN(tw, file, size); errors.Is(err, io.EOF) {
+					err = archiveSourceChanged(current)
+				}
+			}
 			closeErr := file.Close()
 			if err == nil {
 				err = closeErr
 			}
 			return err
 		})
-		closeErr := tw.Close()
+		// On an error, end the stream without the tar trailer, so a reader
+		// that stops at the trailer still sees the error.
 		if err == nil {
-			err = closeErr
+			err = tw.Close()
 		}
 		_ = pw.CloseWithError(err)
 	}()
 	return pr, nil
+}
+
+// archiveSource opens the regular entries of a directory being archived,
+// relative to the directory (root).
+type archiveSource struct {
+	root *os.Root
+	// escapes is the error root gives for a name that resolves outside it.
+	escapes error
+}
+
+func newArchiveSource(root *os.Root) archiveSource {
+	// os.Root does not export its "path escapes from parent" error: take it
+	// from a name that always escapes.
+	var escapes error
+	if _, err := root.Lstat(".."); err != nil {
+		var pathErr *fs.PathError
+		if errors.As(err, &pathErr) {
+			escapes = pathErr.Err
+		}
+	}
+	return archiveSource{root: root, escapes: escapes}
+}
+
+// open opens the regular entry rel, which the walk listed as info, for
+// reading. Its identity (device and inode, or volume and file index) is
+// kept from an lstat relative to the directory taken when the walk reports
+// it (sameWalkedEntry ties it to info where info carries an identity), the
+// entry is opened
+// without blocking on a FIFO and without leaving the directory, and the
+// opened file must be a regular file with that identity: an entry replaced,
+// removed, or turned into a link or a FIFO since then is refused rather
+// than read. size is the opened file's size, the bytes the archive carries.
+func (s archiveSource) open(rel, current string, info os.FileInfo) (*os.File, int64, error) {
+	name := filepath.FromSlash(rel)
+	walked, err := s.root.Lstat(name)
+	if err != nil {
+		return nil, 0, s.openError(current, err)
+	}
+	if !walked.Mode().IsRegular() || !sameWalkedEntry(walked, info) {
+		return nil, 0, archiveSourceChanged(current)
+	}
+	if archiveBeforeSourceOpen != nil {
+		archiveBeforeSourceOpen(current)
+	}
+	file, err := archiveOpenSource(s.root, name)
+	if err != nil {
+		return nil, 0, s.openError(current, err)
+	}
+	opened, err := file.Stat()
+	if err != nil {
+		_ = file.Close()
+		return nil, 0, err
+	}
+	same := false
+	if opened.Mode().IsRegular() {
+		if same, err = sameOpenedFile(file, opened, walked); err != nil {
+			_ = file.Close()
+			return nil, 0, err
+		}
+	}
+	if !same {
+		_ = file.Close()
+		return nil, 0, archiveSourceChanged(current)
+	}
+	if archiveAfterSourceOpen != nil {
+		archiveAfterSourceOpen(current)
+	}
+	return file, opened.Size(), nil
+}
+
+// sameUnidentifiedFile is the check of an opened file on a volume that
+// reports no file identity (a zero file index): the opened file has the
+// size and modification time of the entry the walk listed.
+func sameUnidentifiedFile(opened, walked os.FileInfo) bool {
+	return opened.Size() == walked.Size() && opened.ModTime().Equal(walked.ModTime())
+}
+
+// openError is the error of a failed lstat or open of current: the changed
+// error when the failure says the entry is no longer the file the walk
+// listed, else the failure itself.
+func (s archiveSource) openError(current string, err error) error {
+	if archiveEntryReplaced(err) || (s.escapes != nil && errors.Is(err, s.escapes)) {
+		return errors.Join(archiveSourceChanged(current), err)
+	}
+	return err
+}
+
+// archiveSourceChanged is the error of an entry that is no longer the file
+// the walk listed.
+func archiveSourceChanged(current string) error {
+	return fmt.Errorf("%s changed while the directory was being archived; keep the directory unchanged until the command finishes", current)
 }
 
 // WalkArchiveEntries calls fn, in archive order, for every entry of dir the
