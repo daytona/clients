@@ -1,0 +1,26 @@
+cli/internal/auth/workload_mint.go
+  s_b52a184afe7e20::t_060c1cc2ae4bfd 94,97-98
+  s_b52a184afe7e20::t_89fc4973b2d416 99
+cli/README.md
+  s_b52a184afe7e20::t_c25761ad95d1e2 87-94,921-926
+cli/internal/auth/credential_binding_test.go
+  s_b52a184afe7e20::t_e6d031c18b2f83 8,14,134-135,138,140-142,151-154,319-323,337-361
+changelog.d/cli-saved-credential-binding.fixed.md
+  s_b52a184afe7e20::t_060c1cc2ae4bfd 2-11
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "b16214f863a55d8ac712fbac5ffa68e2c5510fbb",
+  "prompts": {},
+  "sessions": {
+    "s_b52a184afe7e20": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6cb2daf5ffe7XCLTQxNK210mb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
