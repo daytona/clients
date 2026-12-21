@@ -349,7 +349,7 @@ describe('toolbox results are frozen at run time', () => {
 
   it('keeps a file named __proto__ as an own, frozen property of a bulk read', () => {
     const body = new TextEncoder().encode('--B\r\nContent-Disposition: form-data; name="file"; filename="__proto__"\r\nContent-Type: application/octet-stream\r\n\r\nhi\r\n--B--\r\n')
-    const result = parseBulkReadResult(body, 'multipart/form-data; boundary=B')
+    const result = parseBulkReadResult(body, ['__proto__'], 'multipart/form-data; boundary=B')
     expect(Object.keys(result.files)).toEqual(['__proto__'])
     expect(Object.prototype.hasOwnProperty.call(result.files, '__proto__')).toBe(true)
     expect(Object.getPrototypeOf(result.files)).toBe(Object.prototype)

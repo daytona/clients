@@ -618,6 +618,15 @@ class AsyncFileSystemService:
         only a 200 multipart body reaches the parser. The limits are those of
         :meth:`read_bytes`; ``max_response_bytes`` applies to the whole
         multipart body.
+
+        Each path is read once, and the result holds one entry per path, in
+        ``files`` or in ``errors``, under the path as it was passed (a Windows
+        sandbox's backslash spelling is mapped back to it). A file that fails
+        while it is sent is in ``errors`` only. A response that answers a path
+        that was not asked for, answers a path twice (other than a file
+        followed by its error), leaves one out, has a part without a name or
+        with malformed headers, or carries data after its end raises
+        ``BadRequestError``.
         """
         limit = (
             None
@@ -642,7 +651,9 @@ class AsyncFileSystemService:
                 )
         except PayloadTooLargeError as error:
             raise with_per_call_hint(error, FILE_READ_HINT) from error.__cause__
-        return parse_bulk_read_result(response.content, content_type=response.headers.get("content-type"))
+        return parse_bulk_read_result(
+            response.content, paths=checked_paths, content_type=response.headers.get("content-type")
+        )
 
     async def list(self, path: str, /, *, depth: Optional[int] = None) -> ListResult[FileInfo]:
         """List directory entries as typed ``FileInfo`` items (``items``, ``next_cursor``).

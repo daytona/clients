@@ -151,9 +151,9 @@ WaitPayload = ExitResult | ProcessDto
 MultipartPart = Tuple[Optional[str], Union[str, bytes]]
 DAYTONA_FILE_BOUNDARY = "DAYTONA-FILE-BOUNDARY"
 _MULTIPART_BOUNDARY_RE = re.compile(r'\bboundary\s*=\s*(?:"([^"]+)"|([^;]+))', re.IGNORECASE)
-_CONTENT_DISPOSITION_NAME_RE = re.compile(r'name="([^"]+)"', re.IGNORECASE)
-_CONTENT_DISPOSITION_FILENAME_RE = re.compile(r'filename="([^"]*)"', re.IGNORECASE)
-_CONTENT_DISPOSITION_FILENAME_STAR_RE = re.compile(r"filename\*=utf-8''([^;]+)", re.IGNORECASE)
+_MIME_TSPECIALS = '()<>@,;:\\"/[]?='
+# Go's unicode.IsSpace: what its mime package trims around parameters.
+_MIME_SPACE = "\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000"
 ModelT = TypeVar("ModelT")
 
 
@@ -2186,8 +2186,13 @@ def file_bulk_upload_spec(
 
 
 def bulk_download_spec(paths: Sequence[str], *, timeout: Optional[float]) -> RequestSpec:
+    """Each path is asked for once: the sandbox answers one part per path."""
     return RequestSpec(
-        "POST", "/files/bulk-download", json_body={"paths": list(paths)}, timeout=timeout, transfer=True
+        "POST",
+        "/files/bulk-download",
+        json_body={"paths": list(dict.fromkeys(paths))},
+        timeout=timeout,
+        transfer=True,
     )
 
 
@@ -2270,21 +2275,94 @@ def parse_replace_result(payload: JsonValue) -> ReplaceResult:
     return ReplaceResult(file=model.file, success=model.success, error=model.error)
 
 
-def parse_bulk_read_result(content: bytes, *, content_type: Optional[str] = None) -> BulkReadResult:
+def parse_bulk_read_result(
+    content: bytes, *, paths: Sequence[str], content_type: Optional[str] = None
+) -> BulkReadResult:
+    """The answer to a bulk download of ``paths``: one ``file`` or ``error``
+    part per requested path, keyed (``files``) and named (``errors[].path``)
+    by the path as it was requested. A part for a path that was not
+    requested, a second part for a path, a missing path, a part without a
+    name and data after the closing delimiter are the malformed-response
+    error; a named part of another kind is skipped. An ``error`` part right
+    after the ``file`` part of the same path is a failure while that file was
+    sent: the error is reported and the incomplete file is not."""
+    matcher = _BulkReadMatcher(paths)
     files: Dict[str, bytes] = {}
     errors: List[BulkReadError] = []
+    previous_file: Optional[str] = None
     for headers, body in _parse_multipart(content, _multipart_boundary(content_type)):
-        disposition = headers.get("content-disposition", "")
-        part_name = _content_disposition_name(disposition)
+        raw_disposition = headers.get("content-disposition", b"")
+        try:
+            disposition = raw_disposition.decode("utf-8")
+        except UnicodeDecodeError:
+            raise _invalid_disposition() from None
+        params = _content_disposition_params(disposition) if disposition else {}
+        part_name = params.get("name", "")
+        if not part_name:
+            # No version of the response has one: file content cut the part short.
+            raise create_error("bulk download response has a part without a name", 400, "BAD_REQUEST", "SDK")
         if part_name == "file":
-            path = _content_disposition_filename(disposition)
+            path = _content_disposition_filename(params)
             if path is None:
                 raise create_error("multipart file part missing filename", 400, "BAD_REQUEST", "SDK")
-            files[path] = body
+            previous_file = matcher.take(path)
+            files[previous_file] = body
             continue
         if part_name == "error":
-            errors.append(_bulk_read_error(body))
+            entry = _bulk_read_error(body)
+            if previous_file is not None and _BulkReadMatcher.names(entry.path, previous_file):
+                del files[previous_file]
+                requested = previous_file
+            else:
+                requested = matcher.take(entry.path)
+            errors.append(
+                BulkReadError(path=requested, message=entry.message, code=entry.code, source=entry.source)
+            )
+        previous_file = None
+    matcher.finish()
     return BulkReadResult(files=files, errors=tuple(errors))
+
+
+class _BulkReadMatcher:
+    """Pairs each part of a bulk download response with one requested path.
+
+    A part names its path as requested, or, from a Windows sandbox, with
+    every ``/`` written as a backslash."""
+
+    def __init__(self, paths: Sequence[str]) -> None:
+        self._unanswered = dict.fromkeys(paths)
+        self._windows: Dict[str, List[str]] = {}
+        for path in self._unanswered:
+            spelling = path.replace("/", "\\")
+            if spelling != path:
+                self._windows.setdefault(spelling, []).append(path)
+        self._known = {*self._unanswered, *self._windows}
+
+    @staticmethod
+    def names(spelling: str, requested: str) -> bool:
+        return spelling in (requested, requested.replace("/", "\\"))
+
+    def take(self, spelling: str) -> str:
+        """The requested path ``spelling`` answers, marked answered."""
+        candidates = [spelling, *self._windows.get(spelling, ())]
+        for path in candidates:
+            if path in self._unanswered:
+                del self._unanswered[path]
+                return path
+        if spelling in self._known:
+            raise create_error(
+                f"bulk download response has a second part for {spelling}", 400, "BAD_REQUEST", "SDK"
+            )
+        raise create_error(
+            f"bulk download response has a part for {spelling}, which was not requested",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+
+    def finish(self) -> None:
+        for path in self._unanswered:
+            raise create_error(f"bulk download response has no part for {path}", 400, "BAD_REQUEST", "SDK")
 
 
 def _bulk_read_error(body: bytes) -> BulkReadError:
@@ -3042,23 +3120,22 @@ def _find_multipart_delimiter(body: bytes, marker: bytes, start: int) -> int:
     return -1
 
 
-def _parse_multipart(body: bytes, boundary: str) -> List[Tuple[Dict[str, str], bytes]]:
+def _parse_multipart(body: bytes, boundary: str) -> List[Tuple[Dict[str, bytes], bytes]]:
     marker = f"--{boundary}".encode("ascii")
     if not body.startswith(marker):
         raise create_error("invalid multipart response boundary", 400, "BAD_REQUEST", "SDK")
-    parts: List[Tuple[Dict[str, str], bytes]] = []
+    parts: List[Tuple[Dict[str, bytes], bytes]] = []
     position = len(marker)
     while position < len(body):
         if body[position : position + 2] == b"--":
+            if body[position + 2 :].lstrip(b" \t") not in (b"", b"\r\n"):
+                raise create_error(
+                    "bulk download response has data after the closing delimiter", 400, "BAD_REQUEST", "SDK"
+                )
             return parts
         if body[position : position + 2] != b"\r\n":
             raise create_error("invalid multipart response delimiter", 400, "BAD_REQUEST", "SDK")
-        header_start = position + 2
-        header_end = body.find(b"\r\n\r\n", header_start)
-        if header_end == -1:
-            raise create_error("invalid multipart response headers", 400, "BAD_REQUEST", "SDK")
-        headers = _parse_multipart_headers(body[header_start:header_end])
-        body_start = header_end + 4
+        headers, body_start = _read_part_headers(body, position + 2)
         next_boundary = _find_multipart_delimiter(body, marker, body_start)
         if next_boundary == -1:
             raise create_error("unterminated multipart response", 400, "BAD_REQUEST", "SDK")
@@ -3077,36 +3154,152 @@ def _multipart_boundary(content_type: Optional[str]) -> str:
     return boundary.strip() or DAYTONA_FILE_BOUNDARY
 
 
-def _parse_multipart_headers(raw_headers: bytes) -> Dict[str, str]:
-    headers: Dict[str, str] = {}
-    for header_line in raw_headers.decode("latin-1").split("\r\n"):
-        name, sep, value = header_line.partition(":")
-        if not sep:
+def _invalid_headers() -> DaytonaError:
+    return create_error("invalid multipart response headers", 400, "BAD_REQUEST", "SDK")
+
+
+# Header name bytes Go's net/textproto accepts (RFC 7230 token characters).
+_HEADER_NAME_BYTES = frozenset(
+    b"!#$%&'*+-.^_`|~0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz"
+)
+
+
+def _read_part_headers(body: bytes, start: int) -> Tuple[Dict[str, bytes], int]:
+    """One part's header block from ``start``, read as Go's ``net/textproto``
+    reads it, and the offset of the part's body. Lines end with LF or CRLF; a
+    line that starts with a space or tab continues the one before it; any
+    other line needs a colon (a delimiter line inside file content is followed
+    by content, not headers). Names are case-insensitive, and the first of a
+    repeated header wins."""
+    lines: List[bytes] = []
+    position = start
+    while True:
+        end = body.find(b"\n", position)
+        if end == -1:
+            raise _invalid_headers()
+        line = body[position:end]
+        position = end + 1
+        if line.endswith(b"\r"):
+            line = line[:-1]
+        if not line:
+            break
+        lines.append(line)
+    headers: Dict[str, bytes] = {}
+    index = 0
+    while index < len(lines):
+        line = lines[index]
+        index += 1
+        if line[:1] in (b" ", b"\t") or b":" not in line:
+            raise _invalid_headers()
+        joined = line.strip(b" \t")
+        while index < len(lines) and lines[index][:1] in (b" ", b"\t"):
+            joined += b" " + lines[index].strip(b" \t")
+            index += 1
+        name, _, value = joined.partition(b":")
+        if not name or any(byte not in _HEADER_NAME_BYTES and byte != 0x20 for byte in name):
+            raise _invalid_headers()
+        if any(byte < 0x20 and byte != 0x09 or byte == 0x7F for byte in value):
+            raise _invalid_headers()
+        # A name with a space is kept as it is, so it never matches a known header.
+        key = name.decode("ascii")
+        headers.setdefault(key if " " in key else key.lower(), value.lstrip(b" \t"))
+    return headers, position
+
+
+def _invalid_disposition() -> DaytonaError:
+    return create_error("invalid multipart content disposition", 400, "BAD_REQUEST", "SDK")
+
+
+def _mime_token(text: str) -> Tuple[str, str]:
+    """A leading RFC 2045 token and the rest, as Go's ``mime`` package reads it."""
+    end = 0
+    while end < len(text) and " " < text[end] < "\x7f" and text[end] not in _MIME_TSPECIALS:
+        end += 1
+    return text[:end], text[end:]
+
+
+def _mime_value(text: str) -> Optional[Tuple[str, str]]:
+    """A token or quoted-string parameter value and the rest; ``None`` when malformed."""
+    if not text.startswith('"'):
+        token, rest = _mime_token(text)
+        return (token, rest) if token else None
+    value: List[str] = []
+    index = 1
+    while index < len(text):
+        char = text[index]
+        if char == '"':
+            return "".join(value), text[index + 1 :]
+        # A backslash escapes only a tspecial; before anything else it is a literal backslash.
+        if char == "\\" and index + 1 < len(text) and text[index + 1] in _MIME_TSPECIALS:
+            value.append(text[index + 1])
+            index += 2
             continue
-        headers[name.strip().lower()] = value.strip()
-    return headers
+        if char in "\r\n":
+            return None
+        value.append(char)
+        index += 1
+    return None
 
 
-def _content_disposition_name(header: str) -> Optional[str]:
-    match = _CONTENT_DISPOSITION_NAME_RE.search(header)
-    return match.group(1) if match is not None else None
+def _content_disposition_params(header: str) -> Dict[str, str]:
+    """The parameters of a Content-Disposition header (lower-case names), read
+    with the MIME grammar of Go's ``mime`` package, as the TypeScript and Go
+    SDKs read them; ``filename*`` is kept raw."""
+    base, _, _ = header.partition(";")
+    disposition, rest = _mime_token(base.strip(_MIME_SPACE))
+    if rest.startswith("/"):
+        subtype, rest = _mime_token(rest[1:])
+        rest = rest if subtype else "/"
+    if not disposition or rest:
+        raise _invalid_disposition()
+    params: Dict[str, str] = {}
+    text = header[len(base) :]
+    while text.strip(_MIME_SPACE):
+        text = text.lstrip(_MIME_SPACE)
+        if not text.startswith(";"):
+            raise _invalid_disposition()
+        text = text[1:].lstrip(_MIME_SPACE)
+        if not text:
+            break
+        name, text = _mime_token(text)
+        text = text.lstrip(_MIME_SPACE)
+        if not name or not text.startswith("="):
+            raise _invalid_disposition()
+        parsed = _mime_value(text[1:].lstrip(_MIME_SPACE))
+        if parsed is None:
+            raise _invalid_disposition()
+        value, text = parsed
+        name = name.lower()
+        # RFC 2231 forms (name*, name*0, filename*0*) are not sent; only the
+        # RFC 5987 filename* is read, so every SDK reads a header the same way.
+        if "*" in name and name != "filename*":
+            raise _invalid_disposition()
+        if params.get(name, value) != value:
+            raise _invalid_disposition()
+        params[name] = value
+    return params
 
 
-def _content_disposition_filename(header: str) -> Optional[str]:
-    filename_star = _CONTENT_DISPOSITION_FILENAME_STAR_RE.search(header)
-    if filename_star is not None:
-        encoded = filename_star.group(1)
-        # Bad percent-encoding or invalid UTF-8 is malformed, as in the TypeScript SDK.
-        try:
-            if re.search(r"%(?![0-9A-Fa-f]{2})", encoded):
-                raise ValueError(encoded)
-            return unquote(encoded, encoding="utf-8", errors="strict")
-        except ValueError:
-            raise create_error(
-                "expected bulk download file part: filename* is not valid percent-encoded UTF-8",
-                400,
-                "BAD_REQUEST",
-                "SDK",
-            ) from None
-    filename = _CONTENT_DISPOSITION_FILENAME_RE.search(header)
-    return filename.group(1) if filename is not None else None
+def _content_disposition_filename(params: Mapping[str, str]) -> Optional[str]:
+    encoded = params.get("filename*")
+    if encoded is None:
+        return params.get("filename")
+    # RFC 5987: charset'language'value; any language tag is accepted.
+    fields = encoded.split("'", 2)
+    if len(fields) != 3 or fields[0].lower() != "utf-8":
+        raise create_error(
+            "expected bulk download file part: filename* must use UTF-8", 400, "BAD_REQUEST", "SDK"
+        )
+    encoded = fields[2]
+    # Bad percent-encoding or invalid UTF-8 is malformed, as in the TypeScript and Go SDKs.
+    try:
+        if re.search(r"%(?![0-9A-Fa-f]{2})", encoded):
+            raise ValueError(encoded)
+        return unquote(encoded, encoding="utf-8", errors="strict")
+    except ValueError:
+        raise create_error(
+            "expected bulk download file part: filename* is not valid percent-encoded UTF-8",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        ) from None

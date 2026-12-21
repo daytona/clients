@@ -88,7 +88,7 @@ type BulkReadError struct {
 
 // BulkReadResult contains downloaded bytes and per-file failures.
 type BulkReadResult struct {
-	// Files maps full server-returned paths to exact file bytes.
+	// Files maps each requested path, as passed to ReadMany, to exact file bytes.
 	Files map[string][]byte
 	// Errors contains files that could not be read.
 	Errors []BulkReadError
