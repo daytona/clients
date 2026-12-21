@@ -141,8 +141,11 @@ func (c *CodeInterpreterService) RunCode(ctx context.Context, code string, opts 
 			defer close(doneChan)
 
 			// Build WebSocket URL
-			baseURL := c.toolboxClient.GetConfig().Servers[0].URL
-			wsURL, err := c.buildWebSocketURL(baseURL, "/process/interpreter/execute")
+			baseURL, err := toolboxServerURL(c.toolboxClient.GetConfig())
+			wsURL := ""
+			if err == nil {
+				wsURL, err = c.buildWebSocketURL(baseURL, "/process/interpreter/execute")
+			}
 			if err != nil {
 				doneChan <- &types.ExecutionResult{
 					Error: &types.ExecutionError{

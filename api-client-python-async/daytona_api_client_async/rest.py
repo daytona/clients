@@ -153,7 +153,8 @@ class RESTClientObject:
             "method": method,
             "url": url,
             "timeout": timeout,
-            "headers": headers
+            "headers": headers,
+            "allow_redirects": False
         }
 
         if self.proxy:

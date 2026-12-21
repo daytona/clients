@@ -257,6 +257,10 @@ jobs:
         run: bash cli/hack/stage-release-assets.test.sh
       - name: Ruby client path parameter postprocess
         run: bash hack/ruby-client/postprocess.test.sh
+      - name: Generated clients follow no redirects
+        run: |
+          bash hack/ruby-client/no-redirects.test.sh
+          bash hack/python-client/no-redirects.test.sh
 
   license-check:
     name: License headers

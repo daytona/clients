@@ -344,15 +344,17 @@ func (c *Client) getAnalyticsAPIURL(ctx context.Context) (string, error) {
 
 // buildHTTPClient resolves the HTTP client from DaytonaConfig. A caller-provided
 // client is shallow-copied (Transport shared) so the SDK's later otel Transport
-// wrapping never mutates the caller's instance.
+// wrapping never mutates the caller's instance; the copy follows no redirect.
 func buildHTTPClient(config *types.DaytonaConfig) *http.Client {
-	httpClient := &http.Client{Timeout: defaultTimeout}
+	// Every request carries the caller's credential, so no redirect is followed.
+	httpClient := &http.Client{Timeout: defaultTimeout, CheckRedirect: noRedirects}
 	if config == nil {
 		return httpClient
 	}
 
 	if config.HTTPClient != nil {
 		clientCopy := *config.HTTPClient
+		clientCopy.CheckRedirect = noRedirects
 		httpClient = &clientCopy
 	}
 	if config.Timeout != nil {
@@ -377,7 +379,9 @@ func (c *Client) createToolboxClient(proxyURL string, sandboxID string) (*toolbo
 	cfg := toolbox.NewConfiguration()
 	cfg.Host = common.ExtractHost(toolboxURL)
 	cfg.Scheme = common.ExtractScheme(toolboxURL)
-	cfg.HTTPClient = c.httpClient
+	// A toolbox URL that is not https (plain http only for a loopback host or
+	// under an http API URL) fails every toolbox call before it is sent.
+	cfg.HTTPClient = c.toolboxHTTPClient(proxyURL)
 
 	// Set base path
 	basePath := common.ExtractPath(toolboxURL)

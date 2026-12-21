@@ -19,6 +19,7 @@ import { stdDemuxStream } from './utils/Stream'
 import { PtyHandle } from './PtyHandle'
 import type { PtyCreateOptions, PtyConnectOptions } from './types/Pty'
 import { createSandboxWebSocket } from './utils/WebSocket'
+import { ensureToolboxUrlAllowed } from './utils/ApiSuppliedUrl'
 import { pathSegment } from './utils/PathSegment'
 import { toBuffer } from './utils/Binary'
 import { WithInstrumentation } from './utils/otel.decorator'
@@ -442,6 +443,8 @@ export class Process {
       }
     }
 
+    ensureToolboxUrlAllowed(this.clientConfig)
+
     const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/session/${sessionSegment}/command/${commandSegment}/logs?follow=true`
 
     const ws = await createSandboxWebSocket(url, this.clientConfig.baseOptions?.headers || {}, this.getPreviewToken)
@@ -490,6 +493,8 @@ export class Process {
         stderr: response.data.stderr ?? '',
       }
     }
+
+    ensureToolboxUrlAllowed(this.clientConfig)
 
     const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/session/entrypoint/logs?follow=true`
 
@@ -602,6 +607,8 @@ export class Process {
     })
     if (options.cwd) params.set('cwd', options.cwd)
 
+    ensureToolboxUrlAllowed(this.clientConfig)
+
     const wsUrl = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/pty/create-connect?${params.toString()}`
 
     // Envs are passed via a WebSocket subprotocol token (base64url, no padding, of the JSON object)
@@ -677,6 +684,7 @@ export class Process {
    */
   @WithInstrumentation()
   public async connectPty(sessionId: string, options?: PtyConnectOptions): Promise<PtyHandle> {
+    ensureToolboxUrlAllowed(this.clientConfig)
     const url = `${this.clientConfig.basePath.replace(/^http/, 'ws')}/process/pty/${pathSegment(sessionId, 'sessionId')}/connect`
 
     const ws = await createSandboxWebSocket(url, this.clientConfig.baseOptions?.headers || {}, this.getPreviewToken, [

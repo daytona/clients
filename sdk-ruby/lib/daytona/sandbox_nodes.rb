@@ -142,7 +142,10 @@ module Daytona
       @data.state = dto.state if dto.state
     end
 
-    def update_proxy
+    def update_proxy # rubocop:disable Metrics/AbcSize
+      @toolbox_config.toolbox_url_refused = !@parent.send(:toolbox_url_allowed?)
+      return if @toolbox_config.toolbox_url_refused
+
       encoded = URI.encode_www_form_component(id).gsub('+', '%20')
       url = URI.parse("#{@parent.toolbox_proxy_url.sub(%r{/+$}, '')}/#{encoded}")
       @toolbox_config.scheme = url.scheme

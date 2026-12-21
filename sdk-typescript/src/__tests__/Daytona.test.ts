@@ -847,6 +847,25 @@ describe('Daytona', () => {
     expect(constructedDto).toMatchObject({ state: 'destroyed', queueTimedOutAt: '2026-09-29T10:00:00.000Z' })
   })
 
+  it('refuses a plain http build logs URL for a public host before streaming', async () => {
+    const { Daytona } = await import('../Daytona')
+    const instance = new Daytona({ apiKey: 'k', apiUrl: 'https://api.example', target: 'us' })
+
+    mockSandboxApi.createSandbox.mockResolvedValue(
+      createApiResponse({ id: 'sb-build', state: 'pending_build', labels: { 'code-toolbox-language': 'python' } }),
+    )
+    mockSandboxApi.getSandbox.mockResolvedValue(createApiResponse({ id: 'sb-build', state: 'building_snapshot' }))
+    mockSandboxApi.getBuildLogsUrl.mockResolvedValue(createApiResponse({ url: 'http://192.0.2.1/build-logs' }))
+
+    const error = await instance
+      .create({ image: 'python:3.12', language: 'python' }, { timeout: 7, onSnapshotCreateLogs: jest.fn() })
+      .catch((e: unknown) => e as Error)
+
+    expect((error as Error).message).toContain('build logs URL the API returned is not a usable https URL')
+    expect((error as Error).message).not.toContain('192.0.2.1')
+    expect(mockProcessStreamingResponse).not.toHaveBeenCalled()
+  })
+
   it('rethrows the build log stream error when the sandbox is still alive', async () => {
     const { Daytona } = await import('../Daytona')
     const instance = new Daytona({ apiKey: 'k', apiUrl: 'http://api', target: 'us' })

@@ -55,8 +55,9 @@ func (d *downloadStreamCloser) Close() error {
 }
 
 func streamDownloadFile(cfg *toolbox.Configuration, remotePath string, ctx context.Context, onProgress func(DownloadProgress)) (io.ReadCloser, error) {
-	if len(cfg.Servers) == 0 {
-		return nil, errors.NewDaytonaError("Toolbox client is not configured", 0, nil)
+	serverURL, err := toolboxServerURL(cfg)
+	if err != nil {
+		return nil, err
 	}
 
 	requestBody, err := json.Marshal(toolbox.NewFilesDownloadRequest([]string{remotePath}))
@@ -64,7 +65,7 @@ func streamDownloadFile(cfg *toolbox.Configuration, remotePath string, ctx conte
 		return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to encode download request: %v", err), 0, nil)
 	}
 
-	endpoint := strings.TrimRight(cfg.Servers[0].URL, "/") + "/files/bulk-download"
+	endpoint := strings.TrimRight(serverURL, "/") + "/files/bulk-download"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(requestBody))
 	if err != nil {
 		return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to create download request: %v", err), 0, nil)
@@ -168,8 +169,9 @@ func (p *uploadProgressReader) Read(buf []byte) (int, error) {
 // payload. Context cancellation aborts both the multipart writer goroutine and the
 // in-flight HTTP request.
 func streamUploadFile(cfg *toolbox.Configuration, remotePath string, source io.Reader, opts *uploadStreamConfig, ctx context.Context) error {
-	if len(cfg.Servers) == 0 {
-		return errors.NewDaytonaError("Toolbox client is not configured", 0, nil)
+	serverURL, err := toolboxServerURL(cfg)
+	if err != nil {
+		return err
 	}
 
 	wrapped := io.Reader(source)
@@ -205,7 +207,7 @@ func streamUploadFile(cfg *toolbox.Configuration, remotePath string, source io.R
 		errCh <- writeErr
 	}()
 
-	endpoint := strings.TrimRight(cfg.Servers[0].URL, "/") + "/files/bulk-upload"
+	endpoint := strings.TrimRight(serverURL, "/") + "/files/bulk-upload"
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, pr)
 	if err != nil {
 		_ = pw.CloseWithError(err)

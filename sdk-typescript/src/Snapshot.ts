@@ -9,6 +9,7 @@ import { DaytonaError, DaytonaNotFoundError } from './errors/DaytonaError'
 import { Image } from './Image'
 import type { Resources } from './Daytona'
 import { processStreamingResponse } from './utils/Stream'
+import { buildLogsFollowUrl, fetchBuildLogs } from './utils/ApiSuppliedUrl'
 import { dynamicImport } from './utils/Import'
 import { WithInstrumentation } from './utils/otel.decorator'
 
@@ -247,13 +248,16 @@ export class SnapshotService {
       if (!streamPromise) {
         const response = await this.snapshotsApi.getSnapshotBuildLogsUrl(createdSnapshot.id)
 
-        const url = `${response.data.url}?follow=true`
+        const url = buildLogsFollowUrl(response.data.url, this.clientConfig.basePath)
 
         streamPromise = processStreamingResponse(
-          () => fetch(url, { method: 'GET', headers: this.clientConfig.baseOptions.headers }),
+          () => fetchBuildLogs(url, this.clientConfig.baseOptions.headers),
           (chunk) => onChunk(chunk.trimEnd()),
           async () => terminalStates.includes(snapshotRef.createdSnapshot.state),
         )
+        // Handled here so a failure while the state poll below sleeps is not an unhandled rejection;
+        // `await streamPromise` after the poll still rethrows it.
+        streamPromise.catch(() => undefined)
       }
     }
 

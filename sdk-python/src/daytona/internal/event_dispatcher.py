@@ -16,6 +16,8 @@ import aiohttp
 import engineio
 import socketio
 
+from .http_client import refuse_redirects_trace_config
+
 logger = logging.getLogger(__name__)
 
 # Handler receives (event_name, raw_data).
@@ -56,7 +58,9 @@ class _TrackedEngineIOClient(engineio.AsyncClient):
             # The session python-engineio would create (the dispatcher passes no http_session), plus a response
             # class that records the attempt's WebSocket. Engine.IO still owns and closes it.
             response_class = cast(type[aiohttp.ClientWebSocketResponse], self._track_websocket)
-            self.http: aiohttp.ClientSession = aiohttp.ClientSession(ws_response_class=response_class)
+            self.http: aiohttp.ClientSession = aiohttp.ClientSession(
+                ws_response_class=response_class, trace_configs=[refuse_redirects_trace_config()]
+            )
         try:
             return await super()._connect_websocket(url, headers, engineio_path)
         except BaseException:
@@ -608,6 +612,9 @@ class SyncEventDispatcher:
             reconnection_delay_max=30,
             logger=False,
             engineio_logger=False,
+            # The auth token follows the handshake, so no handshake redirect is followed
+            # (websocket-client follows up to three by default).
+            websocket_extra_options={"redirect_limit": 0},
         )
         with self._lock:
             self._sio = sio

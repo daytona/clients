@@ -223,6 +223,7 @@ class TestDaytonaCreateValidation:
 
         daytona = _make_daytona()
         daytona._sandbox_api = MagicMock()
+        daytona._sandbox_api.get_build_logs_url.return_value = MagicMock(url="https://logs.example")
         daytona._sandbox_api.create_sandbox.return_value = make_sandbox_dto(state=SandboxState.PENDING_BUILD)
         daytona._sandbox_api.get_sandbox.side_effect = [
             make_sandbox_dto(state=SandboxState.BUILDING_SNAPSHOT),
@@ -241,6 +242,7 @@ class TestDaytonaCreateValidation:
     def test_create_rethrows_build_log_stream_error_when_sandbox_is_alive(self, env_with_api_key):
         daytona = _make_daytona()
         daytona._sandbox_api = MagicMock()
+        daytona._sandbox_api.get_build_logs_url.return_value = MagicMock(url="https://logs.example")
         daytona._sandbox_api.create_sandbox.return_value = make_sandbox_dto(state=SandboxState.PENDING_BUILD)
         daytona._sandbox_api.get_sandbox.return_value = make_sandbox_dto(state=SandboxState.BUILDING_SNAPSHOT)
         params = CreateSandboxFromImageParams(image="python:3.12")

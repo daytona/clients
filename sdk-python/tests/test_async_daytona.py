@@ -542,7 +542,7 @@ class TestAsyncDaytonaCreateValidation:
                 ),
             ]
         )
-        daytona._sandbox_api.get_build_logs_url = AsyncMock(return_value=MagicMock(url="http://logs"))
+        daytona._sandbox_api.get_build_logs_url = AsyncMock(return_value=MagicMock(url="https://logs.example"))
         params = CreateSandboxFromImageParams(image="python:3.12", queue_timeout=1)
 
         with (
@@ -563,7 +563,7 @@ class TestAsyncDaytonaCreateValidation:
         daytona._sandbox_api.get_sandbox = AsyncMock(
             return_value=make_sandbox_dto(state=SandboxState.BUILDING_SNAPSHOT)
         )
-        daytona._sandbox_api.get_build_logs_url = AsyncMock(return_value=MagicMock(url="http://logs"))
+        daytona._sandbox_api.get_build_logs_url = AsyncMock(return_value=MagicMock(url="https://logs.example"))
         params = CreateSandboxFromImageParams(image="python:3.12")
 
         with (

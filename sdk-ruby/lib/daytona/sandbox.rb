@@ -623,6 +623,7 @@ module Daytona
     #   url = sandbox.download_url('/home/user/report.pdf')
     #   # curl "$url" -o report.pdf
     def download_url(path, ttl_seconds: nil)
+      ApiSuppliedUrl.ensure_toolbox_url_allowed!(@toolbox_proxy_url, @config&.api_url)
       Utils::FileUrlSigning.build_signed_file_url(
         @toolbox_proxy_url,
         id,
@@ -651,6 +652,7 @@ module Daytona
     #   url = sandbox.upload_url('/home/user/data.bin')
     #   # curl -X POST -F "file=@local.bin" "$url"
     def upload_url(path, ttl_seconds: nil)
+      ApiSuppliedUrl.ensure_toolbox_url_allowed!(@toolbox_proxy_url, @config&.api_url)
       Utils::FileUrlSigning.build_signed_file_url(
         @toolbox_proxy_url,
         id,
@@ -1119,21 +1121,13 @@ module Daytona
     # Build toolbox API configuration with dynamic base URL from preview link
     # @return [DaytonaToolboxApiClient::Configuration]
     def build_toolbox_api_config
-      DaytonaToolboxApiClient::Configuration.new.configure do |cfg|
+      ApiSuppliedUrl::ToolboxConfiguration.new.configure do |cfg|
         if @toolbox_proxy_url.nil? || @toolbox_proxy_url.empty?
           proxy_response = @sandbox_api.get_toolbox_proxy_url(id)
           @toolbox_proxy_url = proxy_response&.url || ''
         end
 
-        proxy_url = @toolbox_proxy_url
-        proxy_url += '/' unless proxy_url.end_with?('/')
-        full_url = "#{proxy_url}#{id}"
-        uri = URI(full_url)
-
-        cfg.scheme = uri.scheme
-        cfg.host = uri.authority # Includes hostname:port
-        cfg.base_path = uri.path.empty? ? '/' : uri.path
-
+        apply_toolbox_url(cfg)
         cfg
       end
     end
@@ -1141,14 +1135,31 @@ module Daytona
     def update_toolbox_base_url
       return unless @toolbox_api_config && @toolbox_proxy_url
 
+      apply_toolbox_url(@toolbox_api_config)
+    end
+
+    # Points cfg at this Sandbox's toolbox. A toolbox URL that is not https (plain http only for a
+    # loopback host or under an http API URL) fails every toolbox request before it is sent; the
+    # Sandbox's metadata stays usable.
+    #
+    # @param cfg [Daytona::ApiSuppliedUrl::ToolboxConfiguration]
+    # @return [void]
+    def apply_toolbox_url(cfg)
+      cfg.toolbox_url_refused = !toolbox_url_allowed?
+      return if cfg.toolbox_url_refused
+
       proxy_url = @toolbox_proxy_url
       proxy_url += '/' unless proxy_url.end_with?('/')
-      full_url = "#{proxy_url}#{id}"
-      uri = URI(full_url)
+      uri = URI("#{proxy_url}#{id}")
 
-      @toolbox_api_config.scheme = uri.scheme
-      @toolbox_api_config.host = uri.authority
-      @toolbox_api_config.base_path = uri.path.empty? ? '/' : uri.path
+      cfg.scheme = uri.scheme
+      cfg.host = uri.authority # Includes hostname:port
+      cfg.base_path = uri.path.empty? ? '/' : uri.path
+    end
+
+    # @return [Boolean]
+    def toolbox_url_allowed?
+      ApiSuppliedUrl.allowed?(@toolbox_proxy_url, @config&.api_url)
     end
 
     def ensure_signing_key

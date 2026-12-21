@@ -10,6 +10,8 @@ from typing import Any
 
 import aiohttp
 
+from .http_client import refuse_redirects_trace_config
+
 logger = logging.getLogger(__name__)
 
 # Backoff = (base * attempt) + uniform(0, jitter).  Jitter de-correlates
@@ -131,6 +133,7 @@ class SharedAiohttpSession:
         self._session = aiohttp.ClientSession(
             connector=aiohttp.TCPConnector(**connector_kwargs),
             trust_env=True,
+            trace_configs=[refuse_redirects_trace_config()],
         )
         for client in self._rest_clients:
             client.pool_manager = self._session

@@ -15,6 +15,7 @@ import { Daytona } from './Daytona'
 import { FileSystem } from './FileSystem'
 import { Process } from './Process'
 import { DaytonaError, DaytonaInvalidArgumentError } from './errors/DaytonaError'
+import { apiSuppliedUrlAllowed, apiUrlOf, ensureToolboxUrlAllowed, setToolboxUrlAllowed } from './utils/ApiSuppliedUrl'
 
 const RDMA_USERSPACE_CHECK =
   'sh -lc \'ldconfig -p 2>/dev/null | grep -q libibverbs.so.1 && find /usr/lib /lib -name "libmlx5-rdmav*.so" -print -quit 2>/dev/null | grep -q .\''
@@ -88,6 +89,10 @@ export class SandboxNode {
     const nodeAxios = Daytona.createAxiosInstance(requestTimeoutMs)
     this.clientConfig = nodeConfig
     this.axiosInstance = nodeAxios
+    nodeAxios.interceptors.request.use((config) => {
+      ensureToolboxUrlAllowed(nodeConfig)
+      return config
+    })
     this.updateToolboxProxyUrl(toolboxProxyUrl)
     const getPreviewToken = async () => (await this.getPreviewLink(1)).token
 
@@ -136,6 +141,7 @@ export class SandboxNode {
     const basePath = `${toolboxProxyUrl.replace(/\/+$/, '')}/${encodeURIComponent(this.id)}`
     this.clientConfig.basePath = basePath
     this.axiosInstance.defaults.baseURL = basePath
+    setToolboxUrlAllowed(this.clientConfig, apiSuppliedUrlAllowed(toolboxProxyUrl, apiUrlOf(this.sandboxApi)))
   }
 
   /** Get a preview URL for a port on this node. */
