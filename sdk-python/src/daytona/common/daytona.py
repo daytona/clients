@@ -167,9 +167,12 @@ class CreateSandboxBaseParams(BaseModel):
         volumes (list[VolumeMount] | None): List of volumes mounts to attach to the Sandbox.
         secrets (dict[str, str] | None): Map of environment variable name to the name of an existing
             organization Secret to mount into the Sandbox. The env var is set to the Secret's opaque
-            placeholder, not the plaintext; the real value is substituted transparently on outbound
-            requests to the Secret's allowed hosts. Every referenced Secret name must already exist
-            in the organization.
+            placeholder, substituted only in HTTPS request headers to allowed hosts. Every referenced
+            Secret name must already exist in the organization. Provision Secrets from a trusted host
+            or the dashboard before mounting their names. Secrets created with omitted or empty
+            ``hosts`` permit any HTTPS destination. Set a narrow list of exact provider hostnames for
+            every Secret. Keep Daytona client credentials on the trusted host, not in the Sandbox.
+            See ``Secret`` for supported transports and host restrictions.
         network_block_all (bool | None): Whether to block all network access for the Sandbox.
         kvm (bool | None): Expose KVM (/dev/kvm) inside the sandbox via nested virtualization.
             linux-vm snapshots only. Requires the sandbox_kvm feature for the organization.

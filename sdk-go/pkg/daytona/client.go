@@ -614,9 +614,7 @@ func (c *Client) doCreate(ctx context.Context, params any, opts ...func(*options
 		createReq.SetVolumes(apiVolumes)
 	}
 	// Convert SDK secrets map (env var name -> secret name) to the API shape:
-	// an array of single-key maps. Each injected env var holds the secret's
-	// opaque placeholder, resolved to the real value only for the secret's
-	// allowed hosts.
+	// an array of single-key maps.
 	if len(baseParams.Secrets) > 0 {
 		apiSecrets := make([]map[string]string, 0, len(baseParams.Secrets))
 		for envVar, secretName := range baseParams.Secrets {
