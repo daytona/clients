@@ -90,6 +90,8 @@ func TestRuntimeToolsListStableAnnotations(t *testing.T) {
 				require.NotNil(t, tool.Annotations.DestructiveHint)
 				require.Equal(t, write, *tool.Annotations.DestructiveHint)
 				require.False(t, tool.Annotations.IdempotentHint)
+				require.NotNil(t, tool.Annotations.OpenWorldHint)
+				require.Equal(t, write, *tool.Annotations.OpenWorldHint)
 			}
 			require.ElementsMatch(t, expected, names)
 		})

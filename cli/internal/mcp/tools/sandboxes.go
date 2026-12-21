@@ -64,16 +64,19 @@ type deleteOutput struct {
 
 func registerSandboxes(s *mcp.Server, r *Runtime) error {
 	create := definition("sandbox_create", "Create Linux sandbox. Registry imports are stored/billed until 7 idle days. Timeouts delete the sandbox.")
+	// Destructive because timeouts delete the sandbox with its contents;
+	// open-world because an image reference can import from any registry.
+	create.Annotations = annotations(false, true, false, true)
 	if err := add(s, create, r.create, false); err != nil {
 		return err
 	}
 	list := definition("sandbox_list", "Find sandboxes. May lag changes by seconds; without search, filtered pages can be short with next_cursor.")
-	list.Annotations = annotations(true, false, true)
+	list.Annotations = annotations(true, false, true, false)
 	if err := add(s, list, r.list, false); err != nil {
 		return err
 	}
 	del := definition("sandbox_delete", "Delete sandbox and contents asynchronously; not_found may mean deleted or wrong ID.")
-	del.Annotations = annotations(false, true, true)
+	del.Annotations = annotations(false, true, true, false)
 	return add(s, del, r.delete, false)
 }
 

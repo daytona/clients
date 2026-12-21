@@ -7,7 +7,7 @@
       "annotations": {
         "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false
       },
       "description": "Download one file: POSIX command (PowerShell: curl.exe/raw url), or browser link. Archive directories first with sandbox_exec.",
@@ -301,7 +301,7 @@
       "annotations": {
         "destructiveHint": false,
         "idempotentHint": false,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false
       },
       "description": "App link anyone holding it can open until expiry. Keeps existing port visibility.",
@@ -610,9 +610,9 @@
         "anthropic/maxResultSizeChars": 80000
       },
       "annotations": {
-        "destructiveHint": false,
+        "destructiveHint": true,
         "idempotentHint": false,
-        "openWorldHint": false,
+        "openWorldHint": true,
         "readOnlyHint": false
       },
       "description": "Upload one file: POSIX command (PowerShell: curl.exe/raw url). Needs local shell; without one use sandbox_write_file for text.",

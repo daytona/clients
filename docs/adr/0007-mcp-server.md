@@ -86,7 +86,9 @@ in terminal output and logs when a person can use one-sandbox mode instead.
 
 ### Stability and releases
 
-Tool names, input fields and annotations are stable within 2.x. Outputs
+Tool names, input fields and annotations are stable within 2.x; the one
+annotation change allowed is `destructiveHint` or `openWorldHint` turning
+from `false` to `true`, which can only make a client more careful. Outputs
 may gain fields and new tools may appear. The shared tools' golden
 `tools/list` contract also records error codes; descriptions can improve
 without changing the contract. See [VERSIONING.md](../VERSIONING.md#the-mcp-servers).

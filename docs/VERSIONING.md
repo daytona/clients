@@ -283,9 +283,11 @@ The Daytona MCP and Sandbox MCP share a tool contract, separate from the
 SDKs' import surfaces and the CLI's text output. Within 2.x, tool names,
 input fields (their names, types and meaning) and annotations stay stable.
 Tools and input fields are not removed or renamed, inputs are not narrowed,
-and a read-only tool does not become a write tool. Error codes recorded in
-the shared tools' contract remain available. Descriptions may improve in
-any release.
+and a read-only tool does not become a write tool. The one annotation change
+allowed is toward caution: `destructiveHint` or `openWorldHint` may turn from
+`false` to `true`, which can only make a client more careful. Error codes
+recorded in the shared tools' contract remain available. Descriptions may
+improve in any release.
 
 Outputs may gain fields, optional inputs may be added compatibly, and new
 tools may appear. Clients must tolerate unknown output fields and choose

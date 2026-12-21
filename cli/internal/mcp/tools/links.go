@@ -41,15 +41,20 @@ type fileLinkOutput struct {
 }
 
 func registerLinks(s *mcp.Server, r *Runtime) error {
+	// The link tools are open-world: anyone holding a link can use it.
 	preview := definition("sandbox_preview_url", "App link anyone holding it can open until expiry. Keeps existing port visibility.")
+	preview.Annotations = annotations(false, false, false, true)
 	if err := add(s, preview, r.preview, r.Sandbox != ""); err != nil {
 		return err
 	}
 	upload := definition("sandbox_upload_url", "Upload one file: POSIX command (PowerShell: curl.exe/raw url). Needs local shell; without one use sandbox_write_file for text.")
+	// Destructive because an upload replaces an existing file.
+	upload.Annotations = annotations(false, true, false, true)
 	if err := add(s, upload, r.uploadURL, r.Sandbox != ""); err != nil {
 		return err
 	}
 	download := definition("sandbox_download_url", "Download one file: POSIX command (PowerShell: curl.exe/raw url), or browser link. Archive directories first with sandbox_exec.")
+	download.Annotations = annotations(false, false, false, true)
 	return add(s, download, r.downloadURL, r.Sandbox != "")
 }
 
