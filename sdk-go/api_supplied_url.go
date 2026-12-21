@@ -30,13 +30,14 @@ func loopbackHost(host string) bool {
 
 // apiSuppliedURLAllowed reports whether the client may send to raw, a URL the
 // API returned (a toolbox proxy URL, a build-context part URL), checked
-// exactly as given: no ASCII control character, no leading or trailing space,
-// a host, and https, or plain http to a loopback host (as written, case aside)
-// or when the client's own API URL apiURL is plain http. The Python and
-// TypeScript SDKs apply the same rule.
+// exactly as given: no ASCII control character, no backslash (URL parsers
+// disagree on the host of such a URL), no leading or trailing space, a host,
+// and https, or plain http to a loopback host (as written, case aside) or when
+// the client's own API URL apiURL is plain http. The Python and TypeScript
+// SDKs apply the same rule.
 func apiSuppliedURLAllowed(raw, apiURL string) bool {
 	if strings.HasPrefix(raw, " ") || strings.HasSuffix(raw, " ") ||
-		strings.ContainsFunc(raw, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+		strings.ContainsFunc(raw, func(r rune) bool { return r < 0x20 || r == 0x7f || r == '\\' }) {
 		return false
 	}
 	target, err := url.Parse(raw)

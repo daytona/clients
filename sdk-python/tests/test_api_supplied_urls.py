@@ -55,6 +55,20 @@ _SIGNATURE = "sig-" + "value"
         ("http:/part", "http://api.internal", False),
         ("https://user@/part", _HTTPS_API, False),
         ("https://:443/part", _HTTPS_API, False),
+        # A backslash anywhere: URL parsers disagree on the host of such a URL.
+        ("http://127.0.0.2:4000\\@127.0.0.1/proxy", _HTTPS_API, False),
+        ("http://evil.invalid\\@127.0.0.1/proxy", _HTTPS_API, False),
+        ("http://evil.invalid\\@127.0.0.1/proxy", "http://api.internal", False),
+        (f"http://127.0.0.1\\@{_PUBLIC}/proxy", _HTTPS_API, False),
+        ("https://evil.invalid\\@storage.invalid/part", _HTTPS_API, False),
+        ("http://127.0.0.1:4000/pro\\xy", _HTTPS_API, False),
+        ("https://storage.invalid/part?sig=a\\b", _HTTPS_API, False),
+        # The loopback exception needs a URL the HTTP client reads with the same host.
+        ("http://localhost:abc/proxy", _HTTPS_API, False),
+        # Any https host, an internationalized label anywhere in it included.
+        ("https://www.b\u00fccher.invalid/part", _HTTPS_API, True),
+        ("https://storage.\u043f\u0440\u0438\u043c\u0435\u0440.invalid/part", _HTTPS_API, True),
+        ("https://xn--bcher-kva.invalid/part", _HTTPS_API, True),
     ],
 )
 def test_api_supplied_url_rule(url: str, api_url: str, allowed: bool) -> None:
@@ -170,6 +184,50 @@ async def test_plain_http_toolbox_url_adopted_by_a_handle_is_refused_before_any_
             _assert_refusal(failure)
         assert sandbox.id == "sbx"
         assert public.call_count == 0 and sign.call_count == 0 and mint.call_count == 0
+
+
+_BACKSLASH_TOOLBOX = f"http://{_PUBLIC}:4000\\@127.0.0.1:4000/proxy"
+
+
+@pytest.mark.anyio
+async def test_toolbox_url_with_a_backslash_is_refused_before_any_request(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Given an https API whose toolbox URL holds a backslash before a loopback
+    # host, which another URL parser reads as a public host.
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _HTTPS_API)
+    with respx.mock(assert_all_called=False) as router:
+        router.get(f"{_HTTPS_API}/sandboxes/sbx").respond(200, json=_detail(_BACKSLASH_TOOLBOX))
+        sign, mint = _mock_sign_and_mint()
+        loopback = router.route(host="127.0.0.1").respond(200, json=[])
+        public = router.route(host=_PUBLIC).respond(200, json=[])
+        async with AsyncDaytona(DaytonaConfig(api_key=_KEY)) as client:
+            sandbox = await client.v2.get("sbx")
+            failures: list[BaseException] = []
+            for call in (lambda: sandbox.fs.read_text("/a"), lambda: sandbox.fs.presigned_download_url("/a")):
+                with pytest.raises(BadRequestError) as caught:
+                    await call()
+                failures.append(caught.value)
+
+    # Then each use is refused and nothing was sent anywhere but the API.
+    for failure in failures:
+        assert isinstance(failure, BadRequestError)
+        assert str(failure) == _TOOLBOX_REFUSAL
+    assert loopback.call_count == 0 and public.call_count == 0
+    assert sign.call_count == 0 and mint.call_count == 0
+
+
+def test_toolbox_url_with_a_backslash_is_refused_by_the_sync_client(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DAYTONA_V2_API_URL", _HTTPS_API)
+    with respx.mock(assert_all_called=False) as router:
+        router.get(f"{_HTTPS_API}/sandboxes/sbx").respond(200, json=_detail(_BACKSLASH_TOOLBOX))
+        loopback = router.route(host="127.0.0.1").respond(200, json=[])
+        with Daytona(DaytonaConfig(api_key=_KEY)) as client:
+            sandbox = client.v2.get("sbx")
+            with pytest.raises(BadRequestError) as caught:
+                sandbox.fs.read_text("/a")
+    assert str(caught.value) == _TOOLBOX_REFUSAL
+    assert loopback.call_count == 0
 
 
 def test_plain_http_toolbox_url_is_refused_by_the_sync_client(monkeypatch: pytest.MonkeyPatch) -> None:
