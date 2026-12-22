@@ -43,6 +43,24 @@ func TestRuntimeSearchPutsAReplacementBeforeItsDeprecatedOperation(t *testing.T)
 	}
 }
 
+func TestRuntimeSearchRanksAReplacementWhereItsDeprecatedOperationWould(t *testing.T) {
+	// Given: a query that names no verb, so all three score the same and the
+	// shortest name wins. That name is the deprecated list's.
+	old, exists := apiindex.Lookup("list_images")
+	require.True(t, exists)
+	current, exists := apiindex.Lookup("search_images")
+	require.True(t, exists)
+	other, exists := apiindex.Lookup("delete_image")
+	require.True(t, exists)
+	e := executor{deps: &runtimeDeps{kind: "api_key"}, operations: []apiindex.Operation{other, old, current}}
+	// When
+	_, found, err := e.search(t.Context(), nil, SearchInput{Query: "images", Limit: 1})
+	// Then: the replacement takes the list's place, ahead of a shorter name.
+	require.NoError(t, err)
+	require.Len(t, found.Operations, 1)
+	require.Equal(t, current.ID, found.Operations[0].Operation)
+}
+
 func TestRuntimeSearchOmitsTheRetiredSandboxUsageRead(t *testing.T) {
 	// Given
 	session := runtimeSession(t, &runtimeDeps{kind: "api_key"})
@@ -150,4 +168,31 @@ func TestRuntimeNeverNamesAReplacementTheCredentialCannotCall(t *testing.T) {
 	require.Equal(t, old.ID, found.Operations[0].Operation)
 	require.Empty(t, found.Operations[0].Replacement)
 	require.NotContains(t, runtimeError(t, result, "GONE"), current.ID)
+}
+
+func TestRuntimeNeverLeansOnADeprecatedOperationTheCredentialCannotCall(t *testing.T) {
+	// Given: a deprecated list that only an API key can call, and a sign-in.
+	old, exists := apiindex.Lookup("list_images")
+	require.True(t, exists)
+	old.Security = []string{"api_key"}
+	current, exists := apiindex.Lookup("search_images")
+	require.True(t, exists)
+	builds, exists := apiindex.Lookup("list_image_builds")
+	require.True(t, exists)
+	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+		return runtimeReply{status: http.StatusNotImplemented,
+			body: `{"code":"SEARCH_NOT_CONFIGURED","message":"search refused","source":"DAYTONA_API"}`}
+	})
+	e := executor{deps: &runtimeDeps{home: upstream.client(), kind: "oauth"}, operations: []apiindex.Operation{old, current, builds}}
+	// When
+	_, found, err := e.search(t.Context(), nil, SearchInput{Query: "list images"})
+	require.NoError(t, err)
+	result := runtimeCall(t, runtimeFixtureSession(t, e, 45*time.Second), &mcp.CallToolParams{Name: "daytona_api_read",
+		Arguments: map[string]any{"operation": current.ID}})
+	// Then: the replacement does not take the list's rank, and its refusal
+	// does not name the list.
+	require.Len(t, found.Operations, 2)
+	require.Equal(t, builds.ID, found.Operations[0].Operation)
+	require.Equal(t, current.ID, found.Operations[1].Operation)
+	require.NotContains(t, runtimeError(t, result, "SEARCH_NOT_CONFIGURED"), old.ID)
 }

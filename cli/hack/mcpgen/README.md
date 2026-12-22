@@ -81,9 +81,9 @@ opaque schema, redacted in responses; never an open schema.
 cannot mutate the shared index. `apiindex.Refusal` describes exclusions.
 
 `Deprecated` and `Replacement` carry the deprecation review. Search ranks a
-replacement for every query its deprecated operation matches, lists the
-deprecated operation after the others of its score, and shows it with its
-`replacement`. When a deployment serves only one of the two, the error for
+replacement by the better of its own match and its deprecated operation's,
+lists the deprecated operation after the others of its score, and shows it
+with its `replacement`. When a deployment serves only one of the two, the error for
 the other names the one to call instead. A replacement is never named to a
 credential that cannot call it.
 

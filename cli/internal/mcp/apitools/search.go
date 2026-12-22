@@ -92,6 +92,8 @@ func (e executor) search(_ context.Context, _ *mcp.CallToolRequest, in SearchInp
 	type ranked struct {
 		op    apiindex.Operation
 		score int
+		// size is the name length that orders operations of one score.
+		size int
 	}
 	query := words(in.Query)
 	var matches []ranked
@@ -99,13 +101,16 @@ func (e executor) search(_ context.Context, _ *mcp.CallToolRequest, in SearchInp
 		if !e.allowed(op) {
 			continue
 		}
-		score := rank(op, query)
-		// A replacement answers every query its deprecated operation does.
+		score, size := rank(op, query), len(op.ID)
+		// A replacement answers every query its deprecated operation does,
+		// so it ranks where the better placed of the two would.
 		for _, old := range e.replaced(op) {
-			score = max(score, rank(old, query))
+			if s, n := rank(old, query), len(old.ID); s > score || s == score && n < size {
+				score, size = s, n
+			}
 		}
 		if score > 0 {
-			matches = append(matches, ranked{op, score})
+			matches = append(matches, ranked{op, score, size})
 		}
 	}
 	sort.Slice(matches, func(i, j int) bool {
@@ -119,8 +124,8 @@ func (e executor) search(_ context.Context, _ *mcp.CallToolRequest, in SearchInp
 		}
 		// Then the operation whose name the query covers more of wins:
 		// "get image" is get_image before get_image_build_logs_url.
-		if len(matches[i].op.ID) != len(matches[j].op.ID) {
-			return len(matches[i].op.ID) < len(matches[j].op.ID)
+		if matches[i].size != matches[j].size {
+			return matches[i].size < matches[j].size
 		}
 		return matches[i].op.ID < matches[j].op.ID
 	})
