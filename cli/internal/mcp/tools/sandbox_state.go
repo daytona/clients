@@ -60,12 +60,14 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 		// ignored.
 		var wake *workload.Wake
 		pending := resolved.Detail.StartPending != nil && *resolved.Detail.StartPending
-		if pending && resolved.Detail.Version != nil && (status == "paused" || status == "stopped") {
+		if pending && resolved.Detail.Version != nil && status != "running" {
 			wake = &workload.Wake{Operation: "start", Fence: *resolved.Detail.Version}
-			if status == "paused" {
+			if status == "paused" || status == "resuming" {
 				wake.Operation = "resume"
 			}
-			status = "waking"
+			if status == "paused" || status == "stopped" {
+				status = "waking"
+			}
 		}
 		switch status {
 		case "running":
@@ -97,15 +99,19 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 		waitCtx, cancel := workContext(ctx)
 		defer cancel()
 		detail := resolved.Detail
-		for detail.Status != "running" {
+		// Each read is decoded afresh, and a read older than the fence never
+		// ends the wait, even when it says running.
+		for {
 			query := url.Values{"wait": {"running"}, "timeout_ms": {waitMillis(waitCtx)}}
-			err := resolved.Client.Do(waitCtx, http.MethodGet, sandboxPath(id), query, nil, &detail)
+			var read gen.Sandbox
+			err := resolved.Client.Do(waitCtx, http.MethodGet, sandboxPath(id), query, nil, &read)
 			if err != nil {
 				if waitCtx.Err() != nil {
 					return "", stillWaking(id, detail, wake)
 				}
 				return "", err
 			}
+			detail = read
 			if wake != nil && detail.Version != nil && *detail.Version < wake.Fence {
 				if err := waitPoll(waitCtx); err != nil {
 					return "", stillWaking(id, detail, wake)
@@ -133,7 +139,6 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 				return "", stillWaking(id, detail, wake)
 			}
 		}
-		return "The sandbox is running.", nil
 	})
 }
 
@@ -169,8 +174,15 @@ func wakeSettled(id string, detail gen.Sandbox, wake *workload.Wake) error {
 	return stateError(id, detail.Status, reason)
 }
 
+// stillWaking reports a wait that ran out. With a fence, only a read at or
+// after it can say the wake is no longer pending; an older snapshot (the one
+// taken before the start was sent) cannot.
 func stillWaking(id string, detail gen.Sandbox, wake *workload.Wake) error {
-	if wake == nil || detail.StartPending == nil || !*detail.StartPending {
+	if wake == nil {
+		return stateError(id, detail.Status, "call the tool again")
+	}
+	fenced := detail.Version != nil && *detail.Version >= wake.Fence
+	if fenced && (detail.StartPending == nil || !*detail.StartPending) {
 		return stateError(id, detail.Status, "call the tool again")
 	}
 	return &ToolError{Code: "SANDBOX_NOT_RUNNING", Message: fmt.Sprintf("sandbox %s is still waiting to %s; it will %s when capacity frees up; call the tool again", id, wake.Operation, wake.Operation)}

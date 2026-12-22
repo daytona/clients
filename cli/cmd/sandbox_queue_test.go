@@ -6,6 +6,8 @@ package cmd
 import (
 	"context"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -384,6 +386,46 @@ func TestImageCreate_sendsCreateTimeout_onlyWhenGiven(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestImageCreate_rejectsAZeroCreateTimeout_beforeAnyRequest(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		file string
+		args []string
+		want string
+	}{
+		{"flag", "", []string{"--create-timeout", "0s"}, "must be greater than zero"},
+		{"file zero", `{"create_timeout_seconds":0}`, nil, "create_timeout_seconds must be greater than zero, or -1 for the deployment's maximum (got 0)"},
+		{"file negative", `{"create_timeout_seconds":-2}`, nil, "create_timeout_seconds must be greater than zero, or -1 for the deployment's maximum (got -2)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			args := append([]string{"image", "create", "base", "--ref", "python:3.12", "--no-wait"}, tc.args...)
+			if tc.file != "" {
+				bodyPath := filepath.Join(t.TempDir(), "image.json")
+				require.NoError(t, os.WriteFile(bodyPath, []byte(tc.file), 0o600))
+				args = append(args, "--file", bodyPath)
+			}
+			// When
+			_, _, err := runCLI(t, args, nil)
+			// Then
+			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
+}
+
+func TestImageCreate_sendsTheFilesCreateTimeout(t *testing.T) {
+	// Given
+	bodyPath := filepath.Join(t.TempDir(), "image.json")
+	require.NoError(t, os.WriteFile(bodyPath, []byte(`{"create_timeout_seconds":-1}`), 0o600))
+	// When
+	_, _, err := runCLI(t, []string{"image", "create", "base", "--ref", "python:3.12", "--no-wait", "--file", bodyPath}, []expectedRequest{
+		{method: http.MethodPost, path: "/images", bodyJSON: `{"name":"base","source":{"type":"registry","ref":"python:3.12"},"create_timeout_seconds":-1}`, status: 202, response: `{"id":"img_1","status":"queued"}`},
+	})
+	// Then
+	require.NoError(t, err)
 }
 
 func TestImageBuild_sendsCreateTimeoutAsAFormField(t *testing.T) {

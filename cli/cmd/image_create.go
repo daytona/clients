@@ -63,6 +63,9 @@ func newImageImportCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if seconds := req.CreateTimeoutSeconds; seconds != nil && (*seconds == 0 || *seconds < -1) {
+				return cerr.Usage("create_timeout_seconds must be greater than zero, or -1 for the deployment's maximum (got %d)", *seconds)
+			}
 			if source, ok := body["source"]; !ok || source == nil {
 				return cerr.Usage("--ref is required")
 			}

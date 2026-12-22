@@ -21,8 +21,13 @@ import (
 // then the reads in order (the last one repeats).
 func wakeRuntime(t *testing.T, initial, accepted string, reads []string, starts *atomic.Int32) *Runtime {
 	t.Helper()
+	return wakeRuntimeCounting(t, initial, accepted, reads, starts, new(atomic.Int32))
+}
+
+// wakeRuntimeCounting is wakeRuntime that counts the wait reads in served.
+func wakeRuntimeCounting(t *testing.T, initial, accepted string, reads []string, starts, served *atomic.Int32) *Runtime {
+	t.Helper()
 	daemon := sandboxtest.New(t)
-	var served atomic.Int32
 	var running atomic.Bool
 	return sandboxRuntime(t, daemon, func(w http.ResponseWriter, req *http.Request) bool {
 		switch {
@@ -168,6 +173,48 @@ func TestSandboxExecWake_toleratesAnEmptyAcceptedBody(t *testing.T) {
 	// Then.
 	require.False(t, result.IsError, sandboxText(result))
 	require.Equal(t, int32(1), starts.Load())
+}
+
+func TestSandboxExecWake_fencesAPendingWakeInAnyStartingState(t *testing.T) {
+	for _, status := range []string{"queued", "assigned", "booting", "resuming"} {
+		t.Run(status, func(t *testing.T) {
+			// Given: a wake already pending, then a read from before it that
+			// says running.
+			var starts, served atomic.Int32
+			runtime := wakeRuntimeCounting(t, wakeDetail(status, 5, true, ""), `{}`,
+				[]string{wakeDetail("running", 4, false, ""), wakeDetail("running", 6, false, "")},
+				&starts, &served)
+			client, definitions := sandboxTestClient(t, runtime)
+
+			// When.
+			result := callProject(t, client, definitions["sandbox_exec"], map[string]any{
+				"sandbox": "s1", "command": "echo ready", "wait_seconds": 0,
+			})
+
+			// Then: the stale running read did not end the wait.
+			require.False(t, result.IsError, sandboxText(result))
+			require.Zero(t, starts.Load())
+			require.GreaterOrEqual(t, served.Load(), int32(2))
+		})
+	}
+}
+
+func TestStillWaking_trustsOnlyAFencedRead(t *testing.T) {
+	wake := &workload.Wake{Operation: "start", Fence: 5}
+
+	// The snapshot taken before the start was sent does not settle it.
+	before := gen.Sandbox{Status: "stopped", Version: new(int64(4)), StartPending: new(false)}
+	require.ErrorContains(t, stillWaking("s1", before, wake), "sandbox s1 is still waiting to start; it will start when capacity frees up; call the tool again")
+	// Neither does a read without a version.
+	require.ErrorContains(t, stillWaking("s1", gen.Sandbox{Status: "stopped"}, wake), "still waiting to start")
+	// A fenced read that is still pending is waiting too.
+	pending := gen.Sandbox{Status: "stopped", Version: new(int64(5)), StartPending: new(true)}
+	require.ErrorContains(t, stillWaking("s1", pending, wake), "still waiting to start")
+	// A fenced read that is no longer pending is not.
+	settled := gen.Sandbox{Status: "stopped", Version: new(int64(6)), StartPending: new(false)}
+	err := stillWaking("s1", settled, wake)
+	require.ErrorContains(t, err, "sandbox s1 is stopped; call the tool again")
+	require.NotContains(t, err.Error(), "still waiting")
 }
 
 func TestWakeSettled_keepsTheOldRulesWithoutAFence(t *testing.T) {
