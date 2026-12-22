@@ -60,24 +60,35 @@ describe('capacity retry lifecycle readiness', () => {
   })
 
   it.each([
-    ['start', false, 503, 'SERVICE_UNAVAILABLE'], ['resume', false, 503, 'SERVICE_UNAVAILABLE'],
-    ['start', true, 503, 'SERVICE_UNAVAILABLE'], ['resume', true, 503, 'SERVICE_UNAVAILABLE'],
-    ['start', false, 429, 'RATE_LIMITED'], ['resume', true, 429, 'RATE_LIMITED'],
-  ] as const)('%s surfaces a capacity refusal at once (by-id: %s, %s %s), unretried', async (method, byId, status, code) => {
-    // Given a refusal with a retry hint.
+    ['start', false], ['resume', false], ['start', true], ['resume', true],
+  ] as const)('%s succeeds after a refusal (by-id: %s) with only the remaining readiness budget', async (method, byId) => {
+    // Given a one-second refusal, one-second pause and a two-second accepted POST.
     const client = clientAt('https://api.example')
     const api = client.v2['api']
-    const refusal = createDaytonaError('busy', status, code, undefined, { retryAfterSeconds: 3 })
-    const post = jest.spyOn(api, 'post').mockRejectedValueOnce(refusal).mockResolvedValue({ data: {}, headers: {} })
+    const post = jest.spyOn(api, 'post').mockImplementationOnce(async () => {
+      jest.setSystemTime(Date.now() + 1000)
+      throw createDaytonaError('busy', 503)
+    })
+      .mockImplementationOnce(async () => {
+        jest.setSystemTime(Date.now() + 2000)
+        return { data: {}, headers: {} }
+      })
     const get = jest.spyOn(api, 'get').mockResolvedValue({ data: byId ? { sandboxes: [detail] } : detail })
     const sandbox = createSandbox('sbx', api)
     try {
-      // When waking through either public entry point.
+      // When retrying within five seconds through either public entry point.
       const result = byId ? client.v2[method]('sbx', { timeoutSeconds: 5 }) : sandbox[method]({ timeoutSeconds: 5 })
-      // Then the typed refusal, with its hint, is thrown without a second POST or a read.
-      await expect(result).rejects.toMatchObject({ statusCode: status, code, retryAfterSeconds: 3 })
-      expect(post).toHaveBeenCalledTimes(1)
-      expect(get).not.toHaveBeenCalled()
+      await jest.advanceTimersByTimeAsync(1000)
+      await jest.advanceTimersByTimeAsync(25)
+      // Then only the refusal and pause reduce readiness (less batch collection).
+      await expect(result).resolves.toBeUndefined()
+      expect(post.mock.calls.map(([path]) => path)).toEqual([`/sandboxes/sbx/${method}`, `/sandboxes/sbx/${method}`])
+      expect(get).toHaveBeenCalledTimes(1)
+      // Batched reads keep five seconds of request slack beyond the hold.
+      const timeout = (get.mock.calls[0]?.[1]?.timeout ?? Infinity) - (byId ? 5000 : 0)
+      expect(timeout).toBeGreaterThan(2900)
+      expect(timeout).toBeLessThanOrEqual(3000)
+      expect(get.mock.invocationCallOrder[0]).toBeGreaterThan(post.mock.invocationCallOrder[1] ?? Infinity)
     } finally { await client.close() }
   })
 
@@ -93,6 +104,27 @@ describe('capacity retry lifecycle readiness', () => {
       await sandbox[method]({ timeoutSeconds: 0 })
       // Then readiness still runs with unbounded rounds.
       expect(post).toHaveBeenCalledTimes(1)
+      expect(get).toHaveBeenCalledWith('/sandboxes/sbx', expect.objectContaining({ timeout: 35_000, params: expect.objectContaining({ timeout_ms: 30_000 }) }))
+    } finally { await client.close() }
+  })
+
+  it.each(['start', 'resume'] as const)('%s with zero retries capacity refusals past sixty seconds', async (method) => {
+    // Given an unlimited lifecycle budget and a refusal with a long retry hint.
+    const client = clientAt('https://api.example')
+    const api = client.v2['api']
+    const error = createDaytonaError('busy', 503, undefined, undefined, { retryAfterSeconds: 61 })
+    const post = jest.spyOn(api, 'post').mockRejectedValueOnce(error).mockResolvedValue({ data: {}, headers: {} })
+    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: detail })
+    const sandbox = createSandbox('sbx', api)
+    try {
+      // When the pause exceeds the default sixty-second budget.
+      const result = sandbox[method]({ timeoutSeconds: 0 })
+      await jest.advanceTimersByTimeAsync(60_000)
+      expect(post).toHaveBeenCalledTimes(1)
+      await jest.advanceTimersByTimeAsync(1000)
+      // Then a second submission succeeds and readiness remains unlimited.
+      await expect(result).resolves.toBeUndefined()
+      expect(post).toHaveBeenCalledTimes(2)
       expect(get).toHaveBeenCalledWith('/sandboxes/sbx', expect.objectContaining({ timeout: 35_000, params: expect.objectContaining({ timeout_ms: 30_000 }) }))
     } finally { await client.close() }
   })

@@ -552,8 +552,10 @@ export class Daytona {
   /**
    * Submit a cold-start request without a preliminary read, then wait for started.
    * Discards paused memory; use `resume()` to preserve it. The API decides
-   * whether running or transitioning sandboxes can start; typed refusals propagate
-   * unretried. The start waits for capacity up to `queueTimeoutSeconds` and
+   * whether running or transitioning sandboxes can start; typed refusals propagate.
+   * HTTP 503 and 429 except `LIMIT_EXCEEDED` retry as {@link Sandbox.start}
+   * describes; only refused attempts and pauses reduce readiness (0 is unlimited).
+   * The accepted start waits for capacity up to `queueTimeoutSeconds` and
    * throws `QueueTimeoutError` when none was found in time, as
    * {@link Sandbox.start} describes.
    */
@@ -563,8 +565,9 @@ export class Daytona {
   public async pause(sandbox: Sandbox | string, options: LifecycleWaitOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).pause(options) }
   /**
    * Resume a paused sandbox with its saved memory and running processes.
-   * Refusals are not retried; the resume waits for capacity up to
-   * `queueTimeoutSeconds`, as {@link Sandbox.resume} describes.
+   * Capacity refusals retry as {@link Sandbox.resume} describes, sharing
+   * `timeoutSeconds` with readiness (0 leaves both unlimited); the accepted
+   * resume waits for capacity up to `queueTimeoutSeconds`.
    */
   public async resume(sandbox: Sandbox | string, options: WakeOptions = {}): Promise<void> { await this.resolveWithHub(sandbox).resume(options) }
   /** Restart and wait until it is up again; the start waits for capacity up to `queueTimeoutSeconds` (see {@link Sandbox.restart}). */

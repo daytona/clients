@@ -10,7 +10,9 @@ import * as root from '../src/index'
 import * as v2 from '../src/v2/index'
 import { ImageBuilder, ImageBuildTimeoutError, QueueTimeoutError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/index'
 import { createHttpClient } from '../src/v2/http'
-import type { WaitHub, WaitOutcome } from '../src/v2/events'
+import { WaitHub } from '../src/v2/events'
+import type { WaitOutcome } from '../src/v2/events'
+import { createDaytonaError } from '../src/v2/errors/DaytonaError'
 import { RESUME_TERMINAL_STATES, waitForSandboxState } from '../src/v2/sandboxWait'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
 import { createSandbox } from './helpers/sandbox'
@@ -347,6 +349,117 @@ describe('start, resume and restart: the wake wait', () => {
     jest.spyOn(api, 'get').mockResolvedValue(read('running', { version }))
     const sandbox = createSandbox('sbx', api)
     await expect(sandbox.refreshData()).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+  })
+})
+
+describe('capacity refusals, stop and retry hints around a queued wake', () => {
+  const accepted = { id: 'sbx', status: 'starting', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }
+
+  it.each(['start', 'resume'] as const)('%s retries a 503, sending queue_timeout_seconds on every attempt, and fences from the accepted answer', async (method) => {
+    const api = createHttpClient('http://api.invalid')
+    const post = jest.spyOn(api, 'post')
+      .mockRejectedValueOnce(createDaytonaError('no runner free', 503, 'SERVICE_UNAVAILABLE', 'DAYTONA_API', { retryAfterMs: 0 }))
+      .mockResolvedValueOnce({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get')
+      .mockResolvedValueOnce(read(method === 'start' ? 'stopped' : 'paused', { version: 9, start_pending: false, last_error: 'QUEUE_TIMEOUT' }))
+      .mockResolvedValueOnce(read('running', { version: 11, start_pending: false }))
+    const sandbox = createSandbox('sbx', api)
+    await sandbox[method]({ timeoutSeconds: 10, queueTimeoutSeconds: 30 })
+    expect(post.mock.calls).toEqual([
+      [`/sandboxes/sbx/${method}`, { queue_timeout_seconds: 30 }],
+      [`/sandboxes/sbx/${method}`, { queue_timeout_seconds: 30 }],
+    ])
+    // The read older than the accepted answer's version decided nothing.
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(sandbox.state).toBe('started')
+  })
+
+  it('a fenced resume reads unheld: a hold for running would miss the return to paused', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get')
+      .mockResolvedValueOnce(read('paused', { version: 10, start_pending: true }))
+      .mockResolvedValueOnce(read('paused', { version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }))
+    const sandbox = createSandbox('sbx', api)
+    await expect(sandbox.resume({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(QueueTimeoutError)
+    expect(get.mock.calls.map((call) => (call[1] as { params?: unknown } | undefined)?.params)).toEqual([undefined, undefined])
+  })
+
+  it('a fenced resume reads unheld through the batched reads too', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get').mockResolvedValue({
+      data: { sandboxes: [{ ...detail, id: 'abc-regiona', status: 'paused', version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }] },
+      headers: {},
+    })
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      const sandbox = createSandbox('abc-regiona', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      await expect(sandbox.resume({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(QueueTimeoutError)
+      const batch = get.mock.calls.filter((call) => call[0] === '/sandboxes/batch-wait')
+      expect(batch.length).toBeGreaterThan(0)
+      for (const call of batch) {
+        const params = (call[1] as { params: Record<string, unknown> }).params
+        expect(params).not.toHaveProperty('wait')
+        expect(params).not.toHaveProperty('wait_exact')
+      }
+    } finally { await hub.detach() }
+  })
+
+  it('an unfenced resume still holds its reads for running', async () => {
+    const { get, sandbox } = (() => {
+      const api = createHttpClient('http://api.invalid')
+      jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'resuming' }, headers: {} })
+      const get = jest.spyOn(api, 'get').mockResolvedValue(read('running'))
+      return { get, sandbox: createSandbox('sbx', api) }
+    })()
+    await sandbox.resume({ timeoutSeconds: 10 })
+    expect(get.mock.calls[0]?.[1]).toMatchObject({ params: { wait: 'running' } })
+  })
+
+  it('stop waits for paused when it cancelled a pending resume', async () => {
+    const api = createHttpClient('http://api.invalid')
+    const post = jest.spyOn(api, 'post').mockResolvedValueOnce({ data: accepted, headers: {} }).mockResolvedValueOnce({ data: { id: 'sbx', status: 'paused' }, headers: {} })
+    let stopped = false
+    const get = jest.spyOn(api, 'get').mockImplementation(async () => stopped
+      ? read('paused', { version: 12, start_pending: false })
+      : read('paused', { version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }))
+    const sandbox = createSandbox('sbx', api)
+    // A resume whose wait ran out while the platform still held it.
+    await expect(sandbox.resume({ timeoutSeconds: 0.5 })).rejects.toBeInstanceOf(RequestTimeoutError)
+    stopped = true
+    expect(sandbox).toMatchObject({ startPending: true, startTimeoutAt: TIMEOUT_AT })
+    await sandbox.stop({ timeoutSeconds: 10 })
+    expect(post).toHaveBeenLastCalledWith('/sandboxes/sbx/stop')
+    expect(get).toHaveBeenLastCalledWith('/sandboxes/sbx', expect.objectContaining({ params: expect.objectContaining({ wait: 'paused' }) }))
+    expect(sandbox).toMatchObject({ state: 'paused', startPending: false, startTimeoutAt: undefined })
+  })
+
+  it('an ordinary stop still waits for stopped', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'stopping' }, headers: {} })
+    const get = jest.spyOn(api, 'get').mockResolvedValue(read('stopped'))
+    const sandbox = createSandbox('sbx', api)
+    await sandbox.stop({ timeoutSeconds: 10 })
+    expect(get).toHaveBeenLastCalledWith('/sandboxes/sbx', expect.objectContaining({ params: expect.objectContaining({ wait: 'stopped' }) }))
+  })
+
+  it.each([
+    ['a header-only hint', { code: 'SERVICE_UNAVAILABLE', message: 'no runner free' }, 10, 10_000],
+    ['a body hint over the header', { code: 'SERVICE_UNAVAILABLE', message: 'no runner free', retry_after_seconds: 3 }, 3, undefined],
+  ] as const)('a 503 exposes %s on retryAfterSeconds', async (_name, body, seconds, ms) => {
+    const api = await startFakeApi([{ status: 503, body, headers: { 'retry-after': '10' } }])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      const error: unknown = await client.v2.restart('sbx').catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(v2.ServiceUnavailableError)
+      expect(error).toMatchObject({ statusCode: 503, retryAfterSeconds: seconds })
+      expect((error as v2.DaytonaErrorV2).retryAfterMs).toBe(ms)
+      expect(api.requests).toHaveLength(1)
+    } finally {
+      await client.close()
+      await api.close()
+    }
   })
 })
 

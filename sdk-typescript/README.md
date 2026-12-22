@@ -1958,9 +1958,10 @@ The start after the stop waits for capacity like any start (see
 [Queued starts](#queued-starts-start-resume-restart)): `queueTimeoutSeconds`
 bounds it, a start no runner took in time throws `QueueTimeoutError`
 (`operation: 'restart'`) with the sandbox `stopped`, and `stop()` cancels it.
-When the API answers the restart with a `version`, the wait is one wait for
-`started` that ignores every state from before the restart; the steps below
-describe the wait against an API that does not.
+When the API answers the restart with a `version`, each step below ignores
+every observation from before the restart (so a `started` the first step sees
+is the restarted sandbox), a sandbox at rest with the start still pending
+keeps a step waiting, and one at rest with the start over ends the wait.
 How the wait ends:
 
 - A GPU sandbox that runs in a virtual machine reboots in place instead,
@@ -2312,22 +2313,29 @@ sandboxes, join another start, or wait out a stop or pause before submitting.
 The API decides whether start is allowed (currently a conflict for running or
 transitioning sandboxes); typed errors propagate unchanged, without a fallback.
 `create*()` (for `createFromBuild()`, only its sandbox submission, never the
-image build) retries explicit capacity refusals: HTTP 503
-with any code, or 429 except `LIMIT_EXCEEDED`. A body retry hint, then a
+image build), `start()` and `resume()` retry explicit capacity refusals: HTTP 503
+with any code (for a start or resume, the platform's "no runner free right
+now"), or 429 except `LIMIT_EXCEEDED`. A body retry hint, then a
 `Retry-After` header, takes precedence over fallback pauses of 1, 2, 4, 8,
 then at most 10 seconds. Other errors, including connection failures and HTTP
-500, are not retried. Creates retain the same idempotency key and body.
+500, are not retried. Creates retain the same idempotency key and body; a
+start or resume sends its `queueTimeoutSeconds` body on every attempt.
 The wait budget (default 60 seconds) bounds capacity retries. Only refused
 attempts and retry pauses reduce the readiness budget, not the accepted
 request's duration. Creates also subtract the server's reported hold.
-A create's zero wait disables retries and readiness. Above the timer maximum is unlimited.
+A create's zero wait disables retries and readiness; for start/resume, zero
+leaves both retries and readiness unlimited. Above the timer maximum is unlimited.
 The budget only admits attempts: an admitted POST keeps the same request timeout it would have without retries and its actual
 outcome, even if it finishes after the budget expires.
-`start()`, `resume()` and `restart()` do not retry: a refusal (such as
-`ServiceUnavailableError` (503) or `RateLimitError` (429)) is thrown at once
-with its retry hint (`retryAfterSeconds`), and you decide when to try again.
-They keep the full readiness budget after acceptance. The wait is the one
-[How waits work](#how-waits-work) describes. Against an API that answers
+A refusal that is not retried, or one past the budget, is thrown with its
+retry hint on `retryAfterSeconds` (the body's, else the `Retry-After`
+header's). `restart()` does not retry: a retry would restart the sandbox
+again. With no refusal, `start()` and `resume()` keep the full readiness
+budget after acceptance; otherwise they deduct only refused attempts and
+pauses, and the accepted answer arms the wait's version fence. The wait is the one
+[How waits work](#how-waits-work) describes; a resume that follows a
+version reads without holding for `running`, since the return to `paused`
+that ends a resume no runner took would not release such a hold. Against an API that answers
 without a `version`, a `started` the events stream already held before the
 request may predate it, so it ends the wait only once the snapshot of a fresh
 subscribe (or a live event) shows it, and `stopped` and `paused` are no
@@ -2363,7 +2371,8 @@ client's wait: when it runs out first the call throws `RequestTimeoutError`
 (`sandbox <id> is still waiting to start; it will start when capacity frees
 up, or call stop() to cancel`) and the start goes on. `stop()` cancels a
 pending start, resume or restart: the sandbox returns to its resting state
-with its data kept. Closing the client, abandoning a call or timing out its
+with its data kept, and when the API answers the stop with `paused` (a resume
+no runner had taken) `stop()` waits for `paused` instead of `stopped`. Closing the client, abandoning a call or timing out its
 wait never cancels anything server-side. There is no queue position or
 estimate.
 
@@ -2477,13 +2486,14 @@ Ordinary API requests are not retried: a 429 or 5xx response throws its
 error at once, and the only automatic retry of one is the single retry after a
 401 that refreshes the credential. Retry yourself where the operation is safe
 to repeat. A few specialised paths do retry on their own, within their own
-budget: sandbox creates (explicit capacity refusals, as described
-above; `start()`, `resume()` and `restart()` do not retry), build-context uploads (each part and the completion request, up to 3
+budget: sandbox creates/start/resume (explicit capacity refusals, as described
+above; `restart()` does not retry), build-context uploads (each part and the completion request, up to 3
 attempts each), process waits (a long poll cut by a connection
 failure or a client timeout), and the build-log followers and sandbox events
 stream (they reconnect). An error's `retryAfterSeconds` comes from the
-`retry_after_seconds` field of the error body; a bare `Retry-After` response
-header does not set it. A client-side timeout ends the SDK's wait, not the
+`retry_after_seconds` field of the error body; when the body gives no hint,
+a `Retry-After` response header sets it (and `retryAfterMs`, its value in
+milliseconds), so a header-only 503 still says when to try again. A client-side timeout ends the SDK's wait, not the
 work it started in the sandbox or on the platform.
 
 ```ts

@@ -2165,6 +2165,53 @@ describe('protocol fixture parity', () => {
       await hub.detach()
     })
 
+    test('batched confirming reads of several sandboxes keep the reports\' wake fields', async () => {
+      // The batch-wait items the server sends carry the version but not
+      // start_pending or last_error: at the reported status and version they
+      // confirm the timeout report, wake fields included.
+      const ids = [SANDBOX_ID, 'def-regiona', 'ghi-regiona']
+      const reportError = String(frame()['error'])
+      const api = mockAxios()
+      ;(api.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+        const item = (id: string) => ({ ...sandboxDetail(id, 'stopped'), version: 12, error: reportError })
+        if (url === '/sandboxes/batch-wait') return { data: { sandboxes: String(config?.params?.['ids'] ?? '').split(',').map(item) }, headers: {} }
+        return { data: item(decodeURIComponent(url.split('/').pop() ?? '')), headers: {} }
+      })
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      const waits = ids.map((id) => hub.wait(id, fenced(10), { timeout: 5_000 }).then(() => undefined, (e: unknown) => e))
+      await drain()
+      for (const id of ids) ws.inject(frame({ id }))
+      const errors = await Promise.all(waits)
+      for (const error of errors) expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect((api.get as jest.Mock).mock.calls.some(([url]) => url === '/sandboxes/batch-wait')).toBe(true)
+      await hub.detach()
+    })
+
+    test('a batched read without start_pending at an older version or another status keeps the wait going', async () => {
+      const api = mockAxios()
+      let reads = 0
+      ;(api.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+        reads++
+        // The first read lags behind the report (an older version); then the sandbox runs.
+        const item = (id: string) => reads === 1 ? { ...sandboxDetail(id, 'stopped'), version: 11 } : { ...sandboxDetail(id, 'running'), version: 13 }
+        if (url === '/sandboxes/batch-wait') return { data: { sandboxes: String(config?.params?.['ids'] ?? '').split(',').map(item) }, headers: {} }
+        return { data: item(SANDBOX_ID), headers: {} }
+      })
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 30_000 })
+      await drain()
+      ws.inject(frame())
+      await waitUntil(() => reads >= 1)
+      await drain()
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 13, error: null, start_pending: false })
+      await expect(wait).resolves.toMatchObject({ state: 'started' })
+      await hub.detach()
+    })
+
     test('a wait without a fence ignores the new fields: stopped is not terminal for a start', async () => {
       const fc = makeFakeConnector()
       const hub = makeHub(fc)

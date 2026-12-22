@@ -7,7 +7,7 @@ import type { AxiosError } from 'axios'
 import { CODE_STATUS } from '../codes.js'
 import { BodyBuffer, declaredLength } from '../bodyBuffer.js'
 import { JSON_MAX_DEPTH, nestedDeeperThan } from '../jsonDepth.js'
-import { rememberRetryAfter } from '../retryAfterHint.js'
+import { rememberRetryAfter, retryAfterHeaderMs } from '../retryAfterHint.js'
 import { enumerableSymbolKey } from '../symbolKeys.js'
 import type { KeyedObject } from '../symbolKeys.js'
 import type { ApiErrorCode, DaemonErrorCode, ErrorCode, GenericErrorCode, ProxyErrorCode, RouterErrorCode } from '../codes.js'
@@ -1150,9 +1150,19 @@ export function createAxiosDaytonaError(error: AxiosError): DaytonaError {
   return withRetryAfter(mapped, retryAfter)
 }
 
-/** `error` with its response's `Retry-After` header kept for the wait retries (readRetry.ts). */
+/**
+ * `error` with its response's `Retry-After` header kept for the wait retries
+ * (readRetry.ts), and on `retryAfterSeconds` / `retryAfterMs` when the body
+ * gave no hint (a body hint wins).
+ */
 function withRetryAfter(error: DaytonaError, header: unknown): DaytonaError {
   rememberRetryAfter(error, header)
+  const ms = retryAfterHeaderMs(error)
+  if (ms === undefined || error.retryAfterSeconds !== undefined || error.retryAfterMs !== undefined) return error
+  // SAFETY: the error was built just above and is not shared yet; its hint fields are plain data properties.
+  const hints = error as { retryAfterSeconds?: number; retryAfterMs?: number }
+  hints.retryAfterSeconds = Math.ceil(ms / 1000)
+  hints.retryAfterMs = ms
   return error
 }
 

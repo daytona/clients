@@ -678,6 +678,24 @@ function lagFree(read: WaitOutcome, report: WaitOutcome): boolean {
   return IRREVERSIBLE.has(read.state) || read.state === report.state
 }
 /**
+ * The confirming read `read` of `report`, as a wait judges it. A read shows
+ * no frame's `cause`: the report's carries over to the state it confirms.
+ * For a fenced wait, a read at the reported status and at least the report's
+ * version that says nothing of the wake (a batched read's item carries no
+ * `start_pending` or `last_error`) confirms the report's wake fields too.
+ */
+function confirmedWake(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, reportVersion: number): WaitOutcome {
+  if (read.rawState !== report.rawState) return read
+  let outcome = report.cause !== undefined && read.cause === undefined ? { ...read, cause: report.cause } : read
+  if (predicate.wake === undefined || report.startPending === undefined) return outcome
+  const fields = wakeFields(read)
+  if (fields.startPending !== undefined || fields.version === undefined || fields.version < reportVersion) return outcome
+  outcome = { ...outcome, startPending: report.startPending }
+  if (fields.lastError === undefined && report.lastError !== undefined) outcome = { ...outcome, lastError: report.lastError }
+  return outcome
+}
+
+/**
  * While a refuted report keeps repeating it is read again after these pauses
  * (each lengthened by 0-20%), then every `CONFIRM_REREAD_MAX_MS`: the first read may have been
  * answered before the platform committed the report, and a commit of a status
@@ -3744,7 +3762,7 @@ export class WaitHub {
           else if (reported === 'resolve') refuted = true
           continue
         }
-        refuted = this.judge(w, outcome, report) || refuted
+        refuted = this.judge(w, outcome, report, confirm.version) || refuted
       } catch (error) {
         // A read this wait's handle cannot take fails this wait only.
         this.failWaiter(w, error instanceof Error ? error : new ConnectionError(String(error), { cause: error }))
@@ -3754,9 +3772,8 @@ export class WaitHub {
   }
 
   /** Decide a wait by a confirming read; whether the read refuted the report for it (it waits on). */
-  private judge(w: Waiter, read: WaitOutcome, report: WaitOutcome): boolean {
-    // A read shows no frame's `cause`: the report's carries over to the state it confirms.
-    const outcome = report.cause !== undefined && read.cause === undefined && read.rawState === report.rawState ? { ...read, cause: report.cause } : read
+  private judge(w: Waiter, read: WaitOutcome, report: WaitOutcome, reportVersion: number): boolean {
+    const outcome = confirmedWake(w.predicate, read, report, reportVersion)
     const verdict = evaluate(w.predicate, outcome)
     if (verdict === 'resolve') {
       this.settle(w, outcome, verdict)
