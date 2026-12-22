@@ -994,7 +994,8 @@ export class Sandbox {
           const startPending = outcome.startPending ?? (outcome.state === 'started' ? false : undefined)
           if (startPending !== undefined) this.observed.startPending = startPending
           if (startPending === false) this.observed.startTimeoutAt = undefined
-          if (outcome.lastError !== undefined) this.observed.lastError = outcome.lastError
+          // A frame's explicit null clears it; a frame without the field keeps it.
+          if (outcome.lastError !== undefined || outcome.lastErrorSent === true) this.observed.lastError = outcome.lastError
         },
         adopt: (detail) => { this.adoptBatchItem(detail) },
         adoptRead: (detail) => { this.adoptRead(detail) },

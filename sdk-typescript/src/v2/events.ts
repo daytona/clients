@@ -944,6 +944,8 @@ export interface WaitOutcome {
   readonly startPending?: boolean
   /** A frame's `last_error`, when it carried one (a read's is on `detail`). */
   readonly lastError?: string
+  /** The frame carried `last_error`: with no `lastError`, a null that clears it. */
+  readonly lastErrorSent?: boolean
   /** An event frame's `cause`, when it carried one. */
   readonly cause?: string
   /** The sandbox version a handle's own read showed (a frame's is the hub's; a batched read's is on `detail`). */
@@ -951,7 +953,7 @@ export interface WaitOutcome {
 }
 
 /** The wake fields a frame carried, held with its state. */
-type FrameWakeFields = Pick<WaitOutcome, 'startPending' | 'lastError' | 'cause'>
+type FrameWakeFields = Pick<WaitOutcome, 'startPending' | 'lastError' | 'lastErrorSent' | 'cause'>
 
 /** What a batched read holds for: the query key and the wire status, or none for an unheld read. */
 export type ReadQuery = readonly ['wait' | 'wait_exact', string] | undefined
@@ -966,9 +968,11 @@ function withWakeFields(outcome: WaitOutcome, fields: FrameWakeFields | undefine
 
 /** The wake fields a frame carries, each only when well-formed (unknown fields and values are ignored). */
 function frameWakeFields(frame: Record<string, unknown>): FrameWakeFields | undefined {
-  const fields: { startPending?: boolean; lastError?: string; cause?: string } = {}
+  const fields: { startPending?: boolean; lastError?: string; lastErrorSent?: boolean; cause?: string } = {}
   if (typeof frame['start_pending'] === 'boolean') fields.startPending = frame['start_pending']
-  if (typeof frame['last_error'] === 'string' && frame['last_error'] !== '') fields.lastError = frame['last_error']
+  const lastError = frame['last_error']
+  if (typeof lastError === 'string') fields.lastError = lastError
+  if (typeof lastError === 'string' || lastError === null) fields.lastErrorSent = true
   if (typeof frame['cause'] === 'string' && frame['cause'] !== '') fields.cause = frame['cause']
   return Object.keys(fields).length === 0 ? undefined : fields
 }

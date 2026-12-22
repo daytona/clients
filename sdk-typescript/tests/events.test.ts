@@ -2132,6 +2132,22 @@ describe('protocol fixture parity', () => {
       await hub.detach()
     })
 
+    test('a null last_error is sent (a clear); a frame without the field sends none', async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc)
+      const ws = fc.prepare()
+      const observed: WaitOutcome[] = []
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5_000, onObserved: (o) => { observed.push(o) } })
+      await drain()
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'starting', version: 11, error: null })
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 12, error: null, start_pending: false, last_error: null })
+      await expect(wait).resolves.toMatchObject({ state: 'started' })
+      expect(observed[0]).not.toHaveProperty('lastErrorSent')
+      expect(observed[1]).toMatchObject({ state: 'started', lastErrorSent: true })
+      expect(observed[1]?.lastError).toBeUndefined()
+      await hub.detach()
+    })
+
     test('a snapshot older than the fence decides nothing; a later running does', async () => {
       const fc = makeFakeConnector()
       const hub = makeHub(fc)

@@ -185,6 +185,29 @@ describe('start, resume and restart: the wake wait', () => {
     expect(sandbox).toMatchObject({ state: status, startPending: false, lastError: 'QUEUE_TIMEOUT', rawLastError: 'QUEUE_TIMEOUT', startTimeoutAt: undefined })
   })
 
+  it.each([
+    ['a null last_error clears', { lastErrorSent: true }, undefined],
+    ['a frame without last_error keeps', {}, 'QUEUE_TIMEOUT'],
+  ] as const)('%s the cached last error of the handle', async (_kind, wake, expected) => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'starting' }, headers: {} })
+    const frames: WaitOutcome[] = [
+      { state: 'stopped', rawState: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT', lastErrorSent: true },
+      { state: 'started', rawState: 'running', ...wake },
+    ]
+    const hub = {
+      closed: false,
+      enabled: true,
+      wait: async (_id: string, _predicate: unknown, options: { onObserved?: (o: WaitOutcome) => void }) => {
+        for (const frame of frames) options.onObserved?.(frame)
+        return frames[frames.length - 1]
+      },
+    } as unknown as WaitHub
+    const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await sandbox.start({ timeoutSeconds: 10 })
+    expect(sandbox.rawLastError).toBe(expected)
+  })
+
   it('throws SandboxTerminalStateError with the error text when the start ended for another reason', async () => {
     const { sandbox } = sandboxWith(accepted, [
       read('stopped', { version: 11, start_pending: false, error: 'the start was cancelled' }),
