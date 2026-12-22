@@ -401,10 +401,13 @@ class AsyncSandbox:
         wire_timestamps: Union[Mapping[str, str], _Unset] = _UNSET,
         start_pending: Union[Optional[bool], _Unset] = _UNSET,
         raw_last_error: Union[Optional[str], _Unset] = _UNSET,
+        start_timeout_at: Union[Optional[datetime], _Unset] = _UNSET,
         version: Union[Optional[int], _Unset] = _UNSET,
     ) -> None:
         """Replace observed metadata fields (internal: the SDK's own reads)."""
         info = self._info
+        if not isinstance(start_timeout_at, _Unset):
+            info = dataclasses.replace(info, start_timeout_at=start_timeout_at)
         if not isinstance(start_pending, _Unset):
             info = dataclasses.replace(info, start_pending=start_pending)
         if not isinstance(raw_last_error, _Unset):
@@ -1449,6 +1452,9 @@ class AsyncSandbox:
         def _on_observed(outcome: WaitOutcome) -> None:
             nonlocal last_read, full_read, observed
             observed = outcome
+            if wake_version is not None and outcome.version is not None and outcome.version < wake_version:
+                # From before the start was accepted: the handle keeps the newer state.
+                return
             if outcome.detail is not None:
                 if outcome.full_read:
                     full_read = self._adopt_read(outcome.detail)
@@ -1466,6 +1472,11 @@ class AsyncSandbox:
                 # A frame that carries the start's fields says both: an absent
                 # one is false (pending) or none (last error).
                 self._update(start_pending=bool(outcome.start_pending), raw_last_error=outcome.last_error)
+            elif outcome.state == "started":
+                # A running sandbox has no pending start, whether or not the frame says so.
+                self._update(start_pending=False)
+            if self._info.start_pending is False:
+                self._update(start_timeout_at=None)
 
         def _read_query() -> Optional[tuple[str, str]]:
             if wait_target is None:
@@ -1651,6 +1662,7 @@ class AsyncSandbox:
                 )
             )
             poll_started = _clock.monotonic()
+            before = self._info
             try:
                 await self._refresh_data_within(
                     timeout=None if remaining_timeout is None else wait_timeout_ms / 1000,
@@ -1668,6 +1680,10 @@ class AsyncSandbox:
                 raise
             retry.succeeded()
             fresh = True
+            if wake_version is not None and self._info.version is not None and self._info.version < wake_version:
+                # A read from before the start was accepted: ignored, and the
+                # handle keeps the newer state.
+                self._info = before
             if self._judge_poll(predicate):
                 return
             pause = spacing.observe(self.raw_state or self.state, _clock.monotonic() - poll_started)
@@ -2101,6 +2117,14 @@ class AsyncSandbox:
     ) -> None:
         """The wait after an accepted start, resume or restart (fenced by the
         version the server answered with, when it did)."""
+        if wake.version is not None:
+            # The accepted start replaces the last one's outcome on the handle.
+            self._update(
+                start_pending=True if wake.start_pending is None else wake.start_pending,
+                start_timeout_at=None if wake.start_pending is False else wake.start_timeout_at,
+                raw_last_error=None,
+                version=max(wake.version, self._info.version or 0),
+            )
         try:
             await self._wait_for_state(
                 states,
@@ -3721,6 +3745,7 @@ class _WakeAccepted:
 
     version: Optional[int] = None
     start_timeout_at: Optional[datetime] = None
+    start_pending: Optional[bool] = None
 
 
 def _wake_accepted(payload: TransportPayload) -> _WakeAccepted:
@@ -3730,9 +3755,11 @@ def _wake_accepted(payload: TransportPayload) -> _WakeAccepted:
         return _WakeAccepted()
     version = payload.get("version")
     deadline = payload.get("start_timeout_at")
+    pending = payload.get("start_pending")
     return _WakeAccepted(
-        version=version if isinstance(version, int) and not isinstance(version, bool) else None,
+        version=version if isinstance(version, int) and not isinstance(version, bool) and version >= 0 else None,
         start_timeout_at=parse_timestamp(deadline) if rfc3339_timestamp(deadline) else None,
+        start_pending=pending if isinstance(pending, bool) else None,
     )
 
 

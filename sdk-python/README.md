@@ -331,7 +331,8 @@ use a new key (for example in another region) or delete the sandbox first.
 ### Waiting for capacity
 
 Creates, starts, resumes and restarts are accepted even when no runner has
-room right now; they wait for one. A create's answer with status `queued` is
+room right now, and wait for one (unless your organization turned queueing
+off, or a limit refuses the request: see the end of this section). A create's answer with status `queued` is
 normal. Each kind of request has a server-side budget for that wait, one day
 by default: `create_timeout_seconds` on every `create*()` (and on
 `images.build()`, for the build's wait for a builder) and `queue_timeout_seconds`
@@ -357,8 +358,12 @@ create (it deletes the sandbox) and `stop()` for a start, resume or restart (it
 keeps the sandbox and its data; `delete()` would delete them).
 
 To fail fast, for example to try another region instead of waiting, pass a
-short budget (`create_timeout_seconds=30`, `queue_timeout_seconds=30`) and catch
-`QueueTimeoutError`. `LimitExceededError` (429 `LIMIT_EXCEEDED`) is never
+short budget (`create_timeout_seconds=30` on a sandbox create,
+`queue_timeout_seconds=30` on a start) and catch `QueueTimeoutError`. An image
+build that no builder started in time is different: the image ends `failed`
+with `error == "queue_timed_out"`, and `create_from_build()` raises
+`ImageBuildTimeoutError` with `reason == "queue_timed_out"`.
+`LimitExceededError` (429 `LIMIT_EXCEEDED`) is never
 retried; its `limit` names the limit reached, today the organization's running
 quota. Once queueing of work above the running quota is enabled for your
 organization, it is returned only when the queued backlog

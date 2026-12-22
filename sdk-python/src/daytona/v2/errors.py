@@ -381,13 +381,18 @@ class QueueTimeoutError(SandboxTerminalStateError, _shared.DaytonaTimeoutError):
         operation: Optional[str] = None,
         timeout_at: Optional[datetime] = None,
     ) -> None:
-        super().__init__(sandbox_id, state, raw_state=raw_state, reason=reason, operation=operation)
         if operation in (None, "", "create") and state == "error":
             message = f"create of sandbox {sandbox_id} timed out in the queue (queue_timed_out)"
         else:
             message = f"{operation or 'start'} of sandbox {sandbox_id} timed out in the queue; the sandbox is {state}"
-        self.message = message
-        self.args = (message,)
+        # The message is its own, not SandboxTerminalStateError's: build the
+        # conflict directly and set the inherited fields.
+        ConflictError.__init__(self, message, status_code=409, code="CONFLICT", source="SDK")
+        self.sandbox_id: str = sandbox_id
+        self.state: SandboxState = state
+        self.raw_state: Optional[str] = raw_state
+        self.reason: Optional[str] = reason or None
+        self.operation: Optional[str] = operation or None
         self.timeout_at: Optional[datetime] = timeout_at
 
 

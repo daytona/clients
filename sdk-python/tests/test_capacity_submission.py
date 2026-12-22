@@ -22,6 +22,7 @@ from daytona.v2 import (
     ConnectionError,
     DaytonaError,
     ImageBuilder,
+    RateLimitError,
     SandboxCreateConnectionError,
     SandboxCreateRequestTimeoutError,
     ServiceUnavailableError,
@@ -94,6 +95,8 @@ async def test_lifecycle_raises_a_capacity_refusal_unretried(
     assert raised.value.retry_after_seconds == refusal.json()["retry_after_seconds"]
     if refusal.status_code == 503:
         assert isinstance(raised.value, ServiceUnavailableError)
+    else:
+        assert isinstance(raised.value, RateLimitError)
     assert route.call_count == 1
     assert clock.delays == []
 

@@ -512,3 +512,83 @@ def test_limits_from_a_server_without_queued_work_read_it_as_absent() -> None:
 
     assert limits.sandboxes.queued is None
     assert limits.sandboxes.concurrent.usage == 2
+
+
+# ---------------------------------------------------------------------------
+# The handle during a fenced wake
+# ---------------------------------------------------------------------------
+
+
+async def test_an_accepted_wake_shows_on_the_handle_even_when_nothing_is_observed() -> None:
+    # Given a handle that still holds the previous start's queue timeout.
+    api = _Api(
+        {
+            "id": "sbx",
+            "status": "assigned",
+            "version": 11,
+            "start_pending": True,
+            "start_timeout_at": _DEADLINE,
+        }
+    )
+    sandbox = _sandbox(api, _ScriptedHub())
+    sandbox._update(start_pending=False, raw_last_error="QUEUE_TIMEOUT")
+
+    with pytest.raises(RequestTimeoutError):
+        await sandbox.start(timeout=30)
+
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+    assert sandbox.last_error is None
+
+
+async def test_an_observation_from_before_the_wake_leaves_the_handle_alone() -> None:
+    api = _Api({"id": "sbx", "status": "assigned", "version": 11, "start_pending": True})
+    sandbox = _sandbox(api, _ScriptedHub(_frame("stopped", 8, **_TIMED_OUT)))
+
+    with pytest.raises(RequestTimeoutError):
+        await sandbox.start(timeout=30)
+
+    assert sandbox.start_pending is True
+    assert sandbox.last_error is None
+    assert sandbox.error is None
+
+
+async def test_a_stale_poll_read_leaves_the_handle_alone() -> None:
+    api = _Api(
+        {"id": "sbx", "status": "assigned", "version": 11, "start_pending": True},
+        reads=[
+            _detail("stopped", version=8, start_pending=False, last_error="QUEUE_TIMEOUT", error="old"),
+            _detail("running", version=12, start_pending=False),
+        ],
+    )
+    sandbox = _sandbox(api, None)
+    seen: list[tuple[object, object]] = []
+    real = sandbox._judge_poll
+
+    def judge(predicate: _TargetPredicate) -> bool:
+        seen.append((sandbox.raw_state, sandbox.raw_last_error))
+        return real(predicate)
+
+    sandbox._judge_poll = judge  # type: ignore[method-assign]
+    await sandbox.start(timeout=30)
+
+    assert seen[0] == ("stopped", None)
+    assert sandbox.state == "started"
+
+
+async def test_a_started_frame_without_the_wake_fields_clears_start_pending() -> None:
+    api = _Api(
+        {
+            "id": "sbx",
+            "status": "assigned",
+            "version": 11,
+            "start_pending": True,
+            "start_timeout_at": _DEADLINE,
+        }
+    )
+    sandbox = _sandbox(api, _ScriptedHub(_frame("running", 12)))
+
+    await sandbox.start(timeout=30)
+
+    assert sandbox.start_pending is False
+    assert sandbox.start_timeout_at is None

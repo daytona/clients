@@ -710,6 +710,8 @@ def _add_create_timeout(body: JsonObject, create_timeout_seconds: object) -> Non
             "BAD_REQUEST",
             "SDK",
         )
+    if create_timeout_seconds == 0:
+        raise create_error("create_timeout_seconds must not be 0", 400, "BAD_REQUEST", "SDK")
     body["create_timeout_seconds"] = create_timeout_seconds
 
 
