@@ -6,10 +6,11 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"math"
+	"math/big"
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	gen "github.com/daytona/clients/cli/gen/api"
@@ -218,19 +219,34 @@ func reservationDryRun(cmd *cobra.Command, a *app.App, home *api.Client, body in
 	if entry.Price != nil {
 		period := entry.Price.PeriodCents
 		hours := entry.Price.PeriodSeconds / 3600
-		total := period * int64(count)
+		total := period
+		if macPeriods := periods * int64(count); macPeriods > 1 {
+			total = macTimeCents(entry.Price.CentsPerHour, macPeriods*entry.Price.PeriodSeconds)
+		}
 		result.PeriodCents, result.TotalCents = &period, &total
 		scope := "the first period"
 		if periods != 1 {
 			scope = fmt.Sprintf("%d periods", periods)
-			// A multi-period purchase prices its full duration in one charge per Mac.
-			// Multiplying the already-rounded period price would round each period.
-			total = int64(math.Ceil(float64(hours*periods)*entry.Price.CentsPerHour)) * int64(count)
 		}
 		text = fmt.Sprintf("would reserve %d x %s in %s: %s per Mac per %d h, %s for %s; %d available now",
 			count, modelID, slug, formatCents(period), hours, formatCents(total), scope, result.Available)
 	}
 	return a.Printer().Raw(text, result)
+}
+
+// macTimeCents is the balance that macSeconds of Mac time needs, as
+// MacPrice.cents_per_hour in contract/api-openapi.json defines it: the rate
+// times the total Mac-hours, rounded up once to a whole cent. It multiplies
+// the rate's decimal digits, because the float64 product 1.1 * 720 is just
+// above 792 and would round up to 793.
+func macTimeCents(centsPerHour float64, macSeconds int64) int64 {
+	total, _ := new(big.Rat).SetString(strconv.FormatFloat(centsPerHour, 'f', -1, 64))
+	total.Mul(total, big.NewRat(macSeconds, 3600))
+	cents, rest := new(big.Int).QuoRem(total.Num(), total.Denom(), new(big.Int))
+	if rest.Sign() > 0 {
+		cents.Add(cents, big.NewInt(1))
+	}
+	return cents.Int64()
 }
 
 // reservationRegion resolves the purchase region: the --region flag, then the
