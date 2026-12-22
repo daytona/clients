@@ -669,11 +669,11 @@ TypeScript: v2 actions accept request objects instead of positional arguments
 | --- | --- | --- |
 | `sandbox.computer_use.mouse.get_position(...)` | `{sandbox}.computer_use.mouse.position()` | differs; Returns a ComputerUsePoint dataclass with required x and y; request_timeout is no longer accepted |
 | `sandbox.computer_use.mouse.move(...)` | `{sandbox}.computer_use.mouse.move(x=x, y=y)` | differs; Coordinates become keyword-only and request_timeout is removed; Returns a ComputerUsePoint dataclass |
-| `sandbox.computer_use.mouse.down(...)` | `{sandbox}.computer_use.mouse.down(x=x, y=y, button=button)` | differs; Arguments become keyword-only and request_timeout is removed; Returns a ComputerUsePoint dataclass |
-| `sandbox.computer_use.mouse.up(...)` | `{sandbox}.computer_use.mouse.up(x=x, y=y, button=button)` | differs; Arguments become keyword-only and request_timeout is removed; Returns a ComputerUsePoint dataclass |
-| `sandbox.computer_use.mouse.click(...)` | `{sandbox}.computer_use.mouse.click(x=x, y=y, button=button, double=double, clicks=clicks, modifiers=modifiers)` | differs; Arguments become keyword-only and request_timeout is removed; Modifier types are restricted to ctrl, alt, shift and cmd; Returns a ComputerUsePoint dataclass |
+| `sandbox.computer_use.mouse.down(...)` | `{sandbox}.computer_use.mouse.down(button=button, x=x, y=y)` | differs; Arguments become keyword-only and request_timeout is removed; Returns a ComputerUsePoint dataclass |
+| `sandbox.computer_use.mouse.up(...)` | `{sandbox}.computer_use.mouse.up(button=button, x=x, y=y)` | differs; Arguments become keyword-only and request_timeout is removed; Returns a ComputerUsePoint dataclass |
+| `sandbox.computer_use.mouse.click(...)` | `{sandbox}.computer_use.mouse.click(x=x, y=y, button=button, double=double, clicks=clicks, modifiers=modifiers)` | differs; Arguments become keyword-only and request_timeout is removed; clicks (1 to 10) takes precedence over double; Modifier types are restricted to ctrl, alt, shift and cmd; Returns a ComputerUsePoint dataclass |
 | `sandbox.computer_use.mouse.drag(...)` | `{sandbox}.computer_use.mouse.drag(start_x=start_x, start_y=start_y, end_x=end_x, end_y=end_y, button=button, modifiers=modifiers)` | differs; Arguments become keyword-only and request_timeout is removed; Modifier types are restricted to ctrl, alt, shift and cmd; Returns a ComputerUsePoint dataclass |
-| `sandbox.computer_use.mouse.scroll(...)` | `{sandbox}.computer_use.mouse.scroll(x=x, y=y, direction=direction, amount=amount, modifiers=modifiers)` | differs; Arguments become keyword-only and request_timeout is removed; Modifier types are restricted to ctrl, alt, shift and cmd; Returns a result object with success instead of bool |
+| `sandbox.computer_use.mouse.scroll(...)` | `{sandbox}.computer_use.mouse.scroll(x=x, y=y, direction=direction, amount=amount, modifiers=modifiers)` | differs; Arguments become keyword-only and request_timeout is removed; direction accepts up, down, left and right; Modifier types are restricted to ctrl, alt, shift and cmd; Returns a result object with success instead of bool |
 
 ### TypeScript
 
@@ -681,11 +681,11 @@ TypeScript: v2 actions accept request objects instead of positional arguments
 | --- | --- | --- |
 | `sandbox.computerUse.mouse.getPosition(...)` | `{sandbox}.computerUse.mouse.position()` | differs; Returns required x and y fields instead of optional coordinates |
 | `sandbox.computerUse.mouse.move(...)` | `{sandbox}.computerUse.mouse.move({ x, y })` | differs; Coordinates move into a request object; Returned coordinates are required |
-| `sandbox.computerUse.mouse.down(...)` | `{sandbox}.computerUse.mouse.down({ x, y, button })` | differs; Arguments move into a request object; button is optional and defaults to 'left'; Returned coordinates are required |
-| `sandbox.computerUse.mouse.up(...)` | `{sandbox}.computerUse.mouse.up({ x, y, button })` | differs; Arguments move into a request object; button is optional and defaults to 'left'; Returned coordinates are required |
-| `sandbox.computerUse.mouse.click(...)` | `{sandbox}.computerUse.mouse.click({ x, y, button, double, clicks, modifiers })` | differs; Arguments move into a request object; Modifier types are restricted to ctrl, alt, shift and cmd; Returned coordinates are required |
+| `sandbox.computerUse.mouse.down(...)` | `{sandbox}.computerUse.mouse.down({ button: button, x, y })` | differs; Arguments move into a request object; button is optional and defaults to 'left'; Returned coordinates are required |
+| `sandbox.computerUse.mouse.up(...)` | `{sandbox}.computerUse.mouse.up({ button: button, x, y })` | differs; Arguments move into a request object; button is optional and defaults to 'left'; Returned coordinates are required |
+| `sandbox.computerUse.mouse.click(...)` | `{sandbox}.computerUse.mouse.click({ x, y, button, double, clicks, modifiers })` | differs; Arguments move into a request object; clicks (1 to 10) takes precedence over double; Modifier types are restricted to ctrl, alt, shift and cmd; Returned coordinates are required |
 | `sandbox.computerUse.mouse.drag(...)` | `{sandbox}.computerUse.mouse.drag({ startX, startY, endX, endY, button, modifiers })` | differs; Arguments move into a request object; button is optional and defaults to 'left'; Modifier types are restricted to ctrl, alt, shift and cmd; Returned coordinates are required |
-| `sandbox.computerUse.mouse.scroll(...)` | `{sandbox}.computerUse.mouse.scroll({ x, y, direction, amount, modifiers })` | differs; Arguments move into a request object; Modifier types are restricted to ctrl, alt, shift and cmd; Returns an object with success instead of boolean |
+| `sandbox.computerUse.mouse.scroll(...)` | `{sandbox}.computerUse.mouse.scroll({ x, y, direction, amount, modifiers })` | differs; Arguments move into a request object; direction accepts up, down, left and right; Modifier types are restricted to ctrl, alt, shift and cmd; Returns an object with success instead of boolean |
 
 <a id="sandbox-computer-use-keyboard"></a>
 ## `sandbox.computer_use.keyboard` / `sandbox.computerUse.keyboard`

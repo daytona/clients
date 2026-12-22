@@ -57,7 +57,8 @@ type ComputerUseClickOptions struct {
 	Double bool `json:"double,omitempty"`
 	// Clicks is the number of clicks, 1 to 10, and wins over Double; zero leaves it to Double.
 	Clicks int `json:"clicks,omitempty"`
-	// Modifiers are held for the clicks and released afterwards; empty holds none.
+	// Modifiers are held for the clicks and released afterwards, except one already held
+	// by Keyboard().Down; empty holds none.
 	Modifiers []ComputerUseKeyboardModifier `json:"modifiers,omitempty"`
 }
 
@@ -81,7 +82,8 @@ type ComputerUseDrag struct {
 type ComputerUseDragOptions struct {
 	// Button defaults to left.
 	Button ComputerUseMouseButton
-	// Modifiers are held for the drag and released afterwards; empty holds none.
+	// Modifiers are held for the drag and released afterwards, except one already held
+	// by Keyboard().Down; empty holds none.
 	Modifiers []ComputerUseKeyboardModifier
 }
 
@@ -97,7 +99,8 @@ type ComputerUseScroll struct {
 type ComputerUseScrollOptions struct {
 	// Amount is the scroll amount; nil uses the server default.
 	Amount *int
-	// Modifiers are held for the scroll and released afterwards; empty holds none.
+	// Modifiers are held for the scroll and released afterwards, except one already held
+	// by Keyboard().Down; empty holds none.
 	Modifiers []ComputerUseKeyboardModifier
 }
 

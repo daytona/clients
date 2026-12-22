@@ -228,7 +228,7 @@ export class MouseService {
     return mapComputerUsePoint(await this.transport.post<toolbox.ComputerUsePoint>('/computeruse/mouse/move', request satisfies toolbox.ComputerUseMouseMoveRequest))
   }
 
-  /** Clicks at `x`, `y`: `clicks` (1 to 10) wins over `double`, and `modifiers` are held for the clicks. */
+  /** Clicks at `x`, `y`: `clicks` (1 to 10) wins over `double`, and `modifiers` are held for the clicks (see {@link ComputerUseMouseClickRequest}). */
   public async click(request: ComputerUseMouseClickRequest): Promise<ComputerUsePoint> {
     request = snapshotOptions('ComputerUseMouseClickRequest', request, MOUSE_CLICK_KEYS) ?? request
     return mapComputerUsePoint(await this.transport.post<toolbox.ComputerUsePoint>('/computeruse/mouse/click', request satisfies toolbox.ComputerUseMouseClickRequest))

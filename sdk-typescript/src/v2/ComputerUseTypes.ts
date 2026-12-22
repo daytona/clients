@@ -220,7 +220,7 @@ export interface ComputerUseMouseClickRequest extends ComputerUsePoint {
   readonly double?: boolean
   /** Number of clicks, 1 to 10; wins over `double`. */
   readonly clicks?: number
-  /** Held for the clicks and released afterwards. */
+  /** Held for the clicks and released afterwards, except one already held by `keyboard.down()`. */
   readonly modifiers?: ComputerUseKeyboardModifier[]
 }
 
@@ -239,7 +239,7 @@ export interface ComputerUseMouseDragRequest {
   readonly endY: number
   /** Default `'left'`. */
   readonly button?: ComputerUseMouseButton
-  /** Held for the drag and released afterwards. */
+  /** Held for the drag and released afterwards, except one already held by `keyboard.down()`. */
   readonly modifiers?: ComputerUseKeyboardModifier[]
 }
 
@@ -247,7 +247,7 @@ export interface ComputerUseMouseScrollRequest extends ComputerUsePoint {
   /** `'up'` / `'down'`, or `'left'` / `'right'` to scroll horizontally. */
   readonly direction: ComputerUseScrollDirection
   readonly amount?: number
-  /** Held for the scroll and released afterwards. */
+  /** Held for the scroll and released afterwards, except one already held by `keyboard.down()`. */
   readonly modifiers?: ComputerUseKeyboardModifier[]
 }
 

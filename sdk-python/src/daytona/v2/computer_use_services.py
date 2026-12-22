@@ -173,7 +173,7 @@ class AsyncMouseService:
         """Click at ``x``, ``y``.
 
         ``clicks`` (1 to 10) wins over ``double``; ``modifiers`` are held for the
-        clicks and released afterwards.
+        clicks and released afterwards, except one already held by ``keyboard.down()``.
         """
         body = computer_use_params(x=x, y=y, button=button, double=double, clicks=clicks)
         if modifiers is not None:
@@ -241,7 +241,8 @@ class AsyncMouseService:
         button: ComputerUseMouseButton | None = None,
         modifiers: Sequence[ComputerUseKeyboardModifier] | None = None,
     ) -> ComputerUsePoint:
-        """Drag from the start point to the end point; ``modifiers`` are held for the drag."""
+        """Drag from the start point to the end point; ``modifiers`` are held for the drag
+        and released afterwards, except one already held by ``keyboard.down()``."""
         body = computer_use_params(startX=start_x, startY=start_y, endX=end_x, endY=end_y, button=button)
         if modifiers is not None:
             body["modifiers"] = list(modifiers)
@@ -262,7 +263,8 @@ class AsyncMouseService:
     ) -> ComputerUseScrollResponse:
         """Scroll at ``x``, ``y``: ``up`` / ``down``, or ``left`` / ``right`` horizontally.
 
-        ``modifiers`` are held for the scroll.
+        ``modifiers`` are held for the scroll and released afterwards, except one already
+        held by ``keyboard.down()``.
         """
         body = computer_use_params(x=x, y=y, direction=direction, amount=amount)
         if modifiers is not None:

@@ -3208,8 +3208,8 @@
         "ts": "down"
       },
       "v2": {
-        "py": "{sandbox}.computer_use.mouse.down(x=x, y=y, button=button)",
-        "ts": "{sandbox}.computerUse.mouse.down({ x, y, button })"
+        "py": "{sandbox}.computer_use.mouse.down([[button@2|button=$, ]][[x@0|x=$]][[y@1|, y=$]])",
+        "ts": "{sandbox}.computerUse.mouse.down({ [[button@2|button: $, ]][[x@0|x: $]][[y@1|, y: $]] })"
       },
       "category": "differs",
       "notes": {
@@ -3233,8 +3233,8 @@
         "ts": "up"
       },
       "v2": {
-        "py": "{sandbox}.computer_use.mouse.up(x=x, y=y, button=button)",
-        "ts": "{sandbox}.computerUse.mouse.up({ x, y, button })"
+        "py": "{sandbox}.computer_use.mouse.up([[button@2|button=$, ]][[x@0|x=$]][[y@1|, y=$]])",
+        "ts": "{sandbox}.computerUse.mouse.up({ [[button@2|button: $, ]][[x@0|x: $]][[y@1|, y: $]] })"
       },
       "category": "differs",
       "notes": {
@@ -3258,18 +3258,20 @@
         "ts": "click"
       },
       "v2": {
-        "py": "{sandbox}.computer_use.mouse.click(x=x, y=y, button=button, double=double, clicks=clicks, modifiers=modifiers)",
-        "ts": "{sandbox}.computerUse.mouse.click({ x, y, button, double, clicks, modifiers })"
+        "py": "{sandbox}.computer_use.mouse.click([[x@0!|x=$]], [[y@1!|y=$]][[button@2|, button=$]][[double@3|, double=$]][[clicks@5|, clicks=$]][[modifiers@6|, modifiers=$]])",
+        "ts": "{sandbox}.computerUse.mouse.click({ [[x@0!|x: $]], [[y@1!|y: $]][[button@2|, button: $]][[double@3|, double: $]][[clicks@4|, clicks: $]][[modifiers@5|, modifiers: $]] })"
       },
       "category": "differs",
       "notes": {
         "py": [
           "Arguments become keyword-only and request_timeout is removed",
+          "clicks (1 to 10) takes precedence over double",
           "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returns a ComputerUsePoint dataclass"
         ],
         "ts": [
           "Arguments move into a request object",
+          "clicks (1 to 10) takes precedence over double",
           "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returned coordinates are required"
         ]
@@ -3285,8 +3287,8 @@
         "ts": "drag"
       },
       "v2": {
-        "py": "{sandbox}.computer_use.mouse.drag(start_x=start_x, start_y=start_y, end_x=end_x, end_y=end_y, button=button, modifiers=modifiers)",
-        "ts": "{sandbox}.computerUse.mouse.drag({ startX, startY, endX, endY, button, modifiers })"
+        "py": "{sandbox}.computer_use.mouse.drag([[start_x@0!|start_x=$]], [[start_y@1!|start_y=$]], [[end_x@2!|end_x=$]], [[end_y@3!|end_y=$]][[button@4|, button=$]][[modifiers@6|, modifiers=$]])",
+        "ts": "{sandbox}.computerUse.mouse.drag({ [[startX@0!|startX: $]], [[startY@1!|startY: $]], [[endX@2!|endX: $]], [[endY@3!|endY: $]][[button@4|, button: $]][[modifiers@5|, modifiers: $]] })"
       },
       "category": "differs",
       "notes": {
@@ -3312,18 +3314,20 @@
         "ts": "scroll"
       },
       "v2": {
-        "py": "{sandbox}.computer_use.mouse.scroll(x=x, y=y, direction=direction, amount=amount, modifiers=modifiers)",
-        "ts": "{sandbox}.computerUse.mouse.scroll({ x, y, direction, amount, modifiers })"
+        "py": "{sandbox}.computer_use.mouse.scroll([[x@0!|x=$]], [[y@1!|y=$]], [[direction@2!|direction=$]][[amount@3|, amount=$]][[modifiers@5|, modifiers=$]])",
+        "ts": "{sandbox}.computerUse.mouse.scroll({ [[x@0!|x: $]], [[y@1!|y: $]], [[direction@2!|direction: $]][[amount@3|, amount: $]][[modifiers@4|, modifiers: $]] })"
       },
       "category": "differs",
       "notes": {
         "py": [
           "Arguments become keyword-only and request_timeout is removed",
+          "direction accepts up, down, left and right",
           "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returns a result object with success instead of bool"
         ],
         "ts": [
           "Arguments move into a request object",
+          "direction accepts up, down, left and right",
           "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returns an object with success instead of boolean"
         ]

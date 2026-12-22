@@ -36,6 +36,15 @@ it.each([
   ['box.computerUse.keyboard.type(String(budget), budget + 5)', 'sandbox.computerUse.keyboard.type', 'box.computerUse.keyboard.type({ text: String(budget), delaySeconds: (budget + 5) === undefined ? undefined : (budget + 5) / 1000 })'],
   ["box.computerUse.keyboard.press('a', ['ctrl'])", 'sandbox.computerUse.keyboard.press', "box.computerUse.keyboard.key({ key: 'a', modifiers: ['ctrl'] })"],
   ["box.computerUse.keyboard.hotkey('ctrl+c')", 'sandbox.computerUse.keyboard.hotkey', "box.computerUse.keyboard.hotkey({ keys: 'ctrl+c' })"],
+  ["box.computerUse.keyboard.down('shift')", 'sandbox.computerUse.keyboard.down', "box.computerUse.keyboard.down({ key: 'shift' })"],
+  // Mouse calls name only the arguments the call passed, by their own source.
+  ['box.computerUse.mouse.down()', 'sandbox.computerUse.mouse.down', 'box.computerUse.mouse.down({ })'],
+  ['box.computerUse.mouse.down(10, 20)', 'sandbox.computerUse.mouse.down', 'box.computerUse.mouse.down({ x: 10, y: 20 })'],
+  ["box.computerUse.mouse.up(10, 20, 'right')", 'sandbox.computerUse.mouse.up', "box.computerUse.mouse.up({ button: 'right', x: 10, y: 20 })"],
+  ['box.computerUse.mouse.click(10, 20)', 'sandbox.computerUse.mouse.click', 'box.computerUse.mouse.click({ x: 10, y: 20 })'],
+  ["box.computerUse.mouse.click(10, 20, 'left', false, 3, ['shift'])", 'sandbox.computerUse.mouse.click', "box.computerUse.mouse.click({ x: 10, y: 20, button: 'left', double: false, clicks: 3, modifiers: ['shift'] })"],
+  ["box.computerUse.mouse.drag(0, 0, 5, 5, 'right')", 'sandbox.computerUse.mouse.drag', "box.computerUse.mouse.drag({ startX: 0, startY: 0, endX: 5, endY: 5, button: 'right' })"],
+  ["box.computerUse.mouse.scroll(10, 20, 'left', 2, ['shift'])", 'sandbox.computerUse.mouse.scroll', "box.computerUse.mouse.scroll({ x: 10, y: 20, direction: 'left', amount: 2, modifiers: ['shift'] })"],
   // `sandbox` in a client form stands for the 0.x call's sandbox, as the
   // guide says of every identifier but `{client}` / `{sandbox}`.
   ['d.v0.stop(box)', 'client.stop', 'd.v2.stop(sandbox)'],

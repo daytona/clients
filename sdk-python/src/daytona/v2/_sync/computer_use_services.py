@@ -235,7 +235,7 @@ class MouseService:
         """Click at ``x``, ``y``.
 
         ``clicks`` (1 to 10) wins over ``double``; ``modifiers`` are held for the
-        clicks and released afterwards.
+        clicks and released afterwards, except one already held by ``keyboard.down()``.
         """
         return self._bridge.call(
             lambda: self._impl.click(
@@ -263,7 +263,9 @@ class MouseService:
         button: ComputerUseMouseButton | None = None,
         modifiers: Sequence[ComputerUseKeyboardModifier] | None = None,
     ) -> ComputerUsePoint:
-        """Drag from the start point to the end point; ``modifiers`` are held for the drag."""
+        """Drag from the start point to the end point; ``modifiers`` are held for the drag
+        and released afterwards, except one already held by ``keyboard.down()``.
+        """
         return self._bridge.call(
             lambda: self._impl.drag(
                 start_x=start_x, start_y=start_y, end_x=end_x, end_y=end_y, button=button, modifiers=modifiers
@@ -287,7 +289,8 @@ class MouseService:
     ) -> ComputerUseScrollResponse:
         """Scroll at ``x``, ``y``: ``up`` / ``down``, or ``left`` / ``right`` horizontally.
 
-        ``modifiers`` are held for the scroll.
+        ``modifiers`` are held for the scroll and released afterwards, except one already
+        held by ``keyboard.down()``.
         """
         return self._bridge.call(
             lambda: self._impl.scroll(x=x, y=y, direction=direction, amount=amount, modifiers=modifiers)
