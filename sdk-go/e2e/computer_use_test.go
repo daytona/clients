@@ -44,8 +44,35 @@ func TestComputerUseDesktop(t *testing.T) {
 		require.NoError(t, moveErr)
 		require.Equal(t, point, *moved)
 	})
+	t.Run("mouse hold", func(t *testing.T) {
+		start := daytona.ComputerUsePoint{X: 30, Y: 40}
+		pressed, downErr := desktop.Mouse().Down(ctx, &daytona.ComputerUseMouseButtonOptions{Position: &start})
+		require.NoError(t, downErr)
+		require.Equal(t, start, *pressed)
+		end := daytona.ComputerUsePoint{X: 60, Y: 80}
+		_, moveErr := desktop.Mouse().Move(ctx, end)
+		require.NoError(t, moveErr)
+		released, upErr := desktop.Mouse().Up(ctx, nil)
+		require.NoError(t, upErr)
+		require.Equal(t, end, *released)
+	})
+	t.Run("mouse click count, modifiers and horizontal scroll", func(t *testing.T) {
+		point := daytona.ComputerUsePoint{X: 10, Y: 20}
+		shift := []daytona.ComputerUseKeyboardModifier{daytona.ComputerUseModifierShift}
+		_, clickErr := desktop.Mouse().Click(ctx, point, &daytona.ComputerUseClickOptions{Clicks: 3, Modifiers: shift})
+		require.NoError(t, clickErr)
+		scrolled, scrollErr := desktop.Mouse().Scroll(ctx,
+			daytona.ComputerUseScroll{Position: point, Direction: daytona.ComputerUseScrollLeft},
+			&daytona.ComputerUseScrollOptions{Modifiers: shift})
+		require.NoError(t, scrollErr)
+		require.True(t, scrolled.Success)
+	})
 	t.Run("keyboard", func(t *testing.T) {
 		require.NoError(t, desktop.Keyboard().Hotkey(ctx, "ctrl+l"))
+	})
+	t.Run("keyboard hold", func(t *testing.T) {
+		require.NoError(t, desktop.Keyboard().Down(ctx, "shift"))
+		require.NoError(t, desktop.Keyboard().Up(ctx, "shift"))
 	})
 	t.Run("screenshot", func(t *testing.T) {
 		image, imageErr := desktop.Screen().Screenshot(ctx, nil)

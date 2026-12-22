@@ -1972,6 +1972,12 @@ transport can decode a status response with
 returns a compressed image. `a11y.tree(scope="focused")` returns at most 256 levels below
 the root (`max_depth`, an integer from 0 to 256, default 256); a deeper UI
 comes back cut at that depth with `truncated` set.
+`mouse.down()` / `mouse.up()` and `keyboard.down(key=...)` / `keyboard.up(key=...)`
+hold a button or key across calls until it is released or the desktop stops
+or restarts; release in a `finally` block so a failed step cannot leave it
+held. `mouse.click()` takes `clicks` (1 to 10) and `modifiers`, `mouse.drag()`
+and `mouse.scroll()` take `modifiers`, and `mouse.scroll()` also scrolls
+`left` / `right`.
 
 `recording.stop()`, `get()` and `list()` also return recordings that did not
 produce a usable file, so check before using one. A recording is final once

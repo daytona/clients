@@ -167,14 +167,65 @@ class AsyncMouseService:
         y: int,
         button: ComputerUseMouseButton | None = None,
         double: bool | None = None,
+        clicks: int | None = None,
+        modifiers: Sequence[ComputerUseKeyboardModifier] | None = None,
     ) -> ComputerUsePoint:
+        """Click at ``x``, ``y``.
+
+        ``clicks`` (1 to 10) wins over ``double``; ``modifiers`` are held for the
+        clicks and released afterwards, except one already held by ``keyboard.down()``.
+        """
+        body = computer_use_params(x=x, y=y, button=button, double=double, clicks=clicks)
+        if modifiers is not None:
+            body["modifiers"] = list(modifiers)
+        return parse_computer_use_point(
+            expect_computer_use_point(
+                await self._transport.send(RequestSpec("POST", "/computeruse/mouse/click", json_body=body))
+            )
+        )
+
+    async def down(
+        self,
+        *,
+        x: int | None = None,
+        y: int | None = None,
+        button: ComputerUseMouseButton | None = None,
+    ) -> ComputerUsePoint:
+        """Press ``button`` and hold it until :meth:`up`, or until the desktop stops or restarts.
+
+        With ``x`` and ``y`` (both or neither), the pointer moves there first. Pressing a
+        button that is already held does nothing.
+        """
         return parse_computer_use_point(
             expect_computer_use_point(
                 await self._transport.send(
                     RequestSpec(
                         "POST",
-                        "/computeruse/mouse/click",
-                        json_body=computer_use_params(x=x, y=y, button=button, double=double),
+                        "/computeruse/mouse/down",
+                        json_body=computer_use_params(button=button, x=x, y=y),
+                    )
+                )
+            )
+        )
+
+    async def up(
+        self,
+        *,
+        x: int | None = None,
+        y: int | None = None,
+        button: ComputerUseMouseButton | None = None,
+    ) -> ComputerUsePoint:
+        """Release a ``button`` held by :meth:`down`; releasing one that is not held does nothing.
+
+        With ``x`` and ``y`` (both or neither), the pointer moves there first.
+        """
+        return parse_computer_use_point(
+            expect_computer_use_point(
+                await self._transport.send(
+                    RequestSpec(
+                        "POST",
+                        "/computeruse/mouse/up",
+                        json_body=computer_use_params(button=button, x=x, y=y),
                     )
                 )
             )
@@ -188,22 +239,16 @@ class AsyncMouseService:
         end_x: int,
         end_y: int,
         button: ComputerUseMouseButton | None = None,
+        modifiers: Sequence[ComputerUseKeyboardModifier] | None = None,
     ) -> ComputerUsePoint:
+        """Drag from the start point to the end point; ``modifiers`` are held for the drag
+        and released afterwards, except one already held by ``keyboard.down()``."""
+        body = computer_use_params(startX=start_x, startY=start_y, endX=end_x, endY=end_y, button=button)
+        if modifiers is not None:
+            body["modifiers"] = list(modifiers)
         return parse_computer_use_point(
             expect_computer_use_point(
-                await self._transport.send(
-                    RequestSpec(
-                        "POST",
-                        "/computeruse/mouse/drag",
-                        json_body=computer_use_params(
-                            startX=start_x,
-                            startY=start_y,
-                            endX=end_x,
-                            endY=end_y,
-                            button=button,
-                        ),
-                    )
-                )
+                await self._transport.send(RequestSpec("POST", "/computeruse/mouse/drag", json_body=body))
             )
         )
 
@@ -214,16 +259,19 @@ class AsyncMouseService:
         y: int,
         direction: ComputerUseScrollDirection,
         amount: int | None = None,
+        modifiers: Sequence[ComputerUseKeyboardModifier] | None = None,
     ) -> ComputerUseScrollResponse:
+        """Scroll at ``x``, ``y``: ``up`` / ``down``, or ``left`` / ``right`` horizontally.
+
+        ``modifiers`` are held for the scroll and released afterwards, except one already
+        held by ``keyboard.down()``.
+        """
+        body = computer_use_params(x=x, y=y, direction=direction, amount=amount)
+        if modifiers is not None:
+            body["modifiers"] = list(modifiers)
         return parse_computer_use_scroll(
             expect_computer_use_scroll_response(
-                await self._transport.send(
-                    RequestSpec(
-                        "POST",
-                        "/computeruse/mouse/scroll",
-                        json_body=computer_use_params(x=x, y=y, direction=direction, amount=amount),
-                    )
-                )
+                await self._transport.send(RequestSpec("POST", "/computeruse/mouse/scroll", json_body=body))
             )
         )
 
@@ -252,6 +300,15 @@ class AsyncKeyboardService:
         if modifiers is not None:
             body["modifiers"] = list(modifiers)
         await self._transport.send(RequestSpec("POST", "/computeruse/keyboard/key", json_body=body))
+
+    async def down(self, *, key: str) -> None:
+        """Press ``key`` (a modifier included) and hold it until :meth:`up`, or until the
+        desktop stops or restarts. Pressing a key that is already held does nothing."""
+        await self._transport.send(RequestSpec("POST", "/computeruse/keyboard/down", json_body={"key": key}))
+
+    async def up(self, *, key: str) -> None:
+        """Release a ``key`` held by :meth:`down`; releasing one that is not held does nothing."""
+        await self._transport.send(RequestSpec("POST", "/computeruse/keyboard/up", json_body={"key": key}))
 
     async def hotkey(self, *, keys: str) -> None:
         await self._transport.send(

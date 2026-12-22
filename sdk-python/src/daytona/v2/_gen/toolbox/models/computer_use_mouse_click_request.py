@@ -19,6 +19,7 @@ import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
+from typing_extensions import Annotated
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -35,11 +36,13 @@ class ComputerUseMouseClickRequest(BaseModel):
     Mouse click request.
     """ # noqa: E501
     button: Optional[StrictStr] = Field(default=None, description="Button name (`left`, `middle`, `right`). Omitted = `left`.")
-    double: Optional[StrictBool] = Field(default=None, description="Whether to double-click instead of single-clicking.")
+    clicks: Optional[Annotated[int, Field(le=10, strict=True, ge=1)]] = Field(default=None, description="Number of clicks, 1 to 10 (3 selects a line in most applications). Takes precedence over `double`. Omitted = 2 when `double` is true, otherwise 1.")
+    double: Optional[StrictBool] = Field(default=None, description="Whether to double-click instead of single-clicking. Ignored when `clicks` is set.")
+    modifiers: Optional[List[StrictStr]] = Field(default=None, description="Modifier key names held down during the clicks and released afterwards, with the same names as `keyboard/key` modifiers. A modifier already held through `keyboard/down` stays held.")
     x: StrictInt = Field(description="Target X coordinate in desktop pixels.")
     y: StrictInt = Field(description="Target Y coordinate in desktop pixels.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["button", "double", "x", "y"]
+    __properties: ClassVar[List[str]] = ["button", "clicks", "double", "modifiers", "x", "y"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -89,6 +92,11 @@ class ComputerUseMouseClickRequest(BaseModel):
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
 
+        # set to None if clicks (nullable) is None
+        # and model_fields_set contains the field
+        if self.clicks is None and "clicks" in self.model_fields_set:
+            _dict['clicks'] = None
+
         return _dict
 
     @classmethod
@@ -102,7 +110,9 @@ class ComputerUseMouseClickRequest(BaseModel):
 
         _obj = cls.model_validate({
             **({"button": obj["button"]} if "button" in obj else {}),
+            **({"clicks": obj["clicks"]} if "clicks" in obj else {}),
             **({"double": obj["double"]} if "double" in obj else {}),
+            **({"modifiers": obj["modifiers"]} if "modifiers" in obj else {}),
             "x": obj.get("x"),
             "y": obj.get("y")
         })

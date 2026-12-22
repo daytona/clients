@@ -16,7 +16,7 @@ from .desktop import ComputerUseResolution as ComputerUseResolution  # noqa: PLC
 from .types import JsonValue
 
 ComputerUseMouseButton = Literal["left", "right", "middle"]
-ComputerUseScrollDirection = Literal["up", "down"]
+ComputerUseScrollDirection = Literal["up", "down", "left", "right"]
 ComputerUseScreenshotFormat = Literal["png", "jpeg"]
 ComputerUseKeyboardModifier = Literal["ctrl", "alt", "shift", "cmd"]
 ComputerUseA11yScope = Literal["focused", "pid", "all"]

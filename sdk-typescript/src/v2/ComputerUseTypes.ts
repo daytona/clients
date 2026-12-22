@@ -13,7 +13,7 @@ export type {
 } from './types.js'
 
 export type ComputerUseMouseButton = 'left' | 'right' | 'middle'
-export type ComputerUseScrollDirection = 'up' | 'down'
+export type ComputerUseScrollDirection = 'up' | 'down' | 'left' | 'right'
 export type ComputerUseScreenshotFormat = 'png' | 'jpeg'
 export type ComputerUseKeyboardModifier = 'ctrl' | 'alt' | 'shift' | 'cmd'
 export type ComputerUseA11yScope = 'focused' | 'pid' | 'all'
@@ -218,6 +218,18 @@ export interface ComputerUseMouseMoveRequest extends ComputerUsePoint {}
 export interface ComputerUseMouseClickRequest extends ComputerUsePoint {
   readonly button?: ComputerUseMouseButton
   readonly double?: boolean
+  /** Number of clicks, 1 to 10; wins over `double`. */
+  readonly clicks?: number
+  /** Held for the clicks and released afterwards, except one already held by `keyboard.down()`. */
+  readonly modifiers?: ComputerUseKeyboardModifier[]
+}
+
+/** `mouse.down()` / `mouse.up()`: with `x` and `y` (both or neither), the pointer moves there first. */
+export interface ComputerUseMouseButtonRequest {
+  /** Default `'left'`. */
+  readonly button?: ComputerUseMouseButton
+  readonly x?: number
+  readonly y?: number
 }
 
 export interface ComputerUseMouseDragRequest {
@@ -227,11 +239,16 @@ export interface ComputerUseMouseDragRequest {
   readonly endY: number
   /** Default `'left'`. */
   readonly button?: ComputerUseMouseButton
+  /** Held for the drag and released afterwards, except one already held by `keyboard.down()`. */
+  readonly modifiers?: ComputerUseKeyboardModifier[]
 }
 
 export interface ComputerUseMouseScrollRequest extends ComputerUsePoint {
+  /** `'up'` / `'down'`, or `'left'` / `'right'` to scroll horizontally. */
   readonly direction: ComputerUseScrollDirection
   readonly amount?: number
+  /** Held for the scroll and released afterwards, except one already held by `keyboard.down()`. */
+  readonly modifiers?: ComputerUseKeyboardModifier[]
 }
 
 export interface ComputerUseScrollResponse {
@@ -251,6 +268,11 @@ export interface ComputerUseKeyboardKeyRequest {
 
 export interface ComputerUseKeyboardHotkeyRequest {
   readonly keys: string
+}
+
+/** `keyboard.down()` / `keyboard.up()`: a `keyboard.key()` name, modifiers included. */
+export interface ComputerUseKeyboardHoldRequest {
+  readonly key: string
 }
 
 export interface ComputerUseDisplay {

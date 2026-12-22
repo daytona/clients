@@ -37,10 +37,11 @@ class ComputerUseMouseDragRequest(BaseModel):
     button: Optional[StrictStr] = Field(default=None, description="Button name (`left`, `middle`, `right`). Omitted = `left`.")
     end_x: StrictInt = Field(description="Drag end X coordinate in desktop pixels.", alias="endX")
     end_y: StrictInt = Field(description="Drag end Y coordinate in desktop pixels.", alias="endY")
+    modifiers: Optional[List[StrictStr]] = Field(default=None, description="Modifier key names held down during the drag and released afterwards, with the same names as `keyboard/key` modifiers. A modifier already held through `keyboard/down` stays held.")
     start_x: StrictInt = Field(description="Drag start X coordinate in desktop pixels.", alias="startX")
     start_y: StrictInt = Field(description="Drag start Y coordinate in desktop pixels.", alias="startY")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["button", "endX", "endY", "startX", "startY"]
+    __properties: ClassVar[List[str]] = ["button", "endX", "endY", "modifiers", "startX", "startY"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -105,6 +106,7 @@ class ComputerUseMouseDragRequest(BaseModel):
             **({"button": obj["button"]} if "button" in obj else {}),
             "endX": obj.get("endX"),
             "endY": obj.get("endY"),
+            **({"modifiers": obj["modifiers"]} if "modifiers" in obj else {}),
             "startX": obj.get("startX"),
             "startY": obj.get("startY")
         })

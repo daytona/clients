@@ -667,6 +667,19 @@
         ],
         "type": "object"
       },
+      "ComputerUseKeyboardHoldRequest": {
+        "description": "Keyboard key press (`keyboard/down`) or release (`keyboard/up`) request.",
+        "properties": {
+          "key": {
+            "description": "The key name, as for `keyboard/key`; modifiers (`shift`, `ctrl`,\n`alt`, `cmd`) included.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "type": "object"
+      },
       "ComputerUseKeyboardHotkeyRequest": {
         "description": "Keyboard hotkey request (`ctrl+shift+p`).",
         "properties": {
@@ -737,6 +750,32 @@
         ],
         "type": "object"
       },
+      "ComputerUseMouseButtonRequest": {
+        "description": "Mouse button press (`mouse/down`) or release (`mouse/up`) request.",
+        "properties": {
+          "button": {
+            "description": "Button name (`left`, `middle`, `right`). Omitted = `left`.",
+            "type": "string"
+          },
+          "x": {
+            "description": "X coordinate in desktop pixels to move to first. Requires `y`; omit\nboth to use the current pointer position.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "y": {
+            "description": "Y coordinate in desktop pixels to move to first. Requires `x`.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "ComputerUseMouseClickRequest": {
         "description": "Mouse click request.",
         "properties": {
@@ -744,9 +783,26 @@
             "description": "Button name (`left`, `middle`, `right`). Omitted = `left`.",
             "type": "string"
           },
+          "clicks": {
+            "description": "Number of clicks, 1 to 10 (3 selects a line in most applications).\nTakes precedence over `double`. Omitted = 2 when `double` is true,\notherwise 1.",
+            "format": "int64",
+            "maximum": 10,
+            "minimum": 1,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "double": {
-            "description": "Whether to double-click instead of single-clicking.",
+            "description": "Whether to double-click instead of single-clicking. Ignored when\n`clicks` is set.",
             "type": "boolean"
+          },
+          "modifiers": {
+            "description": "Modifier key names held down during the clicks and released\nafterwards, with the same names as `keyboard/key` modifiers. A\nmodifier already held through `keyboard/down` stays held.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "x": {
             "description": "Target X coordinate in desktop pixels.",
@@ -781,6 +837,13 @@
             "description": "Drag end Y coordinate in desktop pixels.",
             "format": "int64",
             "type": "integer"
+          },
+          "modifiers": {
+            "description": "Modifier key names held down during the drag and released\nafterwards, with the same names as `keyboard/key` modifiers. A\nmodifier already held through `keyboard/down` stays held.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "startX": {
             "description": "Drag start X coordinate in desktop pixels.",
@@ -833,8 +896,15 @@
             ]
           },
           "direction": {
-            "description": "Scroll direction (`up` or `down`).",
+            "description": "Scroll direction (`up`, `down`, `left` or `right`).",
             "type": "string"
+          },
+          "modifiers": {
+            "description": "Modifier key names held down during the scroll and released\nafterwards, with the same names as `keyboard/key` modifiers. A\nmodifier already held through `keyboard/down` stays held.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "x": {
             "description": "Target X coordinate in desktop pixels.",
@@ -3988,6 +4058,71 @@
         ]
       }
     },
+    "/computeruse/keyboard/down": {
+      "post": {
+        "description": "Presses a key and keeps it held until `keyboard/up` releases it, or until the desktop stops or restarts. Key names are those of `keyboard/key`, modifiers included. Pressing a key that is already held does nothing. Clicks, drags, scrolls and key presses that name a held modifier leave it held.",
+        "operationId": "keyboard_down",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerUseKeyboardHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Key held"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`BAD_REQUEST` \u2014 invalid request body fields or an unsupported key; `UNSUPPORTED_OPERATION` \u2014 the key cannot be held on this platform (macOS: a character with no key on the US layout)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`DESKTOP_NOT_READY` \u2014 the desktop is not ready for actions"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`UNPROCESSABLE_ENTITY` \u2014 the JSON body does not match the request schema"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`ADDON_UNAVAILABLE` \u2014 desktop automation is unavailable"
+          }
+        },
+        "summary": "Press and hold a key",
+        "tags": [
+          "computer-use"
+        ]
+      }
+    },
     "/computeruse/keyboard/hotkey": {
       "post": {
         "description": "Presses a `+`-delimited hotkey chord.",
@@ -4183,9 +4318,74 @@
         ]
       }
     },
+    "/computeruse/keyboard/up": {
+      "post": {
+        "description": "Releases a key held by `keyboard/down`. Releasing a key that is not held does nothing.",
+        "operationId": "keyboard_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerUseKeyboardHoldRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Key released"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`BAD_REQUEST` \u2014 invalid request body fields or an unsupported key; `UNSUPPORTED_OPERATION` \u2014 the key cannot be held on this platform (macOS: a character with no key on the US layout)"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`DESKTOP_NOT_READY` \u2014 the desktop is not ready for actions"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`UNPROCESSABLE_ENTITY` \u2014 the JSON body does not match the request schema"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`ADDON_UNAVAILABLE` \u2014 desktop automation is unavailable"
+          }
+        },
+        "summary": "Release a held key",
+        "tags": [
+          "computer-use"
+        ]
+      }
+    },
     "/computeruse/mouse/click": {
       "post": {
-        "description": "Moves the cursor and clicks the requested mouse button.",
+        "description": "Moves the cursor and clicks the requested mouse button `clicks` times (1 to 10; omitted = 2 with `double`, otherwise 1), holding `modifiers` down for the clicks and releasing them afterwards, also when the click fails. A button held by `mouse/down` is released first.",
         "operationId": "mouse_click",
         "requestBody": {
           "content": {
@@ -4216,7 +4416,7 @@
                 }
               }
             },
-            "description": "`BAD_REQUEST` \u2014 invalid request body fields or unsupported button values"
+            "description": "`BAD_REQUEST` \u2014 invalid request body fields, `clicks` outside 1 to 10, or unsupported button or modifier values"
           },
           "409": {
             "content": {
@@ -4255,9 +4455,81 @@
         ]
       }
     },
+    "/computeruse/mouse/down": {
+      "post": {
+        "description": "Presses a mouse button and keeps it held until `mouse/up` releases it, or until the desktop stops or restarts. With `x` and `y`, moves the cursor there first. Pressing a button that is already held does nothing.",
+        "operationId": "mouse_down",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerUseMouseButtonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerUsePoint"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`BAD_REQUEST` \u2014 invalid request body fields, only one of `x` and `y`, or an unsupported button"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`DESKTOP_NOT_READY` \u2014 the desktop is not ready for actions"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`UNPROCESSABLE_ENTITY` \u2014 the JSON body does not match the request schema"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`ADDON_UNAVAILABLE` \u2014 desktop automation is unavailable"
+          }
+        },
+        "summary": "Press and hold a mouse button",
+        "tags": [
+          "computer-use"
+        ]
+      }
+    },
     "/computeruse/mouse/drag": {
       "post": {
-        "description": "Presses a mouse button, drags between two coordinates, and releases it.",
+        "description": "Presses a mouse button, drags between two coordinates, and releases it, holding `modifiers` down for the drag and releasing them afterwards, also when the drag fails. A button held by `mouse/down` is released first.",
         "operationId": "mouse_drag",
         "requestBody": {
           "content": {
@@ -4288,7 +4560,7 @@
                 }
               }
             },
-            "description": "`BAD_REQUEST` \u2014 invalid request body fields or unsupported button values"
+            "description": "`BAD_REQUEST` \u2014 invalid request body fields or unsupported button or modifier values"
           },
           "409": {
             "content": {
@@ -4443,7 +4715,7 @@
     },
     "/computeruse/mouse/scroll": {
       "post": {
-        "description": "Moves the cursor and scrolls the wheel at the requested position.",
+        "description": "Moves the cursor and scrolls the wheel at the requested position, vertically (`up`, `down`) or horizontally (`left`, `right`), holding `modifiers` down for the scroll and releasing them afterwards, also when the scroll fails.",
         "operationId": "mouse_scroll",
         "requestBody": {
           "content": {
@@ -4474,7 +4746,7 @@
                 }
               }
             },
-            "description": "`BAD_REQUEST` \u2014 invalid request body fields or unsupported direction values"
+            "description": "`BAD_REQUEST` \u2014 invalid request body fields or unsupported direction or modifier values"
           },
           "409": {
             "content": {
@@ -4508,6 +4780,78 @@
           }
         },
         "summary": "Scroll the mouse wheel",
+        "tags": [
+          "computer-use"
+        ]
+      }
+    },
+    "/computeruse/mouse/up": {
+      "post": {
+        "description": "Releases a mouse button held by `mouse/down`. With `x` and `y`, moves the cursor there first. Releasing a button that is not held does nothing.",
+        "operationId": "mouse_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ComputerUseMouseButtonRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ComputerUsePoint"
+                }
+              }
+            },
+            "description": ""
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`BAD_REQUEST` \u2014 invalid request body fields, only one of `x` and `y`, or an unsupported button"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`DESKTOP_NOT_READY` \u2014 the desktop is not ready for actions"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`UNPROCESSABLE_ENTITY` \u2014 the JSON body does not match the request schema"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorEnvelope"
+                }
+              }
+            },
+            "description": "`ADDON_UNAVAILABLE` \u2014 desktop automation is unavailable"
+          }
+        },
+        "summary": "Release a held mouse button",
         "tags": [
           "computer-use"
         ]

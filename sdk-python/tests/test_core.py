@@ -8577,6 +8577,69 @@ async def test_computer_use_drag_button_is_optional_and_omitted_when_unset() -> 
 
 
 @pytest.mark.anyio
+async def test_computer_use_mouse_hold_click_count_modifiers_and_horizontal_scroll_wire() -> None:
+    transport = RecordingTransport(
+        [
+            {"x": 5, "y": 6},
+            {"x": 5, "y": 6},
+            {"x": 7, "y": 8},
+            {"x": 7, "y": 8},
+            {"x": 1, "y": 2},
+            {"x": 1, "y": 2},
+            {"x": 3, "y": 4},
+            {"success": True},
+        ]
+    )
+    mouse = AsyncComputerUseService(transport).mouse  # type: ignore[arg-type]
+
+    assert await mouse.down() == ComputerUsePoint(x=5, y=6)
+    await mouse.down(x=5, y=6, button="right")
+    assert await mouse.up() == ComputerUsePoint(x=7, y=8)
+    await mouse.up(x=7, y=8, button="middle")
+    await mouse.click(x=1, y=2, clicks=3)
+    await mouse.click(x=1, y=2, double=True, clicks=1, modifiers=("ctrl", "shift"))
+    await mouse.drag(start_x=0, start_y=0, end_x=3, end_y=4, modifiers=["shift"])
+    await mouse.scroll(x=1, y=2, direction="left", amount=2, modifiers=[])
+
+    assert [(spec.method, spec.path, spec.json_body) for spec in transport.specs] == [
+        ("POST", "/computeruse/mouse/down", {}),
+        ("POST", "/computeruse/mouse/down", {"button": "right", "x": 5, "y": 6}),
+        ("POST", "/computeruse/mouse/up", {}),
+        ("POST", "/computeruse/mouse/up", {"button": "middle", "x": 7, "y": 8}),
+        ("POST", "/computeruse/mouse/click", {"x": 1, "y": 2, "clicks": 3}),
+        (
+            "POST",
+            "/computeruse/mouse/click",
+            {"x": 1, "y": 2, "double": True, "clicks": 1, "modifiers": ["ctrl", "shift"]},
+        ),
+        (
+            "POST",
+            "/computeruse/mouse/drag",
+            {"startX": 0, "startY": 0, "endX": 3, "endY": 4, "modifiers": ["shift"]},
+        ),
+        (
+            "POST",
+            "/computeruse/mouse/scroll",
+            {"x": 1, "y": 2, "direction": "left", "amount": 2, "modifiers": []},
+        ),
+    ]
+
+
+@pytest.mark.anyio
+async def test_computer_use_keyboard_down_and_up_hold_one_key() -> None:
+    transport = RecordingTransport([{}, {}])
+    keyboard = AsyncComputerUseService(transport).keyboard  # type: ignore[arg-type]
+
+    await keyboard.down(key="shift")
+    await keyboard.up(key="shift")
+
+    assert [(spec.method, spec.path, spec.json_body) for spec in transport.specs] == [
+        ("POST", "/computeruse/keyboard/down", {"key": "shift"}),
+        ("POST", "/computeruse/keyboard/up", {"key": "shift"}),
+    ]
+
+
+@pytest.mark.anyio
 async def test_sandbox_wait_for_state_backs_off_when_the_server_answers_early(monkeypatch) -> None:
     import daytona.v2._events as events_module
 

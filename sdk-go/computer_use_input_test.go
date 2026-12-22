@@ -61,6 +61,74 @@ func TestComputerUseMouse_whenInputSent(t *testing.T) {
 			},
 		},
 		{
+			"down defaults", "POST", "/computeruse/mouse/down", `{}`, response,
+			func(ctx context.Context, c *ComputerUse) error {
+				got, err := c.Mouse().Down(ctx, nil)
+				if err == nil {
+					require.Equal(t, point, *got)
+				}
+				return err
+			},
+		},
+		{
+			"down right at a point", "POST", "/computeruse/mouse/down", `{"button":"right","x":12,"y":24}`, response,
+			func(ctx context.Context, c *ComputerUse) error {
+				_, err := c.Mouse().Down(ctx, &ComputerUseMouseButtonOptions{Button: ComputerUseMouseButtonRight, Position: &point})
+				return err
+			},
+		},
+		{
+			"down at the origin", "POST", "/computeruse/mouse/down", `{"x":0,"y":0}`, response,
+			func(ctx context.Context, c *ComputerUse) error {
+				_, err := c.Mouse().Down(ctx, &ComputerUseMouseButtonOptions{Position: &ComputerUsePoint{}})
+				return err
+			},
+		},
+		{
+			"up defaults", "POST", "/computeruse/mouse/up", `{}`, response,
+			func(ctx context.Context, c *ComputerUse) error {
+				got, err := c.Mouse().Up(ctx, nil)
+				if err == nil {
+					require.Equal(t, point, *got)
+				}
+				return err
+			},
+		},
+		{
+			"up middle at a point", "POST", "/computeruse/mouse/up", `{"button":"middle","x":12,"y":24}`, response,
+			func(ctx context.Context, c *ComputerUse) error {
+				_, err := c.Mouse().Up(ctx, &ComputerUseMouseButtonOptions{Button: ComputerUseMouseButtonMiddle, Position: &point})
+				return err
+			},
+		},
+		{
+			"triple click with modifiers", "POST", "/computeruse/mouse/click", `{"x":12,"y":24,"clicks":3,"modifiers":["ctrl","shift"]}`, response,
+			func(ctx context.Context, c *ComputerUse) error {
+				_, err := c.Mouse().Click(ctx, point, &ComputerUseClickOptions{
+					Clicks: 3, Modifiers: []ComputerUseKeyboardModifier{ComputerUseModifierCtrl, ComputerUseModifierShift},
+				})
+				return err
+			},
+		},
+		{
+			"drag with modifiers", "POST", "/computeruse/mouse/drag", `{"startX":0,"startY":0,"endX":12,"endY":24,"modifiers":["shift"]}`, response,
+			func(ctx context.Context, c *ComputerUse) error {
+				_, err := c.Mouse().Drag(ctx, ComputerUseDrag{End: point}, &ComputerUseDragOptions{
+					Modifiers: []ComputerUseKeyboardModifier{ComputerUseModifierShift},
+				})
+				return err
+			},
+		},
+		{
+			"horizontal scroll with modifiers", "POST", "/computeruse/mouse/scroll", `{"x":12,"y":24,"direction":"left","modifiers":["shift"]}`, `{"success":true}`,
+			func(ctx context.Context, c *ComputerUse) error {
+				_, err := c.Mouse().Scroll(ctx, ComputerUseScroll{Position: point, Direction: ComputerUseScrollLeft}, &ComputerUseScrollOptions{
+					Modifiers: []ComputerUseKeyboardModifier{ComputerUseModifierShift},
+				})
+				return err
+			},
+		},
+		{
 			"scroll zero", "POST", "/computeruse/mouse/scroll", `{"x":0,"y":0,"direction":"up","amount":0}`, `{"success":false}`,
 			func(ctx context.Context, c *ComputerUse) error {
 				amount := 0
@@ -103,6 +171,14 @@ func TestComputerUseKeyboard_whenInputSent(t *testing.T) {
 			func(ctx context.Context, c *ComputerUse) error {
 				return c.Keyboard().Key(ctx, "a", &ComputerUseKeyOptions{Modifiers: []ComputerUseKeyboardModifier{}})
 			},
+		},
+		{
+			"down", "POST", "/computeruse/keyboard/down", `{"key":"shift"}`, `{}`,
+			func(ctx context.Context, c *ComputerUse) error { return c.Keyboard().Down(ctx, "shift") },
+		},
+		{
+			"up", "POST", "/computeruse/keyboard/up", `{"key":"shift"}`, `{}`,
+			func(ctx context.Context, c *ComputerUse) error { return c.Keyboard().Up(ctx, "shift") },
 		},
 		{
 			"hotkey", "POST", "/computeruse/keyboard/hotkey", `{"keys":"ctrl+c"}`, `{}`,

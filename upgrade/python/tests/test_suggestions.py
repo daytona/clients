@@ -407,6 +407,57 @@ def _lifecycle_form(call: str, entry_id: str) -> str:
             "sandbox.computerUse.keyboard.hotkey",
             "box.computer_use.keyboard.hotkey(keys='ctrl+c')",
         ),
+        (
+            "box.computer_use.keyboard.down('shift')",
+            "sandbox.computerUse.keyboard.down",
+            "box.computer_use.keyboard.down(key='shift')",
+        ),
+        (
+            "box.computer_use.keyboard.up('shift')",
+            "sandbox.computerUse.keyboard.up",
+            "box.computer_use.keyboard.up(key='shift')",
+        ),
+        # Mouse calls name only the arguments the call passed, by their own source.
+        (
+            "box.computer_use.mouse.down()",
+            "sandbox.computerUse.mouse.down",
+            "box.computer_use.mouse.down()",
+        ),
+        (
+            "box.computer_use.mouse.down(10, 20)",
+            "sandbox.computerUse.mouse.down",
+            "box.computer_use.mouse.down(x=10, y=20)",
+        ),
+        (
+            "box.computer_use.mouse.up(10, 20, 'right')",
+            "sandbox.computerUse.mouse.up",
+            "box.computer_use.mouse.up(button='right', x=10, y=20)",
+        ),
+        (
+            "box.computer_use.mouse.up(button='right')",
+            "sandbox.computerUse.mouse.up",
+            "box.computer_use.mouse.up(button='right', )",
+        ),
+        (
+            "box.computer_use.mouse.click(10, 20)",
+            "sandbox.computerUse.mouse.click",
+            "box.computer_use.mouse.click(x=10, y=20)",
+        ),
+        (
+            "box.computer_use.mouse.click(10, 20, clicks=3, modifiers=['shift'])",
+            "sandbox.computerUse.mouse.click",
+            "box.computer_use.mouse.click(x=10, y=20, clicks=3, modifiers=['shift'])",
+        ),
+        (
+            "box.computer_use.mouse.drag(0, 0, 5, 5, 'right')",
+            "sandbox.computerUse.mouse.drag",
+            "box.computer_use.mouse.drag(start_x=0, start_y=0, end_x=5, end_y=5, button='right')",
+        ),
+        (
+            "box.computer_use.mouse.scroll(10, 20, 'left', modifiers=['shift'])",
+            "sandbox.computerUse.mouse.scroll",
+            "box.computer_use.mouse.scroll(x=10, y=20, direction='left', modifiers=['shift'])",
+        ),
         # `sandbox` in a client form stands for the 0.x call's sandbox, as the
         # guide says of every identifier but `{client}` / `{sandbox}`.
         ("api.v0.stop(box)", "client.stop", "api.v2.stop(sandbox)"),
