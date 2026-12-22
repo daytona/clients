@@ -39,7 +39,7 @@ type wakeObservation struct {
 	// startPending is nil when the observation did not report it.
 	startPending *bool
 	lastError    string
-	// lastErrorSent: an events frame carried last_error (null included).
+	// lastErrorSent: the observation carried last_error (null included).
 	lastErrorSent bool
 	cause         string
 }
@@ -72,28 +72,42 @@ func sandboxWakeFields(object jsonObject, result *sandboxObservation) error {
 	}
 	info.RawLastError, info.LastError = lastError, sandboxLastError(lastError)
 	result.wake.lastError = lastError
+	_, result.wake.lastErrorSent = object["last_error"]
 	info.StartTimeoutAt, err = timestampField(object, "start_timeout_at")
 	return err
 }
 
-// mergeBatchWake takes a batched read's wake fields. An item from a server
-// that reports them (it carries version or start_pending) describes the
-// current wake: an absent start_pending is false, an absent last_error or
-// start_timeout_at none. An item from an older server keeps the handle's.
+// mergeBatchWake takes the wake fields a batched read's item carries (the
+// server's items may carry version alone): start_pending (false also ends the
+// deadline), start_timeout_at, and last_error (null clears it). A field the
+// item leaves out keeps the handle's. A started sandbox has no wake pending.
 func mergeBatchWake(out *SandboxInfo, item sandboxObservation) {
-	if !item.carried["version"] && !item.carried["start_pending"] {
-		return
-	}
 	fresh := item.info
-	out.StartPending = fresh.StartPending
-	out.LastError, out.RawLastError = fresh.LastError, fresh.RawLastError
-	out.StartTimeoutAt = fresh.StartTimeoutAt
+	if item.carried["start_pending"] {
+		out.StartPending = fresh.StartPending
+		if !fresh.StartPending {
+			out.StartTimeoutAt = time.Time{}
+		}
+	}
+	if item.carried["start_timeout_at"] {
+		out.StartTimeoutAt = fresh.StartTimeoutAt
+	}
+	if item.wake.lastErrorSent {
+		out.LastError, out.RawLastError = fresh.LastError, fresh.RawLastError
+	}
+	if fresh.State == SandboxStateStarted {
+		out.StartPending, out.StartTimeoutAt = false, time.Time{}
+	}
 }
 
 // observeWakeFrame records what an events frame says about the wake: a
 // start_pending it carries replaces the handle's (false also clears the
-// deadline), and so does a last_error it carries (null clears it).
+// deadline), and so does a last_error it carries (null clears it). A started
+// sandbox has no wake pending, whether or not the frame says so.
 func observeWakeFrame(info *SandboxInfo, outcome stateObservation) {
+	if outcome.State == SandboxStateStarted {
+		info.StartPending, info.StartTimeoutAt = false, time.Time{}
+	}
 	if pending := outcome.Wake.startPending; pending != nil {
 		info.StartPending = *pending
 		if !*pending {

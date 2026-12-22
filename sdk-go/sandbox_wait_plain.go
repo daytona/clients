@@ -32,7 +32,8 @@ func (w *sandboxWait) plainReads(ctx context.Context, once bool) *batchMember {
 			}
 			result := plainResult(read)
 			deliver(member, result)
-			if once {
+			if once || result.err == nil && (!result.found || w.readDecides(result.detail)) {
+				// Nothing is left to read: the wait ends with this answer.
 				return
 			}
 			pause := spacing.observe(read.detail.info.RawState, time.Since(started))

@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math"
+	"slices"
 	"time"
 
 	"go.daytona.com/sdk/v2/internal/events"
@@ -258,6 +259,16 @@ func (w *sandboxWait) wakeDecides(observation sandboxObservation) (decided, rule
 	case wakeOpen:
 	}
 	return false, false
+}
+
+// readDecides reports whether a read showing observation ends the wait: the
+// wake rule's ruling, else one of its targets or terminal states.
+func (w *sandboxWait) readDecides(observation sandboxObservation) bool {
+	if decided, ruled := w.wakeDecides(observation); ruled {
+		return decided
+	}
+	state := observation.info.State
+	return w.target(state) || slices.Contains(w.terminal, state)
 }
 
 // wakeTimeout is the budget timeout of a fenced wake: the sandbox may still

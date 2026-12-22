@@ -70,13 +70,13 @@ func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 	if err != nil {
 		return err
 	}
+	w.fenceWake(accepted)
 	if budget == NoWait {
 		return nil
 	}
 	if budget != WaitForever {
 		budget -= retryTime
 	}
-	w.fenceWake(accepted)
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
 	w.confirmHeld = true
 	// A macOS start can change the boot mode and the reservation: one read

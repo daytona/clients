@@ -103,7 +103,8 @@ func (s *Sandbox) Resume(ctx context.Context, opts *LifecycleWaitOptions) error 
 // else the toolbox's error is returned. Any other failure returns at once. A handle with no toolbox URL (one
 // built from an id) reads the sandbox once first. An answer without a status
 // string returns ErrBadRequest (source SDK) with nothing waited for; with
-// NoWait the answer is not read.
+// NoWait the answer's status is not checked (its wake fields still reach the
+// handle).
 //
 // For a stop and a start, the wait counts started only after it has seen the
 // sandbox leave it (stopping, stopped or a start state), so the started before
@@ -164,6 +165,7 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 	if err = s.client.api().do(ctx, request); err != nil {
 		return err
 	}
+	w.fenceWake(accepted)
 	if budget == NoWait {
 		return nil
 	}
@@ -176,7 +178,6 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 		return s.awaitRebootedToolbox(ctx, w)
 	}
 	w.confirmHeld = true
-	w.fenceWake(accepted)
 	// A restart ends in started, the state it begins in, so a started seen
 	// before the sandbox left it is the state before the restart: the wait
 	// first sees the sandbox leave started, then come back through its start.
@@ -284,11 +285,11 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	if transition.action == "stop" && s.stopLeftPaused(accepted) {
 		return nil
 	}
-	if budget == NoWait {
-		return nil
-	}
 	if transition.action == "resume" {
 		w.fenceWake(accepted)
+	}
+	if budget == NoWait {
+		return nil
 	}
 	if budget != WaitForever {
 		budget -= retryTime

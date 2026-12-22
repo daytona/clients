@@ -219,13 +219,7 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 	// and an answer to an earlier request may predate that.
 	o.member = w.sandbox.client.batches().join(ctx, w.sandbox.id, func() batchQuery {
 		return w.batchQuery(&o.batchRaw, o.unheld.Load())
-	}, w.deadline, func(observation sandboxObservation) bool {
-		if decided, ruled := w.wakeDecides(observation); ruled {
-			return decided
-		}
-		state := observation.info.State
-		return w.target(state) || slices.Contains(w.terminal, state)
-	}, !w.mayRide() || once, once)
+	}, w.deadline, w.readDecides, !w.mayRide() || once, once)
 }
 
 // endOnce ends the final check's one read once it is answered: the wait goes

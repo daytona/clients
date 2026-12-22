@@ -69,34 +69,32 @@ func TestParseSandbox_whenTheWakeFieldsVary(t *testing.T) {
 	}
 }
 
-func TestMergeBatchItem_takesTheWakeOnlyFromAServerThatReportsIt(t *testing.T) {
+func TestMergeBatchItem_takesOnlyTheWakeFieldsTheItemCarries(t *testing.T) {
 	current := SandboxInfo{
 		StartPending: true, LastError: SandboxLastErrorQueueTimeout, RawLastError: "QUEUE_TIMEOUT",
 		StartTimeoutAt: time.Unix(100, 0),
 	}
 	for name, test := range map[string]struct {
-		fields map[string]any
-		kept   bool
+		fields    map[string]any
+		pending   bool
+		deadline  bool
+		lastError string
 	}{
-		"older server":  {map[string]any{"status": "stopped"}, true},
-		"wake reported": {map[string]any{"status": "running", "version": 9}, false},
-		"pending false": {map[string]any{"status": "running", "start_pending": false}, false},
-		"pending stays": {map[string]any{"status": "stopped", "version": 9, "start_pending": true}, false},
+		"older server":     {map[string]any{"status": "stopped"}, true, true, "QUEUE_TIMEOUT"},
+		"version alone":    {map[string]any{"status": "stopped", "version": 9}, true, true, "QUEUE_TIMEOUT"},
+		"started":          {map[string]any{"status": "running", "version": 9}, false, false, "QUEUE_TIMEOUT"},
+		"pending false":    {map[string]any{"status": "stopped", "start_pending": false}, false, false, "QUEUE_TIMEOUT"},
+		"pending stays":    {map[string]any{"status": "stopped", "start_pending": true}, true, true, "QUEUE_TIMEOUT"},
+		"last error null":  {map[string]any{"status": "stopped", "last_error": nil}, true, true, ""},
+		"last error moves": {map[string]any{"status": "stopped", "last_error": "LATER"}, true, true, "LATER"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			item, err := parseWakeDetail(t, test.fields)
 			require.NoError(t, err)
 			merged := mergeBatchItem(current, item)
-			if test.kept {
-				require.Equal(t, current.StartPending, merged.StartPending)
-				require.Equal(t, current.LastError, merged.LastError)
-				require.Equal(t, current.StartTimeoutAt, merged.StartTimeoutAt)
-				return
-			}
-			require.Equal(t, item.info.StartPending, merged.StartPending)
-			require.Empty(t, merged.LastError)
-			require.Empty(t, merged.RawLastError)
-			require.True(t, merged.StartTimeoutAt.IsZero())
+			require.Equal(t, test.pending, merged.StartPending)
+			require.Equal(t, test.deadline, !merged.StartTimeoutAt.IsZero())
+			require.Equal(t, test.lastError, merged.RawLastError)
 		})
 	}
 }
