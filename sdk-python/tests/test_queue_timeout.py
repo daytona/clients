@@ -1,0 +1,513 @@
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Waiting for capacity: QueueTimeoutError, the start/resume/restart wait rule
+(the version fence), the optional queue timeout, and the create mapping.
+
+The TypeScript twin is ``tests/queue-timeout.test.ts``; Go holds the same rules
+in ``queue_timeout_test.go``.
+"""
+
+from __future__ import annotations
+
+import copy
+import json
+import pickle
+from datetime import datetime, timezone
+from typing import Callable, Optional
+
+import pytest
+import respx
+from _handles import lazy_sandbox
+
+import daytona
+from daytona import AsyncDaytona, Daytona, DaytonaConfig
+from daytona.v2 import (
+    BadRequestError,
+    ConflictError,
+    QueueTimeoutError,
+    RequestTimeoutError,
+    SandboxTerminalStateError,
+)
+from daytona.v2._body_limit import DEFAULT_MAX_RESPONSE_BYTES
+from daytona.v2._core import RequestSpec
+from daytona.v2._events import WaitOutcome, _evaluate, _TargetPredicate, _terminal_error
+from daytona.v2.daytona import AsyncDaytona as AsyncV2Client
+from daytona.v2.errors import create_error
+from daytona.v2.sandbox import AsyncSandbox
+from daytona.v2.types import DaytonaConfig as V2Config
+
+pytestmark = pytest.mark.anyio
+
+_DEADLINE = "2026-12-22T08:56:00Z"
+
+
+def _detail(status: str, **fields: object) -> dict[str, object]:
+    return {
+        "class": "linux",
+        "cpu": 1,
+        "cores_max": 1,
+        "id": "sbx",
+        "memory_mib": 1024,
+        "disk_mib": 2048,
+        "name": "sbx",
+        "port_map": [],
+        "region_id": "region-a",
+        "status": status,
+        "toolbox_proxy_url": "https://proxy.example",
+        **fields,
+    }
+
+
+class _Api:
+    """Answers the lifecycle POST with ``accepted`` and each GET with the next
+    scripted sandbox (the last one repeats)."""
+
+    request_timeout_seconds = 30.0
+    max_response_bytes = DEFAULT_MAX_RESPONSE_BYTES
+    _source = "sdk-python-async"
+
+    def __init__(self, accepted: object, reads: Optional[list[dict[str, object]]] = None) -> None:
+        self.accepted = accepted
+        self.reads = reads or [_detail("running")]
+        self.specs: list[RequestSpec] = []
+
+    async def send(self, spec: RequestSpec) -> object:
+        self.specs.append(spec)
+        if spec.method != "GET":
+            return self.accepted
+        return self.reads.pop(0) if len(self.reads) > 1 else self.reads[0]
+
+    def posts(self) -> list[RequestSpec]:
+        return [spec for spec in self.specs if spec.method == "POST"]
+
+    async def close(self) -> None:
+        pass
+
+
+class _ScriptedHub:
+    """Delivers the scripted observations in order, judging each as the real
+    hub does; a script that decides nothing ends the hub's share of the budget."""
+
+    enabled = True
+
+    def __init__(self, *frames: WaitOutcome) -> None:
+        self.frames = list(frames)
+        self.predicates: list[_TargetPredicate] = []
+
+    async def wait(
+        self,
+        sandbox_id: str,
+        predicate: _TargetPredicate,
+        *,
+        on_observed: Callable[[WaitOutcome], None],
+        **_options: object,
+    ) -> WaitOutcome:
+        self.predicates.append(predicate)
+        for frame in self.frames:
+            decision = _evaluate(predicate, frame, sandbox_id)
+            if decision == "resolve":
+                return frame
+            if decision == "reject":
+                on_observed(frame)
+                raise _terminal_error(sandbox_id, predicate, frame)
+            on_observed(frame)
+        raise create_error(
+            "sandbox failed to reach the requested state before timeout", 408, "REQUEST_TIMEOUT", "SDK"
+        )
+
+    def learn(self, *_args: object, **_kwargs: object) -> None:
+        pass
+
+
+def _frame(raw: str, version: int, **fields: object) -> WaitOutcome:
+    public = {"running": "started", "stopped": "stopped", "paused": "paused", "assigned": "starting"}[raw]
+    return WaitOutcome(public, raw, version=version, **fields)  # type: ignore[arg-type]
+
+
+def _sandbox(api: _Api, hub: Optional[_ScriptedHub], state: str = "stopped") -> AsyncSandbox:
+    sandbox = lazy_sandbox(AsyncV2Client(V2Config(api_key="key")), "sbx")
+    sandbox._update(sandbox_class="linux", state=state, raw_state=state)  # type: ignore[arg-type]
+    sandbox._api = api  # type: ignore[attr-defined]
+    sandbox._hub = hub  # type: ignore[assignment]
+    sandbox._hub_provider = None  # type: ignore[attr-defined]
+    return sandbox
+
+
+_TIMED_OUT: dict[str, object] = {
+    "start_pending": False,
+    "last_error": "QUEUE_TIMEOUT",
+    "reason": "start was not placed in 300 s",
+}
+
+
+# ---------------------------------------------------------------------------
+# The error
+# ---------------------------------------------------------------------------
+
+
+def test_queue_timeout_error_is_a_terminal_state_conflict_and_a_timeout() -> None:
+    deadline = datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+    error = QueueTimeoutError(
+        "sbx", "stopped", raw_state="stopped", reason="QUEUE_TIMEOUT", operation="start", timeout_at=deadline
+    )
+
+    assert isinstance(error, SandboxTerminalStateError)
+    assert isinstance(error, ConflictError)
+    assert isinstance(error, daytona.DaytonaTimeoutError)
+    assert isinstance(error, daytona.DaytonaConflictError)
+    assert (error.status_code, error.code, error.source) == (409, "CONFLICT", "SDK")
+    assert str(error) == "start of sandbox sbx timed out in the queue; the sandbox is stopped"
+    assert (error.sandbox_id, error.state, error.raw_state, error.operation, error.timeout_at) == (
+        "sbx",
+        "stopped",
+        "stopped",
+        "start",
+        deadline,
+    )
+    for twin in (pickle.loads(pickle.dumps(error)), copy.copy(error), copy.deepcopy(error)):
+        assert type(twin) is QueueTimeoutError
+        assert str(twin) == str(error)
+        assert twin.timeout_at == deadline
+
+
+def test_a_create_queue_timeout_names_the_reason() -> None:
+    error = QueueTimeoutError(
+        "sbx", "error", raw_state="failed", reason="queue_timed_out", operation="create"
+    )
+
+    assert str(error) == "create of sandbox sbx timed out in the queue (queue_timed_out)"
+    assert error.timeout_at is None
+
+
+def test_queue_timeout_error_is_exported_from_every_entry_point() -> None:
+    from daytona.v2 import _exports
+
+    assert "QueueTimeoutError" in _exports.ROOT_EXPORTS
+    assert daytona.v2.QueueTimeoutError is QueueTimeoutError
+
+
+# ---------------------------------------------------------------------------
+# The wait rule
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("verb", "resting"), [("start", "stopped"), ("resume", "paused")])
+async def test_a_wake_that_timed_out_in_the_queue_raises_queue_timeout(verb: str, resting: str) -> None:
+    # Given a wake accepted at version 11, a stale snapshot of the previous
+    # attempt's timeout (version 8), the wait in the queue, and the timeout.
+    api = _Api(
+        {
+            "id": "sbx",
+            "status": "assigned",
+            "version": 11,
+            "start_pending": True,
+            "start_timeout_at": _DEADLINE,
+        }
+    )
+    hub = _ScriptedHub(
+        _frame(resting, 8, **_TIMED_OUT),
+        _frame("assigned", 11, start_pending=True),
+        _frame(resting, 12, cause="start_timed_out", **_TIMED_OUT),
+    )
+    sandbox = _sandbox(api, hub, state=resting)
+
+    # When it is called.
+    with pytest.raises(QueueTimeoutError) as raised:
+        await getattr(sandbox, verb)(timeout=30)
+
+    # Then the queue timeout names the operation, the state and the deadline.
+    assert str(raised.value) == f"{verb} of sandbox sbx timed out in the queue; the sandbox is {resting}"
+    assert raised.value.operation == verb
+    assert (raised.value.state, raised.value.raw_state) == (resting, resting)
+    assert raised.value.timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+    assert hub.predicates[0].wake_version == 11
+    assert sandbox.last_error == "QUEUE_TIMEOUT"
+    assert sandbox.raw_last_error == "QUEUE_TIMEOUT"
+    assert sandbox.start_pending is False
+
+
+async def test_a_wake_that_ended_without_a_queue_timeout_raises_the_terminal_state() -> None:
+    api = _Api({"id": "sbx", "status": "stopped", "version": 4, "start_pending": True})
+    hub = _ScriptedHub(_frame("stopped", 5, start_pending=False, reason="the disk was not released"))
+    sandbox = _sandbox(api, hub)
+
+    with pytest.raises(SandboxTerminalStateError) as raised:
+        await sandbox.start(timeout=30)
+
+    assert not isinstance(raised.value, QueueTimeoutError)
+    assert raised.value.reason == "the disk was not released"
+    assert raised.value.operation == "start"
+
+
+async def test_a_resting_sandbox_whose_start_is_pending_keeps_the_wait() -> None:
+    # A macOS cold start waits stopped with start_pending.
+    api = _Api({"id": "sbx", "status": "stopped", "version": 4, "start_pending": True})
+    hub = _ScriptedHub(_frame("stopped", 4, start_pending=True), _frame("running", 6))
+    sandbox = _sandbox(api, hub)
+
+    await sandbox.start(timeout=30)
+
+    assert sandbox.state == "started"
+
+
+async def test_a_restart_ignores_the_running_before_it() -> None:
+    api = _Api({"id": "sbx", "status": "stopping", "version": 20, "start_pending": True})
+    hub = _ScriptedHub(
+        _frame("running", 19),
+        _frame("stopped", 22, start_pending=True),
+        _frame("running", 23),
+    )
+    sandbox = _sandbox(api, hub, state="started")
+
+    await sandbox.restart(timeout=30)
+
+    assert sandbox.state == "started"
+    assert hub.predicates[0].wake_version == 20
+
+
+async def test_a_restart_whose_start_timed_out_raises_queue_timeout() -> None:
+    api = _Api({"id": "sbx", "status": "stopping", "version": 20, "start_pending": True})
+    hub = _ScriptedHub(_frame("running", 19), _frame("stopped", 25, cause="start_timed_out", **_TIMED_OUT))
+    sandbox = _sandbox(api, hub, state="started")
+
+    with pytest.raises(QueueTimeoutError) as raised:
+        await sandbox.restart(timeout=30)
+
+    assert raised.value.operation == "restart"
+
+
+async def test_a_fenced_wake_that_runs_out_its_budget_says_it_is_still_waiting() -> None:
+    api = _Api({"id": "sbx", "status": "assigned", "version": 11, "start_pending": True})
+    sandbox = _sandbox(api, _ScriptedHub(_frame("assigned", 11, start_pending=True)))
+
+    with pytest.raises(RequestTimeoutError) as raised:
+        await sandbox.start(timeout=30)
+
+    assert str(raised.value) == (
+        "sandbox sbx is still waiting to start; it will start when capacity frees up, or call stop() to cancel"
+    )
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (
+        408,
+        "REQUEST_TIMEOUT",
+        "SDK",
+    )
+
+
+async def test_a_server_without_the_version_keeps_the_previous_wait() -> None:
+    # Given an older server: a plain AsyncOperation and no version anywhere.
+    api = _Api({"id": "sbx", "status": "assigned"})
+    hub = _ScriptedHub(WaitOutcome("stopped", "stopped", "start was not placed"))
+    sandbox = _sandbox(api, hub)
+
+    # Then a sandbox that stays stopped runs the budget out, as before.
+    with pytest.raises(RequestTimeoutError) as raised:
+        await sandbox.start(timeout=30)
+
+    assert str(raised.value) == "sandbox failed to reach the requested state before timeout"
+    assert hub.predicates[0].wake_version is None
+
+
+@pytest.mark.parametrize(
+    "payload", [None, "accepted", {"version": "11"}, {"version": True}, {"start_timeout_at": 3}]
+)
+async def test_an_unreadable_acceptance_is_an_unfenced_wake(payload: object) -> None:
+    api = _Api(payload)
+    hub = _ScriptedHub(_frame("running", 1))
+    sandbox = _sandbox(api, hub)
+
+    await sandbox.start(timeout=30)
+
+    assert hub.predicates[0].wake_version is None
+
+
+async def test_the_polling_wait_applies_the_rule_too() -> None:
+    # Given no events hub: the handle polls plain reads.
+    api = _Api(
+        {"id": "sbx", "status": "assigned", "version": 11},
+        reads=[
+            _detail("stopped", version=8, start_pending=False, last_error="QUEUE_TIMEOUT"),
+            _detail("assigned", version=11, start_pending=True, start_timeout_at=_DEADLINE),
+            _detail(
+                "stopped", version=12, start_pending=False, last_error="QUEUE_TIMEOUT", error="no runner"
+            ),
+        ],
+    )
+    sandbox = _sandbox(api, None)
+
+    with pytest.raises(QueueTimeoutError) as raised:
+        await sandbox.start(timeout=30)
+
+    assert raised.value.reason == "no runner"
+    assert len([spec for spec in api.specs if spec.method == "GET"]) == 3
+
+
+# ---------------------------------------------------------------------------
+# The queue timeout parameter
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("verb", ["start", "resume", "restart"])
+async def test_the_queue_timeout_is_sent_only_when_passed(verb: str) -> None:
+    api = _Api({"id": "sbx", "status": "assigned", "version": 0})
+    sandbox = _sandbox(api, _ScriptedHub(_frame("running", 1)))
+
+    await getattr(sandbox, verb)(timeout=30)
+    await getattr(sandbox, verb)(timeout=30, queue_timeout_seconds=20)
+    await getattr(sandbox, verb)(timeout=30, queue_timeout_seconds=-1)
+
+    assert [spec.json_body for spec in api.posts()] == [
+        None,
+        {"queue_timeout_seconds": 20},
+        {"queue_timeout_seconds": -1},
+    ]
+    assert all(spec.path == f"/sandboxes/sbx/{verb}" for spec in api.posts())
+
+
+@pytest.mark.parametrize("value", [True, "20", 1.5, -2, 2**53])
+async def test_an_invalid_queue_timeout_is_refused_before_any_request(value: object) -> None:
+    api = _Api({"id": "sbx", "status": "assigned"})
+    sandbox = _sandbox(api, _ScriptedHub(_frame("running", 1)))
+
+    with pytest.raises(BadRequestError, match="queue_timeout_seconds must be an integer"):
+        await sandbox.start(timeout=30, queue_timeout_seconds=value)  # type: ignore[arg-type]
+
+    assert api.specs == []
+
+
+@respx.mock
+def test_the_sync_client_sends_the_queue_timeout() -> None:
+    route = respx.post("http://api.invalid/sandboxes/sbx/start").respond(
+        202, json={"id": "sbx", "status": "assigned"}
+    )
+    respx.get("http://api.invalid/sandboxes/batch-wait").respond(
+        200, json={"sandboxes": [{k: v for k, v in _detail("running").items() if k != "toolbox_proxy_url"}]}
+    )
+    with Daytona(DaytonaConfig(api_key="key")) as root:
+        root.v2.start("sbx", timeout=10, queue_timeout_seconds=45)
+
+    assert json.loads(route.calls[0].request.content) == {"queue_timeout_seconds": 45}
+
+
+# ---------------------------------------------------------------------------
+# The handle's fields
+# ---------------------------------------------------------------------------
+
+
+async def test_a_read_fills_in_the_start_fields() -> None:
+    api = _Api(
+        {},
+        reads=[
+            _detail("assigned", version=3, start_pending=True, start_timeout_at=_DEADLINE, last_error=None)
+        ],
+    )
+    sandbox = _sandbox(api, None)
+
+    await sandbox.refresh_data()
+
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+    assert sandbox.last_error is None
+
+    api.reads = [_detail("stopped", start_pending=False, last_error="PLACEMENT_REFUSED")]
+    await sandbox.refresh_data()
+
+    assert sandbox.start_pending is False
+    assert sandbox.start_timeout_at is None
+    assert (sandbox.last_error, sandbox.raw_last_error) == ("unknown", "PLACEMENT_REFUSED")
+
+
+# ---------------------------------------------------------------------------
+# Creates
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("wait_seconds", [0, 10])
+@respx.mock
+async def test_a_create_that_timed_out_in_the_queue_raises_queue_timeout(wait_seconds: int) -> None:
+    # Given the create answer of a timed-out create (the one-hour replay of a key, say).
+    respx.post("http://api.invalid/sandboxes").respond(
+        202,
+        json={
+            "id": "sbx",
+            "status": "failed",
+            "error": "queue_timed_out",
+            "create_timeout_at": _DEADLINE,
+        },
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(QueueTimeoutError) as raised:
+            await root.v2.create("img_image", wait_seconds=wait_seconds, idempotency_key="key-1")
+
+    assert str(raised.value) == "create of sandbox sbx timed out in the queue (queue_timed_out)"
+    assert (raised.value.operation, raised.value.state, raised.value.raw_state, raised.value.reason) == (
+        "create",
+        "error",
+        "failed",
+        "queue_timed_out",
+    )
+    assert raised.value.timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+
+
+@pytest.mark.parametrize("reason", ["boot_timed_out", "image_build_timed_out", "the guest crashed"])
+@respx.mock
+async def test_other_create_failures_stay_terminal_state_errors(reason: str) -> None:
+    respx.post("http://api.invalid/sandboxes").respond(
+        202, json={"id": "sbx", "status": "failed", "error": reason}
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(SandboxTerminalStateError) as raised:
+            await root.v2.create("img_image", wait_seconds=0)
+
+    assert not isinstance(raised.value, QueueTimeoutError)
+    assert raised.value.reason == reason
+
+
+async def test_a_create_wait_that_sees_the_queue_timeout_raises_it() -> None:
+    from daytona.v2 import daytona as daytona_module
+
+    error = daytona_module._create_terminal_error(
+        "sbx", "error", raw_state="failed", reason="queue_timed_out", timeout_at=None
+    )
+    assert isinstance(error, QueueTimeoutError)
+    other = daytona_module._create_terminal_error(
+        "sbx", "error", raw_state="lost", reason="queue_timed_out", timeout_at=None
+    )
+    assert type(other) is SandboxTerminalStateError
+
+
+# ---------------------------------------------------------------------------
+# Organization limits
+# ---------------------------------------------------------------------------
+
+_USAGE = {"limit": 10, "usage": 2}
+_LIMITS: dict[str, object] = {
+    "sandboxes": {"concurrent": _USAGE, "total": {"limit": None, "usage": 4}},
+    "gpus": {"concurrent": _USAGE},
+    "sandbox_timeout": {"max_seconds": 3600, "ceiling_seconds": 86400},
+    "image_builds": {"concurrent": _USAGE},
+    "storage": {"volumes": _USAGE, "images": _USAGE, "snapshots": _USAGE},
+    "secrets_per_project": _USAGE,
+    "api_keys_per_project": _USAGE,
+    "api_keys_per_organization": _USAGE,
+}
+
+
+def test_the_limits_report_queued_work_apart_from_concurrent() -> None:
+    from daytona.v2._api_core import expect_organization_limits
+
+    sandboxes = {**_LIMITS["sandboxes"], "queued": {"limit": None, "usage": 0}}  # type: ignore[dict-item]
+    limits = expect_organization_limits({**_LIMITS, "sandboxes": sandboxes})  # type: ignore[dict-item]
+
+    assert limits.sandboxes.queued is not None
+    assert (limits.sandboxes.queued.limit, limits.sandboxes.queued.usage) == (None, 0)
+    assert (limits.sandboxes.concurrent.limit, limits.sandboxes.concurrent.usage) == (10, 2)
+
+
+def test_limits_from_a_server_without_queued_work_read_it_as_absent() -> None:
+    from daytona.v2._api_core import expect_organization_limits
+
+    limits = expect_organization_limits(_LIMITS)  # type: ignore[arg-type]
+
+    assert limits.sandboxes.queued is None
+    assert limits.sandboxes.concurrent.usage == 2

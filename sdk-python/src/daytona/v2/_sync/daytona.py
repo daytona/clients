@@ -186,9 +186,25 @@ class Daytona:
         A retry that cannot fit raises the last refusal unchanged.
         Connection failures and client timeouts are never retried.
         ``create_timeout_seconds`` is the server's own budget for reaching
-        ``started`` before it deletes the sandbox. A response or wait reporting
+        ``started`` (``-1`` the maximum; omitted, the server's default of one
+        day). The platform accepts a create even when no runner has room now
+        (a ``202`` with status ``queued`` is normal) and the sandbox waits for
+        one; a short ``create_timeout_seconds`` (10 to 30 seconds, say) is the
+        way to fail fast, for example to try another region. A sandbox never
+        placed in time raises :class:`QueueTimeoutError` (its state is
+        ``error``, reason ``queue_timed_out``); one placed but not booted in
+        time raises :class:`SandboxTerminalStateError` with reason
+        ``boot_timed_out``. Either stays readable for a day, until deleted.
+        :meth:`Sandbox.delete` cancels a create that is still waiting.
+        A response or wait reporting
         ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`, even with ``wait_seconds=0``.
+        :class:`LimitExceededError` (429 ``LIMIT_EXCEEDED``) is never retried:
+        ``limit`` names the limit reached, today the running quota. Once
+        queueing of work above the running quota is enabled for the
+        organization, it is returned only when the queued backlog
+        (``limit == "max_queued_vms"``) is full too, so do not rely on it at
+        the running quota. The platform exposes no queue position or estimate.
         A sandbox no longer found during the wait raises the same error with
         state ``destroyed``. Its ``sandbox_id`` permits recovery.
         A spent budget or a failed state read still returns the handle — check
@@ -205,7 +221,13 @@ class Daytona:
         sandbox comes back, not a second one — until the first is deleted,
         which releases the key. A failed sandbox keeps the key until deleted;
         repeating the same request (same options) at the same regional API
-        endpoint raises again while it remains terminal.
+        endpoint raises again while it remains terminal. A create that timed
+        out keeps its key for an hour: a retry with the same key within that
+        hour returns the same timed-out sandbox (and raises again), so retry
+        with a new key, or delete the sandbox first. After a
+        :class:`SandboxCreateRequestTimeoutError` or
+        :class:`SandboxCreateConnectionError`, retry with the error's
+        ``idempotency_key``.
         This is permanent behaviour of ``name=``. The
         guarantee is scoped to a regional API endpoint (creates of one end user
         that reach two regional API endpoints make two sandboxes; pin them to
@@ -686,7 +708,9 @@ class Daytona:
         return self._bridge.call(lambda: self._impl.current_api_key())
 
     def delete(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
-        """Delete a sandbox by handle or id and wait until it is destroyed; see :meth:`Sandbox.delete`."""
+        """Delete a sandbox by handle or id and wait until it is destroyed (also cancels a queued
+        create); see :meth:`Sandbox.delete`.
+        """
         return self._bridge.call(lambda: self._impl.delete(_rt.unwrap(sandbox), timeout=timeout))
 
     def find_by_name(self, name: str, /, *, region: Optional[str] = None) -> tuple[Sandbox, ...]:
@@ -802,13 +826,35 @@ class Daytona:
         """Pause a sandbox by handle or id; see :meth:`Sandbox.pause`."""
         return self._bridge.call(lambda: self._impl.pause(_rt.unwrap(sandbox), timeout=timeout))
 
-    def restart(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
+    def restart(
+        self,
+        sandbox: Union[Sandbox, str],
+        /,
+        *,
+        timeout: float = 60,
+        queue_timeout_seconds: Optional[int] = None,
+    ) -> None:
         """Restart a sandbox by handle or id; see :meth:`Sandbox.restart`."""
-        return self._bridge.call(lambda: self._impl.restart(_rt.unwrap(sandbox), timeout=timeout))
+        return self._bridge.call(
+            lambda: self._impl.restart(
+                _rt.unwrap(sandbox), timeout=timeout, queue_timeout_seconds=queue_timeout_seconds
+            )
+        )
 
-    def resume(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
+    def resume(
+        self,
+        sandbox: Union[Sandbox, str],
+        /,
+        *,
+        timeout: float = 60,
+        queue_timeout_seconds: Optional[int] = None,
+    ) -> None:
         """Restore paused memory by handle or id; see :meth:`Sandbox.resume`."""
-        return self._bridge.call(lambda: self._impl.resume(_rt.unwrap(sandbox), timeout=timeout))
+        return self._bridge.call(
+            lambda: self._impl.resume(
+                _rt.unwrap(sandbox), timeout=timeout, queue_timeout_seconds=queue_timeout_seconds
+            )
+        )
 
     def search(
         self,
@@ -1012,12 +1058,25 @@ class Daytona:
             Sandbox,
         )
 
-    def start(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
+    def start(
+        self,
+        sandbox: Union[Sandbox, str],
+        /,
+        *,
+        timeout: float = 60,
+        queue_timeout_seconds: Optional[int] = None,
+    ) -> None:
         """Submit a cold start without a preflight read, by handle or id; see :meth:`Sandbox.start`."""
-        return self._bridge.call(lambda: self._impl.start(_rt.unwrap(sandbox), timeout=timeout))
+        return self._bridge.call(
+            lambda: self._impl.start(
+                _rt.unwrap(sandbox), timeout=timeout, queue_timeout_seconds=queue_timeout_seconds
+            )
+        )
 
     def stop(self, sandbox: Union[Sandbox, str], /, *, timeout: float = 60) -> None:
-        """Stop a sandbox by handle or id and wait until it is stopped; see :meth:`Sandbox.stop`."""
+        """Stop a sandbox by handle or id and wait until it is stopped (also cancels a start
+        still waiting for capacity, keeping data); see :meth:`Sandbox.stop`.
+        """
         return self._bridge.call(lambda: self._impl.stop(_rt.unwrap(sandbox), timeout=timeout))
 
 

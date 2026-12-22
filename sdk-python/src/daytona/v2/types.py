@@ -47,6 +47,9 @@ MacReservationEndReason = Literal[
 MacReservationOrigin = Literal["explicit", "auto", "unknown"]
 # How a macOS sandbox resumed, as reported by the API.
 MacBootMode = str
+# Why the last start or resume a sandbox accepted ended without running it:
+# ``QUEUE_TIMEOUT`` when no runner took it before its queue deadline.
+SandboxLastError = Literal["QUEUE_TIMEOUT", "unknown"]
 
 JsonScalar = Union[str, int, float, bool, None]
 JsonValue = Union[JsonScalar, Sequence["JsonValue"], Mapping[str, "JsonValue"]]
@@ -80,7 +83,7 @@ class TransferCancelSignal(Protocol):
 CpuArch = Literal["amd64", "arm64"]
 
 #: An image's build status; the API may add values, so any string can appear.
-ImageStatus = Union[Literal["pending", "building", "ready", "failed"], str]
+ImageStatus = Union[Literal["queued", "pending", "building", "ready", "failed"], str]
 
 #: The status of one image build; a value this release does not know is
 #: ``"unknown"`` (the wire value is on ``raw_status``).
@@ -700,6 +703,11 @@ class _SandboxInfo:
     reservation_id: Optional[str] = None
     user: Optional[str] = None
     error: Optional[str] = None
+    start_pending: Optional[bool] = None
+    raw_last_error: Optional[str] = None
+    start_timeout_at: Optional[datetime] = None
+    # The server's change counter for the sandbox (fences a start's wait).
+    version: Optional[int] = None
     ssh_gateway_host: Optional[str] = None
     ssh_gateway_port: Optional[int] = None
     #: The server's timestamp strings, verbatim, keyed by their
@@ -1237,8 +1245,9 @@ class ImageBuild:
 class Image:
     id: str
     name: Optional[str]
-    # pending | building | ready | failed (open): the pipeline state of the
-    # artifact at its current `format_version`.
+    # queued | pending | building | ready | failed (open): the pipeline state
+    # of the artifact at its current `format_version`. `queued` waits for a
+    # builder slot, `pending` was handed to a builder queue.
     status: ImageStatus
     region: str
     anonymous: bool
@@ -1279,6 +1288,11 @@ class Image:
     # read from the search index, so it can briefly lag a build that just
     # started or ended; `get()` reads it at once.
     last_build: Optional[ImageBuild] = None
+    #: When a builder started the build; ``None`` before it starts.
+    build_started_at: Optional[datetime] = None
+    #: Seconds the build waited for a builder (a measurement of the past,
+    #: never an estimate); ``None`` before it starts.
+    queue_wait_seconds: Optional[int] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

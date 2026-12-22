@@ -74,6 +74,7 @@ class ImagesService:
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
         cpu_arch: Optional[CpuArch] = None,
+        create_timeout_seconds: Optional[int] = None,
     ) -> Image:
         """Build (or import) an image from an :class:`ImageBuilder` declaration.
 
@@ -110,10 +111,23 @@ class ImagesService:
         :class:`ProjectBudgetExceededError` for a project at its monthly budget.
         A bare registry builder (``ImageBuilder.from_registry(...)`` with no
         further steps) is an import, which starts no build and is not refused.
+
+        A build waits for a builder (status ``queued``, then ``pending``) before
+        it starts (``building``). ``create_timeout_seconds`` bounds that wait on
+        the server (``-1`` the maximum; omitted, the server's default of one
+        day); it is sent only when passed. A build no builder started in time
+        ends ``failed`` with ``error`` ``"queue_timed_out"``. Once started, the
+        build's own limits apply. The image reports ``build_started_at`` and
+        ``queue_wait_seconds`` once a builder starts it.
         """
         return self._bridge.call(
             lambda: self._impl.build(
-                builder, name=name, idle_expiry_seconds=idle_expiry_seconds, region=region, cpu_arch=cpu_arch
+                builder,
+                name=name,
+                idle_expiry_seconds=idle_expiry_seconds,
+                region=region,
+                cpu_arch=cpu_arch,
+                create_timeout_seconds=create_timeout_seconds,
             )
         )
 
@@ -128,6 +142,7 @@ class ImagesService:
         region: Optional[str] = None,
         cpu_arch: Optional[CpuArch] = None,
         timeout: Optional[float] = None,
+        create_timeout_seconds: Optional[int] = None,
     ) -> Image:
         """Build an image from a directory or a build-context tar archive.
 
@@ -147,6 +162,8 @@ class ImagesService:
         bounds. Returns as soon as the build is submitted; wait with
         :meth:`get` (``wait="ready"``). A suspended organization or a project
         at its monthly budget refuses a new Dockerfile build, as in :meth:`build`.
+        ``create_timeout_seconds`` bounds the build's wait for a builder, as in
+        :meth:`build`.
         """
         return self._bridge.call(
             lambda: self._impl.build_from_context(
@@ -157,6 +174,7 @@ class ImagesService:
                 region=region,
                 cpu_arch=cpu_arch,
                 timeout=timeout,
+                create_timeout_seconds=create_timeout_seconds,
             )
         )
 

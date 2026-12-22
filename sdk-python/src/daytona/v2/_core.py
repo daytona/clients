@@ -2934,6 +2934,8 @@ def parse_image(value: object) -> Image:
         deprecated=data.get("deprecated") is True,
         disk_mib=_optional_int(data.get("disk_mib")),
         last_build=_last_build(value, data),
+        build_started_at=parse_timestamp(data.get("build_started_at")),
+        queue_wait_seconds=_optional_int(data.get("queue_wait_seconds")),
     )
 
 
@@ -3061,7 +3063,7 @@ def mib_to_gib(mib: object) -> Optional[float]:
 
 
 def snapshot_state(image_status: str, dockerfile: bool = False) -> str:
-    if image_status == "pending":
+    if image_status in ("queued", "pending"):
         return "pending"
     if image_status == "building":
         return "building"

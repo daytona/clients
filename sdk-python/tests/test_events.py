@@ -46,6 +46,7 @@ from daytona.v2.errors import (
     ClientClosedError,
     DaytonaError,
     NotFoundError,
+    QueueTimeoutError,
     RequestTimeoutError,
     SandboxTerminalStateError,
 )
@@ -470,10 +471,10 @@ class TestHubSnapshotThenLive:
                     "error": "the guest stopped",
                 }
             )
-            assert await first == WaitOutcome("stopped", "stopped", "the guest stopped")
+            assert await first == WaitOutcome("stopped", "stopped", "the guest stopped", version=1)
             # Resolved from the state the hub held when the wait registered.
             assert await hub.wait("abc-region-a", stopped, timeout=5) == WaitOutcome(
-                "stopped", "stopped", "the guest stopped"
+                "stopped", "stopped", "the guest stopped", version=1
             )
             # A frame without an error message clears it.
             ws.inject(
@@ -481,7 +482,7 @@ class TestHubSnapshotThenLive:
             )
             await drain()
             assert await hub.wait("abc-region-a", _started_predicate(), timeout=5) == WaitOutcome(
-                "started", "running"
+                "started", "running", version=2
             )
             background.cancel()
             with contextlib.suppress(asyncio.CancelledError):
@@ -2203,6 +2204,24 @@ class TestProtocolParity:
                             )
                             result = await task
                             assert result.state == "started"
+                    case "event_start_timed_out":
+                        # A wait that is no fenced start keeps waiting through
+                        # a resting state; the fenced start's verdict is
+                        # TestWakeFence's.
+                        ws.inject(frame)
+                        await drain()
+                        assert not task.done(), frame_def["name"]
+                        ws.inject(
+                            {
+                                "type": "event",
+                                "id": "abc-region-a",
+                                "status": "running",
+                                "version": 99,
+                                "error": None,
+                            }
+                        )
+                        result = await task
+                        assert result.state == "started"
                     case "error_not_found":
                         ws.inject(frame)
                         with pytest.raises(NotFoundError):
@@ -3425,3 +3444,174 @@ async def test_a_frame_with_a_non_json_constant_is_skipped_and_the_hub_keeps_rea
         )
         result = await task
     assert result.state == "started"
+
+
+def _wake_predicate(version: int) -> _TargetPredicate:
+    """What a start registers when the server answered with its version."""
+    return _TargetPredicate(
+        states=frozenset({"started"}),
+        terminal_states=frozenset({"destroying", "destroyed", "error"}),
+        wake_version=version,
+    )
+
+
+def _timed_out_detail(sandbox_id: str = "abc-region-a", *, version: int = 12) -> respx.Route:
+    """The plain read of a sandbox whose start timed out in the queue."""
+    return respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(
+        return_value=httpx.Response(
+            200,
+            json={
+                **_sandbox_detail_payload(sandbox_id, "stopped"),
+                "error": "start was not placed on any runner within 300 s",
+                "start_pending": False,
+                "last_error": "QUEUE_TIMEOUT",
+                "version": version,
+            },
+        )
+    )
+
+
+def _start_timed_out_frame() -> Dict[str, object]:
+    fixture = json.loads(_repo_file(_CONTRACT).read_text())
+    frame = next(f for f in fixture["server_frames"] if f["name"] == "event_start_timed_out")["frame"]
+    return {**frame, "id": "abc-region-a"}
+
+
+@pytest.mark.anyio
+class TestWakeFence:
+    """The start, resume and restart wait rule over the events stream."""
+
+    async def test_the_start_timed_out_frame_raises_queue_timeout(self) -> None:
+        # Given a start accepted at version 11, and the fixture's timeout frame.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            _timed_out_detail()
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(11), timeout=5))
+            await drain()
+            # When the stream reports it.
+            ws.inject(_start_timed_out_frame())
+            # Then the confirming read agrees and the wait raises the queue timeout.
+            with pytest.raises(QueueTimeoutError) as raised:
+                await asyncio.wait_for(task, timeout=2)
+        assert raised.value.state == "stopped"
+        assert raised.value.raw_state == "stopped"
+        assert isinstance(raised.value, SandboxTerminalStateError)
+
+    async def test_a_snapshot_from_before_the_start_is_ignored(self) -> None:
+        # Given a start accepted at version 11 and a snapshot of the previous
+        # attempt's timeout (version 8).
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            detail = _timed_out_detail(version=8)
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(11), timeout=5))
+            await drain()
+            stale = {**_start_timed_out_frame(), "type": "snapshot", "version": 8}
+            stale.pop("cause")
+            ws.inject(stale)
+            for _ in range(10):
+                await drain()
+            # Then it decides nothing and reads nothing; the start's own outcome does.
+            assert not task.done()
+            assert detail.call_count == 0
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 13, "error": None})
+            result = await task
+        assert result.state == "started"
+
+    async def test_a_running_from_before_a_restart_is_ignored(self) -> None:
+        # Given a restart accepted at version 20, the stream still holds the
+        # running sandbox at version 19.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(20), timeout=5))
+            await drain()
+            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 19, "error": None})
+            await drain()
+            assert not task.done()
+            # When the sandbox stops and starts again.
+            for version, status in ((21, "stopping"), (22, "stopped"), (23, "running")):
+                ws.inject(
+                    {
+                        "type": "event",
+                        "id": "abc-region-a",
+                        "status": status,
+                        "version": version,
+                        "error": None,
+                        "start_pending": status != "running",
+                    }
+                )
+            result = await task
+        # Then only the restarted sandbox ends the wait.
+        assert result.version == 23
+
+    async def test_a_resting_sandbox_whose_start_is_pending_keeps_the_wait(self) -> None:
+        # Given a macOS cold start that waits stopped with start_pending.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            detail = detail_mock("stopped")
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(5), timeout=5))
+            await drain()
+            ws.inject(
+                {
+                    "type": "snapshot",
+                    "id": "abc-region-a",
+                    "status": "stopped",
+                    "version": 5,
+                    "error": None,
+                    "start_pending": True,
+                }
+            )
+            for _ in range(10):
+                await drain()
+            assert not task.done()
+            assert detail.call_count == 0
+            ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 6, "error": None})
+            result = await task
+        assert result.state == "started"
+
+    async def test_a_start_that_ended_without_a_queue_timeout_is_a_terminal_state(self) -> None:
+        # Given a start that ended at rest for another reason.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+                return_value=httpx.Response(
+                    200,
+                    json={
+                        **_sandbox_detail_payload("abc-region-a", "stopped"),
+                        "error": "the disk was not released",
+                        "start_pending": False,
+                        "version": 7,
+                    },
+                )
+            )
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(5), timeout=5))
+            await drain()
+            ws.inject(
+                {
+                    "type": "event",
+                    "id": "abc-region-a",
+                    "status": "stopped",
+                    "version": 7,
+                    "error": "the disk was not released",
+                    "start_pending": False,
+                }
+            )
+            with pytest.raises(SandboxTerminalStateError) as raised:
+                await asyncio.wait_for(task, timeout=2)
+        assert not isinstance(raised.value, QueueTimeoutError)
+        assert raised.value.reason == "the disk was not released"
+

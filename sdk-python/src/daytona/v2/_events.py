@@ -71,6 +71,7 @@ from .errors import (
     DaytonaError,
     ForbiddenError,
     NotFoundError,
+    QueueTimeoutError,
     RequestTimeoutError,
     SandboxTerminalStateError,
     create_error,
@@ -436,23 +437,49 @@ class _TargetPredicate:
     """Resolve when state ∈ states; reject when state ∈ terminal and ∉ states.
 
     ``create()`` waits for ``started`` and raises when the sandbox fails.
+
+    ``wake_version`` (a start, resume or restart the server answered with its
+    ``version``) fences the wait: an observation older than it is ignored, a
+    resting sandbox whose start is still pending keeps the wait going, and one
+    whose start is no longer pending ends it (:func:`_evaluate`).
     """
 
     states: FrozenSet[SandboxState]
     terminal_states: FrozenSet[SandboxState]
     kind: Literal["target"] = "target"
+    wake_version: Optional[int] = None
 
 
 _Predicate = _TargetPredicate
 _EvalResult = Literal["resolve", "reject", "keep"]
 
 
-def _evaluate(predicate: _Predicate, state: SandboxState, sandbox_id: str) -> _EvalResult:
-    """Evaluate a predicate against the current decoded SDK state.
+#: The wire statuses a start, resume or restart that did not run returns to.
+_WAKE_RESTING: Final = frozenset({"stopped", "paused"})
+
+
+def _evaluate(predicate: _Predicate, outcome: Union[WaitOutcome, SandboxState], sandbox_id: str) -> _EvalResult:
+    """Evaluate a predicate against an observation of the sandbox (or a bare
+    decoded state, which says nothing more).
 
     ``unknown`` — a status this SDK does not recognize — is neither a match nor
     terminal: every wait keeps waiting through it.
+
+    A fenced wake (``predicate.wake_version``) first ignores an observation
+    older than the wake (a read or frame from before the server accepted it).
+    A resting sandbox (``stopped``/``paused``) that says its start is pending
+    keeps the wait going (a macOS cold start waits ``stopped``); one that says
+    it is not pending any more is the end of the wake: a terminal state.
     """
+    if isinstance(outcome, str):
+        outcome = WaitOutcome(outcome, "")
+    state = outcome.state
+    wake = predicate.wake_version
+    if wake is not None:
+        if outcome.version is not None and outcome.version < wake:
+            return "keep"
+        if outcome.raw_state in _WAKE_RESTING and outcome.start_pending is not None:
+            return "keep" if outcome.start_pending else "reject"
     if state == "unknown":
         return "keep"
     if state in predicate.states:
@@ -460,6 +487,61 @@ def _evaluate(predicate: _Predicate, state: SandboxState, sandbox_id: str) -> _E
     if state in predicate.terminal_states:
         return "reject"
     return "keep"
+
+
+def _queue_timed_out(predicate: _Predicate, outcome: WaitOutcome) -> bool:
+    """Whether a fenced wake ended because no runner took it in time."""
+    return (
+        predicate.wake_version is not None
+        and outcome.raw_state in _WAKE_RESTING
+        and (outcome.last_error == "QUEUE_TIMEOUT" or outcome.cause == "start_timed_out")
+    )
+
+
+def _terminal_error(
+    sandbox_id: str, predicate: _Predicate, outcome: WaitOutcome
+) -> SandboxTerminalStateError:
+    """The error a wait rejected by ``outcome`` raises."""
+    if _queue_timed_out(predicate, outcome):
+        return QueueTimeoutError(
+            sandbox_id,
+            outcome.state,
+            raw_state=outcome.raw_state or None,
+            reason=outcome.reason or outcome.last_error or "QUEUE_TIMEOUT",
+        )
+    return SandboxTerminalStateError(
+        sandbox_id, outcome.state, raw_state=outcome.raw_state or None, reason=outcome.reason
+    )
+
+
+def _wake_fields(source: Dict[str, JsonValue]) -> Tuple[Optional[int], Optional[bool], Optional[str]]:
+    """The ``version``, ``start_pending`` and ``last_error`` a frame or a read
+    carries; each ``None`` when absent or not of its type."""
+    version = source.get("version")
+    start_pending = source.get("start_pending")
+    last_error = source.get("last_error")
+    return (
+        version if isinstance(version, int) and not isinstance(version, bool) else None,
+        start_pending if isinstance(start_pending, bool) else None,
+        last_error if isinstance(last_error, str) and last_error else None,
+    )
+
+
+def _read_outcome(detail: Dict[str, JsonValue], *, full_read: bool = False) -> WaitOutcome:
+    """The observation a read of the sandbox makes."""
+    raw = str(detail.get("status") or "")
+    error = detail.get("error")
+    version, start_pending, last_error = _wake_fields(detail)
+    return WaitOutcome(
+        sandbox_state(raw),
+        raw,
+        error if isinstance(error, str) and error else None,
+        detail=detail,
+        full_read=full_read,
+        version=version,
+        start_pending=start_pending,
+        last_error=last_error,
+    )
 
 
 def _predicate_fallback_wait_state(predicate: _Predicate) -> Optional[str]:
@@ -524,6 +606,13 @@ class WaitOutcome:
     # ``full_read`` the plain read that confirmed a terminal report.
     detail: Optional[Dict[str, JsonValue]] = None
     full_read: bool = False
+    # What a fenced wake judges besides the state (:func:`_evaluate`): the
+    # observation's version, whether a start is pending, the sandbox's
+    # ``last_error`` and an event's ``cause``; ``None`` when it does not say.
+    version: Optional[int] = None
+    start_pending: Optional[bool] = None
+    last_error: Optional[str] = None
+    cause: Optional[str] = None
 
 
 #: What a wait's batched read holds for: the query key (``wait`` or
@@ -740,6 +829,9 @@ class _SocketState:
     raw_states: Dict[str, str] = field(default_factory=dict)
     # The error message the latest frame carried, per id; absent when it carried none.
     reasons: Dict[str, str] = field(default_factory=dict)
+    # The latest frame's ``start_pending``, ``last_error`` and ``cause``, per
+    # id; absent when it carried none of them.
+    wake_fields: Dict[str, Tuple[Optional[bool], Optional[str], Optional[str]]] = field(default_factory=dict)
     # Set when a waiter registers; the socket loop sleeps on it while it has
     # nothing to subscribe instead of polling.
     wake: asyncio.Event = field(default_factory=asyncio.Event)
@@ -1187,6 +1279,7 @@ class WaitHub:
             sock.states.clear()
             sock.raw_states.clear()
             sock.reasons.clear()
+            sock.wake_fields.clear()
             sock.versions.clear()
             sock.snapshot_pending.clear()
             sock.pending_subscribe_ids.clear()
@@ -1313,6 +1406,7 @@ class WaitHub:
                     destination.states.pop(sandbox_id, None)
                     destination.raw_states.pop(sandbox_id, None)
                     destination.reasons.pop(sandbox_id, None)
+                    destination.wake_fields.pop(sandbox_id, None)
             elif preserve_state:
                 source_state = source.states.get(sandbox_id)
                 if source_state is not None:
@@ -1327,6 +1421,11 @@ class WaitHub:
                     destination.reasons[sandbox_id] = source_reason
                 elif source_state is not None:
                     destination.reasons.pop(sandbox_id, None)
+                source_wake = source.wake_fields.get(sandbox_id)
+                if source_wake is not None:
+                    destination.wake_fields[sandbox_id] = source_wake
+                elif source_state is not None:
+                    destination.wake_fields.pop(sandbox_id, None)
             if sandbox_id in source.refused_retry_ids:
                 destination.refused_retry_ids.add(sandbox_id)
 
@@ -1336,6 +1435,7 @@ class WaitHub:
         source.states.clear()
         source.raw_states.clear()
         source.reasons.clear()
+        source.wake_fields.clear()
         source.snapshot_pending.clear()
         source.sent_at.clear()
         source.last_sent.clear()
@@ -1503,8 +1603,8 @@ class WaitHub:
                 # judges the new wait instead, as for a frame repeating it.
                 held = None
             if held is not None:
-                verdict = _evaluate(predicate, held, sandbox_id)
-                outcome = WaitOutcome(held, sock.raw_states.get(sandbox_id, ""), sock.reasons.get(sandbox_id))
+                outcome = self._held_outcome(sock, sandbox_id)
+                verdict = _evaluate(predicate, outcome, sandbox_id)
                 if verdict == "resolve" and not confirm_held:
                     self._remove_waiter(waiter)
                     return outcome
@@ -1558,13 +1658,25 @@ class WaitHub:
             if report is not None:
                 # The budget ran out before the confirming read decided: the
                 # report itself is the outcome.
-                raise SandboxTerminalStateError(
-                    sandbox_id, report.state, raw_state=report.raw_state or None, reason=report.reason
-                ) from None
+                raise _terminal_error(sandbox_id, predicate, report) from None
             raise _timeout_error(sandbox_id) from waiter.last_error
         except asyncio.CancelledError:
             self._finish_waiter(waiter)
             raise
+
+    @staticmethod
+    def _held_outcome(sock: _SocketState, sandbox_id: str) -> WaitOutcome:
+        """The observation the socket holds for ``sandbox_id``: its latest frame."""
+        start_pending, last_error, cause = sock.wake_fields.get(sandbox_id, (None, None, None))
+        return WaitOutcome(
+            sock.states[sandbox_id],
+            sock.raw_states.get(sandbox_id, ""),
+            sock.reasons.get(sandbox_id),
+            version=sock.versions.get(sandbox_id),
+            start_pending=start_pending,
+            last_error=last_error,
+            cause=cause,
+        )
 
     def _finish_waiter(self, waiter: _Waiter) -> None:
         """Take a decided (or abandoned) waiter out of the hub."""
@@ -1581,13 +1693,7 @@ class WaitHub:
         if verdict == "resolve":
             waiter.future.set_result(outcome)
         else:
-            error = SandboxTerminalStateError(
-                waiter.sandbox_id,
-                outcome.state,
-                raw_state=outcome.raw_state or None,
-                reason=outcome.reason,
-            )
-            waiter.future.set_exception(error)
+            waiter.future.set_exception(_terminal_error(waiter.sandbox_id, waiter.predicate, outcome))
 
     def _find_socket_for_sandbox(self, sandbox_id: str) -> Optional[_SocketState]:
         for sock in self._sockets.values():
@@ -2271,15 +2377,12 @@ class WaitHub:
         return found, partial, refused
 
     def _observe_read(self, waiter: _Waiter, detail: JsonObject) -> None:
-        raw = str(detail.get("status") or "")
-        error = detail.get("error")
-        outcome = WaitOutcome(
-            sandbox_state(raw), raw, error if isinstance(error, str) and error else None, detail=detail
-        )
+        outcome = _read_outcome(detail)
+        raw = outcome.raw_state
         waiter.last_raw = raw
         if not self._observe(waiter, outcome):
             return
-        verdict = _evaluate(waiter.predicate, outcome.state, waiter.sandbox_id)
+        verdict = _evaluate(waiter.predicate, outcome, waiter.sandbox_id)
         if verdict != "keep":
             self._settle(waiter, outcome, verdict)
             return
@@ -2517,6 +2620,7 @@ class WaitHub:
             sock.states.pop(sandbox_id, None)
             sock.raw_states.pop(sandbox_id, None)
             sock.reasons.pop(sandbox_id, None)
+            sock.wake_fields.pop(sandbox_id, None)
 
     async def _mint_ticket(self, sock: _SocketState) -> Tuple[str, str]:
         """``POST /events/{region}/ticket``. A 404 (the API predates
@@ -2682,9 +2786,7 @@ class WaitHub:
                         self._dispatch_state(
                             sock,
                             sid,
-                            WaitOutcome(
-                                sock.states[sid], sock.raw_states.get(sid, ""), sock.reasons.get(sid)
-                            ),
+                            self._held_outcome(sock, sid),
                             answered=answered,
                             version=sock.versions.get(sid, -1),
                             replay=True,
@@ -2704,8 +2806,27 @@ class WaitHub:
                     sock.reasons.pop(sid, None)
                 else:
                     sock.reasons[sid] = reason
+                _, start_pending, last_error = _wake_fields(frame)
+                cause = frame.get("cause") if ftype == "event" else None
+                wake = (start_pending, last_error, cause if isinstance(cause, str) and cause else None)
+                if wake == (None, None, None):
+                    sock.wake_fields.pop(sid, None)
+                else:
+                    sock.wake_fields[sid] = wake
                 self._dispatch_state(
-                    sock, sid, WaitOutcome(decoded, raw, reason), answered=answered, version=version
+                    sock,
+                    sid,
+                    WaitOutcome(
+                        decoded,
+                        raw,
+                        reason,
+                        version=version,
+                        start_pending=wake[0],
+                        last_error=wake[1],
+                        cause=wake[2],
+                    ),
+                    answered=answered,
+                    version=version,
                 )
             elif ftype == "error":
                 sid = frame.get("id")
@@ -2853,7 +2974,7 @@ class WaitHub:
                 w.last_raw = outcome.raw_state or w.last_raw
                 if not self._observe(w, outcome):
                     continue
-            verdict = _evaluate(w.predicate, outcome.state, sandbox_id)
+            verdict = _evaluate(w.predicate, outcome, sandbox_id)
             if w.confirm_since is not None and answered is not None and answered >= w.confirm_since:
                 # The snapshot of a subscribe sent since the confirmation began.
                 w.confirm_since = None
@@ -2918,7 +3039,7 @@ class WaitHub:
         the platform committed it (a commit of a status the stream already
         shows sends no frame), so the back-off goes on for it."""
         return any(
-            _evaluate(w.predicate, confirm.report.state, w.sandbox_id) == "resolve"
+            _evaluate(w.predicate, confirm.report, w.sandbox_id) == "resolve"
             for w in self._confirm_waiters(confirm)
         )
 
@@ -2926,7 +3047,7 @@ class WaitHub:
         """Whether the report is a target or a terminal state of a wait still
         waiting on ``confirm``: only such a wait needs its re-reads."""
         return any(
-            _evaluate(w.predicate, confirm.report.state, w.sandbox_id) != "keep"
+            _evaluate(w.predicate, confirm.report, w.sandbox_id) != "keep"
             for w in self._confirm_waiters(confirm)
         )
 
@@ -2987,7 +3108,7 @@ class WaitHub:
         budget runs out before the confirming read decides."""
         report = confirm.report
         for w in self._confirm_waiters(confirm):
-            if _evaluate(w.predicate, report.state, w.sandbox_id) == "reject":
+            if _evaluate(w.predicate, report, w.sandbox_id) == "reject":
                 w.pending_report = report
 
     def _confirm_waiters(self, confirm: _Confirm) -> List[_Waiter]:
@@ -3073,15 +3194,7 @@ class WaitHub:
             # A failed read decides nothing for a wait whose target is the
             # (refuted) report: its re-reads go on.
             return "refuted" if self._awaits_report(confirm) else "done"
-        raw = str(detail.get("status") or "")
-        reason = detail.get("error")
-        outcome = WaitOutcome(
-            sandbox_state(raw),
-            raw,
-            reason if isinstance(reason, str) and reason else None,
-            detail=detail,
-            full_read=full_read,
-        )
+        outcome = _read_outcome(detail, full_read=full_read)
         confirm.read, confirm.failed, confirm.judged = outcome, None, set()
         refuted = self._apply_read(confirm, self._confirm_waiters(confirm))
         identity = sandbox_identity(sandbox_id)
@@ -3312,7 +3425,7 @@ class WaitHub:
         assert error is not None
         for w in waiters:
             confirm.judged.add(w)
-            verdict = _evaluate(w.predicate, report.state, w.sandbox_id)
+            verdict = _evaluate(w.predicate, report, w.sandbox_id)
             if _breaks_contract(error):
                 # A response that breaks the contract is that error for every
                 # wait sharing the read, as for any other response.
@@ -3345,7 +3458,7 @@ class WaitHub:
             confirm.judged.add(w)
             if not self._observe(w, outcome):
                 continue
-            reported = _evaluate(w.predicate, report.state, w.sandbox_id)
+            reported = _evaluate(w.predicate, report, w.sandbox_id)
             if reported != "reject":
                 # The report was no terminal state for this wait; the read
                 # still decides it by the wait's own predicate, as any
@@ -3354,7 +3467,7 @@ class WaitHub:
                 # the report is its target (a repeat of a refuted report), any
                 # other read refutes it for this wait too: the re-reads go on,
                 # so a commit with no new frame is still seen.
-                verdict = _evaluate(w.predicate, outcome.state, w.sandbox_id)
+                verdict = _evaluate(w.predicate, outcome, w.sandbox_id)
                 if verdict == "resolve" or (verdict == "reject" and _lag_free(outcome, report)):
                     self._settle(w, outcome, verdict)
                 elif reported == "resolve":
@@ -3366,7 +3479,7 @@ class WaitHub:
     def _judge(self, w: _Waiter, outcome: WaitOutcome, report: WaitOutcome) -> bool:
         """Decide a wait by a confirming read; whether the read refuted the
         report for it (it waits on)."""
-        verdict = _evaluate(w.predicate, outcome.state, w.sandbox_id)
+        verdict = _evaluate(w.predicate, outcome, w.sandbox_id)
         if verdict == "resolve":
             self._settle(w, outcome, verdict)
             return False
@@ -3784,6 +3897,7 @@ class WaitHub:
         sock.states.pop(sandbox_id, None)
         sock.raw_states.pop(sandbox_id, None)
         sock.reasons.pop(sandbox_id, None)
+        sock.wake_fields.pop(sandbox_id, None)
         sock.versions.pop(sandbox_id, None)
         sock.snapshot_pending.pop(sandbox_id, None)
         sock.sent_at.pop(sandbox_id, None)
@@ -3915,6 +4029,7 @@ class WaitHub:
         sock.states.clear()
         sock.raw_states.clear()
         sock.reasons.clear()
+        sock.wake_fields.clear()
         sock.versions.clear()
         sock.snapshot_pending.clear()
         sock.sent_at.clear()

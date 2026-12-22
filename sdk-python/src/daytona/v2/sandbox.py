@@ -45,9 +45,9 @@ from ._api_core import (
     sandbox_detail_wire,
 )
 from ._body_limit import DEFAULT_MAX_RESPONSE_BYTES
-from ._capacity_retry import send_with_capacity_retry
 from ._core import (
     LIFECYCLE_ACTION_FIELDS,
+    MAX_SAFE_INTEGER,
     WAIT_READ_SLACK_SECONDS,
     RequestSpec,
     TransportPayload,
@@ -80,7 +80,9 @@ from ._desktop_core import desktop_settings_from_wire
 from ._events import (
     WaitHub,
     WaitOutcome,
+    _evaluate,
     _TargetPredicate,
+    _terminal_error,
     endpoint_from_headers,
     is_batch_request_failure,
     refuse_unreadable_id,
@@ -114,6 +116,7 @@ from .errors import (
     ClientTimeoutError,
     DaytonaError,
     NotFoundError,
+    QueueTimeoutError,
     RequestTimeoutError,
     SandboxNotRunningError,
     SandboxStartFailedError,
@@ -152,6 +155,7 @@ from .types import (
     SandboxAccessToken,
     SandboxClass,
     SandboxHandleJSON,
+    SandboxLastError,
     SandboxLifecycle,
     SandboxLifecycleJSON,
     SandboxSecretAttachment,
@@ -282,6 +286,10 @@ class AsyncSandbox:
             "reservation_id",
             "user",
             "error",
+            "start_pending",
+            "last_error",
+            "raw_last_error",
+            "start_timeout_at",
             "ssh_gateway_host",
             "ssh_gateway_port",
             "created_at",
@@ -391,9 +399,18 @@ class AsyncSandbox:
         persistent: Union[Optional[bool], _Unset] = _UNSET,
         lifecycle_policy: Union[Optional[SandboxLifecycle], _Unset] = _UNSET,
         wire_timestamps: Union[Mapping[str, str], _Unset] = _UNSET,
+        start_pending: Union[Optional[bool], _Unset] = _UNSET,
+        raw_last_error: Union[Optional[str], _Unset] = _UNSET,
+        version: Union[Optional[int], _Unset] = _UNSET,
     ) -> None:
         """Replace observed metadata fields (internal: the SDK's own reads)."""
         info = self._info
+        if not isinstance(start_pending, _Unset):
+            info = dataclasses.replace(info, start_pending=start_pending)
+        if not isinstance(raw_last_error, _Unset):
+            info = dataclasses.replace(info, raw_last_error=raw_last_error)
+        if not isinstance(version, _Unset):
+            info = dataclasses.replace(info, version=version)
         if not isinstance(lifecycle_policy, _Unset):
             info = dataclasses.replace(info, lifecycle_policy=lifecycle_policy)
             if isinstance(wire_timestamps, _Unset):
@@ -706,6 +723,38 @@ class AsyncSandbox:
     def error(self) -> Optional[str]:
         """The failure the API recorded, or ``None``."""
         return self._info.error
+
+    @property
+    def start_pending(self) -> bool:
+        """Whether a start, resume or restart the sandbox accepted has not
+        reached ``started`` yet (it may be waiting for capacity, in any state
+        before ``started``, ``stopped`` included). :meth:`stop` cancels it. As of
+        the handle's last read or event."""
+        return bool(self._info.start_pending)
+
+    @property
+    def last_error(self) -> Optional[SandboxLastError]:
+        """Why the last start or resume the sandbox accepted ended without
+        running it, or ``None``: ``"QUEUE_TIMEOUT"`` when no runner took it
+        before its queue deadline (the sandbox is back at rest, data intact);
+        ``"unknown"`` for a reason this SDK does not know (see
+        :attr:`raw_last_error`). Cleared when the next start or resume is
+        accepted."""
+        raw = self._info.raw_last_error
+        if raw is None:
+            return None
+        return "QUEUE_TIMEOUT" if raw == "QUEUE_TIMEOUT" else "unknown"
+
+    @property
+    def raw_last_error(self) -> Optional[str]:
+        """:attr:`last_error` as the API sent it."""
+        return self._info.raw_last_error
+
+    @property
+    def start_timeout_at(self) -> Optional[datetime]:
+        """The deadline of the pending start or resume (when it stops waiting
+        for capacity), or ``None`` when none is pending."""
+        return self._info.start_timeout_at
 
     @property
     def access_token(self) -> Optional[str]:
@@ -1306,6 +1355,7 @@ class AsyncSandbox:
         missing_is_destroyed: bool = False,
         read_after_target: Callable[[], bool] = lambda: False,
         confirm_held: bool = False,
+        wake_version: Optional[int] = None,
     ) -> None:
         """Wait until the sandbox reaches one of ``states`` (the engine behind :meth:`wait`).
 
@@ -1355,6 +1405,11 @@ class AsyncSandbox:
         decides the same way (a failed read keeps the reported target), so the
         handle never returns outside the target states.
         ``missing_is_destroyed`` (delete) reads a missing sandbox as ``destroyed``.
+        ``wake_version`` (a start, resume or restart the server answered with
+        its version) fences the wait: older observations are ignored, a
+        resting sandbox with a pending start keeps it going, and one whose
+        start is no longer pending ends it, with :class:`QueueTimeoutError`
+        when no runner took it in time.
         """
         if not states:
             raise create_error("wait requires at least one target state", 400, "BAD_REQUEST", "SDK")
@@ -1372,10 +1427,14 @@ class AsyncSandbox:
         if hub is None or getattr(hub, "_closed", False):
             # No hub to read through (the client closed): this handle reads
             # the sandbox itself.
-            await self._poll_for_state(target_states, effective_terminal, wait_target, deadline)
+            await self._poll_for_state(
+                target_states, effective_terminal, wait_target, deadline, wake_version=wake_version
+            )
             return
 
-        predicate = _TargetPredicate(states=target_states, terminal_states=effective_terminal)
+        predicate = _TargetPredicate(
+            states=target_states, terminal_states=effective_terminal, wake_version=wake_version
+        )
         # The state, wire status and reason of the latest full read the hub
         # delivered, whose reason a terminal report without one may name.
         last_read: Optional[tuple[Optional[SandboxState], str, Optional[str]]] = None
@@ -1401,6 +1460,12 @@ class AsyncSandbox:
             # never ""). Its error message is taken verbatim: none means the
             # sandbox has none, so it clears the handle's.
             self._update(state=outcome.state, raw_state=outcome.raw_state or None, error=outcome.reason)
+            if outcome.version is not None:
+                self._update(version=outcome.version)
+            if outcome.start_pending is not None or outcome.last_error is not None:
+                # A frame that carries the start's fields says both: an absent
+                # one is false (pending) or none (last error).
+                self._update(start_pending=bool(outcome.start_pending), raw_last_error=outcome.last_error)
 
         def _read_query() -> Optional[tuple[str, str]]:
             if wait_target is None:
@@ -1500,6 +1565,7 @@ class AsyncSandbox:
                 deadline,
                 last_read_start=read_started,
                 spacing=spacing,
+                wake_version=wake_version,
             )
         except ClientClosedError:
             raise
@@ -1511,6 +1577,22 @@ class AsyncSandbox:
         if _client_closing(api):
             raise ClientClosedError()
 
+    def _judge_poll(self, predicate: _TargetPredicate) -> bool:
+        """Judge the handle's latest read for a polling wait: whether it
+        reached a target; a terminal state raises."""
+        outcome = WaitOutcome(
+            self.state,
+            self.raw_state or "",
+            self.error,
+            version=self._info.version,
+            start_pending=self._info.start_pending,
+            last_error=self._info.raw_last_error,
+        )
+        verdict = _evaluate(predicate, outcome, self.id)
+        if verdict == "reject":
+            raise _terminal_error(self.id, predicate, outcome)
+        return verdict == "resolve"
+
     async def _poll_for_state(
         self,
         target_states: frozenset[SandboxState],
@@ -1521,6 +1603,7 @@ class AsyncSandbox:
         last_read_start: Optional[float] = None,
         retry: Optional[ReadRetry] = None,
         spacing: Optional[PollSpacing] = None,
+        wake_version: Optional[int] = None,
     ) -> None:
         """The polling half of :meth:`_wait_for_state`: long-poll reads until a target or terminal state.
 
@@ -1544,17 +1627,15 @@ class AsyncSandbox:
             # one read happens at once.
             if pause > 0 and (deadline is None or deadline - _clock.monotonic() > pause):
                 await asyncio.sleep(pause)
+        predicate = _TargetPredicate(
+            states=target_states, terminal_states=effective_terminal, wake_version=wake_version
+        )
         fresh = False
         # A failed read is retried no sooner than the spacing after it began.
         not_before: Optional[float] = None
         while True:
-            if fresh:
-                if self.state in target_states:
-                    return
-                if self.state in effective_terminal:
-                    raise _sandbox_terminal_state_error(
-                        self.id, self.state, raw_state=self.raw_state or None, reason=self.error
-                    )
+            if fresh and self._judge_poll(predicate):
+                return
             # After a failed read (this loop's or the one before it), the
             # back-off or the server's retry hint, within the deadline.
             await retry.pause(deadline, not_before=not_before)
@@ -1587,12 +1668,8 @@ class AsyncSandbox:
                 raise
             retry.succeeded()
             fresh = True
-            if self.state in target_states:
+            if self._judge_poll(predicate):
                 return
-            if self.state in effective_terminal:
-                raise _sandbox_terminal_state_error(
-                    self.id, self.state, raw_state=self.raw_state or None, reason=self.error
-                )
             pause = spacing.observe(self.raw_state or self.state, _clock.monotonic() - poll_started)
             if deadline is not None:
                 pause = min(pause, max(0.0, deadline - _clock.monotonic()))
@@ -1688,38 +1765,53 @@ class AsyncSandbox:
             raise _with_operation(self.id, error, "wait") from error.__cause__
         return self
 
-    async def start(self, *, timeout: float = 60) -> None:
+    async def start(self, *, timeout: float = 60, queue_timeout_seconds: Optional[int] = None) -> None:
         """Submit a cold start immediately and wait until the sandbox is ``started``.
 
         Disk is retained, but saved memory and processes are discarded, including
         when the sandbox is paused. Use :meth:`resume` to restore paused memory.
 
-        ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
-        value above about 24.8 days, = no deadline); running out raises :class:`RequestTimeoutError`, and a
-        terminal state raises :class:`SandboxTerminalStateError`; the wait's
-        other errors are as :meth:`wait` describes. Whether the
+        ``timeout`` is the wait budget in seconds (default 60, counted from the
+        start's acceptance; ``0``, or a value above about 24.8 days, = no
+        deadline); a terminal state raises :class:`SandboxTerminalStateError`;
+        the wait's other errors are as :meth:`wait` describes. Whether the
         sandbox can be started is the API's decision: a refusal surfaces as its
-        typed error unchanged. Every call sends a start request without an
-        initial read, regardless of cached state: it neither skips a running
-        sandbox, joins an existing start, nor waits for a stop or pause to
-        settle (the API answers those with its conflict error). HTTP 503 (any
-        code) and HTTP 429 other than ``LIMIT_EXCEEDED`` are retried within
-        ``timeout``, using the server's retry hint or 1-second backoff doubling
-        to 10 seconds; ``timeout=0`` or above about 24.8 days leaves retries
-        and readiness unbounded.
-        The last refusal raises unchanged when another retry cannot fit.
-        Connection failures and client timeouts are never retried. An admitted
-        request keeps its ordinary request deadline and actual outcome; retry
-        time from refused attempts and pauses is deducted from readiness,
-        excluding the accepted request's duration. With no refusal, the full
-        wait budget starts at acceptance.
+        typed error unchanged, and is never retried (an organization that
+        turned queueing off gets :class:`ServiceUnavailableError` with
+        ``retry_after_seconds`` when there is no capacity, and
+        :class:`LimitExceededError` at its running quota). Every call sends a
+        start request without an initial read, regardless of cached state: it
+        neither skips a running sandbox, joins an existing start, nor waits for
+        a stop or pause to settle (the API answers those with its conflict
+        error).
+
+        **Waiting for capacity.** The platform accepts the start even when no
+        runner has room now, and the start waits for one: the sandbox reports
+        :attr:`start_pending` (and :attr:`start_timeout_at`) meanwhile, in
+        whatever state it waits in (``stopped`` included). ``queue_timeout_seconds``
+        bounds that wait on the server (``-1`` the maximum; omitted, the
+        server's default of one day, capped by the deployment); it is sent
+        only when passed, never derived from ``timeout``. When no runner takes
+        the start in time, the sandbox returns to ``stopped`` with its disk
+        intact (:attr:`last_error` ``"QUEUE_TIMEOUT"``) and this raises
+        :class:`QueueTimeoutError`, a :class:`SandboxTerminalStateError`; call
+        :meth:`start` again, later or with a longer ``queue_timeout_seconds``.
+        When ``timeout`` runs out first this raises :class:`RequestTimeoutError`
+        saying the sandbox is still waiting to start: the start goes on (it is
+        not cancelled), and :meth:`stop` cancels it. A short
+        ``queue_timeout_seconds`` is the fail-fast choice for callers that try
+        another region instead of waiting. The platform exposes no queue
+        position or estimate.
+
         The wait after it is the wait every call makes (the README's "How
         waits work"), with one difference: a ``started`` the events stream
         already held before the request may be from before it, so it ends the
         wait only once the snapshot of a fresh subscribe (or a live event)
         shows it; a fresh target event ends the wait with no read, except for
-        the macOS read below. A sandbox that stays ``stopped`` or ``paused``
-        (a start the platform did not carry out) runs the budget out.
+        the macOS read below. When the server answers with the start's version,
+        any observation older than the start is ignored; against a server that
+        does not, a sandbox that stays ``stopped`` or ``paused`` (a start the
+        platform did not carry out) runs the budget out.
 
         A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
         organization (the handle reads the sandbox once more after the events
@@ -1739,27 +1831,24 @@ class AsyncSandbox:
         ``NO_MAC_AVAILABLE``, ``INSUFFICIENT_BALANCE`` or ``CHARGE_FAILED``.
         """
         timeout = _validate_timeout(timeout)
+        body = _wake_body(queue_timeout_seconds)
         refuse_unreadable_id(self.id)
-        _, retry_elapsed = await send_with_capacity_retry(
-            self._require_api(),
-            RequestSpec(
-                "POST", f"/sandboxes/{quote(self.id, safe='')}/start",
-                on_headers=self._learn_endpoint_from_headers,
-            ),
-            timeout if timeout > 0 else float("inf"),
-        )
-        if timeout > 0:
-            timeout -= retry_elapsed
-            if timeout <= 0:
-                raise _wait_timed_out()
-        try:
-            # A macOS start can change the boot mode and the reservation: one read
-            # after the events report fills them in.
-            await self._wait_for_state(
-                ["started"], timeout=timeout, read_after_target=self._is_macos, confirm_held=True
+        wake = _wake_accepted(
+            await self._lifecycle_mutation(
+                RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/start", json_body=body)
             )
-        except SandboxTerminalStateError as error:
-            raise _with_operation(self.id, error, "start") from error.__cause__
+        )
+        # A macOS start can change the boot mode and the reservation: one read
+        # after the events report fills them in.
+        await self._wait_for_wake(
+            wake,
+            "start",
+            ["started"],
+            DEFAULT_SANDBOX_TERMINAL_STATES,
+            timeout=timeout,
+            read_after_target=self._is_macos,
+            confirm_held=True,
+        )
 
     async def stop(self, *, timeout: float = 60) -> None:
         """Stop the sandbox and wait until it is ``stopped``.
@@ -1773,6 +1862,13 @@ class AsyncSandbox:
         toolbox calls (process, files, git, …) and its preview URLs answer
         :class:`SandboxNotRunningError` (409, ``SANDBOX_NOT_RUNNING``);
         :meth:`start` it first.
+
+        A stop also cancels a start, resume or restart that is still waiting
+        for capacity (:attr:`start_pending`): the sandbox returns to where it
+        rested (``stopped``, or ``paused`` with its memory for a resume) and
+        keeps its data. Abandoning a wait (a timeout, a cancelled task, a closed
+        client) never cancels anything on the server; :meth:`delete` deletes
+        the sandbox and its data instead.
         """
         timeout = _validate_timeout(timeout)
         refuse_unreadable_id(self.id)
@@ -1804,7 +1900,7 @@ class AsyncSandbox:
         except SandboxTerminalStateError as error:
             raise _with_operation(self.id, error, "pause") from error.__cause__
 
-    async def resume(self, *, timeout: float = 60) -> None:
+    async def resume(self, *, timeout: float = 60, queue_timeout_seconds: Optional[int] = None) -> None:
         """Restore a paused sandbox's memory and processes and wait until it is ``started``.
 
         Unlike :meth:`start`, this preserves saved memory and requires a paused sandbox.
@@ -1817,10 +1913,15 @@ class AsyncSandbox:
         observed success. Other fields, ``started_at``, ``spot_evicted_at`` and
         the ``lifecycle_policy`` deadlines included, are as of the last read.
 
+        A resume waits for capacity as :meth:`start` does
+        (``queue_timeout_seconds``, :attr:`start_pending`): when no runner takes
+        it in time, the sandbox returns to ``paused`` with its memory intact and
+        this raises :class:`QueueTimeoutError`; when ``timeout`` runs out first
+        this raises :class:`RequestTimeoutError` saying it is still waiting, and
+        :meth:`stop` cancels it.
+
         Whether the sandbox can resume is the API's decision; a refusal
-        surfaces as its typed error. Capacity refusals retry exactly as on
-        :meth:`start`, sharing ``timeout`` with readiness; ``timeout=0``
-        leaves both unbounded. A sandbox that is not paused, or whose
+        surfaces as its typed error, never retried. A sandbox that is not paused, or whose
         saved state is unavailable, raises :class:`ConflictError` with
         ``CONFLICT``, and a sandbox class that cannot resume raises
         :class:`NotSupportedForClassError` (``NOT_SUPPORTED_FOR_CLASS``). A
@@ -1835,32 +1936,25 @@ class AsyncSandbox:
         take now :class:`ServiceUnavailableError`.
         """
         timeout = _validate_timeout(timeout)
+        body = _wake_body(queue_timeout_seconds)
         refuse_unreadable_id(self.id)
-        _, retry_elapsed = await send_with_capacity_retry(
-            self._require_api(),
-            RequestSpec(
-                "POST", f"/sandboxes/{quote(self.id, safe='')}/resume",
-                on_headers=self._learn_endpoint_from_headers,
-            ),
-            timeout if timeout > 0 else float("inf"),
-        )
-        if timeout > 0:
-            timeout -= retry_elapsed
-            if timeout <= 0:
-                raise _wait_timed_out()
-        try:
-            await self._wait_for_state(
-                ["started"],
-                _RESUME_TERMINAL_STATES,
-                timeout=timeout,
-                # Asked when the events report arrives: a handle built from an id
-                # alone learns its class only from a read during the wait.
-                read_after_target=self._is_macos,
+        wake = _wake_accepted(
+            await self._lifecycle_mutation(
+                RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/resume", json_body=body)
             )
-        except SandboxTerminalStateError as error:
-            raise _with_operation(self.id, error, "resume") from error.__cause__
+        )
+        await self._wait_for_wake(
+            wake,
+            "resume",
+            ["started"],
+            _RESUME_TERMINAL_STATES,
+            timeout=timeout,
+            # Asked when the events report arrives: a handle built from an id
+            # alone learns its class only from a read during the wait.
+            read_after_target=self._is_macos,
+        )
 
-    async def restart(self, *, timeout: float = 60) -> None:
+    async def restart(self, *, timeout: float = 60, queue_timeout_seconds: Optional[int] = None) -> None:
         """Restart a running sandbox and wait until it is up again.
 
         A persistent Linux or Windows sandbox stops, keeping its disk, then starts
@@ -1909,6 +2003,18 @@ class AsyncSandbox:
         confirming read no longer finds the sandbox, that confirms the report
         and :class:`SandboxTerminalStateError` is raised.
 
+        The start after the stop waits for capacity as :meth:`start` does
+        (``queue_timeout_seconds``, :attr:`start_pending`): when the server
+        answers with the restart's version, observations older than the
+        restart are ignored, a ``stopped`` sandbox whose start is pending keeps
+        the wait going, and one whose start ended raises
+        :class:`QueueTimeoutError` when no runner took it in time (the sandbox
+        stays ``stopped``, its disk intact), or :class:`SandboxTerminalStateError`
+        with its reason otherwise. When ``timeout`` runs out first this raises
+        :class:`RequestTimeoutError` saying it is still waiting to start, and
+        :meth:`stop` cancels it. The rest of this paragraph describes a server
+        that does not answer with the version.
+
         Reaching ``error``, ``destroying`` or ``destroyed`` raises
         :class:`SandboxTerminalStateError`; so does a return to ``stopped`` or
         ``paused`` once the wait has seen the start begin. The wait runs out
@@ -1933,15 +2039,29 @@ class AsyncSandbox:
         with nothing waited for.
         """
         timeout = _validate_timeout(timeout)
+        body = _wake_body(queue_timeout_seconds)
         refuse_unreadable_id(self.id)
         accepted = await self._lifecycle_mutation(
-            RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart")
+            RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart", json_body=body)
         )
         status = _restart_status(accepted)
         # The budget counts from acceptance, as for the other lifecycle verbs.
         deadline = _wait_deadline(timeout)
         if status == _RESTART_IN_PLACE_STATUS:
             await self._await_rebooted_toolbox(deadline)
+            return
+        wake = _wake_accepted(accepted)
+        if wake.version is not None:
+            # The version fence drops the ``started`` before the restart, and
+            # ``start_pending`` covers the stop and the start alike.
+            await self._wait_for_wake(
+                wake,
+                "restart",
+                ["started"],
+                DEFAULT_SANDBOX_TERMINAL_STATES,
+                timeout=timeout,
+                confirm_held=True,
+            )
             return
 
         def remaining() -> float:
@@ -1967,6 +2087,48 @@ class AsyncSandbox:
                 )
         except SandboxTerminalStateError as error:
             raise _with_operation(self.id, error, "restart") from error.__cause__
+
+    async def _wait_for_wake(
+        self,
+        wake: _WakeAccepted,
+        operation: str,
+        states: Sequence[SandboxState],
+        terminal_states: Sequence[SandboxState],
+        *,
+        timeout: float,
+        read_after_target: Callable[[], bool] = lambda: False,
+        confirm_held: bool = False,
+    ) -> None:
+        """The wait after an accepted start, resume or restart (fenced by the
+        version the server answered with, when it did)."""
+        try:
+            await self._wait_for_state(
+                states,
+                terminal_states,
+                timeout=timeout,
+                read_after_target=read_after_target,
+                confirm_held=confirm_held,
+                wake_version=wake.version,
+            )
+        except SandboxTerminalStateError as error:
+            raise _rebuilt(
+                error,
+                self.id,
+                raw_state=error.raw_state,
+                reason=error.reason,
+                operation=error.operation or operation,
+                timeout_at=wake.start_timeout_at,
+            ) from error.__cause__
+        except RequestTimeoutError as error:
+            if wake.version is None or error.source != "SDK":
+                raise
+            raise create_error(
+                f"sandbox {self.id} is still waiting to start; it will start when capacity frees up, "
+                "or call stop() to cancel",
+                408,
+                "REQUEST_TIMEOUT",
+                "SDK",
+            ) from error.__cause__
 
     async def _await_rebooted_toolbox(self, deadline: Optional[float]) -> None:
         """The wait of a restart in place: until the toolbox answers ``GET
@@ -2183,6 +2345,11 @@ class AsyncSandbox:
 
     async def delete(self, *, timeout: float = 60) -> None:
         """Delete the sandbox and wait until it is ``destroyed``.
+
+        A delete also cancels a create that is still waiting for capacity or
+        booting, and releases its idempotency key. It deletes the sandbox and
+        its data even while a start or resume is waiting for capacity: to cancel
+        only that start and keep the data, call :meth:`stop` instead.
 
         ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
         value above about 24.8 days, = no deadline); running out raises :class:`RequestTimeoutError`, and an
@@ -2873,6 +3040,10 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "user": ("user",),
     "ssh_gateway_host": ("ssh_gateway_host",),
     "ssh_gateway_port": ("ssh_gateway_port",),
+    "start_pending": ("start_pending",),
+    "raw_last_error": ("last_error",),
+    "start_timeout_at": ("start_timeout_at",),
+    "version": ("version",),
 }
 
 
@@ -2889,6 +3060,8 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
     gpu_count = data.get("gpu_count")
     ssh_host = _wire_text(data.get("ssh_gateway_host"))
     ssh_port = data.get("ssh_gateway_port")
+    start_pending = data.get("start_pending")
+    version = data.get("version")
     return _SandboxInfo(
         id=sandbox_id,
         name=_wire_text(data.get("name")),
@@ -2923,6 +3096,10 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         reservation_id=_wire_text(data.get("reservation_id")),
         user=_wire_text(data.get("user")),
         error=_wire_text(data.get("error")),
+        start_pending=start_pending if isinstance(start_pending, bool) else None,
+        raw_last_error=_wire_text(data.get("last_error")) or None,
+        start_timeout_at=parse_timestamp(data.get("start_timeout_at")),
+        version=version if isinstance(version, int) and not isinstance(version, bool) else None,
         # A blank host is no host, as an absent one; port 0 is no port, as the
         # CLI reads it.
         ssh_gateway_host=ssh_host if ssh_host is not None and ssh_host.strip() else None,
@@ -3406,8 +3583,30 @@ def _terminal_error_with_reason(
     state, raw_state, reason = seen
     if not reason or state != error.state or (error.raw_state is not None and raw_state != error.raw_state):
         return error
+    return _rebuilt(error, sandbox_id, raw_state=error.raw_state or raw_state or None, reason=reason)
+
+
+def _rebuilt(
+    error: SandboxTerminalStateError,
+    sandbox_id: str,
+    *,
+    raw_state: Optional[str],
+    reason: Optional[str],
+    operation: Optional[str] = None,
+    timeout_at: Optional[datetime] = None,
+) -> SandboxTerminalStateError:
+    """``error`` built anew with these fields, keeping its class."""
+    if isinstance(error, QueueTimeoutError):
+        return QueueTimeoutError(
+            sandbox_id,
+            error.state,
+            raw_state=raw_state,
+            reason=reason,
+            operation=operation or error.operation,
+            timeout_at=timeout_at or error.timeout_at,
+        )
     return SandboxTerminalStateError(
-        sandbox_id, error.state, raw_state=error.raw_state or raw_state or None, reason=reason
+        sandbox_id, error.state, raw_state=raw_state, reason=reason, operation=operation or error.operation
     )
 
 
@@ -3418,9 +3617,7 @@ def _with_operation(
     the events hub can hand one error to several waits)."""
     if error.operation is not None:
         return error
-    return SandboxTerminalStateError(
-        sandbox_id, error.state, raw_state=error.raw_state, reason=error.reason, operation=operation
-    )
+    return _rebuilt(error, sandbox_id, raw_state=error.raw_state, reason=error.reason, operation=operation)
 
 
 def _sandbox_terminal_state_error(
@@ -3514,6 +3711,49 @@ def _wait_timed_out() -> DaytonaError:
     return create_error(
         "sandbox failed to reach the requested state before timeout", 408, "REQUEST_TIMEOUT", "SDK"
     )
+
+
+@dataclasses.dataclass(frozen=True)
+class _WakeAccepted:
+    """What a start, resume or restart's acceptance says about the wait after
+    it: the sandbox's version at acceptance (``None`` from a server that does
+    not report it) and the start's queue deadline."""
+
+    version: Optional[int] = None
+    start_timeout_at: Optional[datetime] = None
+
+
+def _wake_accepted(payload: TransportPayload) -> _WakeAccepted:
+    """Read an accepted wake's answer; a field that is absent or not of its
+    type is unknown, never an error (the request was accepted)."""
+    if not isinstance(payload, dict):
+        return _WakeAccepted()
+    version = payload.get("version")
+    deadline = payload.get("start_timeout_at")
+    return _WakeAccepted(
+        version=version if isinstance(version, int) and not isinstance(version, bool) else None,
+        start_timeout_at=parse_timestamp(deadline) if rfc3339_timestamp(deadline) else None,
+    )
+
+
+def _wake_body(queue_timeout_seconds: Optional[int]) -> Optional[Dict[str, JsonValue]]:
+    """The body of a start, resume or restart: ``queue_timeout_seconds`` only
+    when the caller passed it (none otherwise, the request of a caller that
+    does not)."""
+    if queue_timeout_seconds is None:
+        return None
+    if (
+        isinstance(queue_timeout_seconds, bool)
+        or not isinstance(queue_timeout_seconds, int)
+        or not -1 <= queue_timeout_seconds <= MAX_SAFE_INTEGER
+    ):
+        raise create_error(
+            "queue_timeout_seconds must be an integer from -1 (the server maximum) to 9007199254740991",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+    return {"queue_timeout_seconds": queue_timeout_seconds}
 
 
 def _restart_status(payload: TransportPayload) -> str:

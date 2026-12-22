@@ -20,9 +20,11 @@ from daytona import AsyncDaytona, Daytona, DaytonaConfig
 from daytona.v2 import (
     ClientTimeoutError,
     ConnectionError,
+    DaytonaError,
     ImageBuilder,
     SandboxCreateConnectionError,
     SandboxCreateRequestTimeoutError,
+    ServiceUnavailableError,
 )
 
 pytest_plugins = ["test_transition_retry"]
@@ -64,30 +66,36 @@ async def test_create_retries_with_identical_key_and_body(clock: Clock, family: 
 @respx.mock
 @pytest.mark.parametrize("operation", ["start", "resume"])
 @pytest.mark.parametrize("entrypoint", ["handle", "client_handle", "id"])
-async def test_lifecycle_retries_and_waits_only_remaining_budget(
-    clock: Clock, operation: str, entrypoint: str
+@pytest.mark.parametrize(
+    "refusal",
+    [
+        httpx.Response(503, json={"code": "SERVICE_UNAVAILABLE", "retry_after_seconds": 10}),
+        httpx.Response(429, json={"code": "RATE_LIMITED", "retry_after_seconds": 3}),
+    ],
+)
+async def test_lifecycle_raises_a_capacity_refusal_unretried(
+    clock: Clock, operation: str, entrypoint: str, refusal: httpx.Response
 ) -> None:
-    # Given a refusal with a server hint and a readiness read after acceptance.
+    # Given a capacity refusal (the answer of an organization that turned
+    # queueing off: the caller chose to fail fast).
     route = respx.post(f"http://api.invalid/sandboxes/sbx/{operation}").mock(
-        side_effect=[
-            httpx.Response(429, json={"code": "RATE_LIMITED", "retry_after_seconds": 3}),
-            httpx.Response(202, json={}),
-        ]
-    )
-    read = respx.get("http://api.invalid/sandboxes/batch-wait").respond(
-        200, json={"sandboxes": [_sandbox_detail_payload("sbx", "running")]}
+        side_effect=[refusal, httpx.Response(202, json={})]
     )
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         sandbox = lazy_sandbox(root.v2, "sbx")
         # When invoking the handle or a client delegate.
-        if entrypoint == "handle":
-            await getattr(sandbox, operation)(timeout=10)
-        else:
-            await getattr(root.v2, operation)("sbx" if entrypoint == "id" else sandbox, timeout=10)
-    # Then the retry pause is paid once, before readiness observes the sandbox.
-    assert route.call_count == 2
-    assert clock.delays == [3]
-    assert read.calls[0].request.url.params["timeout_ms"] == "7000"
+        with pytest.raises(DaytonaError) as raised:
+            if entrypoint == "handle":
+                await getattr(sandbox, operation)(timeout=10)
+            else:
+                await getattr(root.v2, operation)("sbx" if entrypoint == "id" else sandbox, timeout=10)
+    # Then the refusal surfaces at once, with its retry hint, and nothing is retried.
+    assert raised.value.status_code == refusal.status_code
+    assert raised.value.retry_after_seconds == refusal.json()["retry_after_seconds"]
+    if refusal.status_code == 503:
+        assert isinstance(raised.value, ServiceUnavailableError)
+    assert route.call_count == 1
+    assert clock.delays == []
 
 
 @respx.mock
@@ -178,44 +186,16 @@ async def test_create_uncertain_failures_keep_recovery_key(
 
 @respx.mock
 @pytest.mark.parametrize("operation", ["start", "resume"])
-def test_generated_sync_lifecycle_by_id_retries(clock: Clock, operation: str) -> None:
-    # Given capacity returns before the generated sync delegate's budget is spent.
-    route = respx.post(f"http://api.invalid/sandboxes/sbx/{operation}").mock(side_effect=[
-        httpx.Response(503), httpx.Response(202, json={}),
-    ])
-    read = respx.get("http://api.invalid/sandboxes/batch-wait").respond(
-        200, json={"sandboxes": [_sandbox_detail_payload("sbx", "running")]}
+def test_generated_sync_lifecycle_by_id_does_not_retry(clock: Clock, operation: str) -> None:
+    # Given a capacity refusal through the generated sync delegate.
+    route = respx.post(f"http://api.invalid/sandboxes/sbx/{operation}").mock(
+        side_effect=[httpx.Response(503), httpx.Response(202, json={})]
     )
     # When invoking the sync client by sandbox id.
-    with Daytona(DaytonaConfig(api_key="key")) as root:
+    with Daytona(DaytonaConfig(api_key="key")) as root, pytest.raises(ServiceUnavailableError):
         getattr(root.v2, operation)("sbx", timeout=10)
-    # Then the bridge uses the same retry and remaining readiness budget.
-    assert route.call_count == 2
-    assert read.calls[0].request.url.params["timeout_ms"] == "9000"
-
-
-@pytest.mark.anyio
-@respx.mock
-@pytest.mark.parametrize("operation", ["start", "resume"])
-@pytest.mark.parametrize("timeout", [0, 3_000_000])
-async def test_unbounded_lifecycle_retries_beyond_sixty_seconds(
-    clock: Clock, operation: str, timeout: int
-) -> None:
-    # Given an unbounded budget and capacity unavailable for over a minute.
-    route = respx.post(f"http://api.invalid/sandboxes/sbx/{operation}").mock(side_effect=[
-        httpx.Response(503, json={"retry_after_seconds": 70}),
-        httpx.Response(503), httpx.Response(202, json={}),
-    ])
-    read = respx.get("http://api.invalid/sandboxes/batch-wait").respond(
-        200, json={"sandboxes": [_sandbox_detail_payload("sbx", "running")]}
-    )
-    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
-        # When submitting until capacity returns.
-        await getattr(root.v2, operation)("sbx", timeout=timeout)
-    # Then capacity retries and readiness both remain unbounded.
-    assert route.call_count == 3
-    assert clock.delays == [70, 2]
-    assert read.calls[0].request.url.params["timeout_ms"] == "30000"
+    # Then the bridge raises the refusal as the async implementation does.
+    assert route.call_count == 1
 
 
 @pytest.mark.anyio

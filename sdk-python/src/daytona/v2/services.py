@@ -46,6 +46,7 @@ from ._build_budget import BuildQueueBudget
 from ._context_upload import BuildContext, upload_build_context
 from ._core import (
     INT32_MAX,
+    MAX_SAFE_INTEGER,
     RequestSpec,
     TransportPayload,
     _comma_list,
@@ -185,6 +186,7 @@ class AsyncImagesService:
         idle_expiry_seconds: Optional[int] = None,
         region: Optional[str] = None,
         cpu_arch: Optional[CpuArch] = None,
+        create_timeout_seconds: Optional[int] = None,
     ) -> Image:
         """Build (or import) an image from an :class:`ImageBuilder` declaration.
 
@@ -221,6 +223,14 @@ class AsyncImagesService:
         :class:`ProjectBudgetExceededError` for a project at its monthly budget.
         A bare registry builder (``ImageBuilder.from_registry(...)`` with no
         further steps) is an import, which starts no build and is not refused.
+
+        A build waits for a builder (status ``queued``, then ``pending``) before
+        it starts (``building``). ``create_timeout_seconds`` bounds that wait on
+        the server (``-1`` the maximum; omitted, the server's default of one
+        day); it is sent only when passed. A build no builder started in time
+        ends ``failed`` with ``error`` ``"queue_timed_out"``. Once started, the
+        build's own limits apply. The image reports ``build_started_at`` and
+        ``queue_wait_seconds`` once a builder starts it.
         """
         if not isinstance(builder, ImageBuilder):
             raise create_error(
@@ -234,6 +244,7 @@ class AsyncImagesService:
         body = image_options_body(
             name=name, idle_expiry_seconds=idle_expiry_seconds, region=region, cpu_arch=cpu_arch
         )
+        _add_create_timeout(body, create_timeout_seconds)
         if resolved_builder._local_sources:
             # Validate the upload-only restriction before reading local files.
             _check_context_image_options(name, idle_expiry_seconds)
@@ -244,6 +255,7 @@ class AsyncImagesService:
                     idle_expiry_seconds=idle_expiry_seconds,
                     region=region,
                     cpu_arch=cpu_arch,
+                    create_timeout_seconds=create_timeout_seconds,
                 )
         source, rendered_dockerfile = resolved_builder._request_source()
         if source is not None:
@@ -263,7 +275,7 @@ class AsyncImagesService:
             timeout,
             expect_image,
             lambda result: result.status,
-            pending_budget=queue_budget if image.status == "pending" else None,
+            pending_budget=queue_budget if image.status in _AWAITING_BUILDER else None,
         )
 
     async def build_from_context(
@@ -277,6 +289,7 @@ class AsyncImagesService:
         region: Optional[str] = None,
         cpu_arch: Optional[CpuArch] = None,
         timeout: Optional[float] = None,
+        create_timeout_seconds: Optional[int] = None,
     ) -> Image:
         """Build an image from a directory or a build-context tar archive.
 
@@ -296,12 +309,15 @@ class AsyncImagesService:
         bounds. Returns as soon as the build is submitted; wait with
         :meth:`get` (``wait="ready"``). A suspended organization or a project
         at its monthly budget refuses a new Dockerfile build, as in :meth:`build`.
+        ``create_timeout_seconds`` bounds the build's wait for a builder, as in
+        :meth:`build`.
         """
         # Options first, then the pair, then the timeout (TypeScript checks in
         # the same order), all before the upload.
         body = image_options_body(
             name=name, idle_expiry_seconds=idle_expiry_seconds, region=region, cpu_arch=cpu_arch
         )
+        _add_create_timeout(body, create_timeout_seconds)
         # The API refuses the pair only at the build.
         _check_context_image_options(name, idle_expiry_seconds)
         request_timeout = None if timeout is None else checked_seconds(timeout)
@@ -672,9 +688,29 @@ _ARTIFACT_LONGPOLL_MAX_MS = 60_000
 #: followed by a pause, so a server that does not hold is not polled in a loop.
 _ARTIFACT_MIN_POLL_INTERVAL_S = 1.0
 _ARTIFACT_SETTLED_STATUSES = frozenset({"ready", "failed", "error"})
+# The image statuses that wait for a builder: the build-queue budget applies.
+_AWAITING_BUILDER = frozenset({"queued", "pending"})
 _ARTIFACT_HOLD_READ_SLACK_S = 5.0
 
 _Artifact = TypeVar("_Artifact")
+
+
+def _add_create_timeout(body: JsonObject, create_timeout_seconds: object) -> None:
+    """Add a build's ``create_timeout_seconds`` to its body, only when passed."""
+    if create_timeout_seconds is None:
+        return
+    if (
+        isinstance(create_timeout_seconds, bool)
+        or not isinstance(create_timeout_seconds, int)
+        or not -1 <= create_timeout_seconds <= MAX_SAFE_INTEGER
+    ):
+        raise create_error(
+            "create_timeout_seconds must be an integer from -1 (the server maximum) to 9007199254740991",
+            400,
+            "BAD_REQUEST",
+            "SDK",
+        )
+    body["create_timeout_seconds"] = create_timeout_seconds
 
 
 async def _get_artifact(
@@ -769,7 +805,7 @@ async def _get_artifact(
         retry.succeeded()
         if status_of(artifact) in _ARTIFACT_SETTLED_STATUSES:
             return artifact
-        if status_of(artifact) != "pending":
+        if status_of(artifact) not in _AWAITING_BUILDER:
             pending = None
             active_deadline = deadline
         if active_deadline is not None and _clock.monotonic() >= active_deadline:

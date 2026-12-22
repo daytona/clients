@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import copyreg
+from datetime import datetime
 from typing import Dict, Optional, Type
 
 from typing_extensions import TypedDict, Unpack
@@ -349,6 +350,47 @@ class SandboxTerminalStateError(ConflictError):
         self.operation: Optional[str] = operation or None
 
 
+class QueueTimeoutError(SandboxTerminalStateError, _shared.DaytonaTimeoutError):
+    """The sandbox waited for capacity until its queue deadline and was not placed.
+
+    A :class:`SandboxTerminalStateError` (409, ``CONFLICT``, source ``SDK``), so
+    ``except SandboxTerminalStateError`` keeps catching it; it is also a
+    ``DaytonaTimeoutError``. Catch it to retry later or in another region.
+
+    - A create (``operation="create"``) that was never placed before its
+      ``create_timeout_seconds``: the sandbox stays readable as ``error``
+      (wire ``failed``, ``reason="queue_timed_out"``) for a day, or until it
+      is deleted. Retrying with the same idempotency key within an hour
+      returns the same timed-out sandbox and raises again: retry with a new
+      key, or delete it first.
+    - A start, resume or restart (``operation`` names it) that no runner took
+      before its ``queue_timeout_seconds``: the sandbox is back at rest
+      (``stopped``, or ``paused`` after a resume) with its data intact, and a
+      new call starts it again.
+
+    ``timeout_at`` is the deadline that passed, when the SDK knows it.
+    """
+
+    def __init__(
+        self,
+        sandbox_id: str,
+        state: SandboxState,
+        *,
+        raw_state: Optional[str] = None,
+        reason: Optional[str] = None,
+        operation: Optional[str] = None,
+        timeout_at: Optional[datetime] = None,
+    ) -> None:
+        super().__init__(sandbox_id, state, raw_state=raw_state, reason=reason, operation=operation)
+        if operation in (None, "", "create") and state == "error":
+            message = f"create of sandbox {sandbox_id} timed out in the queue (queue_timed_out)"
+        else:
+            message = f"{operation or 'start'} of sandbox {sandbox_id} timed out in the queue; the sandbox is {state}"
+        self.message = message
+        self.args = (message,)
+        self.timeout_at: Optional[datetime] = timeout_at
+
+
 class PreconditionFailedError(DaytonaError):
     """HTTP 412 — the ``If-Match`` revision no longer matches.
 
@@ -401,6 +443,8 @@ class LimitExceededError(RateLimitError):
     ``limit`` is the limit's stable machine name (e.g. ``max_concurrent_sandboxes``) and
     ``current``/``max`` are the counts the refusal was computed from. Attributes are
     ``None`` when a body omits or malforms them. ``code`` defaults to ``"LIMIT_EXCEEDED"``.
+    The SDK never retries it. ``limit == "max_queued_vms"`` means the organization's
+    queued backlog is full as well as its running quota.
     """
 
     def __init__(
@@ -869,7 +913,10 @@ class ImageBuildTimeoutError(RequestTimeoutError):
     ``REQUEST_TIMEOUT``, source ``SDK``. The build keeps running on the server;
     ``image_id`` names the image, so it can be followed
     (``images.follow_build_logs``), waited on (``images.get(..., wait="ready")``)
-    or deleted.
+    or deleted. ``reason`` is ``"queue_timed_out"`` when the server itself gave
+    up: the build waited for a builder past its ``create_timeout_seconds`` and
+    the image is ``failed`` (it does not keep running then); ``None`` when the
+    caller's budget ran out.
     """
 
     def __init__(
@@ -880,10 +927,12 @@ class ImageBuildTimeoutError(RequestTimeoutError):
         code: Optional[str] = None,
         source: Optional[str] = None,
         image_id: Optional[str] = None,
+        reason: Optional[str] = None,
         **fields: Unpack[_ErrorFields],
     ) -> None:
         super().__init__(message, status_code=status_code, code=code, source=source, **fields)
         self.image_id = image_id
+        self.reason = reason
 
 
 class ImageClassMismatchError(ConflictError):
