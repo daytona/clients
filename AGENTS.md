@@ -1810,6 +1810,30 @@ TypeScript tool).
   answers `stopped` at once, so a lagging `stopped` row can still fail a
   resume or restart's last step (an accepted residual risk). A closed client's waits raise `ClientClosedError` (Go
   `ErrClientClosed`), the events hub's included.
+  **Fenced wakes.** When the acceptance of `start()`, `resume()` or
+  `restart()` carries the sandbox's `version` (Python `wake_version` on the
+  predicate, TypeScript the wait's `wake.fence`, Go `sandboxWait.wake`), the
+  rules above change for that wait (and the stop-and-start restart's steps):
+  an observation whose `version` is below the fence is ignored and never
+  applied to the handle; a `stopped` / `paused` observation that carries
+  `start_pending` decides by it (`true` keeps waiting, a macOS cold start
+  included; `false` ends the wait with `QueueTimeoutError` when `last_error`
+  is `QUEUE_TIMEOUT` or the event's `cause` is `start_timed_out`, else
+  `SandboxTerminalStateError` with the sandbox's error); a confirming read at
+  the report's status and exact version that omits the start's fields keeps
+  the report's. Batch-wait items omit `start_pending` and `last_error`, so a
+  fenced waiter is never batched: wherever the hub would batch it (events
+  off, a refused or failing socket, the final check) it is read with
+  `GET /sandboxes/{id}` under the ordinary read retry policy, and a fenced
+  resume's reads are unheld (a `wait=running` hold does not answer
+  `paused`). A spent budget raises the "still waiting to start; … call
+  stop() to cancel" timeout. The 202's `start_pending`, `start_timeout_at`
+  and a cleared `last_error` are applied to the handle at acceptance
+  (`NoWait` included), and a `running` observation clears `start_pending`.
+  A stop whose 202 answers `paused` (it cancelled a resume no runner had
+  taken) waits for `paused`, and every accepted stop clears the pending
+  start. Start and resume keep the capacity retry above; restart does not
+  retry. Without a `version` the rules above apply unchanged.
   Once the create REQUEST has succeeded, `create*()` raises
   `SandboxTerminalStateError` with operation `create` for `error`,
   `destroying` or `destroyed`, including a terminal create response with

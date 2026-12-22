@@ -18,5 +18,6 @@ switches over image statuses should handle it. A build the server gave up
 waiting for (`failed` with `queue_timed_out`) raises `ImageBuildTimeoutError`
 with `reason` `queue_timed_out` instead of `ImageBuildFailedError`, from
 `create_from_build()` and `images.pull()` alike. CLI: a
-create that timed out in the queue, and a start, resume or restart that timed
-out in the queue, exit with code 8 (timeout).
+create, a start, resume or restart, and an image build or import that timed
+out in the queue exit with code 8 (timeout); an image build that timed out
+waiting for a builder exited 1 before.
