@@ -80,7 +80,8 @@ func (e *ImageBuildFailedError) Unwrap() error {
 type ImageBuildTimeoutError struct {
 	// SDKError is the underlying REQUEST_TIMEOUT error.
 	SDKError *Error
-	// ImageID identifies the still-building image.
+	// ImageID identifies the image: still building when the caller's budget
+	// ran out, or failed when Reason is set.
 	ImageID string
 	// Reason is "queue_timed_out" when the server failed the build because no
 	// builder took it in time; empty when the caller's own budget ran out.

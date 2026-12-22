@@ -23,7 +23,8 @@ type CreateOptions struct {
 	Wait time.Duration
 	// CreateTimeout is the server provisioning budget; nil uses its default,
 	// zero is sent explicitly, and WaitForever selects the server maximum.
-	// The server default is one day: a create waits that long for capacity
+	// The server default is the organization's default queue timeout when one
+	// is set, otherwise one day: a create waits that long for capacity
 	// before it fails with *QueueTimeoutError. A short budget fails fast.
 	CreateTimeout *time.Duration
 	// IdempotencyKey identifies a retry with identical options. Empty derives
@@ -99,7 +100,8 @@ type CreateFromSnapshotOptions struct {
 	Wait time.Duration
 	// CreateTimeout is the server provisioning budget; nil uses its default,
 	// zero is explicit, and WaitForever selects the server maximum.
-	// The server default is one day: a create waits that long for capacity
+	// The server default is the organization's default queue timeout when one
+	// is set, otherwise one day: a create waits that long for capacity
 	// before it fails with *QueueTimeoutError. A short budget fails fast.
 	CreateTimeout *time.Duration
 	// IdempotencyKey identifies a retry; empty derives a named or random key.

@@ -15,7 +15,9 @@ type GetLimitsOptions struct {
 // UsageLimit pairs a resource count limit with its current usage.
 type UsageLimit struct {
 	// Limit is the maximum count; nil means unlimited, except on the
-	// deprecated sandbox total and storage counts, whose limit is not returned.
+	// deprecated sandbox total and storage counts, whose limit is not returned,
+	// and on queued sandboxes, where nil means queued work has no limit of its
+	// own yet.
 	Limit *int64
 	// Usage is the current count.
 	Usage int64
@@ -24,7 +26,8 @@ type UsageLimit struct {
 // SandboxLimits describes sandbox count limits.
 type SandboxLimits struct {
 	// Concurrent counts sandboxes holding a concurrent slot: running ones and
-	// admitted ones still starting, queued or pending included.
+	// admitted ones still starting, including sandboxes whose status is
+	// queued or pending (admitted work, unlike the work Queued counts).
 	Concurrent UsageLimit
 	// Queued counts work waiting for admission without holding a concurrent
 	// slot (creates and wakes waiting for capacity); it is never also in

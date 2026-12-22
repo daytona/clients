@@ -30,8 +30,9 @@ import (
 //
 // Waiting for capacity is normal: the API may accept the create as queued
 // (HTTP 202) and place it when capacity frees up, within CreateTimeout, whose
-// server default is one day (86400 seconds; Info().CreateTimeoutAt is the
-// deadline). No queue position or estimate is reported. A short CreateTimeout
+// server default is the organization's default queue timeout when one is set,
+// otherwise one day (86400 seconds; Info().CreateTimeoutAt is the deadline,
+// when the API reports it). No queue position or estimate is reported. A short CreateTimeout
 // (for example 10 to 30 seconds) is the fail-fast choice for callers that fail
 // over to another region. A create never placed in time returns
 // *QueueTimeoutError (errors.Is ErrTimeout and ErrConflict; errors.As also

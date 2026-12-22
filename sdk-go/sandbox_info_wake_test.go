@@ -95,6 +95,7 @@ func TestMergeBatchItem_takesTheWakeOnlyFromAServerThatReportsIt(t *testing.T) {
 			}
 			require.Equal(t, item.info.StartPending, merged.StartPending)
 			require.Empty(t, merged.LastError)
+			require.Empty(t, merged.RawLastError)
 			require.True(t, merged.StartTimeoutAt.IsZero())
 		})
 	}
@@ -121,6 +122,7 @@ func TestObserveWakeFrame_updatesTheHandle(t *testing.T) {
 	observeWakeFrame(&info, stateObservation{Wake: wakeObservation{startPending: &pending, lastErrorSent: true}})
 	require.True(t, info.StartPending)
 	require.Empty(t, info.LastError)
+	require.Empty(t, info.RawLastError)
 	require.False(t, info.StartTimeoutAt.IsZero())
 	// A settled frame clears the deadline.
 	observeWakeFrame(&info, stateObservation{Wake: wakeObservation{startPending: &settled}})
