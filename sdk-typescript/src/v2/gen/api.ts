@@ -3463,7 +3463,7 @@ export interface webhooks {
                 path?: never;
                 cookie?: never;
             };
-            /** @description The `v2.sandbox.start_timed_out` payload. Sent when a start or resume the sandbox accepted was not placed before its `start_timeout_at`, and the sandbox returned to rest with `last_error` `QUEUE_TIMEOUT`. */
+            /** @description The `v2.sandbox.start_timed_out` payload. Sent when a start, resume or restart the sandbox accepted was not placed before its `start_timeout_at`, and the sandbox returned to rest with `last_error` `QUEUE_TIMEOUT`. */
             requestBody: {
                 content: {
                     "application/json": components["schemas"]["V2SandboxStartTimedOutWebhook"];
@@ -8683,9 +8683,9 @@ export interface components {
              */
             last_activity_at?: string | null;
             /**
-             * @description Why the last start or resume this sandbox accepted ended without
+             * @description Why the last start, resume or restart this sandbox accepted ended without
              *     running it, or null. `QUEUE_TIMEOUT`: it was not placed before
-             *     `start_timeout_at`. Cleared when the next start or resume is accepted.
+             *     `start_timeout_at`. Cleared when the next start, resume or restart is accepted.
              */
             last_error?: null | components["schemas"]["SandboxLastError"];
             /** @description Automatic timeout and idle-expiry behavior. */
@@ -8743,7 +8743,7 @@ export interface components {
             start_pending?: boolean | null;
             /**
              * Format: date-time
-             * @description Deadline of the pending start or resume; absent when none is pending.
+             * @description Deadline of the pending start, resume or restart; absent when none is pending.
              */
             start_timeout_at?: string;
             /**
@@ -9041,7 +9041,7 @@ export interface components {
                 [key: string]: string;
             };
         };
-        /** @description Why the last start or resume a sandbox accepted ended without running it. */
+        /** @description Why the last start, resume or restart a sandbox accepted ended without running it. */
         SandboxLastError: "QUEUE_TIMEOUT" | (string & {});
         /** @description Lifecycle update response for `PATCH /sandboxes/{id}/lifecycle-policy` and `POST /sandboxes/{id}/reset-idle-timer`. */
         SandboxLifecyclePolicy: {
@@ -9266,7 +9266,7 @@ export interface components {
             start_pending: boolean;
             /**
              * Format: date-time
-             * @description Deadline of the pending start or resume; absent when none is pending.
+             * @description Deadline of the pending start, resume or restart; absent when none is pending.
              */
             start_timeout_at?: string;
             /**
@@ -10355,7 +10355,7 @@ export interface components {
         V2SandboxStartTimedOutWebhook: {
             /**
              * Format: date-time
-             * @description When the start or resume timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.
+             * @description When the start, resume or restart timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.
              */
             occurred_at: string;
             /**
@@ -10813,7 +10813,7 @@ export interface components {
         WebhookSandboxStartTimedOut: {
             /** @description The sandbox ID. */
             id: string;
-            /** @description Why the start or resume ended without running the sandbox. */
+            /** @description Why the start, resume or restart ended without running the sandbox. */
             last_error: components["schemas"]["SandboxLastError"];
             /** @description The status the sandbox returned to. */
             status: components["schemas"]["SandboxStatus"];
@@ -23966,7 +23966,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Optional. A macOS sandbox does not wait for capacity. */
+        /** @description Optional. A macOS start waits for its Mac within the same budget. */
         requestBody?: {
             content: {
                 "application/json": null | components["schemas"]["StartSandboxRequest"];

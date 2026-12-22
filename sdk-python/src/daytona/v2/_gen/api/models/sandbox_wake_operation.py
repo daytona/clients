@@ -37,7 +37,7 @@ class SandboxWakeOperation(BaseModel):
     """ # noqa: E501
     id: StrictStr = Field(description="The ID of the sandbox.")
     start_pending: StrictBool = Field(description="Whether a start, resume or restart this sandbox accepted has not reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.")
-    start_timeout_at: Optional[datetime] = Field(default=None, description="Deadline of the pending start or resume; absent when none is pending.")
+    start_timeout_at: Optional[datetime] = Field(default=None, description="Deadline of the pending start, resume or restart; absent when none is pending.")
     status: StrictStr = Field(description="The sandbox's lifecycle status at acceptance.")
     version: StrictInt = Field(description="The sandbox's version at acceptance. Clients ignore observations of this sandbox with a lower `version`.")
     additional_properties: Dict[str, Any] = {}

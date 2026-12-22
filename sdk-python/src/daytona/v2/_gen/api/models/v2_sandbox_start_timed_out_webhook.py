@@ -37,7 +37,7 @@ class V2SandboxStartTimedOutWebhook(BaseModel):
     """
     The `v2.sandbox.start_timed_out` webhook payload.
     """ # noqa: E501
-    occurred_at: datetime = Field(description="When the start or resume timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.")
+    occurred_at: datetime = Field(description="When the start, resume or restart timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.")
     organization_id: StrictStr = Field(description="The ID of the organization that owns the sandbox.")
     project_id: StrictStr = Field(description="The ID of the project that owns the sandbox.")
     sandbox: WebhookSandboxStartTimedOut

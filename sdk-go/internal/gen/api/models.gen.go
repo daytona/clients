@@ -7420,9 +7420,9 @@ type Sandbox struct {
 	// LastActivityAt When activity was last observed.
 	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
 
-	// LastError Why the last start or resume this sandbox accepted ended without
+	// LastError Why the last start, resume or restart this sandbox accepted ended without
 	// running it, or null. `QUEUE_TIMEOUT`: it was not placed before
-	// `start_timeout_at`. Cleared when the next start or resume is accepted.
+	// `start_timeout_at`. Cleared when the next start, resume or restart is accepted.
 	LastError *SandboxLastError `json:"last_error,omitempty"`
 
 	// LifecyclePolicy Automatic timeout and idle-expiry behavior.
@@ -7475,7 +7475,7 @@ type Sandbox struct {
 	// reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
 	StartPending *bool `json:"start_pending,omitempty"`
 
-	// StartTimeoutAt Deadline of the pending start or resume; absent when none is pending.
+	// StartTimeoutAt Deadline of the pending start, resume or restart; absent when none is pending.
 	StartTimeoutAt *time.Time `json:"start_timeout_at,omitempty"`
 
 	// StartedAt When the sandbox most recently started.
@@ -7738,7 +7738,7 @@ type SandboxLabels struct {
 	Labels map[string]string `json:"labels"`
 }
 
-// SandboxLastError Why the last start or resume a sandbox accepted ended without running it.
+// SandboxLastError Why the last start, resume or restart a sandbox accepted ended without running it.
 type SandboxLastError string
 
 // SandboxLifecyclePolicy Lifecycle update response for `PATCH /sandboxes/{id}/lifecycle-policy` and `POST /sandboxes/{id}/reset-idle-timer`.
@@ -7858,9 +7858,9 @@ type SandboxListItem struct {
 	// LastActivityAt When activity was last observed.
 	LastActivityAt *time.Time `json:"last_activity_at,omitempty"`
 
-	// LastError Why the last start or resume this sandbox accepted ended without
+	// LastError Why the last start, resume or restart this sandbox accepted ended without
 	// running it, or null. `QUEUE_TIMEOUT`: it was not placed before
-	// `start_timeout_at`. Cleared when the next start or resume is accepted.
+	// `start_timeout_at`. Cleared when the next start, resume or restart is accepted.
 	LastError *SandboxLastError `json:"last_error,omitempty"`
 
 	// LifecyclePolicy Automatic timeout and idle-expiry behavior.
@@ -7913,7 +7913,7 @@ type SandboxListItem struct {
 	// reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
 	StartPending *bool `json:"start_pending,omitempty"`
 
-	// StartTimeoutAt Deadline of the pending start or resume; absent when none is pending.
+	// StartTimeoutAt Deadline of the pending start, resume or restart; absent when none is pending.
 	StartTimeoutAt *time.Time `json:"start_timeout_at,omitempty"`
 
 	// StartedAt When the sandbox most recently started.
@@ -8121,7 +8121,7 @@ type SandboxWakeOperation struct {
 	// reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
 	StartPending bool `json:"start_pending"`
 
-	// StartTimeoutAt Deadline of the pending start or resume; absent when none is pending.
+	// StartTimeoutAt Deadline of the pending start, resume or restart; absent when none is pending.
 	StartTimeoutAt *time.Time `json:"start_timeout_at,omitempty"`
 
 	// Status The sandbox's lifecycle status at acceptance.
@@ -9180,7 +9180,7 @@ type V2SandboxCreatedWebhook struct {
 
 // V2SandboxStartTimedOutWebhook The `v2.sandbox.start_timed_out` webhook payload.
 type V2SandboxStartTimedOutWebhook struct {
-	// OccurredAt When the start or resume timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.
+	// OccurredAt When the start, resume or restart timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.
 	OccurredAt time.Time `json:"occurred_at"`
 
 	// OrganizationId The ID of the organization that owns the sandbox.
@@ -9633,7 +9633,7 @@ type WebhookSandboxStartTimedOut struct {
 	// Id The sandbox ID.
 	Id string `json:"id"`
 
-	// LastError Why the start or resume ended without running the sandbox.
+	// LastError Why the start, resume or restart ended without running the sandbox.
 	LastError SandboxLastError `json:"last_error"`
 
 	// Status The status the sandbox returned to.

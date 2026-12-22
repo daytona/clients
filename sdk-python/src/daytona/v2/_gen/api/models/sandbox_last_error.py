@@ -20,7 +20,7 @@ from typing_extensions import Self
 
 class SandboxLastError(str, Enum):
     """
-    Why the last start or resume a sandbox accepted ended without running it.
+    Why the last start, resume or restart a sandbox accepted ended without running it.
     """
 
     """

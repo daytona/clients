@@ -10142,7 +10142,7 @@
             ]
           },
           "last_error": {
-            "description": "Why the last start or resume this sandbox accepted ended without\nrunning it, or null. `QUEUE_TIMEOUT`: it was not placed before\n`start_timeout_at`. Cleared when the next start or resume is accepted.",
+            "description": "Why the last start, resume or restart this sandbox accepted ended without\nrunning it, or null. `QUEUE_TIMEOUT`: it was not placed before\n`start_timeout_at`. Cleared when the next start, resume or restart is accepted.",
             "oneOf": [
               {
                 "type": "null"
@@ -10262,7 +10262,7 @@
             ]
           },
           "start_timeout_at": {
-            "description": "Deadline of the pending start or resume; absent when none is pending.",
+            "description": "Deadline of the pending start, resume or restart; absent when none is pending.",
             "format": "date-time",
             "type": "string"
           },
@@ -10798,7 +10798,7 @@
         "type": "object"
       },
       "SandboxLastError": {
-        "description": "Why the last start or resume a sandbox accepted ended without running it.",
+        "description": "Why the last start, resume or restart a sandbox accepted ended without running it.",
         "enum": [
           "QUEUE_TIMEOUT"
         ],
@@ -11258,7 +11258,7 @@
             "type": "boolean"
           },
           "start_timeout_at": {
-            "description": "Deadline of the pending start or resume; absent when none is pending.",
+            "description": "Deadline of the pending start, resume or restart; absent when none is pending.",
             "format": "date-time",
             "type": "string"
           },
@@ -13299,7 +13299,7 @@
         "description": "The `v2.sandbox.start_timed_out` webhook payload.",
         "properties": {
           "occurred_at": {
-            "description": "When the start or resume timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.",
+            "description": "When the start, resume or restart timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.",
             "format": "date-time",
             "type": "string"
           },
@@ -14140,7 +14140,7 @@
           },
           "last_error": {
             "$ref": "#/components/schemas/SandboxLastError",
-            "description": "Why the start or resume ended without running the sandbox."
+            "description": "Why the start, resume or restart ended without running the sandbox."
           },
           "status": {
             "$ref": "#/components/schemas/SandboxStatus",
@@ -36618,7 +36618,7 @@
               }
             }
           },
-          "description": "Optional. A macOS sandbox does not wait for capacity."
+          "description": "Optional. A macOS start waits for its Mac within the same budget."
         },
         "responses": {
           "202": {
@@ -39225,7 +39225,7 @@
               }
             }
           },
-          "description": "The `v2.sandbox.start_timed_out` payload. Sent when a start or resume the sandbox accepted was not placed before its `start_timeout_at`, and the sandbox returned to rest with `last_error` `QUEUE_TIMEOUT`.",
+          "description": "The `v2.sandbox.start_timed_out` payload. Sent when a start, resume or restart the sandbox accepted was not placed before its `start_timeout_at`, and the sandbox returned to rest with `last_error` `QUEUE_TIMEOUT`.",
           "required": true
         },
         "responses": {
