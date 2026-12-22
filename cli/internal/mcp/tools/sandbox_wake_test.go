@@ -7,8 +7,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,36 +22,48 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// wakeRuntime serves a stopped sandbox whose start answers with a fenced 202,
-// then the reads in order (the last one repeats).
-func wakeRuntime(t *testing.T, initial, accepted string, reads []string, starts *atomic.Int32) *Runtime {
-	t.Helper()
-	return wakeRuntimeCounting(t, initial, accepted, reads, starts, new(atomic.Int32))
+// wakeFixture records what the fake API of a wake saw.
+type wakeFixture struct {
+	posts, served atomic.Int32
+	mu            sync.Mutex
+	holds         []string
 }
 
-// wakeRuntimeCounting is wakeRuntime that counts the wait reads in served.
-func wakeRuntimeCounting(t *testing.T, initial, accepted string, reads []string, starts, served *atomic.Int32) *Runtime {
+func (f *wakeFixture) heldReads() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.holds...)
+}
+
+// wakeRuntimeWith serves a sandbox whose wake answers with accepted, then
+// the reads in order (the last one repeats). Only a POST to endpoint (start
+// or resume) is a wake; a POST to the other one fails the test.
+func wakeRuntimeWith(t *testing.T, endpoint, initial, accepted string, reads []string) (*Runtime, *wakeFixture) {
 	t.Helper()
 	daemon := sandboxtest.New(t)
+	fixture := &wakeFixture{}
 	var running atomic.Bool
 	return sandboxRuntime(t, daemon, func(w http.ResponseWriter, req *http.Request) bool {
 		switch {
 		case req.URL.Path == "/sandboxes/s1" && req.URL.Query().Get("wait") == "":
 			current := initial
-			if n := int(served.Load()); n > 0 {
+			if n := int(fixture.served.Load()); n > 0 {
 				current = reads[min(n, len(reads))-1]
 			}
 			_, err := fmt.Fprintf(w, current, req.Host)
 			assert.NoError(t, err)
 		case req.URL.Path == "/sandboxes/s1":
-			n := int(served.Add(1)) - 1
+			fixture.mu.Lock()
+			fixture.holds = append(fixture.holds, req.URL.Query().Get("timeout_ms"))
+			fixture.mu.Unlock()
+			n := int(fixture.served.Add(1)) - 1
 			read := reads[min(n, len(reads)-1)]
 			running.Store(strings.Contains(read, `"status":"running"`))
 			_, err := fmt.Fprintf(w, read, req.Host)
 			assert.NoError(t, err)
-		case req.URL.Path == "/sandboxes/s1/start" || req.URL.Path == "/sandboxes/s1/resume":
-			assert.Equal(t, http.MethodPost, req.Method)
-			starts.Add(1)
+		case slices.Contains([]string{"start", "resume", "restart", "stop", "pause"}, strings.TrimPrefix(req.URL.Path, "/sandboxes/s1/")):
+			assert.Equal(t, "/sandboxes/s1/"+endpoint, req.URL.Path, "the wake must use its own lifecycle endpoint")
+			fixture.posts.Add(1)
 			w.WriteHeader(http.StatusAccepted)
 			_, err := fmt.Fprint(w, accepted)
 			assert.NoError(t, err)
@@ -61,7 +75,7 @@ func wakeRuntimeCounting(t *testing.T, initial, accepted string, reads []string,
 			return false
 		}
 		return true
-	})
+	}), fixture
 }
 
 const wakeSandbox = `{"id":"s1","class":"linux","status":%q,"version":%d,"start_pending":%t%s,"toolbox_proxy_url":"http://%%s/proxy"}`
@@ -77,11 +91,9 @@ func wakeDetail(status string, version int64, pending bool, lastError string) st
 func TestSandboxExecWake_ignoresReadsOlderThanTheFence(t *testing.T) {
 	// Given: a read from before the start says it settled, but its version is
 	// older than the 202's.
-	var starts atomic.Int32
-	runtime := wakeRuntime(t, wakeDetail("stopped", 3, false, ""),
+	runtime, fixture := wakeRuntimeWith(t, "start", wakeDetail("stopped", 3, false, ""),
 		`{"id":"s1","status":"stopped","version":5,"start_pending":true}`,
-		[]string{wakeDetail("stopped", 4, false, "QUEUE_TIMEOUT"), wakeDetail("running", 6, false, "")},
-		&starts)
+		[]string{wakeDetail("stopped", 4, false, "QUEUE_TIMEOUT"), wakeDetail("running", 6, false, "")})
 	client, definitions := sandboxTestClient(t, runtime)
 
 	// When.
@@ -91,17 +103,15 @@ func TestSandboxExecWake_ignoresReadsOlderThanTheFence(t *testing.T) {
 
 	// Then.
 	require.False(t, result.IsError, sandboxText(result))
-	require.Equal(t, int32(1), starts.Load())
+	require.Equal(t, int32(1), fixture.posts.Load())
 	require.Contains(t, sandboxText(result), "process_id:")
 }
 
 func TestSandboxExecWake_reportsAQueueTimeout(t *testing.T) {
 	// Given.
-	var starts atomic.Int32
-	runtime := wakeRuntime(t, wakeDetail("stopped", 3, false, ""),
+	runtime, fixture := wakeRuntimeWith(t, "start", wakeDetail("stopped", 3, false, ""),
 		`{"id":"s1","status":"stopped","version":5,"start_pending":true}`,
-		[]string{wakeDetail("stopped", 7, false, "QUEUE_TIMEOUT")},
-		&starts)
+		[]string{wakeDetail("stopped", 7, false, "QUEUE_TIMEOUT")})
 	client, definitions := sandboxTestClient(t, runtime)
 
 	// When.
@@ -113,16 +123,14 @@ func TestSandboxExecWake_reportsAQueueTimeout(t *testing.T) {
 	require.True(t, result.IsError)
 	require.Equal(t, "SANDBOX_NOT_RUNNING", result.Meta["com.daytona/error_code"])
 	require.Contains(t, sandboxText(result), "start of sandbox s1 timed out in the queue; the sandbox is stopped with its data")
-	require.Equal(t, int32(1), starts.Load())
+	require.Equal(t, int32(1), fixture.posts.Load())
 }
 
 func TestSandboxExecWake_reportsAWakeThatEndedWithoutQueueTimeout(t *testing.T) {
 	// Given.
-	var starts atomic.Int32
-	runtime := wakeRuntime(t, wakeDetail("stopped", 3, false, ""),
+	runtime, fixture := wakeRuntimeWith(t, "start", wakeDetail("stopped", 3, false, ""),
 		`{"id":"s1","status":"stopped","version":5,"start_pending":true}`,
-		[]string{wakeDetail("stopped", 7, false, "")},
-		&starts)
+		[]string{wakeDetail("stopped", 7, false, "")})
 	client, definitions := sandboxTestClient(t, runtime)
 
 	// When.
@@ -134,16 +142,15 @@ func TestSandboxExecWake_reportsAWakeThatEndedWithoutQueueTimeout(t *testing.T) 
 	require.True(t, result.IsError)
 	require.Equal(t, "SANDBOX_NOT_RUNNING", result.Meta["com.daytona/error_code"])
 	require.Contains(t, sandboxText(result), "sandbox s1 is stopped; call the tool again")
+	require.Equal(t, int32(1), fixture.posts.Load())
 }
 
 func TestSandboxExecWake_waitsForAPendingStartWithoutStartingAgain(t *testing.T) {
 	for _, tool := range []string{"sandbox_exec", "sandbox_process_list"} {
 		t.Run(tool, func(t *testing.T) {
 			// Given: a start accepted earlier is still waiting in the queue.
-			var starts atomic.Int32
-			runtime := wakeRuntime(t, wakeDetail("stopped", 5, true, ""), `{}`,
-				[]string{wakeDetail("stopped", 5, true, ""), wakeDetail("running", 6, false, "")},
-				&starts)
+			runtime, fixture := wakeRuntimeWith(t, "start", wakeDetail("stopped", 5, true, ""), `{}`,
+				[]string{wakeDetail("stopped", 5, true, ""), wakeDetail("running", 6, false, "")})
 			client, definitions := sandboxTestClient(t, runtime)
 			args := map[string]any{"sandbox": "s1"}
 			if tool == "sandbox_exec" {
@@ -155,17 +162,15 @@ func TestSandboxExecWake_waitsForAPendingStartWithoutStartingAgain(t *testing.T)
 
 			// Then.
 			require.False(t, result.IsError, sandboxText(result))
-			require.Zero(t, starts.Load())
+			require.Zero(t, fixture.posts.Load())
 		})
 	}
 }
 
 func TestSandboxExecWake_toleratesAnEmptyAcceptedBody(t *testing.T) {
 	// Given: an older server answers the start with no body and no version.
-	var starts atomic.Int32
-	runtime := wakeRuntime(t, `{"id":"s1","class":"linux","status":"stopped","toolbox_proxy_url":"http://%s/proxy"}`, ``,
-		[]string{`{"id":"s1","class":"linux","status":"running","toolbox_proxy_url":"http://%s/proxy"}`},
-		&starts)
+	runtime, fixture := wakeRuntimeWith(t, "start", `{"id":"s1","class":"linux","status":"stopped","toolbox_proxy_url":"http://%s/proxy"}`, ``,
+		[]string{`{"id":"s1","class":"linux","status":"running","toolbox_proxy_url":"http://%s/proxy"}`})
 	client, definitions := sandboxTestClient(t, runtime)
 
 	// When.
@@ -175,7 +180,7 @@ func TestSandboxExecWake_toleratesAnEmptyAcceptedBody(t *testing.T) {
 
 	// Then.
 	require.False(t, result.IsError, sandboxText(result))
-	require.Equal(t, int32(1), starts.Load())
+	require.Equal(t, int32(1), fixture.posts.Load())
 }
 
 func TestSandboxExecWake_fencesAPendingWakeInAnyStartingState(t *testing.T) {
@@ -183,10 +188,9 @@ func TestSandboxExecWake_fencesAPendingWakeInAnyStartingState(t *testing.T) {
 		t.Run(status, func(t *testing.T) {
 			// Given: a wake already pending, then a read from before it that
 			// says running.
-			var starts, served atomic.Int32
-			runtime := wakeRuntimeCounting(t, wakeDetail(status, 5, true, ""), `{}`,
+			runtime, fixture := wakeRuntimeWith(t, "start", wakeDetail(status, 5, true, ""), `{}`,
 				[]string{wakeDetail("running", 4, false, ""), wakeDetail("running", 6, false, "")},
-				&starts, &served)
+			)
 			client, definitions := sandboxTestClient(t, runtime)
 
 			// When.
@@ -196,8 +200,8 @@ func TestSandboxExecWake_fencesAPendingWakeInAnyStartingState(t *testing.T) {
 
 			// Then: the stale running read did not end the wait.
 			require.False(t, result.IsError, sandboxText(result))
-			require.Zero(t, starts.Load())
-			require.GreaterOrEqual(t, served.Load(), int32(2))
+			require.Zero(t, fixture.posts.Load())
+			require.GreaterOrEqual(t, fixture.served.Load(), int32(2))
 		})
 	}
 }
@@ -241,11 +245,10 @@ func TestStillWaking_namesThePendingWake(t *testing.T) {
 
 func TestSandboxExecWake_aResumeThatTimesOutKeepsItsMemory(t *testing.T) {
 	// Given.
-	var resumes atomic.Int32
-	runtime := wakeRuntime(t, wakeDetail("paused", 3, false, ""),
+	runtime, fixture := wakeRuntimeWith(t, "resume", wakeDetail("paused", 3, false, ""),
 		`{"id":"s1","status":"paused","version":5,"start_pending":true}`,
 		[]string{wakeDetail("paused", 7, false, "QUEUE_TIMEOUT")},
-		&resumes)
+	)
 	client, definitions := sandboxTestClient(t, runtime)
 
 	// When.
@@ -256,7 +259,7 @@ func TestSandboxExecWake_aResumeThatTimesOutKeepsItsMemory(t *testing.T) {
 	// Then.
 	require.True(t, result.IsError)
 	require.Contains(t, sandboxText(result), "resume of sandbox s1 timed out in the queue; the sandbox is paused with its memory and data; call the tool again later to resume it")
-	require.Equal(t, int32(1), resumes.Load())
+	require.Equal(t, int32(1), fixture.posts.Load())
 }
 
 func TestResumeQuery_keepsHoldsShortAndTheLastReadUnheld(t *testing.T) {
@@ -276,11 +279,9 @@ func TestResumeQuery_keepsHoldsShortAndTheLastReadUnheld(t *testing.T) {
 
 func TestSandboxExecWake_pollsSlowerWhileTheStartIsPending(t *testing.T) {
 	// Given: one read that is still pending, then running.
-	var starts atomic.Int32
-	runtime := wakeRuntime(t, wakeDetail("stopped", 3, false, ""),
+	runtime, fixture := wakeRuntimeWith(t, "start", wakeDetail("stopped", 3, false, ""),
 		`{"id":"s1","status":"stopped","version":5,"start_pending":true}`,
-		[]string{wakeDetail("stopped", 6, true, ""), wakeDetail("running", 7, false, "")},
-		&starts)
+		[]string{wakeDetail("stopped", 6, true, ""), wakeDetail("running", 7, false, "")})
 	client, definitions := sandboxTestClient(t, runtime)
 	began := time.Now()
 
@@ -289,7 +290,22 @@ func TestSandboxExecWake_pollsSlowerWhileTheStartIsPending(t *testing.T) {
 		"sandbox": "s1", "command": "echo ready", "wait_seconds": 0,
 	})
 
-	// Then: the pending read was followed by a pause of at least a second.
+	// Then: no read was held longer than the pending cadence, and the
+	// pending reads were a second apart even though the server answered at
+	// once.
 	require.False(t, result.IsError, sandboxText(result))
+	require.Equal(t, []string{"1000", "2000"}, fixture.heldReads())
 	require.GreaterOrEqual(t, time.Since(began), pendingPollIntervals[0])
+	require.Equal(t, int32(1), fixture.posts.Load())
+}
+
+func TestWakePending(t *testing.T) {
+	wake := &workload.Wake{Operation: "start", Fence: 5}
+
+	require.True(t, wakePending(gen.Sandbox{StartPending: new(true)}, nil))
+	require.False(t, wakePending(gen.Sandbox{StartPending: new(false)}, nil))
+	require.False(t, wakePending(gen.Sandbox{}, nil))
+	require.True(t, wakePending(gen.Sandbox{Version: new(int64(4)), StartPending: new(false)}, wake), "a read from before the wake")
+	require.True(t, wakePending(gen.Sandbox{}, wake), "a read without a version")
+	require.False(t, wakePending(gen.Sandbox{Version: new(int64(5)), StartPending: new(false)}, wake))
 }

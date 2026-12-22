@@ -9,7 +9,6 @@ import (
 	"math"
 	"net/http"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -201,23 +200,15 @@ func intExtra(body map[string]any, key string) (int64, bool) {
 	}
 }
 
-// retryAfterHint is the server's retry hint as a duration to show: the body's
-// retryAfterMs or retry_after_seconds, else the Retry-After header.
+// retryAfterHint is the server's retry hint as a duration to show, read as
+// the capacity retry reads it, rounded up to whole seconds (at least one).
 func retryAfterHint(ae *APIError) (string, bool) {
-	delay, ok := time.Duration(0), false
-	if ms, valid := ae.Body["retryAfterMs"].(float64); valid && ms >= 0 && ms < math.MaxInt32 {
-		delay, ok = time.Duration(ms)*time.Millisecond, true
-	} else if seconds, valid := ae.Body["retry_after_seconds"].(float64); valid && seconds >= 0 && seconds < math.MaxInt32 {
-		delay, ok = time.Duration(seconds*float64(time.Second)), true
-	} else if header := strings.TrimSpace(ae.RetryAfter); header != "" {
-		if seconds, err := strconv.ParseFloat(header, 64); err == nil && seconds >= 0 && seconds < math.MaxInt32 {
-			delay, ok = time.Duration(seconds*float64(time.Second)), true
-		} else if date, err := http.ParseTime(header); err == nil {
-			delay, ok = max(0, time.Until(date)), true
-		}
-	}
-	if !ok {
+	delay := capacityRetryDelay(ae, -1)
+	if delay < 0 {
 		return "", false
 	}
-	return max(time.Second, delay.Round(time.Second)).String(), true
+	if delay <= math.MaxInt64-time.Second {
+		delay = (delay + time.Second - 1).Truncate(time.Second)
+	}
+	return max(time.Second, delay).String(), true
 }

@@ -109,6 +109,18 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			if wake != nil && wake.Operation == "resume" {
 				query = resumeQuery(waitCtx)
 			}
+			// While a start waits in the queue, reads come every second or
+			// two: a long hold would end only when the start does.
+			cadence := pollInterval
+			if wakePending(detail, wake) {
+				cadence = pendingPollIntervals[min(pendingReads, len(pendingPollIntervals)-1)]
+				pendingReads++
+				if query != nil {
+					held, _ := strconv.ParseInt(query.Get("timeout_ms"), 10, 64)
+					query.Set("timeout_ms", strconv.FormatInt(min(held, cadence.Milliseconds()), 10))
+				}
+			}
+			readStarted := time.Now()
 			var read gen.Sandbox
 			err := resolved.Client.Do(waitCtx, http.MethodGet, sandboxPath(id), query, nil, &read)
 			if err != nil {
@@ -118,8 +130,9 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 				return "", err
 			}
 			detail = read
+			delay := max(pollInterval, cadence-time.Since(readStarted))
 			if wake != nil && detail.Version != nil && *detail.Version < wake.Fence {
-				if err := waitPoll(waitCtx); err != nil {
+				if err := waitPollFor(waitCtx, delay); err != nil {
 					return "", stillWaking(id, detail, wake)
 				}
 				continue
@@ -141,16 +154,20 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			case "failed", "lost", "deleted", "deleting":
 				return "", stateError(id, detail.Status, value(detail.Error))
 			}
-			delay := pollInterval
-			if detail.StartPending != nil && *detail.StartPending {
-				delay = pendingPollIntervals[min(pendingReads, len(pendingPollIntervals)-1)]
-				pendingReads++
-			}
 			if err := waitPollFor(waitCtx, delay); err != nil {
 				return "", stillWaking(id, detail, wake)
 			}
 		}
 	})
+}
+
+// wakePending reports whether the start or resume may still be waiting: the
+// last read says so, or no read at or after the fence has said otherwise.
+func wakePending(detail gen.Sandbox, wake *workload.Wake) bool {
+	if detail.StartPending != nil && *detail.StartPending {
+		return true
+	}
+	return wake != nil && (detail.Version == nil || *detail.Version < wake.Fence)
 }
 
 // pendingPollIntervals space the reads while a start waits in the queue,
