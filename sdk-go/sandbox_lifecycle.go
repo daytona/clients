@@ -165,14 +165,15 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 	if err = s.client.api().do(ctx, request); err != nil {
 		return err
 	}
-	w.fenceWake(accepted)
 	if budget == NoWait {
+		w.fenceWake(accepted)
 		return nil
 	}
 	status, err := restartStatus(accepted)
 	if err != nil {
 		return err
 	}
+	w.fenceWake(accepted)
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
 	if status == restartInPlaceStatus {
 		return s.awaitRebootedToolbox(ctx, w)

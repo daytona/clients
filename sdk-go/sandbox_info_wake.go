@@ -105,9 +105,6 @@ func mergeBatchWake(out *SandboxInfo, item sandboxObservation) {
 // deadline), and so does a last_error it carries (null clears it). A started
 // sandbox has no wake pending, whether or not the frame says so.
 func observeWakeFrame(info *SandboxInfo, outcome stateObservation) {
-	if outcome.State == SandboxStateStarted {
-		info.StartPending, info.StartTimeoutAt = false, time.Time{}
-	}
 	if pending := outcome.Wake.startPending; pending != nil {
 		info.StartPending = *pending
 		if !*pending {
@@ -117,5 +114,8 @@ func observeWakeFrame(info *SandboxInfo, outcome stateObservation) {
 	if outcome.Wake.lastErrorSent {
 		info.RawLastError = outcome.Wake.lastError
 		info.LastError = sandboxLastError(outcome.Wake.lastError)
+	}
+	if outcome.State == SandboxStateStarted {
+		info.StartPending, info.StartTimeoutAt = false, time.Time{}
 	}
 }

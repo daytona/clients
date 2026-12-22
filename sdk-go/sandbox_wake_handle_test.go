@@ -25,17 +25,55 @@ func TestWakeEvents_whenARunningFrameCarriesNoWakeFields_theHandleEndsTheWake(t 
 				State: SandboxStateStarted, RawState: "running", Version: 6,
 				Wake: wakeObservation{version: 6, versionKnown: true},
 			}
-			sandbox, _ := wakeEventsSandbox(t, wake.action, fencedAccept(wake.rest),
+			sandbox, reads := wakeEventsSandbox(t, wake.action, fencedAccept(wake.rest),
 				wakeFrame(wake.rest, 5, &pending), running)
 			// When
 			err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
 			// Then
 			require.NoError(t, err)
+			require.Zero(t, reads.Load())
 			info := sandbox.Info()
 			require.False(t, info.StartPending)
 			require.True(t, info.StartTimeoutAt.IsZero())
 		})
 	}
+}
+
+func TestObserveWakeFrame_whenStartedSaysPending_endsTheWake(t *testing.T) {
+	// Given a handle with a pending wake, and a started frame that still
+	// carries start_pending true.
+	pending := true
+	info := SandboxInfo{StartPending: true, StartTimeoutAt: time.Unix(100, 0)}
+	frame := wakeFrame("running", 6, &pending)
+	// When
+	observeWakeFrame(&info, frame)
+	// Then
+	require.False(t, info.StartPending)
+	require.True(t, info.StartTimeoutAt.IsZero())
+}
+
+func TestRestart_whenTheAnswerHasNoStatus_leavesTheHandleAsItWas(t *testing.T) {
+	// Given a handle with an earlier queue timeout, and a restart answer with
+	// wake fields but no status.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"id": "sbx", "version": 5, "start_pending": true, "start_timeout_at": wakeDeadline,
+			}))
+		},
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	sandbox.info.LastError, sandbox.info.RawLastError = SandboxLastErrorQueueTimeout, "QUEUE_TIMEOUT"
+	before := sandbox.Info()
+	// When
+	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+	// Then
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.Len(t, fake.requests(), 1)
+	require.Equal(t, before, sandbox.Info())
 }
 
 func TestWake_whenNoWait_recordsTheAcceptedWakeOnTheHandle(t *testing.T) {
