@@ -73,6 +73,25 @@ func (k *ComputerUseKeyboard) Key(ctx context.Context, key string, opts *Compute
 	})
 }
 
+// Down presses key (a modifier included) and holds it until Up, or until the desktop
+// stops or restarts. Pressing a key that is already held does nothing.
+func (k *ComputerUseKeyboard) Down(ctx context.Context, key string) error {
+	return k.s.toolbox().do(ctx, toolboxRequest{
+		Method: http.MethodPost, Path: "/computeruse/keyboard/down", Body: keyHoldRequest{Key: key},
+	})
+}
+
+// Up releases a key held by Down. Releasing a key that is not held does nothing.
+func (k *ComputerUseKeyboard) Up(ctx context.Context, key string) error {
+	return k.s.toolbox().do(ctx, toolboxRequest{
+		Method: http.MethodPost, Path: "/computeruse/keyboard/up", Body: keyHoldRequest{Key: key},
+	})
+}
+
+type keyHoldRequest struct {
+	Key string `json:"key"`
+}
+
 // Hotkey sends a platform hotkey expression, for example "ctrl+c".
 func (k *ComputerUseKeyboard) Hotkey(ctx context.Context, keys string) error {
 	body := struct {

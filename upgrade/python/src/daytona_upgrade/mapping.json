@@ -845,8 +845,7 @@
       },
       "notes": [
         "Python: v2 action arguments are keyword-only and request_timeout is removed",
-        "TypeScript: v2 actions accept request objects instead of positional arguments",
-        "v2 has no down/up methods, click counts, mouse modifiers or horizontal scrolling"
+        "TypeScript: v2 actions accept request objects instead of positional arguments"
       ]
     },
     "sandbox.computerUse.keyboard": {
@@ -882,8 +881,7 @@
       },
       "notes": [
         "Python: v2 arguments are keyword-only and request_timeout is removed",
-        "TypeScript: v2 actions accept request objects instead of positional arguments",
-        "v2 has no persistent key-down or key-up methods"
+        "TypeScript: v2 actions accept request objects instead of positional arguments"
       ]
     },
     "sandbox.computerUse.screenshot": {
@@ -3210,18 +3208,18 @@
         "ts": "down"
       },
       "v2": {
-        "py": null,
-        "ts": null
+        "py": "{sandbox}.computer_use.mouse.down(x=x, y=y, button=button)",
+        "ts": "{sandbox}.computerUse.mouse.down({ x, y, button })"
       },
-      "category": "none",
+      "category": "differs",
       "notes": {
         "py": [
-          "v2 has no method for holding a mouse button down",
-          "click or drag cannot preserve arbitrary down/move/up sequences"
+          "Arguments become keyword-only and request_timeout is removed",
+          "Returns a ComputerUsePoint dataclass"
         ],
         "ts": [
-          "v2 has no method for holding a mouse button down",
-          "click or drag cannot preserve arbitrary down/move/up sequences"
+          "Arguments move into a request object; button is optional and defaults to 'left'",
+          "Returned coordinates are required"
         ]
       },
       "anchor": "sandbox-computer-use-mouse",
@@ -3235,16 +3233,18 @@
         "ts": "up"
       },
       "v2": {
-        "py": null,
-        "ts": null
+        "py": "{sandbox}.computer_use.mouse.up(x=x, y=y, button=button)",
+        "ts": "{sandbox}.computerUse.mouse.up({ x, y, button })"
       },
-      "category": "none",
+      "category": "differs",
       "notes": {
         "py": [
-          "v2 has no method for releasing a held mouse button"
+          "Arguments become keyword-only and request_timeout is removed",
+          "Returns a ComputerUsePoint dataclass"
         ],
         "ts": [
-          "v2 has no method for releasing a held mouse button"
+          "Arguments move into a request object; button is optional and defaults to 'left'",
+          "Returned coordinates are required"
         ]
       },
       "anchor": "sandbox-computer-use-mouse",
@@ -3258,19 +3258,19 @@
         "ts": "click"
       },
       "v2": {
-        "py": "{sandbox}.computer_use.mouse.click(x=x, y=y, button=button, double=double)",
-        "ts": "{sandbox}.computerUse.mouse.click({ x, y, button, double })"
+        "py": "{sandbox}.computer_use.mouse.click(x=x, y=y, button=button, double=double, clicks=clicks, modifiers=modifiers)",
+        "ts": "{sandbox}.computerUse.mouse.click({ x, y, button, double, clicks, modifiers })"
       },
       "category": "differs",
       "notes": {
         "py": [
           "Arguments become keyword-only and request_timeout is removed",
-          "v2 has no clicks or modifiers parameters",
+          "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returns a ComputerUsePoint dataclass"
         ],
         "ts": [
           "Arguments move into a request object",
-          "v2 has no clicks or modifiers parameters",
+          "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returned coordinates are required"
         ]
       },
@@ -3285,19 +3285,19 @@
         "ts": "drag"
       },
       "v2": {
-        "py": "{sandbox}.computer_use.mouse.drag(start_x=start_x, start_y=start_y, end_x=end_x, end_y=end_y, button=button)",
-        "ts": "{sandbox}.computerUse.mouse.drag({ startX, startY, endX, endY, button })"
+        "py": "{sandbox}.computer_use.mouse.drag(start_x=start_x, start_y=start_y, end_x=end_x, end_y=end_y, button=button, modifiers=modifiers)",
+        "ts": "{sandbox}.computerUse.mouse.drag({ startX, startY, endX, endY, button, modifiers })"
       },
       "category": "differs",
       "notes": {
         "py": [
           "Arguments become keyword-only and request_timeout is removed",
-          "v2 has no modifiers parameter",
+          "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returns a ComputerUsePoint dataclass"
         ],
         "ts": [
           "Arguments move into a request object; button is optional and defaults to 'left'",
-          "v2 has no modifiers parameter",
+          "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returned coordinates are required"
         ]
       },
@@ -3312,19 +3312,19 @@
         "ts": "scroll"
       },
       "v2": {
-        "py": "{sandbox}.computer_use.mouse.scroll(x=x, y=y, direction=direction, amount=amount)",
-        "ts": "{sandbox}.computerUse.mouse.scroll({ x, y, direction, amount })"
+        "py": "{sandbox}.computer_use.mouse.scroll(x=x, y=y, direction=direction, amount=amount, modifiers=modifiers)",
+        "ts": "{sandbox}.computerUse.mouse.scroll({ x, y, direction, amount, modifiers })"
       },
       "category": "differs",
       "notes": {
         "py": [
           "Arguments become keyword-only and request_timeout is removed",
-          "Only up/down are supported and modifiers are unavailable",
+          "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returns a result object with success instead of bool"
         ],
         "ts": [
           "Arguments move into a request object",
-          "Only up/down are supported and modifiers are unavailable",
+          "Modifier types are restricted to ctrl, alt, shift and cmd",
           "Returns an object with success instead of boolean"
         ]
       },
@@ -3411,16 +3411,16 @@
         "ts": "down"
       },
       "v2": {
-        "py": null,
-        "ts": null
+        "py": "{sandbox}.computer_use.keyboard.down([[key@0!|key=$]])",
+        "ts": "{sandbox}.computerUse.keyboard.down({ [[key@0!|key: $]] })"
       },
-      "category": "none",
+      "category": "differs",
       "notes": {
         "py": [
-          "v2 has no method for holding a key down across operations"
+          "key becomes keyword-only and request_timeout is removed"
         ],
         "ts": [
-          "v2 has no method for holding a key down across operations"
+          "The key moves into a request object's key field"
         ]
       },
       "anchor": "sandbox-computer-use-keyboard",
@@ -3434,16 +3434,16 @@
         "ts": "up"
       },
       "v2": {
-        "py": null,
-        "ts": null
+        "py": "{sandbox}.computer_use.keyboard.up([[key@0!|key=$]])",
+        "ts": "{sandbox}.computerUse.keyboard.up({ [[key@0!|key: $]] })"
       },
-      "category": "none",
+      "category": "differs",
       "notes": {
         "py": [
-          "v2 has no method for releasing a held key"
+          "key becomes keyword-only and request_timeout is removed"
         ],
         "ts": [
-          "v2 has no method for releasing a held key"
+          "The key moves into a request object's key field"
         ]
       },
       "anchor": "sandbox-computer-use-keyboard",

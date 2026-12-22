@@ -12832,6 +12832,46 @@ describe('computer-use namespace', () => {
     expect(transport.post.mock.calls[3]).toEqual(['/computeruse/recordings/start', { label: 'demo' }])
   })
 
+  it('posts mouse and key holds, click counts, modifiers and horizontal scrolls with exact wire field names', async () => {
+    const transport = transportStub()
+    transport.post
+      .mockResolvedValueOnce({ x: 5, y: 6 })
+      .mockResolvedValueOnce({ x: 5, y: 6 })
+      .mockResolvedValueOnce({ x: 7, y: 8 })
+      .mockResolvedValueOnce({ x: 7, y: 8 })
+      .mockResolvedValueOnce({ x: 1, y: 2 })
+      .mockResolvedValueOnce({ x: 1, y: 2 })
+      .mockResolvedValueOnce({ x: 3, y: 4 })
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({})
+      .mockResolvedValueOnce({})
+    const computerUse = new ComputerUseService(INTERNAL, transport.computerUseObject)
+
+    expect(await computerUse.mouse.down()).toEqual({ x: 5, y: 6 })
+    await computerUse.mouse.down({ x: 5, y: 6, button: 'right' })
+    expect(await computerUse.mouse.up()).toEqual({ x: 7, y: 8 })
+    await computerUse.mouse.up({ x: 7, y: 8, button: 'middle' })
+    await computerUse.mouse.click({ x: 1, y: 2, clicks: 3 })
+    await computerUse.mouse.click({ x: 1, y: 2, double: true, clicks: 1, modifiers: ['ctrl', 'shift'] })
+    await computerUse.mouse.drag({ startX: 0, startY: 0, endX: 3, endY: 4, modifiers: ['shift'] })
+    await computerUse.mouse.scroll({ x: 1, y: 2, direction: 'left', amount: 2, modifiers: [] })
+    await computerUse.keyboard.down({ key: 'shift' })
+    await computerUse.keyboard.up({ key: 'shift' })
+
+    expect(transport.post.mock.calls).toEqual([
+      ['/computeruse/mouse/down', {}],
+      ['/computeruse/mouse/down', { x: 5, y: 6, button: 'right' }],
+      ['/computeruse/mouse/up', {}],
+      ['/computeruse/mouse/up', { x: 7, y: 8, button: 'middle' }],
+      ['/computeruse/mouse/click', { x: 1, y: 2, clicks: 3 }],
+      ['/computeruse/mouse/click', { x: 1, y: 2, double: true, clicks: 1, modifiers: ['ctrl', 'shift'] }],
+      ['/computeruse/mouse/drag', { startX: 0, startY: 0, endX: 3, endY: 4, modifiers: ['shift'] }],
+      ['/computeruse/mouse/scroll', { x: 1, y: 2, direction: 'left', amount: 2, modifiers: [] }],
+      ['/computeruse/keyboard/down', { key: 'shift' }],
+      ['/computeruse/keyboard/up', { key: 'shift' }],
+    ])
+  })
+
   it('returns valueTruncated as a boolean on a11y tree and find nodes, children included', async () => {
     const transport = transportStub()
     const bounds = { x: 0, y: 0, width: 10, height: 10 }
@@ -13478,7 +13518,9 @@ describe('toolbox surface', () => {
       [() => interpreter.run('1', { sessionId: 'ctx' } as never), 'InterpreterRunOptions has no option `sessionId`'],
       [() => interpreter.createContext({ language: 'python', id: 'ctx' } as never), 'InterpreterContextOptions has no option `id`'],
       [() => interpreter.connectContext('ctx', 'python').run('1', { env: {} } as never), 'InterpreterContextRunOptions has no option `env`'],
-      [() => computerUse.mouse.click({ x: 1, y: 1, clicks: 2 } as never), 'ComputerUseMouseClickRequest has no option `clicks`'],
+      [() => computerUse.mouse.click({ x: 1, y: 1, count: 2 } as never), 'ComputerUseMouseClickRequest has no option `count`'],
+      [() => computerUse.mouse.down({ x: 1, y: 1, clicks: 2 } as never), 'ComputerUseMouseButtonRequest has no option `clicks`'],
+      [() => computerUse.keyboard.down({ key: 'a', modifiers: ['ctrl'] } as never), 'ComputerUseKeyboardHoldRequest has no option `modifiers`'],
       [() => computerUse.screen.screenshot({ region: { x: 0, y: 0, width: 1, height: 1, z: 1 } } as never), 'ComputerUseRegion has no option `z`'],
     ]
     for (const [call, message] of cases) await expect(call()).rejects.toThrow(message)

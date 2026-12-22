@@ -663,19 +663,17 @@ Python: v2 action arguments are keyword-only and request_timeout is removed
 
 TypeScript: v2 actions accept request objects instead of positional arguments
 
-v2 has no down/up methods, click counts, mouse modifiers or horizontal scrolling
-
 ### Python
 
 | v0 call | v2 equivalent | Notes |
 | --- | --- | --- |
 | `sandbox.computer_use.mouse.get_position(...)` | `{sandbox}.computer_use.mouse.position()` | differs; Returns a ComputerUsePoint dataclass with required x and y; request_timeout is no longer accepted |
 | `sandbox.computer_use.mouse.move(...)` | `{sandbox}.computer_use.mouse.move(x=x, y=y)` | differs; Coordinates become keyword-only and request_timeout is removed; Returns a ComputerUsePoint dataclass |
-| `sandbox.computer_use.mouse.down(...)` | None | none; v2 has no method for holding a mouse button down; click or drag cannot preserve arbitrary down/move/up sequences |
-| `sandbox.computer_use.mouse.up(...)` | None | none; v2 has no method for releasing a held mouse button |
-| `sandbox.computer_use.mouse.click(...)` | `{sandbox}.computer_use.mouse.click(x=x, y=y, button=button, double=double)` | differs; Arguments become keyword-only and request_timeout is removed; v2 has no clicks or modifiers parameters; Returns a ComputerUsePoint dataclass |
-| `sandbox.computer_use.mouse.drag(...)` | `{sandbox}.computer_use.mouse.drag(start_x=start_x, start_y=start_y, end_x=end_x, end_y=end_y, button=button)` | differs; Arguments become keyword-only and request_timeout is removed; v2 has no modifiers parameter; Returns a ComputerUsePoint dataclass |
-| `sandbox.computer_use.mouse.scroll(...)` | `{sandbox}.computer_use.mouse.scroll(x=x, y=y, direction=direction, amount=amount)` | differs; Arguments become keyword-only and request_timeout is removed; Only up/down are supported and modifiers are unavailable; Returns a result object with success instead of bool |
+| `sandbox.computer_use.mouse.down(...)` | `{sandbox}.computer_use.mouse.down(x=x, y=y, button=button)` | differs; Arguments become keyword-only and request_timeout is removed; Returns a ComputerUsePoint dataclass |
+| `sandbox.computer_use.mouse.up(...)` | `{sandbox}.computer_use.mouse.up(x=x, y=y, button=button)` | differs; Arguments become keyword-only and request_timeout is removed; Returns a ComputerUsePoint dataclass |
+| `sandbox.computer_use.mouse.click(...)` | `{sandbox}.computer_use.mouse.click(x=x, y=y, button=button, double=double, clicks=clicks, modifiers=modifiers)` | differs; Arguments become keyword-only and request_timeout is removed; Modifier types are restricted to ctrl, alt, shift and cmd; Returns a ComputerUsePoint dataclass |
+| `sandbox.computer_use.mouse.drag(...)` | `{sandbox}.computer_use.mouse.drag(start_x=start_x, start_y=start_y, end_x=end_x, end_y=end_y, button=button, modifiers=modifiers)` | differs; Arguments become keyword-only and request_timeout is removed; Modifier types are restricted to ctrl, alt, shift and cmd; Returns a ComputerUsePoint dataclass |
+| `sandbox.computer_use.mouse.scroll(...)` | `{sandbox}.computer_use.mouse.scroll(x=x, y=y, direction=direction, amount=amount, modifiers=modifiers)` | differs; Arguments become keyword-only and request_timeout is removed; Modifier types are restricted to ctrl, alt, shift and cmd; Returns a result object with success instead of bool |
 
 ### TypeScript
 
@@ -683,11 +681,11 @@ v2 has no down/up methods, click counts, mouse modifiers or horizontal scrolling
 | --- | --- | --- |
 | `sandbox.computerUse.mouse.getPosition(...)` | `{sandbox}.computerUse.mouse.position()` | differs; Returns required x and y fields instead of optional coordinates |
 | `sandbox.computerUse.mouse.move(...)` | `{sandbox}.computerUse.mouse.move({ x, y })` | differs; Coordinates move into a request object; Returned coordinates are required |
-| `sandbox.computerUse.mouse.down(...)` | None | none; v2 has no method for holding a mouse button down; click or drag cannot preserve arbitrary down/move/up sequences |
-| `sandbox.computerUse.mouse.up(...)` | None | none; v2 has no method for releasing a held mouse button |
-| `sandbox.computerUse.mouse.click(...)` | `{sandbox}.computerUse.mouse.click({ x, y, button, double })` | differs; Arguments move into a request object; v2 has no clicks or modifiers parameters; Returned coordinates are required |
-| `sandbox.computerUse.mouse.drag(...)` | `{sandbox}.computerUse.mouse.drag({ startX, startY, endX, endY, button })` | differs; Arguments move into a request object; button is optional and defaults to 'left'; v2 has no modifiers parameter; Returned coordinates are required |
-| `sandbox.computerUse.mouse.scroll(...)` | `{sandbox}.computerUse.mouse.scroll({ x, y, direction, amount })` | differs; Arguments move into a request object; Only up/down are supported and modifiers are unavailable; Returns an object with success instead of boolean |
+| `sandbox.computerUse.mouse.down(...)` | `{sandbox}.computerUse.mouse.down({ x, y, button })` | differs; Arguments move into a request object; button is optional and defaults to 'left'; Returned coordinates are required |
+| `sandbox.computerUse.mouse.up(...)` | `{sandbox}.computerUse.mouse.up({ x, y, button })` | differs; Arguments move into a request object; button is optional and defaults to 'left'; Returned coordinates are required |
+| `sandbox.computerUse.mouse.click(...)` | `{sandbox}.computerUse.mouse.click({ x, y, button, double, clicks, modifiers })` | differs; Arguments move into a request object; Modifier types are restricted to ctrl, alt, shift and cmd; Returned coordinates are required |
+| `sandbox.computerUse.mouse.drag(...)` | `{sandbox}.computerUse.mouse.drag({ startX, startY, endX, endY, button, modifiers })` | differs; Arguments move into a request object; button is optional and defaults to 'left'; Modifier types are restricted to ctrl, alt, shift and cmd; Returned coordinates are required |
+| `sandbox.computerUse.mouse.scroll(...)` | `{sandbox}.computerUse.mouse.scroll({ x, y, direction, amount, modifiers })` | differs; Arguments move into a request object; Modifier types are restricted to ctrl, alt, shift and cmd; Returns an object with success instead of boolean |
 
 <a id="sandbox-computer-use-keyboard"></a>
 ## `sandbox.computer_use.keyboard` / `sandbox.computerUse.keyboard`
@@ -696,8 +694,6 @@ Python: v2 arguments are keyword-only and request_timeout is removed
 
 TypeScript: v2 actions accept request objects instead of positional arguments
 
-v2 has no persistent key-down or key-up methods
-
 ### Python
 
 | v0 call | v2 equivalent | Notes |
@@ -705,8 +701,8 @@ v2 has no persistent key-down or key-up methods
 | `sandbox.computer_use.keyboard.type(...)` | `{sandbox}.computer_use.keyboard.type(text=text, delay=None if delay is None else delay / 1000)` | differs; Arguments become keyword-only and request_timeout is removed; delay is in seconds (v0 took milliseconds) |
 | `sandbox.computer_use.keyboard.press(...)` | `{sandbox}.computer_use.keyboard.key(key=key, modifiers=modifiers)` | differs; Renamed to key with keyword-only arguments and no request_timeout; Modifier types are restricted to ctrl, alt, shift and cmd |
 | `sandbox.computer_use.keyboard.hotkey(...)` | `{sandbox}.computer_use.keyboard.hotkey(keys=keys)` | differs; keys becomes keyword-only and request_timeout is removed |
-| `sandbox.computer_use.keyboard.down(...)` | None | none; v2 has no method for holding a key down across operations |
-| `sandbox.computer_use.keyboard.up(...)` | None | none; v2 has no method for releasing a held key |
+| `sandbox.computer_use.keyboard.down(...)` | `{sandbox}.computer_use.keyboard.down(key=key)` | differs; key becomes keyword-only and request_timeout is removed |
+| `sandbox.computer_use.keyboard.up(...)` | `{sandbox}.computer_use.keyboard.up(key=key)` | differs; key becomes keyword-only and request_timeout is removed |
 
 ### TypeScript
 
@@ -715,8 +711,8 @@ v2 has no persistent key-down or key-up methods
 | `sandbox.computerUse.keyboard.type(...)` | `{sandbox}.computerUse.keyboard.type({ text, delaySeconds: delay === undefined ? undefined : delay / 1000 })` | differs; Text and delay move into a request object; delay becomes delaySeconds, in seconds (v0 took milliseconds) |
 | `sandbox.computerUse.keyboard.press(...)` | `{sandbox}.computerUse.keyboard.key({ key, modifiers })` | differs; Renamed to key with a request object; Modifier types are restricted to ctrl, alt, shift and cmd |
 | `sandbox.computerUse.keyboard.hotkey(...)` | `{sandbox}.computerUse.keyboard.hotkey({ keys })` | differs; The chord string moves into a request object's keys field |
-| `sandbox.computerUse.keyboard.down(...)` | None | none; v2 has no method for holding a key down across operations |
-| `sandbox.computerUse.keyboard.up(...)` | None | none; v2 has no method for releasing a held key |
+| `sandbox.computerUse.keyboard.down(...)` | `{sandbox}.computerUse.keyboard.down({ key })` | differs; The key moves into a request object's key field |
+| `sandbox.computerUse.keyboard.up(...)` | `{sandbox}.computerUse.keyboard.up({ key })` | differs; The key moves into a request object's key field |
 
 <a id="sandbox-computer-use-screenshot"></a>
 ## `sandbox.computer_use.screenshot` / `sandbox.computerUse.screenshot`

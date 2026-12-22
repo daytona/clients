@@ -183,6 +183,12 @@ class KeyboardService:
     def __hash__(self) -> int:
         return hash(self._impl)
 
+    def down(self, *, key: str) -> None:
+        """Press ``key`` (a modifier included) and hold it until :meth:`up`, or until the
+        desktop stops or restarts. Pressing a key that is already held does nothing.
+        """
+        return self._bridge.call(lambda: self._impl.down(key=key))
+
     def hotkey(self, *, keys: str) -> None:
         return self._bridge.call(lambda: self._impl.hotkey(keys=keys))
 
@@ -192,6 +198,10 @@ class KeyboardService:
     def type(self, *, text: str, delay: float | None = None) -> None:
         """Type ``text``; ``delay`` is the pause between key presses in seconds."""
         return self._bridge.call(lambda: self._impl.type(text=text, delay=delay))
+
+    def up(self, *, key: str) -> None:
+        """Release a ``key`` held by :meth:`down`; releasing one that is not held does nothing."""
+        return self._bridge.call(lambda: self._impl.up(key=key))
 
 
 class MouseService:
@@ -213,9 +223,35 @@ class MouseService:
         return hash(self._impl)
 
     def click(
-        self, *, x: int, y: int, button: ComputerUseMouseButton | None = None, double: bool | None = None
+        self,
+        *,
+        x: int,
+        y: int,
+        button: ComputerUseMouseButton | None = None,
+        double: bool | None = None,
+        clicks: int | None = None,
+        modifiers: Sequence[ComputerUseKeyboardModifier] | None = None,
     ) -> ComputerUsePoint:
-        return self._bridge.call(lambda: self._impl.click(x=x, y=y, button=button, double=double))
+        """Click at ``x``, ``y``.
+
+        ``clicks`` (1 to 10) wins over ``double``; ``modifiers`` are held for the
+        clicks and released afterwards.
+        """
+        return self._bridge.call(
+            lambda: self._impl.click(
+                x=x, y=y, button=button, double=double, clicks=clicks, modifiers=modifiers
+            )
+        )
+
+    def down(
+        self, *, x: int | None = None, y: int | None = None, button: ComputerUseMouseButton | None = None
+    ) -> ComputerUsePoint:
+        """Press ``button`` and hold it until :meth:`up`, or until the desktop stops or restarts.
+
+        With ``x`` and ``y`` (both or neither), the pointer moves there first. Pressing a
+        button that is already held does nothing.
+        """
+        return self._bridge.call(lambda: self._impl.down(x=x, y=y, button=button))
 
     def drag(
         self,
@@ -225,9 +261,13 @@ class MouseService:
         end_x: int,
         end_y: int,
         button: ComputerUseMouseButton | None = None,
+        modifiers: Sequence[ComputerUseKeyboardModifier] | None = None,
     ) -> ComputerUsePoint:
+        """Drag from the start point to the end point; ``modifiers`` are held for the drag."""
         return self._bridge.call(
-            lambda: self._impl.drag(start_x=start_x, start_y=start_y, end_x=end_x, end_y=end_y, button=button)
+            lambda: self._impl.drag(
+                start_x=start_x, start_y=start_y, end_x=end_x, end_y=end_y, button=button, modifiers=modifiers
+            )
         )
 
     def move(self, *, x: int, y: int) -> ComputerUsePoint:
@@ -237,9 +277,30 @@ class MouseService:
         return self._bridge.call(lambda: self._impl.position())
 
     def scroll(
-        self, *, x: int, y: int, direction: ComputerUseScrollDirection, amount: int | None = None
+        self,
+        *,
+        x: int,
+        y: int,
+        direction: ComputerUseScrollDirection,
+        amount: int | None = None,
+        modifiers: Sequence[ComputerUseKeyboardModifier] | None = None,
     ) -> ComputerUseScrollResponse:
-        return self._bridge.call(lambda: self._impl.scroll(x=x, y=y, direction=direction, amount=amount))
+        """Scroll at ``x``, ``y``: ``up`` / ``down``, or ``left`` / ``right`` horizontally.
+
+        ``modifiers`` are held for the scroll.
+        """
+        return self._bridge.call(
+            lambda: self._impl.scroll(x=x, y=y, direction=direction, amount=amount, modifiers=modifiers)
+        )
+
+    def up(
+        self, *, x: int | None = None, y: int | None = None, button: ComputerUseMouseButton | None = None
+    ) -> ComputerUsePoint:
+        """Release a ``button`` held by :meth:`down`; releasing one that is not held does nothing.
+
+        With ``x`` and ``y`` (both or neither), the pointer moves there first.
+        """
+        return self._bridge.call(lambda: self._impl.up(x=x, y=y, button=button))
 
 
 class RecordingService:

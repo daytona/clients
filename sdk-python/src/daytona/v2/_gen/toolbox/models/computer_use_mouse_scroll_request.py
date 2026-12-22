@@ -35,11 +35,12 @@ class ComputerUseMouseScrollRequest(BaseModel):
     Mouse scroll request.
     """ # noqa: E501
     amount: Optional[StrictInt] = Field(default=None, description="Number of wheel steps. Omitted = `1`.")
-    direction: StrictStr = Field(description="Scroll direction (`up` or `down`).")
+    direction: StrictStr = Field(description="Scroll direction (`up`, `down`, `left` or `right`).")
+    modifiers: Optional[List[StrictStr]] = Field(default=None, description="Modifier key names held down during the scroll and released afterwards, with the same names as `keyboard/key` modifiers. A modifier already held through `keyboard/down` stays held.")
     x: StrictInt = Field(description="Target X coordinate in desktop pixels.")
     y: StrictInt = Field(description="Target Y coordinate in desktop pixels.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["amount", "direction", "x", "y"]
+    __properties: ClassVar[List[str]] = ["amount", "direction", "modifiers", "x", "y"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -108,6 +109,7 @@ class ComputerUseMouseScrollRequest(BaseModel):
         _obj = cls.model_validate({
             **({"amount": obj["amount"]} if "amount" in obj else {}),
             "direction": obj.get("direction"),
+            **({"modifiers": obj["modifiers"]} if "modifiers" in obj else {}),
             "x": obj.get("x"),
             "y": obj.get("y")
         })

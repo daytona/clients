@@ -144,6 +144,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/computeruse/keyboard/down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Press and hold a key
+         * @description Presses a key and keeps it held until `keyboard/up` releases it, or until the desktop stops or restarts. Key names are those of `keyboard/key`, modifiers included. Pressing a key that is already held does nothing. Clicks, drags, scrolls and key presses that name a held modifier leave it held.
+         */
+        post: operations["keyboard_down"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/computeruse/keyboard/hotkey": {
         parameters: {
             query?: never;
@@ -204,6 +224,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/computeruse/keyboard/up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a held key
+         * @description Releases a key held by `keyboard/down`. Releasing a key that is not held does nothing.
+         */
+        post: operations["keyboard_up"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/computeruse/mouse/click": {
         parameters: {
             query?: never;
@@ -215,9 +255,29 @@ export interface paths {
         put?: never;
         /**
          * Click the mouse
-         * @description Moves the cursor and clicks the requested mouse button.
+         * @description Moves the cursor and clicks the requested mouse button `clicks` times (1 to 10; omitted = 2 with `double`, otherwise 1), holding `modifiers` down for the clicks and releasing them afterwards, also when the click fails. A button held by `mouse/down` is released first.
          */
         post: operations["mouse_click"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/computeruse/mouse/down": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Press and hold a mouse button
+         * @description Presses a mouse button and keeps it held until `mouse/up` releases it, or until the desktop stops or restarts. With `x` and `y`, moves the cursor there first. Pressing a button that is already held does nothing.
+         */
+        post: operations["mouse_down"];
         delete?: never;
         options?: never;
         head?: never;
@@ -235,7 +295,7 @@ export interface paths {
         put?: never;
         /**
          * Drag the mouse
-         * @description Presses a mouse button, drags between two coordinates, and releases it.
+         * @description Presses a mouse button, drags between two coordinates, and releases it, holding `modifiers` down for the drag and releasing them afterwards, also when the drag fails. A button held by `mouse/down` is released first.
          */
         post: operations["mouse_drag"];
         delete?: never;
@@ -295,9 +355,29 @@ export interface paths {
         put?: never;
         /**
          * Scroll the mouse wheel
-         * @description Moves the cursor and scrolls the wheel at the requested position.
+         * @description Moves the cursor and scrolls the wheel at the requested position, vertically (`up`, `down`) or horizontally (`left`, `right`), holding `modifiers` down for the scroll and releasing them afterwards, also when the scroll fails.
          */
         post: operations["mouse_scroll"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/computeruse/mouse/up": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Release a held mouse button
+         * @description Releases a mouse button held by `mouse/down`. With `x` and `y`, moves the cursor there first. Releasing a button that is not held does nothing.
+         */
+        post: operations["mouse_up"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1916,6 +1996,14 @@ export interface components {
             /** @description The current top-level window list. */
             windows: components["schemas"]["ComputerUseWindow"][];
         };
+        /** @description Keyboard key press (`keyboard/down`) or release (`keyboard/up`) request. */
+        ComputerUseKeyboardHoldRequest: {
+            /**
+             * @description The key name, as for `keyboard/key`; modifiers (`shift`, `ctrl`,
+             *     `alt`, `cmd`) included.
+             */
+            key: string;
+        };
         /** @description Keyboard hotkey request (`ctrl+shift+p`). */
         ComputerUseKeyboardHotkeyRequest: {
             /** @description `+`-delimited chord string. */
@@ -1945,12 +2033,44 @@ export interface components {
             /** @description The post-operation process inventory. */
             status: components["schemas"]["ComputerUseProcessStatusMap"];
         };
+        /** @description Mouse button press (`mouse/down`) or release (`mouse/up`) request. */
+        ComputerUseMouseButtonRequest: {
+            /** @description Button name (`left`, `middle`, `right`). Omitted = `left`. */
+            button?: string;
+            /**
+             * Format: int64
+             * @description X coordinate in desktop pixels to move to first. Requires `y`; omit
+             *     both to use the current pointer position.
+             */
+            x?: number | null;
+            /**
+             * Format: int64
+             * @description Y coordinate in desktop pixels to move to first. Requires `x`.
+             */
+            y?: number | null;
+        };
         /** @description Mouse click request. */
         ComputerUseMouseClickRequest: {
             /** @description Button name (`left`, `middle`, `right`). Omitted = `left`. */
             button?: string;
-            /** @description Whether to double-click instead of single-clicking. */
+            /**
+             * Format: int64
+             * @description Number of clicks, 1 to 10 (3 selects a line in most applications).
+             *     Takes precedence over `double`. Omitted = 2 when `double` is true,
+             *     otherwise 1.
+             */
+            clicks?: number | null;
+            /**
+             * @description Whether to double-click instead of single-clicking. Ignored when
+             *     `clicks` is set.
+             */
             double?: boolean;
+            /**
+             * @description Modifier key names held down during the clicks and released
+             *     afterwards, with the same names as `keyboard/key` modifiers. A
+             *     modifier already held through `keyboard/down` stays held.
+             */
+            modifiers?: string[];
             /**
              * Format: int64
              * @description Target X coordinate in desktop pixels.
@@ -1976,6 +2096,12 @@ export interface components {
              * @description Drag end Y coordinate in desktop pixels.
              */
             endY: number;
+            /**
+             * @description Modifier key names held down during the drag and released
+             *     afterwards, with the same names as `keyboard/key` modifiers. A
+             *     modifier already held through `keyboard/down` stays held.
+             */
+            modifiers?: string[];
             /**
              * Format: int64
              * @description Drag start X coordinate in desktop pixels.
@@ -2007,8 +2133,14 @@ export interface components {
              * @description Number of wheel steps. Omitted = `1`.
              */
             amount?: number | null;
-            /** @description Scroll direction (`up` or `down`). */
+            /** @description Scroll direction (`up`, `down`, `left` or `right`). */
             direction: string;
+            /**
+             * @description Modifier key names held down during the scroll and released
+             *     afterwards, with the same names as `keyboard/key` modifiers. A
+             *     modifier already held through `keyboard/down` stays held.
+             */
+            modifiers?: string[];
             /**
              * Format: int64
              * @description Target X coordinate in desktop pixels.
@@ -3435,6 +3567,64 @@ export interface operations {
             };
         };
     };
+    keyboard_down: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputerUseKeyboardHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description Key held */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `BAD_REQUEST` — invalid request body fields or an unsupported key; `UNSUPPORTED_OPERATION` — the key cannot be held on this platform (macOS: a character with no key on the US layout) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `DESKTOP_NOT_READY` — the desktop is not ready for actions */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `UNPROCESSABLE_ENTITY` — the JSON body does not match the request schema */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `ADDON_UNAVAILABLE` — desktop automation is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     keyboard_hotkey: {
         parameters: {
             query?: never;
@@ -3609,6 +3799,64 @@ export interface operations {
             };
         };
     };
+    keyboard_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputerUseKeyboardHoldRequest"];
+            };
+        };
+        responses: {
+            /** @description Key released */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description `BAD_REQUEST` — invalid request body fields or an unsupported key; `UNSUPPORTED_OPERATION` — the key cannot be held on this platform (macOS: a character with no key on the US layout) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `DESKTOP_NOT_READY` — the desktop is not ready for actions */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `UNPROCESSABLE_ENTITY` — the JSON body does not match the request schema */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `ADDON_UNAVAILABLE` — desktop automation is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
     mouse_click: {
         parameters: {
             query?: never;
@@ -3630,7 +3878,66 @@ export interface operations {
                     "application/json": components["schemas"]["ComputerUsePoint"];
                 };
             };
-            /** @description `BAD_REQUEST` — invalid request body fields or unsupported button values */
+            /** @description `BAD_REQUEST` — invalid request body fields, `clicks` outside 1 to 10, or unsupported button or modifier values */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `DESKTOP_NOT_READY` — the desktop is not ready for actions */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `UNPROCESSABLE_ENTITY` — the JSON body does not match the request schema */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `ADDON_UNAVAILABLE` — desktop automation is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    mouse_down: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputerUseMouseButtonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputerUsePoint"];
+                };
+            };
+            /** @description `BAD_REQUEST` — invalid request body fields, only one of `x` and `y`, or an unsupported button */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3689,7 +3996,7 @@ export interface operations {
                     "application/json": components["schemas"]["ComputerUsePoint"];
                 };
             };
-            /** @description `BAD_REQUEST` — invalid request body fields or unsupported button values */
+            /** @description `BAD_REQUEST` — invalid request body fields or unsupported button or modifier values */
             400: {
                 headers: {
                     [name: string]: unknown;
@@ -3844,7 +4151,66 @@ export interface operations {
                     "application/json": components["schemas"]["ComputerUseScrollResponse"];
                 };
             };
-            /** @description `BAD_REQUEST` — invalid request body fields or unsupported direction values */
+            /** @description `BAD_REQUEST` — invalid request body fields or unsupported direction or modifier values */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `DESKTOP_NOT_READY` — the desktop is not ready for actions */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `UNPROCESSABLE_ENTITY` — the JSON body does not match the request schema */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+            /** @description `ADDON_UNAVAILABLE` — desktop automation is unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorEnvelope"];
+                };
+            };
+        };
+    };
+    mouse_up: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ComputerUseMouseButtonRequest"];
+            };
+        };
+        responses: {
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ComputerUsePoint"];
+                };
+            };
+            /** @description `BAD_REQUEST` — invalid request body fields, only one of `x` and `y`, or an unsupported button */
             400: {
                 headers: {
                     [name: string]: unknown;

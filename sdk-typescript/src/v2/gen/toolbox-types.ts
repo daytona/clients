@@ -39,12 +39,14 @@ export type ComputerUseAccessibilityNode = Omit<OptionalizeNullable<Schema<"Comp
 export type ComputerUseDisplayInfoResponse = OptionalizeNullable<Schema<"ComputerUseDisplayInfoResponse">>
 export type ComputerUseDisplay = OptionalizeNullable<Schema<"ComputerUseDisplay">>
 export type ComputerUseDisplayWindowsResponse = OptionalizeNullable<Schema<"ComputerUseDisplayWindowsResponse">>
+export type ComputerUseKeyboardHoldRequest = OptionalizeNullable<Schema<"ComputerUseKeyboardHoldRequest">>
 export type ComputerUseKeyboardHotkeyRequest = OptionalizeNullable<Schema<"ComputerUseKeyboardHotkeyRequest">>
 export type ComputerUseKeyboardKeyRequest = OptionalizeNullable<Schema<"ComputerUseKeyboardKeyRequest">>
 export type ComputerUseKeyboardTypeRequest = OptionalizeNullable<Schema<"ComputerUseKeyboardTypeRequest">>
 export type ComputerUseLifecycleResponse = Omit<OptionalizeNullable<Schema<"ComputerUseLifecycleResponse">>, 'status'> & {
   status: ComputerUseProcessStatusMap
 }
+export type ComputerUseMouseButtonRequest = OptionalizeNullable<Schema<"ComputerUseMouseButtonRequest">>
 export type ComputerUseMouseClickRequest = OptionalizeNullable<Schema<"ComputerUseMouseClickRequest">>
 export type ComputerUseMouseDragRequest = OptionalizeNullable<Schema<"ComputerUseMouseDragRequest">>
 export type ComputerUseMouseMoveRequest = OptionalizeNullable<Schema<"ComputerUseMouseMoveRequest">>

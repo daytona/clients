@@ -612,6 +612,13 @@ type ComputerUseDisplayWindowsResponse struct {
 	Windows []ComputerUseWindow `json:"windows"`
 }
 
+// ComputerUseKeyboardHoldRequest Keyboard key press (`keyboard/down`) or release (`keyboard/up`) request.
+type ComputerUseKeyboardHoldRequest struct {
+	// Key The key name, as for `keyboard/key`; modifiers (`shift`, `ctrl`,
+	// `alt`, `cmd`) included.
+	Key string `json:"key"`
+}
+
 // ComputerUseKeyboardHotkeyRequest Keyboard hotkey request (`ctrl+shift+p`).
 type ComputerUseKeyboardHotkeyRequest struct {
 	// Keys `+`-delimited chord string.
@@ -645,13 +652,37 @@ type ComputerUseLifecycleResponse struct {
 	Status ComputerUseProcessStatusMap `json:"status"`
 }
 
+// ComputerUseMouseButtonRequest Mouse button press (`mouse/down`) or release (`mouse/up`) request.
+type ComputerUseMouseButtonRequest struct {
+	// Button Button name (`left`, `middle`, `right`). Omitted = `left`.
+	Button *string `json:"button,omitempty"`
+
+	// X X coordinate in desktop pixels to move to first. Requires `y`; omit
+	// both to use the current pointer position.
+	X *int64 `json:"x,omitempty"`
+
+	// Y Y coordinate in desktop pixels to move to first. Requires `x`.
+	Y *int64 `json:"y,omitempty"`
+}
+
 // ComputerUseMouseClickRequest Mouse click request.
 type ComputerUseMouseClickRequest struct {
 	// Button Button name (`left`, `middle`, `right`). Omitted = `left`.
 	Button *string `json:"button,omitempty"`
 
-	// Double Whether to double-click instead of single-clicking.
+	// Clicks Number of clicks, 1 to 10 (3 selects a line in most applications).
+	// Takes precedence over `double`. Omitted = 2 when `double` is true,
+	// otherwise 1.
+	Clicks *int64 `json:"clicks,omitempty"`
+
+	// Double Whether to double-click instead of single-clicking. Ignored when
+	// `clicks` is set.
 	Double *bool `json:"double,omitempty"`
+
+	// Modifiers Modifier key names held down during the clicks and released
+	// afterwards, with the same names as `keyboard/key` modifiers. A
+	// modifier already held through `keyboard/down` stays held.
+	Modifiers *[]string `json:"modifiers,omitempty"`
 
 	// X Target X coordinate in desktop pixels.
 	X int64 `json:"x"`
@@ -670,6 +701,11 @@ type ComputerUseMouseDragRequest struct {
 
 	// EndY Drag end Y coordinate in desktop pixels.
 	EndY int64 `json:"endY"`
+
+	// Modifiers Modifier key names held down during the drag and released
+	// afterwards, with the same names as `keyboard/key` modifiers. A
+	// modifier already held through `keyboard/down` stays held.
+	Modifiers *[]string `json:"modifiers,omitempty"`
 
 	// StartX Drag start X coordinate in desktop pixels.
 	StartX int64 `json:"startX"`
@@ -692,8 +728,13 @@ type ComputerUseMouseScrollRequest struct {
 	// Amount Number of wheel steps. Omitted = `1`.
 	Amount *int64 `json:"amount,omitempty"`
 
-	// Direction Scroll direction (`up` or `down`).
+	// Direction Scroll direction (`up`, `down`, `left` or `right`).
 	Direction string `json:"direction"`
+
+	// Modifiers Modifier key names held down during the scroll and released
+	// afterwards, with the same names as `keyboard/key` modifiers. A
+	// modifier already held through `keyboard/down` stays held.
+	Modifiers *[]string `json:"modifiers,omitempty"`
 
 	// X Target X coordinate in desktop pixels.
 	X int64 `json:"x"`
@@ -1906,6 +1947,9 @@ type A11yNodeInvokeJSONRequestBody = ComputerUseA11yNodeRequest
 // A11yNodeValueJSONRequestBody defines body for A11yNodeValue for application/json ContentType.
 type A11yNodeValueJSONRequestBody = ComputerUseA11yNodeRequest
 
+// KeyboardDownJSONRequestBody defines body for KeyboardDown for application/json ContentType.
+type KeyboardDownJSONRequestBody = ComputerUseKeyboardHoldRequest
+
 // KeyboardHotkeyJSONRequestBody defines body for KeyboardHotkey for application/json ContentType.
 type KeyboardHotkeyJSONRequestBody = ComputerUseKeyboardHotkeyRequest
 
@@ -1915,8 +1959,14 @@ type KeyboardKeyJSONRequestBody = ComputerUseKeyboardKeyRequest
 // KeyboardTypeJSONRequestBody defines body for KeyboardType for application/json ContentType.
 type KeyboardTypeJSONRequestBody = ComputerUseKeyboardTypeRequest
 
+// KeyboardUpJSONRequestBody defines body for KeyboardUp for application/json ContentType.
+type KeyboardUpJSONRequestBody = ComputerUseKeyboardHoldRequest
+
 // MouseClickJSONRequestBody defines body for MouseClick for application/json ContentType.
 type MouseClickJSONRequestBody = ComputerUseMouseClickRequest
+
+// MouseDownJSONRequestBody defines body for MouseDown for application/json ContentType.
+type MouseDownJSONRequestBody = ComputerUseMouseButtonRequest
 
 // MouseDragJSONRequestBody defines body for MouseDrag for application/json ContentType.
 type MouseDragJSONRequestBody = ComputerUseMouseDragRequest
@@ -1926,6 +1976,9 @@ type MouseMoveJSONRequestBody = ComputerUseMouseMoveRequest
 
 // MouseScrollJSONRequestBody defines body for MouseScroll for application/json ContentType.
 type MouseScrollJSONRequestBody = ComputerUseMouseScrollRequest
+
+// MouseUpJSONRequestBody defines body for MouseUp for application/json ContentType.
+type MouseUpJSONRequestBody = ComputerUseMouseButtonRequest
 
 // RecordingsStartJSONRequestBody defines body for RecordingsStart for application/json ContentType.
 type RecordingsStartJSONRequestBody = ComputerUseRecordingStartRequest

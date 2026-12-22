@@ -40,10 +40,12 @@ import type {
   ComputerUseA11yTreeResponse,
   ComputerUseDisplayInfoResponse,
   ComputerUseDisplayWindowsResponse,
+  ComputerUseKeyboardHoldRequest,
   ComputerUseKeyboardHotkeyRequest,
   ComputerUseKeyboardKeyRequest,
   ComputerUseKeyboardTypeRequest,
   ComputerUseLifecycleResponse,
+  ComputerUseMouseButtonRequest,
   ComputerUseMouseClickRequest,
   ComputerUseMouseDragRequest,
   ComputerUseMouseMoveRequest,
@@ -86,12 +88,14 @@ export interface ComputerUseTransport {
 }
 
 const MOUSE_MOVE_KEYS = optionKeys<ComputerUseMouseMoveRequest>()({ x: true, y: true })
-const MOUSE_CLICK_KEYS = optionKeys<ComputerUseMouseClickRequest>()({ x: true, y: true, button: true, double: true })
-const MOUSE_DRAG_KEYS = optionKeys<ComputerUseMouseDragRequest>()({ startX: true, startY: true, endX: true, endY: true, button: true })
-const MOUSE_SCROLL_KEYS = optionKeys<ComputerUseMouseScrollRequest>()({ x: true, y: true, direction: true, amount: true })
+const MOUSE_CLICK_KEYS = optionKeys<ComputerUseMouseClickRequest>()({ x: true, y: true, button: true, double: true, clicks: true, modifiers: true })
+const MOUSE_BUTTON_KEYS = optionKeys<ComputerUseMouseButtonRequest>()({ button: true, x: true, y: true })
+const MOUSE_DRAG_KEYS = optionKeys<ComputerUseMouseDragRequest>()({ startX: true, startY: true, endX: true, endY: true, button: true, modifiers: true })
+const MOUSE_SCROLL_KEYS = optionKeys<ComputerUseMouseScrollRequest>()({ x: true, y: true, direction: true, amount: true, modifiers: true })
 const KEYBOARD_TYPE_KEYS = optionKeys<ComputerUseKeyboardTypeRequest>()({ text: true, delaySeconds: true })
 const KEYBOARD_KEY_KEYS = optionKeys<ComputerUseKeyboardKeyRequest>()({ key: true, modifiers: true })
 const KEYBOARD_HOTKEY_KEYS = optionKeys<ComputerUseKeyboardHotkeyRequest>()({ keys: true })
+const KEYBOARD_HOLD_KEYS = optionKeys<ComputerUseKeyboardHoldRequest>()({ key: true })
 const SCREENSHOT_KEYS = optionKeys<ComputerUseScreenshotOptions>()({ region: true, format: true, quality: true, scale: true, showCursor: true })
 const REGION_KEYS = optionKeys<ComputerUseRegion>()({ x: true, y: true, width: true, height: true })
 const A11Y_TREE_KEYS = optionKeys<ComputerUseA11yTreeOptions>()({ scope: true, pid: true, maxDepth: true })
@@ -224,9 +228,28 @@ export class MouseService {
     return mapComputerUsePoint(await this.transport.post<toolbox.ComputerUsePoint>('/computeruse/mouse/move', request satisfies toolbox.ComputerUseMouseMoveRequest))
   }
 
+  /** Clicks at `x`, `y`: `clicks` (1 to 10) wins over `double`, and `modifiers` are held for the clicks. */
   public async click(request: ComputerUseMouseClickRequest): Promise<ComputerUsePoint> {
     request = snapshotOptions('ComputerUseMouseClickRequest', request, MOUSE_CLICK_KEYS) ?? request
     return mapComputerUsePoint(await this.transport.post<toolbox.ComputerUsePoint>('/computeruse/mouse/click', request satisfies toolbox.ComputerUseMouseClickRequest))
+  }
+
+  /**
+   * Presses `button` and holds it until {@link up}, or until the desktop stops or restarts.
+   * With `x` and `y` (both or neither), the pointer moves there first. Pressing a held button does nothing.
+   */
+  public async down(request: ComputerUseMouseButtonRequest = {}): Promise<ComputerUsePoint> {
+    request = snapshotOptions('ComputerUseMouseButtonRequest', request, MOUSE_BUTTON_KEYS) ?? request
+    return mapComputerUsePoint(await this.transport.post<toolbox.ComputerUsePoint>('/computeruse/mouse/down', request satisfies toolbox.ComputerUseMouseButtonRequest))
+  }
+
+  /**
+   * Releases a `button` held by {@link down}; releasing one that is not held does nothing.
+   * With `x` and `y` (both or neither), the pointer moves there first.
+   */
+  public async up(request: ComputerUseMouseButtonRequest = {}): Promise<ComputerUsePoint> {
+    request = snapshotOptions('ComputerUseMouseButtonRequest', request, MOUSE_BUTTON_KEYS) ?? request
+    return mapComputerUsePoint(await this.transport.post<toolbox.ComputerUsePoint>('/computeruse/mouse/up', request satisfies toolbox.ComputerUseMouseButtonRequest))
   }
 
   public async drag(request: ComputerUseMouseDragRequest): Promise<ComputerUsePoint> {
@@ -267,6 +290,21 @@ export class KeyboardService {
   public async hotkey(request: ComputerUseKeyboardHotkeyRequest): Promise<void> {
     request = snapshotOptions('ComputerUseKeyboardHotkeyRequest', request, KEYBOARD_HOTKEY_KEYS) ?? request
     await this.transport.post<void>('/computeruse/keyboard/hotkey', request satisfies toolbox.ComputerUseKeyboardHotkeyRequest)
+  }
+
+  /**
+   * Presses `key` (a modifier included) and holds it until {@link up}, or until the desktop
+   * stops or restarts. Pressing a held key does nothing.
+   */
+  public async down(request: ComputerUseKeyboardHoldRequest): Promise<void> {
+    request = snapshotOptions('ComputerUseKeyboardHoldRequest', request, KEYBOARD_HOLD_KEYS) ?? request
+    await this.transport.post<void>('/computeruse/keyboard/down', request satisfies toolbox.ComputerUseKeyboardHoldRequest)
+  }
+
+  /** Releases a `key` held by {@link down}; releasing one that is not held does nothing. */
+  public async up(request: ComputerUseKeyboardHoldRequest): Promise<void> {
+    request = snapshotOptions('ComputerUseKeyboardHoldRequest', request, KEYBOARD_HOLD_KEYS) ?? request
+    await this.transport.post<void>('/computeruse/keyboard/up', request satisfies toolbox.ComputerUseKeyboardHoldRequest)
   }
 }
 
