@@ -271,11 +271,17 @@ queue timeout passes, the sandbox returns to `stopped` (`paused` for a resume)
 with its data and `last_error: QUEUE_TIMEOUT`, and the command prints
 `start of sandbox <id> timed out in the queue; the sandbox is stopped` (or
 `resume of sandbox <id> timed out in the queue; the sandbox is paused`) and
-exits 8. A start that ends without `running` for another reason exits 6. When
+exits 8; its hint suggests `daytona sandbox start <id>` again, or for a resume
+`daytona sandbox resume <id>`, which keeps the memory a start would discard.
+A resume reads the sandbox with holds of at most five seconds and a last
+unheld read before `--timeout`, so a resume that returns to `paused` is seen
+in time. A start that ends without `running` for another reason exits 6. When
 `--timeout` runs out first, the command prints
 `sandbox <id> is still waiting to start; it will start when capacity frees up, or run 'daytona sandbox stop <id>' to cancel`
 and exits 8; the start stays queued. `sandbox stop` cancels a pending start,
-resume or restart and keeps the data. `sandbox delete` also cancels a queued
+resume or restart and keeps the data; a stop that cancels a pending resume
+leaves the sandbox `paused` with its memory, waits for `paused` and says so on
+stderr. `sandbox delete` also cancels a queued
 or booting create, and deletes the sandbox and its data even while a start is
 pending. Against a server that does not report the queue (its acceptance has
 no `version`), the wait keeps the rules below.
@@ -1446,7 +1452,7 @@ never prompts:
   accepted resource immediately. `sandbox create*`, `start`, `stop`, `pause`,
   `resume`, `fork` and `delete` print the sandbox as `sandbox get` does in both
   modes. With `--no-wait` the sandbox is read once right after the request.
-  `sandbox create` retries HTTP capacity refusals
+  `sandbox create`, `start` and `resume` retry HTTP capacity refusals
   (503 with any code/source, or 429 except `LIMIT_EXCEEDED`) within
   `--timeout`. Refused attempts and retry pauses reduce the readiness budget;
   the accepted request's duration does not. Network failures and other statuses are not
@@ -1457,10 +1463,11 @@ never prompts:
   returns the last refusal. An admitted POST keeps its ordinary request
   timeout and caller context; the retry budget never cancels it.
   `sandbox create` retains its server hold and reuses its body and idempotency
-  key across retries. `--no-wait` disables retries. Other create commands
-  do not retry capacity refusals, and neither do `start`, `resume` and
-  `restart`: the server queues a start that finds no capacity, so a refusal
-  (503, or 429) is reported at once. `--debug` reports each retry on stderr.
+  key across retries; `start` and `resume` send the same `--queue-timeout`
+  on every attempt. `--no-wait` disables retries. Other create commands and
+  `restart` do not retry capacity refusals. A refusal the retry gives up on
+  is printed with the server's retry hint (its `Retry-After`) when it sent
+  one. `--debug` reports each retry on stderr.
   If a delete has already removed the sandbox, the API's `{"id", "status"}` is
   printed instead; if a create's read fails, `{"id", "name", "status"}` from the
   create's answer is printed with a warning on stderr. No lifecycle

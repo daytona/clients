@@ -135,6 +135,13 @@ func TestSandboxWake_exitsTimeout_whenTheWakeTimesOutInTheQueue(t *testing.T) {
 			require.Empty(t, stdout)
 			require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 			require.EqualError(t, err, verb+" of sandbox "+queueID+" timed out in the queue; the sandbox is "+rest)
+			hint := cerr.DetailsOf(err).Hint
+			if verb == "resume" {
+				require.Contains(t, hint, "the sandbox kept its memory and data; resume it again later with `daytona sandbox resume "+queueID+"` (a start would discard the memory)")
+				require.NotContains(t, hint, "sandbox start")
+			} else {
+				require.Contains(t, hint, "start it again later with `daytona sandbox start "+queueID+"`")
+			}
 		})
 	}
 }
@@ -180,20 +187,85 @@ func TestSandboxWake_keepsTheOldRules_withoutAFence(t *testing.T) {
 	require.ErrorContains(t, err, "reached stopped, not running")
 }
 
-func TestSandboxWake_doesNotRetryCapacityRefusals(t *testing.T) {
+func TestSandboxWake_retriesCapacityRefusals_withTheSameBody(t *testing.T) {
 	for _, verb := range []string{"start", "resume"} {
 		t.Run(verb, func(t *testing.T) {
-			// Given: exactly one POST is permitted.
+			// Given: a refusal, then an acceptance whose fence ignores a stale
+			// read that says the wake already timed out.
+			rest := map[string]string{"start": "stopped", "resume": "paused"}[verb]
+			requests := wakeStart(verb)
+			accepted := requests[1]
+			accepted.bodyJSON, accepted.contentType = `{"queue_timeout_seconds":60}`, "application/json"
+			refused := expectedRequest{method: http.MethodPost, path: accepted.path, bodyJSON: accepted.bodyJSON, contentType: "application/json", status: 503,
+				response: `{"code":"SERVICE_UNAVAILABLE","message":"no capacity","source":"DAYTONA_API"}`, headers: map[string]string{"Retry-After": "0"}}
+			requests = []expectedRequest{requests[0], refused, accepted,
+				wakeRead(rest, 4, `,"start_pending":false,"last_error":"QUEUE_TIMEOUT"`),
+				wakeRead("running", 6, `,"start_pending":false`),
+			}
+			// When
+			stdout, _, err := runCLIWithOptions(t, runCLIOptions{output: "json", contextTimeout: 5 * time.Second},
+				[]string{"sandbox", verb, queueID, "--queue-timeout", "1m", "--timeout", "4s"}, requests)
+			// Then
+			require.NoError(t, err)
+			require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+		})
+	}
+}
+
+func TestSandboxWake_showsTheServersRetryHint_whenTheRetryGivesUp(t *testing.T) {
+	for _, verb := range []string{"start", "resume"} {
+		t.Run(verb, func(t *testing.T) {
+			// Given: the refusal asks for a pause longer than the budget.
 			requests := wakeStart(verb)[:1]
 			requests = append(requests, expectedRequest{method: http.MethodPost, path: "/sandboxes/" + queueID + "/" + verb, status: 503,
-				response: `{"code":"SERVICE_UNAVAILABLE","message":"no capacity","source":"DAYTONA_API","retry_after_seconds":1}`})
+				response: `{"code":"SERVICE_UNAVAILABLE","message":"no capacity","source":"DAYTONA_API"}`, headers: map[string]string{"Retry-After": "30"}})
 			// When
-			_, _, err := runCLI(t, []string{"sandbox", verb, queueID, "--timeout", "5s"}, requests)
+			_, _, err := runCLI(t, []string{"sandbox", verb, queueID, "--timeout", "1s"}, requests)
 			// Then
 			require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
 			require.Equal(t, "SERVICE_UNAVAILABLE", cerr.DetailsOf(err).Code)
+			require.Equal(t, "no capacity is free to "+verb+" the sandbox right now — retry in 30s", cerr.DetailsOf(err).Hint)
 		})
 	}
+}
+
+func TestSandboxResume_seesAQueueTimeout_thatTheServerHoldsBack(t *testing.T) {
+	// Given: the server holds a wait for running for its whole timeout_ms and
+	// does not release it when the resume settles back to paused.
+	hold := func(t *testing.T, r *http.Request, _ []byte) {
+		ms, err := strconv.Atoi(r.URL.Query().Get("timeout_ms"))
+		assert.NoError(t, err)
+		assert.LessOrEqual(t, ms, 5000)
+		time.Sleep(time.Duration(ms) * time.Millisecond)
+	}
+	settled := wakeRead("paused", 7, `,"start_pending":false,"last_error":"QUEUE_TIMEOUT"`)
+	settled.check = hold
+	requests := append(wakeStart("resume"), settled)
+	requests[1].bodyJSON, requests[1].contentType = `{"queue_timeout_seconds":1}`, "application/json"
+	// When
+	_, _, err := runCLIWithOptions(t, runCLIOptions{output: "json", contextTimeout: 6 * time.Second},
+		[]string{"sandbox", "resume", queueID, "--queue-timeout", "1s", "--timeout", "3s"}, requests)
+	// Then: the queue timeout is reported, not a wait that ran out.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.EqualError(t, err, "resume of sandbox "+queueID+" timed out in the queue; the sandbox is paused")
+}
+
+func TestSandboxStop_waitsForPaused_whenItCancelsAPendingResume(t *testing.T) {
+	// Given: the stop answers that the sandbox stays paused.
+	requests := []expectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/" + queueID, status: 200, response: versionedDetail("paused", 5, `,"start_pending":true`)},
+		{method: http.MethodPost, path: "/sandboxes/" + queueID + "/stop", status: 202, response: `{"id":"` + queueID + `","status":"paused"}`},
+		{method: http.MethodGet, path: "/sandboxes/" + queueID, status: 200, response: versionedDetail("paused", 6, `,"start_pending":false`), check: func(t *testing.T, r *http.Request, _ []byte) {
+			assert.Equal(t, "paused", r.URL.Query().Get("wait"))
+			assert.Empty(t, r.URL.Query().Get("wait_exact"))
+		}},
+	}
+	// When
+	stdout, stderr, err := runCLI(t, []string{"sandbox", "stop", queueID}, requests)
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, "paused", requireJSONStdout(t, stdout)["status"])
+	require.Contains(t, stderr, "the stop cancelled the pending resume of sandbox "+queueID+"; it stays paused with its memory and data")
 }
 
 func createdThen(detail string) []expectedRequest {

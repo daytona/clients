@@ -7,6 +7,9 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -62,4 +65,35 @@ func TestWaitForImage_exitsTimeout_whenTheBuildTimesOutInTheQueue(t *testing.T) 
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 	require.True(t, errors.Is(err, ErrImageQueueTimedOut))
 	require.ErrorContains(t, err, "image build timed out waiting for a builder (queue_timed_out)")
+}
+
+func TestWaitForSandbox_fencedResume_endsWithAnUnheldRead(t *testing.T) {
+	// Given: a server that holds every wait for running for its whole
+	// timeout_ms, while the resume stays queued.
+	var mu sync.Mutex
+	var queries []url.Values
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		queries = append(queries, r.URL.Query())
+		mu.Unlock()
+		if ms, err := strconv.Atoi(r.URL.Query().Get("timeout_ms")); err == nil {
+			time.Sleep(time.Duration(ms) * time.Millisecond)
+		}
+		_, _ = w.Write([]byte(`{"id":"sbx","status":"paused","version":6,"start_pending":true}`))
+	}))
+	defer srv.Close()
+	client := api.New(srv.URL, "fixture", "test")
+	// When
+	_, err := WaitForSandbox(t.Context(), client, SandboxWaitOptions{ID: "sbx", Target: "running", Timeout: 2500 * time.Millisecond,
+		Wake: &Wake{Operation: "resume", Fence: 5}})
+	// Then: every hold leaves the last second for a read that is not held.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "is still waiting to start")
+	mu.Lock()
+	defer mu.Unlock()
+	require.NotEmpty(t, queries)
+	require.Equal(t, "running", queries[0].Get("wait"))
+	held, _ := strconv.Atoi(queries[0].Get("timeout_ms"))
+	require.LessOrEqual(t, held, 1500)
+	require.Empty(t, queries[len(queries)-1].Get("wait"), "the last read is not held")
 }

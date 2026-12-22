@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
+	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -101,8 +103,12 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 		detail := resolved.Detail
 		// Each read is decoded afresh, and a read older than the fence never
 		// ends the wait, even when it says running.
+		pendingReads := 0
 		for {
 			query := url.Values{"wait": {"running"}, "timeout_ms": {waitMillis(waitCtx)}}
+			if wake != nil && wake.Operation == "resume" {
+				query = resumeQuery(waitCtx)
+			}
 			var read gen.Sandbox
 			err := resolved.Client.Do(waitCtx, http.MethodGet, sandboxPath(id), query, nil, &read)
 			if err != nil {
@@ -135,11 +141,34 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			case "failed", "lost", "deleted", "deleting":
 				return "", stateError(id, detail.Status, value(detail.Error))
 			}
-			if err := waitPoll(waitCtx); err != nil {
+			delay := pollInterval
+			if detail.StartPending != nil && *detail.StartPending {
+				delay = pendingPollIntervals[min(pendingReads, len(pendingPollIntervals)-1)]
+				pendingReads++
+			}
+			if err := waitPollFor(waitCtx, delay); err != nil {
 				return "", stillWaking(id, detail, wake)
 			}
 		}
 	})
+}
+
+// pendingPollIntervals space the reads while a start waits in the queue,
+// which can take far longer than a boot.
+var pendingPollIntervals = []time.Duration{time.Second, 2 * time.Second}
+
+// resumeQuery is the read of a fenced resume. The server does not release a
+// wait for running when a resume settles back to paused, so holds stay short
+// and the last read before the deadline is not held at all.
+func resumeQuery(ctx context.Context) url.Values {
+	hold := 5 * time.Second
+	if deadline, ok := ctx.Deadline(); ok {
+		hold = min(hold, time.Until(deadline)-time.Second)
+	}
+	if hold <= 0 {
+		return nil
+	}
+	return url.Values{"wait": {"running"}, "timeout_ms": {strconv.FormatInt(hold.Milliseconds(), 10)}}
 }
 
 // postWake sends a start or resume and returns its 202 body; an empty or
@@ -165,7 +194,11 @@ func wakeSettled(id string, detail gen.Sandbox, wake *workload.Wake) error {
 		return nil
 	}
 	if detail.LastError != nil && *detail.LastError == gen.QUEUETIMEOUT {
-		return &ToolError{Code: "SANDBOX_NOT_RUNNING", Message: fmt.Sprintf("%s of sandbox %s timed out in the queue; the sandbox is %s with its data; call the tool again later to %s it", wake.Operation, id, detail.Status, wake.Operation)}
+		kept := "its data"
+		if wake.Operation == "resume" {
+			kept = "its memory and data"
+		}
+		return &ToolError{Code: "SANDBOX_NOT_RUNNING", Message: fmt.Sprintf("%s of sandbox %s timed out in the queue; the sandbox is %s with %s; call the tool again later to %s it", wake.Operation, id, detail.Status, kept, wake.Operation)}
 	}
 	reason := "call the tool again"
 	if detail.LastError != nil && *detail.LastError != "" {

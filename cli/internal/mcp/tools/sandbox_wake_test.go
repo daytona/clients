@@ -4,11 +4,14 @@
 package tools
 
 import (
+	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/workload"
@@ -44,7 +47,7 @@ func wakeRuntimeCounting(t *testing.T, initial, accepted string, reads []string,
 			running.Store(strings.Contains(read, `"status":"running"`))
 			_, err := fmt.Fprintf(w, read, req.Host)
 			assert.NoError(t, err)
-		case req.URL.Path == "/sandboxes/s1/start":
+		case req.URL.Path == "/sandboxes/s1/start" || req.URL.Path == "/sandboxes/s1/resume":
 			assert.Equal(t, http.MethodPost, req.Method)
 			starts.Add(1)
 			w.WriteHeader(http.StatusAccepted)
@@ -234,4 +237,59 @@ func TestStillWaking_namesThePendingWake(t *testing.T) {
 	err = stillWaking("s1", pending, nil)
 	require.ErrorContains(t, err, "sandbox s1 is paused; call the tool again")
 	require.False(t, strings.Contains(err.Error(), "capacity"))
+}
+
+func TestSandboxExecWake_aResumeThatTimesOutKeepsItsMemory(t *testing.T) {
+	// Given.
+	var resumes atomic.Int32
+	runtime := wakeRuntime(t, wakeDetail("paused", 3, false, ""),
+		`{"id":"s1","status":"paused","version":5,"start_pending":true}`,
+		[]string{wakeDetail("paused", 7, false, "QUEUE_TIMEOUT")},
+		&resumes)
+	client, definitions := sandboxTestClient(t, runtime)
+
+	// When.
+	result := callProject(t, client, definitions["sandbox_exec"], map[string]any{
+		"sandbox": "s1", "command": "echo ready", "wait_seconds": 0,
+	})
+
+	// Then.
+	require.True(t, result.IsError)
+	require.Contains(t, sandboxText(result), "resume of sandbox s1 timed out in the queue; the sandbox is paused with its memory and data; call the tool again later to resume it")
+	require.Equal(t, int32(1), resumes.Load())
+}
+
+func TestResumeQuery_keepsHoldsShortAndTheLastReadUnheld(t *testing.T) {
+	require.Equal(t, "5000", resumeQuery(t.Context()).Get("timeout_ms"))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	held, err := strconv.Atoi(resumeQuery(ctx).Get("timeout_ms"))
+	require.NoError(t, err)
+	require.Greater(t, held, 1000)
+	require.LessOrEqual(t, held, 2000)
+
+	ctx, cancel = context.WithTimeout(t.Context(), 500*time.Millisecond)
+	defer cancel()
+	require.Nil(t, resumeQuery(ctx))
+}
+
+func TestSandboxExecWake_pollsSlowerWhileTheStartIsPending(t *testing.T) {
+	// Given: one read that is still pending, then running.
+	var starts atomic.Int32
+	runtime := wakeRuntime(t, wakeDetail("stopped", 3, false, ""),
+		`{"id":"s1","status":"stopped","version":5,"start_pending":true}`,
+		[]string{wakeDetail("stopped", 6, true, ""), wakeDetail("running", 7, false, "")},
+		&starts)
+	client, definitions := sandboxTestClient(t, runtime)
+	began := time.Now()
+
+	// When.
+	result := callProject(t, client, definitions["sandbox_exec"], map[string]any{
+		"sandbox": "s1", "command": "echo ready", "wait_seconds": 0,
+	})
+
+	// Then: the pending read was followed by a pause of at least a second.
+	require.False(t, result.IsError, sandboxText(result))
+	require.GreaterOrEqual(t, time.Since(began), pendingPollIntervals[0])
 }

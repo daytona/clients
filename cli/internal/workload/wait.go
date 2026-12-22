@@ -111,7 +111,10 @@ func wakeObserved(options SandboxWaitOptions, detail gen.Sandbox) (done bool, er
 			return false, nil, true
 		}
 		if detail.LastError != nil && *detail.LastError == gen.QUEUETIMEOUT {
-			hint := "the sandbox kept its data; start it again later"
+			hint := fmt.Sprintf("the sandbox kept its data; start it again later with `daytona sandbox start %s`", options.ID)
+			if wake.Operation == "resume" {
+				hint = fmt.Sprintf("the sandbox kept its memory and data; resume it again later with `daytona sandbox resume %s` (a start would discard the memory)", options.ID)
+			}
 			if wake.Operation != "restart" {
 				hint += ", or pass a longer --queue-timeout"
 			}
@@ -191,6 +194,16 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 				// A long poll for running would answer with the running the
 				// restart begins in; with a fence that answer is ignored.
 				query = nil
+			}
+			if options.Wake != nil && options.Wake.Operation == "resume" {
+				// The server does not release a wait for running when a
+				// resume settles back to paused, so holds stay short and the
+				// last read inside the budget is not held at all.
+				hold := min(resumeHold, remaining-resumeReserve)
+				query.Set("timeout_ms", strconv.FormatInt(longPollMillis(hold), 10))
+				if hold <= 0 {
+					query = nil
+				}
 			}
 			err := client.Do(ctx, http.MethodGet, fmt.Sprintf("/sandboxes/%s", url.PathEscape(options.ID)), query, nil, &detail)
 			requestErr = err
@@ -388,6 +401,13 @@ func WaitForSnapshot(ctx context.Context, client *api.Client, id string, timeout
 	}
 	return snapshot, err
 }
+
+// resumeHold caps each held read of a fenced resume; resumeReserve is the
+// end of the budget kept for the final unheld read.
+const (
+	resumeHold    = 5 * time.Second
+	resumeReserve = time.Second
+)
 
 func longPollMillis(timeout time.Duration) int64 {
 	chunk := timeout

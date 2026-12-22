@@ -67,42 +67,58 @@ func TestSandboxCapacity_submitsOnce_whenNoWaitOrDefinitiveFailure(t *testing.T)
 }
 
 func TestSandboxCapacity_preservesLatePOSTResult_whenAttemptOutlastsBudget(t *testing.T) {
-	for _, accepted := range []bool{false, true} {
-		t.Run(map[bool]string{false: "uncertain", true: "accepted"}[accepted], func(t *testing.T) {
-			// Given: a create retry is admitted, then answers only after the retry budget.
-			args := []string{"sandbox", "create", "--timeout", "500ms"}
-			status, response := 500, `{"code":"INTERNAL_ERROR","source":"DAYTONA_API","message":"uncertain"}`
-			if accepted {
-				status, response = 202, ga2CreateAck
-			}
-			requests := []expectedRequest{
-				{method: http.MethodPost, path: "/sandboxes", bodyJSON: `{}`, status: 503, response: `{"code":"OVERLOADED","source":"DAYTONA_API","retryAfterMs":1}`},
-				{method: http.MethodPost, path: "/sandboxes", bodyJSON: `{}`, status: status, response: response, check: func(_ *testing.T, _ *http.Request, _ []byte) {
-					timer := time.NewTimer(time.Second)
-					defer timer.Stop()
-					<-timer.C
-				}},
-			}
-			if accepted {
+	for _, verb := range []string{"create", "start", "resume"} {
+		for _, accepted := range []bool{false, true} {
+			t.Run(verb+"/"+map[bool]string{false: "uncertain", true: "accepted"}[accepted], func(t *testing.T) {
+				// Given: a retry is admitted, then answers only after the retry budget.
+				path := "/sandboxes"
+				args := []string{"sandbox", verb, "--timeout", "500ms"}
+				body := `{}`
+				var requests []expectedRequest
+				if verb != "create" {
+					args = append(args, ga2SandboxID)
+					path += "/" + ga2SandboxID + "/" + verb
+					body = ""
+					requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "paused")})
+				}
+				status, response := 500, `{"code":"INTERNAL_ERROR","source":"DAYTONA_API","message":"uncertain"}`
+				if accepted {
+					status, response = 202, ga2CreateAck
+					if verb != "create" {
+						response = wakeAck(ga2SandboxID)
+					}
+				}
 				requests = append(requests,
-					expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()},
-					expectedRequest{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running")},
+					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 503, response: `{"code":"OVERLOADED","source":"DAYTONA_API","retryAfterMs":1}`},
+					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: status, response: response, check: func(_ *testing.T, _ *http.Request, _ []byte) {
+						timer := time.NewTimer(time.Second)
+						defer timer.Stop()
+						<-timer.C
+					}},
 				)
-			}
-			// When
-			stdout, _, err := runCLI(t, args, requests)
-			// Then: acceptance retains its readiness budget, never a stale refusal;
-			// an uncertain POST retains its actual error and create retry key.
-			if accepted {
-				require.NoError(t, err)
-				require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
-			} else {
-				require.Empty(t, stdout)
-				require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
-				require.Equal(t, "INTERNAL_ERROR", cerr.DetailsOf(err).Code)
-				require.Contains(t, cerr.DetailsOf(err).Hint, "--idempotency-key")
-			}
-		})
+				if accepted {
+					if verb == "create" {
+						requests = append(requests, expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()})
+					}
+					requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "running")})
+				}
+				// When
+				stdout, _, err := runCLI(t, args, requests)
+				// Then: acceptance retains its readiness budget, never a stale refusal;
+				// an uncertain POST retains its actual error and create retry key.
+				if accepted {
+					require.NoError(t, err)
+					require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+				} else {
+					require.Empty(t, stdout)
+					require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
+					require.Equal(t, "INTERNAL_ERROR", cerr.DetailsOf(err).Code)
+					if verb == "create" {
+						require.Contains(t, cerr.DetailsOf(err).Hint, "--idempotency-key")
+					}
+				}
+			})
+		}
 	}
 }
 

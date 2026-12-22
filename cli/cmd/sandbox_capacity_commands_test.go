@@ -24,40 +24,58 @@ func TestSandboxCapacity_retriesSubmission_whenAPIRefusesCapacity(t *testing.T) 
 		{"429 overloaded", 429, `{"code":"OVERLOADED","source":"DAYTONA_API","message":"busy","retryAfterMs":1000}`},
 	}
 	for _, refusal := range refusals {
-		t.Run(refusal.name, func(t *testing.T) {
-			// Given: a create refusal followed by acceptance and a ready sandbox.
-			id := "11111111-1111-1111-1111-111111111111"
-			args := []string{"sandbox", "create", "--timeout", "4s", "--server-wait", "5s"}
-			path, body := "/sandboxes", `{"wait_seconds":5}`
-			var key, firstBody string
-			check := func(t *testing.T, r *http.Request, b []byte) {
-				assert.NotEmpty(t, r.Header.Get("Idempotency-Key"))
-				if key == "" {
-					key, firstBody = r.Header.Get("Idempotency-Key"), string(b)
+		for _, verb := range []string{"create", "start", "resume"} {
+			t.Run(refusal.name+"/"+verb, func(t *testing.T) {
+				// Given: a refusal followed by acceptance and a ready sandbox.
+				id := "11111111-1111-1111-1111-111111111111"
+				args := []string{"sandbox", verb, "--timeout", "4s"}
+				path, body := "/sandboxes", `{"wait_seconds":5}`
+				var requests []expectedRequest
+				var key, firstBody string
+				if verb == "create" {
+					args = append(args, "--server-wait", "5s")
 				} else {
-					assert.Equal(t, key, r.Header.Get("Idempotency-Key"))
-					assert.Equal(t, firstBody, string(b))
+					args = append(args, id)
+					path, body = "/sandboxes/"+id+"/"+verb, ""
+					requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "paused")})
 				}
-			}
-			requests := []expectedRequest{
-				{method: http.MethodPost, path: path, bodyJSON: body, status: refusal.status, response: refusal.response, check: check},
-				{method: http.MethodPost, path: path, bodyJSON: body, status: 202, response: `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","name":"box","status":"pending","wait_cap_seconds":3}`, check: check},
-				{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()},
-				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "running"), check: func(t *testing.T, r *http.Request, _ []byte) {
+				accepted := `{"toolbox_proxy_url":"https://proxy.example/test-tools","id":"` + id + `","name":"box","status":"pending","wait_cap_seconds":3}`
+				if verb != "create" {
+					accepted = wakeAck(id)
+				}
+				check := func(t *testing.T, r *http.Request, b []byte) {
+					if verb == "create" {
+						assert.NotEmpty(t, r.Header.Get("Idempotency-Key"))
+						if key == "" {
+							key, firstBody = r.Header.Get("Idempotency-Key"), string(b)
+						} else {
+							assert.Equal(t, key, r.Header.Get("Idempotency-Key"))
+							assert.Equal(t, firstBody, string(b))
+						}
+					}
+				}
+				requests = append(requests,
+					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: refusal.status, response: refusal.response, check: check},
+					expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 202, response: accepted, check: check},
+				)
+				if verb == "create" {
+					requests = append(requests, expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()})
+				}
+				requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "linux", "running"), check: func(t *testing.T, r *http.Request, _ []byte) {
 					assert.Equal(t, "running", r.URL.Query().Get("wait"))
 					ms, err := strconv.Atoi(r.URL.Query().Get("timeout_ms"))
 					assert.NoError(t, err)
 					assert.Positive(t, ms)
 					assert.LessOrEqual(t, ms, 3000, "readiness must share the retry budget")
-				}},
-			}
-			// When
-			stdout, stderr, err := runCLIWithOptions(t, runCLIOptions{contextTimeout: 6 * time.Second}, args, requests)
-			// Then
-			require.NoError(t, err)
-			require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
-			require.Empty(t, stderr)
-		})
+				}})
+				// When
+				stdout, stderr, err := runCLIWithOptions(t, runCLIOptions{contextTimeout: 6 * time.Second}, args, requests)
+				// Then
+				require.NoError(t, err)
+				require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+				require.Empty(t, stderr)
+			})
+		}
 	}
 }
 
@@ -85,10 +103,8 @@ func TestSandboxCapacity_doesNotRetryLimitExceeded(t *testing.T) {
 	}
 }
 
-// A start or resume refused for capacity is reported at once: queueing
-// servers queue wakes, so a refusal means the caller asked to fail fast.
 func TestSandboxCapacity_doesNotRetryOtherMutations(t *testing.T) {
-	for _, verb := range []string{"start", "resume", "stop", "pause", "restart", "create-from-snapshot"} {
+	for _, verb := range []string{"stop", "pause", "restart", "create-from-snapshot"} {
 		t.Run(verb, func(t *testing.T) {
 			// Given
 			args := []string{"sandbox", verb, ga2SandboxID}
@@ -124,11 +140,9 @@ func TestSandboxCapacity_keepsReadinessBudget_whenNoRefusal(t *testing.T) {
 				path, body = "/sandboxes/"+ga2SandboxID+"/"+verb, ""
 				requests = append(requests, expectedRequest{method: http.MethodGet, path: "/sandboxes/" + ga2SandboxID, status: 200, response: sandboxDetailFixture(ga2SandboxID, "linux", "paused")})
 			}
-			ack := ga2CreateAck
-			if verb != "create" {
-				ack = wakeAck(ga2SandboxID)
-			}
-			requests = append(requests, expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 202, response: ack})
+			// An older server's acceptance, without the version fence: the
+			// wait holds for the whole remaining budget.
+			requests = append(requests, expectedRequest{method: http.MethodPost, path: path, bodyJSON: body, status: 202, response: ga2CreateAck, skipResponseContract: verb != "create"})
 			if verb == "create" {
 				requests = append(requests, expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()})
 			}

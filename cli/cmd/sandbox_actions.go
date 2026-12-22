@@ -77,7 +77,14 @@ func liveMacReservation(status string) bool {
 
 func newSandboxStopCommand() *cobra.Command {
 	return newSandboxActionCommand("stop", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
-		return sandboxJobAction[gen.AsyncOperation](cmd, resolved, "stop")
+		result, waitID, waitFor, err := sandboxJobAction[gen.AsyncOperation](cmd, resolved, "stop")
+		// A stop that cancels a pending resume leaves the sandbox paused,
+		// with its memory, and says so in its acceptance.
+		if accepted, ok := result.(api.Raw[gen.AsyncOperation]); ok && err == nil && accepted.V.Status == "paused" {
+			FromContext(cmd.Context()).Info("the stop cancelled the pending resume of sandbox %s; it stays paused with its memory and data", resolved.Detail.Id)
+			waitFor = "paused"
+		}
+		return result, waitID, waitFor, err
 	})
 }
 
@@ -126,7 +133,7 @@ func sandboxActionPersistenceNote(verb string) string {
 		}
 		if verb == "start" || verb == "resume" {
 			note += sandboxWakeQueueNote(verb) +
-				"An API refusal (503, or 429) is reported at once and not retried.\n"
+				"API capacity refusals (503, or 429 except LIMIT_EXCEEDED) retry within --timeout; refused attempts and retry pauses reduce the readiness budget; --no-wait submits once.\n"
 		}
 		if verb == "stop" {
 			note += "Stop also cancels a pending start, resume or restart: the sandbox returns to stopped (paused for a pending resume) and keeps its data.\n"
@@ -182,7 +189,17 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 					return err
 				}
 			}
-			result, waitID, waitFor, err := run(cmd, resolved)
+			var result any
+			var waitID, waitFor string
+			attempt := func() error {
+				result, waitID, waitFor, err = run(cmd, resolved)
+				return err
+			}
+			if (verb == "start" || verb == "resume") && !a.Globals.NoWait {
+				timeout, err = resolved.Client.RetryCapacity(cmd.Context(), timeout, attempt)
+			} else {
+				err = attempt()
+			}
 			if err != nil {
 				return err
 			}

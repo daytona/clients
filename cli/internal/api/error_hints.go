@@ -6,12 +6,18 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 )
 
-var sandboxPortPath = regexp.MustCompile(`^/sandboxes/[^/]+/ports/[0-9]+$`)
+var (
+	sandboxPortPath = regexp.MustCompile(`^/sandboxes/[^/]+/ports/[0-9]+$`)
+	sandboxWakePath = regexp.MustCompile(`^/sandboxes/[^/]+/(start|resume)$`)
+)
 
 // Proxy wake hints are shared with the toolbox client.
 const (
@@ -65,6 +71,12 @@ func hintFor(ae *APIError) string {
 		return HintSandboxStartFailed
 	case ae.Status == http.StatusServiceUnavailable && ae.Method == http.MethodPost && strings.HasPrefix(ae.Path, "/sandboxes/") && strings.HasSuffix(ae.Path, "/access-token"):
 		return "retry shortly; if it keeps failing, this deployment does not issue sandbox access tokens and `sandbox ssh` cannot sign in"
+	case ae.Status == http.StatusServiceUnavailable && ae.Method == http.MethodPost && sandboxWakePath.MatchString(ae.Path):
+		verb := ae.Path[strings.LastIndex(ae.Path, "/")+1:]
+		if wait, ok := retryAfterHint(ae); ok {
+			return fmt.Sprintf("no capacity is free to %s the sandbox right now — retry in %s", verb, wait)
+		}
+		return fmt.Sprintf("no capacity is free to %s the sandbox right now — retry shortly", verb)
 	case ae.Status == http.StatusNotImplemented && ae.Code == CodeBillingDisabled:
 		return "billing is disabled on this deployment"
 	case ae.Status == http.StatusBadGateway && ae.Code == CodeBillingUnreachable:
@@ -187,4 +199,25 @@ func intExtra(body map[string]any, key string) (int64, bool) {
 	default:
 		return 0, false
 	}
+}
+
+// retryAfterHint is the server's retry hint as a duration to show: the body's
+// retryAfterMs or retry_after_seconds, else the Retry-After header.
+func retryAfterHint(ae *APIError) (string, bool) {
+	delay, ok := time.Duration(0), false
+	if ms, valid := ae.Body["retryAfterMs"].(float64); valid && ms >= 0 && ms < math.MaxInt32 {
+		delay, ok = time.Duration(ms)*time.Millisecond, true
+	} else if seconds, valid := ae.Body["retry_after_seconds"].(float64); valid && seconds >= 0 && seconds < math.MaxInt32 {
+		delay, ok = time.Duration(seconds*float64(time.Second)), true
+	} else if header := strings.TrimSpace(ae.RetryAfter); header != "" {
+		if seconds, err := strconv.ParseFloat(header, 64); err == nil && seconds >= 0 && seconds < math.MaxInt32 {
+			delay, ok = time.Duration(seconds*float64(time.Second)), true
+		} else if date, err := http.ParseTime(header); err == nil {
+			delay, ok = max(0, time.Until(date)), true
+		}
+	}
+	if !ok {
+		return "", false
+	}
+	return max(time.Second, delay.Round(time.Second)).String(), true
 }

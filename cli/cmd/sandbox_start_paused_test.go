@@ -75,7 +75,7 @@ func TestSandboxAction_returnsWaitDetail_whenMacReachesRunning(t *testing.T) {
 			requests := []expectedRequest{
 				{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "paused")},
 				{method: http.MethodPost, path: "/sandboxes/" + id + "/" + verb, status: 202, response: wakeAck(id)},
-				{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: strings.Replace(sandboxDetailFixture(id, "macos", "running"), `"status":"running"`, `"status":"running","mac_boot_mode":"`+bootMode+`","reservation_id":"region-b:reservation-new"`, 1)},
+				{method: http.MethodGet, path: "/sandboxes/" + id, query: map[string]string{"start": "wait=running&timeout_ms=55000", "resume": "wait=running&timeout_ms=5000"}[verb], status: 200, response: strings.Replace(sandboxDetailFixture(id, "macos", "running"), `"status":"running"`, `"status":"running","mac_boot_mode":"`+bootMode+`","reservation_id":"region-b:reservation-new"`, 1)},
 			}
 
 			// When

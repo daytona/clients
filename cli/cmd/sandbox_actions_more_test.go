@@ -67,7 +67,7 @@ func TestSandboxResume_linuxRouteAndWait(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "resume", "11111111-1111-1111-1111-111111111111"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "paused")},
 		{method: http.MethodPost, path: "/sandboxes/11111111-1111-1111-1111-111111111111/resume", status: 202, response: wakeAck("11111111-1111-1111-1111-111111111111")},
-		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")},
+		{method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", query: "wait=running&timeout_ms=5000", status: 200, response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "linux", "running")},
 	})
 	require.NoError(t, err)
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
@@ -482,7 +482,7 @@ func TestSandboxResume_macosWaitsForRunning(t *testing.T) {
 	stdout, _, err := runCLI(t, []string{"sandbox", "resume", id}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "paused")},
 		{method: http.MethodPost, path: "/sandboxes/" + id + "/resume", status: 202, response: wakeAck(id)},
-		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, "macos", "running")},
+		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=5000", status: 200, response: sandboxDetailFixture(id, "macos", "running")},
 	})
 	require.NoError(t, err)
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
@@ -494,7 +494,7 @@ func TestSandboxResume_macosConflictsWhenTheSandboxEndsStopped(t *testing.T) {
 	_, _, err := runCLI(t, []string{"sandbox", "resume", id}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/" + id, status: 200, response: sandboxDetailFixture(id, "macos", "paused")},
 		{method: http.MethodPost, path: "/sandboxes/" + id + "/resume", status: 202, response: wakeAck(id)},
-		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=55000", status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
+		{method: http.MethodGet, path: "/sandboxes/" + id, query: "wait=running&timeout_ms=5000", status: 200, response: sandboxDetailFixture(id, "macos", "stopped")},
 	})
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))

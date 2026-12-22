@@ -38,6 +38,8 @@ type expectedRequest struct {
 	status      int
 	response    string
 	check       func(*testing.T, *http.Request, []byte)
+	// headers are set on the response.
+	headers map[string]string
 	// skipResponseContract skips only the response fixture check, for the
 	// deliberately off-contract bodies an older API answers.
 	skipResponseContract bool
@@ -92,6 +94,9 @@ func runCLIWithOptions(t *testing.T, opts runCLIOptions, args []string, expected
 		// The same contract harness the fakeAPI runs: request AND fixture
 		// response validated against the OpenAPI documents.
 		validateRequestAgainstContract(t, r, body)
+		for key, value := range exp.headers {
+			w.Header().Set(key, value)
+		}
 		if exp.response != "" {
 			if strings.HasPrefix(exp.response, "text/plain:") {
 				w.Header().Set("Content-Type", "text/plain")
