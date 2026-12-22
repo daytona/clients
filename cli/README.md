@@ -1065,8 +1065,12 @@ deployment settings, not ordinary client configuration or part of the
 `DAYTONA_MCP_POSTHOG_TOKEN` (a PostHog project token) turns on tool-call
 analytics: one `$mcp_tool_call` event per call with the tool name, outcome,
 error category, duration, client name and version, and the caller's user or
-API key ID and organization. It never sends tool arguments, results or error
-text, creates no person profile, and adds no arguments to the tools.
+API key ID and organization. A failed call also carries its error code as
+`daytona_error_code` (`NOT_FOUND`, for example, or `UNKNOWN` when the failure
+has none). A call to a tool the server does not list is a `$mcp_unknown_tool`
+event with the name the client sent. No event carries tool arguments, results
+or error text or creates a person profile, and analytics adds no arguments to
+the tools.
 `DAYTONA_MCP_POSTHOG_HOST` overrides the ingestion host
 (default `https://us.i.posthog.com`). Unset, nothing is sent.
 `DAYTONA_MCP_OPENAI_APPS_CHALLENGE`, trimmed of surrounding whitespace like
