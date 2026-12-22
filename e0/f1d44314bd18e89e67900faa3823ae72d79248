@@ -1,0 +1,21 @@
+mcp/internal/compatcheck/contract.go
+  s_f165ae265d3292::t_33074e39ad7fc6 172,174
+mcp/internal/compatcheck/contract_test.go
+  s_f165ae265d3292::t_2772efcb94ba2b 107-108
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "e0f1d44314bd18e89e67900faa3823ae72d79248",
+  "prompts": {},
+  "sessions": {
+    "s_f165ae265d3292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37aa1b6ffe7m3zHh7yL0raqA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
