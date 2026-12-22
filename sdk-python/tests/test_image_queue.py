@@ -166,3 +166,24 @@ async def test_a_pull_the_server_gave_up_waiting_for_raises_a_build_timeout(
             await images.pull("python:3.12", timeout=600)
     assert raised.value.reason == "queue_timed_out"
     assert str(raised.value) == "image build of img timed out waiting for a builder (queue_timed_out)"
+
+
+@pytest.mark.parametrize(("value", "sent"), [(None, None), (20, 20), (-1, -1)])
+async def test_a_pull_sends_its_create_timeout_only_when_passed(value: int | None, sent: int | None) -> None:
+    api = _BuildApi("ready", [])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(api.handle)) as http:
+        images = AsyncImagesService(AsyncTransport("https://api.test", "offline", client=http))
+        await images.pull("python:3.12", wait=False, create_timeout_seconds=value)
+    if sent is None:
+        assert "create_timeout_seconds" not in api.submissions[0]
+    else:
+        assert api.submissions[0]["create_timeout_seconds"] == sent
+
+
+async def test_a_pull_refuses_a_zero_create_timeout_before_any_request() -> None:
+    api = _BuildApi("ready", [])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(api.handle)) as http:
+        images = AsyncImagesService(AsyncTransport("https://api.test", "offline", client=http))
+        with pytest.raises(BadRequestError, match="create_timeout_seconds must not be 0"):
+            await images.pull("python:3.12", create_timeout_seconds=0)
+    assert api.submissions == []

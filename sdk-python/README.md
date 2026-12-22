@@ -371,7 +371,7 @@ quota. Once queueing of work above the running quota is enabled for your
 organization, it is returned only when the queued backlog
 (`limit == "max_queued_vms"`) is full as well, so do not build on it firing at
 the running quota. The platform exposes no queue position or estimated wait,
-and `d.v2.limits()` reports queued work (`sandboxes.queued`) apart from
+and `d.v2.get_limits()` reports queued work (`sandboxes.queued`) apart from
 `sandboxes.concurrent`; the two are never summed. Lists can hold up to the
 running quota plus ten times that in queued work plus a day of timed-out
 creates: follow `next_cursor` rather than expecting one page.

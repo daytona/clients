@@ -335,10 +335,12 @@ class ImagesService:
         cpu_arch: Optional[CpuArch] = None,
         wait: bool = True,
         timeout: Optional[float] = None,
+        create_timeout_seconds: Optional[int] = None,
     ) -> Image:
         """Import a registry image, waiting until ready unless ``wait=False``.
 
-        Takes the same image options as :meth:`build`. ``timeout`` is the
+        Takes the same image options as :meth:`build`, ``create_timeout_seconds``
+        included (the import's wait for a builder, sent only when passed). ``timeout`` is the
         total pull budget in seconds (submission and readiness); omitted,
         zero or a value above about 24.8 days waits without a deadline. The submission is also bounded by the
         client's request timeout. A failed import raises
@@ -355,6 +357,7 @@ class ImagesService:
                 cpu_arch=cpu_arch,
                 wait=wait,
                 timeout=timeout,
+                create_timeout_seconds=create_timeout_seconds,
             )
         )
 

@@ -546,14 +546,15 @@ def _read_outcome(detail: Dict[str, JsonValue], *, full_read: bool = False) -> W
 
 
 def _with_report_wake(read: WaitOutcome, report: WaitOutcome) -> WaitOutcome:
-    """A confirming read that shows the report's status at its version or
-    later but omits the start's fields (a batched read's item carries none)
-    keeps the report's: it confirms the report, it does not refute it."""
+    """A confirming read that shows the report's status at its version but
+    omits the start's fields (a batched read's item carries none) keeps the
+    report's: it confirms the report, it does not refute it. A later version
+    may be another start, so it keeps only what it carries."""
     if (
         read.raw_state == report.raw_state
         and read.version is not None
         and report.version is not None
-        and read.version >= report.version
+        and read.version == report.version
     ):
         # Each field the read omits is the report's; one it carries is its own.
         return dataclasses.replace(
@@ -665,8 +666,10 @@ def _learned_key(endpoint: str) -> _SocketKey:
 
 #: Waiters share a batch when they read through one transport, ride one socket
 #: endpoint (the learned ``X-Daytona-Cell`` value, else the region tag) and
-#: hold for one query: a request never holds sandboxes of two endpoints.
-_SlotKey = Tuple[int, _SocketKey, ReadQuery]
+#: hold for one query: a request never holds sandboxes of two endpoints. The
+#: last member marks a fenced wake's plain reads (:meth:`WaitHub._plain_read`),
+#: which never share a request with batch-wait reads.
+_SlotKey = Tuple[int, _SocketKey, ReadQuery, bool]
 
 
 @dataclass(eq=False)
@@ -1918,7 +1921,11 @@ class WaitHub:
             return
         reader: _Reader = waiter.reader if waiter.reader is not None else self._api
         endpoint, _ = self._socket_key_for(waiter.sandbox_id, waiter.region_hint)
-        key: _SlotKey = (id(reader), endpoint, query)
+        # A fenced wake (a start, resume or restart that the server answered
+        # with its version) is read with plain reads of its sandbox: batch-wait
+        # items carry no `start_pending` or `last_error`, which decide it.
+        plain = waiter.predicate.wake_version is not None
+        key: _SlotKey = (id(reader), endpoint, query, plain)
         slots = self._slots.setdefault(key, [])
         # A batch on the wire takes newcomers too: they join its next round,
         # which re-issues the read with them (_run_batch), so waits that
@@ -1926,7 +1933,7 @@ class WaitHub:
         # A wait on a sandbox a batch already reads joins that batch at no cost.
         identity = sandbox_identity(waiter.sandbox_id)
         found = next((slot for slot in slots if identity in slot.ids), None)
-        if found is None:
+        if found is None and not plain:
             found = next((slot for slot in slots if self._slot_cost(slot, waiter) is not None), None)
         if found is None:
             found = _BatchSlot(
@@ -2183,8 +2190,9 @@ class WaitHub:
                     continue
                 status = error.status_code
                 # Every 429 from batch-wait is transient (contract
-                # fallback.rule; the route never answers LIMIT_EXCEEDED).
-                if retryable_read_error(error) or status == 429:
+                # fallback.rule; the route never answers LIMIT_EXCEEDED); a
+                # plain read follows the ordinary read retry policy.
+                if retryable_read_error(error) or (status == 429 and not slot.key[3]):
                     for waiter in members:
                         waiter.last_error = error
                         if waiter.read_once:
@@ -2205,7 +2213,8 @@ class WaitHub:
                 # and not transient): every waiter of it fails with that error
                 # at once, the final check's included, never as a not-found (a
                 # delete must not report ``destroyed``).
-                mark_batch_request_failure(error)
+                if not slot.key[3]:
+                    mark_batch_request_failure(error)
                 for waiter in members:
                     self._fail_waiter(waiter, error)
                 continue
@@ -2278,6 +2287,9 @@ class WaitHub:
         into ``slot`` before it reads, up to its size, so batches that formed
         while others were full merge again. A waiter read less than the
         minimum interval ago stays where it is."""
+        if slot.key[3]:
+            # A plain read carries one sandbox.
+            return
         now = _clock.monotonic()
         for sibling in list(self._slots.get(slot.key, [])):
             if sibling is slot or sibling.in_flight:
@@ -2302,6 +2314,10 @@ class WaitHub:
         item no request named), and the items that broke the contract, by
         identity."""
         remaining = [w.deadline_at - _clock.monotonic() for w in waiters if w.deadline_at is not None]
+        if slot.key[3]:
+            return await self._plain_read(
+                slot, waiters, hold_s=min(remaining) if remaining else None, on_send=on_send
+            )
         # One spelling per sandbox, whatever the number of its waits.
         ids: Dict[str, str] = {}
         for w in waiters:
@@ -2315,6 +2331,48 @@ class WaitHub:
             hold_s=min(remaining) if remaining else None,
             on_send=on_send,
         )
+
+    async def _plain_read(
+        self,
+        slot: _BatchSlot,
+        waiters: List[_Waiter],
+        *,
+        hold_s: Optional[float],
+        on_send: Optional[Callable[[], None]],
+    ) -> Tuple[Dict[str, JsonObject], bool, Dict[str, DaytonaError]]:
+        """A plain read of a fenced wake's sandbox (``GET /sandboxes/{id}``,
+        held like a batch for the slot's query), answered as a batch is: the
+        sandbox by identity, none when the API no longer finds it, or the
+        contract error of its body."""
+        from ._api_core import sandbox_detail_wire  # a cycle at import time
+
+        identity = sandbox_identity(waiters[0].sandbox_id)
+        entry = slot.ids.get(identity)
+        spelling = entry.spelling if entry is not None else waiters[0].sandbox_id
+        params: Dict[str, JsonValue] = {}
+        hold_ms: Optional[int] = None
+        query = slot.key[2]
+        if query is not None:
+            key, wire = query
+            params[key] = wire
+            hold_ms = _BATCH_HOLD_MS if hold_s is None else min(_BATCH_HOLD_MS, max(1, math.ceil(hold_s * 1000)))
+            params["timeout_ms"] = hold_ms
+        try:
+            payload = await slot.reader.send(
+                RequestSpec(
+                    "GET",
+                    f"/sandboxes/{quote(spelling, safe='')}",
+                    params=params,
+                    timeout=None if hold_ms is None else hold_ms / 1000 + _BATCH_READ_SLACK_S,
+                    on_send=on_send,
+                )
+            )
+        except NotFoundError:
+            return {}, False, {}
+        try:
+            return {identity: sandbox_detail_wire(payload)}, False, {}
+        except DaytonaError as error:
+            return {}, False, {identity: error}
 
     async def _batch_request(
         self,

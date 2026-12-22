@@ -3675,9 +3675,43 @@ class TestWakeFenceSparseConfirmingReads:
         )
         assert _with_report_wake(WaitOutcome("stopped", "stopped", version=11), report).start_pending is None
         assert _with_report_wake(WaitOutcome("stopped", "stopped"), report).start_pending is None
+        # A later version may be another start: it keeps only what it carries.
+        assert _with_report_wake(WaitOutcome("stopped", "stopped", version=13), report).start_pending is None
         merged = _with_report_wake(WaitOutcome("stopped", "stopped", version=12), report)
         assert (merged.start_pending, merged.last_error, merged.cause) == (
             False,
             "QUEUE_TIMEOUT",
             "start_timed_out",
         )
+
+
+@pytest.mark.anyio
+class TestWakeFencePlainReads:
+    """Where the hub would batch a fenced wake (the socket cannot decide), it
+    reads the sandbox plainly: batched items omit the start's fields."""
+
+    async def test_a_fenced_wake_reads_plainly_when_the_ticket_is_refused(self) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a", status=404)
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(
+                return_value=httpx.Response(200, json={"sandboxes": []})
+            )
+            detail = _timed_out_detail(version=9)
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(hub.wait("abc-region-a", _wake_predicate(5), timeout=5), timeout=4)
+        assert detail.call_count >= 1
+        assert batched.call_count == 0
+
+    async def test_an_unfenced_wait_still_reads_in_batches(self) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a", status=404)
+            batched = batch_mock(lambda _sandbox_id: "running")
+            result = await asyncio.wait_for(
+                hub.wait("abc-region-a", _started_predicate(), timeout=5), timeout=4
+            )
+        assert result.state == "started"
+        assert batched.call_count >= 1

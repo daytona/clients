@@ -359,10 +359,12 @@ class AsyncImagesService:
         cpu_arch: Optional[CpuArch] = None,
         wait: bool = True,
         timeout: Optional[float] = None,
+        create_timeout_seconds: Optional[int] = None,
     ) -> Image:
         """Import a registry image, waiting until ready unless ``wait=False``.
 
-        Takes the same image options as :meth:`build`. ``timeout`` is the
+        Takes the same image options as :meth:`build`, ``create_timeout_seconds``
+        included (the import's wait for a builder, sent only when passed). ``timeout`` is the
         total pull budget in seconds (submission and readiness); omitted,
         zero or a value above about 24.8 days waits without a deadline. The submission is also bounded by the
         client's request timeout. A failed import raises
@@ -379,6 +381,7 @@ class AsyncImagesService:
                 name=name, idle_expiry_seconds=idle_expiry_seconds, region=region, cpu_arch=cpu_arch
             ),
         }
+        _add_create_timeout(body, create_timeout_seconds)
         budget = None if timeout is None else wait_budget_seconds(timeout) or None
         return await ImagePull(self._transport, budget).run(
             RequestSpec("POST", "/images", json_body=body), wait=wait
@@ -1438,6 +1441,11 @@ def _mac_reservation(response: TransportPayload) -> MacReservation:
 
 
 def _reservation_from_wire(value: MacReservationWire | MacReservationListItem) -> MacReservation:
+    term_days = value.term_days
+    if term_days is not None and not -INT32_MAX - 1 <= term_days <= INT32_MAX:
+        raise create_error(
+            "reservation response has a term_days that is not a 32-bit integer", 400, "BAD_REQUEST", "SDK"
+        )
     raw_status = enum_str(value.status)
     raw_origin = enum_str(value.origin)
     raw_end_reason = enum_str(value.end_reason) if value.end_reason is not None else None
