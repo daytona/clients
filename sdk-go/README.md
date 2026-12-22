@@ -916,11 +916,12 @@ Every duration is a `time.Duration`:
   the wait ignores older observations, keeps going while the sandbox is at
   rest with `StartPending` set, and ends when the server sends it back to
   rest (`*daytona.QueueTimeoutError` for the queue's timeout, else
-  `*daytona.SandboxTerminalStateError`). The wake fields arrive on reads and
-  on the events stream; without the events stream the sandbox is read in
-  batches, and batched reads omit them, so a start that timed out in the
-  queue can run the wait out and return `ErrRequestTimeout` instead of
-  `*daytona.QueueTimeoutError`. Without that version (an older
+  `*daytona.SandboxTerminalStateError`). The wake fields arrive on reads of
+  the sandbox and on the events stream, not on batched reads: when no events
+  stream decides such a wait, it reads the sandbox on its own with
+  `GET /sandboxes/{id}` (spaced 200 ms doubling to 2 s; a `Resume`'s reads
+  are never held, since a hold for started does not end on paused) instead
+  of joining the batched reads. Without that version (an older
   server), an accepted `Start` with a finite wait budget that stays stopped
   or paused runs out that budget, counted from acceptance less refused
   attempts and retry pauses, instead of
@@ -985,7 +986,8 @@ Every duration is a `time.Duration`:
   described next; for the reads after a macOS sandbox was seen reaching
   started, 200 ms doubling to 2 s; 500 ms for Docker; 1 s for image and
   snapshot readiness). Sandbox waits that no events stream can decide (the
-  stream off or unavailable) are read together, up to 200 sandboxes and
+  stream off or unavailable) are read together, except a `Start`, `Resume`
+  or `Restart` whose answer reported its version (see above), up to 200 sandboxes and
   11,000 bytes of URL-encoded ids per request (each id counted with its
   3-byte `%2C` separator, under the API's 12,288-byte query limit);
   successive batched reads start at least 1 s apart;

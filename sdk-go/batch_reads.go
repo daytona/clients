@@ -63,6 +63,8 @@ type batchResult struct {
 	found   bool
 	unknown bool
 	err     error
+	// plain: detail is a whole sandbox read (plainReads), not a batch item.
+	plain bool
 }
 
 type batchMember struct {
@@ -91,6 +93,8 @@ type batchMember struct {
 	// takes the member out of its batch (under b.mu), so the batch's next
 	// round never reads it again before its wait looks.
 	once bool
+	// stop ends a member no batch reads (plainReads); nil for a batch's.
+	stop context.CancelFunc
 }
 
 // slotID is one sandbox a batch reads: the spelling its requests carry and

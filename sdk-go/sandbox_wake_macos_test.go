@@ -197,42 +197,52 @@ func TestStart_whenFenced_stillHoldsItsReads(t *testing.T) {
 	})
 }
 
-func TestResume_whenFencedAndReadInBatches_readsUnheld(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Given a fenced resume read in batches, settled from the third read.
-		var mu sync.Mutex
-		var queries []string
-		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusAccepted)
-				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("paused")))
-				return
-			}
-			mu.Lock()
-			queries = append(queries, r.URL.RawQuery)
-			settled := len(queries) > 2
-			mu.Unlock()
-			fields := map[string]any{"start_pending": true}
-			if settled {
-				fields = map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}
-			}
-			detail := wakeDetail("paused", 6, fields)
-			if r.URL.Path == "/sandboxes/batch-wait" {
-				writeJSON(t, w, map[string]any{"sandboxes": []any{detail}})
-				return
-			}
-			writeJSON(t, w, detail)
-		})
-		sandbox.client.stateSource = readingSource{}
-		// When
-		err := sandbox.Resume(t.Context(), &LifecycleWaitOptions{Timeout: 5 * time.Minute})
-		// Then
-		var queued *QueueTimeoutError
-		require.ErrorAs(t, err, &queued)
-		require.GreaterOrEqual(t, len(queries), 3)
-		for _, query := range queries {
-			require.NotContains(t, query, "timeout_ms")
+func TestWake_whenFencedWithoutADecidingSocket_readsTheWholeSandboxNotABatch(t *testing.T) {
+	sources := map[string]sandboxStateSource{"events off": nil, "socket reading": readingSource{}}
+	for sourceName, source := range sources {
+		for _, wake := range wakeActions()[:2] {
+			t.Run(sourceName+"/"+wake.action, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					// Given a fenced wake no socket decides, whose sandbox the
+					// queue sends back to rest from the third read.
+					var mu sync.Mutex
+					var reads []*http.Request
+					sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+						if r.Method == http.MethodPost {
+							w.Header().Set("Content-Type", "application/json")
+							w.WriteHeader(http.StatusAccepted)
+							assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept(wake.rest)))
+							return
+						}
+						mu.Lock()
+						reads = append(reads, r)
+						settled := len(reads) > 2
+						mu.Unlock()
+						fields := map[string]any{"start_pending": true}
+						if settled {
+							fields = map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}
+						}
+						writeJSON(t, w, wakeDetail(wake.rest, 6, fields))
+					})
+					if source != nil {
+						sandbox.client.stateSource = source
+					}
+					// When
+					err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: 5 * time.Minute})
+					// Then the queue timeout was seen on plain reads, never a
+					// batch-wait (whose items omit the wake fields).
+					var queued *QueueTimeoutError
+					require.ErrorAs(t, err, &queued)
+					require.Len(t, reads, 3)
+					for _, read := range reads {
+						require.Equal(t, "/sandboxes/sbx", read.URL.Path)
+						if wake.action == "resume" {
+							require.NotContains(t, read.URL.RawQuery, "timeout_ms")
+						}
+					}
+					require.Equal(t, SandboxLastErrorQueueTimeout, sandbox.Info().LastError)
+				})
+			})
 		}
-	})
+	}
 }

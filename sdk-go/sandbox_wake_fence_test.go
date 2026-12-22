@@ -122,27 +122,22 @@ func TestWakeEvents_whenAStaleFramePrecedesTheTimeout_theHandleKeepsTheWake(t *t
 	require.Empty(t, sandbox.Info().Error)
 }
 
-func TestWake_whenBatchedReadsShowAQueueTimeout_theHandleKeepsTheWake(t *testing.T) {
+func TestWake_whenTheSocketReadsAndTheReadsPredateTheWake_theHandleKeepsTheWake(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given a wake read in batches, whose items predate it.
+		// Given a fenced start no socket decides, whose reads predate it.
 		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-			item := wakeDetail("stopped", 4, map[string]any{
-				"start_pending": false, "last_error": "QUEUE_TIMEOUT", "error": "no capacity",
-			})
 			switch {
 			case r.Method == http.MethodPost:
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusAccepted)
 				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
-			case r.URL.Path == "/sandboxes/batch-wait":
-				ids := strings.Split(r.URL.Query().Get("ids"), ",")
-				items := make([]any, 0, len(ids))
-				for range ids {
-					items = append(items, item)
-				}
-				writeJSON(t, w, map[string]any{"sandboxes": items})
+			case r.URL.Path == "/sandboxes/sbx":
+				writeJSON(t, w, wakeDetail("stopped", 4, map[string]any{
+					"start_pending": false, "last_error": "QUEUE_TIMEOUT", "error": "no capacity",
+				}))
 			default:
-				writeJSON(t, w, item)
+				t.Errorf("unexpected request %s", r.URL.Path)
+				w.WriteHeader(http.StatusInternalServerError)
 			}
 		})
 		sandbox.client.stateSource = readingSource{}

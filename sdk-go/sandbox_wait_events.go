@@ -210,6 +210,10 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 	o.once = once
 	o.unheld.Store(once)
 	w := o.w
+	if w.wake != nil {
+		o.member = w.plainReads(ctx, once)
+		return
+	}
 	// The final check's one read never rides a request already on the wire:
 	// it reads the sandbox as it is after its re-subscribe went unanswered,
 	// and an answer to an earlier request may predate that.
@@ -248,7 +252,11 @@ func (o *waitObserver) socketCannotDecide() bool {
 
 func (o *waitObserver) stopReading() {
 	if o.member != nil {
-		o.w.sandbox.client.batches().leave(o.member)
+		if o.member.stop != nil {
+			o.member.stop()
+		} else {
+			o.w.sandbox.client.batches().leave(o.member)
+		}
 		o.member, o.once = nil, false
 		o.unheld.Store(false)
 	}
@@ -344,7 +352,13 @@ func (o *waitObserver) batchOutcome(result *batchResult) (stateObservation, erro
 		missing := newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
 		return w.accept(waitReadResult{err: missing})
 	}
-	outcome, err := w.acceptBatchItem(result.detail)
+	var outcome stateObservation
+	var err error
+	if result.plain {
+		outcome, err = w.accept(waitReadResult{detail: result.detail})
+	} else {
+		outcome, err = w.acceptBatchItem(result.detail)
+	}
 	if err != nil {
 		return outcome, err
 	}
