@@ -3,7 +3,8 @@
 
 """Images that wait for a builder: the ``queued`` status, the build's own
 ``create_timeout_seconds``, its queue timing, and a build the server gave up
-waiting for. The TypeScript twin is ``tests/image-queue.test.ts``."""
+waiting for. The TypeScript twin is
+``tests/queue-timeout.test.ts``; Go holds them in ``images_queue_test.go``."""
 
 from __future__ import annotations
 

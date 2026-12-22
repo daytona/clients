@@ -5,7 +5,8 @@
 (the version fence), the optional queue timeout, and the create mapping.
 
 The TypeScript twin is ``tests/queue-timeout.test.ts``; Go holds the same rules
-in ``queue_timeout_test.go``.
+in ``sandbox_wake_test.go``, ``sandbox_wake_events_test.go`` and
+``create_queue_timeout_test.go``.
 """
 
 from __future__ import annotations
