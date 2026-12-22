@@ -168,9 +168,9 @@ func (e executor) alternativeHint(op apiindex.Operation, err error) string {
 		}
 		return ""
 	}
-	notServed := ae.Status == http.StatusNotImplemented && ae.Code == api.CodeSearchNotConfigured ||
-		// Without a path parameter, a 404 is a missing route, not a missing resource.
-		ae.Status == http.StatusNotFound && !strings.Contains(op.Path, "{")
+	// With a path parameter, a 404 is a missing resource, not a missing route.
+	notServed := api.SearchNotServed(err) &&
+		(ae.Status != http.StatusNotFound || !strings.Contains(op.Path, "{"))
 	if old := e.replaced(op); notServed && len(old) > 0 {
 		return "this deployment does not serve " + op.ID + "; use " + old[0].ID + " instead"
 	}

@@ -129,22 +129,39 @@ func TestRuntimeUnservedSearchPointsAtTheList(t *testing.T) {
 	}
 }
 
-func TestRuntimeMissingResourceDoesNotPointAtADeprecatedOperation(t *testing.T) {
-	// Given: a replacement addressed by ID, whose 404 is a missing resource.
-	current, exists := apiindex.Lookup("get_image")
-	require.True(t, exists)
-	old := current
-	old.ID, old.Deprecated, old.Replacement = "get_image_fixture", true, current.ID
-	upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
-		return runtimeReply{status: http.StatusNotFound, body: `{"code":"NOT_FOUND","message":"missing","source":"DAYTONA_API"}`}
-	})
-	deps := &runtimeDeps{home: upstream.client(), kind: "api_key"}
-	session := runtimeFixtureSession(t, executor{deps: deps, operations: []apiindex.Operation{current, old}}, 45*time.Second)
-	// When
-	result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_read",
-		Arguments: map[string]any{"operation": current.ID, "path_params": map[string]string{"id": "img_fixture"}}})
-	// Then
-	require.NotContains(t, runtimeError(t, result, "NOT_FOUND"), old.ID)
+func TestRuntimeMissingResourceIsNotTakenForAnUnservedSearch(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+		hinted bool
+	}{
+		{"missing resource", http.StatusNotFound, "NOT_FOUND", false},
+		{"search not configured", http.StatusNotImplemented, "SEARCH_NOT_CONFIGURED", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given: a replacement addressed by ID, whose 404 is a missing resource.
+			current, exists := apiindex.Lookup("get_image")
+			require.True(t, exists)
+			old := current
+			old.ID, old.Deprecated, old.Replacement = "get_image_fixture", true, current.ID
+			upstream := newRuntimeAPI(t, func(*http.Request, []byte) runtimeReply {
+				return runtimeReply{status: tc.status, body: `{"code":"` + tc.code + `","message":"refused","source":"DAYTONA_API"}`}
+			})
+			deps := &runtimeDeps{home: upstream.client(), kind: "api_key"}
+			session := runtimeFixtureSession(t, executor{deps: deps, operations: []apiindex.Operation{current, old}}, 45*time.Second)
+			// When
+			result := runtimeCall(t, session, &mcp.CallToolParams{Name: "daytona_api_read",
+				Arguments: map[string]any{"operation": current.ID, "path_params": map[string]string{"id": "img_fixture"}}})
+			// Then: only the answer that cannot be a missing resource is hinted.
+			message := runtimeError(t, result, tc.code)
+			if tc.hinted {
+				require.Contains(t, message, "use "+old.ID+" instead")
+			} else {
+				require.NotContains(t, message, old.ID)
+			}
+		})
+	}
 }
 
 func TestRuntimeNeverNamesAReplacementTheCredentialCannotCall(t *testing.T) {
