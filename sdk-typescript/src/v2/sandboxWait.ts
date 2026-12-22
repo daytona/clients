@@ -249,7 +249,11 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   }
 
   const hub = context.hub
-  if (hub !== undefined && !hub.closed) {
+  // With the events stream off, the hub reads in batches, and a batched item
+  // carries no `start_pending` or `last_error`: a fenced wake then reads the
+  // sandbox itself, whose answer carries them.
+  const batchedOnly = hub !== undefined && !hub.enabled
+  if (hub !== undefined && !hub.closed && !(options.wake !== undefined && batchedOnly)) {
     // The state, wire status and reason of the latest full read the hub
     // delivered, whose reason a terminal report without one may name.
     let lastRead: SandboxReadOutcome | undefined

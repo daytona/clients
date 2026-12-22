@@ -3316,8 +3316,9 @@ export class WaitHub {
         w.observe?.(outcome)
       }
       const verdict = evaluate(w.predicate, outcome, version)
-      if (w.confirmSince !== undefined && answered !== undefined && answered >= w.confirmSince) {
-        // The snapshot of a subscribe sent since the confirmation began.
+      if (!stale && w.confirmSince !== undefined && answered !== undefined && answered >= w.confirmSince) {
+        // The snapshot of a subscribe sent since the confirmation began; one
+        // older than the wake fence settles nothing, so it confirms nothing.
         w.confirmSince = undefined
         if (replay && verdict !== 'keep') w.observe?.(outcome)
         if (verdict === 'reject') report = true

@@ -385,24 +385,35 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     expect(get.mock.calls.map((call) => (call[1] as { params?: unknown } | undefined)?.params)).toEqual([undefined, undefined])
   })
 
-  it('a fenced resume reads unheld through the batched reads too', async () => {
+  it('with the events stream off, a fenced resume reads the sandbox itself, not batch-wait', async () => {
+    // A batch-wait item carries no start_pending or last_error; the plain
+    // read does, so the queue timeout is seen.
+    const id = 'abc-regiona'
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
-    const get = jest.spyOn(api, 'get').mockResolvedValue({
-      data: { sandboxes: [{ ...detail, id: 'abc-regiona', status: 'paused', version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }] },
-      headers: {},
-    })
+    const get = jest.spyOn(api, 'get').mockImplementation(async (url: string) => url === '/sandboxes/batch-wait'
+      ? { data: { sandboxes: [{ ...detail, id, status: 'paused', version: 11 }] }, headers: {} }
+      : { data: { ...detail, id, status: 'paused', version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }, headers: {} })
     const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
     try {
-      const sandbox = createSandbox('abc-regiona', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
-      await expect(sandbox.resume({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(QueueTimeoutError)
-      const batch = get.mock.calls.filter((call) => call[0] === '/sandboxes/batch-wait')
-      expect(batch.length).toBeGreaterThan(0)
-      for (const call of batch) {
-        const params = (call[1] as { params: Record<string, unknown> }).params
-        expect(params).not.toHaveProperty('wait')
-        expect(params).not.toHaveProperty('wait_exact')
-      }
+      const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      const error: unknown = await sandbox.resume({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ operation: 'resume', state: 'paused', reason: QUEUE_TIMED_OUT, timeoutAt: TIMEOUT_AT })
+      expect(get.mock.calls.map((call) => call[0])).toEqual([`/sandboxes/${id}`])
+      expect((get.mock.calls[0]?.[1] as { params?: unknown } | undefined)?.params).toBeUndefined()
+    } finally { await hub.detach() }
+  })
+
+  it('with the events stream off, an unfenced wait still reads through batch-wait', async () => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id, status: 'resuming' }, headers: {} })
+    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: { sandboxes: [{ ...detail, id, status: 'running' }] }, headers: {} })
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      await createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub).resume({ timeoutSeconds: 10 })
+      expect(get.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/batch-wait'])
     } finally { await hub.detach() }
   })
 
@@ -465,7 +476,7 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
 
 describe('the read after an events target (macOS)', () => {
   // A hub that reports the target at once; the read after it then decides.
-  const hub = { closed: false, wait: async () => ({ state: 'started', rawState: 'running' }) } as unknown as WaitHub
+  const hub = { closed: false, enabled: true, wait: async () => ({ state: 'started', rawState: 'running' }) } as unknown as WaitHub
 
   function context(reads: WaitOutcome[], observed: WaitOutcome[] = []): SandboxWaitContext & { reads: number } {
     const ctx = {
@@ -501,10 +512,12 @@ describe('the read after an events target (macOS)', () => {
   it('without a fence, a lagging stopped read polls on and a target read ends the wait', async () => {
     const ctx = context([
       { state: 'stopped', rawState: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT' },
+      { state: 'stopped', rawState: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT' },
       { state: 'started', rawState: 'running' },
     ])
-    await waitForSandboxState(ctx, ['started'], options)
-    expect(ctx.reads).toBe(2)
+    // A start's terminal states: stopped is none, so the reads poll on through it.
+    await waitForSandboxState(ctx, ['started'], { ...options, terminalStates: undefined })
+    expect(ctx.reads).toBe(3)
   })
 })
 

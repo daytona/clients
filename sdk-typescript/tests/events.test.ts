@@ -2189,26 +2189,69 @@ describe('protocol fixture parity', () => {
       await hub.detach()
     })
 
-    test('a batched read without start_pending at an older version or another status keeps the wait going', async () => {
+    test.each([
+      ['an older version', { status: 'stopped', version: 11 }],
+      ['another status', { status: 'paused', version: 12 }],
+    ])('a batched read without start_pending at %s keeps the wait going', async (_kind, lagging) => {
+      const other = 'def-regiona'
       const api = mockAxios()
-      let reads = 0
+      const batches: string[][] = []
       ;(api.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
-        reads++
-        // The first read lags behind the report (an older version); then the sandbox runs.
-        const item = (id: string) => reads === 1 ? { ...sandboxDetail(id, 'stopped'), version: 11 } : { ...sandboxDetail(id, 'running'), version: 13 }
-        if (url === '/sandboxes/batch-wait') return { data: { sandboxes: String(config?.params?.['ids'] ?? '').split(',').map(item) }, headers: {} }
-        return { data: item(SANDBOX_ID), headers: {} }
+        if (url !== '/sandboxes/batch-wait') throw new Error(`unexpected read ${url}`)
+        const ids = String(config?.params?.['ids'] ?? '').split(',')
+        batches.push(ids)
+        const item = (id: string) => id === SANDBOX_ID
+          ? { ...sandboxDetail(id, lagging.status), version: lagging.version }
+          : { ...sandboxDetail(id, 'running'), version: 13 }
+        return { data: { sandboxes: ids.map(item) }, headers: {} }
       })
       const fc = makeFakeConnector()
       const hub = makeHub(fc, { api })
       const ws = fc.prepare()
-      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 30_000 })
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5_000 })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      const otherWait = hub.wait(other, fenced(10), { timeout: 5_000 })
       await drain()
       ws.inject(frame())
-      await waitUntil(() => reads >= 1)
+      ws.inject(frame({ id: other }))
+      await expect(otherWait).resolves.toMatchObject({ state: 'started' })
+      // One confirming read carried both reports.
+      expect(batches.length).toBeGreaterThan(0)
+      expect([...batches[0]!].sort()).toEqual([SANDBOX_ID, other].sort())
       await drain()
-      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 13, error: null, start_pending: false })
+      expect(settled).toBe(false)
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 14, error: null, start_pending: false })
       await expect(wait).resolves.toMatchObject({ state: 'started' })
+      await hub.detach()
+    })
+
+    test('a snapshot older than the fence answering a fresh subscribe leaves the confirmation pending', async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc)
+      const ws = fc.prepare()
+      // An earlier wait's subscribe is on the wire, its snapshot not yet in.
+      const earlier = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5_000 }).catch(() => undefined)
+      await drain()
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5_000, confirmHeld: true })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await drain()
+      const waiters = (hub as unknown as { waiters: Map<string, Array<{ confirmSince?: number }>> }).waiters
+      const confirming = () => waiters.get(SANDBOX_ID)?.find((w) => w.confirmSince !== undefined)
+      expect(confirming()).toBeDefined()
+      const subscribes = () => ws.sentFrames().filter((f) => f['type'] === 'subscribe').length
+      await waitUntil(() => subscribes() >= 2)
+      // The first snapshot answers the earlier subscribe, the second the fresh
+      // one; both predate the fence and settle nothing.
+      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 5, error: null })
+      ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'running', version: 5, error: null })
+      await drain()
+      expect(settled).toBe(false)
+      expect(confirming()).toBeDefined()
+      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 11, error: null, start_pending: false })
+      await expect(wait).resolves.toMatchObject({ state: 'started' })
+      await earlier
       await hub.detach()
     })
 
