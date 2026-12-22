@@ -174,7 +174,9 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   deployment; `Info().StartTimeoutAt` is the deadline). When the queue gives
   up, the sandbox is back at rest with its data intact and the wait returns
   `*daytona.QueueTimeoutError`. `Stop` cancels a pending start, resume or
-  restart; cancelling the context, closing the client or a wait running out
+  restart and clears `StartPending`; for a resume no runner took, the
+  sandbox stays paused and `Stop` returns once accepted with `State()`
+  paused instead of waiting for stopped. Cancelling the context, closing the client or a wait running out
   never cancels anything on the server. See
   [Capacity and queueing](#capacity-and-queueing).
 - `Restart` stops a running persistent Linux or Windows sandbox, keeping its
@@ -830,8 +832,8 @@ The API's retry delay is clamped to 1–5 seconds; other conflicts are returned
 immediately. Caller cancellation, deadlines and client closure interrupt retries.
 Fork's readiness wait keeps its separate budget.
 
-`Create`, `CreateFromSnapshot`, `CreateMacOS`, `CreateGPU` and the sandbox
-stage of `CreateFromBuild` retry HTTP 503
+`Create`, `CreateFromSnapshot`, `CreateMacOS`, `CreateGPU`, the sandbox stage
+of `CreateFromBuild`, and `Start` / `Resume` (handles and by ID) retry HTTP 503
 refusals with any code and HTTP 429 except `LIMIT_EXCEEDED`. Refused attempts
 and retry pauses reduce the readiness budget, 60 seconds by default;
 the accepted request's duration does not.
@@ -845,8 +847,8 @@ Transport failures and other statuses are not retried by this policy.
 Create attempts reuse an identical body and idempotency key and retain their
 server hold; the response's hold cap also reduces readiness. Image building
 uses its separate budget and is never resubmitted by this retry policy.
-`Start` and `Resume` never retry: a refusal returns as it is, and
-`ErrServiceUnavailable` carries the server's `RetryAfter`.
+`Start` and `Resume` attempts send the same `QueueTimeout`; the wait follows
+the attempt the API accepted. `Restart` is never retried.
 
 ### Capacity and queueing
 
@@ -920,7 +922,8 @@ Every duration is a `time.Duration`:
   queue can run the wait out and return `ErrRequestTimeout` instead of
   `*daytona.QueueTimeoutError`. Without that version (an older
   server), an accepted `Start` with a finite wait budget that stays stopped
-  or paused runs out that budget, counted from acceptance, instead of
+  or paused runs out that budget, counted from acceptance less refused
+  attempts and retry pauses, instead of
   reporting either as a terminal failure. A failed `Pause` (the sandbox returns to
   started) returns `*daytona.SandboxTerminalStateError` once that state is
   confirmed, as [How waits work](#how-waits-work) describes (up to one

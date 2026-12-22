@@ -4,10 +4,15 @@
 package daytona
 
 import (
+	"encoding/json"
+	"io"
 	"net/http"
+	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -75,26 +80,76 @@ func TestWake_whenQueueTimeoutIsInvalidOrMisplaced_refusesWithoutARequest(t *tes
 	}
 }
 
-func TestWake_whenRefusedForCapacity_returnsTheRefusalWithItsRetryHint(t *testing.T) {
-	for _, wake := range wakeActions() {
+func TestRestart_whenRefusedForCapacity_returnsTheRefusalWithItsRetryHint(t *testing.T) {
+	// Given a 503 with a retry hint.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Retry-After", "7")
+			capacityRefusal(t, w, http.StatusServiceUnavailable, CodeServiceUnavailable)
+		},
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	// When
+	err = sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+	// Then it is not retried and keeps the hint.
+	require.ErrorIs(t, err, ErrServiceUnavailable)
+	var detail *Error
+	require.ErrorAs(t, err, &detail)
+	require.Equal(t, 7*time.Second, detail.RetryAfter)
+	require.Len(t, fake.requests(), 1)
+}
+
+func TestWake_whenRefusedForCapacity_retriesWithTheSameBodyAndFencesTheAcceptedAttempt(t *testing.T) {
+	queueTimeout := 30 * time.Second
+	for _, wake := range wakeActions()[:2] {
 		t.Run(wake.action, func(t *testing.T) {
-			// Given a 503 with a retry hint.
-			fake := newFakeServer(t, map[string]http.HandlerFunc{
-				"POST /sandboxes/sbx/" + wake.action: func(w http.ResponseWriter, _ *http.Request) {
-					w.Header().Set("Retry-After", "7")
-					capacityRefusal(t, w, http.StatusServiceUnavailable, CodeServiceUnavailable)
-				},
+			synctest.Test(t, func(t *testing.T) {
+				// Given a 503, then an accepted wake, then a read that predates
+				// it and one that settles it.
+				var mu sync.Mutex
+				var bodies []string
+				reads := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					mu.Lock()
+					defer mu.Unlock()
+					if r.Method == http.MethodPost {
+						data, err := io.ReadAll(r.Body)
+						assert.NoError(t, err)
+						bodies = append(bodies, string(data))
+						if len(bodies) == 1 {
+							w.Header().Set("Retry-After", "1")
+							capacityRefusal(t, w, http.StatusServiceUnavailable, CodeServiceUnavailable)
+							return
+						}
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusAccepted)
+						assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept(wake.rest)))
+						return
+					}
+					reads++
+					if reads == 1 {
+						writeJSON(t, w, wakeDetail("running", 4, nil))
+						return
+					}
+					writeJSON(t, w, wakeDetail(wake.rest, 6, map[string]any{
+						"start_pending": false, "last_error": "QUEUE_TIMEOUT",
+					}))
+				})
+				// When
+				err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{
+					Timeout: time.Minute, QueueTimeout: &queueTimeout,
+				})
+				// Then both attempts carried the queue timeout, and the fence
+				// from the accepted one ignored the older running.
+				var queued *QueueTimeoutError
+				require.ErrorAs(t, err, &queued)
+				require.Len(t, bodies, 2)
+				for _, body := range bodies {
+					require.JSONEq(t, `{"queue_timeout_seconds":30}`, body)
+				}
+				require.Equal(t, 2, reads)
 			})
-			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
-			require.NoError(t, err)
-			// When
-			err = wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
-			// Then it is not retried and keeps the hint.
-			require.ErrorIs(t, err, ErrServiceUnavailable)
-			var detail *Error
-			require.ErrorAs(t, err, &detail)
-			require.Equal(t, 7*time.Second, detail.RetryAfter)
-			require.Len(t, fake.requests(), 1)
 		})
 	}
 }

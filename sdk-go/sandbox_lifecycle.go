@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+	"time"
 )
 
 // Stop stops the sandbox and waits for stopped. The default wait is 60 seconds;
@@ -19,9 +20,11 @@ import (
 // its other errors are as for Wait.
 // Stop also cancels a pending start, resume or restart (StartPending): the
 // sandbox returns to rest (stopped, or paused for a resume) with its data
-// kept. Closing the connection, cancelling the context or a wait running out
-// never cancels anything on the server. QueueTimeout is refused with
-// ErrBadRequest.
+// kept. A stop that cancels a resume no runner took leaves the sandbox
+// paused: the API answers paused, and Stop returns at once with State paused
+// rather than waiting for stopped. Closing the connection, cancelling the
+// context or a wait running out never cancels anything on the server.
+// QueueTimeout is refused with ErrBadRequest.
 func (s *Sandbox) Stop(ctx context.Context, opts *LifecycleWaitOptions) error {
 	return s.transition(ctx, lifecycleTransition{action: "stop", target: SandboxStateStopped}, opts)
 }
@@ -59,8 +62,9 @@ func (s *Sandbox) Pause(ctx context.Context, opts *LifecycleWaitOptions) error {
 // another reservation. A suspended organization returns ErrOrgSuspended, a
 // project at its monthly budget ErrProjectBudgetExceeded, and a resume the
 // platform cannot take now ErrServiceUnavailable.
-// A refusal is never retried: ErrServiceUnavailable carries RetryAfter.
-// WaitForever removes the SDK deadline.
+// HTTP 503 (any code) and 429 (except LIMIT_EXCEEDED) refusals retry as on
+// Start; only refused attempts and retry pauses reduce readiness.
+// NoWait disables retries; WaitForever removes the SDK deadline.
 //
 // Resuming may wait for capacity as Start does: the sandbox stays paused with
 // StartPending set for up to QueueTimeout (default one day), Stop cancels the
@@ -267,13 +271,18 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 		w.missingIsDestroyed = true
 	}
 	var accepted []byte
+	var retryTime time.Duration
 	if transition.action == "resume" {
-		accepted, err = s.submitWake(ctx, request, queueTimeout)
+		accepted, retryTime, err = s.submitWake(ctx, request, queueTimeout, budget)
 	} else {
+		request.ResponseBody = &accepted
 		err = s.client.api().do(ctx, request)
 	}
 	if err != nil {
 		return err
+	}
+	if transition.action == "stop" && s.stopLeftPaused(accepted) {
+		return nil
 	}
 	if budget == NoWait {
 		return nil
@@ -281,14 +290,18 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	if transition.action == "resume" {
 		w.fenceWake(accepted)
 	}
+	if budget != WaitForever {
+		budget -= retryTime
+	}
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
 	return w.run(ctx)
 }
 
 // Start requests a cold boot of the sandbox identified by id, discarding saved
 // memory and processes. It submits start without a preflight read and returns
-// API refusals unchanged, never retried. The start may wait for capacity
-// (QueueTimeout) as on Sandbox.Start.
+// API refusals unchanged once retries end. Capacity retries share Timeout with
+// readiness as on Sandbox.Start; NoWait disables them, WaitForever is unbounded.
+// The start may wait for capacity (QueueTimeout) as on Sandbox.Start.
 func (c *Client) Start(ctx context.Context, id string, opts *LifecycleWaitOptions) error {
 	s, err := c.lifecycleSandbox(id)
 	if err != nil {
@@ -319,6 +332,8 @@ func (c *Client) Pause(ctx context.Context, id string, opts *LifecycleWaitOption
 // Resume resumes the paused sandbox identified by id, preserving memory and
 // processes and waiting up to 60 seconds by default. See Sandbox.Resume,
 // including its wait for capacity (QueueTimeout).
+// Capacity retries share Timeout with readiness as on Sandbox.Resume;
+// NoWait disables them, WaitForever is unbounded.
 func (c *Client) Resume(ctx context.Context, id string, opts *LifecycleWaitOptions) error {
 	s, err := c.lifecycleSandbox(id)
 	if err != nil {

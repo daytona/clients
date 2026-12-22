@@ -206,6 +206,14 @@ func (s *Sandbox) observed(wake wakeObservation) stateObservation {
 	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error, Wake: wake}
 }
 
+// readsHeld reports whether the wait's reads may be held for its target. A
+// fenced resume's are not: a read held for running does not end when the
+// queue sends the sandbox back to paused, so the settlement would be seen
+// only when the hold ends; its reads are unheld and spaced instead.
+func (w *sandboxWait) readsHeld() bool {
+	return w.wake == nil || w.operation != "resume"
+}
+
 // wakeAtDeadline takes a frame the wake rule rules on at the deadline: a
 // stale one, or a settled one that may predate the step (held, or a snapshot
 // from before it), decides nothing; another settled one ends the wait; a

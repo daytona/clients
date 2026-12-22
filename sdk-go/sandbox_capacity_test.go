@@ -40,26 +40,19 @@ func capacityCalls() []capacityCall {
 			})
 			return err
 		}},
-	)
-}
-
-// wakeCalls are the start and resume submissions, which never retry a
-// capacity refusal.
-func wakeCalls() []capacityCall {
-	return []capacityCall{
-		{"start", "/sandboxes/sbx/start", func(ctx context.Context, s *Sandbox, wait time.Duration) error {
+		capacityCall{"start", "/sandboxes/sbx/start", func(ctx context.Context, s *Sandbox, wait time.Duration) error {
 			return s.Start(ctx, &LifecycleWaitOptions{Timeout: wait})
 		}},
-		{"resume", "/sandboxes/sbx/resume", func(ctx context.Context, s *Sandbox, wait time.Duration) error {
+		capacityCall{"resume", "/sandboxes/sbx/resume", func(ctx context.Context, s *Sandbox, wait time.Duration) error {
 			return s.Resume(ctx, &LifecycleWaitOptions{Timeout: wait})
 		}},
-		{"start by id", "/sandboxes/sbx/start", func(ctx context.Context, s *Sandbox, wait time.Duration) error {
+		capacityCall{"start by id", "/sandboxes/sbx/start", func(ctx context.Context, s *Sandbox, wait time.Duration) error {
 			return s.client.Start(ctx, "sbx", &LifecycleWaitOptions{Timeout: wait})
 		}},
-		{"resume by id", "/sandboxes/sbx/resume", func(ctx context.Context, s *Sandbox, wait time.Duration) error {
+		capacityCall{"resume by id", "/sandboxes/sbx/resume", func(ctx context.Context, s *Sandbox, wait time.Duration) error {
 			return s.client.Resume(ctx, "sbx", &LifecycleWaitOptions{Timeout: wait})
 		}},
-	}
+	)
 }
 
 func capacityBuildResponse(t *testing.T, w http.ResponseWriter, r *http.Request) bool {

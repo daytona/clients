@@ -1,0 +1,238 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package daytona
+
+import (
+	"encoding/json"
+	"net/http"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+func TestWake_whenTheMacOSReadAfterTheTargetIsFenced_judgesItByTheWakeRule(t *testing.T) {
+	for name, test := range map[string]struct {
+		reads []map[string]any
+		check func(t *testing.T, err error)
+		want  int
+	}{
+		"stale, polls on": {
+			reads: []map[string]any{wakeDetail("running", 4, nil), wakeDetail("running", 7, nil)},
+			check: func(t *testing.T, err error) { require.NoError(t, err) },
+			want:  2,
+		},
+		"pending, polls on": {
+			reads: []map[string]any{
+				wakeDetail("stopped", 6, map[string]any{"start_pending": true}), wakeDetail("running", 7, nil),
+			},
+			check: func(t *testing.T, err error) { require.NoError(t, err) },
+			want:  2,
+		},
+		"settled, raises it": {
+			reads: []map[string]any{wakeDetail("stopped", 7, map[string]any{
+				"start_pending": false, "last_error": "QUEUE_TIMEOUT",
+			})},
+			check: func(t *testing.T, err error) {
+				var queued *QueueTimeoutError
+				require.ErrorAs(t, err, &queued)
+			},
+			want: 1,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a fenced macOS start whose events report it started, and
+				// the read that follows the target.
+				var mu sync.Mutex
+				reads := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusAccepted)
+						assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
+						return
+					}
+					mu.Lock()
+					read := test.reads[min(reads, len(test.reads)-1)]
+					reads++
+					mu.Unlock()
+					writeJSON(t, w, read)
+				})
+				sandbox.info.Class = SandboxClassMacOS
+				sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{
+					{wakeFrame("running", 6, new(bool))},
+				}}
+				// When
+				err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+				// Then
+				test.check(t, err)
+				require.Equal(t, test.want, reads)
+			})
+		})
+	}
+}
+
+func TestStop_whenItCancelsAPendingResume_returnsPausedAtOnce(t *testing.T) {
+	for _, wait := range []time.Duration{time.Minute, NoWait} {
+		t.Run(wait.String(), func(t *testing.T) {
+			// Given a handle with a pending resume, and a stop the API answers
+			// with the sandbox paused again.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /sandboxes/sbx/stop": func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusAccepted)
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"id": "sbx", "status": "paused"}))
+				},
+			})
+			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+			require.NoError(t, err)
+			sandbox.info.StartPending, sandbox.info.StartTimeoutAt = true, time.Now().Add(time.Hour)
+			// When
+			err = sandbox.Stop(t.Context(), &LifecycleWaitOptions{Timeout: wait})
+			// Then it did not wait for stopped.
+			require.NoError(t, err)
+			require.Len(t, fake.requests(), 1)
+			require.Equal(t, SandboxStatePaused, sandbox.State())
+			info := sandbox.Info()
+			require.Equal(t, "paused", info.RawState)
+			require.False(t, info.StartPending)
+			require.True(t, info.StartTimeoutAt.IsZero())
+		})
+	}
+}
+
+func TestStop_whenItCancelsAPendingStart_waitsForStopped(t *testing.T) {
+	// Given a handle with a pending start, and an ordinary stop.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/stop": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"id": "sbx", "status": "stopping"}))
+		},
+		"GET /sandboxes/sbx": jsonHandler(t, wakeDetail("stopped", 7, map[string]any{"start_pending": false})),
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	sandbox.info.StartPending, sandbox.info.StartTimeoutAt = true, time.Now().Add(time.Hour)
+	// When
+	err = sandbox.Stop(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, SandboxStateStopped, sandbox.State())
+	require.Len(t, fake.requests(), 2)
+	require.False(t, sandbox.Info().StartPending)
+	require.True(t, sandbox.Info().StartTimeoutAt.IsZero())
+}
+
+func TestResume_whenFenced_readsUnheldSoTheQueueTimeoutIsSeenAtOnce(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a fenced resume, and a server that holds a read for running
+		// until its timeout_ms, as it does while the sandbox stays paused.
+		var mu sync.Mutex
+		var queries []string
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("paused")))
+				return
+			}
+			mu.Lock()
+			queries = append(queries, r.URL.RawQuery)
+			reads++
+			settled := reads > 2
+			mu.Unlock()
+			if hold, err := time.ParseDuration(r.URL.Query().Get("timeout_ms") + "ms"); err == nil {
+				time.Sleep(hold)
+			}
+			fields := map[string]any{"start_pending": true}
+			if settled {
+				fields = map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}
+			}
+			writeJSON(t, w, wakeDetail("paused", 6, fields))
+		})
+		started := time.Now()
+		// When
+		err := sandbox.Resume(t.Context(), &LifecycleWaitOptions{Timeout: 5 * time.Minute})
+		// Then the settlement is seen within seconds, by reads never held.
+		var queued *QueueTimeoutError
+		require.ErrorAs(t, err, &queued)
+		require.Less(t, time.Since(started), 5*time.Second)
+		for _, query := range queries {
+			require.NotContains(t, query, "timeout_ms")
+		}
+	})
+}
+
+func TestStart_whenFenced_stillHoldsItsReads(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a fenced start, which the server's hold for running releases
+		// on stopped.
+		var mu sync.Mutex
+		var queries []string
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
+				return
+			}
+			mu.Lock()
+			queries = append(queries, r.URL.RawQuery)
+			mu.Unlock()
+			writeJSON(t, w, wakeDetail("running", 6, nil))
+		})
+		// When
+		err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+		// Then
+		require.NoError(t, err)
+		require.NotEmpty(t, queries)
+		require.Contains(t, queries[len(queries)-1], "wait=running")
+	})
+}
+
+func TestResume_whenFencedAndReadInBatches_readsUnheld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a fenced resume read in batches, settled from the third read.
+		var mu sync.Mutex
+		var queries []string
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("paused")))
+				return
+			}
+			mu.Lock()
+			queries = append(queries, r.URL.RawQuery)
+			settled := len(queries) > 2
+			mu.Unlock()
+			fields := map[string]any{"start_pending": true}
+			if settled {
+				fields = map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}
+			}
+			detail := wakeDetail("paused", 6, fields)
+			if r.URL.Path == "/sandboxes/batch-wait" {
+				writeJSON(t, w, map[string]any{"sandboxes": []any{detail}})
+				return
+			}
+			writeJSON(t, w, detail)
+		})
+		sandbox.client.stateSource = readingSource{}
+		// When
+		err := sandbox.Resume(t.Context(), &LifecycleWaitOptions{Timeout: 5 * time.Minute})
+		// Then
+		var queued *QueueTimeoutError
+		require.ErrorAs(t, err, &queued)
+		require.GreaterOrEqual(t, len(queries), 3)
+		for _, query := range queries {
+			require.NotContains(t, query, "timeout_ms")
+		}
+	})
+}

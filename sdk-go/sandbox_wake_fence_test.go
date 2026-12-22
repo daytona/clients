@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -197,4 +198,68 @@ func TestParseSandbox_whenTheVersionIsNegative_returnsBadRequest(t *testing.T) {
 	_, err := parseWakeDetail(t, map[string]any{"version": -1})
 	require.ErrorIs(t, err, ErrBadRequest)
 	require.ErrorContains(t, err, "response field version must be a non-negative int64")
+}
+
+func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_noBatchedReadRefutesThem(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given two fenced starts, and batch-wait items shaped as the server
+		// sends them: the report's status and a newer version, no wake fields.
+		var mu sync.Mutex
+		batches := 0
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				id := strings.Split(strings.TrimPrefix(r.URL.Path, "/sandboxes/"), "/")[0]
+				accepted := fencedAccept("stopped")
+				accepted["id"] = id
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(accepted))
+				return
+			}
+			item := func(id string) map[string]any {
+				detail := sandboxFixture(id)
+				detail["status"], detail["version"] = "stopped", 8
+				return detail
+			}
+			if r.URL.Path != "/sandboxes/batch-wait" {
+				writeJSON(t, w, item(strings.TrimPrefix(r.URL.Path, "/sandboxes/")))
+				return
+			}
+			mu.Lock()
+			batches++
+			mu.Unlock()
+			ids := strings.Split(r.URL.Query().Get("ids"), ",")
+			items := make([]any, 0, len(ids))
+			for _, id := range ids {
+				items = append(items, item(id))
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": items})
+		})
+		source := &idSource{}
+		sandbox.client.stateSource = source
+		ids := []string{"sbx", "sbxtwo"}
+		handles := make([]*Sandbox, len(ids))
+		done := make(chan error, len(ids))
+		for index, id := range ids {
+			handle, err := sandbox.client.lifecycleSandbox(id)
+			require.NoError(t, err)
+			handles[index] = handle
+			go func() { done <- handle.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+		}
+		synctest.Wait()
+		// When both time out in the queue.
+		for _, id := range ids {
+			source.send(id, timedOutFrame(6))
+		}
+		// Then each returns the queue timeout, and no read was needed.
+		for range ids {
+			var queued *QueueTimeoutError
+			require.ErrorAs(t, <-done, &queued)
+		}
+		for _, handle := range handles {
+			require.Equal(t, SandboxLastErrorQueueTimeout, handle.Info().LastError)
+			require.False(t, handle.Info().StartPending)
+		}
+		require.Zero(t, batches)
+	})
 }

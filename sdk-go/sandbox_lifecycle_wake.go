@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 )
 
@@ -35,19 +36,41 @@ func noQueueTimeout(action string, opts *LifecycleWaitOptions) error {
 	return nil
 }
 
-// submitWake posts a start, resume or restart once, with a body only when
-// queueTimeout is set, and returns the raw 202 body. A refusal is returned
-// as it is, never retried: a 503 keeps its RetryAfter for the caller.
-func (s *Sandbox) submitWake(ctx context.Context, request apiRequest, queueTimeout *int64) ([]byte, error) {
+// submitWake posts a start or resume, with a body only when queueTimeout is
+// set, retrying capacity refusals within budget as retrySandboxCapacity does
+// (every attempt sends the same body). It returns the accepted attempt's raw
+// 202 body and the time the retries took.
+func (s *Sandbox) submitWake(
+	ctx context.Context, request apiRequest, queueTimeout *int64, budget time.Duration,
+) ([]byte, time.Duration, error) {
 	var body []byte
 	request.ResponseBody = &body
 	if queueTimeout != nil {
 		request.Body = wakeRequest{QueueTimeout: *queueTimeout}
 	}
-	if err := s.client.api().do(ctx, request); err != nil {
-		return nil, err
+	retryTime, err := s.client.retrySandboxCapacity(ctx, request, budget)
+	if err != nil {
+		return nil, retryTime, err
 	}
-	return body, nil
+	return body, retryTime, nil
+}
+
+// stopLeftPaused records an accepted stop, which cancels any pending start,
+// and reports whether its answer says the sandbox is paused: a stop that
+// cancelled a resume no runner took leaves it there, so there is no stopped
+// to wait for.
+func (s *Sandbox) stopLeftPaused(body []byte) bool {
+	var accepted struct {
+		Status string `json:"status"`
+	}
+	paused := json.Unmarshal(body, &accepted) == nil && accepted.Status == "paused"
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
+	if paused {
+		s.info.State, s.info.RawState = sandboxState("paused"), "paused"
+	}
+	return paused
 }
 
 // fenceWake arms the wake rule when the 202 reported its version, and

@@ -36,7 +36,7 @@ func (w *sandboxWait) readRequest(ctx context.Context, options waitReadOptions) 
 	if options.longPoll && (budget <= 0 || budget > waitSlice) {
 		budget = waitSlice
 	}
-	if options.longPoll && len(targets) == 1 {
+	if options.longPoll && len(targets) == 1 && w.readsHeld() {
 		target, err := waitWireState(targets[0])
 		if err != nil {
 			return apiRequest{}, err

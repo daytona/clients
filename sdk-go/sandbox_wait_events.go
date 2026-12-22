@@ -1024,12 +1024,18 @@ func (o *waitObserver) readAfterTarget(ctx context.Context) (bool, error) {
 		}
 		return true, nil
 	}
-	if w.target(fresh.State) {
+	// A fenced wait judges the read by the wake rule first: one from before
+	// the wake, or still pending, polls on; one the server settled ends it.
+	decided, ruled, err := w.wakeRead(fresh)
+	switch {
+	case ruled && decided:
+		return true, err
+	case ruled:
+	case w.target(fresh.State):
 		return true, nil
-	}
 	// Only a state no lag can show decides here. Anything else (a read behind
 	// the event, or a later transition) polls for the rest of the budget.
-	if slices.Contains(w.terminal, fresh.State) && irreversibleState(fresh.State) {
+	case slices.Contains(w.terminal, fresh.State) && irreversibleState(fresh.State):
 		return true, w.terminalError(fresh)
 	}
 	w.spacing.observe(observedState(fresh), time.Since(started))
@@ -1041,8 +1047,9 @@ func (o *waitObserver) readAfterTarget(ctx context.Context) (bool, error) {
 // status, or nothing for several targets.
 func (w *sandboxWait) batchQuery(batchRaw *atomic.Pointer[string], unheld bool) batchQuery {
 	query := batchQuery{endpoint: w.sandbox.client.sandboxEndpoint(w.sandbox.id, w.region)}
-	if unheld {
-		// The final check's one read: the sandbox as it is now.
+	if unheld || !w.readsHeld() {
+		// The final check's one read, or a fenced resume's: the sandbox as it
+		// is now.
 		return query
 	}
 	targets := slices.Compact(slices.Sorted(slices.Values(w.states)))

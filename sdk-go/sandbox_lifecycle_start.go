@@ -15,8 +15,14 @@ import (
 // The API decides whether it can start; refusals return the API's typed error
 // unchanged, including ErrConflict for running or transitioning sandboxes.
 // NoWait returns once accepted, without any reads.
-// A refusal is never retried: a sandbox that cannot start now returns
-// ErrServiceUnavailable (503) with RetryAfter, and the caller decides.
+// HTTP 503 (any code) and 429 (except LIMIT_EXCEEDED) refusals retry within
+// that same budget. Only refused attempts and retry pauses reduce readiness,
+// not the accepted request's duration. Server hints, including zero, set the pause; without one,
+// it is 1 second doubling to 10 seconds. NoWait disables retries; WaitForever
+// removes the SDK deadline. An unadmittable retry returns the last refusal.
+// Admitted requests keep their ordinary request timeout and caller context;
+// transport failures and other statuses are never retried. Every attempt
+// sends the same QueueTimeout.
 //
 // Starting may wait for capacity: the server accepts the start (202) and the
 // sandbox stays stopped with StartPending set until a slot frees up, for up to
@@ -60,12 +66,15 @@ func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 		return err
 	}
 	request := apiRequest{Method: http.MethodPost, Path: w.path + "/start"}
-	accepted, err := s.submitWake(ctx, request, queueTimeout)
+	accepted, retryTime, err := s.submitWake(ctx, request, queueTimeout, budget)
 	if err != nil {
 		return err
 	}
 	if budget == NoWait {
 		return nil
+	}
+	if budget != WaitForever {
+		budget -= retryTime
 	}
 	w.fenceWake(accepted)
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)

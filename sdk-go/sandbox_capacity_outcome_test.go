@@ -75,9 +75,7 @@ func TestCapacity_whenAdmittedRetryLosesItsResponse(t *testing.T) {
 }
 
 func TestCapacity_whenAnotherOperationIsRefused(t *testing.T) {
-	for _, action := range []string{
-		"start", "resume", "stop", "pause", "restart", "delete", "read", "image build",
-	} {
+	for _, action := range []string{"stop", "pause", "restart", "delete", "read", "image build"} {
 		t.Run(action, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given a 503 on an operation outside the safe capacity policy.
@@ -89,10 +87,6 @@ func TestCapacity_whenAnotherOperationIsRefused(t *testing.T) {
 				// When that operation is submitted.
 				var err error
 				switch action {
-				case "start":
-					err = sandbox.Start(t.Context(), nil)
-				case "resume":
-					err = sandbox.Resume(t.Context(), nil)
 				case "stop":
 					err = sandbox.Stop(t.Context(), nil)
 				case "pause":
