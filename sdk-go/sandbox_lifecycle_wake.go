@@ -64,8 +64,12 @@ func (w *sandboxWait) fenceWake(body []byte) {
 	if accepted.startPending != nil {
 		s.info.StartPending = *accepted.startPending
 	}
-	if !accepted.fence.timeoutAt.IsZero() {
+	switch {
+	case !accepted.fence.timeoutAt.IsZero():
 		s.info.StartTimeoutAt = accepted.fence.timeoutAt
+	case accepted.startPending != nil && !*accepted.startPending:
+		// Nothing pending: no wake deadline stands.
+		s.info.StartTimeoutAt = time.Time{}
 	}
 	if accepted.hasFence {
 		// The accepting update clears the previous wake's last error.

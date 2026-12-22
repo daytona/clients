@@ -107,6 +107,9 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 	if err != nil {
 		return stateObservation{}, err
 	}
+	if outcome, stale := w.staleRead(result.detail); stale {
+		return outcome, nil
+	}
 	s := w.sandbox
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -130,6 +133,9 @@ func (w *sandboxWait) acceptBatchItem(item sandboxObservation) (stateObservation
 		if endpoint, err = scopedToolboxURL(item.toolboxURL, w.sandbox.id, ""); err != nil {
 			return stateObservation{}, err
 		}
+	}
+	if outcome, stale := w.staleRead(item); stale {
+		return outcome, nil
 	}
 	s := w.sandbox
 	s.mu.Lock()
@@ -261,18 +267,6 @@ func (s *Sandbox) rawState() string {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.info.RawState
-}
-
-// observeWait records a wait observation. Its error message is taken
-// verbatim: an event without one means the sandbox has none, so it clears the
-// handle's.
-func (s *Sandbox) observeWait(outcome stateObservation) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.info.State, s.info.RawState = outcome.State, outcome.RawState
-	s.info.Error = outcome.Reason
-	observeWakeFrame(&s.info, outcome)
-	s.reasonFromRead = false
 }
 
 // observeGone records a 404 during a delete as destroyed. A 404 carries no

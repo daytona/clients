@@ -145,7 +145,7 @@ func (o *waitObserver) confirmTerminal(ctx context.Context, event stateObservati
 		// TypeScript do: a read refused (401, 403, a closed client) or a 404
 		// still leaves it showing what the stream reported. A repeat of a
 		// report a read refuted leaves it as that read showed it.
-		o.w.sandbox.observeWait(event)
+		o.w.observeWait(event)
 	}
 	o.report, o.reportKey = event, reportKey(event)
 	return o.confirmRead(ctx, false)
@@ -619,7 +619,7 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	terminal := slices.Contains(w.terminal, fresh.State) && lagFree
 	if !own {
 		// Another wait's read: the handle takes it too, whatever it decides.
-		w.sandbox.observeWait(fresh)
+		w.observeWait(fresh)
 	}
 	switch w.wakeVerdict(fresh) {
 	case wakeStale, wakePending:

@@ -37,6 +37,9 @@ func parseReservation(raw JSONValue) (*MacReservation, error) {
 	if err != nil {
 		return nil, err
 	}
+	if reservation.TermDays < math.MinInt32 || reservation.TermDays > math.MaxInt32 {
+		return nil, badRequest("response field term_days must be a 32-bit integer")
+	}
 	used, err := parseMacResources(object["resources_used"], "resources_used")
 	if err != nil {
 		return nil, err

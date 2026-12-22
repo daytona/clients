@@ -193,3 +193,17 @@ func TestReservationsRejectDurationOverflow(t *testing.T) {
 	require.ErrorIs(t, err, ErrBadRequest)
 	require.ErrorContains(t, err, "period_seconds")
 }
+
+func TestReservations_whenTermDaysIsNotA32BitInteger_returnsBadRequest(t *testing.T) {
+	for _, days := range []int64{1 << 31, -(1 << 31) - 1} {
+		// Given
+		fixture := reservationFixture()
+		fixture["term_days"] = days
+		fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /reservations/id": jsonHandler(t, fixture)})
+		// When
+		_, err := newTestClient(t, fake.Server).Reservations().Get(t.Context(), "id")
+		// Then
+		require.ErrorIs(t, err, ErrBadRequest)
+		require.ErrorContains(t, err, "response field term_days must be a 32-bit integer")
+	}
+}

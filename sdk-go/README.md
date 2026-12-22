@@ -518,7 +518,8 @@ error `queue_timed_out`: the wait returns `*ImageBuildTimeoutError` with
 waiting for a builder (queue_timed_out)`, to which `CreateFromBuild` adds
 `; no sandbox was created`. `BuildImageOptions.CreateTimeout` sets that
 timeout on `Images().Build` and the calls built on it (`BuildAndWait`,
-`BuildFromContext`, `BuildFromContextReader`); it is sent only when set. `Image.BuildStartedAt` and `Image.QueueWait` report when a
+`BuildFromContext`, `BuildFromContextReader`); it is sent only when set, and an
+explicit zero returns `ErrBadRequest` before a request. `Image.BuildStartedAt` and `Image.QueueWait` report when a
 builder took the build and how long it waited.
 Anonymous images expire under their idle-retention policy.
 
@@ -913,7 +914,11 @@ Every duration is a `time.Duration`:
   the wait ignores older observations, keeps going while the sandbox is at
   rest with `StartPending` set, and ends when the server sends it back to
   rest (`*daytona.QueueTimeoutError` for the queue's timeout, else
-  `*daytona.SandboxTerminalStateError`). Without that version (an older
+  `*daytona.SandboxTerminalStateError`). The wake fields arrive on reads and
+  on the events stream; without the events stream the sandbox is read in
+  batches, and batched reads omit them, so a start that timed out in the
+  queue can run the wait out and return `ErrRequestTimeout` instead of
+  `*daytona.QueueTimeoutError`. Without that version (an older
   server), an accepted `Start` with a finite wait budget that stays stopped
   or paused runs out that budget, counted from acceptance, instead of
   reporting either as a terminal failure. A failed `Pause` (the sandbox returns to

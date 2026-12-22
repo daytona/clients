@@ -772,15 +772,10 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 		switch {
 		case event.NotFound:
 			return w.eventNotFound()
-		case verdict == wakeStale:
-		case verdict == wakeSettled:
-			return o.settleWake(event)
-		case verdict == wakePending:
-			o.dropShared(event)
-			o.dropReport(event)
-			w.sandbox.observeWait(event)
-			applied.note(event)
-			report = nil
+		case verdict != wakeOpen:
+			if decided, err := o.wakeAtDeadline(event, verdict, &applied, &report); decided {
+				return true, err
+			}
 		case target && o.repeatsRefuted(event):
 			// A repeat of a report a read refuted decides nothing for a wait
 			// whose target it is, as in onEvent: it is judged like the report.
@@ -797,7 +792,7 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 			// in time.
 			o.dropShared(event)
 			o.dropReport(event)
-			w.sandbox.observeWait(event)
+			w.observeWait(event)
 			applied.note(event)
 			report = nil
 		case o.staleAtDeadline(event, applied):
@@ -1000,7 +995,7 @@ func (o *waitObserver) decide(ctx context.Context, event stateObservation, targe
 		// Another state: a report being confirmed no longer stands, and its
 		// re-reads stop for this wait.
 		o.dropReport(event)
-		w.sandbox.observeWait(event)
+		w.observeWait(event)
 		return false, nil
 	}
 	reported := w.observeEvent(event, target)
@@ -1113,7 +1108,7 @@ func (w *sandboxWait) observeEvent(event stateObservation, success bool) stateOb
 	if reported.Reason == "" && !success {
 		reported.Reason = w.sandbox.readReasonFor(event)
 	}
-	w.sandbox.observeWait(event)
+	w.observeWait(event)
 	return reported
 }
 

@@ -53,6 +53,9 @@ func sandboxWakeFields(object jsonObject, result *sandboxObservation) error {
 		if err != nil {
 			return err
 		}
+		if version < 0 {
+			return badRequest("response field version must be a non-negative int64")
+		}
 		result.wake.version, result.wake.versionKnown = version, true
 	}
 	if present(object["start_pending"]) {

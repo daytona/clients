@@ -35,7 +35,7 @@ type BuildImageOptions struct {
 	// before the server fails the image with the error queue_timed_out (a wait
 	// then returns *ImageBuildTimeoutError with Reason "queue_timed_out"). Nil
 	// omits it and keeps the server default; WaitForever selects the server
-	// maximum; otherwise whole seconds (0 is sent and refused by the server).
+	// maximum; otherwise whole seconds (0 returns ErrBadRequest before a request).
 	// A short one is the fail-fast choice for callers that fail over to
 	// another region.
 	CreateTimeout *time.Duration
@@ -116,13 +116,23 @@ func imageOptions(options BuildImageOptions) (imageBuildRequest, error) {
 		seconds := wireSeconds(options.IdleExpiry)
 		result.IdleExpiry = &seconds
 	}
-	createTimeout, err := queueBudget("CreateTimeout", options.CreateTimeout)
-	if err != nil {
+	var err error
+	if result.CreateTimeout, err = imageCreateTimeout(options.CreateTimeout); err != nil {
 		return result, err
 	}
-	result.CreateTimeout = createTimeout
 	if result.Name != "" && result.IdleExpiry != nil {
 		return result, badRequest("IdleExpiry applies only to anonymous images; omit Name or IdleExpiry")
 	}
 	return result, nil
+}
+
+// imageCreateTimeout is the wire CreateTimeout of a build. Zero is refused
+// here, as CreateFromBuild refuses it, rather than sent for the server to
+// refuse.
+func imageCreateTimeout(input *time.Duration) (*int64, error) {
+	seconds, err := queueBudget("CreateTimeout", input)
+	if err == nil && seconds != nil && *seconds == 0 {
+		err = badRequest("CreateTimeout must not be 0")
+	}
+	return seconds, err
 }

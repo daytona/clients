@@ -136,7 +136,7 @@ func (s *Sandbox) newWait(operation string, states []SandboxState) (*sandboxWait
 
 func (w *sandboxWait) run(ctx context.Context) error {
 	if err := w.check(ctx); err != nil {
-		return err
+		return w.wakeTimeout(err)
 	}
 	region := w.sandbox.Info().Region
 	if strings.EqualFold(strings.TrimSpace(region), "local") {

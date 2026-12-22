@@ -76,7 +76,7 @@ func TestWake_whenQueueTimeoutIsInvalidOrMisplaced_refusesWithoutARequest(t *tes
 }
 
 func TestWake_whenRefusedForCapacity_returnsTheRefusalWithItsRetryHint(t *testing.T) {
-	for _, wake := range wakeActions()[:2] {
+	for _, wake := range wakeActions() {
 		t.Run(wake.action, func(t *testing.T) {
 			// Given a 503 with a retry hint.
 			fake := newFakeServer(t, map[string]http.HandlerFunc{

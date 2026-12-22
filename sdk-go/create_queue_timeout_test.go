@@ -52,6 +52,14 @@ func TestCreate_whenTheResponseTimedOutInTheQueue_returnsQueueTimeoutError(t *te
 					require.NotNil(t, sandbox)
 					requireCreateQueueTimeout(t, err, "created")
 				}
+				creates := 0
+				for _, request := range fake.requests() {
+					if request.Method == http.MethodPost && request.Path == route.path {
+						creates++
+						require.Equal(t, "same-key", request.Header.Get("Idempotency-Key"))
+					}
+				}
+				require.Equal(t, 2, creates)
 			})
 		}
 	}

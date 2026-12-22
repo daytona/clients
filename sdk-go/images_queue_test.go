@@ -191,3 +191,13 @@ func TestCreateFromBuild_whenTheBuildWaitsForABuilder_spendsTheCreateBudget(t *t
 		})
 	}
 }
+
+func TestBuild_whenCreateTimeoutIsZero_refusesWithoutARequest(t *testing.T) {
+	fake := newFakeServer(t, map[string]http.HandlerFunc{})
+	timeout := time.Duration(0)
+	_, err := newTestClient(t, fake.Server).Images().Build(t.Context(), ImageFromDockerfile("FROM alpine"),
+		&BuildImageOptions{CreateTimeout: &timeout})
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.ErrorContains(t, err, "CreateTimeout must not be 0")
+	require.Empty(t, fake.requests())
+}

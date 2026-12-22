@@ -157,6 +157,14 @@ func (o *waitObserver) firstRuling(ctx context.Context, event stateObservation) 
 		decided, err = o.decide(ctx, event, false, false)
 		return true, decided, err
 	case wakeSettled:
+		if o.unconfirmedForStep(event) {
+			// Held, or a snapshot from before the step: it may predate the
+			// step, so a fresh snapshot decides, as for a held target.
+			if event.Held {
+				o.confirm()
+			}
+			return true, false, nil
+		}
 		decided, err = o.settleWake(event)
 		return true, decided, err
 	case wakeOpen:
@@ -164,9 +172,58 @@ func (o *waitObserver) firstRuling(ctx context.Context, event stateObservation) 
 	return false, false, nil
 }
 
+// observeWait records a wait observation on the handle, except one the fence
+// makes stale: it predates the wake, so Info keeps the accepted wake.
+func (w *sandboxWait) observeWait(outcome stateObservation) {
+	if w.wakeVerdict(outcome) != wakeStale {
+		w.sandbox.observeWait(outcome)
+	}
+}
+
+// staleRead is a read's observation, and whether the fence makes it stale:
+// such a read is not applied to the handle.
+func (w *sandboxWait) staleRead(detail sandboxObservation) (stateObservation, bool) {
+	outcome := stateObservation{
+		State: detail.info.State, RawState: detail.info.RawState, Reason: detail.info.Error, Wake: detail.wake,
+	}
+	return outcome, w.wakeVerdict(outcome) == wakeStale
+}
+
+// observeWait records a wait observation. Its error message is taken
+// verbatim: an event without one means the sandbox has none, so it clears the
+// handle's.
+func (s *Sandbox) observeWait(outcome stateObservation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.info.State, s.info.RawState = outcome.State, outcome.RawState
+	s.info.Error = outcome.Reason
+	observeWakeFrame(&s.info, outcome)
+	s.reasonFromRead = false
+}
+
 // observed is the handle's current state as an observation carrying wake.
 func (s *Sandbox) observed(wake wakeObservation) stateObservation {
 	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error, Wake: wake}
+}
+
+// wakeAtDeadline takes a frame the wake rule rules on at the deadline: a
+// stale one, or a settled one that may predate the step (held, or a snapshot
+// from before it), decides nothing; another settled one ends the wait; a
+// pending one is recorded and ends any standing report.
+func (o *waitObserver) wakeAtDeadline(
+	event stateObservation, verdict wakeVerdict, applied *appliedAtDeadline, report **stateObservation,
+) (bool, error) {
+	switch {
+	case verdict == wakeSettled && !o.unconfirmedForStep(event):
+		return o.settleWake(event)
+	case verdict == wakePending:
+		o.dropShared(event)
+		o.dropReport(event)
+		o.w.observeWait(event)
+		applied.note(event)
+		*report = nil
+	}
+	return false, nil
 }
 
 // settleWake ends the wait on a frame the wake rule settles: the server
