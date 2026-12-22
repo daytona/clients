@@ -103,12 +103,13 @@ func (a *analytics) middleware(identity creds.LogIdentity, options ConnectionOpt
 			return who, nil
 		}),
 		posthogmcpsdk.WithProperties(func(_ context.Context, _ *mcp.CallToolRequest, result *mcp.CallToolResult, err error) (posthog.Properties, error) {
-			if err == nil && (result == nil || !result.IsError) {
+			// callOutcome also decides what the tool-call log records, so an
+			// event and the log never disagree. It never returns error text:
+			// a code that is not a short identifier becomes UNKNOWN.
+			_, code := callOutcome(result, err)
+			if code == "" {
 				return properties, nil
 			}
-			// callOutcome never returns error text: a code that is not a
-			// short identifier becomes UNKNOWN.
-			_, code := callOutcome(result, err)
 			return posthog.NewProperties().Merge(properties).Set(errorCodeProperty, code), nil
 		}),
 		// Count callers without creating or updating person profiles.

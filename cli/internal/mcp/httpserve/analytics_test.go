@@ -157,6 +157,8 @@ func TestAnalyticsRecordsTheErrorCodeAndNeverErrorText(t *testing.T) {
 		{"cancelled", nil, context.Canceled, "REQUEST_CANCELLED"},
 		{"protocol error", nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "private-error"}, "-32602"},
 		{"handler error", nil, errors.New("private-error"), "INTERNAL_ERROR"},
+		// The tool-call log counts a call that returns no result as failed.
+		{"no result", nil, nil, "INTERNAL_ERROR"},
 		// Last, so a code left on the connection's shared properties shows here.
 		{"success", &mcp.CallToolResult{}, nil, nil},
 	}
@@ -189,7 +191,9 @@ func TestAnalyticsRecordsTheErrorCodeAndNeverErrorText(t *testing.T) {
 		name, ok := properties["$mcp_tool_name"].(string)
 		require.True(t, ok)
 		codes[name] = properties["daytona_error_code"]
-		require.Equal(t, properties["$mcp_is_error"], properties["daytona_error_code"] != nil, name)
+		if properties["$mcp_is_error"] == true {
+			require.NotNil(t, properties["daytona_error_code"], name)
+		}
 	}
 	require.Len(t, codes, len(cases))
 	for i, tc := range cases {
