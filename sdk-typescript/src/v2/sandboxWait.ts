@@ -239,6 +239,9 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
         if (options.wake !== undefined && error instanceof RequestTimeoutError && error.source === 'SDK') throw timedOut(error.cause)
         throw error
       }
+      // A close that began while the read was on the wire ends the wait,
+      // whatever the read showed.
+      if (context.closed?.aborted === true) throw new ClientClosedError()
       retry.succeeded()
       const verdict = evaluate(predicate, outcome)
       if (verdict === 'resolve') return
@@ -249,11 +252,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   }
 
   const hub = context.hub
-  // With the events stream off, the hub reads in batches, and a batched item
-  // carries no `start_pending` or `last_error`: a fenced wake then reads the
-  // sandbox itself, whose answer carries them.
-  const batchedOnly = hub !== undefined && !hub.enabled
-  if (hub !== undefined && !hub.closed && !(options.wake !== undefined && batchedOnly)) {
+  if (hub !== undefined && !hub.closed) {
     // The state, wire status and reason of the latest full read the hub
     // delivered, whose reason a terminal report without one may name.
     let lastRead: SandboxReadOutcome | undefined
@@ -355,5 +354,12 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     return
   }
 
-  await pollForState()
+  try {
+    await pollForState()
+  } catch (error) {
+    // A close that began while a read was on the wire wins.
+    if (context.closed?.aborted === true && !(error instanceof ClientClosedError)) throw new ClientClosedError()
+    throw error
+  }
+  if (context.closed?.aborted === true) throw new ClientClosedError()
 }

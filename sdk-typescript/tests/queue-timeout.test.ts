@@ -8,7 +8,7 @@
 
 import * as root from '../src/index'
 import * as v2 from '../src/v2/index'
-import { ImageBuilder, ImageBuildTimeoutError, QueueTimeoutError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/index'
+import { ClientClosedError, ImageBuilder, ImageBuildTimeoutError, QueueTimeoutError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/index'
 import { createHttpClient } from '../src/v2/http'
 import { WaitHub } from '../src/v2/events'
 import type { WaitOutcome } from '../src/v2/events'
@@ -467,6 +467,40 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     expect(post).toHaveBeenLastCalledWith('/sandboxes/sbx/stop')
     expect(get).toHaveBeenLastCalledWith('/sandboxes/sbx', expect.objectContaining({ params: expect.objectContaining({ wait: 'paused' }) }))
     expect(sandbox).toMatchObject({ state: 'paused', startPending: false, startTimeoutAt: undefined })
+  })
+
+  it('a stop that lands stopped clears a pending start the reads still showed', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'stopping' }, headers: {} })
+    jest.spyOn(api, 'get').mockResolvedValue(read('stopped', { version: 12, start_pending: true, start_timeout_at: TIMEOUT_AT }))
+    const sandbox = createSandbox({ ...detail, status: 'stopped', start_pending: true, start_timeout_at: TIMEOUT_AT } as never, api)
+    expect(sandbox).toMatchObject({ startPending: true, startTimeoutAt: TIMEOUT_AT })
+    await sandbox.stop({ timeoutSeconds: 10 })
+    expect(sandbox).toMatchObject({ state: 'stopped', startPending: false, startTimeoutAt: undefined })
+  })
+
+  it.each([
+    ['with no events hub', false],
+    ['with the events stream off', true],
+  ])('a close while a fenced start reads, %s, rejects with ClientClosedError', async (_kind, withHub) => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    const closing = new AbortController()
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get').mockImplementation(async () => {
+      // The client closes while this read is on the wire; the read still
+      // answers, with the start pending.
+      closing.abort()
+      return read('stopped', { id, version: 10, start_pending: true })
+    })
+    const hub = withHub
+      ? new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+      : undefined
+    try {
+      const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, { closed: closing.signal }, hub)
+      await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(ClientClosedError)
+      expect(get).toHaveBeenCalledTimes(1)
+    } finally { await hub?.detach() }
   })
 
   it('an ordinary stop still waits for stopped', async () => {

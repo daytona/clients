@@ -2181,17 +2181,16 @@ describe('protocol fixture parity', () => {
       await hub.detach()
     })
 
-    test('batched confirming reads of several sandboxes keep the reports\' wake fields', async () => {
-      // The batch-wait items the server sends carry the version but not
-      // start_pending or last_error: at the reported status and version they
-      // confirm the timeout report, wake fields included.
+    test('the confirming reads of fenced waits on several sandboxes are plain reads, never batch-wait', async () => {
+      // A batch-wait item carries no start_pending or last_error; each plain
+      // read does, and confirms the timeout report.
       const ids = [SANDBOX_ID, 'def-regiona', 'ghi-regiona']
       const reportError = String(frame()['error'])
       const api = mockAxios()
-      ;(api.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
-        const item = (id: string) => ({ ...sandboxDetail(id, 'stopped'), version: 12, error: reportError })
-        if (url === '/sandboxes/batch-wait') return { data: { sandboxes: String(config?.params?.['ids'] ?? '').split(',').map(item) }, headers: {} }
-        return { data: item(decodeURIComponent(url.split('/').pop() ?? '')), headers: {} }
+      ;(api.get as jest.Mock).mockImplementation(async (url: string) => {
+        if (url === '/sandboxes/batch-wait') throw new Error('a fenced wait read batch-wait')
+        const id = decodeURIComponent(url.split('/').pop() ?? '')
+        return { data: { ...sandboxDetail(id, 'stopped'), version: 12, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: reportError }, headers: {} }
       })
       const fc = makeFakeConnector()
       const hub = makeHub(fc, { api })
@@ -2201,25 +2200,23 @@ describe('protocol fixture parity', () => {
       for (const id of ids) ws.inject(frame({ id }))
       const errors = await Promise.all(waits)
       for (const error of errors) expect(error).toBeInstanceOf(QueueTimeoutError)
-      expect((api.get as jest.Mock).mock.calls.some(([url]) => url === '/sandboxes/batch-wait')).toBe(true)
+      expect((api.get as jest.Mock).mock.calls.map(([url]) => url).sort()).toEqual(ids.map((id) => `/sandboxes/${id}`).sort())
       await hub.detach()
     })
 
     test.each([
-      ['an older version', { status: 'stopped', version: 11 }],
-      ['another status', { status: 'paused', version: 12 }],
-    ])('a batched read without start_pending at %s keeps the wait going', async (_kind, lagging) => {
-      const other = 'def-regiona'
+      ['the report\'s version', { status: 'stopped', version: 12 }, true],
+      ['a newer version', { status: 'stopped', version: 13 }, false],
+      ['an older version', { status: 'stopped', version: 11 }, false],
+      ['another status', { status: 'paused', version: 12 }, false],
+    ])('a confirming read without start_pending at %s takes the report\'s wake fields: %p', async (_kind, lagging, carries) => {
+      // A read that says nothing of the wake (an API that leaves the fields
+      // out) confirms the report's only at its status and very version: a
+      // newer one may follow another wake.
       const api = mockAxios()
-      const batches: string[][] = []
-      ;(api.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
-        if (url !== '/sandboxes/batch-wait') throw new Error(`unexpected read ${url}`)
-        const ids = String(config?.params?.['ids'] ?? '').split(',')
-        batches.push(ids)
-        const item = (id: string) => id === SANDBOX_ID
-          ? { ...sandboxDetail(id, lagging.status), version: lagging.version }
-          : { ...sandboxDetail(id, 'running'), version: 13 }
-        return { data: { sandboxes: ids.map(item) }, headers: {} }
+      ;(api.get as jest.Mock).mockImplementation(async (url: string) => {
+        if (url === '/sandboxes/batch-wait') throw new Error('a fenced wait read batch-wait')
+        return { data: { ...sandboxDetail(SANDBOX_ID, lagging.status), version: lagging.version }, headers: {} }
       })
       const fc = makeFakeConnector()
       const hub = makeHub(fc, { api })
@@ -2227,18 +2224,17 @@ describe('protocol fixture parity', () => {
       let settled = false
       const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5_000 })
       void wait.then(() => { settled = true }, () => { settled = true })
-      const otherWait = hub.wait(other, fenced(10), { timeout: 5_000 })
       await drain()
       ws.inject(frame())
-      ws.inject(frame({ id: other }))
-      await expect(otherWait).resolves.toMatchObject({ state: 'started' })
-      // One confirming read carried both reports.
-      expect(batches.length).toBeGreaterThan(0)
-      expect([...batches[0]!].sort()).toEqual([SANDBOX_ID, other].sort())
-      await drain()
-      expect(settled).toBe(false)
-      ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 14, error: null, start_pending: false })
-      await expect(wait).resolves.toMatchObject({ state: 'started' })
+      if (carries) {
+        await expect(wait).rejects.toBeInstanceOf(QueueTimeoutError)
+      } else {
+        await waitUntil(() => (api.get as jest.Mock).mock.calls.length >= 1)
+        await drain()
+        expect(settled).toBe(false)
+        ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 14, error: null, start_pending: false })
+        await expect(wait).resolves.toMatchObject({ state: 'started' })
+      }
       await hub.detach()
     })
 

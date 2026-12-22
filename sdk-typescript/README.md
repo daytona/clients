@@ -2088,7 +2088,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   11,000 bytes of URL-encoded ids per request, each id counted with its
   3-byte `%2C` separator, under the API's 12,288-byte query limit (so fewer
   long ids share one);
-  a lone one stays a plain `GET /sandboxes/{id}`. A batched answer
+  a lone one stays a plain `GET /sandboxes/{id}`, and so does every read of
+  a sandbox a wake-fenced wait follows (below). A batched answer
   decides each sandbox as its plain read would. A sandbox it omits is
   missing only when the answer covered every region and carried no item the
   client could not match (the same rule as the batched reads below: an item
@@ -2247,7 +2248,12 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   <id> is still waiting to start; it will start when capacity frees up, or
   call stop() to cancel`: the start goes on server-side. Against an API that
   answers without a `version`, these waits behave as the rest of this list
-  describes.
+  describes. A wait that follows such a version reads its sandbox with plain
+  `GET /sandboxes/{id}` wherever it would otherwise share a
+  `GET /sandboxes/batch-wait` (events off, no working stream, the final
+  check, confirming reads): a batched item carries no `start_pending` or
+  `last_error`. A confirming read that carries neither takes the stream
+  report's only at the reported status and version.
 - **`create*()`** throws `SandboxTerminalStateError` when its response or wait
   reports a terminal state, including when `waitSeconds` is 0 or the server
   spent the wait budget. A create never placed before its
@@ -2372,7 +2378,8 @@ client's wait: when it runs out first the call throws `RequestTimeoutError`
 up, or call stop() to cancel`) and the start goes on. `stop()` cancels a
 pending start, resume or restart: the sandbox returns to its resting state
 with its data kept, and when the API answers the stop with `paused` (a resume
-no runner had taken) `stop()` waits for `paused` instead of `stopped`. Closing the client, abandoning a call or timing out its
+no runner had taken) `stop()` waits for `paused` instead of `stopped`. Once
+the stop lands, `startPending` is `false` and `startTimeoutAt` is unset. Closing the client, abandoning a call or timing out its
 wait never cancels anything server-side. There is no queue position or
 estimate.
 
