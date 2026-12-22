@@ -3715,3 +3715,21 @@ class TestWakeFencePlainReads:
             )
         assert result.state == "started"
         assert batched.call_count >= 1
+
+
+@pytest.mark.anyio
+async def test_a_fenced_wakes_plain_reads_are_unheld() -> None:
+    fc = FakeConnector()
+    hub = make_hub(fc)
+    with respx.mock:
+        ticket_mock("region-a", status=404)
+        detail = _timed_out_detail(version=9)
+        with pytest.raises(QueueTimeoutError):
+            await asyncio.wait_for(
+                hub.wait(
+                    "abc-region-a", _wake_predicate(5), timeout=5, read_query=lambda: ("wait", "running")
+                ),
+                timeout=4,
+            )
+    assert detail.call_count >= 1
+    assert all("wait" not in call.request.url.params for call in detail.calls)

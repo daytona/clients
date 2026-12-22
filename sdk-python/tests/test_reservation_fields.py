@@ -195,5 +195,6 @@ async def test_a_term_days_outside_32_bits_is_refused(term_days: int) -> None:
         transport=httpx.MockTransport(lambda request: httpx.Response(200, json=payload))
     ) as http:
         service = AsyncReservationsService(AsyncTransport("https://api.test", client=http))
-        with pytest.raises(BadRequestError, match="term_days"):
+        with pytest.raises(BadRequestError, match="term_days") as raised:
             await service.get("region-a:reservation-1")
+    assert (raised.value.status_code, raised.value.code, raised.value.source) == (400, "BAD_REQUEST", "SDK")

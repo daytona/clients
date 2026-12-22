@@ -1925,6 +1925,10 @@ class WaitHub:
         # with its version) is read with plain reads of its sandbox: batch-wait
         # items carry no `start_pending` or `last_error`, which decide it.
         plain = waiter.predicate.wake_version is not None
+        if plain:
+            # Unheld: a read held for the target does not answer every state a
+            # wake can end in (`paused` after a resume).
+            query = None
         key: _SlotKey = (id(reader), endpoint, query, plain)
         slots = self._slots.setdefault(key, [])
         # A batch on the wire takes newcomers too: they join its next round,
@@ -2470,10 +2474,11 @@ class WaitHub:
             self._end_read_once(waiter)
             return
         query = waiter.read_query()
-        if _answered_at_once(query, raw):
+        if _answered_at_once(query, raw) or waiter.predicate.wake_version is not None:
             # The server would answer a read held for this query at once while
             # the sandbox stays like this: the id moves to the unheld reads,
-            # so one sandbox does not turn its held batch into polling.
+            # so one sandbox does not turn its held batch into polling. A
+            # fenced wake's plain reads are always unheld (``_place``).
             query = None
         slot = waiter.read_slot
         if slot is not None and slot.key[2] != query:
