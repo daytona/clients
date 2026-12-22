@@ -22,6 +22,13 @@ whose security permits a single `api_key` or `platform_token` bearer qualify.
 An operation requiring an additional authentication scheme does not qualify.
 Explicit exclusions carry the refusal that the API tools return.
 
+An operation the contract marks `deprecated` needs a decision too. One that
+no deployment serves any more is excluded. One that some deployments still
+serve stays in the index, and `replacements` names the operation to call in
+its place. A replacement must be an indexed operation of the same class that
+is not itself deprecated and that accepts every credential the deprecated
+operation does, so a caller of the old one can always call the new one.
+
 Every newly published write needs a deliberate `create`, `fork`, or `write`
 decision. `create` requires the sandbox lifetime/idle defaults at execution.
 `fork` preserves its source's lifecycle policy. Other writes, including the
@@ -60,7 +67,9 @@ the list in `cli/internal/mcp/credname`, or when it is marked
 free-form map keys with the same list, so the two cannot disagree.
 An unknown sensitive property is redacted and named in `unclassified.txt`.
 An unknown write, unsupported required header/cookie, or body without an
-`application/json` media type is omitted and named there. Generation succeeds, so a contract refresh can
+`application/json` media type is omitted and named there. A deprecated
+operation with neither an exclusion nor a valid replacement stays in the
+index and is named there. Generation succeeds, so a contract refresh can
 produce a reviewable change; the generated Go test requires the queue to
 be empty. Missing/unsupported schema references close the affected subtree
 and enter the queue. Cycles and excessive depth close the subtree as an
@@ -70,6 +79,13 @@ opaque schema, redacted in responses; never an open schema.
 
 `apiindex.Operations` and `apiindex.Lookup` return owned snapshots; callers
 cannot mutate the shared index. `apiindex.Refusal` describes exclusions.
+
+`Deprecated` and `Replacement` carry the deprecation review. Search ranks a
+replacement for every query its deprecated operation matches, lists the
+deprecated operation after the others of its score, and shows it with its
+`replacement`. When a deployment serves only one of the two, the error for
+the other names the one to call instead. A replacement is never named to a
+credential that cannot call it.
 
 The model's JSON tags use snake_case: this is an internal index, not a JSON
 Schema document. Search presentation converts `additional_properties`,

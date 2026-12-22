@@ -66,6 +66,7 @@ type wireOperation struct {
 	Summary     string                 `json:"summary"`
 	Description string                 `json:"description"`
 	Tags        []string               `json:"tags"`
+	Deprecated  bool                   `json:"deprecated"`
 	Security    *[]map[string][]string `json:"security"`
 	Parameters  []wireParameter        `json:"parameters"`
 	RequestBody *wireBody              `json:"requestBody"`

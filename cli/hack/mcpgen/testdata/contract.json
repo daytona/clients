@@ -45,7 +45,10 @@
     "/private": {"get": {"operationId": "get_user_only", "security": [{"user_session": []}], "responses": {}}},
     "/public": {"get": {"operationId": "get_public", "security": [], "responses": {}}},
     "/and": {"get": {"operationId": "get_two_bearers", "security": [{"api_key": [], "other": []}], "responses": {}}},
-    "/dedicated": {"get": {"operationId": "list_sandboxes", "responses": {}}}
+    "/dedicated": {"get": {"operationId": "list_sandboxes", "responses": {}}},
+    "/old-list": {"get": {"operationId": "list_old", "deprecated": true, "responses": {}}},
+    "/new-search": {"get": {"operationId": "search_new", "responses": {}}},
+    "/retired": {"get": {"operationId": "get_retired", "deprecated": true, "responses": {}}}
   },
   "components": {
     "parameters": {
