@@ -412,6 +412,11 @@ def _lifecycle_form(call: str, entry_id: str) -> str:
             "sandbox.computerUse.keyboard.down",
             "box.computer_use.keyboard.down(key='shift')",
         ),
+        (
+            "box.computer_use.keyboard.up('shift')",
+            "sandbox.computerUse.keyboard.up",
+            "box.computer_use.keyboard.up(key='shift')",
+        ),
         # Mouse calls name only the arguments the call passed, by their own source.
         (
             "box.computer_use.mouse.down()",

@@ -37,6 +37,7 @@ it.each([
   ["box.computerUse.keyboard.press('a', ['ctrl'])", 'sandbox.computerUse.keyboard.press', "box.computerUse.keyboard.key({ key: 'a', modifiers: ['ctrl'] })"],
   ["box.computerUse.keyboard.hotkey('ctrl+c')", 'sandbox.computerUse.keyboard.hotkey', "box.computerUse.keyboard.hotkey({ keys: 'ctrl+c' })"],
   ["box.computerUse.keyboard.down('shift')", 'sandbox.computerUse.keyboard.down', "box.computerUse.keyboard.down({ key: 'shift' })"],
+  ["box.computerUse.keyboard.up('shift')", 'sandbox.computerUse.keyboard.up', "box.computerUse.keyboard.up({ key: 'shift' })"],
   // Mouse calls name only the arguments the call passed, by their own source.
   ['box.computerUse.mouse.down()', 'sandbox.computerUse.mouse.down', 'box.computerUse.mouse.down({ })'],
   ['box.computerUse.mouse.down(10, 20)', 'sandbox.computerUse.mouse.down', 'box.computerUse.mouse.down({ x: 10, y: 20 })'],
