@@ -15,7 +15,7 @@ import {
   SnapshotKind as SNAPSHOT_KINDS,
 } from './gen/api-enums.js'
 import { knownOrUnknown } from './knownValue.js'
-import { badRequest } from './options.js'
+import { badRequest, serverQueueSeconds } from './options.js'
 import { isBlank } from './pyText.js'
 import type { ImageBuilder } from './ImageBuilder.js'
 export { ImageBuilder, isImageBuilder } from './ImageBuilder.js'
@@ -38,7 +38,7 @@ const IMAGE: ResponseFields = {
   region_id: 'string', retention: 'string', status: 'string', format_version: 'integer', format_outdated: 'boolean',
   region_ids: arrayOf('string'), platform: 'boolean', default: 'boolean', deprecated: 'boolean', name: 'string?',
   bytes: 'integer?', disk_mib: 'integer?', error: 'string?', expires_at: 'timestamp?', layer_count: 'integer?', source: 'object?',
-  last_build: nested(IMAGE_BUILD, true),
+  last_build: nested(IMAGE_BUILD, true), build_started_at: 'timestamp?', queue_wait_seconds: 'integer?',
 }
 const SNAPSHOT: ResponseFields = {
   id: 'string', name: 'string', class: 'string', kind: 'string', status: 'string', region_id: 'string',
@@ -77,6 +77,18 @@ export class Image implements ImageModel {
    * started or ended; `get()` reads it at once.
    */
   public readonly lastBuild?: ImageBuild
+  /**
+   * When a builder started the image's build (RFC 3339, the server's string
+   * verbatim); absent while the build waits for a builder, and for an image
+   * that was not built.
+   */
+  public readonly buildStartedAt?: string
+  /**
+   * How long, in whole seconds, the build waited for a builder: measured once
+   * it started, never an estimate. Absent before the build starts and for an
+   * image that was not built.
+   */
+  public readonly queueWaitSeconds?: number
 
   /** @internal */
   constructor(token: Internal, image: api.ImageListItem)
@@ -109,6 +121,8 @@ export class Image implements ImageModel {
     this.deprecated = image.deprecated
     this.diskMib = image.disk_mib ?? undefined
     this.lastBuild = image.last_build == null ? undefined : mapImageBuild(image.last_build)
+    this.buildStartedAt = image.build_started_at ?? undefined
+    this.queueWaitSeconds = image.queue_wait_seconds ?? undefined
     // An SDK-owned data model with no live state: frozen at run time.
     Object.freeze(this)
   }
@@ -223,8 +237,8 @@ export function artifactRefOf(ref: api.ImageReference | api.SnapshotReference | 
  * request, as in Python; `null` / `undefined` are omitted.
  * @internal
  */
-export function imageOptionsBody(options: { readonly name?: unknown; readonly idleExpirySeconds?: unknown; readonly region?: unknown; readonly cpuArch?: unknown }): { name?: string; idle_expiry_seconds?: number; region_id?: string; cpu_arch?: string } {
-  const body: { name?: string; idle_expiry_seconds?: number; region_id?: string; cpu_arch?: string } = {}
+export function imageOptionsBody(options: { readonly name?: unknown; readonly idleExpirySeconds?: unknown; readonly region?: unknown; readonly cpuArch?: unknown; readonly createTimeoutSeconds?: unknown }): { name?: string; idle_expiry_seconds?: number; region_id?: string; cpu_arch?: string; create_timeout_seconds?: number } {
+  const body: { name?: string; idle_expiry_seconds?: number; region_id?: string; cpu_arch?: string; create_timeout_seconds?: number } = {}
   for (const [key, wire] of [['name', 'name'], ['region', 'region_id'], ['cpuArch', 'cpu_arch']] as const) {
     const value: unknown = options[key]
     if (key === 'region') {
@@ -251,6 +265,9 @@ export function imageOptionsBody(options: { readonly name?: unknown; readonly id
     }
     body.idle_expiry_seconds = idle
   }
+  // Sent only when passed: omitted, the server's default applies.
+  const createTimeout = serverQueueSeconds('createTimeoutSeconds', options.createTimeoutSeconds)
+  if (createTimeout !== undefined) body.create_timeout_seconds = createTimeout
   return body
 }
 
@@ -260,6 +277,7 @@ export function buildImageRequest(builder: ImageBuilder, options: {
   readonly idleExpirySeconds?: number
   readonly region?: string
   readonly cpuArch?: CpuArch
+  readonly createTimeoutSeconds?: number
 } = {}): api.CreateImageRequest {
   return {
     ...imageOptionsBody(options),

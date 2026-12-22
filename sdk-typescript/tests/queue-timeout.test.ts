@@ -1,0 +1,419 @@
+/*
+ * Copyright Daytona Platforms Inc.
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+// Queue deadlines: QueueTimeoutError, the wake wait after an accepted start,
+// resume or restart, and the image build queue.
+
+import * as root from '../src/index'
+import * as v2 from '../src/v2/index'
+import { ImageBuilder, ImageBuildTimeoutError, QueueTimeoutError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/index'
+import { createHttpClient } from '../src/v2/http'
+import { createSandbox } from './helpers/sandbox'
+import { clientAt } from './helpers/client'
+import { jsonBody, startFakeApi } from './networkPolicyTestServer'
+
+const TIMEOUT_AT = '2026-12-22T10:00:00Z'
+const detail = { id: 'sbx', name: 'sbx', class: 'linux', cpu: 1, cores_max: 1, memory_mib: 1024, disk_mib: 1024, region_id: '', port_map: [] }
+
+function read(status: string, extra: Record<string, unknown> = {}) {
+  return { data: { ...detail, status, ...extra }, headers: {} }
+}
+
+const QUEUE_TIMED_OUT = 'start was not placed on any runner within 300 s; the sandbox is stopped again, retry the start'
+
+afterEach(() => { jest.restoreAllMocks() })
+
+describe('QueueTimeoutError', () => {
+  it('is a SandboxTerminalStateError and a timeout, 409 CONFLICT from the SDK', () => {
+    const error = new QueueTimeoutError('sbx', 'stopped', { rawState: 'stopped', reason: 'QUEUE_TIMEOUT', operation: 'start', timeoutAt: TIMEOUT_AT })
+    expect(error).toBeInstanceOf(SandboxTerminalStateError)
+    expect(error).toBeInstanceOf(v2.ConflictError)
+    expect(error).toBeInstanceOf(v2.DaytonaErrorV2)
+    expect(error).toBeInstanceOf(root.DaytonaTimeoutError)
+    expect(error).toBeInstanceOf(root.DaytonaConflictError)
+    expect(error).toMatchObject({
+      name: 'QueueTimeoutError', sandboxId: 'sbx', state: 'stopped', rawState: 'stopped', reason: 'QUEUE_TIMEOUT',
+      operation: 'start', timeoutAt: TIMEOUT_AT, statusCode: 409, code: 'CONFLICT', source: 'SDK',
+      message: 'start of sandbox sbx timed out in the queue; the sandbox is stopped',
+    })
+    // A plain SandboxTerminalStateError is no queue timeout.
+    expect(new SandboxTerminalStateError('sbx', 'error')).not.toBeInstanceOf(QueueTimeoutError)
+    expect(new SandboxTerminalStateError('sbx', 'error')).not.toBeInstanceOf(root.DaytonaTimeoutError)
+  })
+
+  it.each([
+    [undefined, 'create of sandbox sbx timed out in the queue (queue_timed_out)'],
+    ['create', 'create of sandbox sbx timed out in the queue (queue_timed_out)'],
+    ['resume', 'resume of sandbox sbx timed out in the queue; the sandbox is paused'],
+    ['restart', 'restart of sandbox sbx timed out in the queue; the sandbox is paused'],
+  ] as const)('names the %s operation in its message', (operation, message) => {
+    const state = operation === undefined || operation === 'create' ? 'error' : 'paused'
+    const error = new QueueTimeoutError('sbx', state, { operation })
+    expect(error.message).toBe(message)
+    expect(error.timeoutAt).toBeUndefined()
+  })
+
+  it('ImageBuildTimeoutError carries the reason', () => {
+    expect(new ImageBuildTimeoutError('x', { imageId: 'img_1', reason: 'queue_timed_out' })).toMatchObject({ imageId: 'img_1', reason: 'queue_timed_out' })
+    expect(new ImageBuildTimeoutError('x').reason).toBeUndefined()
+  })
+})
+
+describe('create: a sandbox never placed before its create deadline', () => {
+  it.each([0, 5])('throws QueueTimeoutError from the create response (waitSeconds %i)', async (waitSeconds) => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'failed', error: 'queue_timed_out', create_timeout_at: TIMEOUT_AT, wait_cap_seconds: waitSeconds } },
+    ])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      const pending = client.v2.create({ waitSeconds })
+      await expect(pending).rejects.toBeInstanceOf(QueueTimeoutError)
+      await expect(pending).rejects.toMatchObject({
+        sandboxId: 'sbx', operation: 'create', state: 'error', rawState: 'failed', reason: 'queue_timed_out', timeoutAt: TIMEOUT_AT,
+        message: 'create of sandbox sbx timed out in the queue (queue_timed_out)',
+      })
+      expect(api.requests).toHaveLength(1)
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it('throws QueueTimeoutError for an idempotent replay of the timed-out create', async () => {
+    // The same key returns the failed sandbox, answered 200.
+    const api = await startFakeApi([
+      { status: 200, body: { id: 'sbx', status: 'failed', error: 'queue_timed_out' } },
+    ])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      const pending = client.v2.create({ waitSeconds: 0, idempotencyKey: 'key-1' })
+      await expect(pending).rejects.toBeInstanceOf(QueueTimeoutError)
+      await expect(pending).rejects.toMatchObject({ timeoutAt: undefined, reason: 'queue_timed_out' })
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it('throws QueueTimeoutError when the wait reads it', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'queued', wait_cap_seconds: 0, create_timeout_at: TIMEOUT_AT } },
+      { status: 200, body: { ...detail, status: 'failed', error: 'queue_timed_out' } },
+    ])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      const pending = client.v2.create({ waitSeconds: 5 })
+      await expect(pending).rejects.toBeInstanceOf(QueueTimeoutError)
+      await expect(pending).rejects.toMatchObject({ operation: 'create', state: 'error', rawState: 'failed', reason: 'queue_timed_out', timeoutAt: TIMEOUT_AT })
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it.each(['boot_timed_out', 'image_build_timed_out'])('keeps SandboxTerminalStateError for %s', async (reason) => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'failed', error: reason } },
+      { status: 202, body: { id: 'sbx', status: 'pending', wait_cap_seconds: 0 } },
+      { status: 200, body: { ...detail, status: 'failed', error: reason } },
+    ])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      for (const waitSeconds of [0, 5]) {
+        const error: unknown = await client.v2.create({ waitSeconds }).catch((e: unknown) => e)
+        expect(error).toBeInstanceOf(SandboxTerminalStateError)
+        expect(error).not.toBeInstanceOf(QueueTimeoutError)
+        expect(error).toMatchObject({ operation: 'create', state: 'error', rawState: 'failed', reason })
+      }
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+})
+
+describe('start, resume and restart: the wake wait', () => {
+  function sandboxWith(postData: unknown, reads: ReturnType<typeof read>[]) {
+    const api = createHttpClient('http://api.invalid')
+    const post = jest.spyOn(api, 'post').mockResolvedValue({ data: postData, headers: {} })
+    const get = jest.spyOn(api, 'get')
+    for (const r of reads) get.mockResolvedValueOnce(r)
+    return { sandbox: createSandbox('sbx', api), post, get }
+  }
+  const accepted = { id: 'sbx', status: 'starting', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }
+
+  it('ends at started, ignoring a stale QUEUE_TIMEOUT from before the accepted start', async () => {
+    const { sandbox, get } = sandboxWith(accepted, [
+      read('stopped', { version: 9, start_pending: false, last_error: 'QUEUE_TIMEOUT' }),
+      read('running', { version: 12, start_pending: false, last_error: null }),
+    ])
+    await sandbox.start({ timeoutSeconds: 10 })
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(sandbox).toMatchObject({ state: 'started', startPending: false, lastError: undefined, rawLastError: undefined })
+  })
+
+  it('keeps waiting through stopped with a start pending (a start not placed yet)', async () => {
+    const { sandbox, get } = sandboxWith(accepted, [
+      read('stopped', { version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }),
+      read('running', { version: 11, start_pending: false }),
+    ])
+    const pending = sandbox.resume({ timeoutSeconds: 10 })
+    await expect(pending).resolves.toBeUndefined()
+    expect(get).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([
+    ['start', 'stopped'], ['resume', 'paused'],
+  ] as const)('%s throws QueueTimeoutError when a read shows QUEUE_TIMEOUT', async (method, status) => {
+    const { sandbox } = sandboxWith(accepted, [
+      read(status, { version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }),
+    ])
+    expect(sandbox.startPending).toBe(false)
+    const error: unknown = await sandbox[method]({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(QueueTimeoutError)
+    expect(error).toMatchObject({
+      sandboxId: 'sbx', operation: method, state: status, rawState: status, reason: QUEUE_TIMED_OUT, timeoutAt: TIMEOUT_AT,
+      message: `${method} of sandbox sbx timed out in the queue; the sandbox is ${status}`,
+    })
+    expect(sandbox).toMatchObject({ state: status, startPending: false, lastError: 'QUEUE_TIMEOUT', rawLastError: 'QUEUE_TIMEOUT', startTimeoutAt: undefined })
+  })
+
+  it('throws SandboxTerminalStateError with the error text when the start ended for another reason', async () => {
+    const { sandbox } = sandboxWith(accepted, [
+      read('stopped', { version: 11, start_pending: false, error: 'the start was cancelled' }),
+    ])
+    const error: unknown = await sandbox.start({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(SandboxTerminalStateError)
+    expect(error).not.toBeInstanceOf(QueueTimeoutError)
+    expect(error).toMatchObject({ operation: 'start', state: 'stopped', reason: 'the start was cancelled' })
+  })
+
+  it('an unknown last_error reads unknown, with the wire value kept', async () => {
+    const { sandbox } = sandboxWith(accepted, [read('stopped', { version: 11, start_pending: false, last_error: 'SOMETHING_NEW', error: 'x' })])
+    await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(SandboxTerminalStateError)
+    expect(sandbox.lastError).toBe('unknown')
+    expect(sandbox.rawLastError).toBe('SOMETHING_NEW')
+  })
+
+  it('a spent budget names the pending start and stop()', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    jest.spyOn(api, 'get').mockResolvedValue(read('stopped', { version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }))
+    const sandbox = createSandbox('sbx', api)
+    const error: unknown = await sandbox.start({ timeoutSeconds: 1 }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(RequestTimeoutError)
+    expect(error).not.toBeInstanceOf(QueueTimeoutError)
+    expect(error).toMatchObject({
+      statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK',
+      message: 'sandbox sbx is still waiting to start; it will start when capacity frees up, or call stop() to cancel',
+    })
+    expect(sandbox).toMatchObject({ startPending: true, startTimeoutAt: TIMEOUT_AT })
+  })
+
+  it('an answer without a version keeps the old wait: stopped is no failure and the old timeout message stands', async () => {
+    const api = createHttpClient('http://api.invalid')
+    const post = jest.spyOn(api, 'post').mockResolvedValue({ data: {}, headers: {} })
+    jest.spyOn(api, 'get').mockResolvedValue(read('stopped', { start_pending: false, last_error: 'QUEUE_TIMEOUT' }))
+    const sandbox = createSandbox('sbx', api)
+    const error: unknown = await sandbox.start({ timeoutSeconds: 1 }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(RequestTimeoutError)
+    expect(error).toMatchObject({ message: 'sandbox failed to reach the requested state before timeout' })
+    // No body: the request is today's, byte for byte.
+    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/start')
+  })
+
+  it('an answer without a version keeps resume failing on stopped', async () => {
+    const { sandbox } = sandboxWith({ id: 'sbx', status: 'resuming' }, [read('stopped', { start_pending: true })])
+    const error: unknown = await sandbox.resume({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(SandboxTerminalStateError)
+    expect(error).not.toBeInstanceOf(QueueTimeoutError)
+  })
+
+  it.each([
+    [{ version: 'ten' }], [{ version: -1 }], [{ version: 1.5 }], ['not json'], [null],
+  ])('a malformed answer (%j) is an answer without a version', async (data) => {
+    const { sandbox } = sandboxWith(data, [read('running', { version: 1 })])
+    await expect(sandbox.start({ timeoutSeconds: 10 })).resolves.toBeUndefined()
+    expect(sandbox.startTimeoutAt).toBeUndefined()
+  })
+
+  it.each(['start', 'resume', 'restart'] as const)('%s sends queue_timeout_seconds only when passed', async (method) => {
+    const { sandbox, post } = sandboxWith({ id: 'sbx', status: 'stopping', version: 3 }, [read('running', { version: 4 }), read('running', { version: 5 })])
+    await sandbox[method]({ timeoutSeconds: 10, queueTimeoutSeconds: 30 })
+    expect(post).toHaveBeenLastCalledWith(`/sandboxes/sbx/${method}`, { queue_timeout_seconds: 30 })
+    await sandbox[method]({ timeoutSeconds: 10 })
+    expect(post).toHaveBeenLastCalledWith(`/sandboxes/sbx/${method}`)
+  })
+
+  it.each([-1, 0])('passes queueTimeoutSeconds %i through for the server to judge', async (seconds) => {
+    const { sandbox, post } = sandboxWith(accepted, [read('running', { version: 11 })])
+    await sandbox.start({ queueTimeoutSeconds: seconds })
+    expect(post).toHaveBeenCalledWith('/sandboxes/sbx/start', { queue_timeout_seconds: seconds })
+  })
+
+  it.each([-2, 1.5, Number.NaN, '30'])('refuses queueTimeoutSeconds %p before any request', async (seconds) => {
+    const { sandbox, post } = sandboxWith(accepted, [])
+    await expect(sandbox.start({ queueTimeoutSeconds: seconds as number })).rejects.toMatchObject({
+      statusCode: 400, code: 'BAD_REQUEST', source: 'SDK',
+      message: 'queueTimeoutSeconds must be an integer from -1 (the server maximum) to 9007199254740991',
+    })
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it('refuses queueTimeoutSeconds on stop', async () => {
+    const { sandbox, post } = sandboxWith({}, [])
+    await expect(sandbox.stop({ queueTimeoutSeconds: 5 } as never)).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST' })
+    expect(post).not.toHaveBeenCalled()
+  })
+
+  it("restart ignores the running from before the restart and waits through the stop's pending start", async () => {
+    const { sandbox, get } = sandboxWith({ id: 'sbx', status: 'stopping', version: 10, start_pending: true }, [
+      read('running', { version: 9, start_pending: false }),
+      read('stopped', { version: 11, start_pending: true }),
+      read('running', { version: 13, start_pending: false }),
+    ])
+    await sandbox.restart({ timeoutSeconds: 10 })
+    expect(get).toHaveBeenCalledTimes(3)
+    expect(sandbox.state).toBe('started')
+  })
+
+  it('restart throws QueueTimeoutError when its start timed out in the queue', async () => {
+    const { sandbox } = sandboxWith({ id: 'sbx', status: 'stopping', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }, [
+      read('stopped', { version: 12, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }),
+    ])
+    const error: unknown = await sandbox.restart({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(QueueTimeoutError)
+    expect(error).toMatchObject({ operation: 'restart', state: 'stopped', timeoutAt: TIMEOUT_AT, message: 'restart of sandbox sbx timed out in the queue; the sandbox is stopped' })
+  })
+
+  it('a refresh exposes the wake fields', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue(read('stopped', { version: 4, start_pending: true, start_timeout_at: TIMEOUT_AT, last_error: null }))
+    const sandbox = createSandbox('sbx', api)
+    expect(sandbox).toMatchObject({ startPending: false, lastError: undefined, startTimeoutAt: undefined })
+    await sandbox.refreshData()
+    expect(sandbox).toMatchObject({ startPending: true, lastError: undefined, startTimeoutAt: TIMEOUT_AT })
+    // The version stays internal.
+    expect(Object.keys(sandbox.toJSON())).not.toContain('version')
+  })
+
+  it('batched reads decide a client wait by id', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: accepted },
+      { status: 200, body: { ...detail, status: 'stopped', version: 9, start_pending: false, last_error: 'QUEUE_TIMEOUT' } },
+      { status: 200, body: { ...detail, status: 'stopped', version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT } },
+    ])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      const error: unknown = await client.v2.start('sbx', { timeoutSeconds: 20, queueTimeoutSeconds: 60 }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ operation: 'start', state: 'stopped', reason: QUEUE_TIMED_OUT, timeoutAt: TIMEOUT_AT })
+      expect(jsonBody(api.requests[0]!)).toEqual({ queue_timeout_seconds: 60 })
+      expect(api.requests).toHaveLength(3)
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+})
+
+describe('images: the build queue', () => {
+  const image = (status: string, extra: Record<string, unknown> = {}) => ({
+    id: 'img_1', name: 'base', anonymous: false, region_ids: ['region-a'], class: 'linux',
+    created_at: '2026-09-30T00:00:00Z', updated_at: '2026-09-30T02:00:00Z',
+    origin: 'dockerfile', region_id: 'region-a', retention: 'permanent', status,
+    format_version: 2, format_outdated: false, platform: false, default: false, deprecated: false, ...extra,
+  })
+
+  it('maps buildStartedAt and queueWaitSeconds, and keeps queued as a status', async () => {
+    const api = await startFakeApi([{ status: 200, body: image('queued', { build_started_at: TIMEOUT_AT, queue_wait_seconds: 42 }) }, { status: 200, body: image('pending') }])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      await expect(client.v2.images.get('img_1')).resolves.toMatchObject({ status: 'queued', buildStartedAt: TIMEOUT_AT, queueWaitSeconds: 42 })
+      await expect(client.v2.images.get('img_1')).resolves.toMatchObject({ status: 'pending', buildStartedAt: undefined, queueWaitSeconds: undefined })
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it.each([
+    [{ createTimeoutSeconds: 30 }, { create_timeout_seconds: 30 }],
+    [{ createTimeoutSeconds: -1 }, { create_timeout_seconds: -1 }],
+    [{}, {}],
+  ])('build sends createTimeoutSeconds only when passed (%j)', async (options, wire) => {
+    const api = await startFakeApi([{ status: 202, body: { id: 'img_1' } }, { status: 200, body: image('queued') }])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      await client.v2.images.build(ImageBuilder.fromRegistry('python:3.12'), options)
+      const body = jsonBody(api.requests[0]!) as Record<string, unknown>
+      expect(body).toMatchObject(wire)
+      if (!('create_timeout_seconds' in wire)) expect(body).not.toHaveProperty('create_timeout_seconds')
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it('refuses a malformed createTimeoutSeconds before the build', async () => {
+    const client = clientAt('http://api.invalid', { events: { enabled: false } })
+    try {
+      await expect(client.v2.images.build(ImageBuilder.fromRegistry('python:3.12'), { createTimeoutSeconds: 1.5 })).rejects.toMatchObject({
+        statusCode: 400, message: 'createTimeoutSeconds must be an integer from -1 (the server maximum) to 9007199254740991',
+      })
+    } finally { await client.close() }
+  })
+
+  it('pull throws ImageBuildTimeoutError for a build no builder took', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'img_1' } },
+      { status: 200, body: image('failed', { error: 'queue_timed_out' }) },
+    ])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      const error: unknown = await client.v2.images.pull('python:3.12', { createTimeoutSeconds: 20 }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(ImageBuildTimeoutError)
+      expect(error).toMatchObject({ imageId: 'img_1', reason: 'queue_timed_out', message: 'image build of img_1 timed out waiting for a builder (queue_timed_out)' })
+      expect(jsonBody(api.requests[0]!)).toMatchObject({ create_timeout_seconds: 20 })
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it('createFromBuild throws ImageBuildTimeoutError for a build no builder took, creating no sandbox', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'img_1' } },
+      { status: 200, body: image('queued') },
+      { status: 200, body: image('failed', { error: 'queue_timed_out' }) },
+    ])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      const error: unknown = await client.v2.createFromBuild(ImageBuilder.fromDockerfile('FROM python:3.12\n')).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(ImageBuildTimeoutError)
+      expect(error).toMatchObject({ imageId: 'img_1', reason: 'queue_timed_out', message: 'image build of img_1 timed out waiting for a builder (queue_timed_out); no sandbox was created' })
+      expect(api.requests.some((r) => r.path.startsWith('/sandboxes'))).toBe(false)
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+
+  it.each(['queued', 'pending'])('createFromBuild charges a %s build against createTimeoutSeconds', async (status) => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'img_1' } },
+      ...Array.from({ length: 10 }, () => ({ status: 200, body: image(status) })),
+    ])
+    const client = clientAt(api.url, { events: { enabled: false } })
+    try {
+      const error: unknown = await client.v2.createFromBuild(ImageBuilder.fromDockerfile('FROM python:3.12\n'), { createTimeoutSeconds: 1 }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(ImageBuildTimeoutError)
+      expect(error).toMatchObject({ imageId: 'img_1', reason: undefined, message: 'image build did not start within createTimeoutSeconds (1 s); no sandbox was created' })
+    } finally {
+      await client.close()
+      await api.close()
+    }
+  })
+})

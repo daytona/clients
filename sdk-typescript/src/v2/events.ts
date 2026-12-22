@@ -24,6 +24,7 @@ import {
   ForbiddenError,
   NotFoundError,
   RequestTimeoutError,
+  QueueTimeoutError,
   SandboxTerminalStateError,
   ServiceUnavailableError,
   createDaytonaError,
@@ -252,24 +253,84 @@ export interface Predicate {
   readonly kind: 'target'
   readonly states: ReadonlySet<SandboxState>
   readonly terminalStates: ReadonlySet<SandboxState>
+  /** Set for the wait after an accepted start, resume or restart that answered with a version. */
+  readonly wake?: WakeFence
+}
+
+/** The wake a wait follows: the sandbox version the server answered the start, resume or restart with. */
+export interface WakeFence {
+  /** Observations of an older version predate the accepted wake and decide nothing. */
+  readonly fence: number
 }
 
 export function targetPredicate(
   states: ReadonlySet<SandboxState>,
   terminalStates: ReadonlySet<SandboxState>,
+  wake?: WakeFence,
 ): Predicate {
-  return { kind: 'target', states, terminalStates }
+  return wake === undefined ? { kind: 'target', states, terminalStates } : { kind: 'target', states, terminalStates, wake }
 }
 
 type EvalResult = 'resolve' | 'reject' | 'keep'
 
-function evaluate(predicate: Predicate, state: SandboxState): EvalResult {
+/** The wire fields of the wake an observation shows: a frame's own, else those of the sandbox a read returned. */
+function wakeFields(outcome: WaitOutcome, version?: number): { version?: number; startPending?: boolean; lastError?: string; cause?: string } {
+  const detail = outcome.detail as (SandboxDto & { version?: unknown; start_pending?: unknown; last_error?: unknown }) | undefined
+  const detailVersion = detail?.version
+  const detailPending = detail?.start_pending
+  const detailLastError = detail?.last_error
+  return {
+    version: version ?? outcome.version ?? (typeof detailVersion === 'number' && Number.isSafeInteger(detailVersion) ? detailVersion : undefined),
+    startPending: outcome.startPending ?? (typeof detailPending === 'boolean' ? detailPending : undefined),
+    lastError: outcome.lastError ?? (typeof detailLastError === 'string' && detailLastError !== '' ? detailLastError : undefined),
+    cause: outcome.cause,
+  }
+}
+
+const AT_REST: ReadonlySet<SandboxState> = new Set<SandboxState>(['stopped', 'paused'])
+
+/**
+ * Judge an observation against a wait. `version` is the observation's
+ * sandbox version when the caller knows it apart from the observation (a
+ * frame's); a read's comes from its sandbox. Without a wake fence on the
+ * predicate only the state counts.
+ */
+export function evaluate(predicate: Predicate, outcome: WaitOutcome, version?: number): EvalResult {
+  const state = outcome.state
   // `unknown` — a status this SDK does not recognize — is neither a match nor terminal:
   // every wait keeps waiting through it.
   if (state === 'unknown') return 'keep'
+  const wake = predicate.wake
+  if (wake !== undefined) {
+    const fields = wakeFields(outcome, version)
+    // Older than the accepted wake: the previous attempt's state.
+    if (fields.version !== undefined && fields.version < wake.fence) return 'keep'
+    if (AT_REST.has(state)) {
+      // At rest with the wake over: it timed out in the queue, or was
+      // cancelled. Still pending: the sandbox has not been placed yet.
+      if (fields.startPending === false) return 'reject'
+      if (fields.startPending === true) return 'keep'
+    }
+  }
   if (predicate.states.has(state)) return 'resolve'
   if (predicate.terminalStates.has(state)) return 'reject'
   return 'keep'
+}
+
+/**
+ * The error a wait rejected by `outcome` throws: a `QueueTimeoutError` when
+ * a fenced wake came back to rest because no runner took it in time,
+ * otherwise a `SandboxTerminalStateError`.
+ */
+export function terminalError(sandboxId: string, predicate: Predicate, outcome: WaitOutcome): SandboxTerminalStateError {
+  const options = { rawState: outcome.rawState || undefined, reason: outcome.reason }
+  if (predicate.wake !== undefined && AT_REST.has(outcome.state)) {
+    const fields = wakeFields(outcome)
+    if (fields.startPending === false && (fields.lastError === 'QUEUE_TIMEOUT' || fields.cause === 'start_timed_out')) {
+      return new QueueTimeoutError(sandboxId, outcome.state, { ...options, reason: outcome.reason ?? 'QUEUE_TIMEOUT' })
+    }
+  }
+  return new SandboxTerminalStateError(sandboxId, outcome.state, options)
 }
 
 // ---------------------------------------------------------------------------
@@ -850,13 +911,37 @@ export interface WaitOutcome {
   /** The sandbox as a read returned it (unlike a frame, which carries only the state and the error message): a batched read's item, or with `fullRead` the plain read that confirmed a terminal report. */
   readonly detail?: SandboxDto
   readonly fullRead?: boolean
+  /** A frame's `start_pending`, when it carried one (a read's is on `detail`). */
+  readonly startPending?: boolean
+  /** A frame's `last_error`, when it carried one (a read's is on `detail`). */
+  readonly lastError?: string
+  /** An event frame's `cause`, when it carried one. */
+  readonly cause?: string
+  /** The sandbox version a handle's own read showed (a frame's is the hub's; a batched read's is on `detail`). */
+  readonly version?: number
 }
+
+/** The wake fields a frame carried, held with its state. */
+type FrameWakeFields = Pick<WaitOutcome, 'startPending' | 'lastError' | 'cause'>
 
 /** What a batched read holds for: the query key and the wire status, or none for an unheld read. */
 export type ReadQuery = readonly ['wait' | 'wait_exact', string] | undefined
 
 function withReason(outcome: WaitOutcome, reason: string | undefined): WaitOutcome {
   return reason === undefined ? outcome : { ...outcome, reason }
+}
+
+function withWakeFields(outcome: WaitOutcome, fields: FrameWakeFields | undefined): WaitOutcome {
+  return fields === undefined ? outcome : { ...outcome, ...fields }
+}
+
+/** The wake fields a frame carries, each only when well-formed (unknown fields and values are ignored). */
+function frameWakeFields(frame: Record<string, unknown>): FrameWakeFields | undefined {
+  const fields: { startPending?: boolean; lastError?: string; cause?: string } = {}
+  if (typeof frame['start_pending'] === 'boolean') fields.startPending = frame['start_pending']
+  if (typeof frame['last_error'] === 'string' && frame['last_error'] !== '') fields.lastError = frame['last_error']
+  if (typeof frame['cause'] === 'string' && frame['cause'] !== '') fields.cause = frame['cause']
+  return Object.keys(fields).length === 0 ? undefined : fields
 }
 
 interface Waiter {
@@ -1078,6 +1163,8 @@ interface SocketState {
   readonly rawStates: Map<string, string>
   /** The error message the latest frame carried, per id; absent when it carried none. */
   readonly reasons: Map<string, string>
+  /** The wake fields (`start_pending`, `last_error`, `cause`) the frame of the state held carried. */
+  readonly wakes: Map<string, FrameWakeFields>
   /** Pending `idleCloseMs` close; undefined when the knob is off or a
    *  waiter is live. */
   idleTimer: ReturnType<typeof setTimeout> | undefined
@@ -1505,6 +1592,7 @@ export class WaitHub {
           destination.states.delete(sid)
           destination.rawStates.delete(sid)
           destination.reasons.delete(sid)
+          destination.wakes.delete(sid)
         }
       } else if (preserveState) {
         const sourceState = source.states.get(sid)
@@ -1516,6 +1604,9 @@ export class WaitHub {
         const sourceReason = source.reasons.get(sid)
         if (sourceReason !== undefined) destination.reasons.set(sid, sourceReason)
         else if (sourceState !== undefined) destination.reasons.delete(sid)
+        const sourceWake = source.wakes.get(sid)
+        if (sourceWake !== undefined) destination.wakes.set(sid, sourceWake)
+        else if (sourceState !== undefined) destination.wakes.delete(sid)
       }
       if (source.refusedRetryIds.has(sid)) destination.refusedRetryIds.add(sid)
     }
@@ -1527,6 +1618,7 @@ export class WaitHub {
     source.states.clear()
     source.rawStates.clear()
     source.reasons.clear()
+    source.wakes.clear()
     source.versions.clear()
     source.snapshotPending.clear()
     source.refusedRetryIds.clear()
@@ -1603,6 +1695,7 @@ export class WaitHub {
         versions: new Map(),
         rawStates: new Map(),
         reasons: new Map(),
+        wakes: new Map(),
         idleTimer: undefined,
         closeGraceTimer: undefined,
         clientPingTimer: undefined,
@@ -1719,8 +1812,8 @@ export class WaitHub {
         held = undefined
       }
       if (held !== undefined) {
-        const verdict = evaluate(predicate, held)
-        const outcome = withReason({ state: held, rawState: sock.rawStates.get(sandboxId) ?? '' }, sock.reasons.get(sandboxId))
+        const outcome = withWakeFields(withReason({ state: held, rawState: sock.rawStates.get(sandboxId) ?? '' }, sock.reasons.get(sandboxId)), sock.wakes.get(sandboxId))
+        const verdict = evaluate(predicate, outcome, sock.versions.get(sandboxId))
         if (verdict === 'resolve' && !confirmHeld) {
           this.dropWaiter(waiter)
           return outcome
@@ -1866,7 +1959,7 @@ export class WaitHub {
       waiter.resolve(outcome)
       return
     }
-    waiter.reject(new SandboxTerminalStateError(waiter.sandboxId, outcome.state, { rawState: outcome.rawState || undefined, reason: outcome.reason }))
+    waiter.reject(terminalError(waiter.sandboxId, waiter.predicate, outcome))
   }
 
   private failWaiter(waiter: Waiter, error: Error): void {
@@ -2548,7 +2641,7 @@ export class WaitHub {
     const outcome: WaitOutcome = withReason({ state: sandboxState(raw), rawState: raw, detail }, reason)
     waiter.lastRaw = raw
     waiter.observe?.(outcome)
-    const verdict = evaluate(waiter.predicate, outcome.state)
+    const verdict = evaluate(waiter.predicate, outcome)
     if (verdict !== 'keep') {
       this.settle(waiter, outcome, verdict)
       return
@@ -2865,6 +2958,7 @@ export class WaitHub {
       sock.states.delete(sid)
       sock.rawStates.delete(sid)
       sock.reasons.delete(sid)
+      sock.wakes.delete(sid)
     }
   }
 
@@ -3017,7 +3111,7 @@ export class WaitHub {
             if (answered !== undefined && sock.subscriptions.has(sid) && heldState !== undefined) {
               // An older snapshot still answers the subscribe: the newer
               // state the socket holds is current.
-              this.dispatchState(sock, sid, withReason({ state: heldState, rawState: sock.rawStates.get(sid) ?? '' }, sock.reasons.get(sid)), answered, held, true)
+              this.dispatchState(sock, sid, withWakeFields(withReason({ state: heldState, rawState: sock.rawStates.get(sid) ?? '' }, sock.reasons.get(sid)), sock.wakes.get(sid)), answered, held, true)
             }
             return
           }
@@ -3034,7 +3128,10 @@ export class WaitHub {
           const reason = typeof frame['error'] === 'string' && frame['error'] !== '' ? frame['error'] : undefined
           if (reason === undefined) sock.reasons.delete(sid)
           else sock.reasons.set(sid, reason)
-          this.dispatchState(sock, sid, withReason({ state: decoded, rawState: wireState }, reason), answered, version)
+          const wake = frameWakeFields(frame)
+          if (wake === undefined) sock.wakes.delete(sid)
+          else sock.wakes.set(sid, wake)
+          this.dispatchState(sock, sid, withWakeFields(withReason({ state: decoded, rawState: wireState }, reason), wake), answered, version)
           return
         }
 
@@ -3186,7 +3283,7 @@ export class WaitHub {
         w.lastRaw = outcome.rawState || w.lastRaw
         w.observe?.(outcome)
       }
-      const verdict = evaluate(w.predicate, outcome.state)
+      const verdict = evaluate(w.predicate, outcome, version)
       if (w.confirmSince !== undefined && answered !== undefined && answered >= w.confirmSince) {
         // The snapshot of a subscribe sent since the confirmation began.
         w.confirmSince = undefined
@@ -3287,7 +3384,7 @@ export class WaitHub {
         // Never a floating rejection: the report's remaining waits take it.
         const failure = error instanceof Error ? error : new ConnectionError(String(error), { cause: error })
         for (const w of this.confirmWaiters(confirm)) {
-          if (evaluate(w.predicate, confirm.report.state) === 'reject') this.failWaiter(w, failure)
+          if (evaluate(w.predicate, confirm.report, confirm.version) === 'reject') this.failWaiter(w, failure)
         }
       })
       .finally(() => {
@@ -3297,12 +3394,12 @@ export class WaitHub {
 
   /** Whether a wait still waiting on `confirm` has the report's state as its target: the report was refuted, and only a re-read can show the platform committed it (a commit of a status the stream already shows sends no frame), so the back-off goes on for it. */
   private awaitsReport(confirm: Confirm): boolean {
-    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report.state) === 'resolve')
+    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report, confirm.version) === 'resolve')
   }
 
   /** Whether the report is a target or a terminal state of a wait still waiting on `confirm`: only such a wait needs its re-reads. */
   private concernsAWait(confirm: Confirm): boolean {
-    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report.state) !== 'keep')
+    return this.confirmWaiters(confirm).some((w) => evaluate(w.predicate, confirm.report, confirm.version) !== 'keep')
   }
 
   /** Drop every confirmation of a socket, as dropConfirm does one: the reports they were confirming are pending for no wait any more. */
@@ -3324,7 +3421,7 @@ export class WaitHub {
   /** Mark the waits a report is pending for: they throw it if their budget runs out before the confirming read decides. */
   private cover(confirm: Confirm): void {
     for (const w of this.confirmWaiters(confirm)) {
-      if (evaluate(w.predicate, confirm.report.state) === 'reject') w.pendingReport = confirm.report
+      if (evaluate(w.predicate, confirm.report, confirm.version) === 'reject') w.pendingReport = confirm.report
     }
   }
 
@@ -3588,7 +3685,7 @@ export class WaitHub {
     const report = confirm.report
     for (const w of waiters) {
       confirm.judged.add(w)
-      const verdict = evaluate(w.predicate, report.state)
+      const verdict = evaluate(w.predicate, report, confirm.version)
       if (error instanceof BadRequestError && error.source === 'SDK') {
         // A response that breaks the contract is that error for every wait
         // sharing the read, as for any other response.
@@ -3620,7 +3717,7 @@ export class WaitHub {
       confirm.judged.add(w)
       try {
         w.observe?.(outcome)
-        const reported = evaluate(w.predicate, report.state)
+        const reported = evaluate(w.predicate, report, confirm.version)
         if (reported !== 'reject') {
           // The report was no terminal state for this wait; the read still
           // decides it by the wait's own predicate, as any confirming read
@@ -3628,7 +3725,7 @@ export class WaitHub {
           // (`judge`'s guard). When the report is its target (a repeat of a
           // refuted report), any other read refutes it for this wait too: the
           // re-reads go on, so a commit with no new frame is still seen.
-          const verdict = evaluate(w.predicate, outcome.state)
+          const verdict = evaluate(w.predicate, outcome)
           if (verdict === 'resolve' || (verdict === 'reject' && lagFree(outcome, report))) this.settle(w, outcome, verdict)
           else if (reported === 'resolve') refuted = true
           continue
@@ -3643,8 +3740,10 @@ export class WaitHub {
   }
 
   /** Decide a wait by a confirming read; whether the read refuted the report for it (it waits on). */
-  private judge(w: Waiter, outcome: WaitOutcome, report: WaitOutcome): boolean {
-    const verdict = evaluate(w.predicate, outcome.state)
+  private judge(w: Waiter, read: WaitOutcome, report: WaitOutcome): boolean {
+    // A read shows no frame's `cause`: the report's carries over to the state it confirms.
+    const outcome = report.cause !== undefined && read.cause === undefined && read.rawState === report.rawState ? { ...read, cause: report.cause } : read
+    const verdict = evaluate(w.predicate, outcome)
     if (verdict === 'resolve') {
       this.settle(w, outcome, verdict)
       return false
@@ -4008,6 +4107,7 @@ export class WaitHub {
     sock.states.delete(sandboxId)
     sock.rawStates.delete(sandboxId)
     sock.reasons.delete(sandboxId)
+    sock.wakes.delete(sandboxId)
     sock.versions.delete(sandboxId)
     sock.snapshotPending.delete(sandboxId)
     sock.sentAt.delete(sandboxId)
@@ -4219,6 +4319,7 @@ export class WaitHub {
     sock.states.clear()
     sock.rawStates.clear()
     sock.reasons.clear()
+    sock.wakes.clear()
     sock.versions.clear()
     sock.snapshotPending.clear()
     sock.sentAt.clear()

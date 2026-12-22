@@ -379,6 +379,45 @@ export class SandboxTerminalStateError extends ConflictError {
   }
 }
 
+/** Options of `QueueTimeoutError`: those of `SandboxTerminalStateError` plus the deadline that passed. */
+export interface QueueTimeoutErrorOptions extends SandboxTerminalStateErrorOptions {
+  /** The queue deadline that passed (RFC 3339, as the server sent it), when the SDK knows it. */
+  readonly timeoutAt?: string
+}
+
+/**
+ * The sandbox waited for capacity until its queue deadline and was not
+ * placed. A {@link SandboxTerminalStateError} (409, `CONFLICT`, source `SDK`),
+ * so a `catch` of that class keeps catching it; `instanceof DaytonaTimeoutError`
+ * (the root client's timeout class) is also true. Catch it to retry later or
+ * in another region.
+ *
+ * - A create (`operation: 'create'`) that was never placed before its
+ *   `createTimeoutSeconds`: the sandbox stays readable as `error` (wire
+ *   `failed`, `reason: 'queue_timed_out'`) until it is deleted or expires.
+ *   Retrying with the same idempotency key within an hour returns the same
+ *   timed-out sandbox and throws again: retry with a new key, or delete it
+ *   first.
+ * - A start, resume or restart (`operation` names it) that no runner took
+ *   before its `queueTimeoutSeconds`: the sandbox is back at rest (`stopped`,
+ *   or `paused` after a resume) with its data intact, and a new call starts it
+ *   again.
+ *
+ * `timeoutAt` is the deadline that passed, when the SDK knows it.
+ */
+export class QueueTimeoutError extends SandboxTerminalStateError {
+  public readonly timeoutAt?: string
+
+  constructor(sandboxId: string, state: SandboxState, options?: QueueTimeoutErrorOptions) {
+    const { timeoutAt, ...rest } = errorOptions(options, ['rawState', 'reason', 'operation', 'timeoutAt']) ?? {}
+    super(sandboxId, state, rest)
+    this.message = this.operation === undefined || this.operation === 'create'
+      ? `create of sandbox ${sandboxId} timed out in the queue (queue_timed_out)`
+      : `${this.operation} of sandbox ${sandboxId} timed out in the queue; the sandbox is ${state}`
+    this.timeoutAt = timeoutAt || undefined
+  }
+}
+
 /**
  * `sandbox.docker.waitUntilReady()` saw Docker Engine settle in a state that
  * will not become `ready` in this boot (`failed`, `not_present`, `disabled`,
@@ -429,6 +468,12 @@ export class RateLimitError extends DaytonaError {}
  * matching; `limit` is the limit's stable machine name (e.g. `max_concurrent_sandboxes`)
  * and `current`/`max` are the counts the refusal was computed from.
  * Fields are `undefined` when a body omits or malforms them.
+ *
+ * On a create, today `limit` names the running quota. Once queueing of
+ * above-quota work is enabled, a create beyond the running quota waits in
+ * the queue instead, and the refusal comes only when the queued backlog is
+ * full too (`limit === 'max_queued_vms'`): do not build on it firing at the
+ * running quota. It is never retried by the SDK.
  */
 export class LimitExceededError extends RateLimitError {
   /** `code` defaults to `LIMIT_EXCEEDED`. */
@@ -598,6 +643,8 @@ export class ImageBuildFailedError extends ConflictError {
 /** {@link ImageBuildTimeoutError}'s options: the common ones plus the still-building image. */
 export interface ImageBuildTimeoutErrorOptions extends ErrorOptions {
   readonly imageId?: string
+  /** `'queue_timed_out'` when the server failed the build because no builder took it in time. */
+  readonly reason?: string
 }
 
 /**
@@ -606,14 +653,21 @@ export interface ImageBuildTimeoutErrorOptions extends ErrorOptions {
  * `SDK`. The build keeps running on the server; `imageId` names the image, so
  * it can be followed (`images.followBuildLogs`), waited on
  * (`images.get(id, { wait: 'ready' })`) or deleted.
+ *
+ * With `reason: 'queue_timed_out'` the server itself gave up: no builder took
+ * the build before its `createTimeoutSeconds`, and the image is `failed`.
+ * Retry later, or in another region.
  */
 export class ImageBuildTimeoutError extends RequestTimeoutError {
   public readonly imageId?: string
+  /** Why the build timed out on the server (`'queue_timed_out'`); undefined for the caller's own budget running out. */
+  public readonly reason?: string
 
   constructor(message: string, options?: ImageBuildTimeoutErrorOptions) {
-    const { imageId, ...rest } = errorOptions(options, ['imageId']) ?? {}
+    const { imageId, reason, ...rest } = errorOptions(options, ['imageId', 'reason']) ?? {}
     super(message, rest)
     this.imageId = imageId
+    this.reason = reason || undefined
   }
 }
 export class ImageClassMismatchError extends ConflictError {}
@@ -1203,7 +1257,7 @@ registerErrorClasses(RootDaytonaBadRequestError, [BadRequestError])
 registerErrorClasses(RootDaytonaAuthenticationError, [AuthenticationError])
 registerErrorClasses(RootDaytonaForbiddenError, [ForbiddenError])
 registerErrorClasses(RootDaytonaNotFoundError, [NotFoundError])
-registerErrorClasses(RootDaytonaTimeoutError, [RequestTimeoutError, ClientTimeoutError])
+registerErrorClasses(RootDaytonaTimeoutError, [RequestTimeoutError, ClientTimeoutError, QueueTimeoutError])
 registerErrorClasses(RootDaytonaConflictError, [ConflictError])
 registerErrorClasses(RootDaytonaGoneError, [GoneError])
 registerErrorClasses(RootDaytonaUnprocessableEntityError, [UnprocessableEntityError])
@@ -1224,6 +1278,7 @@ for (const [key, errorClass] of [
   ['ConflictError', ConflictError],
   ['DockerWaitTimeoutError', DockerWaitTimeoutError],
   ['SandboxTerminalStateError', SandboxTerminalStateError],
+  ['QueueTimeoutError', QueueTimeoutError],
   ['DockerNotReadyError', DockerNotReadyError],
   ['PreconditionFailedError', PreconditionFailedError],
   ['SecretAlreadyExistsError', SecretAlreadyExistsError],

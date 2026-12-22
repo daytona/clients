@@ -33,8 +33,10 @@ import { systemMetricsFromWire } from './toolboxModels.js'
 import { ReadRetry } from './readRetry.js'
 import { isRfc3339 } from './rfc3339.js'
 import type * as api from './gen/api-types.js'
+import { SandboxLastError as API_SANDBOX_LAST_ERRORS } from './gen/api-enums.js'
+import { knownOrUnknown } from './knownValue.js'
 import { retrySandboxTransition } from './sandboxTransitionRetry.js'
-import { SandboxCapacityBudget } from './sandboxCapacityRetry.js'
+import { queueTimeoutSeconds as checkedQueueTimeoutSeconds } from './clientCreateOptions.js'
 import type * as toolbox from './gen/toolbox-types.js'
 import {
   assertLifecycleClassSupport,
@@ -46,7 +48,7 @@ import {
   lifecycleBody,
   parseSandboxLifecycle,
 } from './http.js'
-import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
+import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, QueueTimeoutError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
 import { eventDestinationFromHeaders, refuseUnreadableId } from './events.js'
 import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, idempotencyKeyText, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
@@ -57,7 +59,7 @@ import { deepFrozen } from './frozen.js'
 import { assertSandboxResponse, isSandboxInfo, metadataFromInfo, metadataFromSandbox, parseLabels, sandboxHandleJSON } from './sandboxMetadata.js'
 import type { SandboxMetadata } from './sandboxMetadata.js'
 import { SandboxAuth, rfc3339EpochMs } from './sandboxAuth.js'
-import { PAUSE_TERMINAL_STATES, RESTART_IN_PLACE_STATUS, RESTART_LEFT_STARTED_STATES, RESTART_PROBE_INTERVAL_MS, RESTART_PROBE_TIMEOUT_MS, RESTART_START_STATES, RESTART_START_TERMINAL_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState, waitTimedOut } from './sandboxWait.js'
+import { PAUSE_TERMINAL_STATES, RESTART_IN_PLACE_STATUS, wakeTimedOut, RESTART_LEFT_STARTED_STATES, RESTART_PROBE_INTERVAL_MS, RESTART_PROBE_TIMEOUT_MS, RESTART_START_STATES, RESTART_START_TERMINAL_STATES, RESUME_TERMINAL_STATES, WAIT_FOR_STATE_SLICE_MS, waitForSandboxState, waitQueryState, waitTimedOut } from './sandboxWait.js'
 import type { EngineWaitState } from './sandboxWait.js'
 import type { SandboxStateWaitOptions } from './sandboxWait.js'
 import type {
@@ -66,6 +68,8 @@ import type {
   InterpreterRunOptions,
   LifecyclePolicyOptions,
   LifecycleWaitOptions,
+  WakeOptions,
+  SandboxLastError,
   ForkOptions,
   GpuType,
   NetworkPolicyInfo,
@@ -121,6 +125,27 @@ export interface UpdateEnvOptions {
 }
 
 const LIFECYCLE_WAIT_KEYS = optionKeys<LifecycleWaitOptions>()({ timeoutSeconds: true })
+const WAKE_KEYS = optionKeys<WakeOptions>()({ timeoutSeconds: true, queueTimeoutSeconds: true })
+
+/** What an accepted start, resume or restart answered beyond `{ id, status }`; a field that is absent or malformed is unknown. */
+interface WakeAccepted {
+  readonly version?: number
+  readonly startPending?: boolean
+  readonly startTimeoutAt?: string
+}
+
+function wakeAccepted(data: unknown): WakeAccepted {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return {}
+  const body = data as Record<string, unknown>
+  const version = body['version']
+  const startPending = body['start_pending']
+  const startTimeoutAt = body['start_timeout_at']
+  return {
+    version: typeof version === 'number' && Number.isSafeInteger(version) && version >= 0 ? version : undefined,
+    startPending: typeof startPending === 'boolean' ? startPending : undefined,
+    startTimeoutAt: typeof startTimeoutAt === 'string' && isRfc3339(startTimeoutAt) ? startTimeoutAt : undefined,
+  }
+}
 const WAIT_KEYS = optionKeys<WaitOptions>()({ until: true, timeoutSeconds: true })
 const FORK_KEYS = optionKeys<ForkOptions>()({ name: true, memory: true, waitSeconds: true, autoDelete: true, idempotencyKey: true })
 // Only the id: the fork exists once it came back, as for a create. A missing
@@ -478,6 +503,30 @@ export class Sandbox {
    * (`search()`), which omit it; `refreshData()` reads it.
    */
   public get reservationId(): string | undefined { return this.observed.reservationId }
+  /**
+   * Whether a start, resume or restart the sandbox accepted has not reached
+   * `started` yet (it may be waiting for capacity); `false` when no read or
+   * event has said. `stop()` cancels the pending start.
+   */
+  public get startPending(): boolean { return this.observed.startPending === true }
+  /**
+   * Why the last accepted start, resume or restart ended without running the
+   * sandbox: `'QUEUE_TIMEOUT'` when no runner took it before its queue
+   * deadline (`'unknown'` for a value this SDK does not know; the wire value
+   * is on `rawLastError`). Undefined when there is none; a new start clears it.
+   */
+  public get lastError(): SandboxLastError | undefined {
+    const raw = this.observed.lastError
+    return raw === undefined ? undefined : knownOrUnknown(raw, API_SANDBOX_LAST_ERRORS)
+  }
+  /** The `last_error` the API reported, verbatim; see `lastError`. */
+  public get rawLastError(): string | undefined { return this.observed.lastError }
+  /**
+   * When the pending start, resume or restart stops waiting for capacity (RFC
+   * 3339, the server's string verbatim); undefined when none is pending or no
+   * read or start response has reported it.
+   */
+  public get startTimeoutAt(): string | undefined { return this.observed.startTimeoutAt }
   /** The sandbox-scoped bearer currently used: from create, a caller override, or minting.
    * Undefined until known; never serialized. */
   public get accessToken(): string | undefined { return this.auth.accessToken }
@@ -780,6 +829,13 @@ export class Sandbox {
     // omitted it keeps the handle's.
     if ('error' in sandbox) merged['error'] = fresh.error
     else merged['error'] = this.observed.error
+    // The wake fields describe one start together: an item that carries
+    // `start_pending` replaces all three, its nulls clearing the handle's.
+    if (sandbox.start_pending !== undefined) {
+      merged['startPending'] = fresh.startPending
+      merged['lastError'] = fresh.lastError
+      merged['startTimeoutAt'] = fresh.startTimeoutAt
+    }
     // SAFETY: built from the handle's own metadata and a parsed one, key by key.
     this.observed = merged as unknown as SandboxMetadata
     this.refreshToolbox(sandbox)
@@ -892,7 +948,8 @@ export class Sandbox {
     return this.auth.createAccessToken(options)
   }
 
-  private async waitForState(states: readonly EngineWaitState[], options: SandboxStateWaitOptions = {}): Promise<void> {
+  /** `startTimeoutAt` is the queue deadline the accepted wake answered with, which a `QueueTimeoutError` names. */
+  private async waitForState(states: readonly EngineWaitState[], options: SandboxStateWaitOptions = {}, startTimeoutAt?: string): Promise<void> {
     this.httpOptions?.ensureOpen?.()
     try {
       await waitForSandboxState({
@@ -901,7 +958,14 @@ export class Sandbox {
         hub: this._hub,
         read: async (timeoutMs, wait, requestDeadline, exact) => {
           await this.refreshDataWithin(timeoutMs, wait, requestDeadline, exact)
-          return { state: this.state ?? 'unknown', rawState: this.rawState ?? '', reason: this.error }
+          return {
+            state: this.state ?? 'unknown',
+            rawState: this.rawState ?? '',
+            reason: this.error,
+            startPending: this.observed.startPending,
+            lastError: this.observed.lastError,
+            version: this.observed.version,
+          }
         },
         current: () => ({ state: this.state ?? 'unknown', rawState: this.rawState ?? '', reason: this.error }),
         observe: (outcome) => {
@@ -911,6 +975,11 @@ export class Sandbox {
           // The observation's error message, verbatim: none means the sandbox
           // has none, so it clears the handle's.
           this.observed.error = outcome.reason
+          // A frame carries the wake fields only when the server sends them.
+          const startPending = outcome.startPending ?? (outcome.state === 'started' ? false : undefined)
+          if (startPending !== undefined) this.observed.startPending = startPending
+          if (startPending === false) this.observed.startTimeoutAt = undefined
+          if (outcome.lastError !== undefined) this.observed.lastError = outcome.lastError
         },
         adopt: (detail) => { this.adoptBatchItem(detail) },
         adoptRead: (detail) => { this.adoptRead(detail) },
@@ -919,10 +988,37 @@ export class Sandbox {
       }, states, options)
     } catch (error) {
       const operation = options.operation
+      if (error instanceof QueueTimeoutError) {
+        this.observed.startPending = false
+        this.observed.startTimeoutAt = undefined
+        this.observed.lastError ??= 'QUEUE_TIMEOUT'
+        throw new QueueTimeoutError(this.id, error.state, { rawState: error.rawState, reason: error.reason, operation: error.operation ?? operation, timeoutAt: error.timeoutAt ?? startTimeoutAt })
+      }
       // Built anew: the events hub can hand one error to several waits.
       if (operation === undefined || !(error instanceof SandboxTerminalStateError) || error.operation !== undefined) throw error
       throw new SandboxTerminalStateError(this.id, error.state, { rawState: error.rawState, reason: error.reason, operation })
     }
+  }
+
+  /**
+   * POST a start, resume or restart, with `{ queue_timeout_seconds }` only
+   * when the caller passed it, and take what the answer says about the wake.
+   */
+  private async postWake(verb: 'start' | 'resume' | 'restart', queueTimeoutSeconds: number | undefined): Promise<{ readonly data: unknown; readonly accepted: WakeAccepted }> {
+    // SAFETY: the callers checked `this.api`.
+    const http = this.api as AxiosInstance
+    const id = strictUriEncode(this.id)
+    const path = verb === 'start' ? `/sandboxes/${id}/start` : verb === 'resume' ? `/sandboxes/${id}/resume` : `/sandboxes/${id}/restart`
+    const r = queueTimeoutSeconds === undefined ? await http.post(path) : await http.post(path, { queue_timeout_seconds: queueTimeoutSeconds })
+    this.learnEventDestination(eventDestinationFromHeaders(r.headers))
+    const accepted = wakeAccepted(r.data)
+    if (accepted.version !== undefined) {
+      // A wake the server versioned clears the last one's outcome.
+      this.observed.startPending = accepted.startPending ?? true
+      this.observed.startTimeoutAt = accepted.startTimeoutAt
+      this.observed.lastError = undefined
+    }
+    return { data: r.data, accepted }
   }
 
   /**
@@ -931,20 +1027,31 @@ export class Sandbox {
    * use `resume()` instead to preserve them.
    * Sends a start request immediately, without first reading the sandbox,
    * regardless of cached state. The API decides whether a running or
-   * transitioning sandbox can start; its typed refusal propagates unchanged.
-   * HTTP 503 (any code) and 429 except `LIMIT_EXCEEDED` retry within
-   * `timeoutSeconds` (default 60). Zero or above the timer maximum leaves
-   * both retries and readiness unlimited. Only refused attempts and retry
-   * pauses reduce the readiness budget; the accepted POST's duration does not.
-   * A body/header retry hint wins; otherwise pauses double from 1 to at most
-   * 10 seconds. Other errors propagate. An admitted POST keeps its normal
-   * request deadline and actual outcome even when the budget expires.
+   * transitioning sandbox can start; its typed refusal propagates unchanged,
+   * unretried: a `ServiceUnavailableError` (503) or `RateLimitError` (429)
+   * carries the server's retry hint, and the caller decides when to try again.
+   *
+   * An accepted start waits on the platform for capacity, up to
+   * `queueTimeoutSeconds` (sent only when passed; the server's default is one
+   * day, capped by the deployment). When no runner takes it in time the call
+   * throws `QueueTimeoutError` (`operation: 'start'`, `timeoutAt` the
+   * deadline) and the sandbox is `stopped` again with its data intact. While
+   * the start is pending, `stop()` cancels it. `timeoutSeconds` (default 60;
+   * `0`, or a value above about 24.8 days, = no deadline) is only this call's
+   * wait: when it runs out first the call throws `RequestTimeoutError` (`sandbox
+   * <id> is still waiting to start; it will start when capacity frees up, or
+   * call stop() to cancel`), and the start goes on server-side. Closing the
+   * client or abandoning the call never cancels it.
+   *
    * The wait after acceptance is the wait every call makes (the README's "How
-   * waits work"), with one difference: a `started` the events stream already
-   * held before the request may predate it, so it ends the wait only once the
-   * snapshot of a fresh subscribe (or a live event) shows it. A fresh target
-   * event needs no read except on macOS. A sandbox that stays `stopped` or
-   * `paused` (a start the platform did not carry out) runs the budget out.
+   * waits work"), with one difference: a state the events stream held from
+   * before the accepted start decides nothing. A fresh target event needs no
+   * read except on macOS. A sandbox back at rest with no start pending (a start
+   * that ended without running it for another reason) throws
+   * `SandboxTerminalStateError` with the sandbox's error. With a server that
+   * does not version its answer, a `started` the stream already held ends the
+   * wait only once the snapshot of a fresh subscribe (or a live event) shows
+   * it, and a sandbox that stays `stopped` or `paused` runs the budget out.
    *
    * A stopped or paused macOS sandbox starts with its disk and size on any Mac of the
    * organization (the handle reads the sandbox once more after the events
@@ -963,18 +1070,25 @@ export class Sandbox {
    * organization's Mac reservation limit, `AUTO_RESERVE_LIMIT_REACHED`,
    * `NO_MAC_AVAILABLE`, `INSUFFICIENT_BALANCE` or `CHARGE_FAILED`.
    */
-  public async start(options: LifecycleWaitOptions = {}): Promise<void> {
-    assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
+  public async start(options: WakeOptions = {}): Promise<void> {
+    assertKnownOptions('WakeOptions', options, WAKE_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
+    const queueTimeoutSeconds = checkedQueueTimeoutSeconds(options.queueTimeoutSeconds)
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     refuseUnreadableId(this.id)
-    const budget = new SandboxCapacityBudget(timeoutSeconds)
-    const http = this.api
-    const r = await budget.submit(http, () => http.post(`/sandboxes/${strictUriEncode(this.id)}/start`))
-    this.learnEventDestination(eventDestinationFromHeaders(r.headers))
+    const { accepted } = await this.postWake('start', queueTimeoutSeconds)
+    // The budget counts from acceptance.
+    const deadline = waitDeadline(timeoutSeconds)
     // A macOS start can change the boot mode and the reservation: one read
     // after the events report fills them in.
-    await this.waitForState(['started'], { timeoutSeconds: budget.remainingSeconds(), deadline: budget.deadline, confirmHeld: true, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'start' })
+    await this.waitForState(['started'], {
+      timeoutSeconds,
+      deadline,
+      confirmHeld: true,
+      readAfterTarget: () => this.sandboxClass === 'macos',
+      operation: 'start',
+      wake: accepted.version === undefined ? undefined : { fence: accepted.version },
+    }, accepted.startTimeoutAt)
   }
 
   /**
@@ -983,6 +1097,12 @@ export class Sandbox {
    * `SandboxNotRunningError` (409, `SANDBOX_NOT_RUNNING`); `start()` it first.
    * Stop requires persistence and is unavailable on GPU. Disk survives
    * stop/start; memory and running processes do not. The API decides support.
+   *
+   * Stop also cancels a start, resume or restart that is still pending
+   * (waiting for capacity): the sandbox returns to its resting state
+   * (`stopped`, or `paused` for a pending resume) with its data kept.
+   * Closing the client, abandoning a call or timing out its wait never
+   * cancels anything server-side; `stop()` is the way to.
    */
   public async stop(options: LifecycleWaitOptions = {}): Promise<void> {
     assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
@@ -1018,10 +1138,13 @@ export class Sandbox {
   /**
    * Resume a paused sandbox with its saved memory and running processes, and
    * wait until it is started. Unlike `start()`, this does not cold boot from disk.
-   * Capacity refusals retry with the same policy as {@link start}: refused
-   * attempts and pauses reduce readiness, 0 leaves both retries and readiness
-   * unlimited, and an admitted POST is not cancelled when the budget expires.
-   * A return to stopped means the resume failed; this then throws
+   * The resume waits for capacity on the platform as {@link start} describes:
+   * `queueTimeoutSeconds` bounds that wait (server default one day), a resume
+   * no runner took in time throws `QueueTimeoutError` (`operation: 'resume'`)
+   * with the sandbox `paused` again and its memory kept, `stop()` cancels a
+   * pending resume, and a `timeoutSeconds` that runs out first throws
+   * `RequestTimeoutError` while the resume goes on server-side. Refusals are
+   * not retried. A return to stopped means the resume failed; this then throws
    * `SandboxTerminalStateError`. A macOS sandbox is read once more after the
    * events stream reports `started`, while budget remains, for its boot mode
    * and reservation; a failed read keeps the observed success. Other fields,
@@ -1041,18 +1164,24 @@ export class Sandbox {
    * `ProjectBudgetExceededError`, and a resume the platform cannot take now
    * `ServiceUnavailableError`.
    */
-  public async resume(options: LifecycleWaitOptions = {}): Promise<void> {
-    assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
+  public async resume(options: WakeOptions = {}): Promise<void> {
+    assertKnownOptions('WakeOptions', options, WAKE_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
+    const queueTimeoutSeconds = checkedQueueTimeoutSeconds(options.queueTimeoutSeconds)
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     refuseUnreadableId(this.id)
-    const budget = new SandboxCapacityBudget(timeoutSeconds)
-    const http = this.api
-    const r = await budget.submit(http, () => http.post(`/sandboxes/${strictUriEncode(this.id)}/resume`))
-    this.learnEventDestination(eventDestinationFromHeaders(r.headers))
+    const { accepted } = await this.postWake('resume', queueTimeoutSeconds)
+    const deadline = waitDeadline(timeoutSeconds)
     // Asked when the events report arrives: a handle built from an id alone
     // learns its class only from a read during the wait.
-    await this.waitForState(['started'], { timeoutSeconds: budget.remainingSeconds(), deadline: budget.deadline, terminalStates: RESUME_TERMINAL_STATES, readAfterTarget: () => this.sandboxClass === 'macos', operation: 'resume' })
+    await this.waitForState(['started'], {
+      timeoutSeconds,
+      deadline,
+      terminalStates: RESUME_TERMINAL_STATES,
+      readAfterTarget: () => this.sandboxClass === 'macos',
+      operation: 'resume',
+      wake: accepted.version === undefined ? undefined : { fence: accepted.version },
+    }, accepted.startTimeoutAt)
   }
 
   /**
@@ -1068,6 +1197,16 @@ export class Sandbox {
    * counted from the restart's acceptance (default 60; `0`, or a value above
    * about 24.8 days, = no deadline); there is no option to return without
    * waiting.
+   *
+   * The start after the stop waits for capacity on the platform as
+   * {@link start} describes: `queueTimeoutSeconds` bounds that wait (server
+   * default one day), a start no runner took in time throws
+   * `QueueTimeoutError` (`operation: 'restart'`) with the sandbox `stopped`
+   * and its disk kept, `stop()` cancels the pending start, and a
+   * `timeoutSeconds` that runs out first throws `RequestTimeoutError` while the
+   * restart goes on server-side. When the server versions its answer, the
+   * wait is one wait for `started` that ignores every state from before the
+   * restart; the steps below describe the wait with a server that does not.
    *
    * The API's answer says which restart it is: `running` for a reboot in
    * place, `stopping` (or any other status) for a stop and a start. For a
@@ -1129,18 +1268,25 @@ export class Sandbox {
    * `status` string throws `BadRequestError` (source `SDK`) with nothing
    * waited for.
    */
-  public async restart(options: LifecycleWaitOptions = {}): Promise<void> {
-    assertKnownOptions('LifecycleWaitOptions', options, LIFECYCLE_WAIT_KEYS)
+  public async restart(options: WakeOptions = {}): Promise<void> {
+    assertKnownOptions('WakeOptions', options, WAKE_KEYS)
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
+    const queueTimeoutSeconds = checkedQueueTimeoutSeconds(options.queueTimeoutSeconds)
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     refuseUnreadableId(this.id)
-    const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/restart`)
-    this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-    const { status } = checkResponse<{ status: string }>(r.data, RESTART_ACCEPTED, 'restart')
+    const { data, accepted } = await this.postWake('restart', queueTimeoutSeconds)
+    const { status } = checkResponse<{ status: string }>(data, RESTART_ACCEPTED, 'restart')
     // The budget counts from acceptance, as for the other lifecycle verbs.
     const deadline = waitDeadline(timeoutSeconds)
     if (status === RESTART_IN_PLACE_STATUS) {
       await this.awaitRebootedToolbox(deadline)
+      return
+    }
+    if (accepted.version !== undefined) {
+      // Every state from before the restart, its `started` included, is
+      // older than the answer's version; the start is pending from acceptance.
+      if (deadline !== undefined && deadline <= Date.now()) throw wakeTimedOut(this.id)
+      await this.waitForState(['started'], { timeoutSeconds, deadline, confirmHeld: true, operation: 'restart', wake: { fence: accepted.version } }, accepted.startTimeoutAt)
       return
     }
     const remainingSeconds = (): number => {
@@ -1370,7 +1516,10 @@ export class Sandbox {
   }
 
   /**
-   * Delete the sandbox and wait until destroyed (or no longer found). An
+   * Delete the sandbox and wait until destroyed (or no longer found). Delete
+   * also cancels a create that is still queued or booting, and deletes the
+   * sandbox and its data even while a start or resume is pending (use
+   * `stop()` to cancel only the pending start). An
    * `error` state throws {@link SandboxTerminalStateError}; one the events hub
    * reports is confirmed with one read first while the wait has budget left,
    * and a confirming read, plain or batched, that refutes it leaves the wait

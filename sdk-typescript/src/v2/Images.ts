@@ -24,7 +24,7 @@ import { acknowledgedId } from './responseFields.js'
 import type { HttpTransportConfig } from './http.js'
 import type * as api from './gen/api-types.js'
 import type { BuildImageOptions, ImageBuild, ListImageBuildsOptions, ListResult } from './types.js'
-import { ImageBuildFailedError, RequestTimeoutError } from './errors/DaytonaError.js'
+import { ImageBuildFailedError, ImageBuildTimeoutError, RequestTimeoutError } from './errors/DaytonaError.js'
 import { MAX_TIMER_DELAY_MS, assertKnownOptions, badRequest, optionalSeconds, optionKeys, snapshotOptions, waitDeadline } from './options.js'
 import { getArtifact } from './artifactOptions.js'
 import { ReadRetry } from './readRetry.js'
@@ -58,7 +58,19 @@ export interface ImagePullOptions extends BuildImageOptions {
   readonly timeoutSeconds?: number
 }
 
-const BUILD_IMAGE_OPTION_KEYS = optionKeys<BuildImageOptions>()({ name: true, idleExpirySeconds: true, region: true, cpuArch: true })
+const BUILD_IMAGE_OPTION_KEYS = optionKeys<BuildImageOptions>()({ name: true, idleExpirySeconds: true, region: true, cpuArch: true, createTimeoutSeconds: true })
+
+/** The `error` of an image build the server failed because no builder took it in time. */
+const BUILD_QUEUE_TIMED_OUT = 'queue_timed_out'
+
+/** An image the server failed: a build no builder took in time is a timeout, any other failure the build's. */
+export function imageFailedError(image: Image, afterCreate: boolean): ImageBuildFailedError | ImageBuildTimeoutError {
+  if (image.error === BUILD_QUEUE_TIMED_OUT) {
+    const message = `image build of ${image.id} timed out waiting for a builder (queue_timed_out)${afterCreate ? '; no sandbox was created' : ''}`
+    return new ImageBuildTimeoutError(message, { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK', imageId: image.id, reason: BUILD_QUEUE_TIMED_OUT })
+  }
+  return new ImageBuildFailedError(image.error ?? `image ${image.id} build failed`, { statusCode: 409, code: 'IMAGE_BUILD_FAILED', source: 'SDK', imageId: image.id, buildError: image.error ?? undefined })
+}
 export type BuildFromContextOptions = BuildImageOptions & {
   /** The Dockerfile's path inside the archive (default `Dockerfile`). */
   readonly dockerfile?: string
@@ -377,6 +389,7 @@ export class ImagesService {
         image = new Image(INTERNAL, data)
       }
       if (image.status === 'failed' || image.status === 'error') {
+        if (image.error === BUILD_QUEUE_TIMED_OUT) throw imageFailedError(image, false)
         throw new ImageBuildFailedError(image.error ?? `image pull ${image.id} failed`, { statusCode: 409, code: 'IMAGE_BUILD_FAILED', source: 'SDK', imageId: image.id, buildError: image.error ?? undefined })
       }
       return image

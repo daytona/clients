@@ -319,3 +319,19 @@ export function waitDeadline(seconds: number | undefined, now: number = Date.now
 export function boundedTimerDelay(timeoutMs: number): number {
   return Number.isFinite(timeoutMs) && timeoutMs > 0 && timeoutMs <= MAX_TIMER_DELAY_MS ? timeoutMs : 0
 }
+
+/**
+ * A server-side queue budget in seconds (`createTimeoutSeconds`,
+ * `queueTimeoutSeconds`): `-1` for the server maximum or a whole number of
+ * seconds; `undefined` or `null` leaves the server's default. `0` is passed
+ * through for the server to judge. @internal
+ */
+export function serverQueueSeconds(name: string, seconds: unknown): number | undefined {
+  // `null` is Python's `None`: the server's default.
+  if (seconds === undefined || seconds === null) return undefined
+  // The server's own budget (an int64 on the wire) that both SDKs carry exactly.
+  if (typeof seconds !== 'number' || !Number.isSafeInteger(seconds) || seconds < -1) {
+    throw badRequest(`${name} must be an integer from -1 (the server maximum) to 9007199254740991`)
+  }
+  return seconds
+}
