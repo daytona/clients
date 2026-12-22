@@ -13,23 +13,38 @@ import (
 // other waits join a batch: batch-wait items omit the wake fields
 // (start_pending, last_error), so a batched read never sees the queue give
 // up. The answers reach the member's results as a batch's do, spaced as a
-// wait's polls; once stops after one read. The member's stop ends the reads.
+// wait's polls; once stops after one read. A failed read is retried as a
+// wait's reads are (waitReadRetry.missed: after the backoff or the server's
+// RetryAfter, whichever is longer), and the reads stop after any other
+// failure, which the wait returns (readFailed). The member's stop ends the
+// reads.
 func (w *sandboxWait) plainReads(ctx context.Context, once bool) *batchMember {
 	readCtx, cancel := context.WithCancel(ctx)
 	member := &batchMember{id: w.sandbox.id, results: make(chan *batchResult, 1), once: once, stop: cancel}
 	go func() {
 		var spacing pollSpacing
+		var retry waitReadRetry
 		for readCtx.Err() == nil && waitRemaining(w.deadline) != 0 {
 			started := time.Now()
 			read := w.fetch(readCtx, waitReadOptions{deadline: w.deadline, longPoll: !once})
 			if readCtx.Err() != nil {
 				return
 			}
-			deliver(member, plainResult(read))
+			result := plainResult(read)
+			deliver(member, result)
 			if once {
 				return
 			}
-			sleepContext(readCtx, spacing.observe(read.detail.info.RawState, time.Since(started)))
+			pause := spacing.observe(read.detail.info.RawState, time.Since(started))
+			if result.err != nil {
+				if !retry.missed(result.err) {
+					return
+				}
+				pause = retry.remaining()
+			} else {
+				retry.succeeded()
+			}
+			sleepContext(readCtx, pause)
 		}
 	}()
 	return member
@@ -42,7 +57,7 @@ func plainResult(read waitReadResult) *batchResult {
 	case errors.Is(read.err, ErrNotFound):
 		return &batchResult{}
 	case read.err != nil:
-		return &batchResult{err: read.err}
+		return &batchResult{err: read.err, plain: true}
 	default:
 		return &batchResult{detail: read.detail, found: true, plain: true}
 	}

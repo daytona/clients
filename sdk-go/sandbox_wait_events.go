@@ -651,8 +651,15 @@ func (o *waitObserver) checkResubscribeSent() {
 }
 
 // readFailed handles a batch request that failed for this member.
-func (o *waitObserver) readFailed(ctx context.Context, err error) (bool, error) {
-	if o.once && batchReadRetryable(err) && !batchFailureDecisive(err) {
+func (o *waitObserver) readFailed(ctx context.Context, err error, plain bool) (bool, error) {
+	// A batch-wait request's every 429 is transient (batchReadRetryable).
+	transient := batchReadRetryable
+	if plain {
+		// A plain read of the sandbox (plainReads): a 429 naming
+		// LIMIT_EXCEEDED is final there.
+		transient = readRetryable
+	}
+	if o.once && transient(err) && !batchFailureDecisive(err) {
 		// The final check's one read is not retried: a transient failure
 		// leaves the wait to run out, with it as the cause. Any other failure
 		// ends the wait with that error, never as a not-found.
@@ -663,7 +670,7 @@ func (o *waitObserver) readFailed(ctx context.Context, err error) (bool, error) 
 	if stopped := o.w.check(ctx); stopped != nil {
 		return true, stopped
 	}
-	if !o.retry.missedBatch(err) {
+	if !o.retry.missedIf(err, transient) {
 		return true, err
 	}
 	return false, nil
@@ -685,7 +692,7 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 		return true, err
 	}
 	if result.err != nil {
-		return o.readFailed(ctx, result.err)
+		return o.readFailed(ctx, result.err, result.plain)
 	}
 	if result.unknown {
 		// Some endpoints went unread: the id is read again next round (the

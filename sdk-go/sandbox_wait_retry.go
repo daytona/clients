@@ -23,12 +23,6 @@ func (r *waitReadRetry) missed(err error) bool {
 	return r.missedIf(err, readRetryable)
 }
 
-// missedBatch is missed for a batch-wait request, whose every 429 is
-// transient (batchReadRetryable).
-func (r *waitReadRetry) missedBatch(err error) bool {
-	return r.missedIf(err, batchReadRetryable)
-}
-
 func (r *waitReadRetry) missedIf(err error, transient func(error) bool) bool {
 	// A request's timeout can precede the wait deadline. The caller checks the
 	// actual wait/context deadline before classifying that read as retryable.

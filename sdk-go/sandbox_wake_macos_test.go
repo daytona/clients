@@ -200,7 +200,7 @@ func TestStart_whenFenced_stillHoldsItsReads(t *testing.T) {
 func TestWake_whenFencedWithoutADecidingSocket_readsTheWholeSandboxNotABatch(t *testing.T) {
 	sources := map[string]sandboxStateSource{"events off": nil, "socket reading": readingSource{}}
 	for sourceName, source := range sources {
-		for _, wake := range wakeActions()[:2] {
+		for _, wake := range wakeActions() {
 			t.Run(sourceName+"/"+wake.action, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
 					// Given a fenced wake no socket decides, whose sandbox the

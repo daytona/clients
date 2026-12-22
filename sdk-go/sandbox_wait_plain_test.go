@@ -1,0 +1,91 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package daytona
+
+import (
+	"encoding/json"
+	"net/http"
+	"sync"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// plainWakeSandbox is a fenced start whose events are off, so its sandbox is
+// read with plain reads; the first read is answered by refuse, the later ones
+// with the queue's timeout. It records when each read arrived.
+func plainWakeSandbox(t *testing.T, refuse func(http.ResponseWriter)) (*Sandbox, *[]time.Time) {
+	t.Helper()
+	var mu sync.Mutex
+	var reads []time.Time
+	sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
+			return
+		}
+		assert.Equal(t, "/sandboxes/sbx", r.URL.Path)
+		mu.Lock()
+		reads = append(reads, time.Now())
+		first := len(reads) == 1
+		mu.Unlock()
+		if first {
+			refuse(w)
+			return
+		}
+		writeJSON(t, w, wakeDetail("stopped", 6, map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}))
+	})
+	return sandbox, &reads
+}
+
+func TestWake_whenAPlainReadIsRefusedWithARetryHint_retriesAfterIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a first read refused with a 503 and a three-second hint.
+		sandbox, reads := plainWakeSandbox(t, func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "3")
+			capacityRefusal(t, w, http.StatusServiceUnavailable, CodeServiceUnavailable)
+		})
+		// When
+		err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+		// Then the next read came after the hint and saw the queue's timeout.
+		var queued *QueueTimeoutError
+		require.ErrorAs(t, err, &queued)
+		require.Len(t, *reads, 2)
+		require.Equal(t, 3*time.Second, (*reads)[1].Sub((*reads)[0]))
+	})
+}
+
+func TestWake_whenAPlainReadFailsForGood_endsTheWaitAtOnce(t *testing.T) {
+	for name, test := range map[string]struct {
+		status   int
+		code     string
+		sentinel error
+	}{
+		"limit exceeded": {http.StatusTooManyRequests, CodeLimitExceeded, ErrLimitExceeded},
+		"bad request":    {http.StatusBadRequest, CodeBadRequest, ErrBadRequest},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a first read refused for good.
+				sandbox, reads := plainWakeSandbox(t, func(w http.ResponseWriter) {
+					capacityRefusal(t, w, test.status, test.code)
+				})
+				started := time.Now()
+				// When
+				err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+				// Then
+				require.ErrorIs(t, err, test.sentinel)
+				var detail *Error
+				require.ErrorAs(t, err, &detail)
+				require.Equal(t, test.status, detail.StatusCode)
+				require.Len(t, *reads, 1)
+				require.Zero(t, time.Since(started))
+			})
+		})
+	}
+}
