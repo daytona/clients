@@ -11,7 +11,7 @@ import (
 )
 
 // retrySandboxCapacity retries only definitive capacity refusals of sandbox
-// create, start and resume submissions. The budget admits attempts; it never
+// create submissions. The budget admits attempts; it never
 // cuts short an admitted POST, whose actual outcome must remain observable.
 // The returned retry time excludes the final attempt's duration.
 func (c *Client) retrySandboxCapacity(

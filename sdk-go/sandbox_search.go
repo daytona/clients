@@ -68,7 +68,9 @@ func (c *Client) searchObservations(ctx context.Context, request apiRequest) (sa
 }
 
 // SearchAll traverses Search results lazily. The options are snapshotted at the
-// call; an error is yielded once and terminates iteration.
+// call; an error is yielded once and terminates iteration. As with ListAll,
+// the total scales with the running quota plus up to ten times that in queued
+// sandboxes, plus a day of creates that timed out in the queue.
 func (c *Client) SearchAll(ctx context.Context, opts *SearchSandboxesOptions) iter.Seq2[*Sandbox, error] {
 	options := snapshotSearchOptions(opts)
 	return paginate(ctx, options.Cursor, func(ctx context.Context, cursor string) (*Page[*Sandbox], error) {

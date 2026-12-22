@@ -31,6 +31,7 @@ func (c *Client) installSandboxEvents() {
 			return stateObservation{
 				State: sandboxState(update.Status), RawState: update.Status, Reason: update.Reason, At: update.At,
 				NotFound: update.NotFound, Held: update.Held, Answered: update.Answered, Version: update.Version,
+				Wake: frameWake(update),
 			}
 		},
 	})}

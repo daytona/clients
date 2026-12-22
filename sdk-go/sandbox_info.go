@@ -108,6 +108,22 @@ type SandboxInfo struct {
 	LastActivityAt time.Time
 	// CreateTimeoutAt is the create deadline, or zero when absent.
 	CreateTimeoutAt time.Time
+	// StartPending reports whether a start, resume or restart the sandbox
+	// accepted has not reached started yet (false when not reported). Stop
+	// cancels it. A macOS cold start can wait while stopped with StartPending
+	// true. An events frame that carries it updates it.
+	StartPending bool
+	// LastError is why the last start or resume the sandbox accepted ended
+	// without running it: SandboxLastErrorQueueTimeout when no capacity took
+	// it before StartTimeoutAt. Empty when none is recorded; cleared when the
+	// next start or resume is accepted. An events frame that carries it
+	// updates it.
+	LastError SandboxLastError
+	// RawLastError is the server's last_error verbatim, or empty when none.
+	RawLastError string
+	// StartTimeoutAt is the deadline of the pending start, resume or restart
+	// as of the last read, or zero when none is pending.
+	StartTimeoutAt time.Time
 	// PortMap contains observed port assignments.
 	PortMap   []PortAssignment
 	jsonKnown sandboxJSONKnown

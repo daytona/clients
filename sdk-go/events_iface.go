@@ -25,6 +25,9 @@ type stateObservation struct {
 	Answered time.Time
 	// Version is the frame's version: with RawState, it names one report.
 	Version float64
+	// Wake is what the frame or read says about a pending start, resume or
+	// restart: judged only by a wait that has a wake fence (sandbox_wake.go).
+	Wake wakeObservation
 }
 
 // watch's release is idempotent. A nil channel means no event source is

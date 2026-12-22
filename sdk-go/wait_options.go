@@ -16,6 +16,16 @@ import (
 type LifecycleWaitOptions struct {
 	// Timeout is the completion budget, not the ordinary HTTP request timeout.
 	Timeout time.Duration
+	// QueueTimeout is how long the server lets a Start, Resume or Restart
+	// wait for capacity before it sends the sandbox back to rest (stopped, or
+	// paused for a resume) and the wait returns *QueueTimeoutError. Nil omits
+	// it: the server default is one day, capped by the deployment. WaitForever
+	// selects the deployment's maximum; otherwise use whole seconds (1 to
+	// 86400; 0 is sent and refused by the server). It is sent only when set,
+	// is never derived from Timeout, and a short one (for example 10 to 30
+	// seconds) is the fail-fast choice for callers that fail over to another
+	// region. Stop, Pause and Delete refuse it with ErrBadRequest.
+	QueueTimeout *time.Duration
 }
 
 // WaitOptions selects the state and budget for Sandbox.Wait.
@@ -182,11 +192,22 @@ type sandboxWait struct {
 	lastRead time.Time
 	// spacing paces the single reads that follow a macOS target read.
 	spacing pollSpacing
+	// wake is the fence of a start, resume or restart whose 202 reported
+	// its version: every observation is judged by the wake rule first
+	// (wakeVerdict). Nil keeps every other wait, and a wake an older server
+	// accepted, as they were.
+	wake *wakeFence
 }
 
 func (w *sandboxWait) target(state SandboxState) bool { return slices.Contains(w.states, state) }
 
-func (w *sandboxWait) terminalError(outcome stateObservation) *SandboxTerminalStateError {
+// terminalError is the error for a terminal state the wait observed: a
+// create that was never placed before its deadline is a *QueueTimeoutError,
+// any other a *SandboxTerminalStateError.
+func (w *sandboxWait) terminalError(outcome stateObservation) error {
+	if w.operation == "create" && outcome.RawState == "failed" && outcome.Reason == createQueueTimedOut {
+		return createQueueTimeoutError(w.sandbox.id, w.sandbox.Info().CreateTimeoutAt)
+	}
 	message := w.operation + " did not complete: sandbox " + w.sandbox.id + " is " + string(outcome.State)
 	if outcome.Reason != "" {
 		message += ": " + outcome.Reason

@@ -7,6 +7,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -126,15 +127,9 @@ func TestCapacity_whenReadinessUsesRemainingBudget(t *testing.T) {
 				started := time.Now()
 				// When a five-second budget charges only the refusal and pause.
 				err := call.call(t.Context(), sandbox, 5*time.Second)
-				// Then acceptance takes no budget; creates also subtract the hold cap.
+				// Then acceptance takes no budget, and the hold cap is subtracted.
 				readiness := 2 * time.Second
-				if call.name == "start" || call.name == "resume" ||
-					call.name == "start by id" || call.name == "resume by id" {
-					require.ErrorIs(t, err, ErrRequestTimeout)
-					readiness = 3 * time.Second
-				} else {
-					require.NoError(t, err)
-				}
+				require.NoError(t, err)
 				require.Equal(t, 3*time.Second+readiness, time.Since(started))
 				require.Equal(t, strconv.FormatInt(readiness.Milliseconds(), 10), readHold)
 				require.Equal(t, 2, posts)
@@ -187,7 +182,7 @@ func TestCapacity_whenCallerOrClientEndsDuringPause(t *testing.T) {
 }
 
 func TestCapacity_whenFirstAttemptIsAccepted_readinessGetsFullBudget(t *testing.T) {
-	for _, call := range capacityCalls() {
+	for _, call := range append(capacityCalls(), wakeCalls()...) {
 		t.Run(call.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given a slow accepted POST with no capacity refusal or hold cap.
@@ -208,8 +203,7 @@ func TestCapacity_whenFirstAttemptIsAccepted_readinessGetsFullBudget(t *testing.
 				// When readiness has a five-second budget.
 				err := call.call(t.Context(), sandbox, 5*time.Second)
 				// Then all five seconds follow acceptance, including start/resume.
-				if call.name == "start" || call.name == "resume" ||
-					call.name == "start by id" || call.name == "resume by id" {
+				if strings.HasPrefix(call.name, "start") || strings.HasPrefix(call.name, "resume") {
 					require.ErrorIs(t, err, ErrRequestTimeout)
 				} else {
 					require.NoError(t, err)

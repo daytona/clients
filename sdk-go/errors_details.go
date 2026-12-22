@@ -73,11 +73,18 @@ func (e *ImageBuildFailedError) Unwrap() error {
 // ImageID lets the caller follow it (Images().FollowBuildLogs), wait on it
 // (Images().Get with Wait) or delete it. It unwraps to the REQUEST_TIMEOUT
 // error, so errors.Is(err, ErrRequestTimeout) still holds.
+//
+// It also reports a build the server gave up on because no builder took it
+// before the image's CreateTimeout: the image is failed with the error
+// queue_timed_out, Reason is "queue_timed_out", and nothing keeps running.
 type ImageBuildTimeoutError struct {
 	// SDKError is the underlying REQUEST_TIMEOUT error.
 	SDKError *Error
 	// ImageID identifies the still-building image.
 	ImageID string
+	// Reason is "queue_timed_out" when the server failed the build because no
+	// builder took it in time; empty when the caller's own budget ran out.
+	Reason string
 }
 
 // Error describes the timed-out build, even when SDKError is nil.

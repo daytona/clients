@@ -515,7 +515,8 @@ func (o *waitObserver) queuedTargetWins(ctx context.Context) (bool, error) {
 		// version (another status).
 		newer := event.Version > o.report.Version ||
 			(event.Version == o.report.Version && event.RawState != o.report.RawState)
-		if !event.NotFound && newer && o.w.target(event.State) && !o.unconfirmedForStep(event) {
+		if !event.NotFound && newer && o.w.target(event.State) && !o.unconfirmedForStep(event) &&
+			o.w.wakeVerdict(event) != wakeStale {
 			return o.decide(ctx, event, true, slices.Contains(o.w.terminal, event.State))
 		}
 		o.queued = append(o.queued, event)
@@ -619,6 +620,16 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	if !own {
 		// Another wait's read: the handle takes it too, whatever it decides.
 		w.sandbox.observeWait(fresh)
+	}
+	switch w.wakeVerdict(fresh) {
+	case wakeStale, wakePending:
+		target, terminal = false, false
+	case wakeSettled:
+		if handled, decided, queuedErr := o.queuedFirst(ctx); handled {
+			return decided, queuedErr
+		}
+		return true, w.wakeError(fresh)
+	case wakeOpen:
 	}
 	if !target && !terminal {
 		return false, nil

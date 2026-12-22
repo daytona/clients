@@ -83,7 +83,7 @@ type batchMember struct {
 	lastRead time.Time
 	// decides reports whether a read showing a state ends the member's wait
 	// (one of its targets or terminal states); nil: none is known.
-	decides func(SandboxState) bool
+	decides func(sandboxObservation) bool
 	// noRide: the member never takes the answer of a request that was on the
 	// wire before it joined (rides).
 	noRide bool
@@ -198,7 +198,7 @@ func (c *Client) batches() *batchReader {
 // ctx lends its values (not its cancellation) to the batch it starts.
 func (b *batchReader) join(
 	ctx context.Context, id string, query func() batchQuery, deadline time.Time,
-	decides func(SandboxState) bool, noRide, once bool,
+	decides func(sandboxObservation) bool, noRide, once bool,
 ) *batchMember {
 	member := &batchMember{
 		id: id, query: query, deadline: deadline, results: make(chan *batchResult, 1), decides: decides,
@@ -720,7 +720,7 @@ func (b *batchReader) settle(result batchAnswer, members []*batchMember) {
 		case !ok && result.partial:
 			continue
 		case !ok:
-		case member.decides == nil || !member.decides(observation.info.State):
+		case member.decides == nil || !member.decides(observation):
 			continue
 		}
 		b.remove(member)

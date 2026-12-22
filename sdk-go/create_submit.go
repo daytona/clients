@@ -198,6 +198,9 @@ func (c *Client) parseCreated(raw JSONValue, prepared preparedCreate) (*Sandbox,
 			init.Info.Image = &ImageRef{ID: imageID, Name: createResponseText(image, "name")}
 		}
 	}
+	if deadline, parseErr := parseTimestamp(createResponseText(object, "create_timeout_at")); parseErr == nil {
+		init.Info.CreateTimeoutAt = deadline
+	}
 	setCreateCredential(&init, object)
 	waitCap, capErr := field[float64](object, "wait_cap_seconds", false)
 	if capErr != nil || waitCap < 0 {

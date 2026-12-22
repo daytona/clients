@@ -116,7 +116,7 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 	if !s.explicitToolboxURL && endpoint != "" {
 		s.toolboxURL = endpoint
 	}
-	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error}, nil
+	return s.observed(result.detail.wake), nil
 }
 
 // acceptBatchItem takes a batched read's item: its state, wire status and
@@ -139,7 +139,7 @@ func (w *sandboxWait) acceptBatchItem(item sandboxObservation) (stateObservation
 	if !s.explicitToolboxURL && endpoint != "" {
 		s.toolboxURL = endpoint
 	}
-	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error}, nil
+	return s.observed(item.wake), nil
 }
 
 // mergeBatchItem is current with the item's state and wire status, its error
@@ -194,6 +194,7 @@ func mergeBatchItem(current SandboxInfo, item sandboxObservation) SandboxInfo {
 	take("stopped_at", func() { out.StoppedAt, out.stoppedAtWire = fresh.StoppedAt, fresh.stoppedAtWire })
 	take("last_activity_at", func() { out.LastActivityAt = fresh.LastActivityAt })
 	take("create_timeout_at", func() { out.CreateTimeoutAt = fresh.CreateTimeoutAt })
+	mergeBatchWake(&out, item)
 	take("spot_evicted_at", func() {
 		out.SpotEvictedAt, out.spotEvictedAtWire = fresh.SpotEvictedAt, fresh.spotEvictedAtWire
 	})
@@ -234,6 +235,9 @@ func (w *sandboxWait) read(ctx context.Context, options waitReadOptions) (stateO
 }
 
 func (w *sandboxWait) readOutcome(outcome stateObservation) (bool, error) {
+	if decided, ruled, err := w.wakeRead(outcome); ruled {
+		return decided, err
+	}
 	if w.target(outcome.State) {
 		return true, nil
 	}
@@ -267,6 +271,7 @@ func (s *Sandbox) observeWait(outcome stateObservation) {
 	defer s.mu.Unlock()
 	s.info.State, s.info.RawState = outcome.State, outcome.RawState
 	s.info.Error = outcome.Reason
+	observeWakeFrame(&s.info, outcome)
 	s.reasonFromRead = false
 }
 

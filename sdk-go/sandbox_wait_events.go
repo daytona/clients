@@ -215,7 +215,11 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 	// and an answer to an earlier request may predate that.
 	o.member = w.sandbox.client.batches().join(ctx, w.sandbox.id, func() batchQuery {
 		return w.batchQuery(&o.batchRaw, o.unheld.Load())
-	}, w.deadline, func(state SandboxState) bool {
+	}, w.deadline, func(observation sandboxObservation) bool {
+		if decided, ruled := w.wakeDecides(observation); ruled {
+			return decided
+		}
+		state := observation.info.State
 		return w.target(state) || slices.Contains(w.terminal, state)
 	}, !w.mayRide() || once, once)
 }
@@ -704,8 +708,8 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 func (o *waitObserver) onEvent(ctx context.Context, event stateObservation) (bool, error) {
 	w := o.w
 	o.noteFinalAnswer(event)
-	if event.NotFound {
-		return w.eventNotFound()
+	if ruled, decided, err := o.firstRuling(ctx, event); ruled {
+		return decided, err
 	}
 	target := w.target(event.State)
 	terminal := slices.Contains(w.terminal, event.State)
@@ -764,9 +768,19 @@ func (o *waitObserver) atDeadline(ctx context.Context) (bool, error) {
 	for _, event := range pending {
 		target := w.target(event.State)
 		terminal := slices.Contains(w.terminal, event.State)
+		verdict := w.wakeVerdict(event)
 		switch {
 		case event.NotFound:
 			return w.eventNotFound()
+		case verdict == wakeStale:
+		case verdict == wakeSettled:
+			return o.settleWake(event)
+		case verdict == wakePending:
+			o.dropShared(event)
+			o.dropReport(event)
+			w.sandbox.observeWait(event)
+			applied.note(event)
+			report = nil
 		case target && o.repeatsRefuted(event):
 			// A repeat of a report a read refuted decides nothing for a wait
 			// whose target it is, as in onEvent: it is judged like the report.

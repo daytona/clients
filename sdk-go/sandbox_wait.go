@@ -152,7 +152,7 @@ func (w *sandboxWait) run(ctx context.Context) error {
 	if stopped := w.ended(ctx); stopped != nil {
 		return stopped
 	}
-	return err
+	return w.wakeTimeout(err)
 }
 
 func waitReadDecisive(err error) bool {
