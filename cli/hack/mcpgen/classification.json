@@ -22,6 +22,7 @@
     "fork_sandbox": "fork",
     "pause_sandbox": "write",
     "reset_sandbox_idle_timer": "write",
+    "resize_sandbox": "write",
     "restart_sandbox": "write",
     "resume_sandbox": "write",
     "revoke_sandbox_signed_preview_urls": "write",
