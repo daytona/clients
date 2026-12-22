@@ -1,0 +1,25 @@
+cli/internal/mcp/apitools/reservations.go
+  s_ec0ddad599f29e::t_c2bed1105fa3c9 50-52,57-59
+  s_ec0ddad599f29e::t_ec0bc9998f7fc6 60-61
+changelog.d/mcp-mac-start-reservation.fixed.md
+  s_ec0ddad599f29e::t_f62b871b8bc839 1-10
+cli/internal/mcp/apitools/integration_mac_test.go
+  s_ec0ddad599f29e::t_667a88438e5bb5 208-212,214-230
+  s_ec0ddad599f29e::t_f62b871b8bc839 213
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c58590ca5e8121b62bb1499d438cb5a01f7b2a38",
+  "prompts": {},
+  "sessions": {
+    "s_ec0ddad599f29e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6848c228ffeLEo9Xy9vev5GLS",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

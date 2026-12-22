@@ -1,0 +1,26 @@
+sdk-typescript/src/v2/dotenvEndpoint.ts
+  s_178e311ccdc053::t_8dfd0de147c3a1 73-78,80-104,191,204-206
+  s_178e311ccdc053::t_8368b2bfd41e53 225-228
+sdk-typescript/runtime-tests/dotenv-endpoint.mjs
+  s_178e311ccdc053::t_cf5c3af9aecb4d 65-66
+sdk-typescript/tests/dotenv-endpoint.test.ts
+  s_178e311ccdc053::t_8368b2bfd41e53 21,23,247-271
+changelog.d/1014.breaking.md
+  s_178e311ccdc053::t_f2f0cab9dff8da 1-10
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "84f190f1c838c1f29dd956fe0b478e8df3df385f",
+  "prompts": {},
+  "sessions": {
+    "s_178e311ccdc053": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d6cb2cf9dffeNEXkiPPzLM02vf",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}

@@ -1,0 +1,16 @@
+changelog.d/mcp-mac-start-reservation.fixed.md
+  h_e7759ddd73fa65 6-10
+docs/adr/0007-mcp-server.md
+  h_e7759ddd73fa65 66-69
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d8550a7b6b246e3828931e269dc04969666ffb2d",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
