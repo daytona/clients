@@ -1,0 +1,18 @@
+cli/gen/mcp/apiindex/index.json
+  h_5fc330b445be98 6486
+contract/api-openapi.json
+  h_5fc330b445be98 32316,33895-33909
+sdk-typescript/src/v2/gen/api.ts
+  h_5fc330b445be98 21432,22330-22339
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "10b9bb7629e5b8ddbd994bc2bc25469a0b8a2d02",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
