@@ -760,7 +760,12 @@ export class Sandbox {
     await this.refreshDataWithin()
   }
 
-  private async refreshDataWithin(timeout?: number, wait?: SandboxWaitState, requestDeadline?: number, exact = false): Promise<void> {
+  /**
+   * Read the sandbox and take the read, unless `fence` is set and the read
+   * shows an older version: that read predates the wake a wait follows, so
+   * the handle keeps what it knew and the read is returned for judging only.
+   */
+  private async refreshDataWithin(timeout?: number, wait?: SandboxWaitState, requestDeadline?: number, exact = false, fence?: number): Promise<SandboxMetadata | undefined> {
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     const waitValue = waitQueryState(wait)
     // A long poll is governed by the wait budget, not the request timeout:
@@ -784,7 +789,9 @@ export class Sandbox {
     try {
       const sandbox = await this.api.get<api.Sandbox>(`/sandboxes/${strictUriEncode(this.id)}`, requestConfig).then((response) => response.data)
       assertSandboxResponse(sandbox)
+      if (fence !== undefined && typeof sandbox.version === 'number' && sandbox.version < fence) return metadataFromSandbox(sandbox)
       this.adoptRead(sandbox)
+      return undefined
     } catch (error) {
       // An earlier slice/transport timer and an API HTTP 408 remain request
       // failures; only expiry of this wait's own cap is a wait timeout.
@@ -957,14 +964,14 @@ export class Sandbox {
         region: this.region,
         hub: this._hub,
         read: async (timeoutMs, wait, requestDeadline, exact) => {
-          await this.refreshDataWithin(timeoutMs, wait, requestDeadline, exact)
+          const seen = await this.refreshDataWithin(timeoutMs, wait, requestDeadline, exact, options.wake?.fence) ?? this.observed
           return {
-            state: this.state ?? 'unknown',
-            rawState: this.rawState ?? '',
-            reason: this.error,
-            startPending: this.observed.startPending,
-            lastError: this.observed.lastError,
-            version: this.observed.version,
+            state: seen.state ?? 'unknown',
+            rawState: seen.rawState ?? '',
+            reason: seen.error,
+            startPending: seen.startPending,
+            lastError: seen.lastError,
+            version: seen.version,
           }
         },
         current: () => ({ state: this.state ?? 'unknown', rawState: this.rawState ?? '', reason: this.error }),

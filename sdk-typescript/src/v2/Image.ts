@@ -267,6 +267,8 @@ export function imageOptionsBody(options: { readonly name?: unknown; readonly id
   }
   // Sent only when passed: omitted, the server's default applies.
   const createTimeout = serverQueueSeconds('createTimeoutSeconds', options.createTimeoutSeconds)
+  // An image build has no zero-wait mode: 0 would fail every build still queued.
+  if (createTimeout === 0) throw badRequest('createTimeoutSeconds must not be 0')
   if (createTimeout !== undefined) body.create_timeout_seconds = createTimeout
   return body
 }

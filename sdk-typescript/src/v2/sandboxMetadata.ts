@@ -103,6 +103,10 @@ export function assertSandboxResponse(sandbox: unknown): asserts sandbox is Sand
   if (checked.class !== undefined && isBlank(checked.class)) throw badRequest('sandbox response is missing its class')
   // The contract's `minimum: 0` (`int32?` above checks the upper bound).
   if ((checked.ssh_gateway_port ?? 0) < 0) throw badRequest('sandbox response has a negative ssh_gateway_port')
+  // The wake fence compares versions, so one past exact integers or below 0 orders nothing.
+  if (checked.version !== undefined && checked.version !== null && (!Number.isSafeInteger(checked.version) || checked.version < 0)) {
+    throw badRequest('sandbox response has a version that is not a non-negative integer')
+  }
   checkDesktopResponse(checked.desktop)
 }
 
@@ -149,7 +153,7 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     sshGatewayHost: isBlank(sandbox.ssh_gateway_host ?? '') ? undefined : sandbox.ssh_gateway_host ?? undefined,
     sshGatewayPort: (sandbox.ssh_gateway_port ?? 0) > 0 ? sandbox.ssh_gateway_port ?? undefined : undefined,
     startPending: sandbox.start_pending ?? undefined,
-    lastError: sandbox.last_error || undefined,
+    lastError: sandbox.last_error ?? undefined,
     startTimeoutAt: sandbox.start_timeout_at ?? undefined,
     version: sandbox.version ?? undefined,
   }

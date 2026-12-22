@@ -2013,13 +2013,81 @@ describe('protocol fixture parity', () => {
     await expect(prom).resolves.toBeDefined()
   })
 
-  test('every server frame of the fixture is one the hub handles', () => {
-    const handled = new Set([
-      'snapshot', 'event', 'event_failed', 'event_start_timed_out', 'error_not_found', 'error_limit',
-      'error_limit_inbound', 'error_malformed_frame', 'error_malformed_id', 'ping', 'pong',
-    ])
-    const serverFrames = fixture['server_frames'] as Array<{ name: string }>
-    expect(serverFrames.map((f) => f.name).filter((name) => !handled.has(name))).toEqual([])
+  test('every server frame of the fixture drives a wait as the protocol says', async () => {
+    const serverFrames = fixture['server_frames'] as Array<{ name: string; frame: Record<string, unknown> }>
+    const decoding = fixture['sdk_state_decoding'] as Record<string, string>
+    const running = { type: 'event', id: SANDBOX_ID, status: 'running', version: 99, error: null }
+    const keepsWaiting = new Set(['error_limit', 'error_limit_inbound', 'error_malformed_frame', 'error_malformed_id', 'ping', 'pong'])
+    for (const { name, frame: fixtureFrame } of serverFrames) {
+      const frame: Record<string, unknown> = { ...fixtureFrame }
+      // Frames about the waited sandbox name it; the id-less and malformed-id frames stay as they are.
+      if (frame['id'] !== null && frame['id'] !== undefined && name !== 'error_malformed_id') frame['id'] = SANDBOX_ID
+      const status = typeof frame['status'] === 'string' ? frame['status'] : 'failed'
+      const fc = makeFakeConnector()
+      // A confirming read shows what the frame reported.
+      const hub = makeHub(fc, { api: mockAxios({ sandboxStatus: status }) })
+      const ws = fc.prepare()
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await drain()
+      try {
+        if (name === 'snapshot' || name === 'event' || name === 'event_failed') {
+          const expected = decoding[status] ?? decoding['*'] ?? 'unknown'
+          ws.inject(frame)
+          if (expected === 'started') {
+            await expect(wait).resolves.toEqual({ state: 'started', rawState: status })
+          } else if (expected === 'error') {
+            // A terminal report is confirmed by one read, which shows it too.
+            await expect(wait).rejects.toBeInstanceOf(SandboxTerminalStateError)
+          } else {
+            await drain()
+            expect(settled).toBe(false)
+            ws.inject(running)
+            await expect(wait).resolves.toMatchObject({ state: 'started' })
+          }
+        } else if (name === 'event_start_timed_out') {
+          // A wait that follows no fenced wake keeps waiting through a resting state.
+          ws.inject(frame)
+          await drain()
+          expect(settled).toBe(false)
+          ws.inject(running)
+          await expect(wait).resolves.toMatchObject({ state: 'started' })
+        } else if (name === 'error_not_found') {
+          ws.inject(frame)
+          await expect(wait).rejects.toBeInstanceOf(NotFoundError)
+        } else if (keepsWaiting.has(name)) {
+          ws.inject(frame)
+          await drain()
+          expect(settled).toBe(false)
+          ws.inject(running)
+          await expect(wait).resolves.toMatchObject({ state: 'started' })
+        } else {
+          throw new Error(`unhandled fixture frame ${name}`)
+        }
+      } finally {
+        await hub.detach()
+      }
+    }
+  })
+
+  test('event_start_timed_out ends a fenced wake with QueueTimeoutError', async () => {
+    const serverFrames = fixture['server_frames'] as Array<{ name: string; frame: Record<string, unknown> }>
+    const frame: Record<string, unknown> = { ...serverFrames.find((f) => f.name === 'event_start_timed_out')!.frame, id: SANDBOX_ID }
+    const api = mockAxios()
+    ;(api.get as jest.Mock).mockImplementation(async () => ({
+      data: { ...sandboxDetail(SANDBOX_ID, 'stopped'), version: frame['version'], start_pending: false, last_error: 'QUEUE_TIMEOUT', error: frame['error'] },
+      headers: {},
+    }))
+    const fc = makeFakeConnector()
+    const hub = makeHub(fc, { api })
+    const ws = fc.prepare()
+    const predicate = targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['destroying', 'destroyed', 'error']), { fence: Number(frame['version']) })
+    const wait = hub.wait(SANDBOX_ID, predicate, { timeout: 5000 })
+    await drain()
+    ws.inject(frame)
+    await expect(wait).rejects.toBeInstanceOf(QueueTimeoutError)
+    await hub.detach()
   })
 
   describe('event_start_timed_out', () => {
@@ -2068,12 +2136,16 @@ describe('protocol fixture parity', () => {
       const fc = makeFakeConnector()
       const hub = makeHub(fc)
       const ws = fc.prepare()
-      const wait = hub.wait(SANDBOX_ID, fenced(13), { timeout: 5000 })
+      const observed: WaitOutcome[] = []
+      const wait = hub.wait(SANDBOX_ID, fenced(13), { timeout: 5000, onObserved: (o) => { observed.push(o) } })
       await drain()
       ws.inject({ ...frame(), type: 'snapshot', cause: undefined })
       await drain()
+      // The stale frame reaches no observer: the handle keeps the pending wake.
+      expect(observed).toEqual([])
       ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 14, error: null, start_pending: false })
       await expect(wait).resolves.toMatchObject({ state: 'started' })
+      expect(observed.map((o) => o.state)).toEqual(['started'])
       await hub.detach()
     })
 

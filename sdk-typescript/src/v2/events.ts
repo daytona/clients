@@ -290,6 +290,17 @@ function wakeFields(outcome: WaitOutcome, version?: number): { version?: number;
 const AT_REST: ReadonlySet<SandboxState> = new Set<SandboxState>(['stopped', 'paused'])
 
 /**
+ * Whether an observation predates the accepted wake a wait follows: its
+ * version is known and below the fence. It decides nothing, and the handle
+ * keeps what it knew. An observation without a version is never stale.
+ */
+export function staleForWake(predicate: Predicate, outcome: WaitOutcome, version?: number): boolean {
+  if (predicate.wake === undefined) return false
+  const seen = wakeFields(outcome, version).version
+  return seen !== undefined && seen < predicate.wake.fence
+}
+
+/**
  * Judge an observation against a wait. `version` is the observation's
  * sandbox version when the caller knows it apart from the observation (a
  * frame's); a read's comes from its sandbox. Without a wake fence on the
@@ -304,7 +315,7 @@ export function evaluate(predicate: Predicate, outcome: WaitOutcome, version?: n
   if (wake !== undefined) {
     const fields = wakeFields(outcome, version)
     // Older than the accepted wake: the previous attempt's state.
-    if (fields.version !== undefined && fields.version < wake.fence) return 'keep'
+    if (staleForWake(predicate, outcome, version)) return 'keep'
     if (AT_REST.has(state)) {
       // At rest with the wake over: it timed out in the queue, or was
       // cancelled. Still pending: the sandbox has not been placed yet.
@@ -2639,8 +2650,10 @@ export class WaitHub {
     const raw = String(detail.status ?? '')
     const reason = typeof detail.error === 'string' && detail.error !== '' ? detail.error : undefined
     const outcome: WaitOutcome = withReason({ state: sandboxState(raw), rawState: raw, detail }, reason)
-    waiter.lastRaw = raw
-    waiter.observe?.(outcome)
+    if (!staleForWake(waiter.predicate, outcome)) {
+      waiter.lastRaw = raw
+      waiter.observe?.(outcome)
+    }
     const verdict = evaluate(waiter.predicate, outcome)
     if (verdict !== 'keep') {
       this.settle(waiter, outcome, verdict)
@@ -3279,7 +3292,8 @@ export class WaitHub {
     }
     let report = false
     for (const w of [...list]) {
-      if (!replay) {
+      const stale = staleForWake(w.predicate, outcome, version)
+      if (!replay && !stale) {
         w.lastRaw = outcome.rawState || w.lastRaw
         w.observe?.(outcome)
       }
@@ -3716,7 +3730,7 @@ export class WaitHub {
     for (const w of waiters) {
       confirm.judged.add(w)
       try {
-        w.observe?.(outcome)
+        if (!staleForWake(w.predicate, outcome)) w.observe?.(outcome)
         const reported = evaluate(w.predicate, report, confirm.version)
         if (reported !== 'reject') {
           // The report was no terminal state for this wait; the read still

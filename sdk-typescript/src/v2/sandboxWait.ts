@@ -326,9 +326,17 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     // The read the handle now carries decides: a lifecycle wait never returns
     // a handle outside its targets. A terminal state no lag can show throws;
     // any other state (a read behind the event, or a later transition) polls
-    // on under the same deadline.
-    if (states.some((target) => target === outcome.state)) return
-    if (confirmedTerminal.includes(outcome.state)) throw terminalError(outcome)
+    // on under the same deadline. After a wake, the fence decides as for any
+    // read: an older read, or one at rest with the start still pending, polls
+    // on; one at rest with the start over throws.
+    if (options.wake !== undefined) {
+      const verdict = evaluate(predicate, outcome)
+      if (verdict === 'resolve') return
+      if (verdict === 'reject') throw terminalError(outcome)
+    } else {
+      if (states.some((target) => target === outcome.state)) return
+      if (confirmedTerminal.includes(outcome.state)) throw terminalError(outcome)
+    }
     spacing.observe(outcome.rawState || outcome.state, Date.now() - readStart)
     try {
       await pollForState(readStart)

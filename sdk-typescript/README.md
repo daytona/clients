@@ -2526,8 +2526,11 @@ deadline (RFC 3339) when known, and `operation` names the call:
 - `start`, `resume` or `restart`: see [Queued starts](#queued-starts-start-resume-restart).
 
 An image build no builder took before its `createTimeoutSeconds`
-(`images.build()`, `images.pull()` and `createFromBuild()` accept it; omitted,
-the server's default of one day applies) fails with `error` `queue_timed_out`:
+(`images.build()`, `images.buildFromContext()`, `images.pull()` and
+`createFromBuild()` accept it; omitted, the server's default of one day
+applies, `-1` asks for the deployment's maximum, and the image methods refuse
+`0` with `BadRequestError` before any upload or request) fails with `error`
+`queue_timed_out`:
 `images.pull()` and `createFromBuild()` throw `ImageBuildTimeoutError` with
 `reason: 'queue_timed_out'` (no sandbox is created). An image waiting for a
 builder reads `queued` or `pending`; `buildStartedAt` and `queueWaitSeconds`

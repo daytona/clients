@@ -10,6 +10,9 @@ import * as root from '../src/index'
 import * as v2 from '../src/v2/index'
 import { ImageBuilder, ImageBuildTimeoutError, QueueTimeoutError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/index'
 import { createHttpClient } from '../src/v2/http'
+import type { WaitHub, WaitOutcome } from '../src/v2/events'
+import { RESUME_TERMINAL_STATES, waitForSandboxState } from '../src/v2/sandboxWait'
+import type { SandboxWaitContext } from '../src/v2/sandboxWait'
 import { createSandbox } from './helpers/sandbox'
 import { clientAt } from './helpers/client'
 import { jsonBody, startFakeApi } from './networkPolicyTestServer'
@@ -317,6 +320,79 @@ describe('start, resume and restart: the wake wait', () => {
       await api.close()
     }
   })
+
+  it('a stale QUEUE_TIMEOUT read leaves the handle on the pending wake through a spent budget', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get').mockResolvedValue(read('stopped', { version: 9, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }))
+    const sandbox = createSandbox({ ...detail, status: 'stopped', version: 8 }, api)
+    const error: unknown = await sandbox.start({ timeoutSeconds: 1 }).catch((e: unknown) => e)
+    expect(get).toHaveBeenCalled()
+    expect(error).toBeInstanceOf(RequestTimeoutError)
+    expect(error).toMatchObject({ message: 'sandbox sbx is still waiting to start; it will start when capacity frees up, or call stop() to cancel' })
+    expect(sandbox).toMatchObject({ startPending: true, startTimeoutAt: TIMEOUT_AT, lastError: undefined, rawLastError: undefined, error: undefined })
+  })
+
+  it('keeps an empty last_error verbatim', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue(read('stopped', { version: 4, last_error: '' }))
+    const sandbox = createSandbox('sbx', api)
+    await sandbox.refreshData()
+    expect(sandbox.rawLastError).toBe('')
+    expect(sandbox.lastError).toBe('unknown')
+  })
+
+  it.each([-1, 1.5, 2 ** 53, '3'])('refuses a sandbox read whose version is %p', async (version) => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue(read('running', { version }))
+    const sandbox = createSandbox('sbx', api)
+    await expect(sandbox.refreshData()).rejects.toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+  })
+})
+
+describe('the read after an events target (macOS)', () => {
+  // A hub that reports the target at once; the read after it then decides.
+  const hub = { closed: false, wait: async () => ({ state: 'started', rawState: 'running' }) } as unknown as WaitHub
+
+  function context(reads: WaitOutcome[], observed: WaitOutcome[] = []): SandboxWaitContext & { reads: number } {
+    const ctx = {
+      id: 'sbx', hub, reads: 0,
+      read: async () => { const next = reads[Math.min(ctx.reads, reads.length - 1)]!; ctx.reads++; return next },
+      current: () => ({ state: 'starting' as const, rawState: 'booting' }),
+      observe: (outcome: WaitOutcome) => { observed.push(outcome) },
+      adopt: () => {},
+    }
+    return ctx
+  }
+  const options = { timeoutSeconds: 10, terminalStates: RESUME_TERMINAL_STATES, readAfterTarget: () => true, operation: 'start' }
+
+  it('polls on past a read older than the wake', async () => {
+    const ctx = context([
+      { state: 'started', rawState: 'running', version: 9 },
+      { state: 'started', rawState: 'running', version: 11 },
+    ])
+    await waitForSandboxState(ctx, ['started'], { ...options, wake: { fence: 10 } })
+    expect(ctx.reads).toBe(2)
+  })
+
+  it('polls on through a start still pending, then throws QueueTimeoutError once the start is over', async () => {
+    const ctx = context([
+      { state: 'stopped', rawState: 'stopped', version: 10, startPending: true },
+      { state: 'stopped', rawState: 'stopped', version: 11, startPending: false, lastError: 'QUEUE_TIMEOUT' },
+    ])
+    const error: unknown = await waitForSandboxState(ctx, ['started'], { ...options, wake: { fence: 10 } }).catch((e: unknown) => e)
+    expect(error).toBeInstanceOf(QueueTimeoutError)
+    expect(ctx.reads).toBe(2)
+  })
+
+  it('without a fence, a lagging stopped read polls on and a target read ends the wait', async () => {
+    const ctx = context([
+      { state: 'stopped', rawState: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT' },
+      { state: 'started', rawState: 'running' },
+    ])
+    await waitForSandboxState(ctx, ['started'], options)
+    expect(ctx.reads).toBe(2)
+  })
 })
 
 describe('images: the build queue', () => {
@@ -363,6 +439,17 @@ describe('images: the build queue', () => {
       await expect(client.v2.images.build(ImageBuilder.fromRegistry('python:3.12'), { createTimeoutSeconds: 1.5 })).rejects.toMatchObject({
         statusCode: 400, message: 'createTimeoutSeconds must be an integer from -1 (the server maximum) to 9007199254740991',
       })
+    } finally { await client.close() }
+  })
+
+  it('refuses createTimeoutSeconds 0 before any upload or request', async () => {
+    // An unreachable API: a request or upload would fail otherwise.
+    const client = clientAt('http://api.invalid', { events: { enabled: false } })
+    const refused = { constructor: v2.BadRequestError, statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: 'createTimeoutSeconds must not be 0' }
+    try {
+      await expect(client.v2.images.build(ImageBuilder.fromRegistry('python:3.12'), { createTimeoutSeconds: 0 })).rejects.toMatchObject(refused)
+      await expect(client.v2.images.pull('python:3.12', { createTimeoutSeconds: 0 })).rejects.toMatchObject(refused)
+      await expect(client.v2.images.buildFromContext('/nonexistent-context', { createTimeoutSeconds: 0 })).rejects.toMatchObject(refused)
     } finally { await client.close() }
   })
 
