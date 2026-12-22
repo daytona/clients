@@ -54,6 +54,11 @@ func newReservationCreateCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
+			// The confirmation and --dry-run price 24-hour periods; a term
+			// would be bought without being shown.
+			if _, ok := lookupField(body, "term_days"); ok {
+				return cerr.Usage("--file: \"term_days\" is not supported by the CLI yet; buy a term from the dashboard")
+			}
 			region, err := reservationRegion(a, body)
 			if err != nil {
 				return err

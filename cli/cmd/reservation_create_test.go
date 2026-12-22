@@ -280,3 +280,26 @@ func TestReservationCreate_help(t *testing.T) {
 		require.Contains(t, parent, line)
 	}
 }
+
+func TestReservationCreate_refusesATermFromFile_beforeQuotingOrBuying(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		args []string
+	}{
+		{"single", []string{"--yes"}},
+		{"single dry run", []string{"--dry-run"}},
+		{"bulk", []string{"--yes", "--count", "3"}},
+		{"bulk dry run", []string{"--dry-run", "--count", "3"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given
+			bodyPath := filepath.Join(t.TempDir(), "reservation.json")
+			require.NoError(t, os.WriteFile(bodyPath, []byte(`{"region_id":"region-b","term_days":30}`), 0o600))
+			// When: no request is expected.
+			_, _, err := runCLI(t, append([]string{"reservation", "create", "--file", bodyPath}, tc.args...), nil)
+			// Then
+			require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+			require.EqualError(t, err, `--file: "term_days" is not supported by the CLI yet; buy a term from the dashboard`)
+		})
+	}
+}
