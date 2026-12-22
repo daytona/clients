@@ -1136,12 +1136,20 @@ export class Sandbox {
     refuseUnreadableId(this.id)
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/stop`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
-    // A 202 with `paused`: the stop cancelled a resume no runner had taken,
-    // and the sandbox rests paused.
-    await this.waitForState([stopAnswerStatus(r.data) === 'paused' ? 'paused' : 'stopped'], { timeoutSeconds, operation: 'stop' })
-    // A stop that landed leaves no wake pending, whatever the reads said.
-    this.observed.startPending = false
-    this.observed.startTimeoutAt = undefined
+    // An accepted stop leaves no wake pending, whatever the reads say, and
+    // however its wait ends.
+    const clearPending = (): void => {
+      this.observed.startPending = false
+      this.observed.startTimeoutAt = undefined
+    }
+    clearPending()
+    try {
+      // A 202 with `paused`: the stop cancelled a resume no runner had taken,
+      // and the sandbox rests paused.
+      await this.waitForState([stopAnswerStatus(r.data) === 'paused' ? 'paused' : 'stopped'], { timeoutSeconds, operation: 'stop' })
+    } finally {
+      clearPending()
+    }
   }
 
   /**

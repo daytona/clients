@@ -503,6 +503,34 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     } finally { await hub?.detach() }
   })
 
+  it('a stop whose wait times out still clears the pending start', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'stopping' }, headers: {} })
+    jest.spyOn(api, 'get').mockResolvedValue(read('stopping', { version: 12, start_pending: true, start_timeout_at: TIMEOUT_AT }))
+    const sandbox = createSandbox({ ...detail, status: 'stopped', start_pending: true, start_timeout_at: TIMEOUT_AT } as never, api)
+    await expect(sandbox.stop({ timeoutSeconds: 0.3 })).rejects.toBeInstanceOf(RequestTimeoutError)
+    expect(sandbox).toMatchObject({ startPending: false, startTimeoutAt: undefined })
+  })
+
+  it.each(['start', 'resume'] as const)('a fenced macOS %s with the events stream off reads once, unheld', async (method) => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/sandboxes/batch-wait') throw new Error('a fenced wait read batch-wait')
+      return read('running', { id, class: 'macos', version: 11, start_pending: false })
+    })
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      const sandbox = createSandbox({ ...detail, id, class: 'macos', status: method === 'start' ? 'stopped' : 'paused' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      await sandbox[method]({ timeoutSeconds: 10 })
+      // The plain read that resolved the wait is its read after the target.
+      expect(get.mock.calls.map(([url]) => url)).toEqual([`/sandboxes/${id}`])
+      expect((get.mock.calls[0]?.[1] as { params?: unknown }).params).toBeUndefined()
+      expect(sandbox.state).toBe('started')
+    } finally { await hub.detach() }
+  })
+
   it('an ordinary stop still waits for stopped', async () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'stopping' }, headers: {} })

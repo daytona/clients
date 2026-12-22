@@ -309,7 +309,8 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
     // sandbox, has nothing new to fill in). The target was observed, so
     // neither a spent budget nor a failed read turns that success into an
     // error.
-    if (resolved.state !== 'started' || options.readAfterTarget?.() !== true) return
+    // A plain read that resolved the wait (`fullRead`) already carries them.
+    if (resolved.state !== 'started' || resolved.fullRead === true || options.readAfterTarget?.() !== true) return
     // Read again after each await (a function, so the check is not narrowed
     // away by the one above).
     const closedNow = (): boolean => context.closed?.aborted === true

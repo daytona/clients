@@ -2209,6 +2209,9 @@ export class WaitHub {
   }
 
   private place(waiter: Waiter, query: ReadQuery): void {
+    // A fenced wake's plain reads are never held: a held read answers no
+    // resting state, which can end the wake.
+    if (waiter.predicate.wake !== undefined) query = undefined
     const cost = idCost(waiter.sandboxId)
     if (cost > BATCH_MAX_ID_BYTES) {
       // No batch can carry it, and the API refuses the query string: the wait
@@ -2733,8 +2736,9 @@ export class WaitHub {
     let query = waiter.readQuery()
     // The server would answer a read held for this query at once while the
     // sandbox stays like this: the id moves to the unheld reads, so one
-    // sandbox does not turn its held batch into polling.
-    if (answeredAtOnce(query, raw)) query = undefined
+    // sandbox does not turn its held batch into polling. A fenced wake's
+    // reads are unheld throughout (`place`).
+    if (answeredAtOnce(query, raw) || waiter.predicate.wake !== undefined) query = undefined
     const slot = waiter.slot
     if (slot !== undefined && JSON.stringify(slot.query ?? null) !== JSON.stringify(query ?? null)) {
       // A held read follows what the waiter last saw (`wait_exact` once a

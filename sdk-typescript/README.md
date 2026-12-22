@@ -2248,8 +2248,8 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   <id> is still waiting to start; it will start when capacity frees up, or
   call stop() to cancel`: the start goes on server-side. Against an API that
   answers without a `version`, these waits behave as the rest of this list
-  describes. A wait that follows such a version reads its sandbox with plain
-  `GET /sandboxes/{id}` wherever it would otherwise share a
+  describes. A wait that follows such a version reads its sandbox with plain,
+  unheld `GET /sandboxes/{id}` wherever it would otherwise share a
   `GET /sandboxes/batch-wait` (events off, no working stream, the final
   check, confirming reads): a batched item carries no `start_pending` or
   `last_error`. A confirming read that carries neither takes the stream
@@ -2379,7 +2379,8 @@ up, or call stop() to cancel`) and the start goes on. `stop()` cancels a
 pending start, resume or restart: the sandbox returns to its resting state
 with its data kept, and when the API answers the stop with `paused` (a resume
 no runner had taken) `stop()` waits for `paused` instead of `stopped`. Once
-the stop lands, `startPending` is `false` and `startTimeoutAt` is unset. Closing the client, abandoning a call or timing out its
+the API accepts the stop, `startPending` is `false` and `startTimeoutAt` is
+unset, however its wait ends. Closing the client, abandoning a call or timing out its
 wait never cancels anything server-side. There is no queue position or
 estimate.
 
