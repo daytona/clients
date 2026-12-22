@@ -52,7 +52,9 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	workload.SetIfChanged(body, cmd.Flags(), "spot", "spot", flags.spot)
 	workload.SetIfChanged(body, cmd.Flags(), "kvm", "kvm", flags.kvm)
 	workload.SetIfChanged(body, cmd.Flags(), "server-wait", "wait_seconds", flags.wait.seconds)
-	workload.SetIfChanged(body, cmd.Flags(), "create-ttl", "create_timeout_seconds", flags.createTTL.seconds)
+	if err := setCreateTimeout(body, cmd.Flags(), flags.createTTL); err != nil {
+		return nil, err
+	}
 	workload.SetIfChanged(body, cmd.Flags(), "reservation", "reservation", flags.reservation)
 	workload.SetIfChanged(body, cmd.Flags(), "auto-renew", "auto_renew", flags.autoRenew)
 	if err := workload.SetKVMapIfChanged(body, cmd.Flags(), "env", "env", "--env", flags.env); err != nil {

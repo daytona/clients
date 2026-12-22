@@ -5,12 +5,15 @@ package tools
 
 import (
 	"context"
+	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/mcp/macguard"
+	"github.com/daytona/clients/cli/internal/workload"
 )
 
 func mutatingTool(name string) bool {
@@ -52,6 +55,18 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			status = resolved.Detail.Status
 		}
 		action := ""
+		// A start, resume or restart already waiting in the queue is waited
+		// for, never requested again; reads from before this one are
+		// ignored.
+		var wake *workload.Wake
+		pending := resolved.Detail.StartPending != nil && *resolved.Detail.StartPending
+		if pending && resolved.Detail.Version != nil && (status == "paused" || status == "stopped") {
+			wake = &workload.Wake{Operation: "start", Fence: *resolved.Detail.Version}
+			if status == "paused" {
+				wake.Operation = "resume"
+			}
+			status = "waking"
+		}
 		switch status {
 		case "running":
 			return "", nil
@@ -68,9 +83,11 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 					return "", err
 				}
 			}
-			if err := resolved.Client.Do(ctx, http.MethodPost, sandboxPath(id)+"/"+action, nil, nil, nil); err != nil {
+			accepted, err := postWake(ctx, resolved.Client, sandboxPath(id)+"/"+action)
+			if err != nil {
 				return "", err
 			}
+			wake = workload.ParseWake(action, accepted)
 			r.forgetSandbox(id, resolved.Detail.Id)
 		case "queued", "pending", "assigned", "booting", "starting", "creating", "resuming", "waking":
 			action = "wait for"
@@ -85,8 +102,17 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			err := resolved.Client.Do(waitCtx, http.MethodGet, sandboxPath(id), query, nil, &detail)
 			if err != nil {
 				if waitCtx.Err() != nil {
-					return "", stateError(id, detail.Status, "call the tool again")
+					return "", stillWaking(id, detail, wake)
 				}
+				return "", err
+			}
+			if wake != nil && detail.Version != nil && *detail.Version < wake.Fence {
+				if err := waitPoll(waitCtx); err != nil {
+					return "", stillWaking(id, detail, wake)
+				}
+				continue
+			}
+			if err := wakeSettled(id, detail, wake); err != nil {
 				return "", err
 			}
 			switch detail.Status {
@@ -104,11 +130,50 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 				return "", stateError(id, detail.Status, value(detail.Error))
 			}
 			if err := waitPoll(waitCtx); err != nil {
-				return "", stateError(id, detail.Status, "call the tool again")
+				return "", stillWaking(id, detail, wake)
 			}
 		}
 		return "The sandbox is running.", nil
 	})
+}
+
+// postWake sends a start or resume and returns its 202 body; an empty or
+// unreadable body is no error, because the server has accepted the request.
+func postWake(ctx context.Context, c *api.Client, path string) ([]byte, error) {
+	resp, err := c.Stream(ctx, http.MethodPost, path, nil, nil, "application/json")
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	return body, nil
+}
+
+// wakeSettled reports a start or resume that ended without reaching running.
+// start_pending is the authority, and only on a read at or after the fence;
+// without a fence (an older server) the wait keeps today's rules.
+func wakeSettled(id string, detail gen.Sandbox, wake *workload.Wake) error {
+	if wake == nil || detail.Version == nil || detail.StartPending == nil || *detail.StartPending {
+		return nil
+	}
+	if detail.Status != "stopped" && detail.Status != "paused" {
+		return nil
+	}
+	if detail.LastError != nil && *detail.LastError == gen.QUEUETIMEOUT {
+		return &ToolError{Code: "SANDBOX_NOT_RUNNING", Message: fmt.Sprintf("%s of sandbox %s timed out in the queue; the sandbox is %s with its data; call the tool again later to %s it", wake.Operation, id, detail.Status, wake.Operation)}
+	}
+	reason := "call the tool again"
+	if detail.LastError != nil && *detail.LastError != "" {
+		reason = string(*detail.LastError) + "; call the tool again"
+	}
+	return stateError(id, detail.Status, reason)
+}
+
+func stillWaking(id string, detail gen.Sandbox, wake *workload.Wake) error {
+	if wake == nil || detail.StartPending == nil || !*detail.StartPending {
+		return stateError(id, detail.Status, "call the tool again")
+	}
+	return &ToolError{Code: "SANDBOX_NOT_RUNNING", Message: fmt.Sprintf("sandbox %s is still waiting to %s; it will %s when capacity frees up; call the tool again", id, wake.Operation, wake.Operation)}
 }
 
 // CheckMacStart refuses a start that could purchase a reservation. Pagination

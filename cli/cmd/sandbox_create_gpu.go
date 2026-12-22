@@ -15,7 +15,7 @@ import (
 
 // gpuTypes are the GPU types completion offers, the contract's GpuType
 // values; --gpu-type accepts any name and the API validates it.
-var gpuTypes = []string{string(gen.Gb10), string(gen.H100)}
+var gpuTypes = []string{string(gen.Gb10), string(gen.H100), string(gen.RtxPro6000)}
 
 func newSandboxCreateGpuCommand() *cobra.Command {
 	return newCreateSurfaceCommand(createSurface{

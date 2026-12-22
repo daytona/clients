@@ -26,6 +26,7 @@ var requestFields = map[string]*Fields{
 				}}},
 				"claim_labels":       &Fields{IsList: true, List: nil},
 				"expiration_seconds": nil,
+				"hop_limit":          nil,
 			}},
 		}},
 		"identity_tokens": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
@@ -59,6 +60,7 @@ var requestFields = map[string]*Fields{
 				"identity":           nil,
 				"url":                nil,
 			}},
+			"passthrough_domains": &Fields{IsList: true, List: nil},
 		}},
 		"ports": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
 			"port":  nil,
@@ -82,12 +84,13 @@ var requestFields = map[string]*Fields{
 		"wait_seconds": nil,
 	}},
 	"api.CreateImageRequest": &Fields{Object: map[string]*Fields{
-		"context_upload_id":   nil,
-		"cpu_arch":            nil,
-		"dockerfile":          nil,
-		"idle_expiry_seconds": nil,
-		"name":                nil,
-		"region_id":           nil,
+		"context_upload_id":      nil,
+		"cpu_arch":               nil,
+		"create_timeout_seconds": nil,
+		"dockerfile":             nil,
+		"idle_expiry_seconds":    nil,
+		"name":                   nil,
+		"region_id":              nil,
 		"source": &Fields{Union: &Union{Key: "type", Members: map[string]*Fields{
 			"named": &Fields{Object: map[string]*Fields{
 				"name": nil,
@@ -101,6 +104,7 @@ var requestFields = map[string]*Fields{
 	}},
 	"api.CreateMacosSandboxRequest": &Fields{Object: map[string]*Fields{
 		"auto_renew":             nil,
+		"ca_certificates":        &Fields{IsList: true, List: nil},
 		"cores":                  nil,
 		"create_timeout_seconds": nil,
 		"disk_mib":               nil,
@@ -114,6 +118,7 @@ var requestFields = map[string]*Fields{
 				}}},
 				"claim_labels":       &Fields{IsList: true, List: nil},
 				"expiration_seconds": nil,
+				"hop_limit":          nil,
 			}},
 		}},
 		"identity_tokens": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
@@ -136,6 +141,7 @@ var requestFields = map[string]*Fields{
 			"wake_on_request":     nil,
 		}},
 		"memory_mib": nil,
+		"model":      nil,
 		"name":       nil,
 		"network_policy": &Fields{Object: map[string]*Fields{
 			"allow_cidrs":   &Fields{IsList: true, List: nil},
@@ -146,6 +152,7 @@ var requestFields = map[string]*Fields{
 				"identity":           nil,
 				"url":                nil,
 			}},
+			"passthrough_domains": &Fields{IsList: true, List: nil},
 		}},
 		"persistent": nil,
 		"ports": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
@@ -175,6 +182,7 @@ var requestFields = map[string]*Fields{
 		"model":                 nil,
 		"periods":               nil,
 		"region_id":             nil,
+		"term_days":             nil,
 	}},
 	"api.CreateReservationsBulkRequest": &Fields{Object: map[string]*Fields{
 		"auto_renew":            nil,
@@ -184,6 +192,7 @@ var requestFields = map[string]*Fields{
 		"model":                 nil,
 		"periods":               nil,
 		"region_id":             nil,
+		"term_days":             nil,
 	}},
 	"api.CreateSandboxFromSnapshotRequest": &Fields{Object: map[string]*Fields{
 		"create_timeout_seconds": nil,
@@ -234,6 +243,7 @@ var requestFields = map[string]*Fields{
 				}}},
 				"claim_labels":       &Fields{IsList: true, List: nil},
 				"expiration_seconds": nil,
+				"hop_limit":          nil,
 			}},
 		}},
 		"identity_tokens": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{
@@ -268,6 +278,7 @@ var requestFields = map[string]*Fields{
 				"identity":           nil,
 				"url":                nil,
 			}},
+			"passthrough_domains": &Fields{IsList: true, List: nil},
 		}},
 		"persistent": nil,
 		"ports": &Fields{IsList: true, List: &Fields{Object: map[string]*Fields{

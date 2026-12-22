@@ -185,7 +185,10 @@ func newOrgCmd() *cobra.Command {
 		Use: "limits [id|name]", Short: "Show the organization's limits and current usage (default: the selected one)", Args: cobra.MaximumNArgs(1),
 		Long: `Show the organization's limits — concurrent sandboxes, image builds, Mac
 reservations, members, secrets and API keys — each with the current usage it
-is checked against; "unlimited" means no limit applies.
+is checked against; "unlimited" means no limit applies. Queued sandboxes
+(creates, starts and resumes waiting for capacity) hold no concurrent slot and
+are counted on their own row, never in the concurrent count; "-" means no
+queued limit is reported.
 Some organization limits are not returned: Daytona determines them for each
 organization, so the table has no row for them. A request refused by one of
 them — a Mac reservation purchase included (reservation create or renew, or a
@@ -569,6 +572,11 @@ func limitsKV(l *mgmt.OrgLimits) [][2]string {
 		{"Concurrent sandboxes", usageLimitString(l.Sandboxes.Concurrent)},
 		{"Concurrent image builds", usageLimitString(l.ImageBuilds.Concurrent)},
 	}
+	// Queued work holds no concurrent slot: its own row, never added to
+	// concurrent. Absent from older servers.
+	if sandboxes, ok := l.Wire["sandboxes"].(map[string]any); ok && sandboxes["queued"] != nil {
+		rows = append(rows[:1], append([][2]string{{"Queued sandboxes", queuedLimitString(l.Sandboxes.Queued)}}, rows[1:]...)...)
+	}
 	// Per-sandbox maximums of a Linux sandbox: the plan's cap, bounded by
 	// the platform maximum. Omit the group when it is absent from the response.
 	if r := l.SandboxResources; r != nil {
@@ -592,6 +600,15 @@ func limitsKV(l *mgmt.OrgLimits) [][2]string {
 		[2]string{"Secrets per project", usageLimitString(l.SecretsPerProject)},
 	)
 	return rows
+}
+
+// queuedLimitString shows a queued usage without a limit as "-": the limit is
+// not reported, which does not mean unlimited.
+func queuedLimitString(q gen.UsageLimit) string {
+	if q.Limit == nil {
+		return fmt.Sprintf("%d / -", q.Usage)
+	}
+	return usageLimitString(q)
 }
 
 func usageLimitString(q gen.UsageLimit) string {

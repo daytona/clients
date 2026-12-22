@@ -36,6 +36,111 @@ type SandboxWaitOptions struct {
 	// stopped) is expected. Once the start has begun, stopped or paused is its
 	// failure.
 	Restart bool
+	// Create marks the wait of a create or fork: a failed sandbox whose error
+	// names a create timeout is reported as that timeout.
+	Create bool
+	// Wake is the acceptance of a start, resume or restart that carried a
+	// version; nil (an older server) keeps the wait rules above.
+	Wake *Wake
+}
+
+// Wake is what the wait reads from a start, resume or restart's 202.
+type Wake struct {
+	// Operation is start, resume or restart.
+	Operation string
+	// Fence is the sandbox's version at acceptance: observations with a lower
+	// version were read before the wake and are ignored.
+	Fence int64
+	// TimeoutAt is when the pending wake times out in the queue; zero when
+	// the answer did not say.
+	TimeoutAt time.Time
+}
+
+// ErrCreateTimedOut marks a create or fork that ended failed because its
+// create timeout passed (queue_timed_out or boot_timed_out).
+var ErrCreateTimedOut = errors.New("create timed out")
+
+// ErrWakeTimedOut marks a start, resume or restart that the server ended
+// because it found no capacity before the wake's queue timeout.
+var ErrWakeTimedOut = errors.New("wake timed out in the queue")
+
+// ErrImageQueueTimedOut marks an image whose build never got a builder before
+// its create timeout.
+var ErrImageQueueTimedOut = errors.New("image build timed out in the queue")
+
+// ParseWake reads the version fence from a wake's 202 body. A body without an
+// integer version (a server from before the fence) gives nil; malformed
+// optional fields are ignored, never an error.
+func ParseWake(operation string, body []byte) *Wake {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil {
+		return nil
+	}
+	var version *int64
+	if json.Unmarshal(fields["version"], &version) != nil || version == nil {
+		return nil
+	}
+	wake := &Wake{Operation: operation, Fence: *version}
+	var timeoutAt *time.Time
+	if json.Unmarshal(fields["start_timeout_at"], &timeoutAt) == nil && timeoutAt != nil {
+		wake.TimeoutAt = *timeoutAt
+	}
+	return wake
+}
+
+// wakeObserved applies the wake rule to one fenced observation. handled is
+// false when the observation does not settle anything the rule decides, and
+// the operation's own rules apply.
+func wakeObserved(options SandboxWaitOptions, detail gen.Sandbox) (done bool, err error, handled bool) {
+	wake := options.Wake
+	if detail.Version != nil && *detail.Version < wake.Fence {
+		return false, nil, true
+	}
+	pending := detail.StartPending
+	switch detail.Status {
+	case "running":
+		if detail.Version == nil {
+			return false, nil, false
+		}
+		return pending == nil || !*pending, nil, true
+	case "stopped", "paused":
+		if pending == nil {
+			return false, nil, false
+		}
+		if *pending {
+			return false, nil, true
+		}
+		if detail.LastError != nil && *detail.LastError == gen.QUEUETIMEOUT {
+			hint := "the sandbox kept its data; start it again later"
+			if wake.Operation != "restart" {
+				hint += ", or pass a longer --queue-timeout"
+			}
+			return false, cerr.Wrap(cerr.ExitTimeout, ErrWakeTimedOut, "%s of sandbox %s timed out in the queue; the sandbox is %s", wake.Operation, options.ID, detail.Status).
+				WithHint("%s", hint), true
+		}
+		if detail.Error != nil && *detail.Error != "" {
+			return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running: %s", options.ID, detail.Status, *detail.Error), true
+		}
+		return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running", options.ID, detail.Status), true
+	}
+	return false, nil, false
+}
+
+// createFailure reports a create or fork that ended failed on its create
+// timeout; nil for any other failure.
+func createFailure(options SandboxWaitOptions, detail gen.Sandbox) error {
+	if !options.Create || detail.Status != "failed" || detail.Error == nil {
+		return nil
+	}
+	switch *detail.Error {
+	case "queue_timed_out":
+		return cerr.Wrap(cerr.ExitTimeout, ErrCreateTimedOut, "create timed out in the queue (queue_timed_out); retry, or pass a longer --create-timeout").
+			WithHint("the failed sandbox stays readable with `daytona sandbox get %s`; a retry with the same --name or --idempotency-key within an hour returns it again, so delete it first (`daytona sandbox delete %s`) or pass a new --idempotency-key", options.ID, options.ID)
+	case "boot_timed_out":
+		return cerr.Wrap(cerr.ExitConflict, ErrCreateTimedOut, "sandbox did not finish booting before its create timeout (boot_timed_out)").
+			WithHint("check it with `daytona sandbox get %s`; delete it with `daytona sandbox delete %s`", options.ID, options.ID)
+	}
+	return nil
 }
 
 func ParseTimeout(raw string) (time.Duration, error) {
@@ -74,28 +179,38 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 		// Disk preparation can return stopped immediately instead of long-polling.
 		interval = time.Second
 	}
-	return wait.Until(ctx, options.Timeout, interval,
+	var requestErr error
+	final, err := wait.Until(ctx, options.Timeout, interval,
 		func(ctx context.Context, remaining time.Duration) (api.Raw[gen.Sandbox], error) {
 			var detail api.Raw[gen.Sandbox]
 			query := url.Values{
 				queryKey:     {options.Target},
 				"timeout_ms": {strconv.FormatInt(longPollMillis(remaining), 10)},
 			}
-			if options.Restart && !leftRunning {
+			if options.Restart && !leftRunning && options.Wake == nil {
 				// A long poll for running would answer with the running the
-				// restart begins in.
+				// restart begins in; with a fence that answer is ignored.
 				query = nil
 			}
 			err := client.Do(ctx, http.MethodGet, fmt.Sprintf("/sandboxes/%s", url.PathEscape(options.ID)), query, nil, &detail)
+			requestErr = err
 			return detail, err
 		},
 		func(raw api.Raw[gen.Sandbox]) (bool, error) {
 			detail := raw.V
+			if options.Wake != nil {
+				if done, err, handled := wakeObserved(options, detail); handled {
+					return done, err
+				}
+			}
 			if options.Restart {
 				return restartObserved(options, detail, &leftRunning, &restartStarting)
 			}
 			if detail.Status == options.Target {
 				return true, nil
+			}
+			if err := createFailure(options, detail); err != nil {
+				return false, err
 			}
 			if detail.Status == "running" && options.RunningAgainFails {
 				return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not %s", options.ID, detail.Status, options.Target)
@@ -142,6 +257,15 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 		},
 		nil,
 	)
+	if options.Wake != nil && cerr.ExitCode(err) == cerr.ExitTimeout && ctx.Err() == nil && !errors.Is(err, requestErr) && !errors.Is(err, ErrWakeTimedOut) {
+		hint := fmt.Sprintf("the server keeps the %s; check it with `daytona sandbox get %s`", options.Wake.Operation, options.ID)
+		if !options.Wake.TimeoutAt.IsZero() {
+			hint += fmt.Sprintf("; it times out in the queue at %s", options.Wake.TimeoutAt.UTC().Format(time.RFC3339))
+		}
+		return final, cerr.Wrap(cerr.ExitTimeout, err, "sandbox %s is still waiting to start; it will start when capacity frees up, or run 'daytona sandbox stop %s' to cancel", options.ID, options.ID).
+			WithHint("%s", hint)
+	}
+	return final, err
 }
 
 // restartObserved decides a restart's wait on one read of the sandbox.
@@ -197,8 +321,13 @@ func WaitForImage(ctx context.Context, client *api.Client, id string, timeout ti
 			return image, err
 		},
 		func(image api.Raw[gen.Image]) (bool, error) {
+			// queued (waiting for a builder slot), pending and building keep waiting.
 			if image.V.Status == "ready" {
 				return true, nil
+			}
+			if image.V.Status == "failed" && image.V.Error != nil && *image.V.Error == "queue_timed_out" {
+				return false, cerr.Wrap(cerr.ExitTimeout, ErrImageQueueTimedOut, "image build timed out waiting for a builder (queue_timed_out)").
+					WithHint("image %s failed; create it again later, or pass a longer --create-timeout to `daytona image create` or `daytona image build`", id)
 			}
 			if image.V.Status == "failed" || image.V.Status == "error" {
 				message := fmt.Sprintf("image %s reached %s, not ready", id, image.V.Status)
@@ -219,7 +348,7 @@ func WaitForImage(ctx context.Context, client *api.Client, id string, timeout ti
 		},
 		nil,
 	)
-	if cerr.ExitCode(err) == cerr.ExitTimeout && ctx.Err() == nil && !errors.Is(err, requestErr) {
+	if cerr.ExitCode(err) == cerr.ExitTimeout && ctx.Err() == nil && !errors.Is(err, requestErr) && !errors.Is(err, ErrImageQueueTimedOut) {
 		return image, cerr.Wrap(cerr.ExitTimeout, err, "timed out after %s waiting for image %s to become ready; check it with daytona image get %s", timeout, id, id).
 			WithHint("%s", cerr.DetailsOf(err).Hint)
 	}

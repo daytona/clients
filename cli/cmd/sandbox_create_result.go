@@ -55,9 +55,10 @@ func printCreatedSandbox(cmd *cobra.Command, a *app.App, home *api.Client, retry
 		ID:      created.Id,
 		Target:  "running",
 		Timeout: timeout,
+		Create:  true,
 	})
 	if err != nil {
-		return createdButUnreadable(created.Id, err)
+		return createWaitError(created.Id, err)
 	}
 	return a.Printer().Object(detail, sandboxDetailKV(detail.V))
 }
@@ -88,6 +89,16 @@ func withRetryKeyHint(err error, key string) error {
 		}
 	}
 	return out
+}
+
+// createWaitError is the error of a create or fork's wait: a create that
+// timed out (its own message and hint name the outcome) as is, anything else
+// naming the sandbox the accepted create made.
+func createWaitError(id string, err error) error {
+	if errors.Is(err, workload.ErrCreateTimedOut) {
+		return err
+	}
+	return createdButUnreadable(id, err)
 }
 
 // createdButUnreadable keeps the exit code and details of err but names the

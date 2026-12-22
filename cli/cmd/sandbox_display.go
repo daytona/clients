@@ -76,6 +76,16 @@ func sandboxDetailKV(detail gen.Sandbox) [][2]string {
 	if detail.MacBootMode != nil {
 		kv = append(kv, [2]string{"mac_boot_mode", *detail.MacBootMode})
 	}
+	// A pending or timed-out wake: shown only when the server reports it.
+	if detail.StartPending != nil {
+		kv = append(kv, [2]string{"start_pending", strconv.FormatBool(*detail.StartPending)})
+	}
+	if detail.StartTimeoutAt != nil {
+		kv = append(kv, [2]string{"start_timeout_at", formatTimePtr(detail.StartTimeoutAt)})
+	}
+	if detail.LastError != nil && *detail.LastError != "" {
+		kv = append(kv, [2]string{"last_error", string(*detail.LastError)})
+	}
 	return kv
 }
 

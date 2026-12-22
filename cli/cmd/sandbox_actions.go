@@ -21,10 +21,23 @@ import (
 	"github.com/daytona/clients/cli/internal/workload"
 )
 
-func newSandboxStartCommand() *cobra.Command {
-	return newSandboxActionCommand("start", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
-		return sandboxJobAction[gen.AsyncOperation](cmd, resolved, "start")
+func newSandboxStartCommand() *cobra.Command { return newSandboxWakeCommand("start") }
+
+// newSandboxWakeCommand is start, resume or restart: each takes the optional
+// --queue-timeout, sent only when given.
+func newSandboxWakeCommand(verb string) *cobra.Command {
+	queueTimeout := &secondsFlag{keywords: map[string]int64{"max": -1}}
+	cmd := newSandboxActionCommand(verb, func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
+		var body any
+		if cmd.Flags().Changed("queue-timeout") {
+			body = map[string]int64{"queue_timeout_seconds": queueTimeout.seconds}
+		}
+		return sandboxJobActionWithBody[gen.AsyncOperation](cmd, resolved, verb, body)
 	})
+	addSecondsFlag(cmd.Flags(), queueTimeout, "queue-timeout", "",
+		"how long the "+verb+" may wait in the queue for capacity (Go duration; max = the deployment's maximum); server default one day, capped by the deployment. "+
+			"When it passes the sandbox returns to "+map[bool]string{true: "paused", false: "stopped"}[verb == "resume"]+" with its data (exit code 8); `daytona sandbox stop` cancels a pending "+verb)
+	return cmd
 }
 
 // confirmMacStartPurchase asks before a macOS start that can buy a Mac
@@ -74,17 +87,9 @@ func newSandboxPauseCommand() *cobra.Command {
 	})
 }
 
-func newSandboxResumeCommand() *cobra.Command {
-	return newSandboxActionCommand("resume", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
-		return sandboxJobAction[gen.AsyncOperation](cmd, resolved, "resume")
-	})
-}
+func newSandboxResumeCommand() *cobra.Command { return newSandboxWakeCommand("resume") }
 
-func newSandboxRestartCommand() *cobra.Command {
-	return newSandboxActionCommand("restart", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
-		return sandboxJobAction[gen.AsyncOperation](cmd, resolved, "restart")
-	})
-}
+func newSandboxRestartCommand() *cobra.Command { return newSandboxWakeCommand("restart") }
 
 func newSandboxDeleteCommand() *cobra.Command {
 	return newSandboxActionCommand("delete", func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error) {
@@ -108,6 +113,7 @@ func sandboxActionPersistenceNote(verb string) string {
 			"Either way running processes and memory are not kept. On any other sandbox, or one that is not running or already restarting, the API answers 409 (exit code 6).\n" +
 			"A suspended organization or a project at its monthly budget is refused with 402 (exit code 1).\n" +
 			"A 503 (exit code 1) is a restart that could not start or, for a GPU sandbox, one still under way: check the sandbox with `sandbox get` before retrying, since a retry reboots it again.\n" +
+			sandboxWakeQueueNote("restart") +
 			"Create a persistent sandbox with `sandbox create --persistent`."
 	case "stop", "start", "pause", "resume", "fork":
 		note := "\nOnly a persistent sandbox can stop, start again, pause, resume or fork (its class decides which of these it supports); on one that is not, the API answers 409 (exit code 6).\n"
@@ -119,12 +125,30 @@ func sandboxActionPersistenceNote(verb string) string {
 			note += "Resume restores a paused sandbox's memory and processes. It only accepts a paused sandbox; use `sandbox start` for a cold boot from disk.\n"
 		}
 		if verb == "start" || verb == "resume" {
-			note += "API capacity refusals (503, or 429 except LIMIT_EXCEEDED) retry within --timeout; refused attempts and retry pauses reduce the readiness budget; --no-wait submits once.\n"
+			note += sandboxWakeQueueNote(verb) +
+				"An API refusal (503, or 429) is reported at once and not retried.\n"
+		}
+		if verb == "stop" {
+			note += "Stop also cancels a pending start, resume or restart: the sandbox returns to stopped (paused for a pending resume) and keeps its data.\n"
 		}
 		return note + "Create a persistent sandbox with `sandbox create --persistent` or `sandbox create-macos --persistent`."
+	case "delete":
+		return "\nDelete also cancels a queued or booting create, and deletes the sandbox and its data even while a start or resume is pending; use `sandbox stop` to cancel only the pending start."
 	default:
 		return ""
 	}
+}
+
+// sandboxWakeQueueNote explains how a start, resume or restart waits for
+// capacity.
+func sandboxWakeQueueNote(verb string) string {
+	rest := "stopped"
+	if verb == "resume" {
+		rest = "paused"
+	}
+	return "A " + verb + " that finds no capacity waits in the queue for up to --queue-timeout (server default one day, capped by the deployment). " +
+		"If it times out there, the sandbox returns to " + rest + " with its data and the command exits 8. " +
+		"`sandbox stop` cancels a pending " + verb + " and keeps the data; Ctrl-C or the end of --timeout only stops waiting (exit code 8 for --timeout), and the " + verb + " continues.\n"
 }
 
 func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved workload.ResolvedSandbox) (any, string, string, error)) *cobra.Command {
@@ -158,17 +182,7 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 					return err
 				}
 			}
-			var result any
-			var waitID, waitFor string
-			attempt := func() error {
-				result, waitID, waitFor, err = run(cmd, resolved)
-				return err
-			}
-			if (verb == "start" || verb == "resume") && !a.Globals.NoWait {
-				timeout, err = resolved.Client.RetryCapacity(cmd.Context(), timeout, attempt)
-			} else {
-				err = attempt()
-			}
+			result, waitID, waitFor, err := run(cmd, resolved)
 			if err != nil {
 				return err
 			}
@@ -176,6 +190,10 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 				ID:      waitID,
 				Target:  waitFor,
 				Timeout: timeout,
+				Create:  verb == "fork",
+			}
+			if accepted, ok := result.(api.Raw[gen.AsyncOperation]); ok && (verb == "start" || verb == "resume" || verb == "restart") {
+				waitOptions.Wake = workload.ParseWake(verb, accepted.JSON)
 			}
 			if verb == "start" {
 				waitOptions.AllowInitialStopped = true
@@ -217,7 +235,7 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 				if waitID != resolved.Detail.Id {
 					// A fork is a new sandbox the caller has no id for yet: a
 					// failed wait still names it, as for a create.
-					return createdButUnreadable(waitID, err)
+					return createWaitError(waitID, err)
 				}
 				return err
 			}
@@ -229,6 +247,11 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 }
 
 func sandboxJobAction[T any](cmd *cobra.Command, resolved workload.ResolvedSandbox, verb string) (any, string, string, error) {
+	return sandboxJobActionWithBody[T](cmd, resolved, verb, nil)
+}
+
+// sandboxJobActionWithBody posts body (nil: no body at all).
+func sandboxJobActionWithBody[T any](cmd *cobra.Command, resolved workload.ResolvedSandbox, verb string, body any) (any, string, string, error) {
 	method := http.MethodPost
 	path := fmt.Sprintf("/sandboxes/%s/%s", url.PathEscape(resolved.Detail.Id), verb)
 	waitFor := map[string]string{"start": "running", "stop": "stopped", "pause": "paused", "resume": "running", "restart": "running"}[verb]
@@ -238,7 +261,7 @@ func sandboxJobAction[T any](cmd *cobra.Command, resolved workload.ResolvedSandb
 		waitFor = "deleted"
 	}
 	var resp api.Raw[T]
-	if err := resolved.Client.Do(cmd.Context(), method, path, nil, nil, &resp); err != nil {
+	if err := resolved.Client.Do(cmd.Context(), method, path, nil, body, &resp); err != nil {
 		return nil, "", "", err
 	}
 	return resp, resolved.Detail.Id, waitFor, nil

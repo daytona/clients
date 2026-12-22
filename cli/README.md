@@ -262,6 +262,23 @@ and confirming any Mac reservation purchase. The API decides whether it is
 allowed, including conflicts for running or transitioning sandboxes (exit 6);
 the CLI does not locally no-op, join an existing start, or wait for a transition
 before submitting.
+A start, resume or restart that finds no capacity is accepted and waits in the
+server's queue for up to `--queue-timeout` (server default one day, capped by
+the deployment; `max` asks for the deployment's maximum; the flag is sent only
+when given). While it waits, `sandbox get` shows `start_pending: true` and
+`start_timeout_at`, and the CLI keeps waiting within `--timeout`. When the
+queue timeout passes, the sandbox returns to `stopped` (`paused` for a resume)
+with its data and `last_error: QUEUE_TIMEOUT`, and the command prints
+`start of sandbox <id> timed out in the queue; the sandbox is stopped` (or
+`resume of sandbox <id> timed out in the queue; the sandbox is paused`) and
+exits 8. A start that ends without `running` for another reason exits 6. When
+`--timeout` runs out first, the command prints
+`sandbox <id> is still waiting to start; it will start when capacity frees up, or run 'daytona sandbox stop <id>' to cancel`
+and exits 8; the start stays queued. `sandbox stop` cancels a pending start,
+resume or restart and keeps the data. `sandbox delete` also cancels a queued
+or booting create, and deletes the sandbox and its data even while a start is
+pending. Against a server that does not report the queue (its acceptance has
+no `version`), the wait keeps the rules below.
 `sandbox restart` stops a running persistent Linux or Windows sandbox, keeping
 its disk (not its running processes or memory), and starts it again. It waits
 up to `--timeout` (default 10m) until the sandbox is `running` after it was
@@ -641,7 +658,7 @@ The command takes the Linux create's flags except `--persistent`, `--spot`,
 `--cpu-arch`, `--cpu-type` and `--wake-on-request`: `--name`, `--label`,
 `--env`, `--user`, `--cpu`, `--memory`, `--disk`, `--cpu-max`, `--memory-max`,
 `--disk-max`, `--secret`, `--port`, `--volume` (bucket volumes only), the
-network-policy flags, the lifecycle flags, `--server-wait`, `--create-ttl`,
+network-policy flags, the lifecycle flags, `--server-wait`, `--create-timeout`,
 `--idempotency-key`, `--region` and `--file`. GPU sandboxes are never
 persistent: `stop`, `start`, `pause` and `resume` do not apply,
 `--on-lifecycle-timeout` and `--on-idle-timeout` take only `delete`, and
@@ -1429,7 +1446,7 @@ never prompts:
   accepted resource immediately. `sandbox create*`, `start`, `stop`, `pause`,
   `resume`, `fork` and `delete` print the sandbox as `sandbox get` does in both
   modes. With `--no-wait` the sandbox is read once right after the request.
-  `sandbox create`, `start` and `resume` retry HTTP capacity refusals
+  `sandbox create` retries HTTP capacity refusals
   (503 with any code/source, or 429 except `LIMIT_EXCEEDED`) within
   `--timeout`. Refused attempts and retry pauses reduce the readiness budget;
   the accepted request's duration does not. Network failures and other statuses are not
@@ -1441,11 +1458,25 @@ never prompts:
   timeout and caller context; the retry budget never cancels it.
   `sandbox create` retains its server hold and reuses its body and idempotency
   key across retries. `--no-wait` disables retries. Other create commands
-  do not retry capacity refusals. `--debug` reports each retry on stderr.
+  do not retry capacity refusals, and neither do `start`, `resume` and
+  `restart`: the server queues a start that finds no capacity, so a refusal
+  (503, or 429) is reported at once. `--debug` reports each retry on stderr.
   If a delete has already removed the sandbox, the API's `{"id", "status"}` is
   printed instead; if a create's read fails, `{"id", "name", "status"}` from the
   create's answer is printed with a warning on stderr. No lifecycle
   command prints a sandbox access token.
+- A create that ends `failed` reports why. `queue_timed_out` (not placed
+  before `--create-timeout`) prints
+  `create timed out in the queue (queue_timed_out); retry, or pass a longer --create-timeout`
+  and exits 8; `boot_timed_out` prints
+  `sandbox did not finish booting before its create timeout (boot_timed_out)`
+  and exits 6, like any other failed create. An image build waits through
+  `queued`, `pending` and `building`; one that never got a builder prints
+  `image build timed out waiting for a builder (queue_timed_out)` and exits 8.
+  `sandbox get` shows `start_pending`, `start_timeout_at` and `last_error`
+  when the server reports them, `image get` shows `build_started_at` and
+  `queue_wait_seconds`, and `org limits` shows queued sandboxes on their own
+  row (`-` when the limit is unset), never added to the concurrent count.
 - `sandbox wait --for` takes a settled status: `running`, `stopped`, `paused`
   or `deleted`, or the SDK state names `started` and `destroyed`; anything else
   is a usage error (exit 2) before any request. `sandbox start` always submits
@@ -1545,7 +1576,9 @@ whole seconds where the API stores seconds:
 | `--lifecycle-timeout` / `--on-lifecycle-timeout ACTION` | `sandbox create*`, `sandbox update` | the sandbox's wall-clock lifetime and the action when it ends (the earliest time the action runs, not an exact time: the platform acts shortly after the deadline passes; the same holds for `--idle-timeout`) |
 | `--idle-timeout` / `--on-idle-timeout ACTION` | `sandbox create*`, `sandbox update` | idle time before the action, at least `1m` (the API's minimum); `sandbox update --idle-timeout off` clears it |
 | `--server-wait` | `sandbox create*` | how long the server holds the create response (`0s` answers at once; server default `3s`); the CLI still waits for `running` unless `--no-wait`, which neither `--server-wait` nor a `--file` `wait_seconds` combines with |
-| `--create-ttl` | `sandbox create*` | how long the sandbox may take to reach `running` before the server deletes it; `max` asks for the server's maximum (server default `1h`) |
+| `--create-timeout` | `sandbox create*`, `sandbox fork` | how long the sandbox may take to be placed and reach `running` before the create ends `failed`; `max` asks for the deployment's maximum (server default one day). A short value (for example `30s`) is the fail-fast opt-out. Sent only when given. `--create-ttl` is its earlier name and still works; pass only one |
+| `--create-timeout` | `image create`, `image build` | how long the build may wait for a builder before the image ends `failed` with `queue_timed_out` (exit code 8); `max` asks for the deployment's maximum (server default one day, capped by the deployment). Sent only when given |
+| `--queue-timeout` | `sandbox start`, `resume`, `restart` | how long the start may wait in the queue for capacity; `max` sends `-1`, the deployment's maximum (server default one day, capped by the deployment). Sent only when given; `sandbox stop` cancels a pending start |
 | `--ttl` | `sandbox port preview-url --signed` | lifetime of a signed preview URL (default `60s`) |
 | `--escalate-after` | `sandbox process signal` | when to send `--escalate-to` |
 | `--expires`, `--expires-at` | `key mint`, `org-key mint` | key lifetime in whole seconds, or an RFC3339 timestamp (the two flags are the same setting; pass one) |
@@ -1731,7 +1764,7 @@ without any changes is a usage error.
 | `5` | not found: HTTP 404, or a `--profile` / `DAYTONA_PROFILE`, or the configuration's `active_profile`, that names a profile that does not exist (on the commands that use the selected profile) |
 | `6` | conflict: HTTP 409, 412 and 501, and HTTP 429 `LIMIT_EXCEEDED` (an organization limit) |
 | `7` | partial result: `sandbox list` / `image list` reached only some regions; the others' items are printed with each failure in `errors` (when no region answers, the first region's failure decides the code) |
-| `8` | timed out: `--timeout` passed, a request timed out, or HTTP 408 / 504 |
+| `8` | timed out: `--timeout` passed, a request timed out, or HTTP 408 / 504; a start, resume or restart that timed out in the queue; a create that ended `failed` with `queue_timed_out`; an image that ended `failed` with `queue_timed_out` |
 | `130` | interrupted (Ctrl-C), or a confirmation prompt answered no |
 | `143` | terminated (SIGTERM) |
 

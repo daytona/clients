@@ -28,8 +28,10 @@ func restartRead(status string) expectedRequest {
 	return expectedRequest{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, response: sandboxDetailFixture(restartID, "linux", status), check: plainRead}
 }
 
+// restartAccepted is the answer of a server from before the version fence
+// (no version): the restart keeps its step rules.
 func restartAccepted() expectedRequest {
-	return expectedRequest{method: http.MethodPost, path: "/sandboxes/" + restartID + "/restart", status: 202, response: `{"status":"stopping","id":"` + restartID + `"}`}
+	return expectedRequest{method: http.MethodPost, path: "/sandboxes/" + restartID + "/restart", status: 202, response: `{"status":"stopping","id":"` + restartID + `"}`, skipResponseContract: true}
 }
 
 func TestSandboxRestart_waitsPastTheRunningItBeginsIn(t *testing.T) {
@@ -130,7 +132,7 @@ func TestSandboxRestart_refusalsExitWithConflict(t *testing.T) {
 // stays running throughout, and the wait ends once its toolbox answers again.
 
 func inPlaceAccepted() toolboxExpectedRequest {
-	return toolboxExpectedRequest{method: http.MethodPost, path: "/sandboxes/" + restartID + "/restart", status: 202, auth: true, response: `{"status":"running","id":"` + restartID + `"}`}
+	return toolboxExpectedRequest{method: http.MethodPost, path: "/sandboxes/" + restartID + "/restart", status: 202, auth: true, response: `{"status":"running","id":"` + restartID + `","version":4,"start_pending":false}`}
 }
 
 func inPlaceResolve() toolboxExpectedRequest {
