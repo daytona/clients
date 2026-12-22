@@ -36,7 +36,7 @@ class CreateSandboxFromSnapshotRequest(BaseModel):
     """
     Settings for creating a Linux sandbox from a snapshot.
     """ # noqa: E501
-    create_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.")
+    create_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.")
     idempotency_key: Optional[StrictStr] = Field(default=None, description="Key used to replay the same create operation safely.")
     labels: Optional[Dict[str, StrictStr]] = Field(default=None, description="User-defined labels.")
     lifecycle_policy: Optional[UpdateSandboxLifecyclePolicyRequest] = Field(default=None, description="Automatic timeout and idle-expiry behavior.")

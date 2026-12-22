@@ -69,6 +69,7 @@ function reservation(wire: api.MacReservation): MacReservation {
     resourcesUsed: mapMacResources(value.resources_used),
     periodN: value.period_n,
     periodSeconds: value.period_seconds,
+    termDays: value.term_days ?? undefined,
     createdAt: value.created_at,
     activatedAt: value.activated_at ?? undefined,
     pendingMacStartedAt: value.pending_mac_started_at ?? undefined,

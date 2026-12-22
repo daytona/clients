@@ -39,9 +39,10 @@ class NetworkPolicyRules(BaseModel):
     allow_domains: Optional[List[StrictStr]] = Field(default=None, description="Domain names allowed by the policy, or null when domain filtering is not configured.")
     block_all: StrictBool = Field(description="Whether traffic is denied unless an allow rule matches.")
     outbound_proxy: Optional[OutboundProxy] = None
-    version: StrictInt = Field(description="Policy format version: `4` when `outbound_proxy.identity` is true, `3` when `outbound_proxy` is set otherwise, else `2`.")
+    passthrough_domains: Optional[List[StrictStr]] = Field(default=None, description="Allowed domains whose TCP 443 connections are relayed by SNI without TLS termination. Empty when every allowed domain is terminated. Passthrough does not inspect HTTP, so domain fronting on a shared TLS endpoint is possible, and secrets are never substituted on these connections.")
+    version: StrictInt = Field(description="Policy format version: `4` when `outbound_proxy.identity` is true, `3` when `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6` or `5`) when `passthrough_domains` is not empty.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["allow_cidrs", "allow_domains", "block_all", "outbound_proxy", "version"]
+    __properties: ClassVar[List[str]] = ["allow_cidrs", "allow_domains", "block_all", "outbound_proxy", "passthrough_domains", "version"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -115,6 +116,7 @@ class NetworkPolicyRules(BaseModel):
             **({"allow_domains": obj["allow_domains"]} if "allow_domains" in obj else {}),
             "block_all": obj.get("block_all"),
             **({"outbound_proxy": OutboundProxy.from_dict(obj["outbound_proxy"]) if obj["outbound_proxy"] is not None else None} if "outbound_proxy" in obj else {}),
+            **({"passthrough_domains": obj["passthrough_domains"]} if "passthrough_domains" in obj else {}),
             "version": obj.get("version")
         })
         # store additional fields in additional_properties

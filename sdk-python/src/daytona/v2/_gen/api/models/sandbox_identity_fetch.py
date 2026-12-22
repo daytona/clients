@@ -39,7 +39,8 @@ class SandboxIdentityFetch(BaseModel):
     audiences: Annotated[List[SandboxIdentityFetchAudience], Field(min_length=1, max_length=5)] = Field(description="The audiences the sandbox may fetch a token for: 1 to 5, each listed once.")
     claim_labels: Optional[Annotated[List[StrictStr], Field(max_length=5)]] = Field(default=None, description="Up to 5 sandbox label keys whose current values the tokens carry in their `labels` claim.")
     expiration_seconds: Optional[Annotated[int, Field(le=900, strict=True, ge=60)]] = Field(default=300, description="The tokens' lifetime in seconds, 60 to 900.")
-    __properties: ClassVar[List[str]] = ["audiences", "claim_labels", "expiration_seconds"]
+    hop_limit: Optional[Annotated[int, Field(le=64, strict=True, ge=1)]] = Field(default=1, description="How many routing hops inside the sandbox a session response may travel, 1 to 64, as AWS IMDSv2's hop limit. 1 stops a caller whose traffic the sandbox's kernel forwards, such as a container on a Docker bridge; 2 lets it through. A container whose network a userspace process in the sandbox proxies (rootless Docker, Podman) is not stopped.")
+    __properties: ClassVar[List[str]] = ["audiences", "claim_labels", "expiration_seconds", "hop_limit"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -103,7 +104,8 @@ class SandboxIdentityFetch(BaseModel):
         _obj = cls.model_validate({
             "audiences": [SandboxIdentityFetchAudience.from_dict(_item) for _item in obj["audiences"]] if obj.get("audiences") is not None else None,
             **({"claim_labels": obj["claim_labels"]} if "claim_labels" in obj else {}),
-            "expiration_seconds": obj.get("expiration_seconds") if obj.get("expiration_seconds") is not None else 300
+            "expiration_seconds": obj.get("expiration_seconds") if obj.get("expiration_seconds") is not None else 300,
+            "hop_limit": obj.get("hop_limit") if obj.get("hop_limit") is not None else 1
         })
         return _obj
 

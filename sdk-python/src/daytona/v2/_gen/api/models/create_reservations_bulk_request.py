@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr, field_validator
 from typing import Any, ClassVar, Dict, List, Optional
 from typing_extensions import Annotated
 from typing import Optional, Set
@@ -35,14 +35,15 @@ class CreateReservationsBulkRequest(BaseModel):
     """
     POST /reservations/bulk body.
     """ # noqa: E501
-    auto_renew: Optional[StrictBool] = Field(default=None, description="Automatically add one period near each reservation's end. Defaults to the organization's auto-reserve setting.")
+    auto_renew: Optional[StrictBool] = Field(default=None, description="Automatically add one period, or one term when you set `term_days`, near each reservation's end. Defaults to the organization's auto-reserve setting.")
     auto_renew_when_empty: Optional[StrictBool] = Field(default=False, description="With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false. This setting has no effect when auto-renew is off.")
     count: StrictInt = Field(description="How many Macs to reserve, 1 to 100.")
-    min_count: Optional[StrictInt] = Field(default=None, description="The fewest Macs to accept, 1 to `count`. Omitted means `count`: all or nothing. With fewer than `count` Macs free, or fewer left under the organization's Mac reservation limit, but at least `min_count`, the request reserves as many as it can.")
+    min_count: Optional[StrictInt] = Field(default=None, description="The fewest Macs to accept, 1 to `count`. Omitted means `count`: all or nothing. With fewer than `count` Macs free, or fewer left under the organization's or the project's Mac reservation limit, but at least `min_count`, the request reserves as many as it can.")
     model: Optional[StrictStr] = Field(default=None, description="Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model.")
     periods: Optional[Annotated[int, Field(le=30, strict=True, ge=1)]] = Field(default=1, description="Number of periods to buy for each Mac, from 1 to 30. Defaults to 1.")
     region_id: StrictStr = Field(description="Region slug whose Macs to reserve. Blank or `local` names no region: when this API serves exactly one region with Macs, the reservations are made there; otherwise the project, organization, then platform default applies.")
-    __properties: ClassVar[List[str]] = ["auto_renew", "auto_renew_when_empty", "count", "min_count", "model", "periods", "region_id"]
+    term_days: Optional[StrictInt] = Field(default=None, description="Buy a 24-hour term (1) or a 30-day term (30) for each Mac. Automatic renewal buys another term of the same length. Omit `periods` when you set `term_days`.")
+    __properties: ClassVar[List[str]] = ["auto_renew", "auto_renew_when_empty", "count", "min_count", "model", "periods", "region_id", "term_days"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -123,7 +124,8 @@ class CreateReservationsBulkRequest(BaseModel):
             **({"min_count": obj["min_count"]} if "min_count" in obj else {}),
             **({"model": obj["model"]} if "model" in obj else {}),
             "periods": obj.get("periods") if obj.get("periods") is not None else 1,
-            "region_id": obj.get("region_id")
+            "region_id": obj.get("region_id"),
+            **({"term_days": obj["term_days"]} if "term_days" in obj else {})
         })
         return _obj
 

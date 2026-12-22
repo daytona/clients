@@ -23,7 +23,7 @@ func reservationFixture() map[string]any {
 		"period_started_at": "2026-10-22T00:02:00Z", "period_end": "2026-10-23T00:02:00Z",
 		"reissued_at": "2026-10-21T00:00:00Z", "ended_at": "2026-10-23T00:02:01Z",
 		"end_reason": "expired", "renewal_pending": true, "renewal_error": "budget held",
-		"future_field": true,
+		"term_days": 30, "future_field": true,
 	}
 }
 
@@ -35,7 +35,7 @@ func expectedReservation() MacReservation {
 		AutoRenewWhenEmpty: &enabled,
 		Capacity:           &MacResources{Cores: 10, MemoryMiB: 16384, DiskMiB: 235520},
 		ResourcesUsed:      MacResources{Cores: 5, MemoryMiB: 8192, DiskMiB: 117760},
-		PeriodN:            3, Period: 24 * time.Hour,
+		PeriodN:            3, Period: 24 * time.Hour, TermDays: 30,
 		CreatedAt:           time.Date(2026, 10, 20, 0, 0, 0, 0, time.UTC),
 		PendingMacStartedAt: time.Date(2026, 10, 20, 0, 1, 0, 0, time.UTC),
 		ActivatedAt:         time.Date(2026, 10, 20, 0, 2, 0, 0, time.UTC),

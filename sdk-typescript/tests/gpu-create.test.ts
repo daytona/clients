@@ -130,7 +130,7 @@ it('types GpuType as the offered slugs', () => {
 })
 
 it('lists the contract GpuType values, no more, no fewer', () => {
-  const offered: Record<GpuType, true> = { gb10: true, h100: true }
+  const offered: Record<GpuType, true> = { gb10: true, h100: true, 'rtx-pro-6000': true }
   expect(Object.keys(offered).sort()).toEqual([...API_GPU_TYPES].sort())
 })
 

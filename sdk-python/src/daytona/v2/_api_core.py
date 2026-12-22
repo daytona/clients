@@ -146,6 +146,12 @@ def _usage_limit(wire: _gen.api.UsageLimit) -> UsageLimit:
 
 
 def expect_organization_limits(value: TransportPayload) -> OrganizationLimits:
+    queued_reported = True
+    sandboxes = value.get("sandboxes") if isinstance(value, dict) else None
+    if isinstance(sandboxes, dict) and "queued" not in sandboxes:
+        # A server from before `sandboxes.queued` omits it: read the rest.
+        queued_reported = False
+        value = {**value, "sandboxes": {**sandboxes, "queued": {"limit": None, "usage": 0}}}
     wire = _expect_model_from_dict(
         value,
         _gen.api.OrganizationLimits,
@@ -154,7 +160,9 @@ def expect_organization_limits(value: TransportPayload) -> OrganizationLimits:
     )
     return OrganizationLimits(
         sandboxes=SandboxLimits(
-            concurrent=_usage_limit(wire.sandboxes.concurrent), total=_usage_limit(wire.sandboxes.total)
+            concurrent=_usage_limit(wire.sandboxes.concurrent),
+            total=_usage_limit(wire.sandboxes.total),
+            queued=_usage_limit(wire.sandboxes.queued) if queued_reported else None,
         ),
         image_builds=ImageBuildLimits(concurrent=_usage_limit(wire.image_builds.concurrent)),
         storage=StorageLimits(

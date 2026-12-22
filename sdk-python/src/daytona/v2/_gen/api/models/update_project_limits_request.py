@@ -36,9 +36,10 @@ class UpdateProjectLimitsRequest(BaseModel):
     """ # noqa: E501
     max_concurrent_builds: Optional[StrictInt] = Field(default=None, description="The most image builds the project may run at once, or null for no project limit.")
     max_concurrent_vms: Optional[StrictInt] = Field(default=None, description="The most sandboxes the project may run at once, or null for no project limit.")
+    max_mac_reservations: Optional[StrictInt] = Field(default=None, description="The most Mac reservations the project may hold at once in each parent region that sells Macs, or null for no project limit. Each such region (for example, US East) counts the project's reservations in the regions under it on its own, so a project may hold up to this many in each. The organization's Mac reservation limit still applies to the total. Renewals of reservations the project already holds are not refused.")
     max_persistent_vms: Optional[StrictInt] = Field(default=None, description="Cannot be set on a project: projects do not limit their persistent sandbox count. Send null or omit it; an integer is refused.")
     max_total_vms: Optional[StrictInt] = Field(default=None, description="Cannot be set on a project: projects do not limit their total sandbox count. Send null or omit it; an integer is refused.")
-    __properties: ClassVar[List[str]] = ["max_concurrent_builds", "max_concurrent_vms", "max_persistent_vms", "max_total_vms"]
+    __properties: ClassVar[List[str]] = ["max_concurrent_builds", "max_concurrent_vms", "max_mac_reservations", "max_persistent_vms", "max_total_vms"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -91,6 +92,11 @@ class UpdateProjectLimitsRequest(BaseModel):
         if self.max_concurrent_vms is None and "max_concurrent_vms" in self.model_fields_set:
             _dict['max_concurrent_vms'] = None
 
+        # set to None if max_mac_reservations (nullable) is None
+        # and model_fields_set contains the field
+        if self.max_mac_reservations is None and "max_mac_reservations" in self.model_fields_set:
+            _dict['max_mac_reservations'] = None
+
         # set to None if max_persistent_vms (nullable) is None
         # and model_fields_set contains the field
         if self.max_persistent_vms is None and "max_persistent_vms" in self.model_fields_set:
@@ -115,6 +121,7 @@ class UpdateProjectLimitsRequest(BaseModel):
         _obj = cls.model_validate({
             **({"max_concurrent_builds": obj["max_concurrent_builds"]} if "max_concurrent_builds" in obj else {}),
             **({"max_concurrent_vms": obj["max_concurrent_vms"]} if "max_concurrent_vms" in obj else {}),
+            **({"max_mac_reservations": obj["max_mac_reservations"]} if "max_mac_reservations" in obj else {}),
             **({"max_persistent_vms": obj["max_persistent_vms"]} if "max_persistent_vms" in obj else {}),
             **({"max_total_vms": obj["max_total_vms"]} if "max_total_vms" in obj else {})
         })

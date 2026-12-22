@@ -39,7 +39,8 @@ class SetSandboxNetworkPolicyRequest(BaseModel):
     allow_domains: Optional[List[StrictStr]] = Field(default=None, description="ASCII hostnames (at least two LDH labels) or leading `*.` wildcards, lowercased, with one trailing dot removed and duplicates removed in input order. Null means domain filtering is not configured; a non-null list implies `block_all: true` when that field is omitted or null.")
     block_all: Optional[StrictBool] = Field(default=None, description="Default-deny toggle. With a non-null `allow_domains`, omitted or null normalizes to `true`, and an explicit `false` is rejected with `400 NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`. With `allow_domains` null, omitted or null normalizes to `false`.")
     outbound_proxy: Optional[OutboundProxySettings] = Field(default=None, description="Sends the sandbox's web egress through this HTTP or HTTPS forward proxy. Omitted or null means egress is not proxied. Combines with every other rule in the policy; destinations inside `allow_cidrs` are still reached directly.")
-    __properties: ClassVar[List[str]] = ["allow_cidrs", "allow_domains", "block_all", "outbound_proxy"]
+    passthrough_domains: Optional[List[StrictStr]] = Field(default=None, description="Domain entries from `allow_domains` whose TCP 443 connections are relayed by SNI without TLS termination. Each entry must also appear in `allow_domains`; a `*.` entry matches subdomains only, as it does there. Omitted or empty means every allowed domain is terminated. Passthrough does not inspect HTTP, so a destination that shares a TLS endpoint with other tenants can be used for domain fronting, and secrets are never substituted on these connections. An entry that overlaps the `allowed_domains` of a secret attached to the sandbox (`[\"*\"]` overlaps every entry) is rejected. When no capacity in the region supports passthrough yet, the request is refused with `503`.")
+    __properties: ClassVar[List[str]] = ["allow_cidrs", "allow_domains", "block_all", "outbound_proxy", "passthrough_domains"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -115,7 +116,8 @@ class SetSandboxNetworkPolicyRequest(BaseModel):
             **({"allow_cidrs": obj["allow_cidrs"]} if "allow_cidrs" in obj else {}),
             **({"allow_domains": obj["allow_domains"]} if "allow_domains" in obj else {}),
             **({"block_all": obj["block_all"]} if "block_all" in obj else {}),
-            **({"outbound_proxy": OutboundProxySettings.from_dict(obj["outbound_proxy"]) if obj["outbound_proxy"] is not None else None} if "outbound_proxy" in obj else {})
+            **({"outbound_proxy": OutboundProxySettings.from_dict(obj["outbound_proxy"]) if obj["outbound_proxy"] is not None else None} if "outbound_proxy" in obj else {}),
+            **({"passthrough_domains": obj["passthrough_domains"]} if "passthrough_domains" in obj else {})
         })
         return _obj
 

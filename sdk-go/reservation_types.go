@@ -33,6 +33,10 @@ type MacReservation struct {
 	PeriodN int64
 	// Period is the billing-period duration.
 	Period time.Duration
+	// TermDays is the length in days (1 or 30) of the term the reservation was
+	// bought with; automatic renewal adds one term of this length. Zero when it
+	// was bought with periods.
+	TermDays int64
 	// CreatedAt is the creation timestamp.
 	CreatedAt time.Time
 	// ActivatedAt is the activation timestamp.

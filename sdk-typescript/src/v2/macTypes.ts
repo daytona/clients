@@ -80,6 +80,11 @@ export interface MacReservation {
   readonly resourcesUsed: MacResources
   readonly periodN: number
   readonly periodSeconds: number
+  /**
+   * The length in days (1 or 30) of the term the reservation was bought with; automatic
+   * renewal adds one term of this length. Absent when it was bought with periods.
+   */
+  readonly termDays?: number
   readonly createdAt: string
   readonly activatedAt?: string
   readonly pendingMacStartedAt?: string

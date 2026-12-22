@@ -8752,6 +8752,7 @@ describe('toolbox service request shaping', () => {
     sandboxes: {
       concurrent: { limit: 100, usage: 3 },
       total: { limit: 400, usage: 11 },
+      queued: { limit: null, usage: 0 },
     },
     // Not exposed by the SDK: an unread field it tolerates.
     gpus: { concurrent: { limit: 2, usage: 0 } },

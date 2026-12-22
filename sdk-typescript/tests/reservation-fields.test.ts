@@ -35,6 +35,7 @@ const wire = {
   end_reason: 'expired',
   renewal_pending: true,
   renewal_error: 'budget held',
+  term_days: 30,
 } satisfies Required<api.MacReservation>
 
 const listRow = { ...wire, cursor: 'row-cursor' } satisfies Required<api.MacReservationListItem>
@@ -45,7 +46,7 @@ const expected = {
   autoRenew: false, autoRenewWhenEmpty: true, slotsUsed: 2, model: wire.model,
   capacity: { cores: 10, memoryMib: 16384, diskMib: 235520 },
   resourcesUsed: { cores: 5, memoryMib: 8192, diskMib: 117760 },
-  periodN: 3, periodSeconds: 86400, createdAt: wire.created_at,
+  periodN: 3, periodSeconds: 86400, termDays: 30, createdAt: wire.created_at,
   pendingMacStartedAt: wire.pending_mac_started_at, activatedAt: wire.activated_at,
   periodStartedAt: wire.period_started_at, periodEnd: wire.period_end,
   reissuedAt: wire.reissued_at, endedAt: wire.ended_at,

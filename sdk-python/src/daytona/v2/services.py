@@ -1429,6 +1429,7 @@ def _reservation_from_wire(value: MacReservationWire | MacReservationListItem) -
         period_started_at=value.period_started_at,
         reissued_at=value.reissued_at,
         renewal_error=value.renewal_error,
+        term_days=value.term_days,
     )
 
 

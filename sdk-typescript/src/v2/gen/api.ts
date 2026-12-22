@@ -181,6 +181,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/gpu-catalog": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get the GPU catalog
+         * @description Shows, per region and GPU type, which GPU counts a sandbox is accepted for and which recently could start with default resources. Availability is a recent observation, not a reservation.
+         */
+        get: operations["get_gpu_catalog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -259,7 +279,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an image
-         * @description Deletion is refused while a sandbox or snapshot depends on the image.
+         * @description Deletion is refused while a sandbox or snapshot depends on the image, or while a disk size of the image is being prepared. A macOS sandbox that uses the image directly can block deletion even in another region. A sandbox that has its own disk records keeps working after deletion.
          */
         delete: operations["delete_image"];
         options?: never;
@@ -322,6 +342,26 @@ export interface paths {
          * @description Converts the image to the format the platform currently boots. Repeating the request is safe and returns the in-progress conversion.
          */
         post: operations["change_image_format"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/images/{id}/disk-sizes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an image disk size
+         * @description Prepares a macOS image at another disk size, so that a sandbox created from the image at that size boots without changing its disk: a larger size skips the disk's growth in the image's region (the first boot in another region may still expand the disk), and a smaller size shrinks the image's disk on a Mac, failing with the smallest size that fits when the image's data does not fit with room to spare. The preparation boots the image once on a Mac reservation of the organization, with no additional reservation charge, and its result counts toward the image's storage. Repeating the request is safe: it returns a size in preparation or ready, prepares a failed size again, and the image's `disk_sizes` reports the progress.
+         */
+        post: operations["create_image_disk_size"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1096,7 +1136,7 @@ export interface paths {
         put?: never;
         /**
          * Create a one-time image copy in another project
-         * @description Creates a one-time copy of a named Linux image in another project in this organization, including its files and environment values. The copy has its own ID and storage charges, and later changes or deletions in either project never affect the other image. An Admin can grant an organization key access to copy between eligible projects including restricted projects, while a user needs permission to read the source and write to the destination.
+         * @description Creates a one-time copy of a named Linux or macOS image in another project in this organization, with all of the image's contents. The copy has its own ID and storage charges, and later changes or deletions in either project never affect the other image. An Admin can grant an organization key access to copy between eligible projects including restricted projects, while a user needs permission to read the source and write to the destination.
          */
         post: operations["create_image_copy"];
         delete?: never;
@@ -2048,7 +2088,7 @@ export interface paths {
         };
         /**
          * Get the project limits
-         * @description A null limit means the project has no limit of its own. The organization's limits apply on top: a sandbox is created only when it fits under both.
+         * @description A null limit means the project has no limit of its own. The organization's limits apply on top: a sandbox is created, or a Mac reservation bought, only when it fits under both.
          */
         get: operations["get_project_limits"];
         put?: never;
@@ -2058,7 +2098,7 @@ export interface paths {
         head?: never;
         /**
          * Update the project limits
-         * @description A missing limit keeps the stored value, null removes the project's limit, and an integer from 0 to 2147483647 sets it. A limit of 0 stops the project creating any sandbox or image build that limit counts; what it already has keeps running, and lowering a limit never stops anything. `max_total_vms` and `max_persistent_vms` cannot be set on a project: send null or omit them.
+         * @description A missing limit keeps the stored value, null removes the project's limit, and an integer from 0 to 2147483647 sets it. A limit of 0 stops the project creating any sandbox or image build, or buying any Mac reservation, that limit counts; what it already has keeps running, and lowering a limit never stops anything or ends a reservation. `max_total_vms` and `max_persistent_vms` cannot be set on a project: send null or omit them.
          */
         patch: operations["update_project_limits"];
         trace?: never;
@@ -2457,6 +2497,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/sandboxes/{sandbox_id}/access/sign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign a sandbox access URL
+         * @description Signs a URL that opens one kind of connection to the sandbox, a browser WebSocket to the process attach stream or to the desktop, for clients that cannot send an Authorization header; put `signature` and `expires` in the URL's query parameters of the same names. The signature opens only that operation on this sandbox, can be used more than once, and expires 30 seconds after signing, or sooner when the signing credential expires first. A connection opened before the expiry stays open after it.
+         */
+        post: operations["sign_sandbox_access_url"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/sandboxes/{sandbox_id}/build-logs-url": {
         parameters: {
             query?: never;
@@ -2519,7 +2579,7 @@ export interface paths {
         put?: never;
         /**
          * Fork a sandbox
-         * @description Forks a persistent Linux, Windows or macOS sandbox. A Windows fork requires `windows_machine_state` and `windows_sandboxes` for the organization, a running source with a persistent disk and no attached volumes, and memory fork support on the source host. The Windows child restores on that host and goes directly to `running`, without a separate resume or start from `paused` or `stopped`.
+         * @description Forks a persistent Linux, Windows or macOS sandbox. A Windows fork requires `windows_machine_state` and `windows_sandboxes` for the organization, a running or paused source with a persistent disk and no attached volumes, and, for a running source, memory fork support on the source host. A Windows child of a running source either restores on the source host and goes directly to `running`, or lands `paused` and resumes automatically on a compatible host in the region; a Windows child of a paused source stays `paused` until you resume it.
          */
         post: operations["fork_sandbox"];
         delete?: never;
@@ -2776,6 +2836,28 @@ export interface paths {
         put?: never;
         /** Reset a sandbox idle timer */
         post: operations["reset_sandbox_idle_timer"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sandboxes/{sandbox_id}/resize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resize a sandbox
+         * @description Changes the CPU and memory of a stopped macOS sandbox, which keeps its ID and
+         *     disk. Its next start boots at the new size and checks that the size fits a
+         *     Mac of the organization.
+         */
+        post: operations["resize_sandbox"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3343,6 +3425,48 @@ export interface webhooks {
             requestBody: {
                 content: {
                     "application/json": components["schemas"]["V2SandboxCreatedWebhook"];
+                };
+            };
+            responses: {
+                /** @description The delivery was received. Any 2xx status acknowledges it; any other status, or no answer, is retried. */
+                "2XX": {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "v2.sandbox.start_timed_out": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * A sandbox start timed out
+         * @description Sent as an HTTP POST with a JSON body to each of the organization's webhook endpoints that subscribes to this event type. Every delivery carries three headers: `svix-id`, the message ID, which stays the same when a delivery is retried; `svix-timestamp`, the send time in seconds since the Unix epoch; and `svix-signature`, the signature. To verify a delivery, pass the raw request body, before parsing it, and the three headers to a Svix webhook verification library, with the endpoint's signing secret (`whsec_...`) from the dashboard's Webhooks page. Reject a delivery whose signature does not verify or whose timestamp is more than five minutes from the current time. Deduplicate deliveries on `svix-id`. Deliveries are not ordered; order the events of one resource (a sandbox, volume, image, snapshot, or the wallet) by their `occurred_at`.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description The `v2.sandbox.start_timed_out` payload. Sent when a start or resume the sandbox accepted was not placed before its `start_timeout_at`, and the sandbox returned to rest with `last_error` `QUEUE_TIMEOUT`. */
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["V2SandboxStartTimedOutWebhook"];
                 };
             };
             responses: {
@@ -4380,6 +4504,14 @@ export interface components {
             /** @description Default CPU type for an unhinted create, when configured. */
             default_type?: string | null;
             /**
+             * @description Whether a DGX Spark host is live in this region, so a GPU create with
+             *     `gpu_type` `gb10` can run here. A Spark host builds no images: an
+             *     image for such a create is imported in another region of the same
+             *     macro region. If this field is absent, DGX Spark availability is
+             *     unknown.
+             */
+            dgx_spark?: boolean | null;
+            /**
              * @description Region identifier.
              * @example region-a
              */
@@ -4459,7 +4591,7 @@ export interface components {
             cpu?: number | null;
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
              */
             create_timeout_seconds?: number | null;
             /**
@@ -4539,8 +4671,10 @@ export interface components {
             ports?: components["schemas"]["PortMapping"][];
             /**
              * @description The region to create the sandbox in. Any listed region, including
-             *     `earth` (anywhere). When omitted: the project's default region, then
-             *     the organization's, then `earth`.
+             *     `earth` (anywhere). When omitted: the project's own region if it has
+             *     one, else `earth`. Where region-less GPU creates are not placed
+             *     across regions, an omitted region is the project's default region,
+             *     then the organization's, then `earth`.
              */
             region_id?: string | null;
             /**
@@ -4577,6 +4711,17 @@ export interface components {
              */
             source_project_id: string;
         };
+        /** @description The disk size to prepare a macOS image at. */
+        CreateImageDiskSizeRequest: {
+            /**
+             * Format: int32
+             * @description The disk size in MiB: other than the image's `disk_mib`. A larger size
+             *     is at most the largest `sandbox_disk_mib` of the Mac models
+             *     (`GET /mac-models`); a smaller one is at least 81920.
+             * @example 98304
+             */
+            disk_mib: number;
+        };
         /**
          * @description The `multipart/form-data` variant of `POST /images`: a Dockerfile build
          *     with an uploaded build context.
@@ -4590,6 +4735,11 @@ export interface components {
             context: string;
             /** @description The CPU architecture: `amd64` or `arm64`. Omit it to use the region default. */
             cpu_arch?: string | null;
+            /**
+             * Format: int64
+             * @description Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.
+             */
+            create_timeout_seconds?: number | null;
             /** @description Path of the Dockerfile within the context. Defaults to `Dockerfile`. */
             dockerfile?: string | null;
             /**
@@ -4624,6 +4774,11 @@ export interface components {
              * @example arm64
              */
             cpu_arch?: string | null;
+            /**
+             * Format: int64
+             * @description Seconds the build may wait for a builder. Defaults to 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment.
+             */
+            create_timeout_seconds?: number | null;
             /**
              * @description An inline, self-contained Dockerfile body to build. Local files cannot be used with `COPY` or `ADD`; use `multipart/form-data` to upload a build context. Mutually exclusive with `source`.
              * @example FROM alpine:3.20
@@ -4676,22 +4831,28 @@ export interface components {
              */
             auto_renew?: boolean | null;
             /**
+             * @description CA certificates to trust for TLS in this sandbox, each one PEM-encoded
+             *     X.509 certificate. Processes the sandbox's daemon starts trust them through
+             *     `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
+             *     `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO` and `DENO_CERT`, and the
+             *     platform's egress proxy trusts them for this sandbox's upstream
+             *     connections. Apps that use the macOS system trust store do not trust them.
+             *     At most 4.
+             */
+            ca_certificates?: string[];
+            /**
              * Format: int32
              * @description CPU cores for this sandbox, at least 4. A Mac core is one CPU of the Mac (Apple Silicon has no SMT). Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
              */
             cores?: number | null;
             /**
              * Format: int64
-             * @description Seconds the sandbox can take to reach `running`: 3600 by default, or
-             *     86400 for an image captured on an earlier version of macOS sandboxes.
-             *     `-1` uses the maximum, 86400. After this time, the platform deletes the
-             *     sandbox. The time includes the wait for a Mac. A reservation that this
-             *     create bought stays bought and charged after that delete.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. A reservation that this create bought stays bought and charged after the create times out.
              */
             create_timeout_seconds?: number | null;
             /**
              * Format: int32
-             * @description Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
+             * @description Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
              */
             disk_mib?: number | null;
             /** @description Sandbox-specific environment variables. Names must be valid environment variable names. */
@@ -4717,9 +4878,9 @@ export interface components {
              */
             identity_tokens?: components["schemas"]["SandboxIdentityToken"][];
             /**
-             * @description The macOS image, by name or `img_…` id: a platform macOS image,
-             *     typically `base-macos`, or a macOS image of this project in the
-             *     request's region, such as an image captured from a macOS sandbox.
+             * @description The name or `img_…` ID of a platform macOS image such as `base-macos`,
+             *     or a macOS image in this project. You can also use a named project
+             *     image from another eligible region when regional sharing is enabled.
              * @example base-macos
              */
             image: string;
@@ -4734,6 +4895,8 @@ export interface components {
              * @description Memory for this sandbox in MiB, at least 4096. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
              */
             memory_mib?: number | null;
+            /** @description With `reservation: "new"`, the ID of the Mac model to buy from `GET /mac-models`. Case and surrounding spaces are ignored. The sandbox starts on the Mac you buy. The API returns `400` if the sandbox cannot fit and `409 NO_MAC_AVAILABLE` if the model is unavailable. Omit `model` or pass null to buy the cheapest available model that fits. */
+            model?: string | null;
             /** @description Optional sandbox name (defaults to `sandbox-<short-id>`). */
             name?: string | null;
             /**
@@ -4755,7 +4918,7 @@ export interface components {
              */
             region_id?: string | null;
             /**
-             * @description Omitted uses any Mac reservation of the organization in the region that fits this size. "new" buys a reservation of the cheapest available Mac model that fits this size. A reservation ID uses only that reservation. An accepted create can wait for space on a Mac until `create_timeout_seconds`.
+             * @description Pass a reservation ID to use only that Mac. Pass `"new"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. An accepted create can wait for space until `create_timeout_seconds`.
              * @example new
              */
             reservation?: string | null;
@@ -4884,6 +5047,8 @@ export interface components {
         CreateProjectRequest: {
             /** @description The project name: at most 64 characters after trimming, with no control characters. `default` is reserved. */
             name: string;
+            /** @description The region the project runs in: one of the organization's BYOC (Bring Your Own Cloud) regions. The project then creates only in that region, no other project can use it, and it cannot change later. Absent means the project uses Daytona's regions. Setting it also requires permission to manage the organization's regions. */
+            region_id?: string | null;
         };
         /** @description The body of a proxy-token create. Name `expires_at` or set `no_expiry`. */
         CreateRegionProxyTokenRequest: {
@@ -4923,7 +5088,7 @@ export interface components {
         };
         /** @description POST /reservations body. */
         CreateReservationRequest: {
-            /** @description Automatically add one period near the reservation's end. Defaults to the organization's auto-reserve setting. */
+            /** @description Automatically add one period, or one term when you set `term_days`, near the reservation's end. Defaults to the organization's auto-reserve setting. */
             auto_renew?: boolean | null;
             /**
              * @description With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false. This setting has no effect when auto-renew is off.
@@ -4946,10 +5111,16 @@ export interface components {
              * @example local
              */
             region_id: string;
+            /**
+             * Format: int32
+             * @description Buy a 24-hour term (1) or a 30-day term (30). Automatic renewal buys another term of the same length. Omit `periods` when you set `term_days`.
+             * @enum {integer}
+             */
+            term_days?: 1 | 30;
         };
         /** @description POST /reservations/bulk body. */
         CreateReservationsBulkRequest: {
-            /** @description Automatically add one period near each reservation's end. Defaults to the organization's auto-reserve setting. */
+            /** @description Automatically add one period, or one term when you set `term_days`, near each reservation's end. Defaults to the organization's auto-reserve setting. */
             auto_renew?: boolean | null;
             /**
              * @description With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false. This setting has no effect when auto-renew is off.
@@ -4963,7 +5134,7 @@ export interface components {
             count: number;
             /**
              * Format: int32
-             * @description The fewest Macs to accept, 1 to `count`. Omitted means `count`: all or nothing. With fewer than `count` Macs free, or fewer left under the organization's Mac reservation limit, but at least `min_count`, the request reserves as many as it can.
+             * @description The fewest Macs to accept, 1 to `count`. Omitted means `count`: all or nothing. With fewer than `count` Macs free, or fewer left under the organization's or the project's Mac reservation limit, but at least `min_count`, the request reserves as many as it can.
              */
             min_count?: number | null;
             /** @description Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model. */
@@ -4982,12 +5153,18 @@ export interface components {
              * @example local
              */
             region_id: string;
+            /**
+             * Format: int32
+             * @description Buy a 24-hour term (1) or a 30-day term (30) for each Mac. Automatic renewal buys another term of the same length. Omit `periods` when you set `term_days`.
+             * @enum {integer}
+             */
+            term_days?: 1 | 30;
         };
         /** @description Settings for creating a Linux sandbox from a snapshot. */
         CreateSandboxFromSnapshotRequest: {
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
              */
             create_timeout_seconds?: number | null;
             /** @description Key used to replay the same create operation safely. */
@@ -5075,7 +5252,7 @@ export interface components {
             cpu_type?: string | null;
             /**
              * Format: int64
-             * @description Seconds allowed for the sandbox to reach `running`. Defaults to 3600; `-1` uses the maximum.
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum.
              */
             create_timeout_seconds?: number | null;
             /**
@@ -5471,8 +5648,10 @@ export interface components {
             id: string;
             /**
              * @description On the first acceptance, `pending`. On an idempotent replay, the fork's current status.
-             *     A successful Windows fork goes directly to `running` with
-             *     its own identity; a Windows child left `stopped` does not start automatically.
+             *     A Windows child of a running source either goes directly to `running` with
+             *     its own identity, or lands `paused` and resumes automatically, depending on the
+             *     source host; a Windows child of a paused source stays `paused`. A Windows child
+             *     left `stopped` does not start automatically.
              *     On Linux and macOS, a child of a running source starts or resumes automatically;
              *     a child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.
              * @example pending
@@ -5482,6 +5661,11 @@ export interface components {
             toolbox_proxy_url: string;
         };
         ForkSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed, or, where timed-out creates are kept, it ends `failed` with error `queue_timed_out`.
+             */
+            create_timeout_seconds?: number | null;
             /** @description Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set. */
             idempotency_key?: string | null;
             /**
@@ -5494,12 +5678,79 @@ export interface components {
             /** @description Name for the new sandbox. Defaults to `<source>-fork` if that is a valid name, otherwise a generated name. */
             name?: string | null;
         };
+        /** @description `GET /gpu-catalog` body. */
+        GpuCatalog: {
+            /** @description The included regions, in the order `GET /regions` lists them. */
+            regions: components["schemas"]["GpuCatalogRegion"][];
+        };
+        /** @description One region's GPU types. */
+        GpuCatalogRegion: {
+            /** @description Whether a create can land here without naming it. */
+            automatic_placement: boolean;
+            /** @description How recent this region's GPU figures are. */
+            gpu_status: components["schemas"]["GpuCatalogStatus"];
+            /** @description Every GPU type a create may name here, by ID. */
+            gpu_types: components["schemas"]["GpuCatalogType"][];
+            /**
+             * @description Region ID.
+             * @example region-a
+             */
+            id: string;
+            /**
+             * Format: date-time
+             * @description When the figures were observed; null when the region has not reported
+             *     them.
+             */
+            observed_at?: string | null;
+            /**
+             * @description The regions this one is inside, outermost first, as `GET /regions`
+             *     lists them.
+             */
+            parent_region_ids: string[];
+        };
+        /** @description How recent a region's GPU figures are. */
+        GpuCatalogStatus: ("reported" | "stale" | "unreported") | (string & {});
+        /** @description One GPU type in one region. */
+        GpuCatalogType: {
+            /** @description Every `gpu` a create naming only this type is accepted for here. */
+            accepted_counts: number[];
+            /**
+             * @description Every `gpu` that recently could start with default resources; null
+             *     unless `gpu_status` is `reported`.
+             */
+            free_counts?: number[] | null;
+            /**
+             * @description The `gpu_type` value to send, for example `h100`, or `gb10` for a DGX
+             *     Spark.
+             * @example h100
+             */
+            id: string;
+            /**
+             * Format: int32
+             * @description The largest `gpu` a create naming only this type is accepted for
+             *     here; 0 when the region has no machine of the type.
+             */
+            max_accepted: number;
+            /**
+             * Format: int32
+             * @description The largest `gpu` that recently could start with default resources; 0
+             *     when none could; null unless `gpu_status` is `reported`.
+             */
+            max_free?: number | null;
+            /** @description Display name. */
+            name: string;
+            /**
+             * Format: int64
+             * @description Per-card memory in MiB, a catalog value.
+             */
+            vram_mib?: number | null;
+        };
         GpuLimits: {
             /** @description The concurrent GPU limit and current usage, counted in GPU cards: every running GPU sandbox counts its GPU count. */
             concurrent: components["schemas"]["UsageLimit"];
         };
-        /** @description A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here. */
-        GpuType: ("gb10" | "h100") | (string & {});
+        /** @description A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here. */
+        GpuType: ("gb10" | "h100" | "rtx-pro-6000") | (string & {});
         /** @description A GPU type slug, or several slugs in order of preference. */
         GpuTypeSelector: (components["schemas"]["GpuType"] | string) | (components["schemas"]["GpuType"][] | string[]);
         /** @description API health and build identity. */
@@ -5553,6 +5804,11 @@ export interface components {
              */
             billed_bytes?: number | null;
             /**
+             * Format: date-time
+             * @description When a builder started the build; null before.
+             */
+            build_started_at?: string | null;
+            /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
@@ -5574,10 +5830,22 @@ export interface components {
             /**
              * Format: int64
              * @description The disk size in MiB that a macOS sandbox created from this image gets
-             *     when the create omits `disk_mib`; a create cannot ask for less. Set for
-             *     images captured from a macOS sandbox; null for other images.
+             *     when the create omits `disk_mib`. A create can ask for less only at a
+             *     size listed `ready` in `disk_sizes`, when the organization has image
+             *     disk sizes. Set for images captured from a macOS sandbox; null for
+             *     other images.
              */
             disk_mib?: number | null;
+            /**
+             * @description The disk sizes, larger or smaller than `disk_mib`, prepared for a
+             *     macOS image with `POST /images/{id}/disk-sizes`, smallest first. When
+             *     the organization has image disk sizes and the Mac supports them, a
+             *     create at a size that is `ready` boots without changing the disk; in a
+             *     region other than the image's, the first boot at a larger size may
+             *     still expand the disk. An empty array for a macOS image with none; null
+             *     for other images, platform images included.
+             */
+            disk_sizes?: components["schemas"]["ImageDiskSize"][] | null;
             /** @description Build failure reason; null unless `status` is `failed`. */
             error?: string | null;
             /**
@@ -5627,6 +5895,11 @@ export interface components {
              *     project, and platform images cannot be renamed, converted, or deleted.
              */
             platform: boolean;
+            /**
+             * Format: int64
+             * @description Seconds the build waited for a builder; null before it started.
+             */
+            queue_wait_seconds?: number | null;
             /** @description The home region. */
             region_id: string;
             /** @description Every region where the image is available. */
@@ -5778,6 +6051,42 @@ export interface components {
             /** @description The copy status, pending, ready or failed. */
             status: string;
         };
+        /** @description One prepared disk size of a macOS image. */
+        ImageDiskSize: {
+            /**
+             * Format: int32
+             * @description The disk size in MiB.
+             * @example 98304
+             */
+            disk_mib: number;
+            /** @description Why the preparation failed; null unless `status` is `failed`. */
+            error?: string | null;
+            /** @description `preparing`, `ready`, or `failed`. */
+            status: components["schemas"]["ImageDiskSizeStatus"];
+        };
+        /** @description A disk size of an image being prepared, or already prepared. */
+        ImageDiskSizeOperation: {
+            /**
+             * Format: int32
+             * @description The disk size in MiB.
+             * @example 98304
+             */
+            disk_mib: number;
+            /** @description Why the preparation failed; null unless `status` is `failed`. */
+            error?: string | null;
+            /**
+             * @description The image ID.
+             * @example img_7fJk2mQpXv9dLc3RtY
+             */
+            id: string;
+            /**
+             * @description `preparing` while a Mac of the organization prepares the size,
+             *     `ready` once the size is available in the image's region, or `failed`.
+             */
+            status: components["schemas"]["ImageDiskSizeStatus"];
+        };
+        /** @description The state of one prepared size. */
+        ImageDiskSizeStatus: ("preparing" | "ready" | "failed") | (string & {});
         /** @description An image with its pagination cursor. */
         ImageListItem: {
             /** @description Whether the image has no permanent name. */
@@ -5804,6 +6113,11 @@ export interface components {
              */
             billed_bytes?: number | null;
             /**
+             * Format: date-time
+             * @description When a builder started the build; null before.
+             */
+            build_started_at?: string | null;
+            /**
              * Format: int64
              * @description The image size in bytes, or null until the build completes.
              */
@@ -5827,10 +6141,22 @@ export interface components {
             /**
              * Format: int64
              * @description The disk size in MiB that a macOS sandbox created from this image gets
-             *     when the create omits `disk_mib`; a create cannot ask for less. Set for
-             *     images captured from a macOS sandbox; null for other images.
+             *     when the create omits `disk_mib`. A create can ask for less only at a
+             *     size listed `ready` in `disk_sizes`, when the organization has image
+             *     disk sizes. Set for images captured from a macOS sandbox; null for
+             *     other images.
              */
             disk_mib?: number | null;
+            /**
+             * @description The disk sizes, larger or smaller than `disk_mib`, prepared for a
+             *     macOS image with `POST /images/{id}/disk-sizes`, smallest first. When
+             *     the organization has image disk sizes and the Mac supports them, a
+             *     create at a size that is `ready` boots without changing the disk; in a
+             *     region other than the image's, the first boot at a larger size may
+             *     still expand the disk. An empty array for a macOS image with none; null
+             *     for other images, platform images included.
+             */
+            disk_sizes?: components["schemas"]["ImageDiskSize"][] | null;
             /** @description Build failure reason; null unless `status` is `failed`. */
             error?: string | null;
             /**
@@ -5880,6 +6206,11 @@ export interface components {
              *     project, and platform images cannot be renamed, converted, or deleted.
              */
             platform: boolean;
+            /**
+             * Format: int64
+             * @description Seconds the build waited for a builder; null before it started.
+             */
+            queue_wait_seconds?: number | null;
             /** @description The home region. */
             region_id: string;
             /** @description Every region where the image is available. */
@@ -5971,8 +6302,12 @@ export interface components {
              */
             type: "manifest";
         };
-        /** @description The build status of an image. */
-        ImageStatus: ("pending" | "building" | "ready" | "failed") | (string & {});
+        /**
+         * @description The build status of an image. `queued`: waiting for a builder slot
+         *     (emitted from a later release). `pending`: handed to the build queue,
+         *     waiting for a builder.
+         */
+        ImageStatus: ("queued" | "pending" | "building" | "ready" | "failed") | (string & {});
         /** @description The source platform and resource ID of an imported resource. */
         ImportedFrom: {
             /**
@@ -6286,6 +6621,22 @@ export interface components {
              * @example 86400
              */
             period_seconds: number;
+            /**
+             * @description The price of each reservation term on sale for this model. Not set when no term is on sale.
+             * @example [
+             *       {
+             *         "cents_per_hour": 134.92,
+             *         "days": 1,
+             *         "term_cents": 3239
+             *       },
+             *       {
+             *         "cents_per_hour": 134.92,
+             *         "days": 30,
+             *         "term_cents": 97143
+             *       }
+             *     ]
+             */
+            term_prices?: components["schemas"]["MacTermPrice"][] | null;
         };
         /** @description A Mac reservation. */
         MacReservation: {
@@ -6294,7 +6645,7 @@ export interface components {
              * @description When the reservation became active.
              */
             activated_at?: string | null;
-            /** @description The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. */
+            /** @description The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true. */
             auto_renew: boolean;
             /** @description Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false. */
             auto_renew_when_empty?: boolean;
@@ -6357,9 +6708,10 @@ export interface components {
             /**
              * Format: uuid
              * @description The project whose key bought the reservation. The reservation serves
-             *     every project of the organization; this project's monthly budget gates
-             *     its renewals, manual and automatic, which answer
-             *     `PROJECT_BUDGET_EXCEEDED` while the project is held.
+             *     every project of the organization, unless the organization ties
+             *     reservations to their project; then it serves only this one. This
+             *     project's monthly budget gates its renewals, manual and automatic,
+             *     which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
              */
             project_id: string;
             /** @description The reservation region. */
@@ -6380,11 +6732,16 @@ export interface components {
             resources_used: components["schemas"]["MacResources"];
             /**
              * Format: int64
-             * @description macOS sandboxes currently occupying this reservation's Mac.
+             * @description macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
              */
             slots_used: number;
             /** @description The reservation status. */
             status: components["schemas"]["MacReservationStatus"];
+            /**
+             * Format: int32
+             * @description The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.
+             */
+            term_days?: number | null;
         };
         /** @description The reservations one bulk purchase created. */
         MacReservationBatch: {
@@ -6430,9 +6787,30 @@ export interface components {
              */
             memory_mib: number;
         };
+        /** @description The price of one reservation term, in the price's currency. */
+        MacTermPrice: {
+            /**
+             * Format: double
+             * @description The hourly rate of one Mac in cents for this term, which can be fractional. A term bills 24 hours per day. Multiply the rate by the hours of all the terms you buy and round up once to a whole cent to find the balance required.
+             * @example 134.92
+             */
+            cents_per_hour: number;
+            /**
+             * Format: int32
+             * @description The term length in days: 1 or 30.
+             * @example 30
+             */
+            days: number;
+            /**
+             * Format: int64
+             * @description Price of one term for one Mac in cents, rounded up to a whole cent.
+             * @example 97143
+             */
+            term_cents: number;
+        };
         /** @description An organization's macOS settings. */
         MacosSettings: {
-            /** @description Whether a macOS create or start buys a Mac reservation when the organization has none in the region. On unless an admin turns it off. */
+            /** @description Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not. On unless an admin turns it off. */
             macos_auto_reserve: boolean;
             /**
              * Format: date-time
@@ -6449,6 +6827,8 @@ export interface components {
              * @description The most live auto-created reservations the org may hold at once.
              */
             macos_auto_reserve_max_reservations: number;
+            /** @description Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation. */
+            macos_reservation_project_binding: boolean;
         };
         MemberLimits: components["schemas"]["UsageLimit"] & {
             /**
@@ -6674,9 +7054,18 @@ export interface components {
              */
             outbound_proxy?: components["schemas"]["OutboundProxy"];
             /**
+             * @description Allowed domains whose TCP 443 connections are relayed by SNI without
+             *     TLS termination. Empty when every allowed domain is terminated.
+             *     Passthrough does not inspect HTTP, so domain fronting on a shared TLS
+             *     endpoint is possible, and secrets are never substituted on these
+             *     connections.
+             */
+            passthrough_domains?: string[];
+            /**
              * Format: int32
              * @description Policy format version: `4` when `outbound_proxy.identity` is true, `3`
-             *     when `outbound_proxy` is set otherwise, else `2`.
+             *     when `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6`
+             *     or `5`) when `passthrough_domains` is not empty.
              */
             version: number;
         };
@@ -6925,6 +7314,12 @@ export interface components {
         };
         /** @description A region an organization created on its own infrastructure. */
         OrganizationRegion: {
+            /**
+             * @description Whether a new project can be given this region: no project runs in it
+             *     and it is not the default region of the organization or of a project.
+             *     Returned only by the region list.
+             */
+            available_for_new_project?: boolean | null;
             /**
              * Format: date-time
              * @description When the region was created.
@@ -7491,6 +7886,8 @@ export interface components {
              * @description The organization ID.
              */
             org_id: string;
+            /** @description The region the project runs in, or `null` when it uses Daytona's regions. */
+            region_id?: string | null;
             /**
              * Format: date-time
              * @description When the project was last updated.
@@ -7703,17 +8100,34 @@ export interface components {
             policy: components["schemas"]["ProjectLifecycleDefaults"];
         };
         /**
-         * @description The project's own limits on sandboxes and image builds, each with the
-         *     project's current usage against it.
+         * @description The project's own limits on sandboxes, image builds and Mac reservations;
+         *     the sandbox and image-build limits with the project's current usage
+         *     against them.
          */
         ProjectLimits: {
             /** @description The project's image-build limits. */
             image_builds: components["schemas"]["ProjectImageBuildLimits"];
+            /** @description The project's Mac reservation limit. */
+            mac_reservations: components["schemas"]["ProjectMacReservationLimits"];
             /**
              * @description The project's sandbox counts. Only the concurrent count can carry a
              *     project limit.
              */
             sandboxes: components["schemas"]["ProjectSandboxLimits"];
+        };
+        /**
+         * @description The project's Mac reservation limit. It is counted on its own in each parent region that sells
+         *     Macs, so this read reports the limit only. GET /reservations lists the organization's
+         *     reservations with each one's project_id and region_id, from which the project's count in each
+         *     region can be made.
+         */
+        ProjectMacReservationLimits: {
+            /**
+             * Format: int64
+             * @description The most Mac reservations the project may hold at once in each parent region that sells
+             *     Macs, or null for no project limit.
+             */
+            limit: number | null;
         };
         ProjectMember: {
             /**
@@ -8075,6 +8489,38 @@ export interface components {
             /** @description The reservations in this page. */
             reservations: components["schemas"]["MacReservationListItem"][];
         };
+        /** @description A new size for a sandbox. */
+        ResizeSandboxRequest: {
+            /**
+             * Format: int32
+             * @description CPU cores, at least 4 and at most the cores of the largest Mac model. Omitted or null keeps the current cores.
+             */
+            cores?: number | null;
+            /**
+             * Format: int32
+             * @description Memory in MiB, at least 4096 and at most the memory of the largest Mac model. Omitted or null keeps the current memory.
+             */
+            memory_mib?: number | null;
+        };
+        /** @description Options for a sandbox restart. */
+        RestartSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds the start that follows the restart's stop may wait for
+             *     capacity. Defaults to 86400 (one day); `-1` uses the maximum. The wait
+             *     is capped by the deployment.
+             */
+            queue_timeout_seconds?: number | null;
+        };
+        /** @description Options for a sandbox resume. */
+        ResumeSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds the resume may wait for capacity. Defaults to 86400 (one day);
+             *     `-1` uses the maximum. The wait is capped by the deployment.
+             */
+            queue_timeout_seconds?: number | null;
+        };
         Role: {
             /** @description The role's purpose. */
             description: string;
@@ -8133,6 +8579,8 @@ export interface components {
         };
         /** @description A sandbox and its current configuration. */
         Sandbox: {
+            /** @description Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty. */
+            ca_certificate_fingerprints?: string[];
             /** @description Sandbox class. */
             class: components["schemas"]["SandboxClass"];
             /**
@@ -8149,6 +8597,7 @@ export interface components {
             /**
              * Format: date-time
              * @description Create deadline; absent after the sandbox reaches its target status.
+             *     A create that timed out keeps the deadline that passed.
              */
             create_timeout_at?: string | null;
             /**
@@ -8189,7 +8638,7 @@ export interface components {
              * @description Writable disk size in MiB.
              */
             disk_mib: number;
-            /** @description Failure detail, or null when no failure is recorded. */
+            /** @description Failure detail, or null when no failure is recorded. `queue_timed_out` when the sandbox was not placed before `create_timeout_at`; `boot_timed_out` when it was placed but did not reach `running` before then; `image_build_timed_out` when the image build it waited for timed out before it started. */
             error?: string | null;
             /** @description Source sandbox ID when this sandbox is a fork. */
             forked_from?: string | null;
@@ -8233,6 +8682,12 @@ export interface components {
              * @description When activity was last observed.
              */
             last_activity_at?: string | null;
+            /**
+             * @description Why the last start or resume this sandbox accepted ended without
+             *     running it, or null. `QUEUE_TIMEOUT`: it was not placed before
+             *     `start_timeout_at`. Cleared when the next start or resume is accepted.
+             */
+            last_error?: null | components["schemas"]["SandboxLastError"];
             /** @description Automatic timeout and idle-expiry behavior. */
             lifecycle_policy?: null | components["schemas"]["LifecyclePolicy"];
             /** @description How a macOS sandbox resumed; absent when it has not resumed. */
@@ -8282,12 +8737,15 @@ export interface components {
              */
             ssh_gateway_port?: number | null;
             /**
-             * @description Whether a start this sandbox accepted has not run yet: the start of a
-             *     paused macOS sandbox, which stops it and boots its disk once the disk
-             *     is saved, or a restart. The start runs without another call;
-             *     `POST /sandboxes/{sandbox_id}/stop` cancels it.
+             * @description Whether a start, resume or restart this sandbox accepted has not
+             *     reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
              */
             start_pending?: boolean | null;
+            /**
+             * Format: date-time
+             * @description Deadline of the pending start or resume; absent when none is pending.
+             */
+            start_timeout_at?: string;
             /**
              * Format: date-time
              * @description When the sandbox most recently started.
@@ -8309,7 +8767,16 @@ export interface components {
             updated_at?: string | null;
             /** @description Default operating-system user. */
             user?: string | null;
+            /**
+             * Format: int64
+             * @description Counter that increases with every change to this sandbox. Compare it
+             *     with the `version` of a start, resume or restart response to ignore
+             *     older reads.
+             */
+            version?: number;
         };
+        /** @description What a signature authorizes. Each value is one proxy door. */
+        SandboxAccessOperation: ("process_attach" | "desktop") | (string & {});
         /** @description `POST …/access-token` response. */
         SandboxAccessToken: {
             /**
@@ -8486,6 +8953,17 @@ export interface components {
              * @default 300
              */
             expiration_seconds: number;
+            /**
+             * Format: int64
+             * @description How many routing hops inside the sandbox a session response may
+             *     travel, 1 to 64, as AWS IMDSv2's hop limit. 1 stops a caller whose
+             *     traffic the sandbox's kernel forwards, such as a container on a
+             *     Docker bridge; 2 lets it through. A container whose network a
+             *     userspace process in the sandbox proxies (rootless Docker, Podman) is
+             *     not stopped.
+             * @default 1
+             */
+            hop_limit: number;
         };
         /**
          * @description One audience of the fetch endpoint and the algorithm its tokens are
@@ -8563,6 +9041,8 @@ export interface components {
                 [key: string]: string;
             };
         };
+        /** @description Why the last start or resume a sandbox accepted ended without running it. */
+        SandboxLastError: "QUEUE_TIMEOUT" | (string & {});
         /** @description Lifecycle update response for `PATCH /sandboxes/{id}/lifecycle-policy` and `POST /sandboxes/{id}/reset-idle-timer`. */
         SandboxLifecyclePolicy: {
             /** @description The sandbox ID. */
@@ -8573,6 +9053,8 @@ export interface components {
         SandboxLimits: {
             /** @description The concurrent sandbox limit and current usage. */
             concurrent: components["schemas"]["UsageLimit"];
+            /** @description Work waiting for admission without holding a concurrent slot: creates and wakes waiting for capacity. Never counted in `concurrent`. `limit` is null until queued work has its own limit. */
+            queued: components["schemas"]["UsageLimit"];
             /**
              * @deprecated
              * @description The total sandbox count. Its organization limit is not returned, so `limit` is always `null`.
@@ -8770,6 +9252,35 @@ export interface components {
              */
             max_seconds: number;
         };
+        /**
+         * @description An accepted start, resume or restart of a sandbox: the [`AsyncOperation`]
+         *     envelope plus the pending wake.
+         */
+        SandboxWakeOperation: {
+            /** @description The ID of the sandbox. */
+            id: string;
+            /**
+             * @description Whether a start, resume or restart this sandbox accepted has not
+             *     reached `running` yet. `POST /sandboxes/{sandbox_id}/stop` cancels it.
+             */
+            start_pending: boolean;
+            /**
+             * Format: date-time
+             * @description Deadline of the pending start or resume; absent when none is pending.
+             */
+            start_timeout_at?: string;
+            /**
+             * @description The sandbox's lifecycle status at acceptance.
+             * @example assigned
+             */
+            status: string;
+            /**
+             * Format: int64
+             * @description The sandbox's version at acceptance. Clients ignore observations of
+             *     this sandbox with a lower `version`.
+             */
+            version: number;
+        };
         SearchTotalRelation: ("eq" | "gte") | (string & {});
         /** @description Secret metadata. The value is write-only. */
         Secret: {
@@ -8951,6 +9462,19 @@ export interface components {
              *     reached directly.
              */
             outbound_proxy?: null | components["schemas"]["OutboundProxySettings"];
+            /**
+             * @description Domain entries from `allow_domains` whose TCP 443 connections are
+             *     relayed by SNI without TLS termination. Each entry must also appear in
+             *     `allow_domains`; a `*.` entry matches subdomains only, as it does
+             *     there. Omitted or empty means every allowed domain is terminated.
+             *     Passthrough does not inspect HTTP, so a destination that
+             *     shares a TLS endpoint with other tenants can be used for domain
+             *     fronting, and secrets are never substituted on these connections. An
+             *     entry that overlaps the `allowed_domains` of a secret attached to the
+             *     sandbox (`["*"]` overlaps every entry) is rejected. When no capacity in the
+             *     region supports passthrough yet, the request is refused with `503`.
+             */
+            passthrough_domains?: string[];
         };
         SetSandboxPortRequest: {
             /** @description Whether the port is accessible without a credential. */
@@ -8985,6 +9509,11 @@ export interface components {
             description?: string | null;
             /** @description The secret value (max 64 KiB). Write-only — never echoed back. */
             value: string;
+        };
+        /** @description A request to sign a sandbox access URL. */
+        SignSandboxAccessUrlRequest: {
+            /** @description The connection the signature authorizes. */
+            operation: components["schemas"]["SandboxAccessOperation"];
         };
         /** @description A request to sign a sandbox file URL. */
         SignSandboxFileUrlRequest: {
@@ -9032,6 +9561,28 @@ export interface components {
              *     token stands in the hostname where the sandbox ID otherwise would.
              */
             url: string;
+        };
+        /** @description The signed query of a sandbox access URL. */
+        SignedSandboxAccessUrl: {
+            /**
+             * Format: int64
+             * @description The value of the URL's `expires` query parameter: the expiry as a
+             *     Unix time in seconds.
+             */
+            expires: number;
+            /**
+             * Format: date-time
+             * @description The same expiry (RFC 3339).
+             */
+            expires_at: string;
+            /** @description The connection the signature authorizes. */
+            operation: components["schemas"]["SandboxAccessOperation"];
+            /**
+             * Format: password
+             * @description The value of the URL's `signature` query parameter. Pass it back
+             *     unchanged.
+             */
+            signature: string;
         };
         Snapshot: {
             /**
@@ -9176,6 +9727,15 @@ export interface components {
             /** @description The setup URL, which expires five minutes after issuance. */
             url: string;
         };
+        /** @description Options for a sandbox start. */
+        StartSandboxRequest: {
+            /**
+             * Format: int64
+             * @description Seconds the start may wait for capacity. Defaults to 86400 (one day);
+             *     `-1` uses the maximum. The wait is capped by the deployment.
+             */
+            queue_timeout_seconds?: number | null;
+        };
         StorageLimits: {
             /**
              * @deprecated
@@ -9252,13 +9812,15 @@ export interface components {
         };
         /** @description The macOS settings to change: any non-empty subset of the fields. */
         UpdateMacosSettingsRequest: {
-            /** @description Whether a macOS create or start buys a Mac reservation when the organization has none in the region. */
+            /** @description Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not. */
             macos_auto_reserve?: boolean | null;
             /**
              * Format: int32
              * @description Maximum number of automatically created reservations.
              */
             macos_auto_reserve_max_reservations?: number | null;
+            /** @description Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project. */
+            macos_reservation_project_binding?: boolean | null;
         };
         UpdateMemberRequest: {
             /** @description The member's complete new role set. Required, with at least one role. */
@@ -9384,6 +9946,15 @@ export interface components {
             max_concurrent_vms?: number | null;
             /**
              * Format: int64
+             * @description The most Mac reservations the project may hold at once in each parent region that sells
+             *     Macs, or null for no project limit. Each such region (for example, US East) counts the
+             *     project's reservations in the regions under it on its own, so a project may hold up to this
+             *     many in each. The organization's Mac reservation limit still applies to the total.
+             *     Renewals of reservations the project already holds are not refused.
+             */
+            max_mac_reservations?: number | null;
+            /**
+             * Format: int64
              * @deprecated
              * @description Cannot be set on a project: projects do not limit their persistent sandbox count. Send null
              *     or omit it; an integer is refused.
@@ -9403,7 +9974,7 @@ export interface components {
         };
         /** @description PATCH /reservations/{id} body. */
         UpdateReservationRequest: {
-            /** @description Automatically add one period near the reservation's end. Omit to keep the current setting. */
+            /** @description Automatically add one period, or one term for a reservation bought with `term_days`, near the reservation's end. Omit to keep the current setting. */
             auto_renew?: boolean | null;
             /** @description With `auto_renew` on, renew even when no sandbox is using the Mac. Omit to keep the current setting. */
             auto_renew_when_empty?: boolean | null;
@@ -9780,6 +10351,33 @@ export interface components {
             /** @description The event type, `v2.sandbox.created`. */
             type: components["schemas"]["WebhookEventType"];
         };
+        /** @description The `v2.sandbox.start_timed_out` webhook payload. */
+        V2SandboxStartTimedOutWebhook: {
+            /**
+             * Format: date-time
+             * @description When the start or resume timed out, as an RFC 3339 timestamp in UTC with microsecond precision. Deliveries are not ordered; order a sandbox's events by this field.
+             */
+            occurred_at: string;
+            /**
+             * Format: uuid
+             * @description The ID of the organization that owns the sandbox.
+             */
+            organization_id: string;
+            /**
+             * Format: uuid
+             * @description The ID of the project that owns the sandbox.
+             */
+            project_id: string;
+            /** @description The sandbox, back at rest. */
+            sandbox: components["schemas"]["WebhookSandboxStartTimedOut"];
+            /**
+             * Format: date-time
+             * @description When the webhook was sent, as an RFC 3339 timestamp in UTC.
+             */
+            timestamp: string;
+            /** @description The event type, `v2.sandbox.start_timed_out`. */
+            type: components["schemas"]["WebhookEventType"];
+        };
         /** @description The `v2.sandbox.status_changed` webhook payload. */
         V2SandboxStatusChangedWebhook: {
             /** @description The status before the change. */
@@ -10144,7 +10742,7 @@ export interface components {
          *     `v2.<resource>.<event>`. More event types may be added; receivers must
          *     accept values they don't recognize.
          */
-        WebhookEventType: ("v2.sandbox.created" | "v2.sandbox.status_changed" | "v2.volume.created" | "v2.volume.status_changed" | "v2.image.created" | "v2.image.status_changed" | "v2.image.deleted" | "v2.snapshot.created" | "v2.snapshot.status_changed" | "v2.snapshot.deleted" | "v2.wallet.low_balance" | "v2.wallet.depleted") | (string & {});
+        WebhookEventType: ("v2.sandbox.created" | "v2.sandbox.status_changed" | "v2.sandbox.start_timed_out" | "v2.volume.created" | "v2.volume.status_changed" | "v2.image.created" | "v2.image.status_changed" | "v2.image.deleted" | "v2.snapshot.created" | "v2.snapshot.status_changed" | "v2.snapshot.deleted" | "v2.wallet.low_balance" | "v2.wallet.depleted") | (string & {});
         /**
          * @description The image a webhook is about: a subset of the `Image` returned by
          *     `GET /images/{image_id}`, with the same field names and values.
@@ -10205,6 +10803,19 @@ export interface components {
             /** @description The region the sandbox runs in. */
             region_id: string;
             /** @description The sandbox status. */
+            status: components["schemas"]["SandboxStatus"];
+        };
+        /**
+         * @description The sandbox of a `v2.sandbox.start_timed_out` webhook: a subset of the
+         *     `Sandbox` returned by `GET /sandboxes/{sandbox_id}`, with the same field
+         *     names and values.
+         */
+        WebhookSandboxStartTimedOut: {
+            /** @description The sandbox ID. */
+            id: string;
+            /** @description Why the start or resume ended without running the sandbox. */
+            last_error: components["schemas"]["SandboxLastError"];
+            /** @description The status the sandbox returned to. */
             status: components["schemas"]["SandboxStatus"];
         };
         /**
@@ -10838,6 +11449,67 @@ export interface operations {
             };
         };
     };
+    get_gpu_catalog: {
+        parameters: {
+            query?: {
+                /**
+                 * @description Comma-separated region IDs, as GET /regions lists them. A region that
+                 *     contains others stands for the regions inside it that a create naming
+                 *     it can land in. Defaults to every listed region.
+                 */
+                region_ids?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The GPU catalog */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GpuCatalog"];
+                };
+            };
+            /** @description The region parameter names an unavailable region, or more than 64 distinct regions (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description GPU sandboxes are not enabled for the organization (`FEATURE_NOT_ENABLED`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description The region list is temporarily unavailable (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+        };
+    };
     get_health: {
         parameters: {
             query?: never;
@@ -10934,7 +11606,7 @@ export interface operations {
             path?: never;
             cookie?: never;
         };
-        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `region_id`, `cpu_arch`, and the file field `context` (a build-context tar). */
+        /** @description Build request. `application/json` carries a registry or named source, an inline Dockerfile, or the `context_upload_id` of a build context uploaded with `POST /build-contexts`; `multipart/form-data` carries a build context of up to 64 MiB, with the fields `name`, optional `dockerfile` (a path within the context), `region_id`, `cpu_arch`, `create_timeout_seconds`, and the file field `context` (a build-context tar). */
         requestBody: {
             content: {
                 "application/json": components["schemas"]["CreateImageRequest"];
@@ -10952,7 +11624,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The request body or target region is invalid (`BAD_REQUEST`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`) */
+            /** @description The request body or target region is invalid (`BAD_REQUEST`), the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`), or the create timeout is out of range (`CREATE_TTL_OUT_OF_RANGE`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -11214,7 +11886,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Another resource still depends on the image (`CONFLICT`). The only sandboxes that reference it are still being deleted; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
+            /** @description Another resource still depends on the image, or a disk size of the image is being prepared (`CONFLICT`). The only sandboxes that reference it are still being deleted; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
             409: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -11465,6 +12137,90 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+        };
+    };
+    create_image_disk_size: {
+        parameters: {
+            query?: {
+                /** @description Resolve the path value strictly as an ID, without a name fallback. */
+                id_only?: components["parameters"]["IdOnly"];
+            };
+            header?: never;
+            path: {
+                /** @description The image ID or name */
+                id: components["parameters"]["ImageIdOrName"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateImageDiskSizeRequest"];
+            };
+        };
+        responses: {
+            /** @description Accepted: the image disk size */
+            202: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ImageDiskSizeOperation"];
+                };
+            };
+            /** @description The request body is invalid, or the disk size equals the image's disk, is below 81920, or is larger than any Mac's sandbox disk (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The required permission is missing (`FORBIDDEN`). macOS image disk sizes are unavailable (`FEATURE_NOT_ENABLED`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Image not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The image is not a ready macOS image of the project, or has too many layers to be prepared (`CONFLICT`). For a smaller size, the image has not been converted to a disk stack yet, or no Mac of the organization's reservations can shrink an image yet (`CONFLICT`). Another request is preparing the image at this disk size; retry (`CONFLICT`). The organization has no Mac reservation in the region a sandbox created from the image would use (`NO_ACTIVE_RESERVATION`). The Macs of the organization have no space for the preparation (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+            /** @description The preparation cannot start now (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     accept_invitation: {
@@ -12146,7 +12902,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
-            /** @description The billing check for deleting the organization is unavailable; try again (`SERVICE_UNAVAILABLE`) */
+            /** @description The billing check for deleting the organization is unavailable; try again (`SERVICE_UNAVAILABLE`). The live resource check for deleting the organization is unavailable; try again (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -15076,7 +15832,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The name is taken (`IMAGE_NAME_TAKEN`), the key identifies another request or a deleted copy (`IDEMPOTENCY_KEY_REUSED`), the image exceeds its size limit (`IMAGE_TOO_LARGE`), or the source is unavailable (`CONFLICT`, retry a pending source after Retry-After) */
+            /** @description The name is taken (`IMAGE_NAME_TAKEN`), the key identifies another request or a deleted copy (`IDEMPOTENCY_KEY_REUSED`), the image exceeds its size limit (`IMAGE_TOO_LARGE`), or the source is unavailable (`CONFLICT`: retry a pending source after Retry-After; create a sandbox once from a macOS image in the old storage format before copying it) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -16014,7 +16770,7 @@ export interface operations {
                     "application/json": components["schemas"]["Project"];
                 };
             };
-            /** @description The project name is invalid (`BAD_REQUEST`) */
+            /** @description The project name is invalid, the region is not one of the organization's BYOC regions, or the organization has zero data retention (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -16036,7 +16792,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The project name already exists (`CONFLICT`) */
+            /** @description The project name already exists, another project already has the BYOC region, or the region is the default region of the organization or of another project (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -16361,7 +17117,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Runners or sandboxes remain in the region (`REGION_NOT_EMPTY`). */
+            /** @description Runners or sandboxes remain in the region (`REGION_NOT_EMPTY`). A project is bound to the region (`CONFLICT`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -18395,6 +19151,17 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
+            /** @description The live resource check for deleting the project is unavailable; try again (`SERVICE_UNAVAILABLE`) */
+            503: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
         };
     };
     update_project: {
@@ -18968,7 +19735,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description An image copy is in progress (`CONFLICT`) */
+            /** @description An image copy is in progress (`CONFLICT`). The project runs in one of the organization's BYOC regions, where zero data retention is not available (`CONFLICT`) */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -19838,7 +20605,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Unique per organization. A replay checks the original region, model, and number of periods. It does not apply changes to auto-renew settings. */
+                /** @description Unique per organization. A replay checks the original region, model, and number of periods or term. It does not apply changes to auto-renew settings. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -19901,7 +20668,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description No Mac of the selected model is available (`NO_MAC_AVAILABLE`). The idempotency key already bought a reservation for a different region, model, or number of periods (`IDEMPOTENCY_KEY_REUSED`). */
+            /** @description No Mac of the selected model is available (`NO_MAC_AVAILABLE`). The idempotency key already bought a reservation for a different region, model, number of periods, or term, or for another project while reservations are tied to their project (`IDEMPOTENCY_KEY_REUSED`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -19939,7 +20706,7 @@ export interface operations {
         parameters: {
             query?: never;
             header: {
-                /** @description Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods. It does not apply changes to auto-renew settings. */
+                /** @description Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods or term. It does not apply changes to auto-renew settings. */
                 "Idempotency-Key": string;
             };
             path?: never;
@@ -19982,7 +20749,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description The organization is suspended (`ORG_SUSPENDED`). The project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`). The organization's balance is too low for the requested periods (`INSUFFICIENT_BALANCE`). No reservation's charge succeeded (`CHARGE_FAILED`) */
+            /** @description The organization is suspended (`ORG_SUSPENDED`). The project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`). The organization's balance is too low (`INSUFFICIENT_BALANCE`). No reservation's charge succeeded (`CHARGE_FAILED`) */
             402: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20002,7 +20769,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description Fewer Macs of the model are available than the minimum count (`NO_MAC_AVAILABLE`). The idempotency key already bought reservations with a different region, model, Mac count, minimum count, or number of periods (`IDEMPOTENCY_KEY_REUSED`). */
+            /** @description Fewer Macs of the model are available than the minimum count (`NO_MAC_AVAILABLE`). The idempotency key already bought reservations with a different region, model, Mac count, minimum count, number of periods, or term, or for another project while reservations are tied to their project (`IDEMPOTENCY_KEY_REUSED`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20679,7 +21446,7 @@ export interface operations {
                     "application/json": components["schemas"]["SandboxCreateOperation"];
                 };
             };
-            /** @description The request body, size, or region is invalid, or multiple macOS regions are available without a matching project or organization default (`BAD_REQUEST`) */
+            /** @description The request body, size, region or Mac model is invalid (`BAD_REQUEST`). The requested model cannot run this sandbox, or the request needs a region because multiple macOS regions are available without a matching default (`BAD_REQUEST`). */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20720,7 +21487,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The image or the reservation cannot serve this create (`CONFLICT`). The Macs of the organization have no space for this size (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`), or found no Mac to reserve (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size (`IDEMPOTENCY_KEY_REUSED`). */
+            /** @description The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`). */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20741,7 +21508,7 @@ export interface operations {
                 };
             };
             429: components["responses"]["TooManyRequests"];
-            /** @description The organization's Mac reservation limit could not be verified (`BAD_GATEWAY`) */
+            /** @description The organization's Mac reservation limit could not be verified, or the image could not be looked up in its region (`BAD_GATEWAY`) */
             502: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -20751,7 +21518,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The sandbox cannot be created now (`SERVICE_UNAVAILABLE`) */
+            /** @description The sandbox cannot be created now, or the Mac disk storage did not answer in time (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -21074,6 +21841,77 @@ export interface operations {
             };
         };
     };
+    sign_sandbox_access_url: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The sandbox ID */
+                sandbox_id: components["parameters"]["SandboxId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignSandboxAccessUrlRequest"];
+            };
+        };
+        responses: {
+            /** @description The signed access URL query */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignedSandboxAccessUrl"];
+                };
+            };
+            /** @description The operation is missing or invalid (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description Sandbox not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The sandbox is in a terminal status (`CONFLICT`) */
+            409: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The request body is too large (`PAYLOAD_TOO_LARGE`) */
+            413: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     get_sandbox_build_logs_url: {
         parameters: {
             query?: never;
@@ -21323,7 +22161,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description The fork is temporarily unavailable, including when there is no capacity for a child where the Windows source runs (`SERVICE_UNAVAILABLE`) */
+            /** @description The fork is temporarily unavailable, including when there is no capacity for a child where the Windows source runs, or no host in the region can take a Windows fork right now (`SERVICE_UNAVAILABLE`) */
             503: {
                 headers: {
                     "Retry-After": components["headers"]["Retry-After"];
@@ -21509,7 +22347,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The image name or retention settings are invalid (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`) */
+            /** @description The image name or retention settings are invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21654,6 +22492,16 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
+            /** @description The request sets a timeout while the organization is suspended (`ORG_SUSPENDED`) */
+            402: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
             403: components["responses"]["Forbidden"];
             /** @description Sandbox not found */
             404: {
@@ -21787,7 +22635,7 @@ export interface operations {
             };
             cookie?: never;
         };
-        /** @description Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. An `outbound_proxy` is rejected while the feature is not enabled (`503 SERVICE_UNAVAILABLE`), and so is `outbound_proxy.identity` while sandbox identity is not enabled. Setting `outbound_proxy.identity` requires permission to read the project's secrets, unless the current policy already sends the identity token to the same proxy `url`. Adding a proxy on macOS also requires macOS proxy support to be enabled (`400 BAD_REQUEST`). On macOS, intercepted web traffic goes through the proxy even when the destination is in `allow_cidrs`. Removing the proxy from a running or paused macOS sandbox can be refused (`409 MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`); stop the sandbox first. */
+        /** @description Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). Optional `passthrough_domains` lists allowed domains whose TCP 443 connections are relayed by SNI without TLS termination; each entry must also appear in `allow_domains`. Passthrough does not inspect HTTP, so domain fronting on a shared TLS endpoint is possible, and secrets are never substituted on those connections: an entry that overlaps the `allowed_domains` of a secret attached to the sandbox is rejected (`400 BAD_REQUEST`), and so is attaching such a secret later. Setting `passthrough_domains` on a sandbox with attached secrets requires permission to read the project's secrets. A policy with `passthrough_domains` is refused while no capacity in the region supports passthrough (`503 SERVICE_UNAVAILABLE`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. An `outbound_proxy` is rejected while the feature is not enabled (`503 SERVICE_UNAVAILABLE`), and so is `outbound_proxy.identity` while sandbox identity is not enabled. Setting `outbound_proxy.identity` requires permission to read the project's secrets, unless the current policy already sends the identity token to the same proxy `url`. Adding a proxy on macOS also requires macOS proxy support to be enabled (`400 BAD_REQUEST`). On macOS, intercepted web traffic goes through the proxy even when the destination is in `allow_cidrs`. Removing the proxy from a running or paused macOS sandbox can be refused (`409 MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`); stop the sandbox first. */
         requestBody?: {
             content: {
                 "application/json": null | components["schemas"]["SetSandboxNetworkPolicyRequest"];
@@ -21806,7 +22654,7 @@ export interface operations {
                     "application/json": components["schemas"]["NetworkPolicy"];
                 };
             };
-            /** @description The request is invalid or the sandbox class is unsupported (`BAD_REQUEST`), or domain rules explicitly disable default deny (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`) */
+            /** @description The request is invalid or the sandbox class is unsupported (`BAD_REQUEST`), or domain rules explicitly disable default deny (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). On a Windows sandbox, the policy sets an outbound proxy (`BAD_REQUEST`, "bad request: outbound_proxy is not supported on windows sandboxes") or lists TLS passthrough domains (`BAD_REQUEST`, "bad request: passthrough_domains is not supported on windows sandboxes"); while domain policies are not available on Windows sandboxes, the policy has domain rules (`BAD_REQUEST`, "bad request: allow_domains is not supported on windows sandboxes") or the sandbox has secrets (`BAD_REQUEST`, "bad request: network_policy is not supported on windows sandboxes with secrets"). A running persistent Windows sandbox takes domain rules, or any policy other than block-all containment while it has secrets, only after it restarts (`BAD_REQUEST`, "bad request: this sandbox does not support network policies with allow_domains, or any network policy while it has secrets, until it restarts; restart it to use them"), or after it reports that it supports them (`BAD_REQUEST`, "bad request: this sandbox has not reported support for network policies with allow_domains, or any network policy while it has secrets; restart it to use them") */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -21828,7 +22676,7 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorBody"];
                 };
             };
-            /** @description A sandbox transition is in progress (`NETWORK_POLICY_TRANSITION_IN_PROGRESS`), or a macOS sandbox must stop before removing the proxy (`MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`) */
+            /** @description A sandbox transition is in progress (`NETWORK_POLICY_TRANSITION_IN_PROGRESS`), or a macOS sandbox must stop before removing the proxy (`MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`). The policy of a paused Windows sandbox cannot change until it resumes (`CONFLICT`, "conflict: the network policy of a paused windows sandbox cannot change; resume it first") */
             409: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22582,6 +23430,77 @@ export interface operations {
             429: components["responses"]["TooManyRequests"];
         };
     };
+    resize_sandbox: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The sandbox ID */
+                sandbox_id: components["parameters"]["SandboxId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ResizeSandboxRequest"];
+            };
+        };
+        responses: {
+            /** @description The sandbox */
+            200: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Sandbox"];
+                };
+            };
+            /** @description The body is malformed, has an unknown field or names no size, or the requested size is invalid (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description The required permission is missing (`FORBIDDEN`). macOS sandboxes are unavailable (`FEATURE_NOT_ENABLED`) */
+            403: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Sandbox not found */
+            404: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description The sandbox is not macOS (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not stopped, is not persistent, has no size yet, has a start in progress, or has its disk on a legacy Mac (`CONFLICT`). The sandbox is still stopping, or its last stop isn't confirmed yet; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`) */
+            409: {
+                headers: {
+                    "Retry-After": components["headers"]["Retry-After"];
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            429: components["responses"]["TooManyRequests"];
+        };
+    };
     restart_sandbox: {
         parameters: {
             query?: never;
@@ -22592,7 +23511,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional. A GPU sandbox that reboots in place does not wait for capacity. */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["RestartSandboxRequest"];
+            };
+        };
         responses: {
             /** @description Accepted: the sandbox restart. `status` is the sandbox's status at acceptance: `stopping` for a sandbox that stops and starts again, `running` for a GPU sandbox that reboots in place: its guest has gone down when this answers, and its toolbox answers again once the rebooted guest is up */
             202: {
@@ -22601,7 +23525,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
+                    "application/json": components["schemas"]["SandboxWakeOperation"];
+                };
+            };
+            /** @description queue_timeout_seconds is not -1 or from 1 to 86400, or is not an integer (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -22660,7 +23594,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional. A Windows or macOS sandbox does not wait for capacity. */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["ResumeSandboxRequest"];
+            };
+        };
         responses: {
             /** @description Accepted: the sandbox resume */
             202: {
@@ -22669,10 +23608,10 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
+                    "application/json": components["schemas"]["SandboxWakeOperation"];
                 };
             };
-            /** @description The sandbox has a network policy, which a Windows sandbox cannot enforce (`BAD_REQUEST`) */
+            /** @description queue_timeout_seconds is not -1 or from 1 to 86400, or is not an integer (`BAD_REQUEST`). The sandbox has a network policy, which a Windows sandbox cannot enforce (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22809,7 +23748,7 @@ export interface operations {
                     "application/json": components["schemas"]["SandboxSecrets"];
                 };
             };
-            /** @description The request is invalid, names an unknown secret, moves an attached secret to another variable, attaches a secret under the variable of an identity token binding, or the sandbox class is unsupported (`BAD_REQUEST`) */
+            /** @description The request is invalid, names an unknown secret, moves an attached secret to another variable, attaches a secret under the variable of an identity token binding, attaches a secret whose allowed domains overlap a passthrough domain of the sandbox's network policy, or the sandbox class is unsupported (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -22981,7 +23920,7 @@ export interface operations {
                     "application/json": components["schemas"]["AsyncOperation"];
                 };
             };
-            /** @description The snapshot name is invalid (`BAD_REQUEST`) */
+            /** @description The snapshot name is invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`) */
             400: {
                 headers: {
                     "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
@@ -23027,7 +23966,12 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        /** @description Optional. A macOS sandbox does not wait for capacity. */
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["StartSandboxRequest"];
+            };
+        };
         responses: {
             /** @description Accepted: the sandbox start. A paused macOS sandbox stops before its disk is booted and answers with status `stopping`, as does a repeated start while it is still stopping or its disk is still being saved; other accepted starts answer with status `assigned`. A start refused after the asynchronous stop leaves the sandbox stopped with the reason in its error */
             202: {
@@ -23036,7 +23980,17 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AsyncOperation"];
+                    "application/json": components["schemas"]["SandboxWakeOperation"];
+                };
+            };
+            /** @description queue_timeout_seconds is not -1 or from 1 to 86400, or is not an integer (`BAD_REQUEST`) */
+            400: {
+                headers: {
+                    "x-daytona-trace-id": components["headers"]["x-daytona-trace-id"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
                 };
             };
             401: components["responses"]["Unauthorized"];

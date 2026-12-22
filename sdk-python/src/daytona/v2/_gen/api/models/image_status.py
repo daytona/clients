@@ -20,12 +20,13 @@ from typing_extensions import Self
 
 class ImageStatus(str, Enum):
     """
-    The build status of an image.
+    The build status of an image. `queued`: waiting for a builder slot (emitted from a later release). `pending`: handed to the build queue, waiting for a builder.
     """
 
     """
     allowed enum values
     """
+    QUEUED = 'queued'
     PENDING = 'pending'
     BUILDING = 'building'
     READY = 'ready'

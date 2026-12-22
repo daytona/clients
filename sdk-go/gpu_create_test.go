@@ -174,7 +174,7 @@ func TestGPUType_isAnOpenString(t *testing.T) {
 
 func TestGPUType_namesEveryContractValue(t *testing.T) {
 	// The named constants are the contract's GpuType values, no more, no fewer.
-	named := []GPUType{GPUTypeGB10, GPUTypeH100}
+	named := []GPUType{GPUTypeGB10, GPUTypeH100, GPUTypeRTXPro6000}
 	for _, value := range named {
 		require.True(t, wire.GpuType(value).Valid(), value)
 	}

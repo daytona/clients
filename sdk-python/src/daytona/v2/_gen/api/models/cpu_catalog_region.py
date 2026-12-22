@@ -38,9 +38,10 @@ class CpuCatalogRegion(BaseModel):
     automatic_placement: StrictBool = Field(description="Whether a create can be placed in this region without naming it: one that names no region (when no default region is pinned) or names a region that contains this one. `false`: only a create that names this region lands here. Not a health or capacity signal.")
     default_arch: CpuArchitecture
     default_type: Optional[StrictStr] = Field(default=None, description="Default CPU type for an unhinted create, when configured.")
+    dgx_spark: Optional[StrictBool] = Field(default=None, description="Whether a DGX Spark host is live in this region, so a GPU create with `gpu_type` `gb10` can run here. A Spark host builds no images: an image for such a create is imported in another region of the same macro region. If this field is absent, DGX Spark availability is unknown.")
     id: StrictStr = Field(description="Region identifier.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["automatic_placement", "default_arch", "default_type", "id"]
+    __properties: ClassVar[List[str]] = ["automatic_placement", "default_arch", "default_type", "dgx_spark", "id"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -95,6 +96,11 @@ class CpuCatalogRegion(BaseModel):
         if self.default_type is None and "default_type" in self.model_fields_set:
             _dict['default_type'] = None
 
+        # set to None if dgx_spark (nullable) is None
+        # and model_fields_set contains the field
+        if self.dgx_spark is None and "dgx_spark" in self.model_fields_set:
+            _dict['dgx_spark'] = None
+
         return _dict
 
     @classmethod
@@ -110,6 +116,7 @@ class CpuCatalogRegion(BaseModel):
             "automatic_placement": obj.get("automatic_placement"),
             "default_arch": obj.get("default_arch"),
             **({"default_type": obj["default_type"]} if "default_type" in obj else {}),
+            **({"dgx_spark": obj["dgx_spark"]} if "dgx_spark" in obj else {}),
             "id": obj.get("id")
         })
         # store additional fields in additional_properties

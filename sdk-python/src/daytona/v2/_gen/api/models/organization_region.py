@@ -18,7 +18,7 @@ import re  # noqa: F401
 import json
 
 from datetime import datetime
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.region_status import RegionStatus
 from typing import Optional, Set
@@ -36,6 +36,7 @@ class OrganizationRegion(BaseModel):
     """
     A region an organization created on its own infrastructure.
     """ # noqa: E501
+    available_for_new_project: Optional[StrictBool] = Field(default=None, description="Whether a new project can be given this region: no project runs in it and it is not the default region of the organization or of a project. Returned only by the region list.")
     created_at: datetime = Field(description="When the region was created.")
     id: StrictStr = Field(description="The region ID. Generated when the region is created; pass it as the region of a sandbox create.")
     name: StrictStr = Field(description="The display name.")
@@ -48,7 +49,7 @@ class OrganizationRegion(BaseModel):
     toolbox_proxy_url: Optional[StrictStr] = Field(default=None, description="The base URL of the region's proxy, or `null` when none is set.")
     updated_at: datetime = Field(description="When the region last changed.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["created_at", "id", "name", "parent_region_id", "preview_domain", "runner_count", "sandbox_cidr", "status", "subnet_prefix_length", "toolbox_proxy_url", "updated_at"]
+    __properties: ClassVar[List[str]] = ["available_for_new_project", "created_at", "id", "name", "parent_region_id", "preview_domain", "runner_count", "sandbox_cidr", "status", "subnet_prefix_length", "toolbox_proxy_url", "updated_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -98,6 +99,11 @@ class OrganizationRegion(BaseModel):
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
 
+        # set to None if available_for_new_project (nullable) is None
+        # and model_fields_set contains the field
+        if self.available_for_new_project is None and "available_for_new_project" in self.model_fields_set:
+            _dict['available_for_new_project'] = None
+
         # set to None if preview_domain (nullable) is None
         # and model_fields_set contains the field
         if self.preview_domain is None and "preview_domain" in self.model_fields_set:
@@ -120,6 +126,7 @@ class OrganizationRegion(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            **({"available_for_new_project": obj["available_for_new_project"]} if "available_for_new_project" in obj else {}),
             "created_at": obj.get("created_at"),
             "id": obj.get("id"),
             "name": obj.get("name"),

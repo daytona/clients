@@ -97,6 +97,10 @@ func parseReservationScalars(object jsonObject, reservation *MacReservation) err
 	if reservation.PeriodN < math.MinInt32 || reservation.PeriodN > math.MaxInt32 {
 		return badRequest("response field period_n must be a 32-bit integer")
 	}
+	reservation.TermDays, err = integerField(object, "term_days", false)
+	if err != nil {
+		return err
+	}
 	for _, entry := range []struct {
 		name   string
 		target *bool

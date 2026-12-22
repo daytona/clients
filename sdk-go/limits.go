@@ -71,6 +71,10 @@ func parseOrganizationLimits(raw json.RawMessage) (*OrganizationLimits, error) {
 		APIKeysPerProject:      parseAccountUsage(object.nested("api_keys_per_project", false)),
 		APIKeysPerOrganization: parseAccountUsage(object.nested("api_keys_per_organization", false)),
 	}
+	if queued := sandboxes.nested("queued", true); queued != nil {
+		value := parseAccountUsage(queued)
+		result.Sandboxes.Queued = &value
+	}
 	if resources := object.nested("sandbox_resources", true); resources != nil {
 		result.SandboxResources = &SandboxResourceLimits{
 			MaxCores: resources.number("max_cores"), MaxMemoryMiB: resources.integer("max_memory_mib"),

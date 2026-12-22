@@ -17,7 +17,7 @@ import pprint
 import re  # noqa: F401
 import json
 
-from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictStr
+from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from typing import Optional, Set
 from typing_extensions import Self
@@ -34,11 +34,12 @@ class ForkSandboxRequest(BaseModel):
     """
     ForkSandboxRequest
     """ # noqa: E501
+    create_timeout_seconds: Optional[StrictInt] = Field(default=None, description="Seconds allowed for the sandbox to reach `running`. Defaults to the organization's default queue timeout when one is set, otherwise 86400 (one day); `-1` uses the maximum. The wait is capped by the deployment. When it passes, the fork is removed, or, where timed-out creates are kept, it ends `failed` with error `queue_timed_out`.")
     idempotency_key: Optional[StrictStr] = Field(default=None, description="Key used to replay the same fork safely. Must agree with `Idempotency-Key` if both are set.")
     memory: Optional[StrictBool] = Field(default=None, description="Whether to copy memory so the child can continue the source's running processes. On Linux, the default is `true`; `false` copies only the disk, and a stopped source is always copied disk-only. On Windows, omit this field or pass `true` for a live memory fork; `false` is unsupported. On macOS, omit this field or pass `false` for a disk-only fork; `true` is unsupported.")
     name: Optional[StrictStr] = Field(default=None, description="Name for the new sandbox. Defaults to `<source>-fork` if that is a valid name, otherwise a generated name.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["idempotency_key", "memory", "name"]
+    __properties: ClassVar[List[str]] = ["create_timeout_seconds", "idempotency_key", "memory", "name"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -88,6 +89,11 @@ class ForkSandboxRequest(BaseModel):
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
 
+        # set to None if create_timeout_seconds (nullable) is None
+        # and model_fields_set contains the field
+        if self.create_timeout_seconds is None and "create_timeout_seconds" in self.model_fields_set:
+            _dict['create_timeout_seconds'] = None
+
         # set to None if idempotency_key (nullable) is None
         # and model_fields_set contains the field
         if self.idempotency_key is None and "idempotency_key" in self.model_fields_set:
@@ -115,6 +121,7 @@ class ForkSandboxRequest(BaseModel):
             return cls.model_validate(obj)
 
         _obj = cls.model_validate({
+            **({"create_timeout_seconds": obj["create_timeout_seconds"]} if "create_timeout_seconds" in obj else {}),
             **({"idempotency_key": obj["idempotency_key"]} if "idempotency_key" in obj else {}),
             **({"memory": obj["memory"]} if "memory" in obj else {}),
             **({"name": obj["name"]} if "name" in obj else {})

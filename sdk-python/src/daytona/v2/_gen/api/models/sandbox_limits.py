@@ -36,9 +36,10 @@ class SandboxLimits(BaseModel):
     SandboxLimits
     """ # noqa: E501
     concurrent: UsageLimit
+    queued: UsageLimit
     total: UsageLimit
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["concurrent", "total"]
+    __properties: ClassVar[List[str]] = ["concurrent", "queued", "total"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -86,6 +87,9 @@ class SandboxLimits(BaseModel):
         # override the default output from pydantic by calling `to_dict()` of concurrent
         if self.concurrent:
             _dict['concurrent'] = self.concurrent.to_dict()
+        # override the default output from pydantic by calling `to_dict()` of queued
+        if self.queued:
+            _dict['queued'] = self.queued.to_dict()
         # override the default output from pydantic by calling `to_dict()` of total
         if self.total:
             _dict['total'] = self.total.to_dict()
@@ -107,6 +111,7 @@ class SandboxLimits(BaseModel):
 
         _obj = cls.model_validate({
             "concurrent": UsageLimit.from_dict(obj["concurrent"]) if obj.get("concurrent") is not None else None,
+            "queued": UsageLimit.from_dict(obj["queued"]) if obj.get("queued") is not None else None,
             "total": UsageLimit.from_dict(obj["total"]) if obj.get("total") is not None else None
         })
         # store additional fields in additional_properties

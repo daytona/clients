@@ -23,8 +23,14 @@ type UsageLimit struct {
 
 // SandboxLimits describes sandbox count limits.
 type SandboxLimits struct {
-	// Concurrent counts concurrently running sandboxes.
+	// Concurrent counts sandboxes holding a concurrent slot: running ones and
+	// admitted ones still starting, queued or pending included.
 	Concurrent UsageLimit
+	// Queued counts work waiting for admission without holding a concurrent
+	// slot (creates and wakes waiting for capacity); it is never also in
+	// Concurrent, so the two are never summed. Limit is nil while queued work
+	// has no limit of its own. Nil when the server does not report it.
+	Queued *UsageLimit
 	// Total counts all sandboxes.
 	//
 	// Deprecated: the limit is not returned, so Limit is always nil; Usage is

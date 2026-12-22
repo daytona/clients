@@ -40,6 +40,7 @@ WIRE: Final = {
     "end_reason": "expired",
     "renewal_pending": True,
     "renewal_error": "budget held",
+    "term_days": 30,
 }
 
 LIST_ROW: Final = {**WIRE, "cursor": "row-cursor"}

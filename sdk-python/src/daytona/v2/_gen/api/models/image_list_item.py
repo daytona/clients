@@ -21,6 +21,7 @@ from datetime import datetime
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, StrictInt, StrictStr
 from typing import Any, ClassVar, Dict, List, Optional
 from daytona.v2._gen.api.models.image_build import ImageBuild
+from daytona.v2._gen.api.models.image_disk_size import ImageDiskSize
 from daytona.v2._gen.api.models.image_retention import ImageRetention
 from daytona.v2._gen.api.models.image_source_value import ImageSourceValue
 from daytona.v2._gen.api.models.imported_from import ImportedFrom
@@ -42,13 +43,15 @@ class ImageListItem(BaseModel):
     anonymous: StrictBool = Field(description="Whether the image has no permanent name.")
     base_image: Optional[StrictStr] = Field(default=None, description="The base image reference of the final stage of the Dockerfile, as written in its `FROM`. Null for an image that was not built from a Dockerfile, for a Dockerfile image built before this field existed, and for a base reference that the API does not store.")
     billed_bytes: Optional[StrictInt] = Field(default=None, description="The storage size the image is billed at, in bytes: its own recorded size plus, for an image captured from a sandbox (`origin` is `capture`), the measured data of the captured disk it boots from. A missing part counts as 0, and the sum saturates at the largest 64-bit value. Null when neither part is recorded; `bytes` can still show a size then, summed from the image's layers, which is not billed. This is the size an image is charged at, not whether it is charged: for example, platform images, images that are not `ready`, and images in a region your organization runs are not charged.")
+    build_started_at: Optional[datetime] = Field(default=None, description="When a builder started the build; null before.")
     bytes: Optional[StrictInt] = Field(default=None, description="The image size in bytes, or null until the build completes.")
     var_class: StrictStr = Field(description="The sandbox class supported by the image.", alias="class")
     created_at: datetime = Field(description="When the image was created.")
     cursor: StrictStr = Field(description="Opaque continuation token for the next image in the list.")
     default: StrictBool = Field(description="Whether this is the image a sandbox create without `image` boots.")
     deprecated: StrictBool = Field(description="Whether this platform image is deprecated. A deprecated image is not listed and cannot be used by name, but its ID still resolves.")
-    disk_mib: Optional[StrictInt] = Field(default=None, description="The disk size in MiB that a macOS sandbox created from this image gets when the create omits `disk_mib`; a create cannot ask for less. Set for images captured from a macOS sandbox; null for other images.")
+    disk_mib: Optional[StrictInt] = Field(default=None, description="The disk size in MiB that a macOS sandbox created from this image gets when the create omits `disk_mib`. A create can ask for less only at a size listed `ready` in `disk_sizes`, when the organization has image disk sizes. Set for images captured from a macOS sandbox; null for other images.")
+    disk_sizes: Optional[List[ImageDiskSize]] = Field(default=None, description="The disk sizes, larger or smaller than `disk_mib`, prepared for a macOS image with `POST /images/{id}/disk-sizes`, smallest first. When the organization has image disk sizes and the Mac supports them, a create at a size that is `ready` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. An empty array for a macOS image with none; null for other images, platform images included.")
     error: Optional[StrictStr] = Field(default=None, description="Build failure reason; null unless `status` is `failed`.")
     expires_at: Optional[datetime] = Field(default=None, description="When an anonymous image expires, or null for a permanent image.")
     format_outdated: StrictBool = Field(description="`format_version` is below the current format. Such an image converts on its first Linux sandbox create (which waits `queued` meanwhile) or ahead of time with `POST /images/{id}/convert`; other operations refuse it with `IMAGE_FORMAT_OUTDATED` until then.")
@@ -60,6 +63,7 @@ class ImageListItem(BaseModel):
     name: Optional[StrictStr] = Field(default=None, description="The image name, or null for an anonymous image.")
     origin: StrictStr = Field(description="How the image was created.")
     platform: StrictBool = Field(description="Whether the platform publishes this image for every project. A project's own image with the same name takes precedence for that project, and platform images cannot be renamed, converted, or deleted.")
+    queue_wait_seconds: Optional[StrictInt] = Field(default=None, description="Seconds the build waited for a builder; null before it started.")
     region_id: StrictStr = Field(description="The home region.")
     region_ids: List[StrictStr] = Field(description="Every region where the image is available.")
     retention: ImageRetention
@@ -67,7 +71,7 @@ class ImageListItem(BaseModel):
     status: StrictStr = Field(description="The build status.")
     updated_at: datetime = Field(description="When the image was last updated.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["anonymous", "base_image", "billed_bytes", "bytes", "class", "created_at", "cursor", "default", "deprecated", "disk_mib", "error", "expires_at", "format_outdated", "format_version", "id", "imported_from", "last_build", "layer_count", "name", "origin", "platform", "region_id", "region_ids", "retention", "source", "status", "updated_at"]
+    __properties: ClassVar[List[str]] = ["anonymous", "base_image", "billed_bytes", "build_started_at", "bytes", "class", "created_at", "cursor", "default", "deprecated", "disk_mib", "disk_sizes", "error", "expires_at", "format_outdated", "format_version", "id", "imported_from", "last_build", "layer_count", "name", "origin", "platform", "queue_wait_seconds", "region_id", "region_ids", "retention", "source", "status", "updated_at"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -112,6 +116,13 @@ class ImageListItem(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of each item in disk_sizes (list)
+        _items = []
+        if self.disk_sizes:
+            for _item_disk_sizes in self.disk_sizes:
+                if _item_disk_sizes:
+                    _items.append(_item_disk_sizes.to_dict())
+            _dict['disk_sizes'] = _items
         # override the default output from pydantic by calling `to_dict()` of imported_from
         if self.imported_from:
             _dict['imported_from'] = self.imported_from.to_dict()
@@ -136,6 +147,11 @@ class ImageListItem(BaseModel):
         if self.billed_bytes is None and "billed_bytes" in self.model_fields_set:
             _dict['billed_bytes'] = None
 
+        # set to None if build_started_at (nullable) is None
+        # and model_fields_set contains the field
+        if self.build_started_at is None and "build_started_at" in self.model_fields_set:
+            _dict['build_started_at'] = None
+
         # set to None if bytes (nullable) is None
         # and model_fields_set contains the field
         if self.bytes is None and "bytes" in self.model_fields_set:
@@ -145,6 +161,11 @@ class ImageListItem(BaseModel):
         # and model_fields_set contains the field
         if self.disk_mib is None and "disk_mib" in self.model_fields_set:
             _dict['disk_mib'] = None
+
+        # set to None if disk_sizes (nullable) is None
+        # and model_fields_set contains the field
+        if self.disk_sizes is None and "disk_sizes" in self.model_fields_set:
+            _dict['disk_sizes'] = None
 
         # set to None if error (nullable) is None
         # and model_fields_set contains the field
@@ -171,6 +192,11 @@ class ImageListItem(BaseModel):
         if self.name is None and "name" in self.model_fields_set:
             _dict['name'] = None
 
+        # set to None if queue_wait_seconds (nullable) is None
+        # and model_fields_set contains the field
+        if self.queue_wait_seconds is None and "queue_wait_seconds" in self.model_fields_set:
+            _dict['queue_wait_seconds'] = None
+
         # set to None if source (nullable) is None
         # and model_fields_set contains the field
         if self.source is None and "source" in self.model_fields_set:
@@ -191,6 +217,7 @@ class ImageListItem(BaseModel):
             "anonymous": obj.get("anonymous"),
             **({"base_image": obj["base_image"]} if "base_image" in obj else {}),
             **({"billed_bytes": obj["billed_bytes"]} if "billed_bytes" in obj else {}),
+            **({"build_started_at": obj["build_started_at"]} if "build_started_at" in obj else {}),
             **({"bytes": obj["bytes"]} if "bytes" in obj else {}),
             "class": obj.get("class"),
             "created_at": obj.get("created_at"),
@@ -198,6 +225,7 @@ class ImageListItem(BaseModel):
             "default": obj.get("default"),
             "deprecated": obj.get("deprecated"),
             **({"disk_mib": obj["disk_mib"]} if "disk_mib" in obj else {}),
+            **({"disk_sizes": [ImageDiskSize.from_dict(_item) for _item in obj["disk_sizes"]] if obj["disk_sizes"] is not None else None} if "disk_sizes" in obj else {}),
             **({"error": obj["error"]} if "error" in obj else {}),
             **({"expires_at": obj["expires_at"]} if "expires_at" in obj else {}),
             "format_outdated": obj.get("format_outdated"),
@@ -209,6 +237,7 @@ class ImageListItem(BaseModel):
             **({"name": obj["name"]} if "name" in obj else {}),
             "origin": obj.get("origin"),
             "platform": obj.get("platform"),
+            **({"queue_wait_seconds": obj["queue_wait_seconds"]} if "queue_wait_seconds" in obj else {}),
             "region_id": obj.get("region_id"),
             "region_ids": obj.get("region_ids"),
             "retention": obj.get("retention"),

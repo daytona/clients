@@ -177,6 +177,8 @@ class GpuType(str, Enum):
     """NVIDIA DGX Spark (GB10): a whole Spark, one GPU."""
     H100 = "h100"
     """NVIDIA H100."""
+    RTX_PRO_6000 = "rtx-pro-6000"
+    """NVIDIA RTX PRO 6000."""
 
     def __str__(self) -> str:
         return self.value
@@ -990,6 +992,10 @@ class MacReservation:
     renewal_error: Optional[str] = None
     #: Whether automatic renewal also applies when no sandbox uses the Mac.
     auto_renew_when_empty: Optional[bool] = None
+    #: The length in days (1 or 30) of the term the reservation was bought
+    #: with; automatic renewal adds one term of this length. ``None`` when it
+    #: was bought with periods.
+    term_days: Optional[int] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1040,10 +1046,17 @@ class MemberLimits:
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SandboxLimits:
+    #: Sandboxes holding a concurrent slot: running ones and admitted ones still
+    #: starting (queued or pending included).
     concurrent: UsageLimit
     #: Deprecated: the limit is not returned: ``limit`` is always ``None``. Daytona determines
     #: this limit for each organization; contact support to request a higher limit.
     total: UsageLimit
+    #: Work waiting for admission without holding a concurrent slot (creates and
+    #: wakes waiting for capacity). Never also counted in ``concurrent``, so the
+    #: two are never summed. ``limit`` is ``None`` while queued work has no limit
+    #: of its own. ``None`` when the server does not report it.
+    queued: Optional[UsageLimit] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
