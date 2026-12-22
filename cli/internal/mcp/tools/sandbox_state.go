@@ -109,8 +109,8 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			if wake != nil && wake.Operation == "resume" {
 				query = resumeQuery(waitCtx)
 			}
-			// While a start waits in the queue, reads come every second or
-			// two: a long hold would end only when the start does.
+			// While a start or resume waits in the queue, reads come every
+			// second or two: a long hold would end only when the wake does.
 			cadence := pollInterval
 			if wakePending(detail, wake) {
 				cadence = pendingPollIntervals[min(pendingReads, len(pendingPollIntervals)-1)]
@@ -170,8 +170,8 @@ func wakePending(detail gen.Sandbox, wake *workload.Wake) bool {
 	return wake != nil && (detail.Version == nil || *detail.Version < wake.Fence)
 }
 
-// pendingPollIntervals space the reads while a start waits in the queue,
-// which can take far longer than a boot.
+// pendingPollIntervals space the reads while a start or resume waits in the
+// queue, which can take far longer than a boot.
 var pendingPollIntervals = []time.Duration{time.Second, 2 * time.Second}
 
 // resumeQuery is the read of a fenced resume. The server does not release a

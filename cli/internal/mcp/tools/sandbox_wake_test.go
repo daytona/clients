@@ -62,6 +62,7 @@ func wakeRuntimeWith(t *testing.T, endpoint, initial, accepted string, reads []s
 			_, err := fmt.Fprintf(w, read, req.Host)
 			assert.NoError(t, err)
 		case slices.Contains([]string{"start", "resume", "restart", "stop", "pause"}, strings.TrimPrefix(req.URL.Path, "/sandboxes/s1/")):
+			assert.Equal(t, http.MethodPost, req.Method)
 			assert.Equal(t, "/sandboxes/s1/"+endpoint, req.URL.Path, "the wake must use its own lifecycle endpoint")
 			fixture.posts.Add(1)
 			w.WriteHeader(http.StatusAccepted)
