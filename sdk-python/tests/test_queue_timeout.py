@@ -578,8 +578,29 @@ async def test_a_stale_poll_read_leaves_the_handle_alone() -> None:
     sandbox._judge_poll = judge  # type: ignore[method-assign]
     await sandbox.start(timeout=30)
 
-    assert seen[0] == ("stopped", None)
+    # The stale read was neither adopted nor judged.
+    assert seen == [("running", None)]
     assert sandbox.state == "started"
+    assert len([spec for spec in api.specs if spec.method == "GET"]) == 2
+
+
+async def test_a_polled_restart_ignores_the_running_before_it() -> None:
+    api = _Api(
+        {"id": "sbx", "status": "stopping", "version": 10, "start_pending": True},
+        reads=[
+            _detail("running", version=9),
+            _detail("stopping", version=11, start_pending=True),
+            _detail("stopped", version=12, start_pending=True),
+            _detail("assigned", version=13, start_pending=True),
+            _detail("running", version=14, start_pending=False),
+        ],
+    )
+    sandbox = _sandbox(api, None, state="started")
+
+    await sandbox.restart(timeout=60)
+
+    assert sandbox.state == "started"
+    assert len([spec for spec in api.specs if spec.method == "GET"]) == 5
 
 
 async def test_a_started_frame_without_the_wake_fields_clears_start_pending() -> None:
@@ -691,3 +712,21 @@ async def test_a_body_retry_hint_wins_over_the_header() -> None:
             await root.v2.start("sbx", timeout=5)
 
     assert raised.value.retry_after_seconds == 30
+
+
+async def test_a_fenced_wake_with_events_off_reads_the_sandbox_plainly() -> None:
+    # Batched reads omit the start's fields: a fenced wake reads plainly instead.
+    class Off(_ScriptedHub):
+        enabled = False
+
+    hub = Off()
+    api = _Api(
+        {"id": "sbx", "status": "assigned", "version": 11, "start_pending": True},
+        reads=[_detail("paused", version=12, start_pending=False, last_error="QUEUE_TIMEOUT")],
+    )
+
+    with pytest.raises(QueueTimeoutError):
+        await _sandbox(api, hub, state="paused").resume(timeout=30)
+
+    assert hub.predicates == []
+    assert all(spec.path == "/sandboxes/sbx" for spec in api.specs if spec.method == "GET")

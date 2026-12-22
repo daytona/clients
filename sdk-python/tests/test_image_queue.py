@@ -134,12 +134,23 @@ async def test_a_build_sends_its_create_timeout_only_when_passed(value: int | No
         assert api.submissions[0]["create_timeout_seconds"] == sent
 
 
-@pytest.mark.parametrize("value", [True, "600", 1.5, -2, 0])
-async def test_an_invalid_build_create_timeout_is_refused_before_any_request(value: object) -> None:
+@pytest.mark.parametrize(
+    ("value", "message"),
+    [
+        (True, "create_timeout_seconds must be an integer"),
+        ("600", "create_timeout_seconds must be an integer"),
+        (1.5, "create_timeout_seconds must be an integer"),
+        (-2, "create_timeout_seconds must be an integer"),
+        (0, "create_timeout_seconds must not be 0"),
+    ],
+)
+async def test_an_invalid_build_create_timeout_is_refused_before_any_request(
+    value: object, message: str
+) -> None:
     api = _BuildApi("queued", [])
     async with httpx.AsyncClient(transport=httpx.MockTransport(api.handle)) as http:
         images = AsyncImagesService(AsyncTransport("https://api.test", "offline", client=http))
-        with pytest.raises(BadRequestError, match="create_timeout_seconds must"):
+        with pytest.raises(BadRequestError, match=message):
             await images.build(ImageBuilder.from_dockerfile("FROM alpine"), create_timeout_seconds=value)  # type: ignore[arg-type]
     assert api.submissions == []
 

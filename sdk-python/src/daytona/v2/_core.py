@@ -81,7 +81,7 @@ from ._gen.toolbox import (
 from ._gen.toolbox import (
     TerminalSize as ToolboxTerminalSize,
 )
-from ._read_retry import _HEADER_HINTS, remember_retry_after
+from ._read_retry import _HEADER_FILLED, _HEADER_HINTS, remember_retry_after
 from ._timestamps import parse_optional_timestamp, rfc3339_timestamp
 from ._timestamps import parse_timestamp as parse_wire_timestamp
 from .errors import DaytonaError, UnsupportedOperationError, create_error, redirect_error
@@ -381,6 +381,7 @@ def error_from_response(
         # back off by too: whole seconds, rounded up. The waits keep reading
         # the exact header value.
         error.retry_after_seconds = math.ceil(hint)
+        _HEADER_FILLED.add(error)
     return error
 
 

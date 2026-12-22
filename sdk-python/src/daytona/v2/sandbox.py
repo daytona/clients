@@ -1200,8 +1200,13 @@ class AsyncSandbox:
         wait_timeout_ms: int | None = None,
         deadline: Optional[float] = None,
         exact: bool = False,
-    ) -> None:
+        fence: Optional[int] = None,
+    ) -> bool:
         """Read the sandbox's metadata; with ``wait``, as one long-poll slice.
+
+        Returns whether the handle took the read: a read older than ``fence``
+        (the version a start, resume or restart was accepted at) is from
+        before the wake, and the handle keeps what it has, toolbox included.
 
         ``deadline`` (a ``_clock.monotonic()`` instant) is the caller's wait
         deadline: the read never outlives it, and a read the deadline cut is the
@@ -1251,7 +1256,17 @@ class AsyncSandbox:
             if deadline_owns_timeout and deadline is not None and _clock.monotonic() >= deadline - 0.001:
                 raise _wait_timed_out() from error
             raise
-        await self._adopt_toolbox_endpoint(self._adopt_read(sandbox_detail_wire(payload)))
+        detail = sandbox_detail_wire(payload)
+        version = detail.get("version")
+        if (
+            fence is not None
+            and isinstance(version, int)
+            and not isinstance(version, bool)
+            and version < fence
+        ):
+            return False
+        await self._adopt_toolbox_endpoint(self._adopt_read(detail))
+        return True
 
     async def _adopt_toolbox_endpoint(self, fresh: AsyncSandbox) -> None:
         """Rebind the handle to the toolbox URL a full read reported, when it
@@ -1432,9 +1447,14 @@ class AsyncSandbox:
         confirmed_terminal = effective_terminal & _IRREVERSIBLE_STATES
 
         hub = self._events_hub()
-        if hub is None or getattr(hub, "_closed", False):
+        if (
+            hub is None
+            or getattr(hub, "_closed", False)
+            or (wake_version is not None and not getattr(hub, "enabled", True))
+        ):
             # No hub to read through (the client closed): this handle reads
-            # the sandbox itself.
+            # the sandbox itself. So does a fenced wake with the events stream
+            # off: the batched reads' items omit the start's fields.
             await self._poll_for_state(
                 target_states, effective_terminal, wait_target, deadline, wake_version=wake_version
             )
@@ -1549,9 +1569,8 @@ class AsyncSandbox:
         if remaining is not None and remaining <= 0:
             return
         read_started = _clock.monotonic()
-        before_read = self._info
         try:
-            await self._refresh_data_within(timeout=remaining, deadline=deadline)
+            adopted = await self._refresh_data_within(timeout=remaining, deadline=deadline, fence=wake_version)
         except ClientClosedError:
             # A closed client ends the wait, whatever it observed.
             raise
@@ -1568,9 +1587,8 @@ class AsyncSandbox:
         # transition) polls on under the same deadline. A fenced wake judges
         # the read by its rule: one from before the wake is ignored.
         if wake_version is not None:
-            if self._info.version is not None and self._info.version < wake_version:
-                self._info = before_read
-            elif self._judge_poll(predicate):
+            # A read from before the wake (not adopted) decides nothing.
+            if adopted and self._judge_poll(predicate):
                 return
         elif self.state in target_states:
             return
@@ -1674,14 +1692,14 @@ class AsyncSandbox:
                 )
             )
             poll_started = _clock.monotonic()
-            before = self._info
             try:
-                await self._refresh_data_within(
+                adopted = await self._refresh_data_within(
                     timeout=None if remaining_timeout is None else wait_timeout_ms / 1000,
                     wait=wait_target,
                     wait_timeout_ms=wait_timeout_ms if wait_target is not None else None,
                     deadline=deadline,
                     exact=self._long_poll_exact(wait_target, effective_terminal),
+                    fence=wake_version,
                 )
             except DaytonaError as error:
                 if retry.note(error):
@@ -1691,12 +1709,10 @@ class AsyncSandbox:
                     raise _wait_timed_out() from retry.last_error
                 raise
             retry.succeeded()
-            fresh = True
-            if wake_version is not None and self._info.version is not None and self._info.version < wake_version:
-                # A read from before the start was accepted: ignored, and the
-                # handle keeps the newer state.
-                self._info = before
-            if self._judge_poll(predicate):
+            # A read from before the start was accepted decides nothing, and the
+            # handle keeps the newer state it has.
+            fresh = adopted
+            if adopted and self._judge_poll(predicate):
                 return
             pause = spacing.observe(self.raw_state or self.state, _clock.monotonic() - poll_started)
             if deadline is not None:
@@ -1893,8 +1909,9 @@ class AsyncSandbox:
 
         A stop also cancels a start, resume or restart that is still waiting
         for capacity (:attr:`start_pending`): the sandbox returns to where it
-        rested (``stopped``, or ``paused`` with its memory for a resume, and
-        then the wait ends at ``paused``) and keeps its data. Abandoning a wait (a timeout, a cancelled task, a closed
+        rested and keeps its data: ``stopped``, or, when the API answers the
+        stop with ``paused`` (a resume no runner had taken yet), ``paused``
+        with its memory, where the wait then ends. Abandoning a wait (a timeout, a cancelled task, a closed
         client) never cancels anything on the server; :meth:`delete` deletes
         the sandbox and its data instead.
         """
@@ -1906,6 +1923,8 @@ class AsyncSandbox:
         # A stop that cancelled a resume still waiting for capacity lands the
         # sandbox back where it rested: `paused`, its memory kept.
         landed: SandboxState = "paused" if _accepted_status(accepted) == "paused" else "stopped"
+        if landed == "paused":
+            self._update(start_pending=False, start_timeout_at=None)
         try:
             await self._wait_for_state([landed], timeout=timeout)
             self._update(start_pending=False, start_timeout_at=None)

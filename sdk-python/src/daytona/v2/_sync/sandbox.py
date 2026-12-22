@@ -723,8 +723,9 @@ class Sandbox:
 
         A stop also cancels a start, resume or restart that is still waiting
         for capacity (:attr:`start_pending`): the sandbox returns to where it
-        rested (``stopped``, or ``paused`` with its memory for a resume, and
-        then the wait ends at ``paused``) and keeps its data. Abandoning a wait (a timeout, a cancelled task, a closed
+        rested and keeps its data: ``stopped``, or, when the API answers the
+        stop with ``paused`` (a resume no runner had taken yet), ``paused``
+        with its memory, where the wait then ends. Abandoning a wait (a timeout, a cancelled task, a closed
         client) never cancels anything on the server; :meth:`delete` deletes
         the sandbox and its data instead.
         """

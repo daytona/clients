@@ -3647,11 +3647,7 @@ class TestWakeFenceSparseConfirmingReads:
 
         with respx.mock:
             ticket_mock("region-a")
-            respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
-            for sandbox_id in ids:
-                respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(
-                    return_value=httpx.Response(200, json=sparse[sandbox_id])
-                )
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
             ws = fc.prepare()
             tasks = [asyncio.create_task(hub.wait(i, _wake_predicate(11), timeout=5)) for i in ids]
             await drain()
@@ -3660,6 +3656,8 @@ class TestWakeFenceSparseConfirmingReads:
             for task in tasks:
                 with pytest.raises(QueueTimeoutError):
                     await asyncio.wait_for(task, timeout=3)
+            assert batched.call_count >= 1
+            assert set(batched.calls[0].request.url.params["ids"].split(",")) == set(ids)
 
     async def test_a_sparse_read_of_another_status_still_refutes(self) -> None:
         from daytona.v2._events import _with_report_wake

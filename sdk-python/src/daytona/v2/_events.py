@@ -550,16 +550,17 @@ def _with_report_wake(read: WaitOutcome, report: WaitOutcome) -> WaitOutcome:
     later but omits the start's fields (a batched read's item carries none)
     keeps the report's: it confirms the report, it does not refute it."""
     if (
-        read.start_pending is None
-        and read.last_error is None
-        and (report.start_pending is not None or report.last_error is not None or report.cause is not None)
-        and read.raw_state == report.raw_state
+        read.raw_state == report.raw_state
         and read.version is not None
         and report.version is not None
         and read.version >= report.version
     ):
+        # Each field the read omits is the report's; one it carries is its own.
         return dataclasses.replace(
-            read, start_pending=report.start_pending, last_error=report.last_error, cause=report.cause
+            read,
+            start_pending=report.start_pending if read.start_pending is None else read.start_pending,
+            last_error=report.last_error if read.last_error is None else read.last_error,
+            cause=report.cause if read.cause is None else read.cause,
         )
     return read
 

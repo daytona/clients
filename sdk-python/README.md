@@ -331,9 +331,10 @@ use a new key (for example in another region) or delete the sandbox first.
 ### Waiting for capacity
 
 Creates, starts, resumes and restarts are accepted even when no runner has
-room right now, and wait for one, on servers that queue them (a server that
-refuses instead answers 503, which the SDK retries as described below, and a
-limit can still refuse a request: see the end of this section). A create's answer with status `queued` is
+room right now, and wait for one, on servers that queue them. A server that
+refuses instead answers 503: `create*()`, `start()` and `resume()` retry it as
+described below, while `restart()` raises it. A limit can still refuse a
+request (see the end of this section). A create's answer with status `queued` is
 normal. Each kind of request has a server-side budget for that wait, one day
 by default: `create_timeout_seconds` on every `create*()` (and on
 `images.build()`, for the build's wait for a builder) and `queue_timeout_seconds`
@@ -393,8 +394,9 @@ deducted from readiness, not the accepted request's duration. Without a refusal,
 the existing readiness budget is unchanged.
 Create's zero wait disables retries and readiness; lifecycle's zero timeout
 leaves both unbounded, as do values above about 24.8 days. A refusal that is
-raised carries the server's retry hint in `retry_after_seconds` (from the body,
-else the `Retry-After` header).
+raised carries the server's retry hint: `retry_after_ms` when the body gives
+milliseconds, `retry_after_seconds` when it gives seconds, else
+`retry_after_seconds` from the `Retry-After` header, rounded up.
 An admitted POST keeps the same request timeout it would have without retries,
 and its actual outcome.
 Connection failures and client timeouts are never retried automatically.
