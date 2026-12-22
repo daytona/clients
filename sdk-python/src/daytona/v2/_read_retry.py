@@ -72,6 +72,11 @@ def _hint(value: Optional[int], unit: float) -> Optional[float]:
 
 def retry_after_hint_seconds(error: DaytonaError) -> Optional[float]:
     """The body-first server hint, preserving zero and returning ``None`` if absent."""
+    header = _HEADER_HINTS.get(error)
+    if header is not None and error.retry_after_ms is None and error.retry_after_seconds == math.ceil(header):
+        # The public field was filled from the header (error_from_response):
+        # the header's own value is the hint.
+        return header
     for hint in (_hint(error.retry_after_ms, 0.001), _hint(error.retry_after_seconds, 1.0)):
         if hint is not None:
             return hint

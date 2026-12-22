@@ -142,3 +142,16 @@ async def test_an_invalid_build_create_timeout_is_refused_before_any_request(val
         with pytest.raises(BadRequestError, match="create_timeout_seconds must"):
             await images.build(ImageBuilder.from_dockerfile("FROM alpine"), create_timeout_seconds=value)  # type: ignore[arg-type]
     assert api.submissions == []
+
+
+async def test_a_pull_the_server_gave_up_waiting_for_raises_a_build_timeout(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    api = _BuildApi("queued", [(30, "failed", "queue_timed_out")])
+    async with httpx.AsyncClient(transport=httpx.MockTransport(api.handle)) as http:
+        monkeypatch.setattr("daytona.v2._clock.monotonic", lambda: api.now)
+        images = AsyncImagesService(AsyncTransport("https://api.test", "offline", client=http))
+        with pytest.raises(ImageBuildTimeoutError) as raised:
+            await images.pull("python:3.12", timeout=600)
+    assert raised.value.reason == "queue_timed_out"
+    assert str(raised.value) == "image build of img timed out waiting for a builder (queue_timed_out)"

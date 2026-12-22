@@ -366,7 +366,9 @@ class AsyncImagesService:
         total pull budget in seconds (submission and readiness); omitted,
         zero or a value above about 24.8 days waits without a deadline. The submission is also bounded by the
         client's request timeout. A failed import raises
-        :class:`ImageBuildFailedError` with the server's recorded error.
+        :class:`ImageBuildFailedError` with the server's recorded error, except
+        one that no builder started in time (``error`` ``queue_timed_out``),
+        which raises :class:`ImageBuildTimeoutError` with ``reason="queue_timed_out"``.
         """
         if not isinstance(wait, bool):
             raise create_error("wait must be a boolean", 400, "BAD_REQUEST", "SDK")

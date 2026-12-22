@@ -560,7 +560,9 @@ class Sandbox:
         :meth:`stop` cancels it.
 
         Whether the sandbox can resume is the API's decision; a refusal
-        surfaces as its typed error, never retried. A sandbox that is not paused, or whose
+        surfaces as its typed error. Capacity refusals retry exactly as on
+        :meth:`start`, sharing ``timeout`` with readiness; ``timeout=0``
+        leaves both unbounded. A sandbox that is not paused, or whose
         saved state is unavailable, raises :class:`ConflictError` with
         ``CONFLICT``, and a sandbox class that cannot resume raises
         :class:`NotSupportedForClassError` (``NOT_SUPPORTED_FOR_CLASS``). A
@@ -639,19 +641,23 @@ class Sandbox:
         Disk is retained, but saved memory and processes are discarded, including
         when the sandbox is paused. Use :meth:`resume` to restore paused memory.
 
-        ``timeout`` is the wait budget in seconds (default 60, counted from the
-        start's acceptance; ``0``, or a value above about 24.8 days, = no
-        deadline); a terminal state raises :class:`SandboxTerminalStateError`;
+        ``timeout`` is the wait budget in seconds (default 60; ``0``, or a
+        value above about 24.8 days, = no deadline); a terminal state raises :class:`SandboxTerminalStateError`;
         the wait's other errors are as :meth:`wait` describes. Whether the
         sandbox can be started is the API's decision: a refusal surfaces as its
-        typed error unchanged, and is never retried (an organization that
-        turned queueing off gets :class:`ServiceUnavailableError` with
-        ``retry_after_seconds`` when there is no capacity, and
-        :class:`LimitExceededError` at its running quota). Every call sends a
-        start request without an initial read, regardless of cached state: it
-        neither skips a running sandbox, joins an existing start, nor waits for
-        a stop or pause to settle (the API answers those with its conflict
-        error).
+        typed error unchanged. Every call sends a start request without an
+        initial read, regardless of cached state: it neither skips a running
+        sandbox, joins an existing start, nor waits for a stop or pause to
+        settle (the API answers those with its conflict error). HTTP 503 (any
+        code) and HTTP 429 other than ``LIMIT_EXCEEDED`` are retried within
+        ``timeout``, using the server's retry hint or 1-second backoff doubling
+        to 10 seconds; ``timeout=0`` or above about 24.8 days leaves retries
+        and readiness unbounded. The last refusal raises unchanged when another
+        retry cannot fit (:class:`ServiceUnavailableError` carries the server's
+        hint in ``retry_after_seconds``). Connection failures and client
+        timeouts are never retried. Retry time from refused attempts and pauses
+        is deducted from readiness, excluding the accepted request's duration;
+        with no refusal, the full wait budget starts at acceptance.
 
         **Waiting for capacity.** The platform accepts the start even when no
         runner has room now, and the start waits for one: the sandbox reports
@@ -717,8 +723,8 @@ class Sandbox:
 
         A stop also cancels a start, resume or restart that is still waiting
         for capacity (:attr:`start_pending`): the sandbox returns to where it
-        rested (``stopped``, or ``paused`` with its memory for a resume) and
-        keeps its data. Abandoning a wait (a timeout, a cancelled task, a closed
+        rested (``stopped``, or ``paused`` with its memory for a resume, and
+        then the wait ends at ``paused``) and keeps its data. Abandoning a wait (a timeout, a cancelled task, a closed
         client) never cancels anything on the server; :meth:`delete` deletes
         the sandbox and its data instead.
         """

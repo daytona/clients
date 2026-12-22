@@ -81,7 +81,7 @@ from ._gen.toolbox import (
 from ._gen.toolbox import (
     TerminalSize as ToolboxTerminalSize,
 )
-from ._read_retry import remember_retry_after
+from ._read_retry import _HEADER_HINTS, remember_retry_after
 from ._timestamps import parse_optional_timestamp, rfc3339_timestamp
 from ._timestamps import parse_timestamp as parse_wire_timestamp
 from .errors import DaytonaError, UnsupportedOperationError, create_error, redirect_error
@@ -375,6 +375,12 @@ def error_from_response(
     body says."""
     error = _error_from_response(status_code, body, content_type)
     remember_retry_after(error, retry_after)
+    hint = _HEADER_HINTS.get(error)
+    if hint is not None and error.retry_after_seconds is None and error.retry_after_ms is None:
+        # A header-only hint (the API's no-capacity 503) is the caller's to
+        # back off by too: whole seconds, rounded up. The waits keep reading
+        # the exact header value.
+        error.retry_after_seconds = math.ceil(hint)
     return error
 
 

@@ -8,4 +8,7 @@ Sandboxes report `start_pending`, `last_error` (`QUEUE_TIMEOUT`) and
 `start_timeout_at`; images report `build_started_at` and `queue_wait_seconds`;
 organization limits report `sandboxes.queued`, work waiting for admission
 apart from `sandboxes.concurrent`. Mac reservations report `term_days`, and
-the GPU types list `rtx-pro-6000`.
+the GPU types list `rtx-pro-6000`. A
+refusal's `Retry-After` header now fills the error's public retry hint
+(Python `retry_after_seconds`, TypeScript `retryAfterSeconds`) when the body
+carries none.

@@ -331,8 +331,9 @@ use a new key (for example in another region) or delete the sandbox first.
 ### Waiting for capacity
 
 Creates, starts, resumes and restarts are accepted even when no runner has
-room right now, and wait for one (unless your organization turned queueing
-off, or a limit refuses the request: see the end of this section). A create's answer with status `queued` is
+room right now, and wait for one, on servers that queue them (a server that
+refuses instead answers 503, which the SDK retries as described below, and a
+limit can still refuse a request: see the end of this section). A create's answer with status `queued` is
 normal. Each kind of request has a server-side budget for that wait, one day
 by default: `create_timeout_seconds` on every `create*()` (and on
 `images.build()`, for the build's wait for a builder) and `queue_timeout_seconds`
@@ -383,17 +384,17 @@ except QueueTimeoutError:
     ...  # no capacity within a minute: the sandbox is stopped again, data intact
 ```
 
-Sandbox `create*()` retry only explicit HTTP 503
-refusals (any code) and HTTP 429 except `LIMIT_EXCEEDED`; `start()`, `resume()`
-and `restart()` retry no refusal (a 503 there means the organization turned
-queueing off and there is no capacity now). Creates use the server's
+Sandbox `create*()`, `start()` and `resume()` retry only explicit HTTP 503
+refusals (any code) and HTTP 429 except `LIMIT_EXCEEDED`. They use the server's
 retry hint, otherwise 1-second backoff doubling to 10 seconds. The retry
 budget is the call's `wait_seconds` or `timeout`; a retry that cannot fit
 raises the last refusal unchanged. Only refused attempts and retry pauses are
 deducted from readiness, not the accepted request's duration. Without a refusal,
 the existing readiness budget is unchanged.
-Create's zero wait disables retries and readiness; values above about 24.8 days
-leave both unbounded.
+Create's zero wait disables retries and readiness; lifecycle's zero timeout
+leaves both unbounded, as do values above about 24.8 days. A refusal that is
+raised carries the server's retry hint in `retry_after_seconds` (from the body,
+else the `Retry-After` header).
 An admitted POST keeps the same request timeout it would have without retries,
 and its actual outcome.
 Connection failures and client timeouts are never retried automatically.

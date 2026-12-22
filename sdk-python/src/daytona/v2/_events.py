@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import dataclasses
 import functools
 import json
 import math
@@ -542,6 +543,25 @@ def _read_outcome(detail: Dict[str, JsonValue], *, full_read: bool = False) -> W
         start_pending=start_pending,
         last_error=last_error,
     )
+
+
+def _with_report_wake(read: WaitOutcome, report: WaitOutcome) -> WaitOutcome:
+    """A confirming read that shows the report's status at its version or
+    later but omits the start's fields (a batched read's item carries none)
+    keeps the report's: it confirms the report, it does not refute it."""
+    if (
+        read.start_pending is None
+        and read.last_error is None
+        and (report.start_pending is not None or report.last_error is not None or report.cause is not None)
+        and read.raw_state == report.raw_state
+        and read.version is not None
+        and report.version is not None
+        and read.version >= report.version
+    ):
+        return dataclasses.replace(
+            read, start_pending=report.start_pending, last_error=report.last_error, cause=report.cause
+        )
+    return read
 
 
 def _predicate_fallback_wait_state(predicate: _Predicate) -> Optional[str]:
@@ -3453,6 +3473,7 @@ class WaitHub:
         on)."""
         outcome, report = confirm.read, confirm.report
         assert outcome is not None
+        outcome = _with_report_wake(outcome, report)
         refuted = False
         for w in waiters:
             confirm.judged.add(w)

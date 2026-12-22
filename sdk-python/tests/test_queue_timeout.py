@@ -122,7 +122,13 @@ class _ScriptedHub:
 
 
 def _frame(raw: str, version: int, **fields: object) -> WaitOutcome:
-    public = {"running": "started", "stopped": "stopped", "paused": "paused", "assigned": "starting"}[raw]
+    public = {
+        "running": "started",
+        "stopped": "stopped",
+        "stopping": "stopping",
+        "paused": "paused",
+        "assigned": "starting",
+    }[raw]
     return WaitOutcome(public, raw, version=version, **fields)  # type: ignore[arg-type]
 
 
@@ -592,3 +598,96 @@ async def test_a_started_frame_without_the_wake_fields_clears_start_pending() ->
 
     assert sandbox.start_pending is False
     assert sandbox.start_timeout_at is None
+
+
+# ---------------------------------------------------------------------------
+# Review follow-ups
+# ---------------------------------------------------------------------------
+
+
+async def test_a_restart_whose_start_leg_ends_stopped_without_the_fields_raises_the_terminal_state() -> None:
+    # Reads that omit start_pending (batched items): the restart's steps decide, as before.
+    api = _Api({"id": "sbx", "status": "stopping", "version": 20})
+    hub = _ScriptedHub(
+        _frame("running", 19), _frame("stopping", 21), _frame("assigned", 23), _frame("stopped", 24)
+    )
+    sandbox = _sandbox(api, hub, state="started")
+
+    with pytest.raises(SandboxTerminalStateError) as raised:
+        await sandbox.restart(timeout=30)
+
+    assert not isinstance(raised.value, QueueTimeoutError)
+    assert raised.value.operation == "restart"
+    assert all(predicate.wake_version == 20 for predicate in hub.predicates)
+
+
+async def test_a_fenced_resume_does_not_hold_reads_for_running() -> None:
+    api = _Api({"id": "sbx", "status": "assigned", "version": 11, "start_pending": True})
+    queries: list[object] = []
+
+    class Hub(_ScriptedHub):
+        async def wait(self, sandbox_id: str, predicate: _TargetPredicate, **options: object) -> WaitOutcome:
+            read_query = options["read_query"]
+            assert callable(read_query)
+            queries.append(read_query())
+            return await super().wait(sandbox_id, predicate, **options)  # type: ignore[arg-type]
+
+    await _sandbox(api, Hub(_frame("running", 12)), state="paused").resume(timeout=30)
+    await _sandbox(
+        _Api({"id": "sbx", "status": "assigned"}), Hub(_frame("running", 12)), state="paused"
+    ).resume(timeout=30)
+
+    assert queries == [None, ("wait", "running")]
+
+
+async def test_a_stop_that_cancelled_a_pending_resume_waits_for_paused() -> None:
+    api = _Api({"id": "sbx", "status": "paused"})
+    sandbox = _sandbox(api, _ScriptedHub(_frame("paused", 13)), state="paused")
+    sandbox._update(start_pending=True)
+
+    await sandbox.stop(timeout=30)
+
+    assert sandbox.state == "paused"
+    assert sandbox.start_pending is False
+
+
+async def test_a_macos_read_after_the_target_is_fenced() -> None:
+    # The read that follows a started event is from before the start: ignored.
+    api = _Api(
+        {"id": "sbx", "status": "stopped", "version": 11, "start_pending": True},
+        reads=[
+            _detail("running", version=8, **{"class": "macos"}),
+            _detail(
+                "stopped", version=14, start_pending=False, last_error="QUEUE_TIMEOUT", **{"class": "macos"}
+            ),
+        ],
+    )
+    sandbox = _sandbox(api, _ScriptedHub(_frame("running", 12)))
+    sandbox._update(sandbox_class="macos")
+
+    with pytest.raises(QueueTimeoutError):
+        await sandbox.start(timeout=30)
+
+
+@respx.mock
+async def test_a_header_only_retry_hint_reaches_the_error() -> None:
+    respx.post("http://api.invalid/sandboxes/sbx/start").respond(
+        503, headers={"Retry-After": "10"}, json={"code": "SERVICE_UNAVAILABLE", "message": "no runner"}
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(daytona.v2.ServiceUnavailableError) as raised:
+            await root.v2.start("sbx", timeout=5)
+
+    assert raised.value.retry_after_seconds == 10
+
+
+@respx.mock
+async def test_a_body_retry_hint_wins_over_the_header() -> None:
+    respx.post("http://api.invalid/sandboxes/sbx/start").respond(
+        503, headers={"Retry-After": "10"}, json={"code": "SERVICE_UNAVAILABLE", "retry_after_seconds": 30}
+    )
+    async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
+        with pytest.raises(daytona.v2.ServiceUnavailableError) as raised:
+            await root.v2.start("sbx", timeout=5)
+
+    assert raised.value.retry_after_seconds == 30

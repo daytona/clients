@@ -3519,7 +3519,9 @@ class TestWakeFence:
             # Then it decides nothing and reads nothing; the start's own outcome does.
             assert not task.done()
             assert detail.call_count == 0
-            ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 13, "error": None})
+            ws.inject(
+                {"type": "event", "id": "abc-region-a", "status": "running", "version": 13, "error": None}
+            )
             result = await task
         assert result.state == "started"
 
@@ -3533,7 +3535,9 @@ class TestWakeFence:
             ws = fc.prepare()
             task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(20), timeout=5))
             await drain()
-            ws.inject({"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 19, "error": None})
+            ws.inject(
+                {"type": "snapshot", "id": "abc-region-a", "status": "running", "version": 19, "error": None}
+            )
             await drain()
             assert not task.done()
             # When the sandbox stops and starts again.
@@ -3576,7 +3580,9 @@ class TestWakeFence:
                 await drain()
             assert not task.done()
             assert detail.call_count == 0
-            ws.inject({"type": "event", "id": "abc-region-a", "status": "running", "version": 6, "error": None})
+            ws.inject(
+                {"type": "event", "id": "abc-region-a", "status": "running", "version": 6, "error": None}
+            )
             result = await task
         assert result.state == "started"
 
@@ -3615,3 +3621,65 @@ class TestWakeFence:
         assert not isinstance(raised.value, QueueTimeoutError)
         assert raised.value.reason == "the disk was not released"
 
+
+@pytest.mark.anyio
+class TestWakeFenceSparseConfirmingReads:
+    """A confirming read that omits the start's fields (the API's batched
+    items carry the version but not ``start_pending``/``last_error``)
+    confirms a fenced timeout report instead of refuting it."""
+
+    async def test_timeouts_confirmed_together_raise_queue_timeout(self) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        ids = ["abc-region-a", "def-region-a"]
+        sparse = {
+            sandbox_id: {
+                **_sandbox_detail_payload(sandbox_id, "stopped"),
+                "version": 12,
+                "error": "no runner",
+            }
+            for sandbox_id in ids
+        }
+
+        def batch(request: httpx.Request) -> httpx.Response:
+            asked = request.url.params["ids"].split(",")
+            return httpx.Response(200, json={"sandboxes": [sparse[i] for i in asked if i in sparse]})
+
+        with respx.mock:
+            ticket_mock("region-a")
+            respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            for sandbox_id in ids:
+                respx.get(f"{_API_URL}/sandboxes/{sandbox_id}").mock(
+                    return_value=httpx.Response(200, json=sparse[sandbox_id])
+                )
+            ws = fc.prepare()
+            tasks = [asyncio.create_task(hub.wait(i, _wake_predicate(11), timeout=5)) for i in ids]
+            await drain()
+            for sandbox_id in ids:
+                ws.inject({**_start_timed_out_frame(), "id": sandbox_id})
+            for task in tasks:
+                with pytest.raises(QueueTimeoutError):
+                    await asyncio.wait_for(task, timeout=3)
+
+    async def test_a_sparse_read_of_another_status_still_refutes(self) -> None:
+        from daytona.v2._events import _with_report_wake
+
+        report = WaitOutcome(
+            "stopped",
+            "stopped",
+            version=12,
+            start_pending=False,
+            last_error="QUEUE_TIMEOUT",
+            cause="start_timed_out",
+        )
+        assert (
+            _with_report_wake(WaitOutcome("starting", "assigned", version=13), report).start_pending is None
+        )
+        assert _with_report_wake(WaitOutcome("stopped", "stopped", version=11), report).start_pending is None
+        assert _with_report_wake(WaitOutcome("stopped", "stopped"), report).start_pending is None
+        merged = _with_report_wake(WaitOutcome("stopped", "stopped", version=12), report)
+        assert (merged.start_pending, merged.last_error, merged.cause) == (
+            False,
+            "QUEUE_TIMEOUT",
+            "start_timed_out",
+        )

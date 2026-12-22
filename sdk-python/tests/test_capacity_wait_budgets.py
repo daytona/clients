@@ -66,18 +66,27 @@ async def test_create_without_refusal_preserves_hold_and_remaining_wait(clock: C
 @pytest.mark.anyio
 @respx.mock
 @pytest.mark.parametrize("operation", ["start", "resume"])
-async def test_lifecycle_excludes_accepted_request_time(clock: Clock, operation: str) -> None:
-    # Given a slow acceptance.
+@pytest.mark.parametrize("refused", [False, True])
+async def test_lifecycle_excludes_accepted_request_time(
+    clock: Clock, operation: str, refused: bool
+) -> None:
+    # Given a slow acceptance, optionally following a refusal and pause.
+    def refuse(request: httpx.Request) -> httpx.Response:
+        clock.now += 2
+        return httpx.Response(503, json={"retry_after_seconds": 3})
+
     def accept(request: httpx.Request) -> httpx.Response:
         clock.now += 8
         return httpx.Response(202, json={})
 
-    respx.post(f"http://api.invalid/sandboxes/sbx/{operation}").mock(side_effect=accept)
+    respx.post(f"http://api.invalid/sandboxes/sbx/{operation}").mock(
+        side_effect=[refuse, accept] if refused else accept
+    )
     read = respx.get("http://api.invalid/sandboxes/batch-wait").respond(
         200, json={"sandboxes": [_sandbox_detail_payload("sbx", "running")]}
     )
     async with AsyncDaytona(DaytonaConfig(api_key="key")) as root:
         # When the lifecycle operation is accepted.
         await getattr(root.v2, operation)("sbx", timeout=10)
-    # Then readiness gets the full budget from acceptance.
-    assert read.calls[0].request.url.params["timeout_ms"] == "10000"
+    # Then no-refusal readiness stays full; only refusal time and pause are charged.
+    assert read.calls[0].request.url.params["timeout_ms"] == ("5000" if refused else "10000")
