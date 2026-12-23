@@ -18,7 +18,7 @@ import type { BuildLogFollowOptions, BuildLogFollowResult } from './BuildLogs.js
 import { FileSystemService } from './FileSystem.js'
 import type { SignedFileUrl } from './FileSystem.js'
 import { Image, Snapshot, imageOptionsBody } from './Image.js'
-import { closedSignalOf, randomIdempotencyKey, sleep, strictUriEncode } from './http.js'
+import { closedSignalOf, randomIdempotencyKey, strictUriEncode } from './http.js'
 import { GitService } from './Git.js'
 import { InterpreterService } from './Interpreter.js'
 import { ComputerUseService } from './ComputerUse.js'
@@ -1532,7 +1532,7 @@ export class Sandbox {
             undecided = error
             const next = probeStarted + RESTART_PROBE_INTERVAL_MS
             const wakeAt = deadline === undefined ? next : Math.min(next, deadline)
-            if (wakeAt > Date.now()) await sleep(wakeAt - Date.now())
+            await retry.sleepUntil(wakeAt)
             continue
           }
           if (this.state !== 'started') {

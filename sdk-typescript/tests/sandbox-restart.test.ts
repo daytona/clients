@@ -12,7 +12,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { WaitHub, targetPredicate } from '../src/v2/events'
 import { createHttpClient } from '../src/v2/http'
-import { BadRequestError, ConflictError, QueueTimeoutError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
+import { BadRequestError, ClientClosedError, ConflictError, QueueTimeoutError, ForbiddenError, NotFoundError, NotSupportedForClassError, OrgSuspendedError, ProjectBudgetExceededError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, ServiceUnavailableError } from '../src/v2/errors/DaytonaError'
 import type { SandboxState } from '../src/v2/types'
 import { DEFAULT_SANDBOX_TERMINAL_STATES, RESTART_START_STATES, RESTART_START_TERMINAL_STATES } from '../src/v2/sandboxWait'
 import { createSandbox } from './helpers/sandbox'
@@ -637,6 +637,31 @@ describe('a restart in place', () => {
       expect(error).toBeInstanceOf(RequestTimeoutError)
       expect((error as { cause?: unknown }).cause).toBeInstanceOf(SandboxNotRunningError)
       expect(sandbox.state).toBe('started')
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('ends at once when the client closes while it waits to ask the toolbox again', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'running', version: 4 } },
+      proxyError(409, 'SANDBOX_NOT_RUNNING'),
+      { status: 200, body: { ...detail('booting'), version: 2 } },
+      VERSION,
+    ])
+    const closing = new AbortController()
+    const ensureOpen = (): void => { if (closing.signal.aborted) throw new ClientClosedError() }
+    const sandbox = createSandbox({ ...detail('running'), version: 1 } as never, createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' }, undefined, { closed: closing.signal, ensureOpen })
+    try {
+      const outcome = sandbox.restart({ timeoutSeconds: 30 }).catch((failure: unknown) => failure)
+      // The read older than the answer is in: the wait now paces its next probe.
+      for (let i = 0; i < 200 && api.requests.length < 3; i++) await new Promise((r) => setTimeout(r, 2))
+      expect(api.requests).toHaveLength(3)
+      const closedAt = Date.now()
+      closing.abort()
+      expect(await outcome).toBeInstanceOf(ClientClosedError)
+      expect(Date.now() - closedAt).toBeLessThan(200)
+      expect(api.requests).toHaveLength(3)
     } finally {
       await api.close()
     }
