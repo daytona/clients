@@ -140,7 +140,11 @@ The tool's options (see the migration guide, upgrade/MIGRATION.md):
 
 The command needs npx (Node.js) or uvx (uv) on PATH and runs locally: it
 reads no Daytona configuration or credential and sends no request to the
-Daytona API (npx and uvx download the tool from the npm registry and PyPI).
+Daytona API. npx runs in the current directory: it downloads the tool from
+the registry npm is configured to use, which includes a registry set in the
+project's .npmrc, or runs a matching @daytona/upgrade that is already in the
+project's node_modules. uvx downloads the tool from PyPI. Run the command
+only in a project you trust.
 The CLI's global flags (--api-key, --profile, -o, ...) are refused, except
 -y/--yes, which is also the tool's.`,
 		Example: `  daytona upgrade --dry          preview the migration of the current directory
