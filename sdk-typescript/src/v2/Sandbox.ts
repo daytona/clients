@@ -49,7 +49,7 @@ import {
   parseSandboxLifecycle,
 } from './http.js'
 import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, QueueTimeoutError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
-import { eventDestinationFromHeaders, refuseUnreadableId } from './events.js'
+import { eventDestinationFromHeaders, observationVersion, refuseUnreadableId } from './events.js'
 import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, idempotencyKeyText, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
 import type { IfMatchOptions } from './options.js'
@@ -1036,9 +1036,14 @@ export class Sandbox {
     } catch (error) {
       const operation = options.operation
       if (error instanceof QueueTimeoutError) {
-        this.observed.startPending = false
-        this.observed.startTimeoutAt = undefined
-        this.observed.lastError ??= 'QUEUE_TIMEOUT'
+        // The timeout of a wake older than the handle's latest wake or stop
+        // ends this call only: the newer one's fields stay. Without a version,
+        // the fence bounds how old the observation can be.
+        if (!this.predatesWake(observationVersion(error) ?? options.wake?.fence)) {
+          this.observed.startPending = false
+          this.observed.startTimeoutAt = undefined
+          this.observed.lastError ??= 'QUEUE_TIMEOUT'
+        }
         throw new QueueTimeoutError(this.id, error.state, { rawState: error.rawState, reason: error.reason, operation: error.operation ?? operation, timeoutAt: error.timeoutAt ?? startTimeoutAt })
       }
       // Built anew: the events hub can hand one error to several waits.

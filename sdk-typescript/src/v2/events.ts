@@ -328,12 +328,25 @@ export function evaluate(predicate: Predicate, outcome: WaitOutcome, version?: n
   return 'keep'
 }
 
+const observationVersions = new WeakMap<Error, number>()
+
+/** The version of the observation a wait's terminal error was built from, when it had one. */
+export function observationVersion(error: Error): number | undefined {
+  return observationVersions.get(error)
+}
+
 /**
  * The error a wait rejected by `outcome` throws: a `QueueTimeoutError` when
  * a fenced wake came back to rest because no runner took it in time,
  * otherwise a `SandboxTerminalStateError`.
  */
 export function terminalError(sandboxId: string, predicate: Predicate, outcome: WaitOutcome): SandboxTerminalStateError {
+  const error = buildTerminalError(sandboxId, predicate, outcome)
+  if (outcome.version !== undefined) observationVersions.set(error, outcome.version)
+  return error
+}
+
+function buildTerminalError(sandboxId: string, predicate: Predicate, outcome: WaitOutcome): SandboxTerminalStateError {
   const options = { rawState: outcome.rawState || undefined, reason: outcome.reason }
   if (predicate.wake !== undefined && AT_REST.has(outcome.state)) {
     const fields = wakeFields(outcome)
@@ -1867,7 +1880,7 @@ export class WaitHub {
         held = undefined
       }
       if (held !== undefined) {
-        const outcome = withWakeFields(withReason({ state: held, rawState: sock.rawStates.get(sandboxId) ?? '' }, sock.reasons.get(sandboxId)), sock.wakes.get(sandboxId))
+        const outcome = withWakeFields(withReason({ state: held, rawState: sock.rawStates.get(sandboxId) ?? '', version: sock.versions.get(sandboxId) }, sock.reasons.get(sandboxId)), sock.wakes.get(sandboxId))
         const verdict = evaluate(predicate, outcome, sock.versions.get(sandboxId))
         if (verdict === 'resolve' && !confirmHeld) {
           this.dropWaiter(waiter)

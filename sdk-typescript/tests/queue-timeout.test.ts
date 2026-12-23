@@ -10,8 +10,8 @@ import * as root from '../src/index'
 import * as v2 from '../src/v2/index'
 import { ClientClosedError, ImageBuilder, ImageBuildTimeoutError, QueueTimeoutError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/index'
 import { createHttpClient } from '../src/v2/http'
-import { WaitHub } from '../src/v2/events'
-import type { WaitOutcome } from '../src/v2/events'
+import { WaitHub, terminalError } from '../src/v2/events'
+import type { Predicate, WaitOutcome } from '../src/v2/events'
 import { createDaytonaError } from '../src/v2/errors/DaytonaError'
 import { RESUME_TERMINAL_STATES, waitForSandboxState } from '../src/v2/sandboxWait'
 import type { SandboxWaitContext } from '../src/v2/sandboxWait'
@@ -781,6 +781,43 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
         expect(posted).toEqual(['start', 'stop'])
         expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
       })
+    })
+
+    it.each([
+      ['an observation older than the newer wake', 6, [true, TIMEOUT_AT, undefined]],
+      ['an unversioned observation, bounded by the older fence', undefined, [true, TIMEOUT_AT, undefined]],
+      ['an observation newer than the newer wake', 8, [false, undefined, 'QUEUE_TIMEOUT']],
+    ] as const)('an older wake\'s queue timeout leaves a newer wake\'s fields: %s', async (_kind, seenAt, expected) => {
+      const api = createHttpClient('http://api.invalid')
+      jest.spyOn(api, 'post').mockImplementation(async (url: string) => ({
+        data: url.endsWith('/start')
+          ? { id: 'sbx', status: 'starting', version: 5, start_pending: true, start_timeout_at: '2026-12-22T09:00:00Z' }
+          : resumed,
+        headers: {},
+      }))
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      let startWaiting = false
+      const hub = {
+        closed: false,
+        enabled: true,
+        wait: async (_id: string, predicate: Predicate) => {
+          if (predicate.wake?.fence !== 5) throw new RequestTimeoutError('budget spent', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
+          startWaiting = true
+          await gate
+          throw terminalError('sbx', predicate, { state: 'stopped', rawState: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT', ...(seenAt === undefined ? {} : { version: seenAt }) })
+        },
+      } as unknown as WaitHub
+      const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      const starting = sandbox.start({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+      for (let i = 0; i < 100 && !startWaiting; i++) await new Promise((r) => setTimeout(r, 5))
+      await expect(sandbox.resume({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+      release()
+      const error = await starting
+      // The start's own call still ends with its timeout.
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ operation: 'start' })
+      expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual(expected)
     })
 
     it('a stop answer older than a wake the handle took first leaves that wake pending', async () => {

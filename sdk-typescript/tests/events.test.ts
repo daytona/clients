@@ -15,6 +15,7 @@ import {
   toWsUrl,
   attachHub,
   detachHub,
+  observationVersion,
   targetPredicate,
   regionOf,
   eventDestinationFromHeaders,
@@ -428,11 +429,11 @@ describe('WaitHub: snapshot then live', () => {
     ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'stopped', version: 1, error: 'the guest stopped' })
     await expect(first).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped', version: 1 })
     // Resolved from the state the hub held when the wait registered.
-    await expect(hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped' })
+    await expect(hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped', version: 1 })
     // A frame without an error message clears it.
     ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 2, error: null })
     await drain()
-    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })).resolves.toEqual({ state: 'started', rawState: 'running' })
+    await expect(hub.wait(SANDBOX_ID, startedPredicate(), { timeout: 5000 })).resolves.toEqual({ state: 'started', rawState: 'running', version: 2 })
     await hub.detach()
   })
 
@@ -2153,6 +2154,22 @@ describe('protocol fixture parity', () => {
       await drain()
       expect(api.get).toHaveBeenCalled()
       expect(settled).toBe(false)
+      await hub.detach()
+    })
+
+    test('a QueueTimeoutError from the held state carries its version', async () => {
+      const fc = makeFakeConnector()
+      // The confirming read fails: the held state is the outcome.
+      const hub = makeHub(fc, { api: mockAxios({ getStatus: 503 }) })
+      const ws = fc.prepare()
+      const background = hub.wait(SANDBOX_ID, targetPredicate(new Set(['destroyed']), new Set()), { timeout: 5000 })
+      void background.catch(() => undefined)
+      await drain()
+      ws.inject(frame({ version: 12 }))
+      await drain()
+      const error: unknown = await hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(observationVersion(error as Error)).toBe(12)
       await hub.detach()
     })
 
