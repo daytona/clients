@@ -1,0 +1,183 @@
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+"""Git is started from an installed location, never from the project or the working directory."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from daytona_upgrade.safety import git_program, git_safety
+
+WINDOWS = os.name == "nt"
+PROGRAM = "git.exe" if WINDOWS else "git"
+MISSING = "Git is not installed; review the changes and keep a backup."
+
+
+def _node() -> str:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("the Windows stand-in for Git is a copy of Node.js")
+    return node
+
+
+def node_as(destination: Path) -> None:
+    """Place a copy of Node.js under another name: a hard link where possible."""
+    try:
+        os.link(_node(), destination)
+    except OSError:
+        shutil.copyfile(_node(), destination)
+
+
+def plant_git(directory: Path, marker: Path) -> None:
+    """Write a program named like Git that records that it ran.
+
+    On Windows it is a copy of Node.js that loads a preload script from
+    NODE_OPTIONS (``marker_environment``), which acts only when the running
+    executable is named git.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    if WINDOWS:
+        node_as(directory / PROGRAM)
+        return
+    program = directory / PROGRAM
+    program.write_text(f'#!/bin/sh\necho ran >> "{marker}"\nexit 1\n')
+    program.chmod(0o755)
+
+
+def marker_environment(marker: Path, scratch: Path) -> dict[str, str]:
+    if not WINDOWS:
+        return {}
+    preload = scratch / "git-marker.cjs"
+    preload.write_text(
+        "const path = require('node:path');\n"
+        "if (path.basename(process.execPath).toLowerCase().startsWith('git')) {\n"
+        f"  require('node:fs').appendFileSync({json.dumps(str(marker))}, 'ran\\n');\n"
+        "  process.exit(1);\n"
+        "}\n"
+    )
+    # NODE_OPTIONS reads a backslash in a quoted value as an escape.
+    return {"NODE_OPTIONS": f'--require "{preload.as_posix()}"'}
+
+
+def test_git_program_skips_project_relative_and_empty_entries(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given programs named Git in the project, in a relative entry and in an installed location.
+    project, installed = tmp_path / "project", tmp_path / "installed"
+    for directory in (project, project / "bin", installed):
+        plant_git(directory, tmp_path / "marker")
+    monkeypatch.chdir(project)
+    entries = [str(project), "", ".", "bin", str(installed)]
+    monkeypatch.setenv("PATH", os.pathsep.join(entries))
+    # When resolving Git for the project.
+    git = git_program(project)
+    # Then only the installed location is used.
+    assert git == str(installed / PROGRAM)
+
+
+def test_git_program_skips_working_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given a program named Git in the working directory, listed in PATH by its absolute path.
+    project, elsewhere = tmp_path / "project", tmp_path / "elsewhere"
+    project.mkdir()
+    plant_git(elsewhere, tmp_path / "marker")
+    monkeypatch.chdir(elsewhere)
+    monkeypatch.setenv("PATH", str(elsewhere))
+    # When resolving Git for a project in another directory.
+    safety = git_safety(project)
+    # Then Git counts as not installed.
+    assert git_program(project) is None
+    assert safety.note == MISSING
+
+
+@pytest.mark.skipif(WINDOWS, reason="POSIX execute permission")
+def test_git_program_prefers_later_executable_over_unexecutable_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given an earlier PATH entry whose git cannot be executed.
+    blocked, installed = tmp_path / "blocked", tmp_path / "installed"
+    blocked.mkdir()
+    (blocked / "git").write_text("#!/bin/sh\nexit 0\n")
+    (blocked / "git").chmod(0o644)
+    plant_git(installed, tmp_path / "marker")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(blocked), str(installed)]))
+    # When resolving Git.
+    git = git_program(tmp_path)
+    # Then the executable one is used, as a bare-name lookup would.
+    assert git == str(installed / "git")
+
+
+@pytest.mark.skipif(not WINDOWS, reason="Windows PATH and PATHEXT rules")
+def test_git_program_reads_quoted_entries_and_pathext_order(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given an entry without a drive, a quoted entry and a PATHEXT that lists .EXE first.
+    rooted, installed = tmp_path / "rooted", tmp_path / "installed"
+    for directory in (rooted, installed):
+        directory.mkdir()
+    node_as(rooted / "git.exe")
+    node_as(installed / "git.com")
+    node_as(installed / "git.exe")
+    monkeypatch.setenv("PATH", f'{str(rooted)[2:]};"{installed}"')
+    monkeypatch.setenv("PATHEXT", ".BAT;.EXE;.COM")
+    # When resolving Git.
+    git = git_program(tmp_path / "project")
+    # Then the drive-less entry is skipped and .exe wins.
+    assert git is not None
+    assert os.path.normcase(git) == os.path.normcase(str(installed / "git.exe"))
+
+
+@pytest.mark.parametrize("path_lists_them", [True, False])
+@pytest.mark.parametrize("start", ["inside", "outside"])
+@pytest.mark.parametrize("mode", ["write", "--dry", "--force"])
+def test_git_calls_never_start_program_from_project_or_working_directory(
+    tmp_path: Path, mode: str, start: str, path_lists_them: bool
+) -> None:
+    # Given a repository with untracked SDK code and programs named Git in the
+    # project, in bin/ and in the working directory.
+    project, elsewhere = tmp_path / "project", tmp_path / "elsewhere"
+    marker = tmp_path / "marker"
+    project.mkdir()
+    subprocess.run(["git", "init", "-q", str(project)], check=True)
+    (project / "requirements.txt").write_text("daytona==0.224.0\n")
+    (project / "app.py").write_text("from daytona import Daytona\nDaytona().create()\n")
+    for directory in (project, project / "bin", elsewhere, elsewhere / "bin"):
+        plant_git(directory, marker)
+    cwd = project if start == "inside" else elsewhere
+    listed = list(dict.fromkeys([str(project), str(cwd)])) if path_lists_them else []
+    path = os.pathsep.join([*listed, "", ".", "bin", os.environ.get("PATH", "")])
+    flags = {"write": ["--yes"], "--dry": ["--dry"], "--force": ["--force", "--yes"]}
+    env = {**os.environ, "PATH": path, **marker_environment(marker, tmp_path)}
+    # When running the tool.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "daytona_upgrade",
+            "." if start == "inside" else str(project),
+            "--json",
+            *flags[mode],
+        ],
+        cwd=cwd,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    # Then the installed Git answered: a write is refused for the untracked
+    # files, the other modes proceed.
+    assert not marker.exists(), (
+        "a program from the project or the working directory ran as Git"
+    )
+    assert result.returncode == (2 if mode == "write" else 0), result.stderr
+    if mode == "write":
+        assert json.loads(result.stdout)["refused"]["reason"] == "dirty-tree"

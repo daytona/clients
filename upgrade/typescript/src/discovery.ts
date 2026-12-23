@@ -13,7 +13,7 @@ import type { ReadContext } from './read-failures.js';
 import type { Item } from './model.js';
 import { compareRank, configRanks } from './config-ownership.js';
 import type { ProjectGroup } from './config-ownership.js';
-import { gitEnvironment } from './safety.js';
+import { gitEnvironment, gitProgram } from './safety.js';
 import { componentFile } from './components.js';
 
 const skipped = new Set(['node_modules', '.git', '.venv', 'venv', 'build', 'dist', 'out', 'coverage', '.next', '.output', 'storybook-static']);
@@ -36,8 +36,10 @@ export function ignoredSources(files: readonly string[], root: string): Readonly
   const candidates = files.filter(file => (extensions.has(extname(file)) || componentFile.test(file)) && !/^\.env/.test(win32.basename(file)) &&
     !/(?:^|\/)(?:deploy|k8s|helm|charts|\.github\/workflows)\//.test(relativePath(directory, file)));
   if (!existsSync(join(directory, '.git')) || !candidates.length) return new Set();
+  const git = gitProgram(root);
+  if (!git) return new Set();
   const input = candidates.map(file => resolve(file)).join('\0') + '\0';
-  const ignored = spawnSync('git', ['-C', root, 'check-ignore', '--stdin', '-z'], {
+  const ignored = spawnSync(git, ['-C', root, 'check-ignore', '--stdin', '-z'], {
     input, encoding: 'utf8', env, maxBuffer: Math.max(1024 * 1024, Buffer.byteLength(input) + 1),
   });
   return new Set(ignored.status === 0 ? ignored.stdout.split('\0').filter(Boolean)

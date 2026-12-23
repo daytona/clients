@@ -4,23 +4,81 @@
  */
 
 import { spawnSync } from 'node:child_process';
+import { accessSync, constants, realpathSync, statSync } from 'node:fs';
+import { isAbsolute, join, resolve } from 'node:path';
 import type { Refusal } from './model.js';
 import { UpgradeError } from './model.js';
 
 const repositoryVariables = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES']);
+const missingGit = 'Git is not installed; review the changes and keep a backup.';
 
 /** Windows environment names are case-insensitive; preserve unrelated keys verbatim. */
 export function gitEnvironment(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => !repositoryVariables.has(key.toUpperCase())));
 }
 
+function directoryKey(directory: string): string {
+  let path: string;
+  try { path = realpathSync.native(directory); } catch { path = resolve(directory); }
+  return process.platform === 'win32' ? path.toLowerCase() : path;
+}
+
+/** A PATH entry that names one directory whatever the working directory is (on Windows: a drive or UNC root). */
+function absoluteEntry(entry: string): boolean {
+  return process.platform === 'win32' ? /^(?:[A-Za-z]:[\\/]|[\\/]{2}[^\\/])/.test(entry) : isAbsolute(entry);
+}
+
+function regularFile(path: string): boolean {
+  try { return statSync(path).isFile(); } catch { return false; }
+}
+
+function executable(path: string): boolean {
+  if (process.platform === 'win32') return true;
+  try { accessSync(path, constants.X_OK); return true; } catch { return false; }
+}
+
+/**
+ * The installed Git as an absolute path, or `undefined` when PATH has none.
+ *
+ * Git is never started by its bare name: Windows looks a bare name up in the working directory before PATH, so a
+ * `git.exe` shipped in the project would run instead. Only absolute PATH entries are searched (on Windows with the
+ * PATHEXT extensions a program can be started with directly, `.com` and `.exe`), and entries naming the project
+ * directory or the working directory are skipped. A regular file that is not executable is returned only when no
+ * executable one exists, so starting it reports why it cannot run.
+ */
+export function gitProgram(project: string): string | undefined {
+  const windows = process.platform === 'win32';
+  const excluded = new Set([project].map(directoryKey));
+  try { excluded.add(directoryKey(process.cwd())); } catch { /* a removed working directory holds no program */ }
+  const entries = (process.env['PATH'] ?? (windows ? '' : '/usr/bin:/bin')).split(windows ? ';' : ':')
+    .map(entry => windows ? entry.replaceAll('"', '') : entry)
+    .filter(entry => absoluteEntry(entry) && !excluded.has(directoryKey(entry)));
+  const extensions = windows ? (() => {
+    const listed = [...new Set((process.env['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD').split(';').map(extension => extension.trim().toLowerCase()))]
+      .filter(extension => extension === '.com' || extension === '.exe');
+    return listed.length ? listed : ['.com', '.exe'];
+  })() : [''];
+  let fallback: string | undefined;
+  for (const entry of entries) {
+    for (const extension of extensions) {
+      const candidate = join(entry, `git${extension}`);
+      if (!regularFile(candidate)) continue;
+      if (executable(candidate)) return candidate;
+      fallback ??= candidate;
+    }
+  }
+  return fallback;
+}
+
 export function gitSafety(root: string, force: boolean): { readonly refusal?: Refusal; readonly note?: string } {
   if (force) return {};
+  const git = gitProgram(root);
+  if (!git) return { note: missingGit };
   const env = gitEnvironment();
-  const status = spawnSync('git', ['-C', root, 'status', '--porcelain', '--untracked-files=all'], { cwd: root, encoding: 'utf8', env: { ...env, LC_ALL: 'C', LANG: 'C' } });
+  const status = spawnSync(git, ['-C', root, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8', env: { ...env, LC_ALL: 'C', LANG: 'C' } });
   const unavailable = { note: 'Not a Git repository; review the changes and keep a backup.' };
-  if (status.error && 'code' in status.error && status.error.code === 'ENOENT') return { note: 'Git is not installed; review the changes and keep a backup.' };
+  if (status.error && 'code' in status.error && status.error.code === 'ENOENT') return { note: missingGit };
   if (status.error) throw status.error;
   if (status.status !== 0) {
     if (status.stderr.includes('not a git repository')) return unavailable;

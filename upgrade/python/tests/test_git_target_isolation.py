@@ -44,7 +44,9 @@ def test_git_invocation_when_repository_variables_are_inherited(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     # Given a wire executable that rejects redirection or a missing -C root.
-    binary = tmp_path / "git"
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    binary = tools / "git"
     conditions = " || ".join(f'[ -n "${{{name}+x}}" ]' for name in GIT_VARIABLES)
     binary.write_text(
         f"#!/bin/sh\nif {conditions}; then exit 99; fi\n"
@@ -52,7 +54,7 @@ def test_git_invocation_when_repository_variables_are_inherited(
         'if [ "$3" = status ]; then echo "?? app.py"; else echo true; fi\n'
     )
     binary.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tools))
     for name in GIT_VARIABLES:
         monkeypatch.setenv(name, "redirect")
     # When both discovery and status cross the subprocess boundary.
@@ -66,10 +68,12 @@ def test_cli_writes_when_force_bypasses_broken_git(
 ) -> None:
     # Given a Git executable that records and fails any invocation.
     marker = tmp_path / "git-called"
-    binary = tmp_path / "git"
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    binary = tools / "git"
     binary.write_text(f'#!/bin/sh\necho called > "{marker}"\nexit 99\n')
     binary.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tools))
     source = tmp_path / "app.py"
     source.write_text("from daytona import Daytona\nDaytona().create()\n")
     # When the user explicitly bypasses Git inspection.

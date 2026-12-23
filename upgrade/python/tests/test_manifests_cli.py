@@ -93,10 +93,12 @@ def test_cli_uses_shared_refusal_when_tree_is_dirty(
     json_output: bool,
 ) -> None:
     # Given a narrow git wire fake reporting a dirty working tree.
-    git = tmp_path / "git"
+    tools = tmp_path / "bin"
+    tools.mkdir()
+    git = tools / "git"
     git.write_text("#!/bin/sh\necho ' M app.py'\n")
     git.chmod(0o755)
-    monkeypatch.setenv("PATH", str(tmp_path))
+    monkeypatch.setenv("PATH", str(tools))
     # When attempting a writing run without --force.
     status = main([str(tmp_path), *(["--json"] if json_output else [])])
     # Then JSON shares TS's message and text output shares its Refused prefix.

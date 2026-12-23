@@ -131,6 +131,11 @@ file is written.
 Commit or back up your project first; dirty Git trees are refused
 unless you pass `--force`. Read-only modes (`--dry`, `--print`, `--suggest-v2 --json`) skip the Git check and
 write nothing. Outside a Git repository it proceeds with a note.
+Git is the first `git` found in an absolute `PATH` entry (on Windows `git.com`
+or `git.exe`, in `PATHEXT` order); entries that are relative or name the project
+or the current directory are skipped, so a program in the project never runs as
+Git. When no such entry has Git, the tool proceeds with a note that Git is not
+installed.
 
 Each file uses an including TypeScript/JavaScript config: `tsconfig.json`, `jsconfig.json`, their `tsconfig.*.json` / `jsconfig.*.json` variants and recursive references, including unreferenced app configs. References are deduplicated.
 Configs mapping more of the file's imports through `paths` take precedence over auxiliary configs without those mappings. Then an explicit `files` entry wins, followed by the most specific matching `include` (longest literal prefix, then fewest wildcards), then the nearest config directory. Remaining ties favor `tsconfig.spec.json` / `jsconfig.spec.json` for `*.spec.*` / `*.test.*` files and `tsconfig.app.json` / `jsconfig.app.json` for other files, then named configs over generic configs.

@@ -29,10 +29,11 @@ it.each([false, true])('continues with the missing-git note when git is missing,
 
 it('still aborts without writes when Git cannot be executed for another reason', async () => {
   // Given: a present but non-executable Git binary produces EACCES, not ENOENT.
-  const root = temporaryProject({ git: '#!/bin/sh\nexit 0\n',
+  const bin = temporaryProject({ git: '#!/bin/sh\nexit 0\n' });
+  const root = temporaryProject({
     'package.json': '{"dependencies":{"@daytona/sdk":"^0.224.0"}}',
     'index.ts': "import { Daytona } from '@daytona/sdk'; new Daytona().create();" });
-  vi.stubEnv('PATH', root);
+  vi.stubEnv('PATH', bin);
   const before = contents(root);
   const errors: string[] = [];
   // When

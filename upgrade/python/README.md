@@ -107,6 +107,12 @@ Warnings are advice, not manual items: `--strict` ignores them.
 | `-v`, `--version` | Print version |
 | `-h`, `--help` | Print usage |
 
+Git is the first `git` found in an absolute `PATH` entry (on Windows `git.com`
+or `git.exe`, in `PATHEXT` order); entries that are relative or name the project
+or the current directory are skipped, so a program in the project never runs as
+Git. When no such entry has Git, a writing run proceeds with a note that Git is
+not installed.
+
 Exit codes: **0** completed (manual items may remain), **1** internal/input
 processing error or strict-mode manual items, **2** refused (dirty tree, custom
 API URL, a newer 0.x minor than `.v0` without `--allow-newer-v0`, a project-owned SDK module, invalid arguments, or no Daytona dependency/code).

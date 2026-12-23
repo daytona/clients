@@ -34,8 +34,9 @@ it.skipIf(process.platform === 'win32').each(['status', 'check-ignore', 'rev-par
       'git_alternate_object_directories', 'Git_Common_Dir', 'git_ceiling_directories'];
     const root = temporaryProject({ '.git/HEAD': 'ref: refs/heads/main', 'app.ts': '',
       'deploy/app.yaml': 'env:\n  DAYTONA_API_URL: https://custom.example' });
+    const bin = temporaryProject();
     const conditions = keys.map(key => `[ -n "\${${key}+x}" ]`).join(' || ');
-    writeFileSync(join(root, 'git'), `#!/bin/sh
+    writeFileSync(join(bin, 'git'), `#!/bin/sh
 if ${conditions}; then exit 99; fi
 case "$3" in
   status) echo '?? app.ts';;
@@ -43,8 +44,8 @@ case "$3" in
   rev-parse) printf '%s\\n' '${join(root, 'deploy')}';;
 esac
 `);
-    chmodSync(join(root, 'git'), 0o755);
-    vi.stubEnv('PATH', root);
+    chmodSync(join(bin, 'git'), 0o755);
+    vi.stubEnv('PATH', bin);
     for (const key of keys) vi.stubEnv(key, 'redirect');
     // When / Then: each public caller must observe the substitute's successful result.
     switch (command) {
