@@ -168,6 +168,40 @@ func TestSandboxExecWake_waitsForAPendingStartWithoutStartingAgain(t *testing.T)
 	}
 }
 
+func TestSandboxExecWake_waitsForAPendingStartThatReportsNoVersion(t *testing.T) {
+	const versionless = `{"id":"s1","class":"linux","status":"stopped","start_pending":%t%s,"toolbox_proxy_url":"http://%%s/proxy"}`
+	pending := fmt.Sprintf(versionless, true, "")
+	for name, tc := range map[string]struct {
+		reads   []string
+		settled string
+	}{
+		"it comes up":         {reads: []string{pending, `{"id":"s1","class":"linux","status":"running","start_pending":false,"toolbox_proxy_url":"http://%s/proxy"}`}},
+		"it times out queued": {reads: []string{fmt.Sprintf(versionless, false, `,"last_error":"QUEUE_TIMEOUT"`)}, settled: "start of sandbox s1 timed out in the queue"},
+		"it ends otherwise":   {reads: []string{fmt.Sprintf(versionless, false, "")}, settled: "sandbox s1 is stopped; call the tool again"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given: a start waiting in the queue, on reads that carry
+			// start_pending but no version.
+			runtime, fixture := wakeRuntimeWith(t, "start", pending, `{}`, tc.reads)
+			client, definitions := sandboxTestClient(t, runtime)
+
+			// When.
+			result := callProject(t, client, definitions["sandbox_exec"], map[string]any{
+				"sandbox": "s1", "command": "echo ready", "wait_seconds": 0,
+			})
+
+			// Then: the start was waited for, never requested again.
+			require.Zero(t, fixture.posts.Load())
+			if tc.settled == "" {
+				require.False(t, result.IsError, sandboxText(result))
+				return
+			}
+			require.True(t, result.IsError)
+			require.Contains(t, sandboxText(result), tc.settled)
+		})
+	}
+}
+
 func TestSandboxExecWake_toleratesAnEmptyAcceptedBody(t *testing.T) {
 	// Given: an older server answers the start with no body and no version.
 	runtime, fixture := wakeRuntimeWith(t, "start", `{"id":"s1","class":"linux","status":"stopped","toolbox_proxy_url":"http://%s/proxy"}`, ``,

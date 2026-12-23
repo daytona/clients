@@ -59,11 +59,15 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 		action := ""
 		// A start, resume or restart already waiting in the queue is waited
 		// for, never requested again; reads from before this one are
-		// ignored.
+		// ignored. Without a version the wake has no fence (0): every read
+		// is at or after it.
 		var wake *workload.Wake
 		pending := resolved.Detail.StartPending != nil && *resolved.Detail.StartPending
-		if pending && resolved.Detail.Version != nil && status != "running" {
-			wake = &workload.Wake{Operation: "start", Fence: *resolved.Detail.Version}
+		if pending && status != "running" {
+			wake = &workload.Wake{Operation: "start"}
+			if resolved.Detail.Version != nil {
+				wake.Fence = *resolved.Detail.Version
+			}
 			if status == "paused" || status == "resuming" {
 				wake.Operation = "resume"
 			}
@@ -191,7 +195,7 @@ func postWake(ctx context.Context, c *api.Client, path string) ([]byte, error) {
 // start_pending is the authority, and only on a read at or after the fence;
 // without a fence (an older server) the wait keeps today's rules.
 func wakeSettled(id string, detail gen.Sandbox, wake *workload.Wake) error {
-	if wake == nil || detail.Version == nil || detail.StartPending == nil || *detail.StartPending {
+	if wake == nil || !atFence(detail, wake) || detail.StartPending == nil || *detail.StartPending {
 		return nil
 	}
 	if detail.Status != "stopped" && detail.Status != "paused" {
@@ -218,11 +222,20 @@ func stillWaking(id string, detail gen.Sandbox, wake *workload.Wake) error {
 	if wake == nil {
 		return stateError(id, detail.Status, "call the tool again")
 	}
-	fenced := detail.Version != nil && *detail.Version >= wake.Fence
-	if fenced && (detail.StartPending == nil || !*detail.StartPending) {
+	if atFence(detail, wake) && (detail.StartPending == nil || !*detail.StartPending) {
 		return stateError(id, detail.Status, "call the tool again")
 	}
 	return &ToolError{Code: "SANDBOX_NOT_RUNNING", Message: fmt.Sprintf("sandbox %s is still waiting to %s; it will %s when capacity frees up; call the tool again", id, wake.Operation, wake.Operation)}
+}
+
+// atFence reports whether a read is at or after the wake's fence: one with
+// a version at least the fence's, or, for a wake found pending without a
+// version (no fence), any read.
+func atFence(detail gen.Sandbox, wake *workload.Wake) bool {
+	if detail.Version == nil {
+		return wake.Fence == 0
+	}
+	return *detail.Version >= wake.Fence
 }
 
 // CheckMacStart refuses a start that could purchase a reservation. Pagination
