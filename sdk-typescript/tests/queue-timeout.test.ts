@@ -679,51 +679,84 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     })
 
     describe('a late wake answer older than the handle\'s latest', () => {
+      // The start (v5) is sent before the stop (v6) and its 202 is held until
+      // the case lets it through: a pre-stop answer that is actually in flight.
       const EARLIER_TIMEOUT_AT = '2026-12-22T09:00:00Z'
-      function lateWakeSandbox(): { sandbox: ReturnType<typeof createSandbox>; release: () => void; stopWaiting: () => boolean } {
+      async function until(condition: () => boolean): Promise<void> {
+        for (let i = 0; i < 200 && !condition(); i++) await new Promise((r) => setTimeout(r, 5))
+        expect(condition()).toBe(true)
+      }
+      function lateWakeSandbox() {
         const api = createHttpClient('http://api.invalid')
-        jest.spyOn(api, 'post').mockImplementation(async (url: string) => ({
-          data: url.endsWith('/stop') ? { id: 'sbx', status: 'stopping', version: 6 }
-            : url.endsWith('/resume') ? { ...resumed, version: 7 }
-            : { id: 'sbx', status: 'starting', version: 5, start_pending: true, start_timeout_at: EARLIER_TIMEOUT_AT },
-          headers: {},
-        }))
-        let release: () => void = () => undefined
-        const gate = new Promise<void>((resolve) => { release = resolve })
-        let waiting = false
+        let answerStart: () => void = () => undefined
+        const startHeld = new Promise<void>((resolve) => { answerStart = resolve })
+        const posted: string[] = []
+        jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
+          posted.push(url.split('/').pop()!)
+          if (url.endsWith('/start')) {
+            await startHeld
+            return { data: { id: 'sbx', status: 'starting', version: 5, start_pending: true, start_timeout_at: EARLIER_TIMEOUT_AT }, headers: {} }
+          }
+          return { data: url.endsWith('/stop') ? { id: 'sbx', status: 'stopping', version: 6 } : { ...resumed, version: 7 }, headers: {} }
+        })
+        let releaseStop: () => void = () => undefined
+        const stopGate = new Promise<void>((resolve) => { releaseStop = resolve })
+        let stopWaiting = false
         const hub = {
           closed: false,
           enabled: true,
           wait: async (_id: string, predicate: { states: ReadonlySet<string> }, options: { onObserved?: (o: WaitOutcome) => void }) => {
             if (!predicate.states.has('stopped')) throw new RequestTimeoutError('budget spent', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
-            waiting = true
-            await gate
+            stopWaiting = true
+            await stopGate
+            // No wake fields: only the stop's own end can clear the pending start.
             const frame: WaitOutcome = { state: 'stopped', rawState: 'stopped', version: 8 }
             options.onObserved?.(frame)
             return frame
           },
         } as unknown as WaitHub
-        return { sandbox: createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub), release, stopWaiting: () => waiting }
+        const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+        // The older wake goes out first; its answer stays on the wire.
+        const starting = sandbox.start({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+        return { sandbox, starting, posted, answerStart, releaseStop, stopWaiting: () => stopWaiting }
       }
 
       it('keeps the newer wake\'s fields, and a stop between them keeps it pending', async () => {
-        const { sandbox, release, stopWaiting } = lateWakeSandbox()
+        const { sandbox, starting, posted, answerStart, releaseStop, stopWaiting } = lateWakeSandbox()
+        await until(() => posted.includes('start'))
         const stopping = sandbox.stop({ timeoutSeconds: 10 })
-        for (let i = 0; i < 100 && !stopWaiting(); i++) await new Promise((r) => setTimeout(r, 5))
-        // The resume accepted at v7, then the start's 202 at v5 arriving late.
+        await until(stopWaiting)
+        // A resume accepted at v7 after the stop, then the start's 202 at v5.
         await expect(sandbox.resume({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
-        await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+        answerStart()
+        expect(await starting).toBeInstanceOf(RequestTimeoutError)
+        expect(posted).toEqual(['start', 'stop', 'resume'])
         expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
-        release()
+        releaseStop()
         await stopping
         expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
       })
 
-      it('leaves a stop\'s cleared wake cleared', async () => {
-        const { sandbox, release } = lateWakeSandbox()
-        release()
+      it('a pre-stop answer arriving while the stop waits leaves the stop\'s clear', async () => {
+        const { sandbox, starting, posted, answerStart, releaseStop, stopWaiting } = lateWakeSandbox()
+        await until(() => posted.includes('start'))
+        const stopping = sandbox.stop({ timeoutSeconds: 10 })
+        await until(stopWaiting)
+        answerStart()
+        expect(await starting).toBeInstanceOf(RequestTimeoutError)
+        releaseStop()
+        await stopping
+        expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
+      })
+
+      it('a pre-stop answer arriving after the stop finished leaves it cleared', async () => {
+        const { sandbox, starting, posted, answerStart, releaseStop } = lateWakeSandbox()
+        await until(() => posted.includes('start'))
+        releaseStop()
         await sandbox.stop({ timeoutSeconds: 10 })
-        await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+        answerStart()
+        expect(await starting).toBeInstanceOf(RequestTimeoutError)
+        expect(posted).toEqual(['start', 'stop'])
         expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
       })
     })
