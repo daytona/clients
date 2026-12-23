@@ -219,15 +219,24 @@ func wakeTimedOut(operation, id, status string) error {
 // queuedWakeObserved applies the queue's fields to a wait for running that
 // no wake of this command fenced (`sandbox wait`, or a wake an older server
 // accepted without a version): a stopped or paused sandbox whose start or
-// resume is still pending in the queue is waited for, and one whose wake the
-// queue timed out ends with exit code 8. handled is false for anything
-// else, which the wait's own rules judge.
+// resume is still pending in the queue is waited for, as is a stopping one
+// whose start is pending (a restart's stop), and one whose wake the queue
+// timed out ends with exit code 8. handled is false for anything else,
+// which the wait's own rules judge.
 func queuedWakeObserved(options SandboxWaitOptions, detail gen.Sandbox) (done bool, err error, handled bool) {
-	if options.Wake != nil || options.Target != "running" || (detail.Status != "stopped" && detail.Status != "paused") {
+	if options.Wake != nil || options.Target != "running" {
+		return false, nil, false
+	}
+	switch detail.Status {
+	case "stopped", "paused", "stopping":
+	default:
 		return false, nil, false
 	}
 	if detail.StartPending != nil && *detail.StartPending {
 		return false, nil, true
+	}
+	if detail.Status == "stopping" {
+		return false, nil, false
 	}
 	if detail.LastError != nil && *detail.LastError == gen.QUEUETIMEOUT {
 		operation := "start"

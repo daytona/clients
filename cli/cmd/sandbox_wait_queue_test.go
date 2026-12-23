@@ -66,6 +66,36 @@ func TestSandboxWait_retriesATransientResolveRead(t *testing.T) {
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
 }
 
+func TestSandboxWait_runningWaitsThroughAQueuedRestartsStop(t *testing.T) {
+	// Given a restart accepted elsewhere (`sandbox restart --no-wait`) whose
+	// stop leg is under way with its start pending, then running.
+	stopping := queuedDetail(t, "stopping", 5, map[string]any{"start_pending": true})
+	path := "/sandboxes/" + queuedSandboxID
+	// When
+	stdout, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+		{method: http.MethodGet, path: path, status: 200, response: stopping},
+		{method: http.MethodGet, path: path, status: 200, response: stopping},
+		{method: http.MethodGet, path: path, status: 200, response: queuedDetail(t, "running", 7, map[string]any{"start_pending": false})},
+	})
+	// Then stopping with a start pending is no conflict.
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
+func TestSandboxWait_runningStillConflictsOnAStopWithNothingPending(t *testing.T) {
+	// Given a sandbox stopping with no start pending.
+	stopping := queuedDetail(t, "stopping", 5, map[string]any{"start_pending": false})
+	path := "/sandboxes/" + queuedSandboxID
+	// When
+	_, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+		{method: http.MethodGet, path: path, status: 200, response: stopping},
+		{method: http.MethodGet, path: path, status: 200, response: stopping},
+	})
+	// Then
+	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "reached stopping, not running")
+}
+
 func TestSandboxWait_runningEndsOnAQueueTimeoutWithExitCode8(t *testing.T) {
 	for status, operation := range map[string]string{"stopped": "start", "paused": "resume"} {
 		t.Run(status, func(t *testing.T) {
