@@ -581,6 +581,20 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     } finally { await hub.detach() }
   })
 
+  it('with the events stream off, a fenced start surfaces a LIMIT_EXCEEDED read at once', async () => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get').mockRejectedValue(createDaytonaError('read limit', 429, 'LIMIT_EXCEEDED', 'DAYTONA_API'))
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      const error: unknown = await sandbox.start({ timeoutSeconds: 2 }).catch((e: unknown) => e)
+      expect(error).toMatchObject({ statusCode: 429, code: 'LIMIT_EXCEEDED' })
+      expect(get).toHaveBeenCalledTimes(1)
+    } finally { await hub.detach() }
+  })
+
   it('an ordinary stop still waits for stopped', async () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'stopping' }, headers: {} })

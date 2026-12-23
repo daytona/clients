@@ -2472,8 +2472,9 @@ export class WaitHub {
           const failure: DaytonaError = error
           // Annotated, so the check does not narrow `failure` in the branch after it.
           // Every 429 from batch-wait is transient (contract fallback.rule;
-          // the route never answers LIMIT_EXCEEDED).
-          const retryable: boolean = error.statusCode === 429 || isRetryableReadError(failure)
+          // the route never answers LIMIT_EXCEEDED); a plain read's
+          // LIMIT_EXCEEDED is a refusal, as for any read.
+          const retryable: boolean = (!slot.plain && error.statusCode === 429) || isRetryableReadError(failure)
           if (retryable) {
             for (const waiter of members) {
               waiter.lastError = failure
