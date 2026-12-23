@@ -176,9 +176,8 @@ func TestWakeEvents_whenTheConfirmingReadFails_theTimeoutFrameStillRaises(t *tes
 					},
 					"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
 						reads.Add(1)
-						w.Header().Set("Content-Type", "application/json")
 						w.WriteHeader(http.StatusServiceUnavailable)
-						_, _ = w.Write([]byte(`{"code":"SERVICE_UNAVAILABLE","message":"busy"}`))
+						writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "message": "busy"})
 					},
 				})
 				sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
@@ -211,9 +210,8 @@ func TestRestart_whenATimeoutFrameQueuesBehindAnotherReport_itIsNotTheLeavingSte
 		reads := 0
 		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
 			reads++
-			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"code":"SERVICE_UNAVAILABLE","message":"busy"}`))
+			writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "message": "busy"})
 		})
 		sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{
 			{wakeFrame("failed", 6, nil), timedOutFrame(7)},

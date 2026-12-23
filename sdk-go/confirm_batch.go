@@ -301,34 +301,8 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 	// One sandbox can have two reads in a window (a newer report's, while the
 	// older one's still has members), under two spellings: each sandbox is
 	// read once, as Python and TypeScript group a window's ids by identity.
-	// A sandbox with a fenced member is read alone with the plain GET: a
-	// batch-wait item carries neither start_pending nor last_error, so it
-	// could not decide the wake.
-	var solo, batched [][]*confirmFetch
-	for _, group := range groupByIdentity(fetches) {
-		if slices.ContainsFunc(group, func(fetch *confirmFetch) bool { return fetch.fenced }) {
-			solo = append(solo, group)
-		} else {
-			batched = append(batched, group)
-		}
-	}
-	if len(batched) == 1 {
-		// A lone sandbox keeps the plain GET, which refreshes every field.
-		solo, batched = append(solo, batched[0]), nil
-	}
-	var chunks [][]*confirmFetch
-	var current []*confirmFetch
-	bytes, sandboxes := 0, 0
-	for _, group := range batched {
-		cost := idCost(group[0].id)
-		if sandboxes >= batchMaxIDs || (sandboxes > 0 && bytes+cost > batchMaxIDBytes) {
-			chunks, current, bytes, sandboxes = append(chunks, current), nil, 0, 0
-		}
-		current, bytes, sandboxes = append(current, group...), bytes+cost, sandboxes+1
-	}
-	if len(current) > 0 {
-		chunks = append(chunks, current)
-	}
+	solo, batched := splitSolo(groupByIdentity(fetches))
+	chunks := chunkGroups(batched)
 	requests := make([]confirmRequest, 0, len(chunks))
 	for _, chunk := range chunks {
 		requests = append(requests, confirmRequest{ctx: b.bind(client, chunk), fetches: chunk})
@@ -346,6 +320,44 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 		group.Go(func() { readConfirmSolo(request.ctx, client, request.fetches) })
 	}
 	group.Wait()
+}
+
+// splitSolo separates the sandboxes read alone with the plain GET from those
+// batched. A sandbox with a fenced member is read alone: a batch-wait item
+// carries neither start_pending nor last_error, so it could not decide the
+// wake. A lone sandbox left to batch keeps the plain GET too, which refreshes
+// every field.
+func splitSolo(groups [][]*confirmFetch) (solo, batched [][]*confirmFetch) {
+	for _, group := range groups {
+		if slices.ContainsFunc(group, func(fetch *confirmFetch) bool { return fetch.fenced }) {
+			solo = append(solo, group)
+		} else {
+			batched = append(batched, group)
+		}
+	}
+	if len(batched) == 1 {
+		solo, batched = append(solo, batched[0]), nil
+	}
+	return solo, batched
+}
+
+// chunkGroups packs the batched sandboxes into batch-wait requests, within
+// the request's id count and size limits.
+func chunkGroups(batched [][]*confirmFetch) [][]*confirmFetch {
+	var chunks [][]*confirmFetch
+	var current []*confirmFetch
+	bytes, sandboxes := 0, 0
+	for _, group := range batched {
+		cost := idCost(group[0].id)
+		if sandboxes >= batchMaxIDs || (sandboxes > 0 && bytes+cost > batchMaxIDBytes) {
+			chunks, current, bytes, sandboxes = append(chunks, current), nil, 0, 0
+		}
+		current, bytes, sandboxes = append(current, group...), bytes+cost, sandboxes+1
+	}
+	if len(current) > 0 {
+		chunks = append(chunks, current)
+	}
+	return chunks
 }
 
 // bind gives a chunk its request context (entered with b.mu held): bounded by

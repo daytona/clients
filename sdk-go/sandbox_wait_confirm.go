@@ -342,7 +342,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		r := s.report
 		// The read is the client's, not this wait's: it outlives the wait
 		// while another member waits for it.
-		r.fetch = w.startConfirm() //nolint:contextcheck // see above
+		r.fetch = w.startConfirm()
 		r.reads++
 		fetch := r.fetch
 		book.mu.Unlock()
@@ -616,15 +616,7 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	target := w.target(fresh.State)
 	lagFree := irreversibleState(fresh.State) || fresh.State == o.report.State
 	terminal := slices.Contains(w.terminal, fresh.State) && lagFree
-	if w.wake != nil {
-		// The handle takes the report's wake fields the read confirms, so
-		// Info agrees with the outcome.
-		merged := withReportWake(fresh, o.report)
-		if own && merged.Wake != fresh.Wake && w.wakeVerdict(merged) != wakeStale {
-			w.sandbox.observeWake(merged)
-		}
-		fresh = merged
-	}
+	fresh = o.withReportWake(fresh, own)
 	if !own {
 		// Another wait's read: the handle takes it too, whatever it decides.
 		w.observeWait(fresh)
@@ -657,6 +649,22 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 		return true, nil
 	}
 	return true, w.terminalError(fresh)
+}
+
+// withReportWake is a confirming read of a fenced wake with the report's wake
+// fields it confirms (withReportWake). The handle takes them from this wait's
+// own read, so Info agrees with the outcome; another wait's read is taken
+// whole afterwards.
+func (o *waitObserver) withReportWake(fresh stateObservation, own bool) stateObservation {
+	w := o.w
+	if w.wake == nil {
+		return fresh
+	}
+	merged := withReportWake(fresh, o.report)
+	if own && merged.Wake != fresh.Wake && w.wakeVerdict(merged) != wakeStale {
+		w.sandbox.observeWake(merged)
+	}
+	return merged
 }
 
 // judgeFailed decides the wait by a confirming read that failed (judge).

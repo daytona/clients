@@ -1798,7 +1798,7 @@ func TestWait_aConfirmingReadEndsOnlyWhenItsLastWaitLeaves(t *testing.T) {
 // confirmReadOnce makes one confirming read with w as its only member (until
 // another joins).
 func confirmReadOnce(ctx context.Context, w *sandboxWait) error {
-	_, answer, _, err := w.awaitConfirm(ctx, w.startConfirm()) //nolint:contextcheck // the read is the client's
+	_, answer, _, err := w.awaitConfirm(ctx, w.startConfirm())
 	if answer == answerCut {
 		return unreadError(w.sandbox.id)
 	}
