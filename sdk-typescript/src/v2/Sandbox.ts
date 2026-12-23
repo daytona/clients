@@ -905,12 +905,13 @@ export class Sandbox {
 
   /**
    * Whether an observation at `version` is older than the latest wake or
-   * stop the handle accepted: it says nothing of whether a wake is pending.
+   * stop the handle accepted, or carries no version once one is known: it
+   * says nothing of whether a wake is pending. Against a server that sends
+   * no versions, every observation counts.
    */
   private predatesWake(version: number | undefined): boolean {
-    if (version === undefined) return false
     const latest = Math.max(this.wakeVersion ?? -1, this.stopVersion ?? -1)
-    return latest >= 0 && version < latest
+    return latest >= 0 && (version === undefined || version < latest)
   }
 
   private refreshToolbox(sandbox: SandboxDto): void {

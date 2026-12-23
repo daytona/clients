@@ -1047,8 +1047,8 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
           // Newer than the stop, but silent on the pending start.
           return { data: { sandboxes: [{ ...detail, status: 'stopped', version: 8 }] }, headers: {} }
         }
-        // An unversioned read (a server mid-rollout) shows a pending start.
-        return read('stopped', { start_pending: true, start_timeout_at: TIMEOUT_AT })
+        // A read at the stop's own version shows a pending start: no newer one.
+        return read('stopped', { version: 6, start_pending: true, start_timeout_at: TIMEOUT_AT })
       })
       const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
       try {
@@ -1113,6 +1113,82 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
       await client.close()
       await api.close()
     }
+  })
+})
+
+describe('an observation without a version, once the handle knows one', () => {
+  const accepted = { id: 'sbx', status: 'starting', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }
+  const timedOut = { status: 'stopped', start_pending: false, start_timeout_at: null, last_error: 'QUEUE_TIMEOUT' }
+  const spent = () => new RequestTimeoutError('budget spent', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
+
+  /** A handle whose versioned start (v10) is pending, its wait's budget spent; `hubWait` serves its later waits. */
+  async function pendingHandle(api: ReturnType<typeof createHttpClient>, later?: (predicate: Predicate, options: { onObserved?: (o: WaitOutcome) => void }) => Promise<WaitOutcome>) {
+    let first = true
+    const hub = {
+      closed: false,
+      enabled: true,
+      wait: async (_id: string, predicate: Predicate, options: { onObserved?: (o: WaitOutcome) => void }) => {
+        if (first || later === undefined) { first = false; throw spent() }
+        return later(predicate, options)
+      },
+    } as unknown as WaitHub
+    const sandbox = createSandbox({ ...detail, status: 'stopped' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([true, TIMEOUT_AT, undefined])
+    return sandbox
+  }
+
+  it('a frame leaves the wake fields', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const sandbox = await pendingHandle(api, async (_predicate, options) => {
+      options.onObserved?.({ state: 'stopped', rawState: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT', lastErrorSent: true })
+      throw spent()
+    })
+    await expect(sandbox.wait({ until: 'started', timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+    expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual(['stopped', true, TIMEOUT_AT, undefined])
+  })
+
+  it('a read leaves the wake fields', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    jest.spyOn(api, 'get').mockResolvedValue(read('stopped', timedOut))
+    const sandbox = await pendingHandle(api)
+    await sandbox.refreshData()
+    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([true, TIMEOUT_AT, undefined])
+  })
+
+  it('a batched item leaves the wake fields', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const sandbox = await pendingHandle(api, async (_predicate, options) => {
+      const item: WaitOutcome = { state: 'stopped', rawState: 'stopped', detail: { ...detail, ...timedOut } as never }
+      options.onObserved?.(item)
+      return item
+    })
+    await sandbox.wait({ until: 'stopped', timeoutSeconds: 10 })
+    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([true, TIMEOUT_AT, undefined])
+  })
+
+  it('a replayed terminal report leaves the wake fields', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const sandbox = await pendingHandle(api, async (predicate) => {
+      throw terminalError('sbx', predicate, { state: 'started', rawState: 'running' })
+    })
+    await expect(sandbox.pause({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(SandboxTerminalStateError)
+    expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['started', true, TIMEOUT_AT])
+  })
+
+  it('against a server that sends no versions, every observation counts', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'starting', start_pending: true, start_timeout_at: TIMEOUT_AT }, headers: {} })
+    jest.spyOn(api, 'get').mockResolvedValue(read('stopped', timedOut))
+    const hub = { closed: false, enabled: true, wait: async () => { throw spent() } } as unknown as WaitHub
+    const sandbox = createSandbox({ ...detail, status: 'stopped' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+    await sandbox.refreshData()
+    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([false, undefined, 'QUEUE_TIMEOUT'])
   })
 })
 
