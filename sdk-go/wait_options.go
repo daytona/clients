@@ -219,9 +219,10 @@ type sandboxWait struct {
 	// (wakeVerdict). Nil keeps every other wait, and a wake an older server
 	// accepted, as they were.
 	wake *wakeFence
-	// submitted is the handle's submission sequence number when a start,
-	// resume, restart or stop sent its POST, the accepted attempt's for a
-	// capacity retry (Sandbox.noteSubmission).
+	// submitted is the handle's submission sequence number
+	// (Sandbox.noteSubmission) of the start, resume, restart or stop POST
+	// this wait sent. A capacity retry renumbers it before each attempt, so
+	// it holds the accepted attempt's number.
 	submitted uint64
 }
 
