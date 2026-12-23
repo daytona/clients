@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/daytona/clients/sdk-go/pkg/errors"
 )
@@ -305,14 +306,36 @@ func (d *dockerIgnore) relatives(localPath string) []string {
 
 func relativeTo(absolute, root string) (string, bool) {
 	relative, err := filepath.Rel(root, absolute)
+	if err != nil || relative == ".." || strings.HasPrefix(filepath.ToSlash(relative), "../") {
+		// On a case-insensitive filesystem the two can name the same directory in different
+		// cases, for example through a link whose target spells the context in another case.
+		var found bool
+		if relative, found = relativeBySameFile(absolute, root); !found {
+			return "", false
+		}
+	}
+	return onDiskRelative(root, filepath.ToSlash(relative)), true
+}
+
+// relativeBySameFile finds root among absolute and its parent directories by file identity, and
+// returns absolute relative to it. absolute itself is not followed if it is a link.
+func relativeBySameFile(absolute, root string) (string, bool) {
+	rootInfo, err := os.Stat(root)
 	if err != nil {
 		return "", false
 	}
-	relative = filepath.ToSlash(relative)
-	if relative == ".." || strings.HasPrefix(relative, "../") {
-		return "", false
+	if info, err := os.Lstat(absolute); err == nil && os.SameFile(info, rootInfo) {
+		return ".", true
 	}
-	return onDiskRelative(root, relative), true
+	for dir := filepath.Dir(absolute); ; dir = filepath.Dir(dir) {
+		if info, err := os.Stat(dir); err == nil && os.SameFile(info, rootInfo) {
+			relative, err := filepath.Rel(dir, absolute)
+			return relative, err == nil
+		}
+		if filepath.Dir(dir) == dir {
+			return "", false
+		}
+	}
 }
 
 // onDiskRelative spells each element of a path relative to root as its directory lists it. On a
@@ -331,23 +354,12 @@ func onDiskRelative(root, relative string) string {
 	return strings.Join(parts, "/")
 }
 
-// listedName returns the name dir lists for its entry name, which differs only in a directory
-// that treats another case of name as the same file.
+// listedName returns the name dir lists for its entry name: name itself when it is listed, else
+// the listed entry that is the same file (another case, a Windows short name or another Unicode
+// form), else name. Links are compared, not followed.
 func listedName(dir, name string) string {
-	swapped := strings.Map(func(r rune) rune {
-		if unicode.IsUpper(r) {
-			return unicode.ToLower(r)
-		}
-		return unicode.ToUpper(r)
-	}, name)
-	if swapped == name {
-		return name
-	}
 	info, err := os.Lstat(filepath.Join(dir, name))
-	if err != nil {
-		return name
-	}
-	if other, err := os.Lstat(filepath.Join(dir, swapped)); err != nil || !os.SameFile(info, other) {
+	if err != nil || !mayBeAlias(dir, name, info) {
 		return name
 	}
 	entries, err := os.ReadDir(dir)
@@ -359,12 +371,39 @@ func listedName(dir, name string) string {
 			return name
 		}
 	}
-	for _, entry := range entries {
-		if strings.EqualFold(entry.Name(), name) {
-			return entry.Name()
+	for _, sameCase := range []bool{true, false} {
+		for _, entry := range entries {
+			if strings.EqualFold(entry.Name(), name) != sameCase {
+				continue
+			}
+			if other, err := os.Lstat(filepath.Join(dir, entry.Name())); err == nil && os.SameFile(info, other) {
+				return entry.Name()
+			}
 		}
 	}
 	return name
+}
+
+// mayBeAlias reports whether name may open an entry dir lists under another name. That needs a
+// case-insensitive filesystem, a Windows short name (which holds a "~") or a non-ASCII name; an
+// ASCII name whose other case is not the same entry is the listed name.
+func mayBeAlias(dir, name string, info os.FileInfo) bool {
+	for _, r := range name {
+		if r >= utf8.RuneSelf || r == '~' {
+			return true
+		}
+	}
+	swapped := strings.Map(func(r rune) rune {
+		if unicode.IsUpper(r) {
+			return unicode.ToLower(r)
+		}
+		return unicode.ToUpper(r)
+	}, name)
+	if swapped == name {
+		return false
+	}
+	other, err := os.Lstat(filepath.Join(dir, swapped))
+	return err == nil && os.SameFile(info, other)
 }
 
 // match matches a context-relative path the way BuildKit does while it walks the context.

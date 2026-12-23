@@ -507,11 +507,12 @@ export class DockerIgnore {
    * the resolved context root, so a path that reaches a file through a linked directory gets the
    * name the file has in the context. The last element is not resolved: a link is named by itself.
    */
-  relative(path: string, fs?: Pick<DockerIgnoreFs, 'realpathSync' | 'lstatSync' | 'readdirSync'>): string | undefined {
+  relative(
+    path: string,
+    fs?: Pick<DockerIgnoreFs, 'realpathSync' | 'lstatSync' | 'statSync' | 'readdirSync'>,
+  ): string | undefined {
     const absolute = pathe.resolve(path)
     if (!fs) return relativeTo(absolute, this.contextRoot)
-    if (absolute === this.contextRoot) return '.'
-
     if (absolute === this.contextRoot) return '.'
     return relativeTo(
       pathe.join(realPath(fs, pathe.dirname(absolute)), pathe.basename(absolute)),
@@ -525,7 +526,10 @@ export class DockerIgnore {
    * it is written with. A source is left out when the rules exclude either name, since Docker sends
    * it under neither. Empty when `path` lies outside the context.
    */
-  relatives(fs: Pick<DockerIgnoreFs, 'realpathSync' | 'lstatSync' | 'readdirSync'>, path: string): string[] {
+  relatives(
+    fs: Pick<DockerIgnoreFs, 'realpathSync' | 'lstatSync' | 'statSync' | 'readdirSync'>,
+    path: string,
+  ): string[] {
     const names = [this.relative(path, fs), relativeTo(pathe.resolve(path), this.contextRoot, fs)]
     return [...new Set(names.filter((name): name is string => name !== undefined))]
   }
@@ -578,15 +582,43 @@ export class DockerIgnore {
   }
 }
 
-function relativeTo(
-  absolute: string,
-  root: string,
-  fs?: Pick<DockerIgnoreFs, 'lstatSync' | 'readdirSync'>,
-): string | undefined {
-  const relative = pathe.relative(root, absolute)
-  if (pathe.isAbsolute(relative) || relative === '..' || relative.startsWith('../')) return undefined
-  if (!relative) return '.'
+type ListingFs = Pick<DockerIgnoreFs, 'lstatSync' | 'statSync' | 'readdirSync'>
+
+function relativeTo(absolute: string, root: string, fs?: ListingFs): string | undefined {
+  let relative: string | undefined = pathe.relative(root, absolute)
+  if (pathe.isAbsolute(relative) || relative === '..' || relative.startsWith('../')) {
+    // On a case-insensitive file system the two can name the same directory in different cases, for
+    // example through a link whose target spells the context in another case.
+    relative = fs ? relativeBySameFile(fs, absolute, root) : undefined
+    if (relative === undefined) return undefined
+  }
+  if (!relative || relative === '.') return '.'
   return fs ? onDiskRelative(fs, root, relative) : relative
+}
+
+function sameFile(a: { dev: bigint; ino: bigint } | undefined, b: { dev: bigint; ino: bigint } | undefined): boolean {
+  return !!a && !!b && a.dev === b.dev && a.ino === b.ino
+}
+
+/**
+ * Find `root` among `absolute` and its parent directories by file identity, and return `absolute`
+ * relative to it. `absolute` itself is not followed if it is a link.
+ */
+function relativeBySameFile(fs: ListingFs, absolute: string, root: string): string | undefined {
+  const identity = (path: string, follow: boolean) => {
+    try {
+      return follow ? fs.statSync(path, { bigint: true }) : fs.lstatSync(path, { bigint: true })
+    } catch {
+      return undefined
+    }
+  }
+  const rootInfo = identity(root, true)
+  if (!rootInfo) return undefined
+  if (sameFile(identity(absolute, false), rootInfo)) return '.'
+  for (let directory = pathe.dirname(absolute); ; directory = pathe.dirname(directory)) {
+    if (sameFile(identity(directory, true), rootInfo)) return pathe.relative(directory, absolute) || '.'
+    if (pathe.dirname(directory) === directory) return undefined
+  }
 }
 
 /**
@@ -594,7 +626,7 @@ function relativeTo(
  * path written in another case opens the same file, and the rules must see the name Docker's walk
  * would. An element that does not exist is left as written.
  */
-function onDiskRelative(fs: Pick<DockerIgnoreFs, 'lstatSync' | 'readdirSync'>, root: string, relative: string): string {
+function onDiskRelative(fs: ListingFs, root: string, relative: string): string {
   const parts = relative.split('/')
   let current = root
   parts.forEach((part, index) => {
@@ -605,22 +637,48 @@ function onDiskRelative(fs: Pick<DockerIgnoreFs, 'lstatSync' | 'readdirSync'>, r
 }
 
 /**
- * The name `directory` lists for its entry `name`, which differs only in a directory that treats
- * another case of `name` as the same file.
+ * The name `directory` lists for its entry `name`: `name` itself when it is listed, else the listed
+ * entry that is the same file (another case, a Windows short name or another Unicode form), else
+ * `name`. Links are compared, not followed.
  */
-function listedName(fs: Pick<DockerIgnoreFs, 'lstatSync' | 'readdirSync'>, directory: string, name: string): string {
-  const swapped = [...name].map((c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join('')
-  if (swapped === name) return name
+function listedName(fs: ListingFs, directory: string, name: string): string {
   try {
     const info = fs.lstatSync(pathe.join(directory, name), { bigint: true })
-    const other = fs.lstatSync(pathe.join(directory, swapped), { bigint: true })
-    if (!info || !other || info.ino !== other.ino || info.dev !== other.dev) return name
+    if (!info || !mayBeAlias(fs, directory, name, info)) return name
     const entries = fs.readdirSync(directory)
     if (entries.includes(name)) return name
     const folded = name.toLowerCase()
-    return entries.find((entry) => entry.toLowerCase() === folded) ?? name
+    const ordered = [
+      ...entries.filter((e) => e.toLowerCase() === folded),
+      ...entries.filter((e) => e.toLowerCase() !== folded),
+    ]
+    for (const entry of ordered) {
+      try {
+        if (sameFile(info, fs.lstatSync(pathe.join(directory, entry), { bigint: true }))) return entry
+      } catch {
+        // gone since it was listed
+      }
+    }
+    return name
   } catch {
     return name
+  }
+}
+
+/**
+ * Whether `name` may open an entry `directory` lists under another name. That needs a
+ * case-insensitive file system, a Windows short name (which holds a `~`) or a non-ASCII name; an
+ * ASCII name whose other case is not the same entry is the listed name.
+ */
+function mayBeAlias(fs: ListingFs, directory: string, name: string, info: { dev: bigint; ino: bigint }): boolean {
+  // eslint-disable-next-line no-control-regex
+  if (/[^\x00-\x7f]|~/.test(name)) return true
+  const swapped = [...name].map((c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join('')
+  if (swapped === name) return false
+  try {
+    return sameFile(info, fs.lstatSync(pathe.join(directory, swapped), { bigint: true }))
+  } catch {
+    return false
   }
 }
 

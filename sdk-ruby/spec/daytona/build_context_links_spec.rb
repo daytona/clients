@@ -279,4 +279,31 @@ RSpec.describe 'build context sources written in another case' do
       end
     end
   end
+
+  %w[Proj proj].each do |written|
+    %w[rel_upper/token.txt abs_alias/.env abs_alias/secrets].each do |source|
+      it "matches #{source} through a link that spells the context in another case (context #{written})" do
+        context = File.join(@root, 'Proj')
+        FileUtils.mkdir_p(File.join(context, 'secrets'))
+        File.write(File.join(context, '.dockerignore'), ".env\nsecrets/\n")
+        File.write(File.join(context, '.env'), "#{marker} env")
+        File.write(File.join(context, 'secrets/token.txt'), "#{marker} token")
+        File.write(File.join(context, 'app.py'), 'kept app')
+        File.symlink('../PROJ/secrets', File.join(context, 'rel_upper'))
+        File.symlink(File.join(@root, 'PROJ'), File.join(context, 'abs_alias'))
+
+        uploaded = lambda do |copy|
+          dockerfile = File.join(@root, written, 'Dockerfile')
+          File.write(dockerfile, "FROM alpine\nCOPY #{copy} /app/\n")
+          @names = []
+          Daytona::Image.from_dockerfile(dockerfile).context_list.each do |c|
+            storage.upload(c.source_path, 'org-1', c.archive_path, dockerignore_path: c.dockerignore_path)
+          end
+          @names
+        end
+        expect(uploaded.call(source)).to be_empty
+        expect(uploaded.call('abs_alias/app.py')).not_to be_empty
+      end
+    end
+  end
 end

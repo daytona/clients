@@ -262,11 +262,62 @@ module Daytona
       # @param root [String]
       # @return [String, nil] `absolute` relative to `root` with `/` separators, or nil when outside
       def self.relative_to(absolute, root)
+        relative = lexical_relative(absolute, root)
+        # On a case-insensitive file system the two can name the same directory in different cases,
+        # for example through a link whose target spells the context in another case.
+        relative = relative_by_same_file(absolute, root) if relative.nil?
+        relative && on_disk_relative(root, relative)
+      end
+
+      # @param absolute [String]
+      # @param root [String]
+      # @return [String, nil] `absolute` relative to `root` as written, or nil when outside
+      def self.lexical_relative(absolute, root)
         relative = Pathname.new(absolute).relative_path_from(Pathname.new(root)).to_s
         relative = relative.tr(File::ALT_SEPARATOR, '/') if File::ALT_SEPARATOR
-        relative == '..' || relative.start_with?('../') ? nil : on_disk_relative(root, relative)
+        relative == '..' || relative.start_with?('../') ? nil : relative
       rescue ArgumentError
         # A different drive on Windows
+        nil
+      end
+
+      # Finds `root` among `absolute` and its parent directories by file identity, and returns
+      # `absolute` relative to it. `absolute` itself is not followed if it is a link.
+      #
+      # @param absolute [String]
+      # @param root [String]
+      # @return [String, nil]
+      def self.relative_by_same_file(absolute, root) # rubocop:disable Metrics/MethodLength
+        root_stat = File.stat(root)
+        return '.' if same_file?(lstat_or_nil(absolute), root_stat)
+
+        directory = File.dirname(absolute)
+        loop do
+          if same_file?(stat_or_nil(directory), root_stat)
+            relative = Pathname.new(absolute).relative_path_from(Pathname.new(directory)).to_s
+            return File::ALT_SEPARATOR ? relative.tr(File::ALT_SEPARATOR, '/') : relative
+          end
+          return nil if File.dirname(directory) == directory
+
+          directory = File.dirname(directory)
+        end
+      rescue SystemCallError, ArgumentError
+        nil
+      end
+
+      def self.same_file?(first, second)
+        !first.nil? && !second.nil? && first.dev == second.dev && first.ino == second.ino
+      end
+
+      def self.stat_or_nil(path)
+        File.stat(path)
+      rescue SystemCallError
+        nil
+      end
+
+      def self.lstat_or_nil(path)
+        File.lstat(path)
+      rescue SystemCallError
         nil
       end
 
@@ -288,23 +339,40 @@ module Daytona
         end.join('/')
       end
 
-      # The name `directory` lists for its entry `name`, which differs only in a directory that
-      # treats another case of `name` as the same file
+      # The name `directory` lists for its entry `name`: `name` itself when it is listed, else the
+      # listed entry that is the same file (another case, a Windows short name or another Unicode
+      # form), else `name`. Links are compared, not followed.
       #
       # @param directory [String]
       # @param name [String]
       # @return [String]
-      def self.listed_name(directory, name)
-        swapped = name.swapcase
-        return name if swapped == name
-        return name unless File.identical?(File.join(directory, name), File.join(directory, swapped))
+      def self.listed_name(directory, name) # rubocop:disable Metrics/CyclomaticComplexity
+        info = File.lstat(File.join(directory, name))
+        return name unless may_be_alias?(directory, name, info)
 
         entries = Dir.children(directory)
         return name if entries.include?(name)
 
-        entries.find { |entry| entry.casecmp?(name) } || name
+        entries.sort_by { |entry| entry.casecmp?(name) ? 0 : 1 }.find do |entry|
+          same_file?(info, lstat_or_nil(File.join(directory, entry)))
+        end || name
       rescue SystemCallError
         name
+      end
+
+      # Whether `name` may open an entry `directory` lists under another name. That needs a
+      # case-insensitive file system, a Windows short name (which holds a `~`) or a non-ASCII name;
+      # an ASCII name whose other case is not the same entry is the listed name.
+      #
+      # @param directory [String]
+      # @param name [String]
+      # @param info [File::Stat]
+      # @return [Boolean]
+      def self.may_be_alias?(directory, name, info)
+        return true if !name.ascii_only? || name.include?('~')
+
+        swapped = name.swapcase
+        swapped != name && same_file?(info, lstat_or_nil(File.join(directory, swapped)))
       end
 
       # Matches a context-relative path the way BuildKit does while it walks the context.

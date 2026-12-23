@@ -81,17 +81,47 @@ const readArchive = (archive: Buffer): Record<string, Member> => {
   return members
 }
 
+// A directory whose entries are found in any case: the temp directory on macOS and Windows, or one
+// under CASE_INSENSITIVE_TEST_DIR (for example a tmpfs mounted with casefold). Every probe directory is
+// removed again.
+const caseInsensitiveBase = ((): string | undefined => {
+  const isCaseInsensitive = (dir: string) => {
+    fs.writeFileSync(pathe.join(dir, 'probe'), '')
+    const found = fs.existsSync(pathe.join(dir, 'PROBE'))
+    fs.rmSync(pathe.join(dir, 'probe'))
+    return found
+  }
+  for (const base of [process.env.CASE_INSENSITIVE_TEST_DIR, os.tmpdir()]) {
+    if (!base) continue
+    const probe = fs.mkdtempSync(pathe.join(base, 'daytona-case-probe-'))
+    const found = isCaseInsensitive(probe)
+    fs.rmSync(probe, { recursive: true, force: true })
+    if (found) return base
+  }
+  return undefined
+})()
+
 describeWithLinks('build context sources reached through linked directories', () => {
   let tempDir = ''
+  let caseDir: string | undefined
 
   beforeEach(() => {
     uploads.length = 0
     tempDir = fs.mkdtempSync(pathe.join(os.tmpdir(), 'daytona-context-links-'))
+    caseDir = undefined
   })
 
   afterEach(() => {
     fs.rmSync(tempDir, { recursive: true, force: true })
+    if (caseDir) fs.rmSync(caseDir, { recursive: true, force: true })
   })
+
+  const caseInsensitiveDir = (): string => {
+    if (!caseInsensitiveBase) throw new Error('no case-insensitive directory available')
+    caseDir = fs.mkdtempSync(pathe.join(caseInsensitiveBase, 'daytona-case-'))
+    return caseDir
+  }
+  const itCaseInsensitive = caseInsensitiveBase ? it : it.skip
 
   const write = (path: string, content: string): void => {
     fs.mkdirSync(pathe.dirname(path), { recursive: true })
@@ -292,38 +322,38 @@ describeWithLinks('build context sources reached through linked directories', ()
     },
   )
 
-  // A directory whose entries are found in any case: the temp directory on macOS and Windows, or one
-  // under CASE_INSENSITIVE_TEST_DIR (for example a tmpfs mounted with casefold)
-  const caseInsensitiveDir = (): string | undefined => {
-    const candidates = [tempDir]
-    const base = process.env.CASE_INSENSITIVE_TEST_DIR
-    if (base) candidates.unshift(fs.mkdtempSync(pathe.join(base, 'ts-')))
-    return candidates.find((dir) => {
-      fs.writeFileSync(pathe.join(dir, 'probe'), '')
-      const found = fs.existsSync(pathe.join(dir, 'PROBE'))
-      fs.rmSync(pathe.join(dir, 'probe'))
-      return found
-    })
-  }
-
-  it.each(['.ENV', 'SECRETS/token.txt', 'SECRETS', 'Secrets/Token.txt'])(
+  itCaseInsensitive.each(['.ENV', 'SECRETS/token.txt', 'SECRETS', 'Secrets/Token.txt'])(
     'matches %s, written in another case, by its on-disk name',
     async (source) => {
-      const dir = caseInsensitiveDir()
-      if (!dir) return
-      const context = pathe.join(dir, 'ctx')
+      const context = pathe.join(caseInsensitiveDir(), 'ctx')
       write(pathe.join(context, '.dockerignore'), '.env\nsecrets/\n')
       write(pathe.join(context, '.env'), `${MARKER} env`)
       write(pathe.join(context, 'secrets/token.txt'), `${MARKER} token`)
-      try {
-        for (const strict of [false, true]) {
-          for (const built of await buildSource(context, source, strict)) expect(built.members).toEqual({})
-        }
-      } finally {
-        if (dir !== tempDir) fs.rmSync(dir, { recursive: true, force: true })
+      for (const strict of [false, true]) {
+        for (const built of await buildSource(context, source, strict)) expect(built.members).toEqual({})
       }
     },
   )
+
+  itCaseInsensitive.each(
+    ['Proj', 'proj'].flatMap((written) =>
+      ['rel_upper/token.txt', 'abs_alias/.env', 'abs_alias/secrets'].map((source) => [written, source]),
+    ),
+  )('matches a link that spells the context in another case (context %s, source %s)', async (written, source) => {
+    const base = caseInsensitiveDir()
+    const context = pathe.join(base, 'Proj')
+    write(pathe.join(context, '.dockerignore'), '.env\nsecrets/\n')
+    write(pathe.join(context, '.env'), `${MARKER} env`)
+    write(pathe.join(context, 'secrets/token.txt'), `${MARKER} token`)
+    write(pathe.join(context, 'app.py'), 'kept app')
+    fs.symlinkSync('../PROJ/secrets', pathe.join(context, 'rel_upper'), 'dir')
+    fs.symlinkSync(pathe.join(base, 'PROJ'), pathe.join(context, 'abs_alias'), 'dir')
+
+    for (const built of await buildSource(pathe.join(base, written), source, false)) expect(built.members).toEqual({})
+    for (const built of await buildSource(pathe.join(base, written), 'abs_alias/app.py', false)) {
+      expect(contents(built)).toContain('kept app')
+    }
+  })
 
   it('keeps the names of a context reached through a link', async () => {
     const { DockerIgnore } = await import('../utils/DockerIgnore')

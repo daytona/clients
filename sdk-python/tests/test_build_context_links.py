@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import io
 import os
+import shutil
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -257,34 +259,58 @@ def test_relative_keeps_a_context_reached_through_a_link(tmp_path: Path) -> None
     assert dockerignore.relative(os.path.join(str(linked), "alias", "..", ".env")) == ".env"
 
 
-def _case_insensitive_dir(tmp_path: Path) -> Path:
+@pytest.fixture(name="case_insensitive_dir")
+def _case_insensitive_dir(tmp_path: Path):
     """A directory whose entries are found in any case: the temp directory on macOS and Windows,
     or one under CASE_INSENSITIVE_TEST_DIR (for example a tmpfs mounted with casefold)."""
     candidates = [tmp_path]
     base = os.environ.get("CASE_INSENSITIVE_TEST_DIR")
-    if base:
-        scratch = Path(base) / f"py-{tmp_path.name}"
-        scratch.mkdir(exist_ok=True)
+    scratch = Path(tempfile.mkdtemp(prefix="py-", dir=base)) if base else None
+    if scratch is not None:
         candidates.insert(0, scratch)
-    for candidate in candidates:
-        probe = candidate / "probe"
-        probe.write_text("", encoding="utf-8")
-        found = (candidate / "PROBE").exists()
-        probe.unlink()
-        if found:
-            return candidate
-    pytest.skip("no case-insensitive directory available")
+    try:
+        for candidate in candidates:
+            probe = candidate / "probe"
+            probe.write_text("", encoding="utf-8")
+            found = (candidate / "PROBE").exists()
+            probe.unlink()
+            if found:
+                yield candidate
+                return
+        pytest.skip("no case-insensitive directory available")
+    finally:
+        if scratch is not None:
+            shutil.rmtree(scratch, ignore_errors=True)
 
 
 @pytest.mark.parametrize("strict", [False, True])
 @pytest.mark.parametrize("source", [".ENV", "SECRETS/token.txt", "SECRETS", "Secrets/Token.txt"])
 def test_source_written_in_another_case_is_matched_by_its_on_disk_name(
-    tmp_path: Path, source: str, strict: bool
+    case_insensitive_dir: Path, source: str, strict: bool
 ) -> None:
-    context = _case_insensitive_dir(tmp_path) / "ctx"
+    context = case_insensitive_dir / "ctx"
     _write(context / ".dockerignore", ".env\nsecrets/\n")
     _write(context / ".env", f"{_MARKER} env")
     _write(context / "secrets" / "token.txt", f"{_MARKER} token")
 
     for built in _build_source(context, source, strict):
         assert not built.members
+
+
+@pytest.mark.parametrize("source", ["rel_upper/token.txt", "abs_alias/.env", "abs_alias/secrets"])
+@pytest.mark.parametrize("written", ["Proj", "proj"])
+def test_link_that_spells_the_context_in_another_case_is_matched_inside_it(
+    case_insensitive_dir: Path, source: str, written: str
+) -> None:
+    context = case_insensitive_dir / "Proj"
+    _write(context / ".dockerignore", ".env\nsecrets/\n")
+    _write(context / ".env", f"{_MARKER} env")
+    _write(context / "secrets" / "token.txt", f"{_MARKER} token")
+    _write(context / "app.py", "kept app")
+    (context / "rel_upper").symlink_to("../PROJ/secrets", target_is_directory=True)
+    (context / "abs_alias").symlink_to(case_insensitive_dir / "PROJ", target_is_directory=True)
+
+    for built in _build_source(case_insensitive_dir / written, source, strict=False):
+        assert not built.members
+    for built in _build_source(case_insensitive_dir / written, "abs_alias/app.py", strict=False):
+        assert "kept app" in built.contents.values()

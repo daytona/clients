@@ -14,6 +14,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -368,11 +369,49 @@ final class DockerIgnore {
     }
 
     private static String relativeTo(Path absolute, Path root) {
-        if (!absolute.startsWith(root)) {
+        String relative;
+        if (absolute.startsWith(root)) {
+            relative = root.relativize(absolute).toString().replace(File.separatorChar, '/');
+        } else {
+            // On a case-insensitive file system the two can name the same directory in different
+            // cases, for example through a link whose target spells the context in another case.
+            relative = relativeBySameFile(absolute, root);
+            if (relative == null) {
+                return null;
+            }
+        }
+        return relative.isEmpty() || relative.equals(".") ? "." : onDiskRelative(root, relative);
+    }
+
+    /**
+     * Finds {@code root} among {@code absolute} and its parent directories by file identity, and
+     * returns {@code absolute} relative to it. {@code absolute} itself is not followed if it is a
+     * link.
+     */
+    private static String relativeBySameFile(Path absolute, Path root) {
+        Object rootKey = fileKey(root, true);
+        if (rootKey == null) {
             return null;
         }
-        String relative = root.relativize(absolute).toString().replace(File.separatorChar, '/');
-        return relative.isEmpty() ? "." : onDiskRelative(root, relative);
+        if (rootKey.equals(fileKey(absolute, false))) {
+            return ".";
+        }
+        for (Path directory = absolute.getParent(); directory != null; directory = directory.getParent()) {
+            if (rootKey.equals(fileKey(directory, true))) {
+                return directory.relativize(absolute).toString().replace(File.separatorChar, '/');
+            }
+        }
+        return null;
+    }
+
+    /** The identity of a file, or {@code null} when it has none the platform reports. */
+    private static Object fileKey(Path path, boolean follow) {
+        try {
+            LinkOption[] options = follow ? new LinkOption[0] : new LinkOption[] {LinkOption.NOFOLLOW_LINKS};
+            return Files.readAttributes(path, BasicFileAttributes.class, options).fileKey();
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
     }
 
     /**
@@ -391,36 +430,60 @@ final class DockerIgnore {
     }
 
     /**
-     * The name {@code directory} lists for its entry {@code name}, which differs only in a directory
-     * that treats another case of {@code name} as the same file.
+     * The name {@code directory} lists for its entry {@code name}: {@code name} itself when it is
+     * listed, else the listed entry that is the same file (another case, a Windows short name or
+     * another Unicode form), else {@code name}. Links are compared, not followed.
      */
     private static String listedName(Path directory, String name) {
-        StringBuilder swapped = new StringBuilder(name.length());
-        name.codePoints().forEach(c -> swapped.appendCodePoint(
-                Character.isUpperCase(c) ? Character.toLowerCase(c) : Character.toUpperCase(c)));
-        if (swapped.toString().equals(name)) {
+        Path path = directory.resolve(name);
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || !mayBeAlias(directory, name)) {
             return name;
         }
-        try {
-            if (!Files.isSameFile(directory.resolve(name), directory.resolve(swapped.toString()))) {
-                return name;
-            }
-            List<String> entries = new ArrayList<>();
-            try (Stream<Path> list = Files.list(directory)) {
-                list.forEach(entry -> entries.add(entry.getFileName().toString()));
-            }
-            if (entries.contains(name)) {
-                return name;
-            }
-            for (String entry : entries) {
-                if (entry.equalsIgnoreCase(name)) {
-                    return entry;
-                }
-            }
+        List<String> entries = new ArrayList<>();
+        try (Stream<Path> list = Files.list(directory)) {
+            list.forEach(entry -> entries.add(entry.getFileName().toString()));
         } catch (IOException | RuntimeException e) {
             return name;
         }
+        if (entries.contains(name)) {
+            return name;
+        }
+        Object key = fileKey(path, false);
+        for (boolean sameCase : new boolean[] {true, false}) {
+            for (String entry : entries) {
+                if (entry.equalsIgnoreCase(name) != sameCase) {
+                    continue;
+                }
+                // Without a file identity (Windows) a case-insensitive match is the listed name.
+                if (key == null ? sameCase : key.equals(fileKey(directory.resolve(entry), false))) {
+                    return entry;
+                }
+            }
+        }
         return name;
+    }
+
+    /**
+     * Whether {@code name} may open an entry {@code directory} lists under another name. That needs a
+     * case-insensitive file system, a Windows short name (which holds a {@code ~}) or a non-ASCII
+     * name; an ASCII name whose other case is not the same entry is the listed name.
+     */
+    private static boolean mayBeAlias(Path directory, String name) {
+        if (name.indexOf('~') >= 0 || !name.chars().allMatch(c -> c < 0x80)) {
+            return true;
+        }
+        StringBuilder swapped = new StringBuilder(name.length());
+        name.chars().forEach(c -> swapped.append(
+                Character.isUpperCase(c) ? Character.toLowerCase((char) c) : Character.toUpperCase((char) c)));
+        if (swapped.toString().equals(name)) {
+            return false;
+        }
+        Path other = directory.resolve(swapped.toString());
+        if (!Files.exists(other, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        Object key = fileKey(directory.resolve(name), false);
+        return key == null || key.equals(fileKey(other, false));
     }
 
     private static Path realPath(Path path) {

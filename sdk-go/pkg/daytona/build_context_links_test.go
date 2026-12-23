@@ -326,3 +326,23 @@ func TestSourceWrittenInAnotherCaseIsMatchedByItsOnDiskName(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkThatSpellsTheContextInAnotherCaseIsMatchedInsideIt(t *testing.T) {
+	requireSymlinks(t)
+	base := caseInsensitiveDir(t)
+	contextDir := filepath.Join(base, "Proj")
+	writeTestFile(t, filepath.Join(contextDir, ".dockerignore"), ".env\nsecrets/\n")
+	writeTestFile(t, filepath.Join(contextDir, ".env"), excludedMarker+" env")
+	writeTestFile(t, filepath.Join(contextDir, "secrets", "token.txt"), excludedMarker+" token")
+	writeTestFile(t, filepath.Join(contextDir, "app.py"), "kept app")
+	symlinkTo(t, "../PROJ/secrets", filepath.Join(contextDir, "rel_upper"))
+	symlinkTo(t, filepath.Join(base, "PROJ"), filepath.Join(contextDir, "abs_alias"))
+
+	for _, written := range []string{"Proj", "proj"} {
+		for _, source := range []string{"rel_upper/token.txt", "abs_alias/.env", "abs_alias/secrets"} {
+			built := buildLinkedSource(t, filepath.Join(base, written), source, false)
+			assert.Empty(t, built.names, "context %s, source %s", written, source)
+		}
+		assert.True(t, buildLinkedSource(t, filepath.Join(base, written), "abs_alias/app.py", false).holds("kept app"))
+	}
+}

@@ -538,11 +538,41 @@ def _relative_to(absolute: str, root: str) -> str | None:
     try:
         relative = os.path.relpath(absolute, root)
     except ValueError:  # a different drive on Windows
-        return None
+        relative = ".."
     relative = relative.replace(os.sep, "/")
     if relative == ".." or relative.startswith("../"):
-        return None
+        # On a case-insensitive file system the two can name the same directory in different
+        # cases, for example through a link whose target spells the context in another case.
+        found = _relative_by_same_file(absolute, root)
+        if found is None:
+            return None
+        relative = found
     return _on_disk_relative(root, relative)
+
+
+def _relative_by_same_file(absolute: str, root: str) -> str | None:
+    """Find ``root`` among ``absolute`` and its parent directories by file identity, and return
+    ``absolute`` relative to it. ``absolute`` itself is not followed if it is a link."""
+    try:
+        root_stat = os.stat(root)
+    except OSError:
+        return None
+    try:
+        if os.path.samestat(os.lstat(absolute), root_stat):
+            return "."
+    except OSError:
+        pass
+    directory = os.path.dirname(absolute)
+    while True:
+        try:
+            if os.path.samestat(os.stat(directory), root_stat):
+                return os.path.relpath(absolute, directory).replace(os.sep, "/")
+        except (OSError, ValueError):
+            pass
+        parent = os.path.dirname(directory)
+        if parent == directory:
+            return None
+        directory = parent
 
 
 def _on_disk_relative(root: str, relative: str) -> str:
@@ -562,20 +592,41 @@ def _on_disk_relative(root: str, relative: str) -> str:
 
 
 def _listed_name(directory: str, name: str) -> str:
-    """The name ``directory`` lists for its entry ``name``, which differs only in a directory that
-    treats another case of ``name`` as the same file."""
-    swapped = name.swapcase()
-    if swapped == name:
-        return name
+    """The name ``directory`` lists for its entry ``name``: ``name`` itself when it is listed, else
+    the listed entry that is the same file (another case, a Windows short name or another Unicode
+    form), else ``name``. Links are compared, not followed."""
     try:
-        if not os.path.samestat(os.lstat(os.path.join(directory, name)), os.lstat(os.path.join(directory, swapped))):
+        info = os.lstat(os.path.join(directory, name))
+        if not _may_be_alias(directory, name, info):
             return name
         entries = os.listdir(directory)
     except OSError:
         return name
     if name in entries:
         return name
-    return next((entry for entry in entries if entry.casefold() == name.casefold()), name)
+    folded = name.casefold()
+    for entry in sorted(entries, key=lambda entry: entry.casefold() != folded):
+        try:
+            if os.path.samestat(info, os.lstat(os.path.join(directory, entry))):
+                return entry
+        except OSError:
+            continue
+    return name
+
+
+def _may_be_alias(directory: str, name: str, info: os.stat_result) -> bool:
+    """Whether ``name`` may open an entry ``directory`` lists under another name. That needs a
+    case-insensitive file system, a Windows short name (which holds a ``~``) or a non-ASCII name;
+    an ASCII name whose other case is not the same entry is the listed name."""
+    if not name.isascii() or "~" in name:
+        return True
+    swapped = name.swapcase()
+    if swapped == name:
+        return False
+    try:
+        return os.path.samestat(info, os.lstat(os.path.join(directory, swapped)))
+    except OSError:
+        return False
 
 
 # The context-relative name of an entry and, per pattern, whether it matched the entry's parent

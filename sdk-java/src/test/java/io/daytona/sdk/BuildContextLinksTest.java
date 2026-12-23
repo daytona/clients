@@ -5,6 +5,7 @@ package io.daytona.sdk;
 
 import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
 import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
@@ -29,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -55,6 +57,25 @@ class BuildContextLinksTest {
     private S3Client s3;
 
     private final List<Map<String, String>> archives = new ArrayList<>();
+
+    /** A directory made under CASE_INSENSITIVE_TEST_DIR, removed after each test. */
+    private Path caseScratch;
+
+    @AfterEach
+    void removeCaseScratch() throws IOException {
+        if (caseScratch == null) {
+            return;
+        }
+        try (Stream<Path> walk = Files.walk(caseScratch)) {
+            List<Path> paths = new ArrayList<>();
+            walk.forEach(paths::add);
+            Collections.reverse(paths);
+            for (Path path : paths) {
+                Files.deleteIfExists(path);
+            }
+        }
+        caseScratch = null;
+    }
 
     /** Every entry of the uploaded archives: file content, {@code -> target} for a link. */
     private static final class Built {
@@ -276,11 +297,12 @@ class BuildContextLinksTest {
      * A directory whose entries are found in any case: the temp directory on macOS and Windows, or
      * one under CASE_INSENSITIVE_TEST_DIR (for example a tmpfs mounted with casefold).
      */
-    private static Path caseInsensitiveDir(Path dir) throws IOException {
+    private Path caseInsensitiveDir(Path dir) throws IOException {
         List<Path> candidates = new ArrayList<>(List.of(dir));
         String base = System.getenv("CASE_INSENSITIVE_TEST_DIR");
         if (base != null && !base.isEmpty()) {
-            candidates.add(0, Files.createTempDirectory(Path.of(base), "java-"));
+            caseScratch = Files.createTempDirectory(Path.of(base), "java-");
+            candidates.add(0, caseScratch);
         }
         for (Path candidate : candidates) {
             Files.writeString(candidate.resolve("probe"), "");
@@ -305,6 +327,34 @@ class BuildContextLinksTest {
         for (boolean strict : new boolean[] {false, true}) {
             assertThat(build(context, source, strict).entries).as(source).isEmpty();
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Proj", "proj"})
+    void linkThatSpellsTheContextInAnotherCaseIsMatchedInsideIt(String written, @TempDir Path dir) throws IOException {
+        Path base = caseInsensitiveDir(dir);
+        Path context = base.resolve("Proj");
+        write(context.resolve(".dockerignore"), ".env\nsecrets/\n");
+        write(context.resolve(".env"), MARKER + " env");
+        write(context.resolve("secrets/token.txt"), MARKER + " token");
+        write(context.resolve("app.py"), "kept app");
+        link(context.resolve("rel_upper"), "../PROJ/secrets");
+        Files.createSymbolicLink(context.resolve("abs_alias"), base.resolve("PROJ"));
+
+        for (String source : List.of("rel_upper/token.txt", "abs_alias/.env", "abs_alias/secrets")) {
+            assertThat(build(base.resolve(written), source, false).entries).as(source).isEmpty();
+        }
+        assertThat(build(base.resolve(written), "abs_alias/app.py", false).entries).containsValue("kept app");
+    }
+
+    @Test
+    void danglingLinkWrittenInAnotherCaseGetsItsOnDiskName(@TempDir Path dir) throws IOException {
+        Path context = caseInsensitiveDir(dir).resolve("ctx");
+        write(context.resolve(".dockerignore"), "dangling\n");
+        link(context.resolve("dangling"), "missing-target");
+        DockerIgnore dockerignore = DockerIgnore.load(context.resolve(".dockerignore"));
+
+        assertThat(dockerignore.relative(context.resolve("DANGLING"))).isEqualTo("dangling");
     }
 
     @Test
