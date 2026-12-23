@@ -385,8 +385,9 @@ Reads in `_wait_for_state`:
   the item's state; every other field the item carries with a non-null value
   replaces the handle's, while an omitted or null one keeps it
   (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`), except that a `started` item
-  that omits `start_pending` clears it and `start_timeout_at` (an older
-  server's items never carry them); the error message, `last_error` and
+  clears `start_pending` and `start_timeout_at` whatever it carries or omits
+  (a running sandbox has no pending start; a full read or list item says
+  `start_pending: false` then too); the error message, `last_error` and
   `start_timeout_at` follow presence instead: an omitted one keeps the
   handle's, and an explicit null clears it (the API always sends `error`,
   null when no failure is recorded), still under the older-than-wake guard

@@ -1386,7 +1386,7 @@ class AsyncSandbox:
         for name, key in _BATCH_ITEM_KEYED_FIELDS.items():
             if key in detail:
                 updates[name] = getattr(fresh, name)
-        if fresh.state == "started" and detail.get("start_pending") is None:
+        if fresh.state == "started":
             # A running sandbox has no pending start, whether or not the item says so.
             updates["start_pending"] = False
         if fresh.state == "started" or fresh.start_pending is False:
@@ -1395,7 +1395,7 @@ class AsyncSandbox:
         # Timestamps the item carries replace the handle's; a null one keeps it.
         updates["wire_timestamps"] = {**info.wire_timestamps, **fresh.wire_timestamps}
         self._info = dataclasses.replace(info, **updates)  # type: ignore[arg-type]
-        self._keep_wake_fields(info, fresh.version, says_pending=detail.get("start_pending") is True)
+        self._keep_wake_fields(info, fresh.version, says_pending=fresh.start_pending is True)
         # Batch items carry no toolbox proxy URL today; one that does is
         # validated and adopted as a full read's is (the caller rebinds the
         # handle to it, ``_adopt_toolbox_endpoint``).
@@ -3272,6 +3272,11 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
     start_pending = data.get("start_pending")
     version = data.get("version")
     state = sandbox_state(raw_status)
+    if not isinstance(start_pending, bool):
+        start_pending = None
+    elif state == "started":
+        # A running sandbox has no pending start, whatever the object says.
+        start_pending = False
     # No start waits (it ended, or the sandbox runs): a deadline sent with it is none.
     start_timeout_at = (
         None if start_pending is False or state == "started" else parse_timestamp(data.get("start_timeout_at"))
@@ -3310,7 +3315,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         reservation_id=_wire_text(data.get("reservation_id")),
         user=_wire_text(data.get("user")),
         error=_wire_text(data.get("error")),
-        start_pending=start_pending if isinstance(start_pending, bool) else None,
+        start_pending=start_pending,
         raw_last_error=_wire_text(data.get("last_error")) or None,
         start_timeout_at=start_timeout_at,
         version=version if isinstance(version, int) and not isinstance(version, bool) else None,

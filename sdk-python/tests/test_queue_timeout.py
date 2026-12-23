@@ -414,8 +414,9 @@ async def test_a_stop_answered_at_version_0_orders_nothing() -> None:
         {"id": "sbx", "status": "stopped", "version": 9, "start_pending": False, "start_timeout_at": _DEADLINE},
         {"id": "sbx", "status": "stopped", "version": 9, "start_pending": False},
         {"id": "sbx", "status": "running", "version": 9, "start_timeout_at": _DEADLINE},
+        {"id": "sbx", "status": "running", "version": 9, "start_pending": True, "start_timeout_at": _DEADLINE},
     ],
-    ids=["not-pending-with-a-deadline", "not-pending-without-one", "started-with-a-deadline"],
+    ids=["not-pending-with-a-deadline", "not-pending-without-one", "started-with-a-deadline", "started-says-pending"],
 )
 @pytest.mark.parametrize("full_read", [False, True], ids=["batch-item", "plain-read"])
 async def test_a_start_that_no_longer_waits_has_no_deadline(item: dict[str, object], full_read: bool) -> None:
