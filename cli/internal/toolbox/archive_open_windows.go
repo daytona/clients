@@ -188,21 +188,21 @@ type fileIDInfo struct {
 }
 
 // openedFileIdentity is the volume serial number and file ID of an open
-// file: the 128-bit ID where the volume reports one (it is unique on ReFS,
-// whose 64-bit index may not be), else the 64-bit file index. An ID that
-// names no single file (knownFileIdentity) is no identity (ok false).
+// file: the 128-bit ID where the volume reports a nonzero one (it is unique
+// on ReFS, whose 64-bit index may not be), else the 64-bit file index. An ID
+// that names no single file (windowsFileIdentity) is no identity (ok false).
 func openedFileIdentity(file *os.File) (fileIdentity, bool, error) {
 	var info fileIDInfo
 	err := windows.GetFileInformationByHandleEx(windows.Handle(file.Fd()), windows.FileIdInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
-	if err == nil {
-		id, ok := knownFileIdentity(info.VolumeSerialNumber, binary.LittleEndian.Uint64(info.FileID[8:]), binary.LittleEndian.Uint64(info.FileID[:8]))
+	if err == nil && info.FileID != [16]byte{} {
+		id, ok := windowsFileIdentity(info.VolumeSerialNumber, binary.LittleEndian.Uint64(info.FileID[8:]), binary.LittleEndian.Uint64(info.FileID[:8]))
 		return id, ok, nil
 	}
 	var d windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &d); err != nil {
 		return fileIdentity{}, false, &os.PathError{Op: "GetFileInformationByHandle", Path: file.Name(), Err: err}
 	}
-	id, ok := knownFileIdentity(uint64(d.VolumeSerialNumber), 0, uint64(d.FileIndexHigh)<<32|uint64(d.FileIndexLow))
+	id, ok := windowsFileIdentity(uint64(d.VolumeSerialNumber), 0, uint64(d.FileIndexHigh)<<32|uint64(d.FileIndexLow))
 	return id, ok, nil
 }
 

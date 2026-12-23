@@ -22,7 +22,7 @@ import (
 // the pinned parent too, but their target containment check is name-based
 // (EvalSymlinks plus within). Hard links (os.Root.Link) re-resolve both
 // relative paths from the pinned destination; os.Root keeps them inside it.
-// A hard link's source must be a file this extraction wrote, by file index,
+// A hard link's source must be a file this extraction wrote, by file ID,
 // checked before the link and again on the new name.
 type windowsArchiveExtractor struct {
 	rootPath string

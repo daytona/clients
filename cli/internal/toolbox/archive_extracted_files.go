@@ -26,11 +26,21 @@ type fileIdentity struct {
 	high, low uint64
 }
 
-// knownFileIdentity returns the identity of file id (high, low) on volume,
-// and false when the id names no single file: zero, which a volume without
-// file IDs reports, and all ones in either width, which Windows reports for
-// a file whose ID cannot be given in the width asked for.
-func knownFileIdentity(volume, high, low uint64) (fileIdentity, bool) {
+// unixFileIdentity is the identity of inode on device; false for inode 0,
+// which a file system reports when it has no inode numbers.
+func unixFileIdentity(device, inode uint64) (fileIdentity, bool) {
+	if inode == 0 {
+		return fileIdentity{}, false
+	}
+	return fileIdentity{volume: device, low: inode}, true
+}
+
+// windowsFileIdentity is the identity of file ID (high, low) on volume, a
+// 128-bit ID or a 64-bit index in low; false when the ID names no single
+// file: zero, which a volume without file IDs reports, and all ones in either
+// width, which Windows reports for a file whose ID cannot be given in the
+// width asked for.
+func windowsFileIdentity(volume, high, low uint64) (fileIdentity, bool) {
 	if (high == 0 && (low == 0 || low == ^uint64(0))) || (high == ^uint64(0) && low == ^uint64(0)) {
 		return fileIdentity{}, false
 	}

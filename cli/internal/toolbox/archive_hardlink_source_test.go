@@ -173,18 +173,29 @@ func TestExtractArchive_refusesHardLinkSourceReplacedAfterItsCheck(t *testing.T)
 func TestKnownFileIdentity_refusesIDsThatNameNoSingleFile(t *testing.T) {
 	all := ^uint64(0)
 	for _, id := range []struct{ high, low uint64 }{{0, 0}, {0, all}, {all, all}} {
-		_, ok := knownFileIdentity(7, id.high, id.low)
+		sentinel := fileIdentity{volume: 7, high: id.high, low: id.low}
+		_, ok := windowsFileIdentity(7, id.high, id.low)
 		if ok {
-			t.Fatalf("file ID %x:%x accepted as an identity", id.high, id.low)
+			t.Fatalf("Windows file ID %x:%x accepted as an identity", id.high, id.low)
 		}
-		if (extractedFiles{}).has(fileIdentity{volume: 7, high: id.high, low: id.low}, ok) {
-			t.Fatalf("file ID %x:%x matched", id.high, id.low)
+		// Even a recorded identity equal to the ID does not match it.
+		if (extractedFiles{sentinel: {}}).has(sentinel, ok) {
+			t.Fatalf("Windows file ID %x:%x matched", id.high, id.low)
 		}
 	}
 	for _, id := range []struct{ high, low uint64 }{{0, 1}, {0, all - 1}, {1, 0}, {all, 0}} {
-		got, ok := knownFileIdentity(7, id.high, id.low)
+		got, ok := windowsFileIdentity(7, id.high, id.low)
 		if !ok || got != (fileIdentity{volume: 7, high: id.high, low: id.low}) {
-			t.Fatalf("file ID %x:%x refused", id.high, id.low)
+			t.Fatalf("Windows file ID %x:%x refused", id.high, id.low)
+		}
+	}
+	if _, ok := unixFileIdentity(7, 0); ok {
+		t.Fatal("inode 0 accepted as an identity")
+	}
+	for _, inode := range []uint64{1, all} {
+		got, ok := unixFileIdentity(7, inode)
+		if !ok || got != (fileIdentity{volume: 7, low: inode}) {
+			t.Fatalf("inode %x refused", inode)
 		}
 	}
 }

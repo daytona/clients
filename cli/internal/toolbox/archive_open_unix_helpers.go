@@ -191,7 +191,7 @@ func identityAt(parent *os.File, name string) (fileIdentity, bool, error) {
 	if err := unix.Fstatat(int(parent.Fd()), name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
 		return fileIdentity{}, false, err
 	}
-	id, ok := knownFileIdentity(uint64(stat.Dev), 0, uint64(stat.Ino))
+	id, ok := unixFileIdentity(uint64(stat.Dev), uint64(stat.Ino))
 	return id, ok, nil
 }
 
@@ -202,6 +202,6 @@ func openedFileIdentity(file *os.File) (fileIdentity, bool, error) {
 	if err := unix.Fstat(int(file.Fd()), &stat); err != nil {
 		return fileIdentity{}, false, err
 	}
-	id, ok := knownFileIdentity(uint64(stat.Dev), 0, uint64(stat.Ino))
+	id, ok := unixFileIdentity(uint64(stat.Dev), uint64(stat.Ino))
 	return id, ok, nil
 }
