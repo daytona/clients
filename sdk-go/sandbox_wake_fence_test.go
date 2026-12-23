@@ -694,3 +694,51 @@ func TestOlderObservation_afterAStopNewerThanTheWake_keepsTheStopsClear(t *testi
 	sandbox.observeWait(wakeFrame("stopped", 7, &pending))
 	require.True(t, sandbox.Info().StartPending)
 }
+
+func TestFenceWake_whenAnOlderWakes202ArrivesLate_keepsTheNewerWake(t *testing.T) {
+	for name, stopVersion := range map[string]int{"no stop": 0, "a stop older than both": 4, "a stop between them": 6} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given (after the stop, if any) a wake accepted at 7, deadline
+				// in an hour, whose 202 the handle adopted first.
+				sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
+				newer := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+				adopt := func(fields map[string]any) {
+					body, err := json.Marshal(fields)
+					require.NoError(t, err)
+					w, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+					require.NoError(t, err)
+					w.fenceWake(body)
+				}
+				var stop stopMark
+				if stopVersion != 0 {
+					body, err := json.Marshal(map[string]any{"id": "sbx", "status": "stopping", "version": stopVersion})
+					require.NoError(t, err)
+					_, stop = sandbox.stopAccepted(body)
+				}
+				adopt(map[string]any{
+					"id": "sbx", "status": "stopped", "version": 7, "start_pending": true,
+					"start_timeout_at": newer.Format(time.RFC3339),
+				})
+
+				// When the late 202 of a wake accepted at 5 arrives, saying it
+				// timed out, and then the stop's wait (if any) ends.
+				adopt(map[string]any{
+					"id": "sbx", "status": "stopped", "version": 5, "start_pending": false, "start_timeout_at": wakeDeadline,
+				})
+				if stopVersion != 0 {
+					sandbox.clearPendingStart(stop)
+				}
+
+				// Then the newer wake's fields stand, its version stays the
+				// accepted one, and no stop older than it cleared it.
+				info := sandbox.Info()
+				require.True(t, info.StartPending)
+				require.True(t, newer.Equal(info.StartTimeoutAt))
+				sandbox.mu.RLock()
+				defer sandbox.mu.RUnlock()
+				require.Equal(t, int64(7), sandbox.wakeVersion)
+			})
+		})
+	}
+}

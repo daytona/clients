@@ -118,10 +118,11 @@ func (w *sandboxWait) fenceWake(body []byte) {
 	if !accepted.hasFence {
 		s.unversionedWakes++
 	}
-	if accepted.hasFence && s.stopVersionKnown && accepted.fence.version < s.stopVersion {
-		// The 202 of a wake the server accepted before a stop the handle
-		// has already taken: the stop cancelled it, and Info keeps the stop's.
-		s.wakeVersion, s.wakeVersionKnown = max(s.wakeVersion, accepted.fence.version), true
+	if accepted.hasFence && s.olderThanWake(wakeObservation{version: accepted.fence.version, versionKnown: true}) {
+		// A late 202 of a wake the server accepted before a newer wake or a
+		// stop the handle has already taken (concurrent responses arrive in
+		// any order): Info keeps the newer one's fields, and the accepted
+		// version stays the newest.
 		return
 	}
 	s.observations++
