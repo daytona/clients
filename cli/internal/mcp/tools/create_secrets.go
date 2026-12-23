@@ -42,7 +42,11 @@ func checkSecrets(ctx context.Context, c *api.Client, names []string) error {
 const restoreCleanupTimeout = 30 * time.Second
 
 func (r *Runtime) checkRestore(ctx context.Context, _ *api.Client, id string) error {
-	checkCtx, cancel := workContext(ctx)
+	// The check keeps the call's deadline but not its cancellation: a client
+	// that disconnects still gets its sandbox checked, and deleted if need be.
+	callCtx, cancelCall := detached(ctx)
+	defer cancelCall()
+	checkCtx, cancel := workContext(callCtx)
 	defer cancel()
 	if r.Credentials.Kind() == creds.KindAPIKey {
 		if permissions, ok := r.Credentials.(creds.SecretPermissions); ok {
@@ -53,7 +57,8 @@ func (r *Runtime) checkRestore(ctx context.Context, _ *api.Client, id string) er
 	}
 	resolved, resolveErr := r.Resolve(checkCtx, id)
 	if resolveErr != nil && checkCtx.Err() != nil {
-		// The call ended during the lookup; the cleanup still needs the region.
+		// The check's budget ran out during the lookup; the cleanup still
+		// needs the region.
 		lookupCtx, cancelLookup := cleanupContext(ctx)
 		region, err := r.Resolve(lookupCtx, id)
 		cancelLookup()
@@ -89,6 +94,15 @@ func (r *Runtime) checkRestore(ctx context.Context, _ *api.Client, id string) er
 		return nil
 	}
 	return r.deleteRestored(ctx, c, id, readErr)
+}
+
+// detached is ctx without its cancellation, keeping its values and deadline.
+func detached(ctx context.Context) (context.Context, context.CancelFunc) {
+	base := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		return context.WithDeadline(base, deadline)
+	}
+	return context.WithCancel(base)
 }
 
 // cleanupContext is ctx without its cancellation or deadline, bounded by

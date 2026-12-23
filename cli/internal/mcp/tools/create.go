@@ -121,18 +121,21 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		err = send(ctx)
 		policyNote = "The organization refused the default lifetime; project lifetime defaults apply."
 	}
-	if err != nil && in.Snapshot != nil && !r.APIWrites && sent.Load() && outcomeUnread(err) {
+	if err != nil && in.Snapshot != nil && !r.APIWrites && sent.Load() && outcomeUnread(err) && !apiStatus(err, http.StatusServiceUnavailable) {
 		// The restore may have taken effect, and its secrets still need the
 		// check. Sending it again with the same key returns that sandbox.
-		replayCtx, cancelReplay := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(wait)*time.Second+restoreCleanupTimeout)
-		replayErr := send(replayCtx)
-		cancelReplay()
-		if replayErr != nil {
+		replayErr := r.replayRestore(ctx, send, wait)
+		switch {
+		case replayErr == nil:
+			err = nil
+		case !outcomeUnread(replayErr) || apiStatus(replayErr, http.StatusServiceUnavailable):
+			// Under the same key a refusal means no sandbox was restored.
+			return failure[SandboxSummary](replayErr)
+		default:
 			return failure[SandboxSummary](&ToolError{Code: "SECRET_CLEANUP_FAILED", Message: fmt.Sprintf(
 				"a sandbox may have been restored from snapshot %s with secrets that could not be checked; call sandbox_list and delete it now. Restore: %v. Check: %v",
 				*in.Snapshot, err, replayErr)})
 		}
-		err = nil
 	}
 	if err != nil {
 		if in.Image != nil && !registryImage && errors.As(err, &ae) && ae.Code == "IMAGE_NOT_FOUND" {
@@ -169,6 +172,19 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		return failure[SandboxSummary](&ToolError{Code: "RESULT_TOO_LARGE", Message: message})
 	}
 	return result, bounded, err
+}
+
+// replayRestore sends a restore again after its first answer was lost. It
+// keeps the call's deadline while the call is live and ignores its
+// cancellation; a call that already ended gives it a bound of its own.
+func (*Runtime) replayRestore(ctx context.Context, send func(context.Context) error, wait int64) error {
+	replayCtx, cancel := detached(ctx)
+	if ctx.Err() != nil {
+		cancel()
+		replayCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), time.Duration(wait)*time.Second+restoreCleanupTimeout)
+	}
+	defer cancel()
+	return send(replayCtx)
 }
 
 // outcomeUnread reports whether a create's error leaves its outcome unknown:
