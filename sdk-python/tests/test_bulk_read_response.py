@@ -284,12 +284,31 @@ def test_a_header_folded_over_many_lines_is_read_in_linear_time() -> None:
     # Joining each continuation line onto the value so far copies it every time;
     # at this size that took about 15 seconds, collecting the pieces takes well under one.
     folded = (
-        f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="/a"\r\n'
-        "X-Folded: a\r\n"
-    ).encode() + b" b\r\n" * 640_000 + b"\r\none\r\n"
+        (
+            f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="/a"\r\nX-Folded: a\r\n'
+        ).encode()
+        + b" b\r\n" * 640_000
+        + b"\r\none\r\n"
+    )
     started = time.monotonic()
 
     result = _parse(_response(folded), ["/a"])
 
     assert result.files == {"/a": b"one"}
     assert time.monotonic() - started < 5
+
+
+def test_a_content_disposition_with_many_parameters_is_read_in_linear_time() -> None:
+    # Slicing the rest of the header for every parameter took about 9 seconds at
+    # this size; walking it by index takes well under one.
+    disposition = 'form-data; name="file"; filename="/a"' + "; a=1" * 160_000
+    part = (
+        f"--{BOUNDARY}\r\nContent-Disposition: {disposition}\r\n"
+        "Content-Type: application/octet-stream\r\n\r\none\r\n"
+    ).encode()
+    started = time.monotonic()
+
+    result = _parse(_response(part), ["/a"])
+
+    assert result.files == {"/a": b"one"}
+    assert time.monotonic() - started < 3
