@@ -1241,6 +1241,39 @@ describe('a full read that ends the pending start', () => {
   })
 })
 
+describe('a wake accepted without a version', () => {
+  it.each([
+    ['no version', {}],
+    ['version 0', { version: 0 }],
+  ] as const)('takes the wake fields it names, with no fence: %s', async (_kind, version) => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'starting', start_pending: true, start_timeout_at: TIMEOUT_AT, ...version }, headers: {} })
+    const sandbox = createSandbox({ ...detail, status: 'stopped', last_error: 'QUEUE_TIMEOUT' } as never, api)
+    let atRead: unknown[] = []
+    const get = jest.spyOn(api, 'get').mockImplementation(async () => {
+      atRead = [sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]
+      return read('running')
+    })
+    await sandbox.start({ timeoutSeconds: 10 })
+    expect(atRead).toEqual([true, TIMEOUT_AT, undefined])
+    // Unfenced: the read waits on the server for the target's wire status.
+    expect(get).toHaveBeenLastCalledWith('/sandboxes/sbx', expect.objectContaining({ params: expect.objectContaining({ wait: 'running' }) }))
+  })
+
+  it('an answer that names no wake field leaves the handle\'s', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'starting' }, headers: {} })
+    const sandbox = createSandbox({ ...detail, status: 'stopped', last_error: 'QUEUE_TIMEOUT' } as never, api)
+    let atRead: unknown[] = []
+    jest.spyOn(api, 'get').mockImplementation(async () => {
+      atRead = [sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]
+      return read('running')
+    })
+    await sandbox.start({ timeoutSeconds: 10 })
+    expect(atRead).toEqual([false, undefined, 'QUEUE_TIMEOUT'])
+  })
+})
+
 describe('the read after an events target (macOS)', () => {
   // A hub that reports the target at once; the read after it then decides.
   const hub = { closed: false, enabled: true, wait: async () => ({ state: 'started', rawState: 'running' }) } as unknown as WaitHub

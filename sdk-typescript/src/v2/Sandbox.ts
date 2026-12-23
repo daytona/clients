@@ -1101,6 +1101,14 @@ export class Sandbox {
       this.observed.startTimeoutAt = accepted.startTimeoutAt
       this.observed.lastError = undefined
       this.notePendingSeen(accepted.version)
+    } else if (accepted.version === undefined && (accepted.startPending !== undefined || accepted.startTimeoutAt !== undefined)) {
+      // An unversioned answer that names the wake is still this wake's: its
+      // fields replace the last one's outcome, with no version to fence on.
+      this.wakeGeneration++
+      this.observed.startPending = accepted.startPending ?? true
+      this.observed.startTimeoutAt = accepted.startPending === false ? undefined : accepted.startTimeoutAt
+      this.observed.lastError = undefined
+      this.notePendingSeen(undefined)
     }
     return { data: r.data, accepted }
   }
