@@ -86,7 +86,7 @@ func newSandboxForkCommand() *cobra.Command {
 	cmd.Flags().StringVar(&name, "name", "", "fork name")
 	cmd.Flags().StringVar(&idempotencyKey, "idempotency-key", "", "idempotency key")
 	createTimeout.keywords = map[string]int64{"max": -1}
-	addSecondsFlag(cmd.Flags(), createTimeout, "create-timeout", "", "how long the fork may take to be placed and reach running (Go duration; max = the deployment's maximum); server default one day. "+
+	addSecondsFlag(cmd.Flags(), createTimeout, "create-timeout", "", "how long the fork may take to be placed and reach running (Go duration; max = the deployment's maximum); server default the organization's default queue timeout when one is set, otherwise one day. "+
 		"When it passes, the fork is removed or ends failed with queue_timed_out (exit code 8)")
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
 		if cmd.Flags().Changed("idempotency-key") {

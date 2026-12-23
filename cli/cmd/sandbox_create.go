@@ -121,7 +121,7 @@ func newSandboxCreateFromSnapshotCommand() *cobra.Command {
 // (hidden) on the same value.
 func addCreateTimeoutFlag(f *pflag.FlagSet, target *secondsFlag, what string) {
 	target.keywords = map[string]int64{"max": -1}
-	usage := "how long " + what + " may take to be placed and reach running before the create ends failed (Go duration; max = the deployment's maximum); server default one day. " +
+	usage := "how long " + what + " may take to be placed and reach running before the create ends failed (Go duration; max = the deployment's maximum); server default the organization's default queue timeout when one is set, otherwise one day. " +
 		"A short value (for example 30s) is the fail-fast opt-out: a create not placed in time fails with queue_timed_out (exit code 8)"
 	addSecondsFlag(f, target, "create-timeout", "", usage)
 	addSecondsFlag(f, target, "create-ttl", "", usage)

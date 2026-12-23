@@ -376,7 +376,7 @@ func TestSandboxCreateSurfaces_documentCreateTimeout(t *testing.T) {
 			// Then
 			require.NoError(t, err)
 			require.Contains(t, help, "--create-timeout")
-			require.Contains(t, help, "server default one day")
+			require.Contains(t, help, "server default the organization's default queue timeout when one is set, otherwise one day")
 			require.NotContains(t, help, "--create-ttl")
 		})
 	}
