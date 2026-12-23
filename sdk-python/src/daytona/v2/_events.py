@@ -1708,6 +1708,10 @@ class WaitHub:
                     # A held terminal state, `destroyed` included, may be
                     # provisional even when a fresh snapshot repeats it: one
                     # read decides (none for a report a read already refuted).
+                    # The handle takes the report first, as it takes a live
+                    # frame: a read that then fails leaves the report its outcome.
+                    if not self._observe(waiter, outcome):
+                        return future.result()
                     self._report_terminal(sock, sandbox_id, outcome, sock.versions.get(sandbox_id, -1))
             elif confirm_held and sandbox_id in sock.subscriptions and sandbox_id in sock.snapshot_pending:
                 # A snapshot of a subscribe sent before this step is on its

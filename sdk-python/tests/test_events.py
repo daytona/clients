@@ -3500,6 +3500,48 @@ class TestWakeFence:
         assert raised.value.raw_state == "stopped"
         assert isinstance(raised.value, SandboxTerminalStateError)
 
+    @pytest.mark.parametrize("held", [False, True], ids=["live", "held"])
+    async def test_a_timeout_frame_whose_confirming_read_fails_reaches_the_handle(self, held: bool) -> None:
+        # Given a timeout frame at version 12, live or held by the socket
+        # before the start's wait (fenced at 11) registers, and a confirming
+        # read that fails.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        observed: List[WaitOutcome] = []
+        with respx.mock:
+            ticket_mock("region-a")
+            detail = respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+                return_value=httpx.Response(503, json={"error": "unavailable"})
+            )
+            ws = fc.prepare()
+            keeper = asyncio.create_task(
+                hub.wait(
+                    "abc-region-a",
+                    _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"destroyed"})),
+                    timeout=10,
+                )
+            )
+            await drain()
+            frame = {**_start_timed_out_frame(), "version": 12}
+            if held:
+                ws.inject(frame)
+                await drain()
+            task = asyncio.create_task(
+                hub.wait("abc-region-a", _wake_predicate(11), timeout=5, on_observed=observed.append)
+            )
+            await drain()
+            if not held:
+                ws.inject(frame)
+            # Then the report raises the queue timeout, and the handle took it.
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(task, timeout=2)
+            keeper.cancel()
+            await asyncio.gather(keeper, return_exceptions=True)
+        assert detail.call_count == 1
+        assert [(o.raw_state, o.version, o.start_pending, o.last_error) for o in observed] == [
+            ("stopped", 12, False, "QUEUE_TIMEOUT")
+        ]
+
     async def test_a_newer_read_that_settles_the_wake_at_the_other_resting_state_decides(self) -> None:
         # Given a timeout reported `stopped` at version 12, and a read that
         # shows the wake settled `paused` at version 13.

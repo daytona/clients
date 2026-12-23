@@ -244,7 +244,9 @@ Reads in `_wait_for_state`:
   delete does, plus an operation's own failure states, such as `started`
   for a pause, `stopped` for a resume, or `stopped` / `paused` for a
   restart's last step), whether a frame brings it or
-  the hub held it when the waiter registered, goes to `_report_terminal`:
+  the hub held it when the waiter registered (the handle takes either first,
+  `_observe`, so a read that then fails leaves the report on it), goes to
+  `_report_terminal`:
   one read per report and socket (`_confirm_reads` / `_confirm_read`,
   shared by every waiter on the id, judged per waiter by `_judge`) decides;
   reads that fall due within `_CONFIRM_WINDOW_S` (20 ms) for ids of one
