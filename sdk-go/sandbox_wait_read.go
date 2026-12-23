@@ -115,7 +115,7 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 	defer s.mu.Unlock()
 	before := s.info
 	s.replaceInfo(result.detail.info)
-	if s.olderThanWake(result.detail.wake) {
+	if s.staleWakeFields(result.detail.wake) {
 		keepWakeFields(&s.info, before)
 	} else {
 		s.noteObservedWake(result.detail.wake)
@@ -150,7 +150,7 @@ func (w *sandboxWait) acceptBatchItem(item sandboxObservation) (stateObservation
 	defer s.mu.Unlock()
 	before := s.info
 	s.info = mergeBatchItem(s.info, item)
-	if s.olderThanWake(item.wake) {
+	if s.staleWakeFields(item.wake) {
 		keepWakeFields(&s.info, before)
 	} else {
 		s.noteObservedWake(item.wake)

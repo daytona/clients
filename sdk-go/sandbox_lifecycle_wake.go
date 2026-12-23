@@ -245,6 +245,17 @@ func (s *Sandbox) olderThanWake(wake wakeObservation) bool {
 	return known && (!wake.versionKnown || wake.version < latest)
 }
 
+// staleWakeFields reports whether an observation's wake fields are not taken
+// (requires s.mu): it predates the latest wake or stop (olderThanWake), or
+// its version is below one the handle already took the fields of, so a
+// delayed read cannot bring back a start a newer observation saw end.
+func (s *Sandbox) staleWakeFields(wake wakeObservation) bool {
+	if s.olderThanWake(wake) {
+		return true
+	}
+	return wake.versionKnown && s.observedVersionKnown && wake.version < s.observedVersion
+}
+
 // keepWakeFields puts the wake fields of before back into info.
 func keepWakeFields(info *SandboxInfo, before SandboxInfo) {
 	info.StartPending, info.StartTimeoutAt = before.StartPending, before.StartTimeoutAt

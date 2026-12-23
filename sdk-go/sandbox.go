@@ -166,7 +166,7 @@ func (s *Sandbox) Refresh(ctx context.Context) error {
 	defer s.mu.Unlock()
 	before := s.info
 	s.replaceInfo(observation.info)
-	if s.olderThanWake(observation.wake) {
+	if s.staleWakeFields(observation.wake) {
 		keepWakeFields(&s.info, before)
 	} else {
 		s.noteObservedWake(observation.wake)
