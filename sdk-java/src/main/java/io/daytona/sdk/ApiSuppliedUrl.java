@@ -152,10 +152,13 @@ final class ApiSuppliedUrl {
      * other failure.
      */
     static String websocketFailureMessage(okhttp3.Response response, String fallback) {
-        if (response != null && response.code() >= 300 && response.code() < 400) {
-            return REDIRECT_NOT_FOLLOWED_MESSAGE + " (HTTP " + response.code() + ")";
-        }
-        return fallback;
+        int status = websocketRedirectStatus(response);
+        return status != 0 ? REDIRECT_NOT_FOLLOWED_MESSAGE + " (HTTP " + status + ")" : fallback;
+    }
+
+    /** The status of a websocket handshake answered with a redirect, or 0 for any other failure. */
+    static int websocketRedirectStatus(okhttp3.Response response) {
+        return response != null && response.code() >= 300 && response.code() < 400 ? response.code() : 0;
     }
 
     /**

@@ -156,7 +156,8 @@ public class CodeInterpreter {
                 String msg = ApiSuppliedUrl.websocketFailureMessage(response,
                         (t == null || t.getMessage() == null || t.getMessage().isEmpty())
                                 ? "WebSocket failure" : t.getMessage());
-                failure.compareAndSet(null, new DaytonaException("Failed to execute code: " + msg, t));
+                failure.compareAndSet(null, new DaytonaException(
+                        ApiSuppliedUrl.websocketRedirectStatus(response), "Failed to execute code: " + msg, t));
                 complete();
             }
 

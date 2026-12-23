@@ -139,6 +139,8 @@ class ApiSuppliedUrlTest {
                     (ThrowingConsumer<Sandbox>) s -> s.codeInterpreter.runCode("print(1)")));
             calls.add(Arguments.of(status, "pty",
                     (ThrowingConsumer<Sandbox>) s -> s.process.connectPty("session")));
+            calls.add(Arguments.of(status, "log stream",
+                    (ThrowingConsumer<Sandbox>) s -> s.process.getEntrypointLogs(line -> { }, line -> { })));
         }
         return calls.stream();
     }
@@ -153,6 +155,7 @@ class ApiSuppliedUrlTest {
                 () -> org.assertj.core.api.Assertions.catchThrowable(() -> call.accept(sandbox)));
 
         assertNotFollowed(status, error);
+        assertThat(((DaytonaException) error).getStatusCode()).isEqualTo(status);
     }
 
     @ParameterizedTest

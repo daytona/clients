@@ -39,6 +39,8 @@ public class PtyHandle {
     private volatile Integer exitCode;
     private volatile String error;
     private volatile Throwable failure;
+    // The status of a handshake answered with a redirect, or 0.
+    private volatile int failureStatus;
     private volatile boolean connected = false;
     private volatile boolean connectionEstablished = false;
     private final CountDownLatch connectionLatch = new CountDownLatch(1);
@@ -94,7 +96,7 @@ public class PtyHandle {
             return;
         }
         if (error != null && !error.isEmpty()) {
-            throw new DaytonaException("PTY connection failed: " + error, failure);
+            throw new DaytonaException(failureStatus, "PTY connection failed: " + error, failure);
         }
         throw new DaytonaException("PTY connection was not established");
     }
@@ -298,6 +300,7 @@ public class PtyHandle {
                     t == null ? "PTY websocket failure" : t.getMessage());
             error = (msg != null && !msg.isEmpty()) ? msg : "PTY websocket failure";
             failure = t;
+            failureStatus = ApiSuppliedUrl.websocketRedirectStatus(response);
             connected = false;
             connectionLatch.countDown();
             exitLatch.countDown();

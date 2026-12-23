@@ -840,9 +840,9 @@ public class Sandbox {
      * @throws DaytonaException if the signing key cannot be fetched.
      */
     public String downloadUrl(String path, Long ttlSeconds) {
-        ensureToolboxUrlAllowed();
+        String proxyUrl = allowedToolboxProxyUrl();
         return FileUrlSigning.buildSignedFileUrl(
-                getToolboxProxyUrl(),
+                proxyUrl,
                 getId(),
                 "/files/download",
                 "GET",
@@ -882,9 +882,9 @@ public class Sandbox {
      * @throws DaytonaException if the signing key cannot be fetched.
      */
     public String uploadUrl(String path, Long ttlSeconds) {
-        ensureToolboxUrlAllowed();
+        String proxyUrl = allowedToolboxProxyUrl();
         return FileUrlSigning.buildSignedFileUrl(
-                getToolboxProxyUrl(),
+                proxyUrl,
                 getId(),
                 "/files/upload-v2",
                 "POST",
@@ -2093,11 +2093,16 @@ public class Sandbox {
     public Git getGit() { return git; }
     io.daytona.toolbox.client.ApiClient getToolboxApiClient() { return toolboxApiClient; }
 
-    /** Throws before anything is sent when the toolbox URL may not be used; the error names no URL. */
-    void ensureToolboxUrlAllowed() {
-        if (!ApiSuppliedUrl.allowed(toolboxProxyUrl, config.getApiUrl())) {
+    /**
+     * The toolbox URL, read once and checked; throws before anything is sent when it may not be
+     * used. The error names no URL.
+     */
+    private String allowedToolboxProxyUrl() {
+        String proxyUrl = toolboxProxyUrl;
+        if (!ApiSuppliedUrl.allowed(proxyUrl, config.getApiUrl())) {
             throw new DaytonaException(ApiSuppliedUrl.REFUSED_TOOLBOX_URL_MESSAGE);
         }
+        return proxyUrl;
     }
     String getApiKey() { return apiKey; }
 

@@ -583,7 +583,8 @@ public class Process {
                 String msg = ApiSuppliedUrl.websocketFailureMessage(response,
                         (t == null || t.getMessage() == null || t.getMessage().isEmpty())
                                 ? "WebSocket failure" : t.getMessage());
-                failure.compareAndSet(null, new DaytonaException("Log streaming failed: " + msg, t));
+                failure.compareAndSet(null, new DaytonaException(
+                        ApiSuppliedUrl.websocketRedirectStatus(response), "Log streaming failed: " + msg, t));
                 doneLatch.countDown();
             }
 
