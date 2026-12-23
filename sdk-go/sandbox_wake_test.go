@@ -173,6 +173,45 @@ func TestWake_whenTheBudgetRunsOutWhilePending_saysItIsStillWaiting(t *testing.T
 	}
 }
 
+// readTimeout is a read that timed out on the client.
+type readTimeout struct{}
+
+func (readTimeout) Error() string   { return "read timed out" }
+func (readTimeout) Timeout() bool   { return true }
+func (readTimeout) Temporary() bool { return true }
+
+func TestWake_whenTheBudgetRunsOutAfterAReadTimedOut_saysItIsStillWaiting(t *testing.T) {
+	for _, wake := range wakeActions() {
+		t.Run(wake.action, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a fenced wake read pending once, whose later reads all
+				// time out on the client.
+				sandbox, _ := wakeServer(t, fencedAccept(wake.rest),
+					wakeDetail(wake.rest, 5, map[string]any{"start_pending": true}))
+				server, reads := sandbox.client.http.Transport, 0
+				sandbox.client.http.Transport = waitRetryTransport(func(r *http.Request) (*http.Response, error) {
+					if r.Method == http.MethodGet {
+						if reads++; reads > 1 {
+							return nil, readTimeout{}
+						}
+					}
+					return server.RoundTrip(r)
+				})
+				// When
+				err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: 10 * time.Second})
+				// Then the budget's timeout says the sandbox may still start,
+				// and keeps the read's timeout as its cause.
+				require.ErrorIs(t, err, ErrRequestTimeout)
+				var detail *Error
+				require.ErrorAs(t, err, &detail)
+				require.Equal(t, wakeStillWaiting, detail.Message)
+				require.ErrorIs(t, err, ErrClientTimeout)
+				require.Greater(t, reads, 2)
+			})
+		})
+	}
+}
+
 func TestWake_whenTheServerReportsNoVersion_keepsTodaysBehavior(t *testing.T) {
 	for _, wake := range wakeActions()[:2] {
 		t.Run(wake.action, func(t *testing.T) {

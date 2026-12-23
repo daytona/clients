@@ -59,10 +59,13 @@ func (r *waitReadRetry) finish(err error) error {
 	return err
 }
 
+// waitSDKTimeout reports whether err is the wait's own budget timeout. Only
+// the outer error counts: a budget timeout keeps its last failed read as
+// cause, which may be a client read timeout.
 func waitSDKTimeout(err error) bool {
 	var detail *Error
 	return errors.As(err, &detail) && detail.Code == CodeRequestTimeout &&
-		detail.Source == SourceSDK && !errors.Is(err, ErrClientTimeout)
+		detail.Source == SourceSDK && !detail.Is(ErrClientTimeout)
 }
 
 func (w *sandboxWait) retryReadError(ctx context.Context, err error, retry *waitReadRetry) error {
