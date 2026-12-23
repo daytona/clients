@@ -961,7 +961,7 @@ export interface WaitOutcome {
   readonly lastErrorSent?: boolean
   /** An event frame's `cause`, when it carried one. */
   readonly cause?: string
-  /** The sandbox version a handle's own read showed (a frame's is the hub's; a batched read's is on `detail`). */
+  /** The sandbox version a handle's own read showed, or, on an observation the hub hands a wait, its frame's (a batched read's is on `detail`). */
   readonly version?: number
 }
 
@@ -3352,9 +3352,12 @@ export class WaitHub {
    * answers went out (undefined for an event); `replay` re-evaluates the
    * state the socket holds for an older snapshot that answered a subscribe.
    */
-  private dispatchState(sock: SocketState, sandboxId: string, outcome: WaitOutcome, answered: number | undefined, version: number, replay = false): void {
+  private dispatchState(sock: SocketState, sandboxId: string, frameOutcome: WaitOutcome, answered: number | undefined, version: number, replay = false): void {
     const list = this.waiters.get(sandboxId)
     if (!list) return
+    // The frame's version travels with what a wait observes or settles on:
+    // a handle keeps the fields of a newer wake it accepted.
+    const outcome: WaitOutcome = { ...frameOutcome, version }
     const identity = sandboxIdentity(sandboxId)
     if (sock.refuted.get(identity) === reportKey(outcome.rawState, version)) {
       // The report a read refuted, repeated (a stale sweep, a final check, a

@@ -423,7 +423,7 @@ describe('WaitHub: snapshot then live', () => {
     const first = hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })
     await drain()
     ws.inject({ type: 'snapshot', id: SANDBOX_ID, status: 'stopped', version: 1, error: 'the guest stopped' })
-    await expect(first).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped' })
+    await expect(first).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped', version: 1 })
     // Resolved from the state the hub held when the wait registered.
     await expect(hub.wait(SANDBOX_ID, stopped, { timeout: 5000 })).resolves.toEqual({ state: 'stopped', rawState: 'stopped', reason: 'the guest stopped' })
     // A frame without an error message clears it.
@@ -2036,7 +2036,7 @@ describe('protocol fixture parity', () => {
           const expected = decoding[status] ?? decoding['*'] ?? 'unknown'
           ws.inject(frame)
           if (expected === 'started') {
-            await expect(wait).resolves.toEqual({ state: 'started', rawState: status })
+            await expect(wait).resolves.toEqual({ state: 'started', rawState: status, version: frame['version'] })
           } else if (expected === 'error') {
             // A terminal report is confirmed by one read, which shows it too.
             await expect(wait).rejects.toBeInstanceOf(SandboxTerminalStateError)
@@ -2360,7 +2360,7 @@ describe('protocol fixture parity', () => {
       await drain()
       expect(settled).toBe(false)
       ws.inject({ type: 'event', id: SANDBOX_ID, status: 'running', version: 13, error: null })
-      await expect(wait).resolves.toEqual({ state: 'started', rawState: 'running' })
+      await expect(wait).resolves.toEqual({ state: 'started', rawState: 'running', version: 13 })
       await hub.detach()
     })
   })

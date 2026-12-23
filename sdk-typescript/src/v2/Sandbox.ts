@@ -364,6 +364,10 @@ export class Sandbox {
   /** The sandbox id, fixed for the handle's lifetime (read-only at run time too). */
   public get id(): string { return this.sandboxId }
   private observed: SandboxMetadata
+  /** Bumped each time the handle takes an accepted wake's fields. */
+  private wakeGeneration = 0
+  /** The version of the latest accepted wake: an observation older than it never changes the wake fields. */
+  private wakeVersion?: number
   private toolboxProxyUrlValue?: string
   private readonly auth: SandboxAuth
   /** @internal */
@@ -856,6 +860,11 @@ export class Sandbox {
       merged['startPending'] = false
       merged['startTimeoutAt'] = undefined
     }
+    if (this.predatesWake(fresh.version)) {
+      merged['startPending'] = this.observed.startPending
+      merged['startTimeoutAt'] = this.observed.startTimeoutAt
+      merged['lastError'] = this.observed.lastError
+    }
     // SAFETY: built from the handle's own metadata and a parsed one, key by key.
     this.observed = merged as unknown as SandboxMetadata
     this.refreshToolbox(sandbox)
@@ -864,15 +873,24 @@ export class Sandbox {
   /** Take a validated full read's fields (a refresh). */
   private adoptRead(sandbox: SandboxDto): void {
     const observed = metadataFromSandbox(sandbox)
+    const wake = this.predatesWake(observed.version)
+      ? { startPending: this.observed.startPending, startTimeoutAt: this.observed.startTimeoutAt, lastError: this.observed.lastError }
+      : {}
     // A read that omits persistence, kvm or the fork origin keeps the value
     // the handle already knows; one that names a value replaces it.
     this.observed = {
       ...observed,
+      ...wake,
       persistent: observed.persistent ?? this.observed.persistent,
       kvm: observed.kvm ?? this.observed.kvm,
       forkedFrom: observed.forkedFrom || this.observed.forkedFrom,
     }
     this.refreshToolbox(sandbox)
+  }
+
+  /** Whether an observation at `version` is older than the latest wake the handle accepted: it says nothing of that wake. */
+  private predatesWake(version: number | undefined): boolean {
+    return version !== undefined && this.wakeVersion !== undefined && version < this.wakeVersion
   }
 
   private refreshToolbox(sandbox: SandboxDto): void {
@@ -995,6 +1013,7 @@ export class Sandbox {
           // The observation's error message, verbatim: none means the sandbox
           // has none, so it clears the handle's.
           this.observed.error = outcome.reason
+          if (this.predatesWake(outcome.version)) return
           // A frame carries the wake fields only when the server sends them.
           const startPending = outcome.startPending ?? (outcome.state === 'started' ? false : undefined)
           if (startPending !== undefined) this.observed.startPending = startPending
@@ -1037,6 +1056,8 @@ export class Sandbox {
     const accepted = wakeAccepted(r.data)
     if (accepted.version !== undefined) {
       // A wake the server versioned clears the last one's outcome.
+      this.wakeGeneration++
+      this.wakeVersion = accepted.version
       this.observed.startPending = accepted.startPending ?? true
       this.observed.startTimeoutAt = accepted.startTimeoutAt
       this.observed.lastError = undefined
@@ -1150,12 +1171,14 @@ export class Sandbox {
       this.observed.startTimeoutAt = undefined
     }
     clearPending()
+    // A wake the handle accepts while the stop waits is newer: its fields stay.
+    const generation = this.wakeGeneration
     try {
       // A 202 with `paused`: the stop cancelled a resume no runner had taken,
       // and the sandbox rests paused.
       await this.waitForState([stopAnswerStatus(r.data) === 'paused' ? 'paused' : 'stopped'], { timeoutSeconds, operation: 'stop' })
     } finally {
-      clearPending()
+      if (this.wakeGeneration === generation) clearPending()
     }
   }
 

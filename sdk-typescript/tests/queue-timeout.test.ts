@@ -581,6 +581,73 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     } finally { await hub.detach() }
   })
 
+  describe('a wake the handle accepts while a stop waits', () => {
+    const resumed = { id: 'sbx', status: 'resuming', version: 7, start_pending: true, start_timeout_at: TIMEOUT_AT }
+    function postsFor(api: ReturnType<typeof createHttpClient>): void {
+      jest.spyOn(api, 'post').mockImplementation(async (url: string) => ({ data: url.endsWith('/stop') ? { id: 'sbx', status: 'stopping' } : resumed, headers: {} }))
+    }
+
+    it('keeps its pending start through the stop\'s older read and the stop\'s end', async () => {
+      const api = createHttpClient('http://api.invalid')
+      postsFor(api)
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      let stopReading = false
+      jest.spyOn(api, 'get').mockImplementation(async (_url: string, config?: { params?: unknown }) => {
+        if ((config?.params as { wait?: string } | undefined)?.wait === 'stopped') {
+          stopReading = true
+          await gate
+          return read('stopped', { version: 6, start_pending: false })
+        }
+        return read('paused', { version: 7, start_pending: true, start_timeout_at: TIMEOUT_AT })
+      })
+      const sandbox = createSandbox('sbx', api)
+      const stopping = sandbox.stop({ timeoutSeconds: 10 })
+      for (let i = 0; i < 100 && !stopReading; i++) await new Promise((r) => setTimeout(r, 5))
+      await expect(sandbox.resume({ timeoutSeconds: 0.3 })).rejects.toBeInstanceOf(RequestTimeoutError)
+      expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
+      release()
+      await stopping
+      expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
+    })
+
+    it('keeps its pending start through an older frame the stop\'s wait observes', async () => {
+      const api = createHttpClient('http://api.invalid')
+      postsFor(api)
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      let stopWaiting = false
+      const hub = {
+        closed: false,
+        enabled: true,
+        wait: async (_id: string, predicate: { states: ReadonlySet<string> }, options: { onObserved?: (o: WaitOutcome) => void }) => {
+          if (!predicate.states.has('stopped')) throw new RequestTimeoutError('budget spent', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
+          stopWaiting = true
+          await gate
+          const frame: WaitOutcome = { state: 'stopped', rawState: 'stopped', startPending: false, version: 6 }
+          options.onObserved?.(frame)
+          return frame
+        },
+      } as unknown as WaitHub
+      const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      const stopping = sandbox.stop({ timeoutSeconds: 10 })
+      for (let i = 0; i < 100 && !stopWaiting; i++) await new Promise((r) => setTimeout(r, 5))
+      await expect(sandbox.resume({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+      release()
+      await stopping
+      expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['stopped', true, TIMEOUT_AT])
+    })
+
+    it('a stop with no wake accepted meanwhile still clears what its wait observed', async () => {
+      const api = createHttpClient('http://api.invalid')
+      postsFor(api)
+      jest.spyOn(api, 'get').mockResolvedValue(read('stopped', { version: 12, start_pending: true, start_timeout_at: TIMEOUT_AT }))
+      const sandbox = createSandbox('sbx', api)
+      await sandbox.stop({ timeoutSeconds: 10 })
+      expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
+    })
+  })
+
   it('with the events stream off, a fenced start surfaces a LIMIT_EXCEEDED read at once', async () => {
     const id = 'abc-regiona'
     const api = createHttpClient('http://api.invalid')
