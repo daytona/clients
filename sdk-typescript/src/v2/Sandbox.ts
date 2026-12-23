@@ -1171,14 +1171,23 @@ export class Sandbox {
       this.observed.startTimeoutAt = undefined
     }
     clearPending()
-    // A wake the handle accepts while the stop waits is newer: its fields stay.
+    // A wake accepted after the stop is newer: its fields stay. With both
+    // versions known, only a wake versioned above the stop's is (a late 202
+    // to a wake sent before the stop is not); otherwise any wake the handle
+    // took while the stop waited is.
     const generation = this.wakeGeneration
+    const stopVersion = wakeAccepted(r.data).version
+    const wakeAcceptedSince = (): boolean => {
+      if (this.wakeGeneration === generation) return false
+      if (stopVersion === undefined || this.wakeVersion === undefined) return true
+      return this.wakeVersion > stopVersion
+    }
     try {
       // A 202 with `paused`: the stop cancelled a resume no runner had taken,
       // and the sandbox rests paused.
       await this.waitForState([stopAnswerStatus(r.data) === 'paused' ? 'paused' : 'stopped'], { timeoutSeconds, operation: 'stop' })
     } finally {
-      if (this.wakeGeneration === generation) clearPending()
+      if (!wakeAcceptedSince()) clearPending()
     }
   }
 

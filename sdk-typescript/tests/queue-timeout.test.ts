@@ -638,6 +638,46 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
       expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['stopped', true, TIMEOUT_AT])
     })
 
+    it.each([
+      // The resume's 202 is older than the stop's: a late answer to a wake
+      // the stop cancelled, not a wake accepted after it.
+      ['an older wake\'s late answer', 6, 5, [false, undefined]],
+      ['a newer wake', 6, 7, [true, TIMEOUT_AT]],
+      // Unversioned stop: the count of accepted wakes decides.
+      ['a wake after an unversioned stop', undefined, 5, [true, TIMEOUT_AT]],
+    ] as const)('decides by versions when both are known: %s', async (_kind, stopVersion, wakeVersion, expected) => {
+      const api = createHttpClient('http://api.invalid')
+      jest.spyOn(api, 'post').mockImplementation(async (url: string) => ({
+        data: url.endsWith('/stop')
+          ? { id: 'sbx', status: 'stopping', ...(stopVersion === undefined ? {} : { version: stopVersion }) }
+          : { ...resumed, version: wakeVersion },
+        headers: {},
+      }))
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      let stopWaiting = false
+      const hub = {
+        closed: false,
+        enabled: true,
+        wait: async (_id: string, predicate: { states: ReadonlySet<string> }, options: { onObserved?: (o: WaitOutcome) => void }) => {
+          if (!predicate.states.has('stopped')) throw new RequestTimeoutError('budget spent', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
+          stopWaiting = true
+          await gate
+          // No wake fields: only the stop's own end can clear the pending start.
+          const frame: WaitOutcome = { state: 'stopped', rawState: 'stopped', version: 8 }
+          options.onObserved?.(frame)
+          return frame
+        },
+      } as unknown as WaitHub
+      const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      const stopping = sandbox.stop({ timeoutSeconds: 10 })
+      for (let i = 0; i < 100 && !stopWaiting; i++) await new Promise((r) => setTimeout(r, 5))
+      await expect(sandbox.resume({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+      release()
+      await stopping
+      expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual(expected)
+    })
+
     it('a stop with no wake accepted meanwhile still clears what its wait observed', async () => {
       const api = createHttpClient('http://api.invalid')
       postsFor(api)
