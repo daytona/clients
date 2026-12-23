@@ -59,6 +59,31 @@ jobs:
       - name: Cross-build the release targets
         run: ./hack/build.sh
 
+  windows-file-copy:
+    # The local file names `sandbox cp` and the file link tools derive from
+    # sandbox paths, and the hard links `sandbox cp -r` extracts, follow
+    # Windows rules here; these tests run on Windows only in this job.
+    name: CLI file copy tests (Windows)
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: cli
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+      - name: Extraction and local names
+        run: go test ./internal/toolbox/ -count=1 -v -run 'HardLink|LinksFiles|linksFiles|OpenRegularIn|SingleFileLocalDestination|PlainLocalName|VolumeQualifiedLinkTargets'
+      - name: sandbox cp
+        run: go test ./cmd/ -count=1 -v -run 'TestToolboxCP_(downloadIntoDirectory|recursiveDownloadIntoDirectory|downloadsSingleFile|recursiveDownloadExtractsHardLinks|recursiveDownloadWithoutDirectoryDestinationUsesExactPath)|TestRecursiveDownloadPath'
+      - name: File link commands (PowerShell)
+        run: go test ./internal/mcp/tools/ -count=1 -v -run '^Test(FileCommandRefuses|FileCommandIsOnePowerShellStatement|FileLinkTools)'
+
   mcp-image:
     # The release image's Dockerfile (cli/mcp-image), built from this
     # checkout's CLI as mcp_image.yaml builds it from a release, and run.
