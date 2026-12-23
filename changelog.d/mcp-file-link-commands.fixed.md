@@ -1,6 +1,8 @@
 **MCP file link commands** — `sandbox_upload_url` and `sandbox_download_url`
-return a `curl` command only when the sandbox file name is one plain local
-file name on every client and the name and link hold no single quote or
-control character, so the command is one statement with a local name in the
-current folder in POSIX shells and PowerShell. Otherwise `command` is an empty
-string and `note` says why; use `url` with a local file name you choose.
+return a `curl` command only when the sandbox file name is a plain local file
+name on every client made only of ASCII letters, digits and `.`, `_`, `+`,
+`-`, and the link holds only URL characters. The command is meant for POSIX
+shells and PowerShell (as `curl.exe`, Windows PowerShell 5.1 included), not
+`cmd.exe`. Otherwise `command` is an empty string and `note` says why:
+download `url` to a local file name you choose, or upload by sending your
+file to `url` as the multipart form field `file`.

@@ -24,16 +24,20 @@ import (
 // POSIXQuote emits one literal shell argument, including newlines and substitutions.
 func POSIXQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
-// FileCommand quotes both the POSIX shell and curl's multipart filename grammar.
-// -g keeps curl from reading [ ] { } in the URL as a range pattern. The
-// quoting is also literal in PowerShell, as long as nothing holds `'`. It
-// returns "" when the file name or the URL cannot be given safely on every
-// client: a name that is not one plain local file name under the strictest
-// (Windows) rules, or a name or URL holding a single quote or a control
-// character. The tool result then carries an empty command and a note.
+// FileCommand returns a curl command for one file transfer, or "" when the
+// file name or the link could be read differently by a supported client;
+// the tool result then carries an empty command and a note. The name must be
+// one plain local file name under the strictest (Windows) rules made only of
+// ASCII letters, digits and `.`, `_`, `+`, `-` (commandName), and the link
+// only of URL characters and braces, without `'` (commandURL). Each argument
+// then stays one literal word in POSIX shells and in PowerShell, Windows
+// PowerShell 5.1 included, whose native argument passing neither escapes nor
+// keeps quotes inside an argument, and curl's multipart grammar sees no
+// separator in the name. The command is not meant for cmd.exe. -g keeps curl
+// from reading [ ] { } in the URL as a range pattern.
 func FileCommand(method, remotePath, signedURL string) string {
 	name := path.Base(remotePath)
-	if !clitoolbox.PlainLocalName(name, true) || !commandSafe(name) || !commandSafe(signedURL) {
+	if !commandName(name) || !commandURL(signedURL) {
 		return ""
 	}
 	// A basename beginning with '-' must not become a curl option or stdin.
@@ -41,27 +45,29 @@ func FileCommand(method, remotePath, signedURL string) string {
 		name = "./" + name
 	}
 	if method == http.MethodPost {
-		escaped := strings.NewReplacer("\\", "\\\\", "\"", "\\\"").Replace(name)
-		return "curl -gfsS -F " + POSIXQuote("file=@\""+escaped+"\"") + " " + POSIXQuote(signedURL)
+		return "curl -gfsS -F " + POSIXQuote("file=@"+name) + " " + POSIXQuote(signedURL)
 	}
 	return "curl -gfsSL -o " + POSIXQuote(name) + " " + POSIXQuote(signedURL)
 }
 
 // noCommandNote explains a link returned without a command.
 func noCommandNote(method string) string {
-	const why = "No command: the file name is not a plain local file name on every client, or cannot be quoted for every shell. "
+	const why = "No command: the file name or link holds characters some shell or file system reads differently. "
 	if method == http.MethodPost {
 		return why + "Send a local file you choose to url as the multipart form field file."
 	}
 	return why + "Download url to a local file name you choose."
 }
 
-// commandSafe reports whether value stays one literal single-quoted word in
-// both POSIX shells and PowerShell, which also reads U+2018 to U+201B as
-// single quotes.
-func commandSafe(value string) bool {
-	return !strings.ContainsFunc(value, func(r rune) bool {
-		return r == '\'' || (r >= '\u2018' && r <= '\u201b') || unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+func commandName(name string) bool {
+	return clitoolbox.PlainLocalName(name, true) && !strings.ContainsFunc(name, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._+-", r))
+	})
+}
+
+func commandURL(url string) bool {
+	return url != "" && !strings.ContainsFunc(url, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._~:/?#[]@!$&()*+,;=%{}", r))
 	})
 }
 

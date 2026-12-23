@@ -21,8 +21,8 @@ import (
 )
 
 func TestUploadCommandSurvivesCurlMultipartGrammar(t *testing.T) {
-	// Given: curl must read the exact local file, not interpret separators.
-	name := "-a\";part,with $(x) #.txt"
+	// Given: curl must read the exact local file, even one named like an option.
+	name := "-a+part_with.dots.txt"
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte("fixture contents"), 0600))
 	received := make(chan string, 1)

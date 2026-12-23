@@ -355,7 +355,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Download one file: curl command (PowerShell: curl.exe), or empty command and a note when the name is unsafe (then use url); url also opens in a browser. Archive directories first with sandbox_exec.",
+      "description": "Download one file: curl command for POSIX shells or PowerShell (as curl.exe; not cmd.exe); empty, with a note, when the file name or link is unsafe: then use url. url also opens in a browser. Archive directories first with sandbox_exec.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -508,7 +508,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Upload one file: curl command (PowerShell: curl.exe), or empty command and a note when the name is unsafe (then use url). Needs local shell; without one use sandbox_write_file for text.",
+      "description": "Upload one file: curl command for POSIX shells or PowerShell (as curl.exe; not cmd.exe); empty, with a note, when the file name or link is unsafe: then POST the file to url as form field file. Needs local shell; without one use sandbox_write_file for text.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {

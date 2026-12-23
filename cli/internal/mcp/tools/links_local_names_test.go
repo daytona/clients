@@ -5,9 +5,14 @@ package tools
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,8 +22,9 @@ import (
 	gen "github.com/daytona/clients/cli/gen/api"
 )
 
-// Names a command must never carry: paths on some client, or names that end
-// a single-quoted word in POSIX shells or PowerShell.
+// Names a command must never carry: paths on some client, names Windows does
+// not allow, and names some shell, native argument passing or curl's form
+// grammar reads differently.
 var unsafeCommandNames = []string{
 	`q3\..\..\.git\hooks\pre-commit`,
 	`..\..\.ssh\id_ed25519`,
@@ -27,6 +33,22 @@ var unsafeCommandNames = []string{
 	`x.txt:stream`,
 	`x';Write-Output EXTRA;#.txt`,
 	"x\u2019;Write-Output EXTRA;#.txt",
+	`a b" -o "c`,
+	`a"b`,
+	"a b.txt",
+	"a;type=text.txt",
+	"a,b.txt",
+	"a&b.txt",
+	"a%PATH%b.txt",
+	"a|b.txt",
+	"a^b.txt",
+	"a$b.txt",
+	"a`b.txt",
+	"a*b.txt",
+	"CON",
+	"nul.txt",
+	"r\u00e9sum\u00e9.pdf",
+	"\uff3c..\uff3cx",
 	"..",
 	". .",
 }
@@ -41,7 +63,7 @@ func TestFileCommandRefusesNamesThatAreNotPlainOnEveryClient(t *testing.T) {
 }
 
 func TestFileCommandRefusesURLsThatEndAQuotedWord(t *testing.T) {
-	for _, url := range []string{"https://download.example/a'b", "https://download.example/a\u2018b"} {
+	for _, url := range []string{"https://download.example/a'b", "https://download.example/a\u2018b", `https://download.example/a"b`, "https://download.example/a b", "https://download.example/a\\b", "https://download.example/a^b", ""} {
 		assert.Empty(t, FileCommand(http.MethodGet, "/remote/out.txt", url), url)
 	}
 }
@@ -109,28 +131,105 @@ func TestFileLinkToolsKeepTheCommandForPlainNames(t *testing.T) {
 	assert.NotContains(t, out, "note")
 }
 
-// The returned command is one statement in PowerShell too, whatever the
-// name holds besides the characters FileCommand refuses.
-func TestFileCommandIsOnePowerShellStatement(t *testing.T) {
-	pwsh, err := exec.LookPath("pwsh")
-	if err != nil {
-		t.Skip("pwsh not installed")
+// requiredShellsEnv names the PowerShell executables that must run, so a CI
+// job cannot pass by skipping them.
+const requiredShellsEnv = "DAYTONA_TEST_REQUIRE_SHELLS"
+
+// argvStubEnv makes this test binary print its arguments instead of running
+// the tests: it stands in for curl.exe in TestFileCommandArgumentsInPowerShell.
+const argvStubEnv = "DAYTONA_TEST_PRINT_ARGV"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(argvStubEnv) == "1" {
+		for _, arg := range os.Args[1:] {
+			fmt.Printf("[%s]\n", arg)
+		}
+		os.Exit(0)
 	}
-	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		for _, name := range []string{`x;Write-Output EXTRA;#.txt`, "x\";$(Write-Output EXTRA)`;#.txt", "-x & y | z.txt"} {
-			command := FileCommand(method, "/remote/"+name, "https://download.example/signed?a=1&b=$(x);c")
-			require.NotEmpty(t, command, name)
-			// When: PowerShell parses the command.
-			script := `$e = $null; $a = [System.Management.Automation.Language.Parser]::ParseInput($env:CMD, [ref]$null, [ref]$e); ` +
-				`if ($e.Count) { 'error' } else { $a.EndBlock.Statements.Count; $a.EndBlock.Statements[0].PipelineElements[0].CommandElements | ForEach-Object { $_.Value } }`
-			cmd := exec.CommandContext(t.Context(), pwsh, "-NoProfile", "-NonInteractive", "-Command", script)
-			cmd.Env = append(cmd.Environ(), "CMD="+command)
-			output, err := cmd.Output()
-			require.NoError(t, err)
-			// Then: one statement whose arguments are the name and the URL as given.
-			lines := strings.Split(strings.TrimSpace(strings.ReplaceAll(string(output), "\r\n", "\n")), "\n")
-			require.Equal(t, "1", lines[0], "%s: %s", command, output)
-			require.Equal(t, "https://download.example/signed?a=1&b=$(x);c", lines[len(lines)-1])
+	os.Exit(m.Run())
+}
+
+// argvStub returns a directory holding a curl.exe that prints its arguments.
+func argvStub(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	stub := filepath.Join(dir, "curl.exe")
+	if runtime.GOOS != "windows" {
+		require.NoError(t, os.WriteFile(stub, []byte("#!/bin/sh\nfor a in \"$@\"; do printf '%s\\n' \"[$a]\"; done\n"), 0o700))
+		return dir
+	}
+	self, err := os.Executable()
+	require.NoError(t, err)
+	data, err := os.ReadFile(self)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(stub, data, 0o700))
+	return dir
+}
+
+// psArgv runs command in PowerShell with the curl.exe of stubDir and returns
+// the arguments it received. legacy selects the native argument passing of
+// Windows PowerShell 5.1.
+func psArgv(t *testing.T, shell, stubDir string, legacy bool, command string) []string {
+	t.Helper()
+	mode := "Standard"
+	if legacy {
+		mode = "Legacy"
+	}
+	script := "$PSNativeCommandArgumentPassing = '" + mode + "'; $env:PATH = '" + stubDir + "' + [IO.Path]::PathSeparator + $env:PATH; " +
+		"Invoke-Expression ($env:CMD -replace '^curl ', 'curl.exe ')"
+	cmd := exec.CommandContext(t.Context(), shell, "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.Env = append(cmd.Environ(), "CMD="+command, argvStubEnv+"=1")
+	output, err := cmd.Output()
+	require.NoError(t, err, "%s", output)
+	var args []string
+	for _, line := range strings.Split(strings.TrimSpace(strings.ReplaceAll(string(output), "\r\n", "\n")), "\n") {
+		args = append(args, strings.TrimSuffix(strings.TrimPrefix(line, "["), "]"))
+	}
+	return args
+}
+
+// The returned command passes the name and the link to curl.exe as given in
+// PowerShell, with the native argument passing of PowerShell 7 and of
+// Windows PowerShell 5.1.
+func TestFileCommandArgumentsInPowerShell(t *testing.T) {
+	var shells []string
+	for _, shell := range []string{"pwsh", "powershell"} {
+		// A stand-in that runs nothing (as some emulators ship) is no shell.
+		probe, err := exec.CommandContext(t.Context(), shell, "-NoProfile", "-NonInteractive", "-Command", "Write-Output ok").Output()
+		switch {
+		case err == nil && strings.TrimSpace(string(probe)) == "ok":
+			shells = append(shells, shell)
+		case slices.Contains(strings.Fields(os.Getenv(requiredShellsEnv)), shell):
+			t.Fatalf("%s is required but does not run: %v", shell, err)
+		default:
+			t.Logf("%s is not available; skipped", shell)
+		}
+	}
+	if len(shells) == 0 {
+		t.Skip("no PowerShell available")
+	}
+	url := "https://download.example/signed?a=1&b=$(x);c=[1]{2}!*%20#f"
+	stubDir := argvStub(t)
+	for _, shell := range shells {
+		for _, legacy := range []bool{false, true} {
+			for _, name := range []string{"report.txt", "-x+y_z.tar.gz", "a.b-c"} {
+				for _, method := range []string{http.MethodGet, http.MethodPost} {
+					command := FileCommand(method, "/remote/"+name, url)
+					require.NotEmpty(t, command, name)
+					// When.
+					args := psArgv(t, shell, stubDir, legacy, command)
+					// Then: one call, the name and the link each one argument.
+					local := name
+					if strings.HasPrefix(name, "-") {
+						local = "./" + name
+					}
+					if method == http.MethodGet {
+						require.Equal(t, []string{"-gfsSL", "-o", local, url}, args, "%s legacy=%v %s", shell, legacy, command)
+					} else {
+						require.Equal(t, []string{"-gfsS", "-F", "file=@" + local, url}, args, "%s legacy=%v %s", shell, legacy, command)
+					}
+				}
+			}
 		}
 	}
 }
