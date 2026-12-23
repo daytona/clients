@@ -276,7 +276,9 @@ exits 8; its hint suggests `daytona sandbox start <id>` again, or for a resume
 When the server's acceptance carries a `version`, a resume reads the
 sandbox with holds of at most five seconds and a last unheld read before
 `--timeout`, so a resume that returns to `paused` is seen in time; against an
-older server without `version`, a resume waits with the ordinary long poll. A start that ends without `running` for another reason exits 6. When
+older server without `version`, a resume waits with the ordinary long poll.
+While the server says the start is pending, the sandbox is read a second,
+then every two seconds, apart. A start that ends without `running` for another reason exits 6. When
 `--timeout` runs out first, the command prints
 `sandbox <id> is still waiting to start; it will start when capacity frees up, or run 'daytona sandbox stop <id>' to cancel`
 and exits 8; the start stays queued. `sandbox stop` cancels a pending start,
@@ -1468,7 +1470,10 @@ never prompts:
   on every attempt. `--no-wait` disables retries. Other create commands and
   `restart` do not retry capacity refusals. A refusal the retry gives up on
   is printed with the server's retry hint (its `Retry-After`) when it sent
-  one. `--debug` reports each retry on stderr.
+  one. `--debug` reports each retry on stderr. While a command waits for a
+  sandbox, a read of it that fails with 503, 429 other than `LIMIT_EXCEEDED`,
+  or no response is sent again within `--timeout`, after the same hint or a
+  pause doubling from 1s to 10s; any other failed read ends the wait.
   If a delete has already removed the sandbox, the API's `{"id", "status"}` is
   printed instead; if a create's read fails, `{"id", "name", "status"}` from the
   create's answer is printed with a warning on stderr. No lifecycle

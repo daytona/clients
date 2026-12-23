@@ -17,6 +17,7 @@ import (
 	apiinternal "github.com/daytona/clients/cli/internal/api"
 	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/daytona/clients/cli/internal/mgmt"
+	"github.com/daytona/clients/cli/internal/workload"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -95,7 +96,16 @@ func TestSandboxWake_rejectsQueueTimeout_beforeAnyRequest(t *testing.T) {
 	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
 }
 
+// fastPendingPolls shortens the spacing of reads while a wake is pending.
+func fastPendingPolls(t *testing.T) {
+	t.Helper()
+	saved := workload.PendingPollIntervals
+	workload.PendingPollIntervals = []time.Duration{10 * time.Millisecond}
+	t.Cleanup(func() { workload.PendingPollIntervals = saved })
+}
+
 func TestSandboxWake_ignoresReadsOlderThanTheFence(t *testing.T) {
+	fastPendingPolls(t)
 	for _, verb := range []string{"start", "resume", "restart"} {
 		t.Run(verb, func(t *testing.T) {
 			// Given: a stale read with the previous attempt's queue timeout,

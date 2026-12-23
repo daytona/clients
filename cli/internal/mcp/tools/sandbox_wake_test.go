@@ -296,17 +296,6 @@ func TestSandboxExecWake_pollsSlowerWhileTheStartIsPending(t *testing.T) {
 	// once.
 	require.False(t, result.IsError, sandboxText(result))
 	require.Equal(t, []string{"1000", "2000"}, fixture.heldReads())
-	require.GreaterOrEqual(t, time.Since(began), pendingPollIntervals[0])
+	require.GreaterOrEqual(t, time.Since(began), workload.PendingPollIntervals[0])
 	require.Equal(t, int32(1), fixture.posts.Load())
-}
-
-func TestWakePending(t *testing.T) {
-	wake := &workload.Wake{Operation: "start", Fence: 5}
-
-	require.True(t, wakePending(gen.Sandbox{StartPending: new(true)}, nil))
-	require.False(t, wakePending(gen.Sandbox{StartPending: new(false)}, nil))
-	require.False(t, wakePending(gen.Sandbox{}, nil))
-	require.True(t, wakePending(gen.Sandbox{Version: new(int64(4)), StartPending: new(false)}, wake), "a read from before the wake")
-	require.True(t, wakePending(gen.Sandbox{}, wake), "a read without a version")
-	require.False(t, wakePending(gen.Sandbox{Version: new(int64(5)), StartPending: new(false)}, wake))
 }

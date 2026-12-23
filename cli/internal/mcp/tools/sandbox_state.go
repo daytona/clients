@@ -112,8 +112,8 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			// While a start or resume waits in the queue, reads come every
 			// second or two: a long hold would end only when the wake does.
 			cadence := pollInterval
-			if wakePending(detail, wake) {
-				cadence = pendingPollIntervals[min(pendingReads, len(pendingPollIntervals)-1)]
+			if workload.WakePending(detail, wake) {
+				cadence = workload.PendingPollIntervals[min(pendingReads, len(workload.PendingPollIntervals)-1)]
 				pendingReads++
 				if query != nil {
 					held, _ := strconv.ParseInt(query.Get("timeout_ms"), 10, 64)
@@ -160,19 +160,6 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 		}
 	})
 }
-
-// wakePending reports whether the start or resume may still be waiting: the
-// last read says so, or no read at or after the fence has said otherwise.
-func wakePending(detail gen.Sandbox, wake *workload.Wake) bool {
-	if detail.StartPending != nil && *detail.StartPending {
-		return true
-	}
-	return wake != nil && (detail.Version == nil || *detail.Version < wake.Fence)
-}
-
-// pendingPollIntervals space the reads while a start or resume waits in the
-// queue, which can take far longer than a boot.
-var pendingPollIntervals = []time.Duration{time.Second, 2 * time.Second}
 
 // resumeQuery is the read of a fenced resume. The server does not release a
 // wait for running when a resume settles back to paused, so holds stay short

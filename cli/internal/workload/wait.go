@@ -88,6 +88,25 @@ func ParseWake(operation string, body []byte) *Wake {
 	return wake
 }
 
+// PendingPollIntervals space the reads while a start or resume waits in the
+// queue, which can take far longer than a boot: a second, then two.
+var PendingPollIntervals = []time.Duration{time.Second, 2 * time.Second}
+
+// WakePending reports whether the start or resume may still be waiting: the
+// last read says so, or no read at or after the fence has said otherwise.
+func WakePending(detail gen.Sandbox, wake *Wake) bool {
+	if detail.StartPending != nil && *detail.StartPending {
+		return true
+	}
+	return wake != nil && (detail.Version == nil || *detail.Version < wake.Fence)
+}
+
+// transientReadBackoff paces the reads sent again after a transient failure
+// the server gave no retry hint for: 1 s doubling to 10 s.
+func transientReadBackoff(failures int) time.Duration {
+	return min(time.Second<<min(failures-1, 4), 10*time.Second)
+}
+
 // wakeObserved applies the wake rule to one fenced observation. handled is
 // false when the observation does not settle anything the rule decides, and
 // the operation's own rules apply.
@@ -182,9 +201,30 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 		// Disk preparation can return stopped immediately instead of long-polling.
 		interval = time.Second
 	}
+	// While a fenced start or resume waits in the queue (a day by default),
+	// reads come every second or two, counted from when each was sent: the
+	// server answers a read at stopped at once.
+	var readStarted time.Time
+	pendingReads := 0
+	pacing := wait.Pacing[api.Raw[gen.Sandbox]]{
+		Next: func(raw api.Raw[gen.Sandbox], _ int) time.Duration {
+			if options.Wake == nil || !WakePending(raw.V, options.Wake) {
+				return interval
+			}
+			cadence := PendingPollIntervals[min(pendingReads, len(PendingPollIntervals)-1)]
+			pendingReads++
+			return max(interval, cadence-time.Since(readStarted))
+		},
+		// A rate limit, a 503 or a lost connection does not end the wait:
+		// the read is sent again within --timeout.
+		Transient: func(err error, failures int) (time.Duration, bool) {
+			return api.TransientRead(err, transientReadBackoff(failures))
+		},
+	}
 	var requestErr error
-	final, err := wait.Until(ctx, options.Timeout, interval,
+	final, err := wait.UntilPaced(ctx, options.Timeout, pacing,
 		func(ctx context.Context, remaining time.Duration) (api.Raw[gen.Sandbox], error) {
+			readStarted = time.Now()
 			var detail api.Raw[gen.Sandbox]
 			query := url.Values{
 				queryKey:     {options.Target},

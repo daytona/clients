@@ -25,11 +25,31 @@ func Until[T any](ctx context.Context, timeout, interval time.Duration, get func
 // long-poll, where a minutes-long operation should not be polled at a
 // sub-second cadence for its whole life (e.g. 2s, 5s, 10s, 10s, …).
 func UntilBackoff[T any](ctx context.Context, timeout time.Duration, schedule []time.Duration, get func(ctx context.Context, remaining time.Duration) (T, error), done func(T) (bool, error), progress func(T)) (T, error) {
-	var zero T
 	if len(schedule) == 0 {
 		schedule = []time.Duration{time.Second}
 	}
-	attempt := 0
+	next := func(_ T, attempt int) time.Duration {
+		return schedule[min(attempt, len(schedule)-1)]
+	}
+	return UntilPaced(ctx, timeout, Pacing[T]{Next: next}, get, done, progress)
+}
+
+// Pacing spaces the reads of UntilPaced.
+type Pacing[T any] struct {
+	// Next is the pause after the attempt-th read (from 0) that did not end
+	// the wait, given what it read.
+	Next func(status T, attempt int) time.Duration
+	// Transient reports whether a failed read is sent again within the
+	// timeout, and the pause before it; failures counts the failed reads in
+	// a row (from 1). Nil: every failed read ends the wait.
+	Transient func(err error, failures int) (time.Duration, bool)
+}
+
+// UntilPaced is Until with the pause after each read chosen by pacing, and
+// failed reads it deems transient sent again while the timeout allows.
+func UntilPaced[T any](ctx context.Context, timeout time.Duration, pacing Pacing[T], get func(ctx context.Context, remaining time.Duration) (T, error), done func(T) (bool, error), progress func(T)) (T, error) {
+	var zero, last T
+	attempt, failures := 0, 0
 	deadline := time.Now().Add(timeout)
 	for {
 		remaining := time.Until(deadline)
@@ -43,39 +63,52 @@ func UntilBackoff[T any](ctx context.Context, timeout time.Duration, schedule []
 		if getterTimedOut {
 			return zero, timeoutError(timeout)
 		}
+		var sleep time.Duration
 		if err != nil {
-			return zero, err
-		}
-		if time.Until(deadline) <= 0 {
-			return s, timeoutError(timeout)
-		}
-		ok, err := done(s)
-		if err != nil {
-			return s, err
-		}
-		if ok {
-			return s, nil
-		}
-		if progress != nil {
-			progress(s)
-		}
-		remaining = time.Until(deadline)
-		if remaining <= 0 {
-			return s, timeoutError(timeout)
-		}
-		sleep := schedule[len(schedule)-1]
-		if attempt < len(schedule) {
-			sleep = schedule[attempt]
-		}
-		attempt++
-		if sleep > remaining {
-			sleep = remaining
+			failures++
+			retry, transient := time.Duration(0), false
+			if pacing.Transient != nil && ctx.Err() == nil {
+				retry, transient = pacing.Transient(err, failures)
+			}
+			if !transient {
+				return zero, err
+			}
+			remaining = time.Until(deadline)
+			if remaining <= 0 || retry >= remaining {
+				return zero, timeoutError(timeout)
+			}
+			sleep = retry
+		} else {
+			failures = 0
+			last = s
+			if time.Until(deadline) <= 0 {
+				return s, timeoutError(timeout)
+			}
+			ok, err := done(s)
+			if err != nil {
+				return s, err
+			}
+			if ok {
+				return s, nil
+			}
+			if progress != nil {
+				progress(s)
+			}
+			remaining = time.Until(deadline)
+			if remaining <= 0 {
+				return s, timeoutError(timeout)
+			}
+			sleep = pacing.Next(s, attempt)
+			attempt++
+			if sleep > remaining {
+				sleep = remaining
+			}
 		}
 		timer := time.NewTimer(sleep)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return s, cerr.New(cerr.ExitInterrupted, "interrupted")
+			return last, cerr.New(cerr.ExitInterrupted, "interrupted")
 		case <-timer.C:
 		}
 	}
