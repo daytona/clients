@@ -4285,6 +4285,55 @@ async def test_the_final_checks_read_outlives_the_sockets_fallback(mode: str) ->
 
 
 @pytest.mark.anyio
+async def test_a_fenced_final_checks_plain_fallback_is_still_one_read() -> None:
+    # The final check's one batch-wait answers a fenced wake with an item
+    # without start_pending (an older server): its plain fallback is one read,
+    # and the socket, still deciding, takes the wait back.
+    fc = FakeConnector()
+    ws = fc.prepare()
+    hub = WaitHub(_API_URL, _API_KEY, config=SandboxEventsConfig(enabled=True), connector=fc)
+    hub._final_check_reserve_s = 0
+    hub._batch_min_interval_s = 0.02
+    predicate = _TargetPredicate(
+        states=frozenset({"started"}), terminal_states=frozenset({"error"}), wake_version=5
+    )
+    paths: List[str] = []
+
+    class Reader:
+        async def send(self, spec: RequestSpec) -> Dict[str, object]:
+            if spec.on_send is not None:
+                spec.on_send()
+            paths.append(spec.path)
+            if spec.path == "/sandboxes/batch-wait":
+                return {"sandboxes": [{**_sandbox_detail_payload("abc-region-a", "stopped"), "version": 6}]}
+            return {**_sandbox_detail_payload("abc-region-a", "stopped"), "version": 6, "start_pending": True}
+
+    task: Optional[asyncio.Task[WaitOutcome]] = None
+    try:
+        with respx.mock(assert_all_called=False) as router:
+            router.post(url__regex=r"/events/[^/]+/ticket$").mock(side_effect=lambda _r: _ticket())
+            task = asyncio.create_task(hub.wait("abc-region-a", predicate, timeout=60, reader=Reader()))  # type: ignore[arg-type]
+            await _until(lambda: sum(map(len, _subscribed(ws))) >= 1)
+            ws.inject(
+                {"type": "snapshot", "id": "abc-region-a", "status": "stopped", "version": 6, "start_pending": True}
+            )
+            sock = next(iter(hub._sockets.values()))
+            await _until(lambda: not sock.reading)
+            waiter = hub._waiters["abc-region-a"][0]
+            hub._read_waiter(waiter, once=True)
+            await _until(lambda: len(paths) == 2)
+            await asyncio.sleep(0.3)
+        assert paths == ["/sandboxes/batch-wait", "/sandboxes/abc-region-a"]
+        assert waiter.read_slot is None and not waiter.read_once
+        assert not task.done()
+    finally:
+        if task is not None:
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        await hub._close_hub()
+
+
+@pytest.mark.anyio
 async def test_a_confirming_batch_whose_ids_pass_the_byte_limit_is_split(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

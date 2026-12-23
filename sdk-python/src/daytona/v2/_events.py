@@ -2336,8 +2336,11 @@ class WaitHub:
                 if not slot.key[3] and _needs_plain_read(waiter, _read_outcome(detail)):
                     # An item without the wake's fields (an older server, or
                     # version 0): the wake is read plainly from now on, at once.
+                    # The final check's one read stays one.
                     waiter.plain_reads = True
+                    read_once = waiter.read_once
                     self._stop_reading(waiter)
+                    waiter.read_once = read_once
                     self._place(waiter, None)
                     changed = True
                     continue
