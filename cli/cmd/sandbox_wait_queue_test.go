@@ -35,6 +35,13 @@ func queuedDetail(t *testing.T, status string, version int, extra map[string]any
 	return string(body)
 }
 
+// runCLIAllRequests is runCLI for a command expected to fail: it also checks
+// that every expected request was made.
+func runCLIAllRequests(t *testing.T, args []string, expected []expectedRequest) (string, string, error) {
+	t.Helper()
+	return runCLIWithOptions(t, runCLIOptions{output: "json", allRequestsOnError: true}, args, expected)
+}
+
 func TestSandboxWait_runningWaitsForAStartPendingInTheQueue(t *testing.T) {
 	// Given a start accepted elsewhere (`sandbox start --no-wait`) that waits
 	// in the queue, then runs.
@@ -87,7 +94,7 @@ func TestSandboxWait_runningStillConflictsOnAStopWithNothingPending(t *testing.T
 	stopping := queuedDetail(t, "stopping", 5, map[string]any{"start_pending": false})
 	path := "/sandboxes/" + queuedSandboxID
 	// When
-	_, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+	_, _, err := runCLIAllRequests(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
 		{method: http.MethodGet, path: path, status: 200, response: stopping},
 		{method: http.MethodGet, path: path, status: 200, response: stopping},
 	})
@@ -103,7 +110,7 @@ func TestSandboxWait_runningEndsOnAQueueTimeoutWithExitCode8(t *testing.T) {
 			timedOut := queuedDetail(t, status, 7, map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"})
 			path := "/sandboxes/" + queuedSandboxID
 			// When
-			_, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+			_, _, err := runCLIAllRequests(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
 				{method: http.MethodGet, path: path, status: 200, response: timedOut},
 			})
 			// Then the lookup's read decides: no wait=running read is held on
@@ -156,7 +163,7 @@ func TestSandboxWait_runningStillConflictsOnASandboxAtRest(t *testing.T) {
 	stopped := queuedDetail(t, "stopped", 7, map[string]any{"start_pending": false})
 	path := "/sandboxes/" + queuedSandboxID
 	// When
-	_, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+	_, _, err := runCLIAllRequests(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
 		{method: http.MethodGet, path: path, status: 200, response: stopped},
 		{method: http.MethodGet, path: path, status: 200, response: stopped},
 	})
@@ -193,7 +200,7 @@ func TestSandboxWait_boundsARegionLookupByItsTimeout(t *testing.T) {
 	}
 	started := time.Now()
 	// When
-	_, _, err := runCLI(t, []string{"sandbox", "wait", regionalSandboxID, "--for", "running", "--timeout", "300ms"}, []expectedRequest{
+	_, _, err := runCLIAllRequests(t, []string{"sandbox", "wait", regionalSandboxID, "--for", "running", "--timeout", "300ms"}, []expectedRequest{
 		{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture(), check: hang},
 	})
 	// Then the lookup ended at --timeout, as a timeout.
@@ -225,7 +232,7 @@ func TestSandboxWait_runningReportsACreateTimeout(t *testing.T) {
 			failed := queuedDetail(t, "failed", 4, map[string]any{"error": reason})
 			path := "/sandboxes/" + queuedSandboxID
 			// When
-			_, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+			_, _, err := runCLIAllRequests(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
 				{method: http.MethodGet, path: path, status: 200, response: failed},
 				{method: http.MethodGet, path: path, status: 200, response: failed},
 			})
