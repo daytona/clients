@@ -172,7 +172,8 @@ func (o *waitObserver) firstRuling(ctx context.Context, event stateObservation) 
 // withReportWake is a confirming read of a fenced wake, judged with the wake
 // fields of the report it confirms when it shows the report's status at its
 // exact version but omits them (a batch-wait item carries none): it confirms
-// the report rather than refuting it. A read at another version may be
+// the report rather than refuting it. A last_error the read sent, null
+// included, is its own. A read at another version may be
 // another start, so it keeps only what it carries.
 func withReportWake(read, report stateObservation) stateObservation {
 	if read.RawState != report.RawState || !read.Wake.versionKnown || !report.Wake.versionKnown ||
@@ -182,7 +183,7 @@ func withReportWake(read, report stateObservation) stateObservation {
 	if read.Wake.startPending == nil {
 		read.Wake.startPending = report.Wake.startPending
 	}
-	if read.Wake.lastError == "" {
+	if !read.Wake.lastErrorSent {
 		read.Wake.lastError, read.Wake.lastErrorSent = report.Wake.lastError, report.Wake.lastErrorSent
 	}
 	if read.Wake.cause == "" {

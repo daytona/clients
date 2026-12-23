@@ -285,4 +285,7 @@ func TestWithReportWake_keepsTheReportsFieldsOnlyAtItsStatusAndVersion(t *testin
 	own := sparse("stopped", 12, true)
 	own.Wake.startPending = &pending
 	require.True(t, *withReportWake(own, report).Wake.startPending)
+	cleared := sparse("stopped", 12, true)
+	cleared.Wake.lastErrorSent = true
+	require.Empty(t, withReportWake(cleared, report).Wake.lastError)
 }
