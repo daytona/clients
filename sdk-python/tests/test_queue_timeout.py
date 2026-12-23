@@ -674,6 +674,21 @@ async def test_a_stop_that_cancelled_a_pending_resume_waits_for_paused() -> None
     assert sandbox.start_pending is False
 
 
+@pytest.mark.parametrize("accepted", ["stopping", "paused"])
+async def test_an_accepted_stop_whose_wait_times_out_still_clears_the_pending_start(accepted: str) -> None:
+    # Given a start waiting for capacity, and a stop whose wait sees only a
+    # lagging frame that still says the start is pending.
+    api = _Api({"id": "sbx", "status": accepted})
+    hub = _ScriptedHub(_frame("assigned", 11, start_pending=True))
+    sandbox = _sandbox(api, hub, state="starting")
+    sandbox._update(start_pending=True, start_timeout_at=datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc))
+
+    with pytest.raises(RequestTimeoutError):
+        await sandbox.stop(timeout=30)
+
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+
+
 async def test_a_macos_read_after_the_target_is_fenced() -> None:
     # The read that follows a started event is from before the start: ignored.
     api = _Api(

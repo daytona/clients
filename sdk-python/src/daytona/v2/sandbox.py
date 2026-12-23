@@ -1921,13 +1921,15 @@ class AsyncSandbox:
         # A stop that cancelled a resume still waiting for capacity lands the
         # sandbox back where it rested: `paused`, its memory kept.
         landed: SandboxState = "paused" if _accepted_status(accepted) == "paused" else "stopped"
-        if landed == "paused":
-            self._update(start_pending=False, start_timeout_at=None)
+        # An accepted stop cancels any start still waiting for capacity,
+        # whether or not its wait then completes.
+        self._update(start_pending=False, start_timeout_at=None)
         try:
             await self._wait_for_state([landed], timeout=timeout)
-            self._update(start_pending=False, start_timeout_at=None)
         except SandboxTerminalStateError as error:
             raise _with_operation(self.id, error, "stop") from error.__cause__
+        finally:
+            self._update(start_pending=False, start_timeout_at=None)
 
     async def pause(self, *, timeout: float = 60) -> None:
         """Pause the sandbox with its memory and wait until it is ``paused``.
