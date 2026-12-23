@@ -514,7 +514,7 @@ async def test_the_polling_wait_applies_the_rule_too() -> None:
 
 @pytest.mark.parametrize("verb", ["start", "resume", "restart"])
 async def test_the_queue_timeout_is_sent_only_when_passed(verb: str) -> None:
-    api = _Api({"id": "sbx", "status": "assigned", "version": 0})
+    api = _Api({"id": "sbx", "status": "assigned", "version": 1})
     sandbox = _sandbox(api, _ScriptedHub(_frame("running", 1)))
 
     await getattr(sandbox, verb)(timeout=30)
