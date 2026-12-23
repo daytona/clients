@@ -1055,6 +1055,7 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
         const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
         const stopping = sandbox.stop({ timeoutSeconds: 10 })
         for (let i = 0; i < 100 && !batchAsked; i++) await new Promise((r) => setTimeout(r, 5))
+        expect(batchAsked).toBe(true)
         await sandbox.refreshData()
         expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
         release()
