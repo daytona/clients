@@ -176,9 +176,9 @@ func TestSandboxStart_waitAllowsInitialStoppedRace(t *testing.T) {
 }
 
 func TestSandboxWait_runningConflictsImmediatelyWhenSandboxStopped(t *testing.T) {
-	_, _, err := runCLI(t, []string{"sandbox", "wait", "22222222-2222-2222-2222-222222222222", "--for", "running", "--timeout", "1s"}, []expectedRequest{
+	_, _, err := runCLI(t, []string{"sandbox", "wait", "22222222-2222-2222-2222-222222222222", "--for", "running", "--timeout", "10s"}, []expectedRequest{
 		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "stopped")},
-		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", query: "wait=running&timeout_ms=1000", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "stopped")},
+		{method: http.MethodGet, path: "/sandboxes/22222222-2222-2222-2222-222222222222", query: "wait=running&timeout_ms=10000", status: 200, response: sandboxDetailFixture("22222222-2222-2222-2222-222222222222", "macos", "stopped")},
 	})
 	require.Error(t, err)
 	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))

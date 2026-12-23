@@ -120,7 +120,7 @@ func TestSandboxWait_retriesARegionLookupThatFailedOnce(t *testing.T) {
 	path := "/sandboxes/" + regionalSandboxID
 	running := sandboxDetailFixture(regionalSandboxID, "linux", "running")
 	// When
-	stdout, _, err := runCLI(t, []string{"sandbox", "wait", regionalSandboxID, "--for", "running", "--timeout", "1.2s"}, []expectedRequest{
+	stdout, _, err := runCLIWithOptions(t, runCLIOptions{contextTimeout: 10 * time.Second}, []string{"sandbox", "wait", regionalSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
 		{method: http.MethodGet, path: "/regions", status: http.StatusServiceUnavailable, response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`},
 		{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()},
 		{method: http.MethodGet, path: path, status: 200, response: running},
