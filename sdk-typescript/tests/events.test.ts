@@ -219,6 +219,8 @@ function makeHub(
       staleSlowAfterMs?: number
       staleSweepTickMs?: number
       staleSweepMaxIds?: number
+      confirmRereadMs?: readonly number[]
+      confirmRereadMaxMs?: number
     }
   } = {},
 ): WaitHub {
@@ -2238,13 +2240,15 @@ describe('protocol fixture parity', () => {
 
     test.each([
       // The batch answers while the fenced wait has joined: the resumes take it.
-      ['in flight', true, 'stopped'],
+      ['answered in flight', true, 'stopped'],
       // The batch answered before the fenced wait joined, refuting the report
       // for the resumes, whose re-reads go on: the answer is stored.
       ['stored', false, 'starting'],
-    ])('a fenced wait that joins a report a batch-wait confirms (%s) gets its own plain read', async (_kind, inFlight, batchStatus) => {
+    ] as const)('a fenced wait that joins a report a batch-wait confirms (%s) gets its own plain read', async (_kind, inFlight, batch) => {
       // Batch-wait items carry no wake fields: a fenced start that joins the
-      // report takes none of that answer, and does not wait for the 2 s re-read.
+      // report takes none of that answer. The re-reads are pushed
+      // out past the start's budget and the final check is off, so only an
+      // immediate plain read can decide the start.
       const other = 'def-regiona'
       const reportError = String(frame()['error'])
       let answerBatch: () => void = () => undefined
@@ -2253,17 +2257,17 @@ describe('protocol fixture parity', () => {
       ;(api.get as jest.Mock).mockImplementation(async (url: string) => {
         if (url === '/sandboxes/batch-wait') {
           await batchAnswered
-          return { data: { sandboxes: [SANDBOX_ID, other].map((id) => ({ ...sandboxDetail(id, batchStatus), version: 8, error: reportError })) }, headers: {} }
+          return { data: { sandboxes: [SANDBOX_ID, other].map((id) => ({ ...sandboxDetail(id, batch), version: 8, error: reportError })) }, headers: {} }
         }
         const id = decodeURIComponent(url.split('/').pop() ?? '')
         return { data: { ...sandboxDetail(id, 'stopped'), version: 9, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: reportError }, headers: {} }
       })
       const calls = (): string[] => (api.get as jest.Mock).mock.calls.map(([url]) => String(url))
       const fc = makeFakeConnector()
-      const hub = makeHub(fc, { api })
+      const hub = makeHub(fc, { api, timings: { confirmRereadMs: [600_000], confirmRereadMaxMs: 600_000, finalCheckReserveMs: 0 } })
       const ws = fc.prepare()
       const resume = targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['stopped', 'destroying', 'destroyed', 'error']))
-      const resumes = [SANDBOX_ID, other].map((id) => hub.wait(id, resume, { timeout: 10_000 }).then(() => undefined, (e: unknown) => e))
+      const resumes = [SANDBOX_ID, other].map((id) => hub.wait(id, resume, { timeout: 30_000 }).then(() => undefined, (e: unknown) => e))
       await drain()
       for (const id of [SANDBOX_ID, other]) ws.inject(frame({ id, version: 7 }))
       await waitUntil(() => calls().includes('/sandboxes/batch-wait'))
@@ -2271,15 +2275,13 @@ describe('protocol fixture parity', () => {
         answerBatch()
         await drain()
       }
-      const began = Date.now()
-      const start = hub.wait(SANDBOX_ID, fenced(5), { timeout: 3_000 }).then(() => undefined, (e: unknown) => e)
+      const start = hub.wait(SANDBOX_ID, fenced(5), { timeout: 2_000 }).then((o) => o, (e: unknown) => e)
       await drain()
       ws.inject(frame({ version: 7 }))
       await drain()
       answerBatch()
-      const error = await start
-      expect(error).toBeInstanceOf(QueueTimeoutError)
-      expect(Date.now() - began).toBeLessThan(1_500)
+      const result = await start
+      expect(result).toBeInstanceOf(QueueTimeoutError)
       expect(calls()).toEqual(['/sandboxes/batch-wait', `/sandboxes/${SANDBOX_ID}`])
       await hub.detach()
       await Promise.all(resumes)
