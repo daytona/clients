@@ -17,7 +17,7 @@ options:
     shorthand: c
     default_value: '[]'
     usage: |
-      Files or directories to include in the build context (can be specified multiple times)
+      Files or directories to include in the build context (can be specified multiple times). Files excluded by <Dockerfile>.dockerignore, or when it does not exist by the .dockerignore next to the Dockerfile, are not uploaded. A directory's own .dockerignore also applies to it, except the context root's when <Dockerfile>.dockerignore replaces it
   - name: cpu
     default_value: '0'
     usage: CPU cores allocated to the sandbox

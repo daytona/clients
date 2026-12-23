@@ -198,3 +198,96 @@ func TestProcessContextPathsMatchesSourcesByTheirOnDiskSpelling(t *testing.T) {
 	}
 	assertKept(t, uploadContext(t, dir, []string{filepath.Join(dir, "APP.py")}), "kept app")
 }
+
+// Earlier versions skipped a directory matched by name at any depth with everything below it,
+// whatever "!" rules the file held.
+func TestProcessContextPathsKeepsSkippingDirectoriesEarlierVersionsSkipped(t *testing.T) {
+	cases := []struct {
+		name   string
+		files  map[string]string
+		source string
+	}{
+		{"root file with a wildcard exception", map[string]string{
+			".dockerignore":              "node_modules\n!*.md\n",
+			"src/node_modules/m/main.js": "EXCLUDED module",
+			"README.md":                  "kept readme",
+		}, "."},
+		{"root file with an any-depth exception", map[string]string{
+			".dockerignore":              "build\nnode_modules\n!**/README.md\n",
+			"src/build/out.o":            "EXCLUDED object",
+			"src/node_modules/m/main.js": "EXCLUDED module",
+			"README.md":                  "kept readme",
+		}, "."},
+		{"own file with a wildcard exception", map[string]string{
+			"src/.dockerignore":              "node_modules\n!*.md\n",
+			"src/lib/node_modules/m/main.js": "EXCLUDED module",
+			"src/README.md":                  "kept readme",
+		}, "src"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			tc.files["Dockerfile"] = "FROM alpine\n"
+			writeTree(t, dir, tc.files)
+			t.Chdir(t.TempDir())
+
+			entries := uploadContext(t, dir, []string{filepath.Join(dir, tc.source)})
+			assertNothingExcluded(t, entries)
+			assertKept(t, entries, "kept readme")
+		})
+	}
+}
+
+func TestProcessContextPathsSkipsAnExcludedDirectoryThatCannotBeListed(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("directory permissions are not enforced")
+	}
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"Dockerfile":    "FROM alpine\n",
+		".dockerignore": "data\n",
+		"data/db.bin":   "EXCLUDED data",
+		"app.py":        "kept app",
+	})
+	if err := os.Chmod(filepath.Join(dir, "data"), 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "data"), 0o755) })
+	t.Chdir(t.TempDir())
+
+	assertKept(t, uploadContext(t, dir, []string{dir}), "kept app")
+}
+
+func TestProcessContextPathsMatchesSourcesWhoseLinksSpellTheContextInAnotherCase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks requires elevated privileges on Windows")
+	}
+	base := caseInsensitiveDir(t)
+	dir := filepath.Join(base, "Proj")
+	writeTree(t, dir, map[string]string{
+		"Dockerfile":        "FROM alpine\n",
+		".dockerignore":     ".env\nsecrets/\n",
+		".env":              "EXCLUDED env",
+		"secrets/token.txt": "EXCLUDED token",
+		"app.py":            "kept app",
+	})
+	for link, target := range map[string]string{
+		"rel_upper": "../PROJ/secrets",
+		"abs_alias": filepath.Join(base, "PROJ"),
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(t.TempDir())
+
+	for _, contextDir := range []string{dir, filepath.Join(base, "proj")} {
+		for _, source := range []string{"rel_upper/token.txt", "abs_alias/.env", "abs_alias/secrets"} {
+			path := filepath.Join(contextDir, filepath.FromSlash(source))
+			if entries := uploadContext(t, contextDir, []string{path}); len(entries) != 0 {
+				t.Errorf("context %s, source %s uploaded %v", contextDir, source, entries)
+			}
+		}
+		assertKept(t, uploadContext(t, contextDir, []string{filepath.Join(contextDir, "abs_alias", "app.py")}), "kept app")
+	}
+}

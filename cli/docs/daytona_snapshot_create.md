@@ -9,7 +9,7 @@ daytona snapshot create [SNAPSHOT] [flags]
 ### Options
 
 ```
-  -c, --context stringArray   Files or directories to include in the build context (can be specified multiple times). If not provided, context will be automatically determined from COPY/ADD commands in the Dockerfile
+  -c, --context stringArray   Files or directories to include in the build context (can be specified multiple times). If not provided, context will be automatically determined from COPY/ADD commands in the Dockerfile. Files excluded by <Dockerfile>.dockerignore, or when it does not exist by the .dockerignore next to the Dockerfile, are not uploaded. A directory's own .dockerignore also applies to it, except the context root's when <Dockerfile>.dockerignore replaces it
       --cpu int32             CPU cores that will be allocated to the underlying sandboxes (default: 1)
       --disk int32            Disk space that will be allocated to the underlying sandboxes in GB (default: 3)
   -f, --dockerfile string     Path to Dockerfile to build

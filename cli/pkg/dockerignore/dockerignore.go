@@ -20,6 +20,7 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // FileName is the name of the ignore file at the root of a build context.
@@ -330,14 +331,40 @@ func (r *Rules) Relative(localPath string) (string, bool) {
 
 func relativeTo(absolute, root string) (string, bool) {
 	relative, err := filepath.Rel(root, absolute)
+	if err != nil || isOutside(filepath.ToSlash(relative)) {
+		// On a case-insensitive file system the two can name the same directory in different
+		// cases, for example through a link whose target spells the context in another case.
+		var found bool
+		if relative, found = relativeBySameFile(absolute, root); !found {
+			return "", false
+		}
+	}
+	return onDiskRelative(root, filepath.ToSlash(relative)), true
+}
+
+func isOutside(relative string) bool {
+	return relative == ".." || strings.HasPrefix(relative, "../")
+}
+
+// relativeBySameFile finds root among absolute and its parent directories by file identity, and
+// returns absolute relative to it. absolute itself is not followed if it is a link.
+func relativeBySameFile(absolute, root string) (string, bool) {
+	rootInfo, err := os.Stat(root)
 	if err != nil {
 		return "", false
 	}
-	relative = filepath.ToSlash(relative)
-	if relative == ".." || strings.HasPrefix(relative, "../") {
-		return "", false
+	if info, err := os.Lstat(absolute); err == nil && os.SameFile(info, rootInfo) {
+		return ".", true
 	}
-	return onDiskRelative(root, relative), true
+	for dir := filepath.Dir(absolute); ; dir = filepath.Dir(dir) {
+		if info, err := os.Stat(dir); err == nil && os.SameFile(info, rootInfo) {
+			relative, err := filepath.Rel(dir, absolute)
+			return relative, err == nil
+		}
+		if filepath.Dir(dir) == dir {
+			return "", false
+		}
+	}
 }
 
 // match matches a context-relative path the way BuildKit does while it walks the context.
@@ -554,11 +581,12 @@ func legacyLines(content string) []string {
 }
 
 // legacyExcludes reports whether earlier CLI versions left out an entry, given relative to the
-// directory the ignore file sits in. Those versions read a "!" rule as a plain name, so an entry
-// that a "!" rule of the same file names, itself or through a parent directory, and that Docker's
-// rules keep, is not counted: the file asks for it explicitly.
+// directory the ignore file sits in. Those versions skipped a directory they matched together with
+// everything below it, so an entry below such a directory is left out too. They read a "!" rule as
+// a plain name, so an entry that a "!" rule of the same file names, itself or through a parent
+// directory, and that Docker's rules keep, is not counted: the file asks for it explicitly.
 func (r *Rules) legacyExcludes(relative string) bool {
-	if r == nil || relative == "." || !legacyMatch(relative, r.legacy) {
+	if r == nil || relative == "." || !legacyMatchesPathOrParent(relative, r.legacy) {
 		return false
 	}
 	if r.Excludes(relative) {
@@ -572,6 +600,15 @@ func (r *Rules) legacyExcludes(relative string) bool {
 		}
 	}
 	return true
+}
+
+func legacyMatchesPathOrParent(relative string, patterns []string) bool {
+	for path := relative; path != "."; path = parentOf(path) {
+		if legacyMatch(path, patterns) {
+			return true
+		}
+	}
+	return false
 }
 
 func parentOf(relative string) string {
@@ -653,19 +690,10 @@ func onDiskRelative(root, relative string) string {
 }
 
 // listedName returns the name dir lists for its entry name: name itself when it is listed, else
-// the listed entry that is the same file, else name. A directory is listed only when it treats
-// another case of name as the same file, that is when it is case-insensitive.
+// the listed entry that is the same file, else name.
 func listedName(dir, name string) string {
 	info, err := os.Lstat(filepath.Join(dir, name))
-	if err != nil {
-		return name
-	}
-	swapped := swapCase(name)
-	if swapped == name {
-		return name
-	}
-	if other, err := os.Lstat(filepath.Join(dir, swapped)); err != nil || !os.SameFile(info, other) {
-		// Case-sensitive: the name opened as written is the name listed.
+	if err != nil || !mayBeAlias(dir, name, info) {
 		return name
 	}
 	entries, err := os.ReadDir(dir)
@@ -677,14 +705,37 @@ func listedName(dir, name string) string {
 			return name
 		}
 	}
-	for _, entry := range entries {
-		if strings.EqualFold(entry.Name(), name) {
+	// Another case of the name first; then any other name of the same entry, such as a Windows
+	// short name or another Unicode form.
+	for _, sameCase := range []bool{true, false} {
+		for _, entry := range entries {
+			if strings.EqualFold(entry.Name(), name) != sameCase {
+				continue
+			}
 			if other, err := os.Lstat(filepath.Join(dir, entry.Name())); err == nil && os.SameFile(info, other) {
 				return entry.Name()
 			}
 		}
 	}
 	return name
+}
+
+// mayBeAlias reports whether name may open an entry dir lists under another name. That needs a
+// case-insensitive file system, a Windows short name (which holds a "~") or a non-ASCII name that
+// another Unicode form can stand for; an ASCII name whose other case is not the same entry is the
+// listed name.
+func mayBeAlias(dir, name string, info os.FileInfo) bool {
+	for _, r := range name {
+		if r >= utf8.RuneSelf || r == '~' {
+			return true
+		}
+	}
+	swapped := swapCase(name)
+	if swapped == name {
+		return false
+	}
+	other, err := os.Lstat(filepath.Join(dir, swapped))
+	return err == nil && os.SameFile(info, other)
 }
 
 func swapCase(name string) string {

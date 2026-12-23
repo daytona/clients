@@ -44,11 +44,16 @@ func TestAnEmptyIgnoreFileStillCounts(t *testing.T) {
 		t.Error("an ignore file without rules was not counted as present")
 	}
 
-	missing, err := Load(filepath.Join(t.TempDir(), "Dockerfile"))
+	emptyDir := t.TempDir()
+	missing, err := Load(filepath.Join(emptyDir, "Dockerfile"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if source, _ := missing.Source(dir); source.HasIgnoreFile() {
+	source, inside := missing.Source(emptyDir)
+	if !inside {
+		t.Fatal("the context root was taken as outside its own context")
+	}
+	if source.HasIgnoreFile() {
 		t.Error("a missing ignore file was counted as present")
 	}
 }
