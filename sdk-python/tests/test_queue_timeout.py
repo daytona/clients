@@ -37,7 +37,7 @@ from daytona.v2._core import RequestSpec
 from daytona.v2._events import WaitHub, WaitOutcome, _evaluate, _TargetPredicate, _terminal_error
 from daytona.v2.daytona import AsyncDaytona as AsyncV2Client
 from daytona.v2.errors import create_error
-from daytona.v2.sandbox import AsyncSandbox
+from daytona.v2.sandbox import AsyncSandbox, _WakeAccepted
 from daytona.v2.types import DaytonaConfig as V2Config
 from daytona.v2.types import SandboxEventsConfig
 
@@ -720,11 +720,28 @@ class _StopThenWakeHub(_ScriptedHub):
 
 
 class _StopThenWakeApi(_Api):
+    """Answers a stop with ``stop_version`` (none when ``None``) and a wake
+    pending at ``wake_version``."""
+
+    def __init__(self, stop_version: Optional[int] = None, wake_version: int = 7) -> None:
+        super().__init__(None)
+        self.stop_version = stop_version
+        self.wake_version = wake_version
+
     async def send(self, spec: RequestSpec) -> object:
         self.specs.append(spec)
         if spec.path.endswith("/stop"):
-            return {"id": "sbx", "status": "stopping"}
-        return {"id": "sbx", "status": "assigned", "version": 7, "start_pending": True, "start_timeout_at": _DEADLINE}
+            stop: dict[str, object] = {"id": "sbx", "status": "stopping"}
+            if self.stop_version is not None:
+                stop["version"] = self.stop_version
+            return stop
+        return {
+            "id": "sbx",
+            "status": "assigned",
+            "version": self.wake_version,
+            "start_pending": True,
+            "start_timeout_at": _DEADLINE,
+        }
 
 
 @pytest.mark.parametrize(
@@ -739,7 +756,7 @@ class _StopThenWakeApi(_Api):
 async def test_a_wake_accepted_while_a_stop_waits_stays_pending(stop_end: Union[WaitOutcome, BaseException]) -> None:
     # Given a stop waiting, and the same handle's resume accepted at version 7.
     hub = _StopThenWakeHub(stop_end)
-    sandbox = _sandbox(_StopThenWakeApi(None), hub, state="paused")
+    sandbox = _sandbox(_StopThenWakeApi(), hub, state="paused")
     sandbox._update(start_pending=True)
     stop = asyncio.create_task(sandbox.stop(timeout=30))
     await asyncio.sleep(0)
@@ -765,7 +782,7 @@ async def test_a_frame_from_before_the_latest_wake_keeps_its_fields() -> None:
     # Given a resume accepted at version 7, and the stop's wait (no fence)
     # ending on a frame from version 6 that says no start is pending.
     hub = _StopThenWakeHub(_frame("stopped", 6, start_pending=False, last_error="QUEUE_TIMEOUT"))
-    sandbox = _sandbox(_StopThenWakeApi(None), hub, state="paused")
+    sandbox = _sandbox(_StopThenWakeApi(), hub, state="paused")
     stop = asyncio.create_task(sandbox.stop(timeout=30))
     await asyncio.sleep(0)
     resume = asyncio.create_task(sandbox.resume(timeout=30))
@@ -1008,3 +1025,95 @@ async def test_a_macos_start_a_plain_read_ended_reads_it_only_once() -> None:
 
     assert sandbox.state == "started"
     assert len(_gets(api)) == 1
+
+
+_STOP_ENDS = pytest.mark.parametrize(
+    "stop_end",
+    [
+        create_error("sandbox failed to reach the requested state before timeout", 408, "REQUEST_TIMEOUT", "SDK"),
+        _frame("stopped", 8),
+    ],
+    ids=["timeout", "stopped"],
+)
+
+
+async def _stop_with_a_wake_answered_during_its_wait(
+    api: _StopThenWakeApi, stop_end: Union[WaitOutcome, BaseException]
+) -> AsyncSandbox:
+    hub = _StopThenWakeHub(stop_end)
+    sandbox = _sandbox(api, hub, state="paused")
+    sandbox._update(start_pending=True)
+    stop = asyncio.create_task(sandbox.stop(timeout=30))
+    await asyncio.sleep(0)
+    resume = asyncio.create_task(sandbox.resume(timeout=30))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    hub.release.set()
+    with contextlib.suppress(RequestTimeoutError):
+        await stop
+    resume.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await resume
+    return sandbox
+
+
+@_STOP_ENDS
+async def test_a_delayed_answer_to_a_wake_the_stop_cancelled_does_not_keep_it_pending(
+    stop_end: Union[WaitOutcome, BaseException],
+) -> None:
+    # Given a stop accepted at version 6, and the answer to a resume the server
+    # accepted before it (version 5) arriving while the stop waits.
+    sandbox = await _stop_with_a_wake_answered_during_its_wait(_StopThenWakeApi(6, 5), stop_end)
+
+    # Then the stop cancelled that wake: nothing is pending.
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+
+
+@_STOP_ENDS
+async def test_a_wake_accepted_after_the_stops_version_stays_pending(
+    stop_end: Union[WaitOutcome, BaseException],
+) -> None:
+    sandbox = await _stop_with_a_wake_answered_during_its_wait(_StopThenWakeApi(6, 7), stop_end)
+
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+
+
+async def test_a_delayed_wake_answer_after_the_stop_returned_is_not_adopted() -> None:
+    hub = _StopThenWakeHub(_frame("stopped", 6))
+    hub.release.set()
+    sandbox = _sandbox(_StopThenWakeApi(6), hub, state="started")
+    await sandbox.stop(timeout=30)
+
+    sandbox._adopt_wake(_WakeAccepted(version=5, start_timeout_at=datetime(2026, 12, 22, tzinfo=timezone.utc)))
+
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+    assert sandbox._wakes == 0
+
+
+async def test_a_stop_older_than_an_adopted_wake_does_not_clear_it() -> None:
+    # Given a resume accepted at version 7 whose answer arrived first, and a
+    # stop the server accepted before it (version 6).
+    hub = _StopThenWakeHub(create_error("timed out", 408, "REQUEST_TIMEOUT", "SDK"))
+    hub.release.set()
+    sandbox = _sandbox(_StopThenWakeApi(6), hub, state="paused")
+    sandbox._adopt_wake(_WakeAccepted(version=7, start_timeout_at=datetime(2026, 12, 22, tzinfo=timezone.utc)))
+
+    with pytest.raises(RequestTimeoutError):
+        await sandbox.stop(timeout=30)
+
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, tzinfo=timezone.utc)
+
+
+async def test_a_read_older_than_a_superseded_wake_is_taken_whole() -> None:
+    # Given a wake at version 5 that a stop accepted at version 6 superseded.
+    api = _Api({}, reads=[_detail("stopped", version=4, start_pending=False, last_error="QUEUE_TIMEOUT")])
+    sandbox = _sandbox(api, None)
+    sandbox._wake_version, sandbox._stop_version = 5, 6
+    sandbox._update(start_pending=True, version=6)
+
+    await sandbox.refresh_data()
+
+    # Then the wake's fields do not stand against it.
+    assert (sandbox.start_pending, sandbox.raw_last_error) == (False, "QUEUE_TIMEOUT")

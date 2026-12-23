@@ -378,8 +378,11 @@ class AsyncSandbox:
         # The wakes (start, resume, restart) accepted on this handle, and the
         # latest version one was accepted at: an observation older than it
         # never overwrites the handle's wake fields (``_keep_wake_fields``).
+        # A stop accepted at a later version supersedes them; a wake accepted
+        # before it (a delayed answer) is not adopted (``_adopt_wake``).
         self._wakes = 0
         self._wake_version: Optional[int] = None
+        self._stop_version: Optional[int] = None
         self._bind_sandbox_token_auth()
 
     def _bind_sandbox_token_auth(self) -> None:
@@ -448,6 +451,8 @@ class AsyncSandbox:
         it is older than the latest wake the handle accepted (a frame or read
         from before it): the newer wake's fields stand."""
         if self._wake_version is None or version is None or version >= self._wake_version:
+            return
+        if self._stop_version is not None and self._stop_version > self._wake_version:
             return
         self._info = dataclasses.replace(
             self._info,
@@ -1949,18 +1954,30 @@ class AsyncSandbox:
         # A stop that cancelled a resume still waiting for capacity lands the
         # sandbox back where it rested: `paused`, its memory kept.
         landed: SandboxState = "paused" if _accepted_status(accepted) == "paused" else "stopped"
+        stop_version = _accepted_version(accepted)
+        if stop_version is not None:
+            self._stop_version = max(stop_version, self._stop_version or 0)
         # An accepted stop cancels any start still waiting for capacity,
-        # whether or not its wait then completes.
-        self._update(start_pending=False, start_timeout_at=None)
+        # whether or not its wait then completes, but not a wake the server
+        # accepted after it.
+        if not self._woken_after(stop_version):
+            self._update(start_pending=False, start_timeout_at=None)
         wakes = self._wakes
         try:
             await self._wait_for_state([landed], timeout=timeout)
         except SandboxTerminalStateError as error:
             raise _with_operation(self.id, error, "stop") from error.__cause__
         finally:
-            if self._wakes == wakes:
-                # Not a wake this handle accepted while the stop waited.
+            # With the stop's version known, a wake accepted before it is not
+            # adopted, so the count moves only for one accepted after it (or
+            # one whose order against the stop is unknown).
+            if self._wakes == wakes and not self._woken_after(stop_version):
                 self._update(start_pending=False, start_timeout_at=None)
+
+    def _woken_after(self, stop_version: Optional[int]) -> bool:
+        """Whether the handle adopted a wake the server accepted after a stop
+        it accepted at ``stop_version``."""
+        return stop_version is not None and self._wake_version is not None and self._wake_version > stop_version
 
     async def pause(self, *, timeout: float = 60) -> None:
         """Pause the sandbox with its memory and wait until it is ``paused``.
@@ -2247,6 +2264,9 @@ class AsyncSandbox:
     def _adopt_wake(self, wake: _WakeAccepted) -> None:
         """The accepted start replaces the last one's outcome on the handle."""
         assert wake.version is not None
+        if self._stop_version is not None and wake.version < self._stop_version:
+            # A delayed answer to a wake a stop the handle accepted cancelled.
+            return
         self._wakes += 1
         self._wake_version = max(wake.version, self._wake_version or 0)
         self._update(
@@ -3867,16 +3887,22 @@ def _still_waiting(sandbox_id: str) -> DaytonaError:
     )
 
 
+def _accepted_version(payload: TransportPayload) -> Optional[int]:
+    """The sandbox's version an accepted lifecycle request answered with
+    (``None`` when absent or not a version)."""
+    version = payload.get("version") if isinstance(payload, dict) else None
+    return version if isinstance(version, int) and not isinstance(version, bool) and version >= 0 else None
+
+
 def _wake_accepted(payload: TransportPayload) -> _WakeAccepted:
     """Read an accepted wake's answer; a field that is absent or not of its
     type is unknown, never an error (the request was accepted)."""
     if not isinstance(payload, dict):
         return _WakeAccepted()
-    version = payload.get("version")
     deadline = payload.get("start_timeout_at")
     pending = payload.get("start_pending")
     return _WakeAccepted(
-        version=version if isinstance(version, int) and not isinstance(version, bool) and version >= 0 else None,
+        version=_accepted_version(payload),
         start_timeout_at=parse_timestamp(deadline) if rfc3339_timestamp(deadline) else None,
         start_pending=pending if isinstance(pending, bool) else None,
     )
