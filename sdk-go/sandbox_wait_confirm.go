@@ -319,6 +319,18 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			return o.reportDecides(ctx)
 		case stepShared:
 			r := s.report
+			if w.wake != nil && r.err == nil && r.read != nil && !r.read.full && waitRemaining(w.deadline) > 0 {
+				// A batch-wait item carries no wake fields: a fenced wait
+				// reads the sandbox itself.
+				o.plainRead = w.startConfirm()
+				fetch := o.plainRead
+				book.mu.Unlock()
+				decided, again, err := o.await(ctx, book, r, fetch)
+				if again {
+					continue
+				}
+				return decided, err
+			}
 			fresh, err, read := r.fresh, r.err, r.read
 			judgedBefore, readAt := o.judged == r && o.judgedReads == r.reads, r.lastAt
 			book.mu.Unlock()
@@ -330,7 +342,12 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			return false, nil
 		case stepAwait:
 			r, fetch := s.report, s.report.fetch
-			w.sandbox.client.confirmBatches().join(fetch, w.deadline, w.wake != nil)
+			if !w.sandbox.client.confirmBatches().join(fetch, w.deadline, w.wake != nil) {
+				// The read on the wire is a batch-wait item: a fenced wait
+				// reads the sandbox itself (a plain GET).
+				o.plainRead = w.startConfirm()
+				fetch = o.plainRead
+			}
 			book.mu.Unlock()
 			decided, again, err := o.await(ctx, book, r, fetch)
 			if again {
@@ -455,16 +472,21 @@ func (o *waitObserver) await(
 		return false, true, nil
 	case answerRead:
 	}
-	if r.fetch == fetch {
+	if r.fetch == fetch || o.plainRead == fetch {
 		// The back-off runs from when the request's answer arrived: a slow
 		// read does not bring the next one forward, and every report one
 		// request read falls due at the same instant, whenever its waits take
-		// the result.
+		// the result. A fenced wait's own plain read (plainRead) is recorded
+		// too, so its re-reads keep the back-off, and leaves the batch-wait
+		// read on the wire to its members.
 		r.has, r.fresh, r.err, r.factor = true, fresh, readErr, fetch.factor
 		r.lastAt = cmp.Or(fetch.answeredAt, time.Now())
 		r.read = fetch
-		r.fetch = nil
+		if r.fetch == fetch {
+			r.fetch = nil
+		}
 	}
+	o.plainRead = nil
 	book.mu.Unlock()
 	if o.reportSuperseded(r) {
 		// A state applied meanwhile, under another spelling of the sandbox,
@@ -483,6 +505,10 @@ func (o *waitObserver) await(
 
 // unread takes back a read that was not had (entered with the book locked).
 func (o *waitObserver) unread(r *confirmReport, fetch *confirmFetch) {
+	if o.plainRead == fetch {
+		o.plainRead = nil
+		return
+	}
 	if r.fetch != fetch {
 		return
 	}

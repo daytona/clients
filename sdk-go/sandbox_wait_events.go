@@ -60,8 +60,11 @@ type waitObserver struct {
 	// answer (the final check's read), which is unheld: it reads the sandbox
 	// as it is now (unheld mirrors once for the batch reader's goroutine).
 	member *batchMember
-	once   bool
-	unheld atomic.Bool
+	// plainRead is a fenced wait's own confirming read while the report's
+	// shared read is a batch-wait item, which carries no wake fields.
+	plainRead *confirmFetch
+	once      bool
+	unheld    atomic.Bool
 	// changes is closed when the watch's session starts or stops reading.
 	changes <-chan struct{}
 	// confirmSince is when a reported state began to be confirmed: only a

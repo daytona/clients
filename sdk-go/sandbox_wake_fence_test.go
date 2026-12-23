@@ -292,6 +292,117 @@ func TestWakeEvents_whenTheConfirmingReadOmitsTheWakeFields_InfoTakesTheReports(
 	})
 }
 
+func TestWakeEvents_whenAFencedWaitReachesABatchRead_itReadsTheSandboxItself(t *testing.T) {
+	for name, answered := range map[string]bool{"on the wire": false, "answered": true} {
+		t.Run(name, func(t *testing.T) { fencedWaitReachesABatchRead(t, answered) })
+	}
+}
+
+// fencedWaitReachesABatchRead has a fenced start's report reach a batch-wait
+// read of the same report, on the wire or already answered.
+func fencedWaitReachesABatchRead(t *testing.T, answered bool) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given two unfenced resumes (an older server's answers) whose
+		// stopped reports went out together in one batch-wait the server is
+		// still holding, and a fenced start of the first sandbox. The rows
+		// have moved on to version 8, so a batch item carries no wake field
+		// the report's could stand in for.
+		release := make(chan struct{})
+		var releaseOnce sync.Once
+		releaseBatch := func() { releaseOnce.Do(func() { close(release) }) }
+		var mu sync.Mutex
+		batches := 0
+		plain := map[string]int{}
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				id := strings.Split(strings.TrimPrefix(r.URL.Path, "/sandboxes/"), "/")[0]
+				accepted := map[string]any{"id": id, "status": "resuming"}
+				if strings.HasSuffix(r.URL.Path, "/start") {
+					accepted = fencedAccept("stopped")
+				}
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(accepted))
+				return
+			}
+			if r.URL.Path == "/sandboxes/batch-wait" {
+				mu.Lock()
+				batches++
+				mu.Unlock()
+				<-release
+				items := []any{}
+				for _, id := range []string{"sbx", "sbxtwo"} {
+					item := sandboxFixture(id)
+					item["status"], item["version"] = "stopped", 8
+					items = append(items, item)
+				}
+				writeJSON(t, w, map[string]any{"sandboxes": items})
+				return
+			}
+			id := strings.TrimPrefix(r.URL.Path, "/sandboxes/")
+			mu.Lock()
+			plain[id]++
+			mu.Unlock()
+			detail := sandboxFixture(id)
+			detail["status"], detail["version"] = "stopped", 8
+			detail["start_pending"], detail["last_error"] = false, "QUEUE_TIMEOUT"
+			writeJSON(t, w, detail)
+		})
+		defer releaseBatch()
+		source := &idSource{}
+		sandbox.client.stateSource = source
+		resumes := make(chan error, 2)
+		for _, id := range []string{"sbx", "sbxtwo"} {
+			handle, err := sandbox.client.lifecycleSandbox(id)
+			require.NoError(t, err)
+			go func() { resumes <- handle.Resume(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+		}
+		synctest.Wait()
+		starting, err := sandbox.client.lifecycleSandbox("sbx")
+		require.NoError(t, err)
+		started := make(chan error, 1)
+		go func() { started <- starting.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+		synctest.Wait()
+		source.mu.Lock()
+		watches := source.watches["sbx"]
+		source.mu.Unlock()
+		require.Len(t, watches, 2)
+		stopped := stateObservation{State: SandboxStateStopped, RawState: "stopped", Version: 7}
+		watches[0] <- stopped
+		source.send("sbxtwo", stopped)
+		time.Sleep(2 * confirmWindow)
+		synctest.Wait()
+		require.Equal(t, 1, batches)
+
+		if answered {
+			releaseBatch()
+			synctest.Wait()
+			for range 2 {
+				<-resumes
+			}
+		}
+
+		// When the start's timeout frame reports the state the batch-wait
+		// reads.
+		watches[1] <- timedOutFrame(7)
+		time.Sleep(time.Second)
+
+		// Then the start did not take the batch-wait item: one plain read of
+		// its sandbox decided it.
+		select {
+		case err := <-started:
+			var queued *QueueTimeoutError
+			require.ErrorAs(t, err, &queued)
+		default:
+			t.Fatal("the start took the batch-wait item and waited for a re-read")
+		}
+		mu.Lock()
+		require.Equal(t, map[string]int{"sbx": 1}, plain)
+		mu.Unlock()
+		require.Equal(t, SandboxLastErrorQueueTimeout, starting.Info().LastError)
+	})
+}
+
 func TestWithReportWake_keepsTheReportsFieldsOnlyAtItsStatusAndVersion(t *testing.T) {
 	report := timedOutFrame(12)
 	sparse := func(raw string, version int64, known bool) stateObservation {

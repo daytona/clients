@@ -42,6 +42,9 @@ type confirmFetch struct {
 	dropped bool
 	chunk   *confirmChunk
 	done    chan struct{}
+	// batched: the window put the read in a batch-wait request (set when it
+	// closes, under the batcher's lock); a fenced wait does not join it.
+	batched bool
 	// full: a plain GET answered (the window held only this read), which
 	// refreshes every field; else a batch-wait item.
 	full  bool
@@ -148,10 +151,15 @@ func (b *confirmBatcher) start(client *Client, endpoint string) {
 // bound while the window is still open. A fetch whose last member left while
 // its window is still open is taken up again, so the joiner rides that one
 // read; one the window already dropped or whose request was cancelled
-// answers the joiner as cut (no read had), and it reads again.
-func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time, fenced bool) {
+// answers the joiner as cut (no read had), and it reads again. A fenced wait
+// does not join a read the window already put in a batch-wait request, whose
+// item carries no wake fields: joined is false, and it reads on its own.
+func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time, fenced bool) (joined bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	if fenced && fetch.batched {
+		return false
+	}
 	fetch.members++
 	if fenced && fetch.chunk == nil {
 		fetch.fenced = true
@@ -160,6 +168,7 @@ func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time, fenced bo
 		fetch.gone = false
 	}
 	fetch.deadlines = append(fetch.deadlines, deadline)
+	return true
 }
 
 // confirmAnswer is what a member takes from a finished fetch.
@@ -305,6 +314,9 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 	chunks := chunkGroups(batched)
 	requests := make([]confirmRequest, 0, len(chunks))
 	for _, chunk := range chunks {
+		for _, fetch := range chunk {
+			fetch.batched = true
+		}
 		requests = append(requests, confirmRequest{ctx: b.bind(client, chunk), fetches: chunk})
 	}
 	soloRequests := make([]confirmRequest, 0, len(solo))
