@@ -3191,10 +3191,11 @@ def _read_part_headers(body: bytes, start: int) -> Tuple[Dict[str, bytes], int]:
         index += 1
         if line[:1] in (b" ", b"\t") or b":" not in line:
             raise _invalid_headers()
-        joined = line.strip(b" \t")
+        pieces = [line.strip(b" \t")]
         while index < len(lines) and lines[index][:1] in (b" ", b"\t"):
-            joined += b" " + lines[index].strip(b" \t")
+            pieces.append(lines[index].strip(b" \t"))
             index += 1
+        joined = b" ".join(pieces)
         name, _, value = joined.partition(b":")
         if not name or any(byte not in _HEADER_NAME_BYTES and byte != 0x20 for byte in name):
             raise _invalid_headers()
@@ -3210,25 +3211,25 @@ def _invalid_disposition() -> DaytonaError:
     return create_error("invalid multipart content disposition", 400, "BAD_REQUEST", "SDK")
 
 
-def _mime_token(text: str) -> Tuple[str, str]:
-    """A leading RFC 2045 token and the rest, as Go's ``mime`` package reads it."""
-    end = 0
+def _mime_token(text: str, start: int) -> int:
+    """The end of the RFC 2045 token at ``start``, as Go's ``mime`` package reads it."""
+    end = start
     while end < len(text) and " " < text[end] < "\x7f" and text[end] not in _MIME_TSPECIALS:
         end += 1
-    return text[:end], text[end:]
+    return end
 
 
-def _mime_value(text: str) -> Optional[Tuple[str, str]]:
-    """A token or quoted-string parameter value and the rest; ``None`` when malformed."""
-    if not text.startswith('"'):
-        token, rest = _mime_token(text)
-        return (token, rest) if token else None
+def _mime_value(text: str, start: int) -> Optional[Tuple[str, int]]:
+    """The token or quoted-string parameter value at ``start`` and where it ends; ``None`` when malformed."""
+    if not text.startswith('"', start):
+        end = _mime_token(text, start)
+        return (text[start:end], end) if end > start else None
     value: List[str] = []
-    index = 1
+    index = start + 1
     while index < len(text):
         char = text[index]
         if char == '"':
-            return "".join(value), text[index + 1 :]
+            return "".join(value), index + 1
         # A backslash escapes only a tspecial; before anything else it is a literal backslash.
         if char == "\\" and index + 1 < len(text) and text[index + 1] in _MIME_TSPECIALS:
             value.append(text[index + 1])
@@ -3241,34 +3242,45 @@ def _mime_value(text: str) -> Optional[Tuple[str, str]]:
     return None
 
 
+def _skip_mime_space(text: str, index: int) -> int:
+    while index < len(text) and text[index] in _MIME_SPACE:
+        index += 1
+    return index
+
+
 def _content_disposition_params(header: str) -> Dict[str, str]:
     """The parameters of a Content-Disposition header (lower-case names), read
     with the MIME grammar of Go's ``mime`` package, as the TypeScript and Go
-    SDKs read them; ``filename*`` is kept raw."""
+    SDKs read them; ``filename*`` is kept raw. The header is walked by index,
+    so a header with many parameters is read in linear time."""
     base, _, _ = header.partition(";")
-    disposition, rest = _mime_token(base.strip(_MIME_SPACE))
-    if rest.startswith("/"):
-        subtype, rest = _mime_token(rest[1:])
-        rest = rest if subtype else "/"
-    if not disposition or rest:
+    base = base.strip(_MIME_SPACE)
+    end = _mime_token(base, 0)
+    disposition, rest = base[:end], end
+    if base.startswith("/", rest):
+        subtype_end = _mime_token(base, rest + 1)
+        rest = subtype_end if subtype_end > rest + 1 else -1
+    if not disposition or rest != len(base):
         raise _invalid_disposition()
     params: Dict[str, str] = {}
-    text = header[len(base) :]
-    while text.strip(_MIME_SPACE):
-        text = text.lstrip(_MIME_SPACE)
-        if not text.startswith(";"):
+    text = header
+    index = _skip_mime_space(text, len(header.partition(";")[0]))
+    while index < len(text):
+        if text[index] != ";":
             raise _invalid_disposition()
-        text = text[1:].lstrip(_MIME_SPACE)
-        if not text:
+        index = _skip_mime_space(text, index + 1)
+        if index == len(text):
             break
-        name, text = _mime_token(text)
-        text = text.lstrip(_MIME_SPACE)
-        if not name or not text.startswith("="):
+        end = _mime_token(text, index)
+        name = text[index:end]
+        index = _skip_mime_space(text, end)
+        if not name or not text.startswith("=", index):
             raise _invalid_disposition()
-        parsed = _mime_value(text[1:].lstrip(_MIME_SPACE))
+        parsed = _mime_value(text, _skip_mime_space(text, index + 1))
         if parsed is None:
             raise _invalid_disposition()
-        value, text = parsed
+        value, index = parsed
+        index = _skip_mime_space(text, index)
         name = name.lower()
         # RFC 2231 forms (name*, name*0, filename*0*) are not sent; only the
         # RFC 5987 filename* is read, so every SDK reads a header the same way.
