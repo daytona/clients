@@ -344,7 +344,9 @@ Reads in `_wait_for_state`:
   raises, any other state is read again next round), and the handle takes
   the item's state; every other field the item carries with a non-null value
   replaces the handle's, while an omitted or null one keeps it
-  (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`); the error message follows
+  (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`), except that a `started` item
+  that omits `start_pending` clears it and `start_timeout_at` (batch-wait
+  items never carry them); the error message follows
   presence instead: an omitted `error` keeps the handle's, and an explicit
   null clears it (the API always sends it, null when no failure is
   recorded). Rounds are spaced by

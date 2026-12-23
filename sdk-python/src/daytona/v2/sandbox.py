@@ -1342,6 +1342,10 @@ class AsyncSandbox:
         for name, keys in _BATCH_ITEM_FIELDS.items():
             if any(detail.get(key) is not None for key in keys):
                 updates[name] = getattr(fresh, name)
+        if fresh.state == "started" and detail.get("start_pending") is None:
+            # A running sandbox has no pending start, whether or not the item says so.
+            updates["start_pending"] = False
+            updates["start_timeout_at"] = None
         # Timestamps the item carries replace the handle's; a null one keeps it.
         updates["wire_timestamps"] = {**info.wire_timestamps, **fresh.wire_timestamps}
         self._info = dataclasses.replace(info, **updates)  # type: ignore[arg-type]

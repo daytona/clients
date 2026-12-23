@@ -818,6 +818,41 @@ async def test_a_plain_read_that_times_a_fenced_wake_out_clears_its_deadline() -
     )
 
 
+async def test_a_batched_running_item_clears_the_pending_start() -> None:
+    # Given a start that ran its budget out in the queue, and a later
+    # wait(until="started") read in batches (events off), whose items carry
+    # neither start_pending nor start_timeout_at.
+    hub = _events_off_hub()
+    item = {k: v for k, v in _detail("running", version=13).items() if k != "toolbox_proxy_url"}
+
+    class BatchApi(_Api):
+        async def send(self, spec: RequestSpec) -> object:
+            self.specs.append(spec)
+            assert spec.path == "/sandboxes/batch-wait"
+            return {"sandboxes": [item]}
+
+    api = BatchApi(None)
+    sandbox = _sandbox(api, hub)
+    sandbox._update(start_pending=True, start_timeout_at=datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc))
+    try:
+        await sandbox.wait(until="started", timeout=30)
+    finally:
+        await hub._close_hub()
+
+    # Then the running sandbox has no pending start.
+    assert (sandbox.state, sandbox.start_pending, sandbox.start_timeout_at) == ("started", False, None)
+
+
+def test_a_batched_item_of_another_state_keeps_the_pending_start() -> None:
+    sandbox = _sandbox(_Api(None), None)
+    deadline = datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+    sandbox._update(start_pending=True, start_timeout_at=deadline)
+
+    sandbox._adopt_batch_item({k: v for k, v in _detail("stopped", version=13).items() if k != "toolbox_proxy_url"})
+
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (True, deadline)
+
+
 async def test_a_macos_start_a_plain_read_ended_reads_it_only_once() -> None:
     # The plain read that resolved the wait already carries the boot mode and reservation.
     hub = _events_off_hub()
