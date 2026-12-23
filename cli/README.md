@@ -469,6 +469,14 @@ process's exit; when the sandbox closes it for another reason (an expired
 replay position, a client too slow to keep up), the CLI fails with that reason
 (exit 1).
 
+When the log stream of `sandbox exec` or `session run` keeps dropping, the CLI
+waits for the process and writes the rest of its log a page at a time. That
+read ends at the log's end or at a position it has already read, and stops at
+4,096 pages or 256 MiB of output, far above what a sandbox keeps of one
+process's log: past either it fails (exit 1) naming the position it stopped
+at, which `sandbox process logs <id> <process-id> --cursor <cursor>` reads on
+from.
+
 `sandbox session create <id>` starts a shell session, one persistent shell
 whose commands run one at a time, in order; the working directory, exported
 variables and functions carry over between them. It prints the session's

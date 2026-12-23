@@ -237,6 +237,28 @@ func followDropped(err error) bool {
 	return errors.As(err, &transport)
 }
 
+// The most of a log the CLI reads by pages after its process ended: pages,
+// and bytes of frame data. Both sit far above what a sandbox keeps of one
+// process's log, so only a log that never ends reaches them; the read then
+// fails with ErrProcessLogTooLong (exit 1) naming the cursor it stopped at.
+// Same values as the SDKs'. Variables so tests can lower them.
+var (
+	processLogMaxPages = 4096
+	processLogMaxBytes = 256 * 1024 * 1024
+)
+
+// ErrProcessLogTooLong is the error of a paged log read past its ceiling.
+var ErrProcessLogTooLong = errors.New("process log is longer than the CLI reads after the process ends")
+
+func processLogTooLong(processID, cursor string) error {
+	return cerr.Wrap(cerr.ExitFailure, ErrProcessLogTooLong,
+		"process %s log is longer than the CLI reads after the process ends (%d pages or %d MiB); the output stopped before cursor %s",
+		processID, processLogMaxPages, processLogMaxBytes/(1024*1024), cursor).
+		WithHint("read the rest a page at a time with `daytona sandbox process logs <sandbox-id> %s --cursor %s`", processID, cursor)
+}
+
+// finishProcessLogs writes the log after cursor a page at a time. It ends at
+// the log's end, an empty page, or a next cursor it already read from.
 func (c *Client) finishProcessLogs(ctx context.Context, processID, cursor, encoding string, stdout, stderr io.Writer, result tbgen.ExitResult, timeout time.Duration) (tbgen.ExitResult, error) {
 	if result.Reason == nil {
 		waitResult, err := c.WaitProcess(ctx, processID, timeout)
@@ -245,7 +267,12 @@ func (c *Client) finishProcessLogs(ctx context.Context, processID, cursor, encod
 		}
 		result = waitResult.V
 	}
-	for {
+	seen := map[string]bool{cursor: true}
+	dataBytes := 0
+	for pages := 0; ; pages++ {
+		if pages >= processLogMaxPages {
+			return tbgen.ExitResult{}, processLogTooLong(processID, cursor)
+		}
 		query := url.Values{}
 		if cursor != "" {
 			query.Set("cursor", cursor)
@@ -255,12 +282,19 @@ func (c *Client) finishProcessLogs(ctx context.Context, processID, cursor, encod
 		if err != nil {
 			return tbgen.ExitResult{}, err
 		}
+		for _, frame := range page.V.Frames {
+			dataBytes += len(frame.Data)
+		}
+		if dataBytes > processLogMaxBytes {
+			return tbgen.ExitResult{}, processLogTooLong(processID, cursor)
+		}
 		if err := WriteLogFrames(page.V.Frames, encoding, stdout, stderr); err != nil {
 			return tbgen.ExitResult{}, err
 		}
-		if page.V.Eof || page.V.NextCursor == "" || page.V.NextCursor == cursor || len(page.V.Frames) == 0 {
+		if page.V.Eof || page.V.NextCursor == "" || len(page.V.Frames) == 0 || seen[page.V.NextCursor] {
 			return result, nil
 		}
+		seen[page.V.NextCursor] = true
 		cursor = page.V.NextCursor
 	}
 }
