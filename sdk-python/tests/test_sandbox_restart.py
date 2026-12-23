@@ -861,6 +861,32 @@ async def test_an_in_place_restart_takes_no_read_from_before_it(api_url: str) ->
 
 
 @pytest.mark.anyio
+async def test_an_in_place_restart_takes_no_read_older_than_one_the_handle_took(api_url: str) -> None:
+    # Given a handle that took version 10, an unversioned restart in place,
+    # a toolbox that answers SANDBOX_NOT_RUNNING once, and a lagging read at 8.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    sandbox._seen_version = 10
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(return_value=httpx.Response(202, json=_IN_PLACE))
+            read = respx.get(f"{api_url}/sandboxes/sbx").mock(
+                return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 8})
+            )
+            version = respx.get(f"{_TOOLBOX_URL}/version").mock(
+                side_effect=[_proxy_error(409, "SANDBOX_NOT_RUNNING"), httpx.Response(200, json={"version": "1"})]
+            )
+
+            # Then the lagging read answers nothing: the probe runs again.
+            await sandbox.restart(timeout=30)
+
+        assert (read.call_count, version.call_count) == (1, 2)
+        assert sandbox.raw_state != "booting"
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
 async def test_an_in_place_restart_whose_reads_stay_stale_runs_out_with_the_probes_error(api_url: str) -> None:
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")

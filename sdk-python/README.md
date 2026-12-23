@@ -1238,9 +1238,10 @@ How the wait ends:
   checked with one read of the sandbox: a state other than `started` (a
   reboot that failed leaves it `error`) raises `SandboxTerminalStateError`
   with the sandbox's reason, else the toolbox's error is raised. A read
-  older than the restart (below the version the API answered it with)
-  decides nothing and is not taken: the toolbox is asked again, and a
-  timeout then carries the toolbox's error as its cause. Any other
+  older than the restart (below the version the API answered it with) or
+  than one the handle already took is no answer and is not taken: the
+  toolbox is asked again at the same half-second pace within the budget,
+  and a timeout then carries the toolbox's error as its cause. Any other
   failure is raised at once. The restart's answer is the handle's, as a
   start's is: a read from before it does not bring back an earlier
   `last_error`.

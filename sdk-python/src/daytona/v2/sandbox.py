@@ -2386,8 +2386,10 @@ class AsyncSandbox:
         """The wait of a restart in place: until the toolbox answers ``GET
         /version`` (the API answered the restart once the old guest went down,
         so the next answer is the rebooted guest's). A detail read older than
-        ``fence`` (the restart's version) answers nothing: the probe runs
-        again within the deadline."""
+        ``fence`` (the restart's version) or than the highest version the
+        handle took (``_seen_version``) answers nothing and is not taken: the
+        toolbox is probed again at the usual pace within the deadline, and a
+        timeout carries the probe's error as its cause."""
         stale: Optional[DaytonaError] = None
         if self._toolbox is None:
             await self._refresh_data_within(deadline=deadline)
@@ -2406,7 +2408,8 @@ class AsyncSandbox:
                 await toolbox.send(RequestSpec("GET", "/version", timeout=probe_timeout))
                 return
             except (SandboxNotRunningError, SandboxStartFailedError) as error:
-                if not await self._refresh_data_within(deadline=deadline, fence=fence):
+                floor = max(fence or 0, self._seen_version or 0)
+                if not await self._refresh_data_within(deadline=deadline, fence=floor or None):
                     stale = error
                     pause = probe_started + _RESTART_PROBE_INTERVAL_S - _clock.monotonic()
                     if deadline is not None:
