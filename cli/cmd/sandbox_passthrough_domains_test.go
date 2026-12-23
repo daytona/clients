@@ -6,6 +6,8 @@ package cmd
 import (
 	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/cerr"
@@ -51,4 +53,44 @@ func TestPassthroughDomain_needsAnAllowDomain(t *testing.T) {
 		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", args)
 		require.Equal(t, "error: "+passthroughNeedsAllowDomain+"\n", stderrOf(err), "%v", args)
 	}
+}
+
+func TestPassthroughDomain_mustBeAnAllowedDomain(t *testing.T) {
+	for _, args := range [][]string{
+		{"sandbox", "create", "--no-wait", "--allow-domain", "pypi.org", "--passthrough-domain", "api.example.com"},
+		// A wildcard covers subdomains in both lists alike: a host is no match for it.
+		{"sandbox", "create", "--no-wait", "--allow-domain", "*.example.com", "--passthrough-domain", "api.example.com"},
+		{"sandbox", "network-policy", "set", settingsSandboxID, "--if-match", `"np-1"`, "--allow-domain", "pypi.org", "--passthrough-domain", "api.example.com"},
+	} {
+		_, _, err := runCLI(t, args, nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", args)
+		require.Contains(t, stderrOf(err), "is not an --allow-domain entry", "%v", args)
+	}
+	// Compared as the API normalizes both lists: case and one trailing dot.
+	_, _, err := runCLI(t, []string{
+		"sandbox", "create", "--no-wait", "--allow-domain", "API.example.com.", "--allow-domain", "*.Example.org", "--passthrough-domain", "api.EXAMPLE.com", "--passthrough-domain", "*.example.org.",
+	}, proxyCreateRequests(`{"network_policy":{"allow_domains":["API.example.com.","*.Example.org"],"passthrough_domains":["api.EXAMPLE.com","*.example.org."]}}`))
+	require.NoError(t, err)
+}
+
+// A --file body's passthrough_domains is checked against the merged allow list too.
+func TestPassthroughDomain_fileBodyIsChecked(t *testing.T) {
+	dir := t.TempDir()
+	for body, message := range map[string]string{
+		`{"network_policy":{"allow_domains":["pypi.org"],"passthrough_domains":["api.example.com"]}}`: "is not an --allow-domain entry",
+		`{"network_policy":{"allow_domains":null,"passthrough_domains":["api.example.com"]}}`:        passthroughNeedsAllowDomain,
+		`{"network_policy":{"block_all":true,"passthrough_domains":["api.example.com"]}}`:            passthroughNeedsAllowDomain,
+	} {
+		path := filepath.Join(dir, "create.json")
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+		_, _, err := runCLI(t, []string{"sandbox", "create", "--file", path, "--no-wait"}, nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), body)
+		require.Contains(t, stderrOf(err), message, body)
+	}
+	// The flag's allow list over the file's passthrough entry.
+	path := filepath.Join(dir, "create.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"network_policy":{"passthrough_domains":["api.example.com"]}}`), 0o600))
+	_, _, err := runCLI(t, []string{"sandbox", "create", "--file", path, "--no-wait", "--allow-domain", "api.example.com"},
+		proxyCreateRequests(`{"network_policy":{"allow_domains":["api.example.com"],"passthrough_domains":["api.example.com"]}}`))
+	require.NoError(t, err)
 }

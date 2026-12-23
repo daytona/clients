@@ -181,10 +181,9 @@ func TestReservationCreate_termDays(t *testing.T) {
 	// periods, and a term that is not 1 or 30.
 	dir := t.TempDir()
 	for body, message := range map[string]string{
-		`{"region_id":"region-a","term_days":null}`:             "error: term_days must be 1 or 30\n",
-		`{"region_id":"region-a","term_days":2}`:                "error: term_days must be 1 or 30\n",
-		`{"region_id":"region-a","term_days":30,"periods":2}`:   "error: periods and term_days do not combine: a term purchase buys one term per Mac\n",
-		`{"region_id":"region-a","term_days":1,"periods":null}`: "error: periods and term_days do not combine: a term purchase buys one term per Mac\n",
+		`{"region_id":"region-a","term_days":null}`:           "error: term_days must be 1 or 30\n",
+		`{"region_id":"region-a","term_days":2}`:              "error: term_days must be 1 or 30\n",
+		`{"region_id":"region-a","term_days":30,"periods":2}`: "error: periods and term_days do not combine: a term purchase buys one term per Mac\n",
 	} {
 		path := filepath.Join(dir, "body.json")
 		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
@@ -192,6 +191,13 @@ func TestReservationCreate_termDays(t *testing.T) {
 		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), body)
 		require.Equal(t, message, stderrOf(err), body)
 	}
+	// A null periods beside a term is no periods.
+	path := filepath.Join(dir, "body.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"region_id":"region-a","term_days":1,"periods":null}`), 0o600))
+	_, _, err = runCLI(t, []string{"reservation", "create", "--yes", "--file", path}, []expectedRequest{{
+		method: http.MethodPost, path: "/reservations", status: 201, bodyJSON: `{"region_id":"region-a","term_days":1}`, response: daily,
+	}})
+	require.NoError(t, err)
 	_, _, err = runCLI(t, []string{"reservation", "create", "--yes", "--region", "region-a", "--term-days", "30", "--periods", "2"}, nil)
 	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
 	require.ErrorContains(t, err, "[periods term-days] were all set")

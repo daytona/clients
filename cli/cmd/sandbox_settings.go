@@ -457,8 +457,12 @@ func newSandboxNetworkPolicySetCommand() *cobra.Command {
 			if changed("allow-cidr") && !blockAll && !changed("allow-domain") {
 				return cerr.Usage("--allow-cidr restricts egress only with --block-all or --allow-domain; without them the policy is open")
 			}
-			if len(passthrough) > 0 && !changed("allow-domain") {
-				return cerr.Usage(passthroughNeedsAllowDomain)
+			var allowed any
+			if changed("allow-domain") {
+				allowed = allowDomains
+			}
+			if err := checkPassthroughDomains(passthrough, allowed); err != nil {
+				return err
 			}
 			proxy, err := outboundProxySettings(cmd, proxyURL, proxySecret)
 			if err != nil {

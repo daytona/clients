@@ -100,6 +100,15 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	if err := setNetworkPolicy(cmd, body, flags); err != nil {
 		return nil, err
 	}
+	if policy, ok := body["network_policy"].(input.Body); ok {
+		if err := checkPassthroughDomains(policy["passthrough_domains"], policy["allow_domains"]); err != nil {
+			return nil, err
+		}
+	} else if policy, ok := body["network_policy"].(map[string]any); ok {
+		if err := checkPassthroughDomains(policy["passthrough_domains"], policy["allow_domains"]); err != nil {
+			return nil, err
+		}
+	}
 	if cmd.Flags().Changed("lifecycle-timeout") {
 		workload.NestedBody(body, "lifecycle_policy").Set("timeout_seconds", flags.lifecycleTTL.seconds)
 	}
@@ -243,12 +252,52 @@ func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFl
 	if changed("allow-cidr") && policy["block_all"] != true && policy["allow_domains"] == nil {
 		return cerr.Usage("--allow-cidr restricts egress only with --block-all or --allow-domain; without them the policy is open")
 	}
-	// Each passthrough entry must be an allowed domain, so it needs a domain
-	// list (judged on the merged policy, as above).
-	if changed(passthroughDomainFlag) && len(flags.passthrough) > 0 && policy["allow_domains"] == nil {
+	return nil
+}
+
+// checkPassthroughDomains refuses, before any request, a passthrough entry
+// that is not in the policy's allow_domains (flags or --file, merged), as the
+// API does: an entry must appear there, compared the way the API normalizes
+// both lists (lowercased, one trailing dot removed). A `*.` entry matches
+// only the same `*.` entry: it covers subdomains in both lists alike.
+func checkPassthroughDomains(passthroughRaw, allowRaw any) error {
+	passthrough := domainList(passthroughRaw)
+	if len(passthrough) == 0 {
+		return nil
+	}
+	if allowRaw == nil {
 		return cerr.Usage(passthroughNeedsAllowDomain)
 	}
+	allowed := map[string]bool{}
+	for _, domain := range domainList(allowRaw) {
+		allowed[normalizeDomain(domain)] = true
+	}
+	for _, domain := range passthrough {
+		if !allowed[normalizeDomain(domain)] {
+			return cerr.Usage("--passthrough-domain %q is not an --allow-domain entry: each passthrough entry must also be an allowed domain", domain)
+		}
+	}
 	return nil
+}
+
+func domainList(raw any) []string {
+	switch value := raw.(type) {
+	case []string:
+		return value
+	case []any:
+		out := make([]string, 0, len(value))
+		for _, item := range value {
+			if text, ok := item.(string); ok {
+				out = append(out, text)
+			}
+		}
+		return out
+	}
+	return nil
+}
+
+func normalizeDomain(domain string) string {
+	return strings.ToLower(strings.TrimSuffix(domain, "."))
 }
 
 // checkCPUMax refuses a CPU limit that is not a positive multiple of 0.5

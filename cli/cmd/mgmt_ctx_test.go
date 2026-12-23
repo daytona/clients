@@ -246,6 +246,13 @@ func TestProjectCommands(t *testing.T) {
 	if body := findRequest(t, f, "POST", "/orgs/"+testOrgP+"/projects").Body; body["region_id"] != "byoc-1" || body["name"] != "byoc" {
 		t.Fatalf("project create --region sends region_id: %v", body)
 	}
+	// Sent as given, as other region values are.
+	if _, _, code = run(t, d, nil, "project", "create", "byoc", "--region", " byoc-2"); code != 0 {
+		t.Fatalf("project create --region: %d", code)
+	}
+	if body := findRequest(t, f, "POST", "/orgs/"+testOrgP+"/projects").Body; body["region_id"] != " byoc-2" {
+		t.Fatalf("project create --region sends the region as given: %v", body)
+	}
 	if _, _, code = run(t, d, nil, "project", "create", "byoc", "--region", " "); code != cerr.ExitUsage {
 		t.Fatalf("a blank --region is a usage error, got %d", code)
 	}

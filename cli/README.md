@@ -569,9 +569,11 @@ organization's Mac reservation limit. `reservation create` and
 `reservation renew` send a fresh `Idempotency-Key` per invocation unless
 `--idempotency-key` is given; pass your own to retry safely.
 `reservation create --term-days 1` buys a 24-hour term per Mac, and
-`--term-days 30` a 30-day term, instead of `--periods` (any other value, or a
+`--term-days 30` a 30-day term, instead of `--periods` (the number of
+periods, each as long as the catalog's period, up to the region's
+`MAX_RESERVATION_PERIODS` in `mac-model list --region`). Any other term, or a
 `--file` body with both `periods` and `term_days`, is refused before the
-confirmation); `mac-model list --region` shows each model's
+confirmation; `mac-model list --region` shows each model's
 term prices (`PRICE_PER_TERM`), automatic renewal adds one term of the same
 length, and `reservation get` shows a reservation's `term_days`.
 
@@ -1551,12 +1553,14 @@ never prompts:
   sandbox cannot stop; create a replacement without the proxy.
 - `sandbox create --allow-domain api.example.com --passthrough-domain api.example.com`
   (also on `sandbox create-macos`, `sandbox create-gpu` and
-  `sandbox network-policy set`) relays the HTTPS connections of an allowed
-  domain without TLS termination. HTTP on those connections is not inspected,
+  `sandbox network-policy set`) relays the HTTPS connections on TCP port 443
+  of an allowed domain without TLS termination (HTTPS on any other port is
+  terminated). HTTP on those connections is not inspected,
   and secrets are never substituted on them. Passthrough routes by the TLS
   server name alone, so a destination that shares a TLS endpoint with other
   hosts can be used for domain fronting. Each entry must also be in
-  `--allow-domain` (the CLI refuses `--passthrough-domain` without it), and the API refuses one that overlaps an attached
+  `--allow-domain` (compared as the API normalizes them; the CLI refuses an entry that is not
+  there, also from a `--file` body), and the API refuses one that overlaps an attached
   secret's `allowed_domains`. `network-policy get` shows them as
   `passthrough_domains`.
 

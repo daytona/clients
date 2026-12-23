@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"unicode/utf8"
 
 	gen "github.com/daytona/clients/cli/gen/api"
@@ -68,6 +69,9 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 	}
 	if req.Model != nil && (req.Reservation == nil || *req.Reservation != "new") {
 		return cerr.Usage("--model (model) applies only with --reservation new")
+	}
+	if req.Model != nil && strings.TrimSpace(*req.Model) == "" {
+		return cerr.Usage("--model (model) must not be blank: omit it to buy the cheapest model that fits")
 	}
 	if req.CaCertificates != nil {
 		if err := checkCACertificates(*req.CaCertificates); err != nil {

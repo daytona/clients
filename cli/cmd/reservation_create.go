@@ -214,7 +214,8 @@ func reservationPurchaseTerm(body input.Body) (int64, error) {
 	if term != 1 && term != 30 {
 		return 0, cerr.Usage("term_days must be 1 or 30")
 	}
-	if _, periods := body["periods"]; periods {
+	// A null periods is no periods, as the SDKs omit an unset one.
+	if body["periods"] != nil {
 		return 0, cerr.Usage("periods and term_days do not combine: a term purchase buys one term per Mac")
 	}
 	return term, nil
