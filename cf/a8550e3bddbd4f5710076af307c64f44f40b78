@@ -1,0 +1,14 @@
+cli/cmd/sandbox_passthrough_domains_test.go
+  h_e7759ddd73fa65 81-82
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "cfa8550e3bddbd4f5710076af307c64f44f40b78",
+  "prompts": {},
+  "humans": {
+    "h_e7759ddd73fa65": {
+      "author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
