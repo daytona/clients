@@ -156,8 +156,8 @@ So, wherever the owner check applies, a process the socket tables list as
 another user's cannot complete your sign-in. Any local process (another
 user's where the owner check does not apply, any of your own) that reads the
 link and opens it before your browser gets the cookie and can follow the
-redirect; your browser opening the link afterwards stops the login before
-anything is saved. Other local processes can also make the login wait (the
+redirect; your browser opening the link afterwards stops the login, as
+long as it does so before the CLI saves the sign-in. Other local processes can also make the login wait (the
 port serves a few connections at a time) or fail; if it fails, run
 `daytona login` again. On a shared machine, prefer `daytona login --device`.
 
