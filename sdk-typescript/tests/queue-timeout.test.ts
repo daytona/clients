@@ -1183,6 +1183,17 @@ describe('an observation without a version, once the handle knows one', () => {
     expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['started', true, TIMEOUT_AT])
   })
 
+  it('a wake accepted at version 0 is unversioned: a later read still counts', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { ...accepted, version: 0 }, headers: {} })
+    jest.spyOn(api, 'get').mockResolvedValue(read('stopped', timedOut))
+    const hub = { closed: false, enabled: true, wait: async () => { throw spent() } } as unknown as WaitHub
+    const sandbox = createSandbox({ ...detail, status: 'stopped' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+    await sandbox.refreshData()
+    expect([sandbox.labels, sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([{ seen: 'yes' }, false, undefined, 'QUEUE_TIMEOUT'])
+  })
+
   it('against a server that sends no versions, every observation counts', async () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'starting', start_pending: true, start_timeout_at: TIMEOUT_AT }, headers: {} })

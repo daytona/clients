@@ -128,7 +128,11 @@ export interface UpdateEnvOptions {
 const LIFECYCLE_WAIT_KEYS = optionKeys<LifecycleWaitOptions>()({ timeoutSeconds: true })
 const WAKE_KEYS = optionKeys<WakeOptions>()({ timeoutSeconds: true, queueTimeoutSeconds: true })
 
-/** What an accepted start, resume or restart answered beyond `{ id, status }`; a field that is absent or malformed is unknown. */
+/**
+ * What an accepted start, resume, restart or stop answered beyond `{ id, status }`;
+ * a field that is absent or malformed is unknown. Version 0 is unknown too: no
+ * sandbox row is at version 0, so it cannot fence a wait or date an observation.
+ */
 interface WakeAccepted {
   readonly version?: number
   readonly startPending?: boolean
@@ -149,7 +153,7 @@ function wakeAccepted(data: unknown): WakeAccepted {
   const startPending = body['start_pending']
   const startTimeoutAt = body['start_timeout_at']
   return {
-    version: typeof version === 'number' && Number.isSafeInteger(version) && version >= 0 ? version : undefined,
+    version: typeof version === 'number' && Number.isSafeInteger(version) && version > 0 ? version : undefined,
     startPending: typeof startPending === 'boolean' ? startPending : undefined,
     startTimeoutAt: typeof startTimeoutAt === 'string' && isRfc3339(startTimeoutAt) ? startTimeoutAt : undefined,
   }
