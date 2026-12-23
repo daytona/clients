@@ -220,8 +220,10 @@ Reads in `_wait_for_state`:
   id per sandbox whatever the spellings of its waits, split into requests of
   at most `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
   URL-encoded id bytes, each id charged 3 more for the `%2C` separator, which
-  keeps the query under the API's 12,288-byte limit; a lone sandbox stays a
-  plain `GET /sandboxes/{id}`. A request is bounded when
+  keeps the query under the API's 12,288-byte limit; a lone sandbox, and
+  every sandbox a fenced wake waits on (batch-wait items carry no
+  `start_pending` or `last_error`), stays a plain `GET /sandboxes/{id}`. A
+  request is bounded when
   the window flushes by the latest budget among the waits on its ids then
   (`_confirm_bound`); one cut short by that bound while a wait that joined
   after it went out still waits is no read for that wait (`_CutShort`), and

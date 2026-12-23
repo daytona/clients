@@ -3366,28 +3366,46 @@ class WaitHub:
         spellings: Dict[str, List[str]] = {}
         for sandbox_id in entries:
             spellings.setdefault(sandbox_identity(sandbox_id), []).append(sandbox_id)
-        if len(spellings) == 1:
-            ((group,),) = (tuple(spellings.values()),)
+
+        def fenced(group: List[str]) -> bool:
+            # A batch-wait item lacks the `start_pending` and `last_error` a
+            # wake fence decides on: such a sandbox is read on its own.
+            return any(
+                w.predicate.wake_version is not None
+                for sandbox_id in group
+                for w in (
+                    self._confirm_waiters(entries[sandbox_id].confirm)
+                    if entries[sandbox_id].confirm is not None
+                    else self._live(list(self._waiters.get(sandbox_id, [])))
+                )
+            )
+
+        plain = [group for group in spellings.values() if fenced(group)]
+        batched = [group for group in spellings.values() if not fenced(group)]
+        if len(batched) == 1:
+            plain.append(batched.pop())
+        requests = []
+        for group in plain:
             bound_at = max(entries[sandbox_id].bound_at for sandbox_id in group)
             for sandbox_id in group:
                 entries[sandbox_id].bound_at = bound_at
-            await self._confirm_single(
-                window.reader,
-                group[0],
-                [entries[sandbox_id] for sandbox_id in group],
-                self._bound_timeout(bound_at),
+            requests.append(
+                self._confirm_single(
+                    window.reader,
+                    group[0],
+                    [entries[sandbox_id] for sandbox_id in group],
+                    self._bound_timeout(bound_at),
+                )
             )
-            return
-        chunks: List[List[List[str]]] = [[]]
+        chunks: List[List[List[str]]] = [[]] if batched else []
         id_bytes = 0
-        for group in spellings.values():
+        for group in batched:
             cost = len(quote(group[0], safe="")) + 3
             if len(chunks[-1]) >= _BATCH_MAX_IDS or (chunks[-1] and id_bytes + cost > _BATCH_MAX_ID_BYTES):
                 chunks.append([])
                 id_bytes = 0
             chunks[-1].append(group)
             id_bytes += cost
-        requests = []
         for chunk in chunks:
             members = [sandbox_id for group in chunk for sandbox_id in group]
             bound_at = max(entries[sandbox_id].bound_at for sandbox_id in members)
