@@ -116,7 +116,7 @@ is not installed; when Git is found only in skipped entries, a writing run is
 refused (`git-in-project`, exit 2) unless you pass `--force`.
 
 Exit codes: **0** completed (manual items may remain), **1** internal/input
-processing error or strict-mode manual items, **2** refused (dirty tree, custom
+processing error or strict-mode manual items, **2** refused (dirty tree, Git found only inside the project, custom
 API URL, a newer 0.x minor than `.v0` without `--allow-newer-v0`, a project-owned SDK module, invalid arguments, or no Daytona dependency/code).
 
 From `2.0.0` on, within a major version the flags, these exit codes and the

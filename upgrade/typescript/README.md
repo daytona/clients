@@ -417,7 +417,7 @@ comment continuations so their contents remain intact.
 
 - **0**: completed; manual items may remain.
 - **1**: unreadable relevant files/directories, source parse errors or invalid UTF-8 in files with planned edits; manual items remain with `--strict`; or an internal/write error.
-- **2**: refused: dirty tree, custom API URL, a newer 0.x minor than `.v0`
+- **2**: refused: dirty tree, Git found only inside the project, custom API URL, a newer 0.x minor than `.v0`
   (without `--allow-newer-v0`), bad arguments, or no Daytona code or
   dependency found.
 
