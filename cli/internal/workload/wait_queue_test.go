@@ -324,3 +324,58 @@ func TestRetryRead_whenCancelledDuringAPause_isInterrupted(t *testing.T) {
 		require.NotErrorAs(t, err, &refusal)
 	})
 }
+
+// catalogDropTransport answers the home region's read of a sandbox with 404
+// until the region catalog has been asked once, drops that catalog read
+// without a response, and then finds the sandbox.
+type catalogDropTransport struct {
+	mu    sync.Mutex
+	paths []string
+}
+
+func (tr *catalogDropTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	tr.mu.Lock()
+	tr.paths = append(tr.paths, request.URL.Path)
+	catalogAsked := false
+	for _, path := range tr.paths[:len(tr.paths)-1] {
+		catalogAsked = catalogAsked || path == "/regions"
+	}
+	tr.mu.Unlock()
+	response := httptest.NewRecorder()
+	switch {
+	case request.URL.Path == "/regions":
+		return nil, errors.New("connection reset by peer")
+	case catalogAsked:
+		_, _ = response.WriteString(`{"id":"11111111-1111-1111-1111-111111111111","status":"running","version":6}`)
+	default:
+		response.WriteHeader(http.StatusNotFound)
+		_, _ = response.WriteString(`{"code":"NOT_FOUND","message":"not found"}`)
+	}
+	return response.Result(), nil
+}
+
+func TestRetryRead_retriesACatalogReadDroppedAfterAHomeNotFound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the home region does not find the sandbox, and the region
+		// catalog's connection drops.
+		transport := &catalogDropTransport{}
+		client := api.New("http://api.example", "fixture", "test")
+		client.HTTP.Transport = transport
+		cache := NewCatalogCache()
+		var resolved ResolvedSandbox
+		// When: the lookup runs under the read retry policy.
+		_, err := RetryRead(t.Context(), time.Now().Add(10*time.Second), func(ctx context.Context) error {
+			cache = cache.ForRetry()
+			var resolveErr error
+			resolved, resolveErr = ResolveSandbox(ctx, client, cache, "11111111-1111-1111-1111-111111111111")
+			return resolveErr
+		})
+		// Then: the dropped catalog read is retried, not judged by the 404.
+		require.NoError(t, err)
+		require.Equal(t, "running", resolved.Detail.Status)
+		require.Equal(t, []string{
+			"/sandboxes/11111111-1111-1111-1111-111111111111", "/regions",
+			"/sandboxes/11111111-1111-1111-1111-111111111111",
+		}, transport.paths)
+	})
+}

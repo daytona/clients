@@ -74,18 +74,21 @@ func (c *Client) RetryCapacity(ctx context.Context, budget time.Duration, attemp
 // server's retry hint (body, then Retry-After) when it is longer than
 // fallback, else fallback: a hint of zero or a few milliseconds does not send
 // the reads back to back.
+//
+// A request that got no response is checked first: a lookup that failed to
+// reach the region catalog after the home region's 404 joins both, and the
+// 404 is not what failed.
 func TransientRead(err error, fallback time.Duration) (delay time.Duration, transient bool) {
+	var noResponse *url.Error
+	if errors.As(err, &noResponse) {
+		return fallback, true
+	}
 	var refusal *APIError
 	if errors.As(err, &refusal) {
 		if refusal.Status == http.StatusServiceUnavailable ||
 			(refusal.Status == http.StatusTooManyRequests && refusal.Code != CodeLimitExceeded) {
 			return max(capacityRetryDelay(refusal, fallback), fallback), true
 		}
-		return 0, false
-	}
-	var noResponse *url.Error
-	if errors.As(err, &noResponse) {
-		return fallback, true
 	}
 	return 0, false
 }
