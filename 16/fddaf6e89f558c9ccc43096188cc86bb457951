@@ -1,0 +1,27 @@
+changelog.d/mcp-cautious-annotations.fixed.md
+  s_f165ae265d3292::t_0f90e493d27da0 7-10
+cli/internal/mcp/server/testdata/project-writes.json
+  s_f165ae265d3292::t_c5f8fdf4792135 120
+cli/internal/mcp/server/testdata/project-tools.json
+  s_f165ae265d3292::t_c5f8fdf4792135 120
+cli/internal/mcp/apitools/register.go
+  s_f165ae265d3292::t_7e27000416194d 49-51
+cli/internal/mcp/apitools/integration_discovery_test.go
+  s_f165ae265d3292::t_ec996fabcbf799 93-94
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "16fddaf6e89f558c9ccc43096188cc86bb457951",
+  "prompts": {},
+  "sessions": {
+    "s_f165ae265d3292": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_dd37aa1b6ffe7m3zHh7yL0raqA",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Mislav Ivanda <mislavivanda454@gmail.com>"
+    }
+  }
+}
