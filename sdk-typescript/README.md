@@ -2390,7 +2390,8 @@ estimate.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` accept
 `{ timeoutSeconds }` with the same default and unbounded form. They wait for
-completion: `stop()` returns at `stopped`, and `delete()` returns at
+completion: `stop()` returns at `stopped` (at `paused` when it cancels a
+pending resume no runner had taken), and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
 Client methods accept a sandbox or its ID and the same options, for example
 `daytona.v2.stop(sandbox.id, { timeoutSeconds: 120 })`. They wait as described in
