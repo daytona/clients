@@ -216,6 +216,29 @@ func TestWaitForSandbox_aPendingResumeSeenWithoutAFence_holdsShortAndEndsUnheld(
 	})
 }
 
+func TestWaitForSandbox_aPendingResumeSeenByAWaitForAnotherStatus_keepsTheLongPoll(t *testing.T) {
+	for _, target := range []string{"stopped", "deleted"} {
+		t.Run(target, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a paused sandbox whose resume is pending.
+				transport := &pendingResumeTransport{}
+				client := api.New("http://api.example", "fixture", "test")
+				client.HTTP.Transport = transport
+				// When waiting for another status.
+				_, err := WaitForSandbox(t.Context(), client, SandboxWaitOptions{ID: "sbx", Target: target, Timeout: 13 * time.Second})
+				// Then the reads after the first stay held for the budget left.
+				require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+				transport.mu.Lock()
+				defer transport.mu.Unlock()
+				require.Greater(t, len(transport.queries), 1)
+				held, convErr := strconv.Atoi(transport.queries[1].Get("timeout_ms"))
+				require.NoError(t, convErr, "%v", transport.queries)
+				require.Greater(t, held, int(resumeHold/time.Millisecond))
+			})
+		})
+	}
+}
+
 func TestRetryRead_retriesTransientFailuresWithinTheDeadline(t *testing.T) {
 	unavailable := &api.APIError{Status: http.StatusServiceUnavailable, Code: "SERVICE_UNAVAILABLE"}
 	for _, tc := range []struct {

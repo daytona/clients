@@ -288,8 +288,9 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 	var readStarted time.Time
 	var readRemaining time.Duration
 	var heldLast bool
-	// A resume waits with short holds: a fenced one from the start, any
-	// other once a read shows it pending (paused with start_pending).
+	// A resume waits with short holds: a fenced one from the start, and a
+	// wait for running once a read shows one pending (paused with
+	// start_pending).
 	resumePending := false
 	resuming := func() bool {
 		return resumePending || (options.Wake != nil && options.Wake.Operation == "resume")
@@ -348,7 +349,7 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 		},
 		func(raw api.Raw[gen.Sandbox]) (bool, error) {
 			detail := raw.V
-			if detail.Status == "paused" && detail.StartPending != nil && *detail.StartPending {
+			if options.Target == "running" && detail.Status == "paused" && detail.StartPending != nil && *detail.StartPending {
 				resumePending = true
 			}
 			if options.Wake != nil {
