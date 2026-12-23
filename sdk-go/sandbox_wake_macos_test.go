@@ -327,3 +327,45 @@ func TestWake_whenFencedWithoutADecidingSocket_readsTheWholeSandboxNotABatch(t *
 		}
 	}
 }
+
+func TestWake_whenAPlainReadFindsAMacOSWakeStarted_itDoesNotReadAgain(t *testing.T) {
+	for _, wake := range wakeActions()[:2] {
+		for name, frames := range map[string]func() [][]stateObservation{
+			"events off": func() [][]stateObservation { return nil },
+			"confirming read": func() [][]stateObservation {
+				timedOut := timedOutFrame(6)
+				timedOut.State, timedOut.RawState = sandboxState(wake.rest), wake.rest
+				return [][]stateObservation{{timedOut}}
+			},
+		} {
+			t.Run(wake.action+"/"+name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					// Given a fenced macOS wake whose plain read finds it
+					// running at 8 with its boot mode and reservation, and a
+					// lagging read behind it that says it timed out at 7.
+					sandbox, reads := wakeServer(t, fencedAccept(wake.rest),
+						wakeDetail("running", 8, map[string]any{
+							"class": "macos", "start_pending": false, "mac_boot_mode": "warm", "reservation_id": "new-reservation",
+						}),
+						wakeDetail(wake.rest, 7, map[string]any{
+							"class": "macos", "start_pending": false, "last_error": "QUEUE_TIMEOUT",
+						}),
+					)
+					sandbox.info.Class = SandboxClassMacOS
+					if watches := frames(); watches != nil {
+						sandbox.client.stateSource = &heldStateSource{watches: watches}
+					}
+					// When
+					err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+					// Then the plain read decided it, with what it carried.
+					require.NoError(t, err)
+					require.Equal(t, 1, *reads)
+					info := sandbox.Info()
+					require.Equal(t, SandboxStateStarted, info.State)
+					require.Equal(t, MacBootMode("warm"), info.MacBootMode)
+					require.Equal(t, "new-reservation", info.ReservationID)
+				})
+			})
+		}
+	}
+}

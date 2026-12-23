@@ -124,7 +124,7 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 		s.toolboxURL = endpoint
 	}
 	outcome := s.observed(result.detail.wake)
-	outcome.takenAt = s.observations
+	outcome.takenAt, outcome.fullRead = s.observations, true
 	return outcome, nil
 }
 

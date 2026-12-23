@@ -708,9 +708,10 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 	}
 	o.retry.succeeded()
 	if decided, outcomeErr := w.readOutcome(outcome); decided {
-		if outcomeErr == nil && w.target(outcome.State) && w.needsReadAfterTarget(outcome.State) {
+		if outcomeErr == nil && w.target(outcome.State) && !outcome.fullRead && w.needsReadAfterTarget(outcome.State) {
 			// A batch-wait item carries neither the boot mode nor the
-			// reservation a macOS start or resume changes.
+			// reservation a macOS start or resume changes; a plain read
+			// (plainReads) carries both.
 			o.stopReading()
 			return o.readAfterTarget(ctx)
 		}

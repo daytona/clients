@@ -31,6 +31,9 @@ type stateObservation struct {
 	// takenAt is the handle's observation count once it took this read
 	// (Sandbox.observations); zero for one it did not take.
 	takenAt uint64
+	// fullRead: the handle took it from a whole GET /sandboxes/{id}, which
+	// carries the macOS boot mode and reservation (readAfterTarget).
+	fullRead bool
 }
 
 // watch's release is idempotent. A nil channel means no event source is

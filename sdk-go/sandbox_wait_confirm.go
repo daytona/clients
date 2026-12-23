@@ -675,10 +675,11 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	}
 	if target {
 		// A confirming read that shows a target decides as any target does: a
-		// macOS sandbox coming up started reads once more after it (a batch
-		// item carries neither the boot mode nor the reservation), as Python
-		// and TypeScript read after whatever resolved the wait.
-		if w.needsReadAfterTarget(fresh.State) {
+		// macOS sandbox coming up started reads once more after a batch item,
+		// which carries neither the boot mode nor the reservation, but not
+		// after a plain GET, which carries both (Python's full_read,
+		// TypeScript's fullRead).
+		if !fresh.fullRead && w.needsReadAfterTarget(fresh.State) {
 			o.stopReading()
 			return o.readAfterTarget(ctx)
 		}
