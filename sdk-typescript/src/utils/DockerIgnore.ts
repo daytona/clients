@@ -26,7 +26,7 @@ import { DaytonaInvalidArgumentError } from '../errors/DaytonaError'
 /** The `fs` functions the build context filter uses. */
 export type DockerIgnoreFs = Pick<
   typeof NodeFs,
-  'existsSync' | 'statSync' | 'lstatSync' | 'readFileSync' | 'readdirSync' | 'readlinkSync'
+  'existsSync' | 'statSync' | 'lstatSync' | 'readFileSync' | 'readdirSync' | 'readlinkSync' | 'realpathSync'
 >
 
 // Regexp metacharacters Docker escapes so that they match literally. Its escape table is meant to
@@ -477,6 +477,7 @@ export class DockerIgnore {
   constructor(
     readonly contextRoot: string,
     private readonly patterns: readonly Pattern[],
+    private readonly realContextRoot: string = contextRoot,
   ) {
     const exclusions = patterns.filter((pattern) => pattern.exclusion)
     this.hasExclusions = exclusions.length > 0
@@ -495,14 +496,32 @@ export class DockerIgnore {
     }
     const patterns = parseDockerIgnore(fs.readFileSync(dockerignorePath, 'utf8'), dockerignorePath)
     if (patterns.length === 0) return undefined
-    return new DockerIgnore(pathe.dirname(pathe.resolve(dockerignorePath)), patterns)
+    const contextRoot = pathe.dirname(pathe.resolve(dockerignorePath))
+    return new DockerIgnore(contextRoot, patterns, realPath(fs, contextRoot))
   }
 
-  /** Return `path` relative to the context root, or `undefined` if it lies outside it. */
-  relative(path: string): string | undefined {
-    const relative = pathe.relative(this.contextRoot, pathe.resolve(path))
-    if (pathe.isAbsolute(relative) || relative === '..' || relative.startsWith('../')) return undefined
-    return relative || '.'
+  /**
+   * Return `path` relative to the context root, or `undefined` if it lies outside it.
+   *
+   * Links in the parent directories of `path` are resolved first and the result is taken against
+   * the resolved context root, so a path that reaches a file through a linked directory gets the
+   * name the file has in the context. The last element is not resolved: a link is named by itself.
+   */
+  relative(path: string, fs?: Pick<DockerIgnoreFs, 'realpathSync'>): string | undefined {
+    const absolute = pathe.resolve(path)
+    if (!fs) return relativeTo(absolute, this.contextRoot)
+    if (absolute === this.contextRoot) return '.'
+    return relativeTo(pathe.join(realPath(fs, pathe.dirname(absolute)), pathe.basename(absolute)), this.realContextRoot)
+  }
+
+  /**
+   * Every name `path` has in the context: the one `relative` returns with links resolved and the one
+   * it is written with. A source is left out when the rules exclude either name, since Docker sends
+   * it under neither. Empty when `path` lies outside the context.
+   */
+  relatives(fs: Pick<DockerIgnoreFs, 'realpathSync'>, path: string): string[] {
+    const names = [this.relative(path, fs), this.relative(path)]
+    return [...new Set(names.filter((name): name is string => name !== undefined))]
   }
 
   /**
@@ -553,6 +572,26 @@ export class DockerIgnore {
   }
 }
 
+function relativeTo(absolute: string, root: string): string | undefined {
+  const relative = pathe.relative(root, absolute)
+  if (pathe.isAbsolute(relative) || relative === '..' || relative.startsWith('../')) return undefined
+  return relative || '.'
+}
+
+function realPath(fs: Pick<DockerIgnoreFs, 'realpathSync'>, path: string): string {
+  try {
+    return pathe.normalize(fs.realpathSync(path))
+  } catch {
+    return pathe.resolve(path)
+  }
+}
+
+/**
+ * The context-relative name of an entry and, per pattern, whether it matched the entry's parent
+ * directory (`undefined` at the context root).
+ */
+type View = readonly [string, readonly boolean[] | undefined]
+
 /** An excluded directory that is archived only if something below it is re-included. */
 interface PendingDir {
   readonly localPath: string
@@ -564,17 +603,29 @@ function* walk(
   fs: DockerIgnoreFs,
   localPath: string,
   archivePath: string,
-  relative: string | undefined,
-  parent: readonly boolean[] | undefined,
+  views: readonly View[],
   dockerignore: DockerIgnore,
   pending: readonly PendingDir[],
 ): Generator<readonly [string, string]> {
   const isDir = fs.lstatSync(localPath).isDirectory()
+  // An entry is kept only when the rules keep it under each of its names.
   let excluded = false
-  let results: readonly boolean[] | undefined
-  if (relative !== undefined && relative !== '.') [excluded, results] = dockerignore.match(relative, parent)
+  let mayIncludeBelow = true
+  const childViews: View[] = []
+  for (const [relative, parent] of views) {
+    if (relative === '.') {
+      childViews.push([relative, undefined])
+      continue
+    }
+    const [viewExcluded, results] = dockerignore.match(relative, parent)
+    childViews.push([relative, results])
+    if (viewExcluded) {
+      excluded = true
+      mayIncludeBelow = mayIncludeBelow && dockerignore.mayIncludeBelow(relative)
+    }
+  }
   if (excluded) {
-    if (!isDir || !dockerignore.mayIncludeBelow(relative ?? '')) return
+    if (!isDir || !mayIncludeBelow) return
     pending = [...pending, { localPath, archivePath, emitted: false }]
   } else {
     for (const directory of pending) {
@@ -591,13 +642,11 @@ function* walk(
   // Directory order as read, the same order the tar packer adds a directory's entries in, so an
   // archive that excludes nothing is unchanged.
   for (const name of fs.readdirSync(localPath)) {
-    const childRelative = relative === undefined ? undefined : relative === '.' ? name : `${relative}/${name}`
     yield* walk(
       fs,
       pathe.join(localPath, name),
       archivePath.endsWith('/') ? `${archivePath}${name}` : `${archivePath}/${name}`,
-      childRelative,
-      results,
+      childViews.map(([relative, results]): View => [relative === '.' ? name : `${relative}/${name}`, results]),
       dockerignore,
       pending,
     )
@@ -607,7 +656,9 @@ function* walk(
 /**
  * Yield `[local path, archive path]` for every entry of a source that the rules keep, parents
  * before children. Symlinks are kept as links and never followed, and a source outside the context
- * root is not filtered at all.
+ * root is not filtered at all. A source reached through a linked directory is matched by the name of
+ * what it reaches as well as by its own (see `DockerIgnore.relatives`), and left out when either is
+ * excluded, as a directory walk leaves out an excluded entry.
  */
 export function* iterContextEntries(
   fs: DockerIgnoreFs,
@@ -615,17 +666,20 @@ export function* iterContextEntries(
   archiveBasePath: string,
   dockerignore: DockerIgnore,
 ): Generator<readonly [string, string]> {
-  const relative = dockerignore.relative(sourcePath)
-  let parent: readonly boolean[] | undefined
-  if (relative !== undefined && relative !== '.') {
-    // Match the directories above the source as BuildKit's walk from the context root would.
-    const parts = relative.split('/')
-    for (let depth = 1; depth < parts.length; depth++) {
-      const ancestor = parts.slice(0, depth).join('/')
-      let excluded: boolean
-      ;[excluded, parent] = dockerignore.match(ancestor, parent)
-      if (excluded && !dockerignore.mayIncludeBelow(ancestor)) return
+  const views: View[] = []
+  for (const relative of dockerignore.relatives(fs, sourcePath)) {
+    let parent: readonly boolean[] | undefined
+    if (relative !== '.') {
+      // Match the directories above the source as BuildKit's walk from the context root would.
+      const parts = relative.split('/')
+      for (let depth = 1; depth < parts.length; depth++) {
+        const ancestor = parts.slice(0, depth).join('/')
+        let excluded: boolean
+        ;[excluded, parent] = dockerignore.match(ancestor, parent)
+        if (excluded && !dockerignore.mayIncludeBelow(ancestor)) return
+      }
     }
+    views.push([relative, parent])
   }
-  yield* walk(fs, sourcePath, archiveBasePath, relative, parent, dockerignore, [])
+  yield* walk(fs, sourcePath, archiveBasePath, views, dockerignore, [])
 }

@@ -1,0 +1,255 @@
+# Copyright Daytona Platforms Inc.
+# SPDX-License-Identifier: Apache-2.0
+
+"""``.dockerignore`` rules apply to a COPY source reached through a linked directory.
+
+A source is matched by its path with the links in its parent directories resolved, as well as by
+the path it is written with, and left out of the archive and the hash when either is excluded. A
+link that is itself the source, or an entry of a walked directory, stays a link.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import sys
+import tarfile
+from pathlib import Path
+from unittest.mock import MagicMock, patch
+
+import pytest
+
+from daytona.common.image import Image
+
+pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="creating symlinks needs privileges on Windows")
+
+_MARKER = "EXCLUDED-MARKER"
+
+
+def _write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(content, encoding="utf-8")
+
+
+def _issue_tree(root: Path) -> Path:
+    """Excluded files, kept files and the links ``alias_root -> .`` and ``alias_sec -> secrets``."""
+    context = root / "ctx"
+    _write(context / ".dockerignore", ".env\n.git\n*.pem\ncreds/\n**/secrets\n")
+    _write(context / ".env", f"{_MARKER} env")
+    _write(context / "prod.pem", f"{_MARKER} pem")
+    _write(context / "creds" / "key.txt", f"{_MARKER} creds")
+    _write(context / ".git" / "config", f"{_MARKER} git")
+    _write(context / "secrets" / "token.txt", f"{_MARKER} token")
+    _write(context / "app.py", "kept app")
+    _write(context / ".kept", "kept dotfile")
+    (context / "alias_root").symlink_to(".", target_is_directory=True)
+    (context / "alias_sec").symlink_to("secrets", target_is_directory=True)
+    _write(root / "outside" / "x.txt", "outside")
+    (context / "alias_out").symlink_to("../outside", target_is_directory=True)
+    return context
+
+
+def _glob_tree(root: Path, rules: str, linked: bool) -> Path:
+    """A subdirectory ``services/foo/assets`` that is a link to the context root, or a plain one."""
+    context = root / "ctx"
+    _write(context / ".dockerignore", rules)
+    _write(context / "prod.pem", f"{_MARKER} pem")
+    _write(context / "creds" / "key.txt", f"{_MARKER} creds")
+    _write(context / "app.py", "kept app")
+    if linked:
+        (context / "services" / "foo").mkdir(parents=True)
+        (context / "services" / "foo" / "assets").symlink_to("../..", target_is_directory=True)
+    else:
+        _write(context / "services" / "foo" / "assets" / "logo.svg", "kept logo")
+    return context
+
+
+def _workspace_tree(root: Path, rules: str) -> Path:
+    """An npm workspace: ``node_modules/app -> ../packages/app``."""
+    context = root / "ctx"
+    _write(context / ".dockerignore", rules)
+    _write(context / "packages" / "app" / ".env", f"{_MARKER} env")
+    _write(context / "packages" / "app" / "index.js", "kept index")
+    (context / "node_modules").mkdir()
+    (context / "node_modules" / "app").symlink_to("../packages/app", target_is_directory=True)
+    return context
+
+
+class _Built:
+    def __init__(self, members: dict[str, tarfile.TarInfo], contents: dict[str, str], hashes: list[str]):
+        self.members = members
+        self.contents = contents
+        self.hashes = hashes
+
+    def leaked(self) -> list[str]:
+        return [name for name, content in self.contents.items() if _MARKER in content]
+
+
+def _build(image: Image) -> _Built:
+    """Archive and hash every context source of ``image`` as a snapshot build uploads it."""
+    from daytona._sync.object_storage import ObjectStorage
+
+    with patch("daytona._sync.object_storage.S3Store") as store_cls:
+        store = MagicMock()
+        store_cls.return_value = store
+        storage = ObjectStorage("https://s3.example", "key", "secret", "token", bucket_name="b", region="r")
+    captured: list[bytes] = []
+    store.put.side_effect = lambda _key, chunks, **_kwargs: captured.append(b"".join(chunks))
+
+    members: dict[str, tarfile.TarInfo] = {}
+    contents: dict[str, str] = {}
+    hashes: list[str] = []
+    for context in image._context_list:  # pylint: disable=protected-access
+        hashes.append(
+            storage._compute_hash_for_path_md5(  # pylint: disable=protected-access
+                context.source_path, context.archive_path, context.dockerignore_path
+            )
+        )
+        storage._upload_as_tar(  # pylint: disable=protected-access
+            "org/hash/context.tar", context.source_path, context.archive_path, context.dockerignore_path
+        )
+    for archive in captured:
+        with tarfile.open(fileobj=io.BytesIO(archive)) as tar:
+            for member in tar.getmembers():
+                members[member.name] = member
+                extracted = tar.extractfile(member) if member.isfile() else None
+                if extracted is not None:
+                    contents[member.name] = extracted.read().decode()
+    return _Built(members, contents, hashes)
+
+
+def _images(context: Path, source: str, strict: bool) -> list[Image]:
+    dockerfile = context / "Dockerfile"
+    dockerfile.write_text(f"FROM alpine\nCOPY {source} /app/\n", encoding="utf-8")
+    return [
+        Image.from_dockerfile(dockerfile, strict_context=strict),
+        Image.debian_slim("3.12").dockerfile_commands(
+            [f"COPY {source} /app/"], context_dir=str(context), strict_context=strict
+        ),
+    ]
+
+
+def _build_source(context: Path, source: str, strict: bool) -> list[_Built]:
+    return [_build(image) for image in _images(context, source, strict)]
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize(
+    "source",
+    [
+        "alias_root/.env",
+        "alias_root/prod.pem",
+        "alias_root/creds",
+        "alias_root/.git",
+        "alias_root/.*",
+        "alias_sec/token.txt",
+    ],
+)
+def test_source_through_a_linked_directory_is_matched_by_its_resolved_path(
+    tmp_path: Path, source: str, strict: bool
+) -> None:
+    context = _issue_tree(tmp_path)
+
+    for built in _build_source(context, source, strict):
+        assert built.leaked() == []
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_excluded_source_through_a_link_is_not_hashed(tmp_path: Path, strict: bool) -> None:
+    context = _issue_tree(tmp_path)
+    before = [built.hashes for built in _build_source(context, "alias_root/.env", strict)]
+
+    _write(context / ".env", f"{_MARKER} changed")
+
+    assert [built.hashes for built in _build_source(context, "alias_root/.env", strict)] == before
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_kept_files_through_a_link_are_unchanged(tmp_path: Path, strict: bool) -> None:
+    context = _issue_tree(tmp_path)
+
+    for built in _build_source(context, "alias_root/app.py", strict):
+        assert list(built.contents.values()) == ["kept app"]
+    for built in _build_source(context, "alias_root/.*", strict):
+        assert built.leaked() == []
+        assert "kept dotfile" in built.contents.values()
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("source", [".env", "prod.pem", "creds", ".git", "secrets/token.txt"])
+def test_direct_copy_of_an_excluded_path_archives_nothing(tmp_path: Path, source: str, strict: bool) -> None:
+    context = _issue_tree(tmp_path)
+
+    for built in _build_source(context, source, strict):
+        assert built.leaked() == []
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("source", [".", "alias_root", "alias_sec/"])
+def test_links_stay_link_entries(tmp_path: Path, source: str, strict: bool) -> None:
+    context = _issue_tree(tmp_path)
+
+    for built in _build_source(context, source, strict):
+        assert built.leaked() == []
+        links = [name for name, member in built.members.items() if member.issym()]
+        expected = ["alias_root", "alias_sec"] if source == "." else [source.rstrip("/")]
+        for link in expected:
+            assert any(name.rstrip("/").endswith(link) for name in links), link
+
+
+def test_source_resolving_outside_the_context_is_refused_when_strict(tmp_path: Path) -> None:
+    context = _issue_tree(tmp_path)
+
+    with pytest.raises(Exception, match="outside the build context"):
+        _images(context, "alias_out/x.txt", strict=True)
+
+
+@pytest.mark.parametrize("rules", ["packages/app/.env\n", "packages/*/.env\n", "node_modules\n", "**/.env\n"])
+def test_workspace_link_is_matched_by_either_name(tmp_path: Path, rules: str) -> None:
+    context = _workspace_tree(tmp_path, rules)
+
+    for strict in (False, True):
+        for built in _build_source(context, "node_modules/app/.env", strict):
+            assert built.leaked() == []
+    for built in _build_source(context, "packages/app/index.js", strict=False):
+        assert list(built.contents.values()) == ["kept index"]
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize(
+    ("case", "rules", "linked", "source"),
+    [
+        ("G0", "*.pem\ncreds/\n", False, "services/foo/assets/*"),
+        ("G1", "*.pem\ncreds/\n", True, "services/foo/assets/*"),
+        ("G2", "**/*.pem\n**/creds\n", True, "services/foo/assets/*"),
+        ("G3", "*.pem\ncreds/\n", True, "services/foo/assets"),
+        ("G4", "*.pem\ncreds/\n", True, "services/foo/"),
+    ],
+)
+def test_glob_below_a_directory_linked_to_the_root(
+    tmp_path: Path, case: str, rules: str, linked: bool, source: str, strict: bool
+) -> None:
+    context = _glob_tree(tmp_path, rules, linked)
+
+    for built in _build_source(context, source, strict):
+        assert built.leaked() == [], case
+        if case in ("G3", "G4"):
+            assert [name for name, member in built.members.items() if member.issym()], case
+        if case == "G1":
+            assert "kept app" in built.contents.values()
+
+
+def test_relative_keeps_a_context_reached_through_a_link(tmp_path: Path) -> None:
+    from daytona._utils.dockerignore import DockerIgnore
+
+    real = tmp_path / "real"
+    _write(real / ".dockerignore", ".env\n")
+    _write(real / ".env", "env")
+    linked = tmp_path / "linked"
+    linked.symlink_to(real, target_is_directory=True)
+    dockerignore = DockerIgnore.load(str(linked / ".dockerignore"))
+    assert dockerignore is not None
+
+    assert dockerignore.relative(str(linked)) == "."
+    assert dockerignore.relative(str(linked / ".env")) == ".env"
+    assert dockerignore.relative(os.path.join(str(linked), "alias", "..", ".env")) == ".env"

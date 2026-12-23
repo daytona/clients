@@ -211,6 +211,7 @@ func newDockerignorePattern(line string) (*dockerignorePattern, error) {
 // dockerIgnore holds the .dockerignore rules of one build context.
 type dockerIgnore struct {
 	contextRoot          string
+	realContextRoot      string
 	patterns             []*dockerignorePattern
 	hasExclusions        bool
 	onlyPrefixExclusions bool
@@ -243,7 +244,15 @@ func loadDockerignore(dockerignorePath string) (*dockerIgnore, error) {
 		return nil, errors.WrapDaytonaError(err, fmt.Sprintf("Failed to get absolute path: %v", err), 0, nil)
 	}
 
-	ignore := &dockerIgnore{contextRoot: filepath.Dir(absolute), patterns: patterns, onlyPrefixExclusions: true}
+	contextRoot := filepath.Dir(absolute)
+	realContextRoot, err := filepath.EvalSymlinks(contextRoot)
+	if err != nil {
+		realContextRoot = contextRoot
+	}
+
+	ignore := &dockerIgnore{
+		contextRoot: contextRoot, realContextRoot: realContextRoot, patterns: patterns, onlyPrefixExclusions: true,
+	}
 	for _, pattern := range patterns {
 		if !pattern.exclusion {
 			continue
@@ -258,12 +267,43 @@ func loadDockerignore(dockerignorePath string) (*dockerIgnore, error) {
 
 // relative returns localPath relative to the context root with "/" separators, or false when it
 // lies outside the context.
+//
+// Links in the parent directories of localPath are resolved first and the result is taken against
+// the resolved context root, so a path that reaches a file through a linked directory gets the name
+// the file has in the context. The last element is not resolved: a link is named by itself.
 func (d *dockerIgnore) relative(localPath string) (string, bool) {
 	absolute, err := filepath.Abs(localPath)
 	if err != nil {
 		return "", false
 	}
-	relative, err := filepath.Rel(d.contextRoot, absolute)
+	if absolute == d.contextRoot {
+		return ".", true
+	}
+	parent := filepath.Dir(absolute)
+	if realParent, err := filepath.EvalSymlinks(parent); err == nil {
+		parent = realParent
+	}
+	return relativeTo(filepath.Join(parent, filepath.Base(absolute)), d.realContextRoot)
+}
+
+// relatives returns every name localPath has in the context: the one relative returns and the one
+// it is written with. A source is left out when the rules exclude either name, since Docker sends
+// it under neither. It is empty when localPath lies outside the context.
+func (d *dockerIgnore) relatives(localPath string) []string {
+	var names []string
+	if resolved, inside := d.relative(localPath); inside {
+		names = append(names, resolved)
+	}
+	if absolute, err := filepath.Abs(localPath); err == nil {
+		if written, inside := relativeTo(absolute, d.contextRoot); inside && (len(names) == 0 || names[0] != written) {
+			names = append(names, written)
+		}
+	}
+	return names
+}
+
+func relativeTo(absolute, root string) (string, bool) {
+	relative, err := filepath.Rel(root, absolute)
 	if err != nil {
 		return "", false
 	}
@@ -347,37 +387,49 @@ type pendingContextDir struct {
 	emitted bool
 }
 
+// contextView is the context-relative name of an entry and, per pattern, whether it matched the
+// entry's parent directory (nil at the context root).
+type contextView struct {
+	relative string
+	parent   []bool
+}
+
 // contextEntries lists every entry of a source that the rules keep, parents before children and
 // siblings in name order, as the unfiltered archive lists them. Symlinks are kept as links and
-// never followed, and a source outside the context root is not filtered at all.
+// never followed, and a source outside the context root is not filtered at all. A source reached
+// through a linked directory is matched by the name of what it reaches as well as by its own (see
+// relatives), and left out when either is excluded, as a directory walk leaves out an excluded
+// entry.
 func (d *dockerIgnore) contextEntries(sourcePath, archiveBasePath string) ([]contextEntry, error) {
 	absolute, err := filepath.Abs(sourcePath)
 	if err != nil {
 		return nil, err
 	}
-	relative, inside := d.relative(absolute)
-	var parent []bool
-	if inside && relative != "." {
-		// Match the directories above the source as BuildKit's walk from the context root would.
-		parts := strings.Split(relative, "/")
-		for depth := 1; depth < len(parts); depth++ {
-			ancestor := strings.Join(parts[:depth], "/")
-			var excluded bool
-			excluded, parent = d.match(ancestor, parent)
-			if excluded && !d.mayIncludeBelow(ancestor) {
-				return nil, nil
+	var views []contextView
+	for _, relative := range d.relatives(absolute) {
+		var parent []bool
+		if relative != "." {
+			// Match the directories above the source as BuildKit's walk from the context root would.
+			parts := strings.Split(relative, "/")
+			for depth := 1; depth < len(parts); depth++ {
+				ancestor := strings.Join(parts[:depth], "/")
+				var excluded bool
+				excluded, parent = d.match(ancestor, parent)
+				if excluded && !d.mayIncludeBelow(ancestor) {
+					return nil, nil
+				}
 			}
 		}
+		views = append(views, contextView{relative: relative, parent: parent})
 	}
 
 	var entries []contextEntry
-	err = d.walk(absolute, archiveBasePath, relative, inside, parent, nil, &entries)
+	err = d.walk(absolute, archiveBasePath, views, nil, &entries)
 	return entries, err
 }
 
 func (d *dockerIgnore) walk(
-	localPath, archivePath, relative string, inside bool, parent []bool,
-	pending []*pendingContextDir, entries *[]contextEntry,
+	localPath, archivePath string, views []contextView, pending []*pendingContextDir, entries *[]contextEntry,
 ) error {
 	info, err := os.Lstat(localPath)
 	if err != nil {
@@ -387,13 +439,24 @@ func (d *dockerIgnore) walk(
 		return nil
 	}
 	entry := contextEntry{localPath: localPath, archivePath: archivePath, info: info}
+	// An entry is kept only when the rules keep it under each of its names.
 	excluded := false
-	var results []bool
-	if inside && relative != "." {
-		excluded, results = d.match(relative, parent)
+	mayIncludeBelow := true
+	childViews := make([]contextView, 0, len(views))
+	for _, view := range views {
+		if view.relative == "." {
+			childViews = append(childViews, contextView{relative: "."})
+			continue
+		}
+		viewExcluded, results := d.match(view.relative, view.parent)
+		childViews = append(childViews, contextView{relative: view.relative, parent: results})
+		if viewExcluded {
+			excluded = true
+			mayIncludeBelow = mayIncludeBelow && d.mayIncludeBelow(view.relative)
+		}
 	}
 	if excluded {
-		if !info.IsDir() || !d.mayIncludeBelow(relative) {
+		if !info.IsDir() || !mayIncludeBelow {
 			return nil
 		}
 		pending = append(pending[:len(pending):len(pending)], &pendingContextDir{entry: entry})
@@ -417,14 +480,16 @@ func (d *dockerIgnore) walk(
 	}
 	for _, child := range children {
 		name := child.Name()
-		childRelative := name
-		if relative != "." {
-			childRelative = relative + "/" + name
+		grandchildViews := make([]contextView, len(childViews))
+		for i, view := range childViews {
+			grandchildViews[i] = view
+			if view.relative == "." {
+				grandchildViews[i].relative = name
+			} else {
+				grandchildViews[i].relative = view.relative + "/" + name
+			}
 		}
-		err := d.walk(
-			filepath.Join(localPath, name), filepath.Join(archivePath, name),
-			childRelative, inside, results, pending, entries,
-		)
+		err := d.walk(filepath.Join(localPath, name), filepath.Join(archivePath, name), grandchildViews, pending, entries)
 		if err != nil {
 			return err
 		}

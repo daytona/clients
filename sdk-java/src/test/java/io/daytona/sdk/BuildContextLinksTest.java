@@ -1,0 +1,300 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: Apache-2.0
+
+package io.daytona.sdk;
+
+import org.apache.commons.compress.archivers.tar.TarArchiveEntry;
+import org.apache.commons.compress.archivers.tar.TarArchiveInputStream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import software.amazon.awssdk.core.sync.RequestBody;
+import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
+import software.amazon.awssdk.services.s3.model.PutObjectRequest;
+import software.amazon.awssdk.services.s3.model.PutObjectResponse;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+
+/**
+ * {@code .dockerignore} rules apply to a {@code COPY} source reached through a linked directory: a
+ * source is matched by its path with the links in its parent directories resolved, as well as by
+ * the path it is written with, and left out of the archive and the hash when either is excluded. A
+ * link that is itself the source, or an entry of a walked directory, stays a link.
+ */
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class BuildContextLinksTest {
+
+    private static final String MARKER = "EXCLUDED-MARKER";
+
+    @Mock
+    private S3Client s3;
+
+    private final List<Map<String, String>> archives = new ArrayList<>();
+
+    /** Every entry of the uploaded archives: file content, {@code -> target} for a link. */
+    private static final class Built {
+        final Map<String, String> entries = new LinkedHashMap<>();
+        final List<String> hashes = new ArrayList<>();
+
+        List<String> leaked() {
+            List<String> leaked = new ArrayList<>();
+            entries.forEach((name, content) -> {
+                if (content.contains(MARKER)) {
+                    leaked.add(name);
+                }
+            });
+            return leaked;
+        }
+
+        List<String> links() {
+            List<String> links = new ArrayList<>();
+            entries.forEach((name, content) -> {
+                if (content.startsWith("-> ")) {
+                    links.add(name.replaceAll("/$", ""));
+                }
+            });
+            return links;
+        }
+    }
+
+    private static void write(Path path, String content) throws IOException {
+        Files.createDirectories(path.getParent());
+        Files.writeString(path, content);
+    }
+
+    private static void link(Path link, String target) throws IOException {
+        Files.createDirectories(link.getParent());
+        Files.createSymbolicLink(link, Path.of(target));
+    }
+
+    /** Excluded files, kept files and the links alias_root -> . and alias_sec -> secrets. */
+    private static Path issueTree(Path root) throws IOException {
+        Files.createDirectories(root);
+        ObjectStorageTest.assumeSymlinksSupported(root);
+        Path context = root.resolve("ctx");
+        write(context.resolve(".dockerignore"), ".env\n.git\n*.pem\ncreds/\n**/secrets\n");
+        write(context.resolve(".env"), MARKER + " env");
+        write(context.resolve("prod.pem"), MARKER + " pem");
+        write(context.resolve("creds/key.txt"), MARKER + " creds");
+        write(context.resolve(".git/config"), MARKER + " git");
+        write(context.resolve("secrets/token.txt"), MARKER + " token");
+        write(context.resolve("app.py"), "kept app");
+        write(context.resolve(".kept"), "kept dotfile");
+        link(context.resolve("alias_root"), ".");
+        link(context.resolve("alias_sec"), "secrets");
+        write(root.resolve("outside/x.txt"), "outside");
+        link(context.resolve("alias_out"), "../outside");
+        return context;
+    }
+
+    /** A subdirectory services/foo/assets that is a link to the context root, or a plain one. */
+    private static Path globTree(Path root, String rules, boolean linked) throws IOException {
+        Files.createDirectories(root);
+        ObjectStorageTest.assumeSymlinksSupported(root);
+        Path context = root.resolve("ctx");
+        write(context.resolve(".dockerignore"), rules);
+        write(context.resolve("prod.pem"), MARKER + " pem");
+        write(context.resolve("creds/key.txt"), MARKER + " creds");
+        write(context.resolve("app.py"), "kept app");
+        if (linked) {
+            link(context.resolve("services/foo/assets"), "../..");
+        } else {
+            write(context.resolve("services/foo/assets/logo.svg"), "kept logo");
+        }
+        return context;
+    }
+
+    /** Archives and hashes every context source of the image as a snapshot build uploads it. */
+    private Built build(Path context, String source, boolean strict) throws IOException {
+        Path dockerfile = context.resolve("Dockerfile");
+        Files.writeString(dockerfile, "FROM alpine\nCOPY " + source + " /app/\n");
+        Image image = Image.fromDockerfile(dockerfile.toString(), strict);
+
+        when(s3.headObject(any(HeadObjectRequest.class))).thenThrow(NoSuchKeyException.builder().build());
+        when(s3.putObject(any(PutObjectRequest.class), any(RequestBody.class))).thenAnswer(invocation -> {
+            archives.add(readTar(invocation.getArgument(1, RequestBody.class).contentStreamProvider().newStream()));
+            return PutObjectResponse.builder().build();
+        });
+        archives.clear();
+        Built built = new Built();
+        try (ObjectStorage storage = new ObjectStorage(s3, "bucket")) {
+            for (Image.Context c : image.getContexts()) {
+                built.hashes.add(storage.upload(Path.of(c.getSourcePath()), "org-1", c.getArchivePath(),
+                        Path.of(c.getDockerignorePath())));
+            }
+        }
+        archives.forEach(built.entries::putAll);
+        return built;
+    }
+
+    @ParameterizedTest
+    @MethodSource("linkedSources")
+    void sourceThroughALinkedDirectoryIsMatchedByItsResolvedPath(String source, boolean strict, @TempDir Path dir)
+            throws IOException {
+        assertThat(build(issueTree(dir), source, strict).leaked()).isEmpty();
+    }
+
+    static Stream<Arguments> linkedSources() {
+        return Stream.of("alias_root/.env", "alias_root/prod.pem", "alias_root/creds", "alias_root/.git",
+                        "alias_root/.*", "alias_sec/token.txt")
+                .flatMap(source -> Stream.of(Arguments.of(source, false), Arguments.of(source, true)));
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void excludedSourceThroughALinkIsNotHashed(boolean strict, @TempDir Path dir) throws IOException {
+        Path context = issueTree(dir);
+        List<String> before = build(context, "alias_root/.env", strict).hashes;
+
+        write(context.resolve(".env"), MARKER + " changed");
+
+        assertThat(build(context, "alias_root/.env", strict).hashes).isEqualTo(before);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void keptFilesThroughALinkAreUnchanged(boolean strict, @TempDir Path dir) throws IOException {
+        Path context = issueTree(dir);
+
+        assertThat(build(context, "alias_root/app.py", strict).entries).containsValue("kept app").hasSize(1);
+        Built dotfiles = build(context, "alias_root/.*", strict);
+        assertThat(dotfiles.leaked()).isEmpty();
+        assertThat(dotfiles.entries).containsValue("kept dotfile");
+    }
+
+    @ParameterizedTest
+    @MethodSource("directSources")
+    void directCopyOfAnExcludedPathArchivesNothing(String source, boolean strict, @TempDir Path dir)
+            throws IOException {
+        assertThat(build(issueTree(dir), source, strict).leaked()).isEmpty();
+    }
+
+    static Stream<Arguments> directSources() {
+        return Stream.of(".env", "prod.pem", "creds", ".git", "secrets/token.txt")
+                .flatMap(source -> Stream.of(Arguments.of(source, false), Arguments.of(source, true)));
+    }
+
+    @ParameterizedTest
+    @MethodSource("linkSources")
+    void linksStayLinkEntries(String source, List<String> expected, @TempDir Path dir) throws IOException {
+        for (boolean strict : new boolean[] {false, true}) {
+            Built built = build(issueTree(dir.resolve(String.valueOf(strict))), source, strict);
+            assertThat(built.leaked()).isEmpty();
+            for (String name : expected) {
+                assertThat(built.links()).anyMatch(link -> link.endsWith(name));
+            }
+        }
+    }
+
+    static Stream<Arguments> linkSources() {
+        return Stream.of(
+                Arguments.of(".", List.of("alias_root", "alias_sec")),
+                Arguments.of("alias_root", List.of("alias_root")),
+                Arguments.of("alias_sec/", List.of("alias_sec")));
+    }
+
+    @Test
+    void sourceResolvingOutsideTheContextIsRefusedWhenStrict(@TempDir Path dir) throws IOException {
+        Path context = issueTree(dir);
+        Path dockerfile = context.resolve("Dockerfile");
+        Files.writeString(dockerfile, "FROM alpine\nCOPY alias_out/x.txt /app/\n");
+
+        assertThatThrownBy(() -> Image.fromDockerfile(dockerfile.toString(), true))
+                .hasMessageContaining("outside the build context");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"packages/app/.env\n", "packages/*/.env\n", "node_modules\n", "**/.env\n"})
+    void workspaceLinkIsMatchedByEitherName(String rules, @TempDir Path dir) throws IOException {
+        ObjectStorageTest.assumeSymlinksSupported(dir);
+        Path context = dir.resolve("ctx");
+        write(context.resolve(".dockerignore"), rules);
+        write(context.resolve("packages/app/.env"), MARKER + " env");
+        write(context.resolve("packages/app/index.js"), "kept index");
+        link(context.resolve("node_modules/app"), "../packages/app");
+
+        for (boolean strict : new boolean[] {false, true}) {
+            assertThat(build(context, "node_modules/app/.env", strict).leaked()).isEmpty();
+        }
+        assertThat(build(context, "packages/app/index.js", false).entries).containsValue("kept index");
+    }
+
+    @ParameterizedTest
+    @MethodSource("globCases")
+    void globBelowADirectoryLinkedToTheRoot(String name, String rules, boolean linked, String source,
+            @TempDir Path dir) throws IOException {
+        for (boolean strict : new boolean[] {false, true}) {
+            Built built = build(globTree(dir.resolve(String.valueOf(strict)), rules, linked), source, strict);
+            assertThat(built.leaked()).as(name).isEmpty();
+            if (name.equals("G3") || name.equals("G4")) {
+                assertThat(built.links()).as(name).isNotEmpty();
+            }
+            if (name.equals("G1")) {
+                assertThat(built.entries).as(name).containsValue("kept app");
+            }
+        }
+    }
+
+    static Stream<Arguments> globCases() {
+        return Stream.of(
+                Arguments.of("G0", "*.pem\ncreds/\n", false, "services/foo/assets/*"),
+                Arguments.of("G1", "*.pem\ncreds/\n", true, "services/foo/assets/*"),
+                Arguments.of("G2", "**/*.pem\n**/creds\n", true, "services/foo/assets/*"),
+                Arguments.of("G3", "*.pem\ncreds/\n", true, "services/foo/assets"),
+                Arguments.of("G4", "*.pem\ncreds/\n", true, "services/foo/"));
+    }
+
+    @Test
+    void relativeKeepsAContextReachedThroughALink(@TempDir Path dir) throws IOException {
+        ObjectStorageTest.assumeSymlinksSupported(dir);
+        Path real = dir.resolve("real");
+        write(real.resolve(".dockerignore"), ".env\n");
+        write(real.resolve(".env"), "env");
+        Path linked = dir.resolve("linked");
+        Files.createSymbolicLink(linked, real);
+        DockerIgnore dockerignore = DockerIgnore.load(linked.resolve(".dockerignore"));
+
+        assertThat(dockerignore.relative(linked)).isEqualTo(".");
+        assertThat(dockerignore.relative(linked.resolve(".env"))).isEqualTo(".env");
+    }
+
+    private static Map<String, String> readTar(InputStream stream) throws IOException {
+        Map<String, String> entries = new LinkedHashMap<>();
+        try (TarArchiveInputStream tar = new TarArchiveInputStream(stream)) {
+            TarArchiveEntry entry;
+            while ((entry = tar.getNextEntry()) != null) {
+                if (entry.isSymbolicLink()) {
+                    entries.put(entry.getName(), "-> " + entry.getLinkName());
+                } else {
+                    entries.put(entry.getName(), entry.isDirectory() ? "" : new String(tar.readAllBytes(), StandardCharsets.UTF_8));
+                }
+            }
+        }
+        return entries;
+    }
+}

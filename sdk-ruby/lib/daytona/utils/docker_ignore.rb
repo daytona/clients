@@ -217,18 +217,52 @@ module Daytona
       # @param patterns [Array<Pattern>] The rules, in file order
       def initialize(context_root, patterns)
         @context_root = context_root
+        @real_context_root = DockerIgnore.real_path(context_root)
         @patterns = patterns
         exclusions = patterns.select(&:exclusion)
         @has_exclusions = !exclusions.empty?
         @only_prefix_exclusions = exclusions.none? { |pattern| pattern.without_trailing_glob.match?(WILDCARD_CHARS) }
       end
 
-      # Returns `path` relative to the context root with `/` separators, or nil when it lies outside
+      # Returns `path` relative to the context root with `/` separators, or nil when it lies outside.
+      #
+      # Links in the parent directories of `path` are resolved first and the result is taken against
+      # the resolved context root, so a path that reaches a file through a linked directory gets the
+      # name the file has in the context. The last element is not resolved: a link is named by itself.
       #
       # @param path [String]
       # @return [String, nil]
       def relative(path)
-        relative = Pathname.new(File.expand_path(path)).relative_path_from(Pathname.new(@context_root)).to_s
+        absolute = File.expand_path(path)
+        return '.' if absolute == @context_root
+
+        resolved = File.join(DockerIgnore.real_path(File.dirname(absolute)), File.basename(absolute))
+        DockerIgnore.relative_to(resolved, @real_context_root)
+      end
+
+      # Every name `path` has in the context: the one {#relative} returns and the one it is written
+      # with. A source is left out when the rules exclude either name, since Docker sends it under
+      # neither. Empty when `path` lies outside the context.
+      #
+      # @param path [String]
+      # @return [Array<String>]
+      def relatives(path)
+        [relative(path), DockerIgnore.relative_to(File.expand_path(path), @context_root)].compact.uniq
+      end
+
+      # @param path [String]
+      # @return [String] `path` with every link resolved, or as given when it cannot be resolved
+      def self.real_path(path)
+        File.realpath(path)
+      rescue SystemCallError
+        File.expand_path(path)
+      end
+
+      # @param absolute [String]
+      # @param root [String]
+      # @return [String, nil] `absolute` relative to `root` with `/` separators, or nil when outside
+      def self.relative_to(absolute, root)
+        relative = Pathname.new(absolute).relative_path_from(Pathname.new(root)).to_s
         relative = relative.tr(File::ALT_SEPARATOR, '/') if File::ALT_SEPARATOR
         relative == '..' || relative.start_with?('../') ? nil : relative
       rescue ArgumentError
@@ -288,26 +322,31 @@ module Daytona
       # children and siblings in name order. The source is named `name` and the entries below it
       # `name/...`. Symlinks are kept as links and never followed, entries that are neither a
       # regular file, a directory nor a symlink (sockets, FIFOs, devices) are left out, and a source
-      # outside the context root is not filtered at all.
+      # outside the context root is not filtered at all. A source reached through a linked directory
+      # is matched by the name of what it reaches as well as by its own (see {#relatives}), and left
+      # out when either is excluded, as a directory walk leaves out an excluded entry.
       #
       # @param source_path [String] The file or directory to archive
       # @param name [String] The name of the source in the archive
       # @return [Array<Array(String, String)>]
       def context_entries(source_path, name = File.basename(File.expand_path(source_path))) # rubocop:disable Metrics/MethodLength
         source_path = File.expand_path(source_path)
-        relative = relative(source_path)
-        parent = nil
-        if relative && relative != '.'
-          # Match the directories above the source as BuildKit's walk from the context root would.
-          parts = relative.split('/')
-          (1...parts.length).each do |depth|
-            ancestor = parts[0, depth].join('/')
-            excluded, parent = match(ancestor, parent)
-            return [] if excluded && !may_include_below?(ancestor)
+        views = []
+        relatives(source_path).each do |relative|
+          parent = nil
+          if relative != '.'
+            # Match the directories above the source as BuildKit's walk from the context root would.
+            parts = relative.split('/')
+            (1...parts.length).each do |depth|
+              ancestor = parts[0, depth].join('/')
+              excluded, parent = match(ancestor, parent)
+              return [] if excluded && !may_include_below?(ancestor)
+            end
           end
+          views << [relative, parent]
         end
         entries = []
-        walk(source_path, name, relative, parent, [], entries)
+        walk(source_path, name, views, [], entries)
         entries
       end
 
@@ -317,17 +356,29 @@ module Daytona
       PendingDir = Struct.new(:local_path, :name, :emitted)
       private_constant :PendingDir
 
-      def walk(local_path, name, relative, parent, pending, entries) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/ParameterLists, Metrics/PerceivedComplexity
+      # @param views [Array<Array(String, Array<Boolean>)>] Each context-relative name of the entry
+      #   and, per pattern, whether it matched the entry's parent directory (nil at the root)
+      def walk(local_path, name, views, pending, entries) # rubocop:disable Metrics/AbcSize, Metrics/CyclomaticComplexity, Metrics/MethodLength, Metrics/PerceivedComplexity
         type = File.lstat(local_path).ftype
         # A socket cannot be archived, and reading a FIFO or a device would block or never end.
         return unless %w[file directory link].include?(type)
 
         is_dir = type == 'directory'
+        # An entry is kept only when the rules keep it under each of its names.
         excluded = false
-        results = nil
-        excluded, results = match(relative, parent) if relative && relative != '.'
+        may_include_below = true
+        child_views = views.map do |relative, parent|
+          next [relative, nil] if relative == '.'
+
+          view_excluded, results = match(relative, parent)
+          if view_excluded
+            excluded = true
+            may_include_below &&= may_include_below?(relative)
+          end
+          [relative, results]
+        end
         if excluded
-          return if !is_dir || !may_include_below?(relative)
+          return if !is_dir || !may_include_below
 
           pending = [*pending, PendingDir.new(local_path, name, false)]
         else
@@ -343,8 +394,10 @@ module Daytona
         return unless is_dir
 
         Dir.children(local_path).sort.each do |child|
-          child_relative = relative && (relative == '.' ? child : "#{relative}/#{child}")
-          walk(File.join(local_path, child), "#{name}/#{child}", child_relative, results, pending, entries)
+          grandchild_views = child_views.map do |relative, results|
+            [relative == '.' ? child : "#{relative}/#{child}", results]
+          end
+          walk(File.join(local_path, child), "#{name}/#{child}", grandchild_views, pending, entries)
         end
       end
     end

@@ -83,12 +83,14 @@ final class DockerIgnore {
     private static final byte[] UTF8_BOM = {(byte) 0xEF, (byte) 0xBB, (byte) 0xBF};
 
     private final Path contextRoot;
+    private final Path realContextRoot;
     private final List<Rule> rules;
     private final boolean hasExclusions;
     private final boolean onlyPrefixExclusions;
 
     private DockerIgnore(Path contextRoot, List<Rule> rules) {
         this.contextRoot = contextRoot;
+        this.realContextRoot = realPath(contextRoot);
         this.rules = rules;
         boolean exclusions = false;
         boolean onlyPrefix = true;
@@ -328,14 +330,57 @@ final class DockerIgnore {
     /**
      * Returns {@code path} relative to the context root with {@code /} separators, or {@code null}
      * when it lies outside the context.
+     *
+     * <p>Links in the parent directories of {@code path} are resolved first and the result is taken
+     * against the resolved context root, so a path that reaches a file through a linked directory gets
+     * the name the file has in the context. The last element is not resolved: a link is named by
+     * itself.
      */
     String relative(Path path) {
         Path absolute = path.toAbsolutePath().normalize();
-        if (!absolute.startsWith(contextRoot)) {
+        if (absolute.equals(contextRoot)) {
+            return ".";
+        }
+        Path parent = absolute.getParent();
+        Path name = absolute.getFileName();
+        if (parent == null || name == null) {
+            return relativeTo(absolute, contextRoot);
+        }
+        return relativeTo(realPath(parent).resolve(name.toString()), realContextRoot);
+    }
+
+    /**
+     * Every name {@code path} has in the context: the one {@link #relative} returns and the one it
+     * is written with. A source is left out when the rules exclude either name, since Docker sends it
+     * under neither. Empty when {@code path} lies outside the context.
+     */
+    List<String> relatives(Path path) {
+        List<String> names = new ArrayList<>(2);
+        String resolved = relative(path);
+        if (resolved != null) {
+            names.add(resolved);
+        }
+        String written = relativeTo(path.toAbsolutePath().normalize(), contextRoot);
+        if (written != null && !written.equals(resolved)) {
+            names.add(written);
+        }
+        return names;
+    }
+
+    private static String relativeTo(Path absolute, Path root) {
+        if (!absolute.startsWith(root)) {
             return null;
         }
-        String relative = contextRoot.relativize(absolute).toString().replace(File.separatorChar, '/');
+        String relative = root.relativize(absolute).toString().replace(File.separatorChar, '/');
         return relative.isEmpty() ? "." : relative;
+    }
+
+    private static Path realPath(Path path) {
+        try {
+            return path.toRealPath();
+        } catch (IOException | SecurityException e) {
+            return path.toAbsolutePath().normalize();
+        }
     }
 
     /**
@@ -415,46 +460,75 @@ final class DockerIgnore {
     /**
      * Lists every entry of a source that the rules keep, sorted as {@link Path#compareTo} orders
      * them, which is the order of the unfiltered archive. Symlinks are kept as links and never
-     * followed, and a source outside the context root is not filtered at all.
+     * followed, and a source outside the context root is not filtered at all. A source reached
+     * through a linked directory is matched by the name of what it reaches as well as by its own (see
+     * {@link #relatives}), and left out when either is excluded, as a directory walk leaves out an
+     * excluded entry.
      */
     List<Path> contextEntries(Path source) throws IOException {
-        String relative = relative(source);
-        boolean[] parent = null;
-        if (relative != null && !relative.equals(".")) {
-            // Match the directories above the source as BuildKit's walk from the context root would.
-            String[] parts = relative.split("/", -1);
-            for (int depth = 1; depth < parts.length; depth++) {
-                String ancestor = String.join("/", Arrays.copyOf(parts, depth));
-                boolean[] results = new boolean[rules.size()];
-                boolean excluded = match(ancestor, parent, results);
-                parent = results;
-                if (excluded && !mayIncludeBelow(ancestor)) {
-                    return Collections.emptyList();
+        List<View> views = new ArrayList<>();
+        for (String relative : relatives(source)) {
+            boolean[] parent = null;
+            if (!relative.equals(".")) {
+                // Match the directories above the source as BuildKit's walk from the context root would.
+                String[] parts = relative.split("/", -1);
+                for (int depth = 1; depth < parts.length; depth++) {
+                    String ancestor = String.join("/", Arrays.copyOf(parts, depth));
+                    boolean[] results = new boolean[rules.size()];
+                    boolean excluded = match(ancestor, parent, results);
+                    parent = results;
+                    if (excluded && !mayIncludeBelow(ancestor)) {
+                        return Collections.emptyList();
+                    }
                 }
             }
+            views.add(new View(relative, parent));
         }
         Set<Path> entries = new HashSet<>();
-        walk(source, relative, parent, Collections.emptyList(), entries);
+        walk(source, views, Collections.emptyList(), entries);
         List<Path> sorted = new ArrayList<>(entries);
         Collections.sort(sorted);
         return sorted;
     }
 
-    private void walk(Path path, String relative, boolean[] parent, List<Path> pending, Set<Path> entries)
-            throws IOException {
+    /**
+     * A context-relative name of an entry and, per rule, whether it matched the entry's parent
+     * directory ({@code null} at the context root).
+     */
+    private static final class View {
+        final String relative;
+        final boolean[] parent;
+
+        View(String relative, boolean[] parent) {
+            this.relative = relative;
+            this.parent = parent;
+        }
+    }
+
+    private void walk(Path path, List<View> views, List<Path> pending, Set<Path> entries) throws IOException {
         if (!isContextFileType(path)) {
             return;
         }
         boolean isDir = Files.isDirectory(path, LinkOption.NOFOLLOW_LINKS);
+        // An entry is kept only when the rules keep it under each of its names.
         boolean excluded = false;
-        boolean[] results = null;
-        if (relative != null && !relative.equals(".")) {
-            results = new boolean[rules.size()];
-            excluded = match(relative, parent, results);
+        boolean mayIncludeBelow = true;
+        List<View> childViews = new ArrayList<>(views.size());
+        for (View view : views) {
+            if (view.relative.equals(".")) {
+                childViews.add(new View(".", null));
+                continue;
+            }
+            boolean[] results = new boolean[rules.size()];
+            if (match(view.relative, view.parent, results)) {
+                excluded = true;
+                mayIncludeBelow = mayIncludeBelow && mayIncludeBelow(view.relative);
+            }
+            childViews.add(new View(view.relative, results));
         }
         List<Path> childPending;
         if (excluded) {
-            if (!isDir || !mayIncludeBelow(relative)) {
+            if (!isDir || !mayIncludeBelow) {
                 return;
             }
             // An excluded directory is archived only if something below it is re-included.
@@ -475,8 +549,12 @@ final class DockerIgnore {
         Collections.sort(children);
         for (Path child : children) {
             String name = child.getFileName().toString();
-            String childRelative = relative == null ? null : relative.equals(".") ? name : relative + "/" + name;
-            walk(child, childRelative, results, childPending, entries);
+            List<View> grandchildViews = new ArrayList<>(childViews.size());
+            for (View view : childViews) {
+                String relative = view.relative.equals(".") ? name : view.relative + "/" + name;
+                grandchildViews.add(new View(relative, view.parent));
+            }
+            walk(child, grandchildViews, childPending, entries);
         }
     }
 }

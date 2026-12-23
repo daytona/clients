@@ -396,7 +396,9 @@ export class Image {
    *
    * @param {string | string[]} dockerfileCommands - The commands to add to the Dockerfile.
    * @param {string} contextDir - The path to the context directory. Files excluded by its
-   * `.dockerignore` are not uploaded.
+   * `.dockerignore` are not uploaded. A COPY source reached through a linked directory is matched by the
+   * path it resolves to in the context as well, and left out silently when excluded, as a directory's
+   * excluded entries are.
    * @returns {Image} The Image instance.
    *
    * @example
@@ -462,7 +464,9 @@ export class Image {
    *
    * The Dockerfile's directory is the build context. Like Docker, files excluded by
    * `<Dockerfile name>.dockerignore` next to the Dockerfile, or else by `.dockerignore` in the
-   * context, are not uploaded.
+   * context, are not uploaded. A COPY source reached through a linked directory is matched by the path
+   * it resolves to in the context as well, and left out silently when excluded, as a directory's
+   * excluded entries are.
    *
    * @param {string} path - The path to the Dockerfile.
    * @param {object} [options] - Options for reading the Dockerfile.
