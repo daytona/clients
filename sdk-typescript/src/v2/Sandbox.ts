@@ -1089,8 +1089,10 @@ export class Sandbox {
       if (error instanceof QueueTimeoutError) {
         // The timeout of a wake older than the handle's latest wake or stop
         // ends this call only: the newer one's fields stay. Without a version,
-        // the fence bounds how old the observation can be.
-        if (!this.predatesWake(observationVersion(error) ?? options.wake?.fence)) {
+        // the fence bounds how old the observation can be. One older than an
+        // observation the handle took leaves the newer one's fields too.
+        const seenAt = observationVersion(error)
+        if (!this.predatesWake(seenAt ?? options.wake?.fence) && !this.belowSeen(seenAt)) {
           this.observed.startPending = false
           this.observed.startTimeoutAt = undefined
           // The observation's own last_error, an explicit none included;

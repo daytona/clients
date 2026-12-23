@@ -1336,6 +1336,34 @@ describe('an observation older than one the handle has seen', () => {
     await sandbox.wait({ until: 'paused', timeoutSeconds: 10 })
     expect([sandbox.startPending, sandbox.lastError]).toEqual([false, undefined])
   })
+
+  it('a queue timeout read before a newer pending wake leaves that wake\'s fields', async () => {
+    const LATER = '2026-12-22T11:00:00Z'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'starting', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }, headers: {} })
+    let answerWaitRead: () => void = () => undefined
+    const waitReadAnswered = new Promise<void>((resolve) => { answerWaitRead = resolve })
+    let gets = 0
+    jest.spyOn(api, 'get').mockImplementation(async () => {
+      if (++gets === 1) {
+        // The start's own read, answered only after the refresh below.
+        await waitReadAnswered
+        return read('stopped', { version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT })
+      }
+      // Another caller's wake, pending at version 12.
+      return read('stopped', { version: 12, start_pending: true, start_timeout_at: LATER, last_error: null })
+    })
+    const sandbox = createSandbox({ ...detail, status: 'stopped' } as never, api)
+    const starting = sandbox.start({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    for (let i = 0; i < 100 && gets === 0; i++) await new Promise((r) => setTimeout(r, 5))
+    await sandbox.refreshData()
+    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([true, LATER, undefined])
+    answerWaitRead()
+    // The wait's own verdict stands; the handle keeps the newer wake.
+    expect(await starting).toBeInstanceOf(QueueTimeoutError)
+    expect(gets).toBe(2)
+    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([true, LATER, undefined])
+  })
 })
 
 describe('a full read that ends the pending start', () => {
