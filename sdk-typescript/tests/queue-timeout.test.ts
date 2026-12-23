@@ -440,6 +440,45 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     } finally { await hub.detach() }
   })
 
+  it('a started frame without start_pending clears the pending start', async () => {
+    const api = createHttpClient('http://api.invalid')
+    const frame: WaitOutcome = { state: 'started', rawState: 'running' }
+    const hub = {
+      closed: false,
+      enabled: true,
+      wait: async (_id: string, _predicate: unknown, options: { onObserved?: (o: WaitOutcome) => void }) => {
+        options.onObserved?.(frame)
+        return frame
+      },
+    } as unknown as WaitHub
+    const sandbox = createSandbox({ ...detail, status: 'stopped', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await sandbox.wait({ until: 'started', timeoutSeconds: 10 })
+    expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['started', false, undefined])
+  })
+
+  it('a plain read of a running sandbox clears the pending start', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue(read('running', { version: 11 }))
+    const sandbox = createSandbox({ ...detail, status: 'stopped', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT } as never, api)
+    await sandbox.refreshData()
+    expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['started', false, undefined])
+  })
+
+  it('a batched read of a running sandbox clears the pending start', async () => {
+    // Batch-wait items carry no start_pending; their running state alone ends the wake.
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    const get = jest.spyOn(api, 'get').mockResolvedValue({ data: { sandboxes: [{ ...detail, id, status: 'running', version: 11 }] }, headers: {} })
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      const sandbox = createSandbox({ ...detail, id, status: 'stopped', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['stopped', true, TIMEOUT_AT])
+      await sandbox.wait({ until: 'started', timeoutSeconds: 10 })
+      expect(get.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/batch-wait'])
+      expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['started', false, undefined])
+    } finally { await hub.detach() }
+  })
+
   it('an unfenced resume still holds its reads for running', async () => {
     const { get, sandbox } = (() => {
       const api = createHttpClient('http://api.invalid')

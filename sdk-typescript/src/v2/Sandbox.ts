@@ -851,6 +851,11 @@ export class Sandbox {
       merged['lastError'] = fresh.lastError
       merged['startTimeoutAt'] = fresh.startTimeoutAt
     }
+    // A started sandbox has no wake pending, whether or not the item says so.
+    if (fresh.state === 'started') {
+      merged['startPending'] = false
+      merged['startTimeoutAt'] = undefined
+    }
     // SAFETY: built from the handle's own metadata and a parsed one, key by key.
     this.observed = merged as unknown as SandboxMetadata
     this.refreshToolbox(sandbox)
