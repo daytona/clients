@@ -236,7 +236,10 @@ Reads in `_wait_for_state`:
   a frame without one clears the handle's; its `start_pending` and
   `last_error` apply each only when the frame sent it, an explicit null
   `last_error` clearing the handle's (`WaitOutcome.last_error_sent`, kept
-  with the held frame), and a `started` frame leaves no pending start; only `_observe_destroyed`, for a
+  with the held frame), and a `started` frame leaves no pending start, all
+  subject to the version guard (`_keep_wake_fields`: a frame older than the
+  latest accepted wake or stop, or than the highest version the handle took,
+  leaves its wake fields as they were, even when the frame decides the wait); only `_observe_destroyed`, for a
   404 during a delete, keeps a message held with `destroyed` through
   `_kept_error`; `spot_evicted_at`, the lifecycle-policy deadlines and the
   activity clock stay as of the last read).
