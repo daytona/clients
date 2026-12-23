@@ -370,11 +370,13 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 }
 
 // readsItself reports whether a fenced wait with budget left makes its own
-// plain read instead of taking r's stored read: a batch-wait item carries no
-// wake fields.
+// plain read instead of taking r's stored read: a batch-wait request's
+// outcome, an item or a failure, is not its sandbox's read (an item carries
+// no wake fields; the request's failure, or an answer that omits the id,
+// says nothing of a plain GET). A failed plain read stands for it.
 func (o *waitObserver) readsItself(r *confirmReport) bool {
 	w := o.w
-	return w.wake != nil && r.err == nil && r.read != nil && !r.read.full && waitRemaining(w.deadline) != 0
+	return w.wake != nil && r.read != nil && r.read.batched && waitRemaining(w.deadline) != 0
 }
 
 // sharedRead is a stored confirming read of a report: what it showed (or
