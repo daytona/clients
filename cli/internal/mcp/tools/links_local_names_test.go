@@ -49,6 +49,8 @@ var unsafeCommandNames = []string{
 	"nul.txt",
 	"r\u00e9sum\u00e9.pdf",
 	"\uff3c..\uff3cx",
+	"report.txt.",
+	"report.",
 	"..",
 	". .",
 }
@@ -175,7 +177,7 @@ func psArgv(t *testing.T, shell, stubDir string, legacy bool, command string) []
 	if legacy {
 		mode = "Legacy"
 	}
-	script := "$PSNativeCommandArgumentPassing = '" + mode + "'; $env:PATH = '" + stubDir + "' + [IO.Path]::PathSeparator + $env:PATH; " +
+	script := "$PSNativeCommandArgumentPassing = '" + mode + "'; $env:PATH = '" + strings.ReplaceAll(stubDir, "'", "''") + "' + [IO.Path]::PathSeparator + $env:PATH; " +
 		"Invoke-Expression ($env:CMD -replace '^curl ', 'curl.exe ')"
 	cmd := exec.CommandContext(t.Context(), shell, "-NoProfile", "-NonInteractive", "-Command", script)
 	cmd.Env = append(cmd.Environ(), "CMD="+command, argvStubEnv+"=1")

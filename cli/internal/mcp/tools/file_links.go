@@ -28,8 +28,9 @@ func POSIXQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\'
 // file name or the link could be read differently by a supported client;
 // the tool result then carries an empty command and a note. The name must be
 // one plain local file name under the strictest (Windows) rules made only of
-// ASCII letters, digits and `.`, `_`, `+`, `-` (commandName), and the link
-// only of URL characters and braces, without `'` (commandURL). Each argument
+// ASCII letters, digits and `.`, `_`, `+`, `-`, not ending in `.`
+// (commandName), and the link only of URL characters and braces, without
+// `'` (commandURL). Each argument
 // then stays one literal word in POSIX shells and in PowerShell, Windows
 // PowerShell 5.1 included, whose native argument passing neither escapes nor
 // keeps quotes inside an argument, and curl's multipart grammar sees no
@@ -59,8 +60,11 @@ func noCommandNote(method string) string {
 	return why + "Download url to a local file name you choose."
 }
 
+// commandName reports whether name may be written into a command. A name
+// ending in `.` is refused too: Windows drops the trailing dot, so the file
+// written would have another name.
 func commandName(name string) bool {
-	return clitoolbox.PlainLocalName(name, true) && !strings.ContainsFunc(name, func(r rune) bool {
+	return clitoolbox.PlainLocalName(name, true) && !strings.HasSuffix(name, ".") && !strings.ContainsFunc(name, func(r rune) bool {
 		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("._+-", r))
 	})
 }

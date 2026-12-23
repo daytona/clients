@@ -427,11 +427,11 @@ when the copy creates it. Files it writes get their recorded bits. On Windows
 a mode only sets or clears the read-only attribute.
 A hard link entry is extracted only when its target is a file the same
 download wrote (checked by device and inode, on Windows by volume and file
-index); one that names a file the destination already held fails the copy
+ID); one that names a file the destination already held fails the copy
 with `the target is not a file extracted from this archive`. A file system
 that reports no file identity for a file (a zero inode or file ID, or a
-Windows file ID marked as not unique) gives nothing to check, so there every
-hard link entry fails the copy.
+Windows file ID marked as not unique) gives nothing to check, so a hard link
+entry whose target is such a file fails the copy.
 
 When a `sandbox cp` download (with or without `-r`) lands in a local
 directory under the sandbox file or directory name, that name must be one
@@ -1194,9 +1194,9 @@ token in the URL. Tokens minted without a helper must explicitly name
   for a POSIX shell or PowerShell (run it there as `curl.exe`, Windows
   PowerShell 5.1 included; it is not written for `cmd.exe`) only when the
   sandbox file name is a plain local file name on every client made only of
-  ASCII letters, digits and `.`, `_`, `+`, `-` (not `.` or `..`, not only
-  dots, not a Windows device name such as `CON`), and the link holds only
-  URL characters. Otherwise `command` is an empty string, the `note` says
+  ASCII letters, digits and `.`, `_`, `+`, `-` (not `.` or `..`, not ending
+  in `.`, not a Windows device name such as `CON`), and the link holds only
+  URL characters and `{` `}`. Otherwise `command` is an empty string, the `note` says
   why, and you download `url` to a local file name of your choice, or upload
   by sending your file to `url` as the multipart form field `file`.
 - Signed file links last 15 minutes by default, at most one hour for an
