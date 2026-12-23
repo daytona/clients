@@ -1959,7 +1959,12 @@ export class WaitHub {
         } else if (verdict === 'reject') {
           // A held terminal state, `destroyed` included, may be provisional
           // even when a fresh snapshot repeats it: one read decides (none for
-          // a report a read already refuted).
+          // a report a read already refuted). The wait observes it first, as
+          // it does a live report: a failed read leaves the report deciding.
+          if (!staleForWake(predicate, outcome)) {
+            waiter.lastRaw = outcome.rawState || waiter.lastRaw
+            waiter.observe?.(outcome)
+          }
           this.reportTerminal(sock, sandboxId, outcome, sock.versions.get(sandboxId) ?? -1)
         }
       } else if (confirmHeld && sock.subscriptions.has(sandboxId) && sock.snapshotPending.has(sandboxId)) {

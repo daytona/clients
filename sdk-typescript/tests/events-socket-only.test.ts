@@ -5443,6 +5443,41 @@ describe('a fenced wake the socket cannot decide', () => {
 })
 
 describe('a confirming read that omits the wake fields', () => {
+  it('a held report whose confirming read fails ends the wake with its fields on the handle', async () => {
+    const id = 'abc-regiona'
+    const api = fakeApi(() => 'stopped')
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (/\/ticket$/.test(url)) {
+        api.mints += 1
+        return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+      }
+      return { data: { id, status: 'starting', version: 10, start_pending: true, start_timeout_at: '2026-12-22T10:00:00Z' }, headers: {} }
+    })
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string) => {
+      api.singleReads.push(url)
+      throw new ServiceUnavailableError('busy', { statusCode: 503, code: 'SERVICE_UNAVAILABLE', source: 'DAYTONA_API' })
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    // Another wait keeps the subscription: the report is held when start() waits.
+    const keeper = h.wait(id, targetPredicate(new Set<SandboxState>(['destroyed']), new Set()), { timeout: 60_000 }).catch(() => undefined)
+    try {
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id, status: 'stopped', version: 11, start_pending: false, last_error: 'NEW_CODE', error: 'the start failed' })
+      await new Promise((r) => setTimeout(r, 10))
+      const sandbox = makeSandbox(detail(id, 'stopped'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+      const error = await sandbox.start({ timeoutSeconds: 5 }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(SandboxTerminalStateError)
+      expect(error).not.toBeInstanceOf(QueueTimeoutError)
+      expect(api.singleReads).toEqual([`/sandboxes/${id}`])
+      // As when the same report arrives live.
+      expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, 'NEW_CODE'])
+    } finally {
+      await h.detach()
+      await keeper
+    }
+  })
+
   it("keeps the report's last_error on the handle", async () => {
     const id = 'abc-regiona'
     const api = fakeApi(() => 'stopped')
