@@ -937,7 +937,8 @@ Every duration is a `time.Duration`:
   server's `RetryAfter` has passed). The same holds for the confirming
   reads of an events frame: such a wait takes a batched confirming read
   only when its item carries those fields, else it reads the sandbox
-  itself. Without that version (an older
+  itself, and with no budget left for that read the frame decides (or, if
+  the wait's own read already refuted it, the wait times out). Without that version (an older
   server), an accepted `Start` with a finite wait budget that stays stopped
   or paused runs out that budget, counted from acceptance less refused
   attempts and retry pauses, instead of

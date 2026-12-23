@@ -396,6 +396,19 @@ func (o *waitObserver) takeShared(
 ) (bool, error) {
 	w := o.w
 	spent := waitRemaining(w.deadline) == 0
+	if o.unservedWake(shared.read) {
+		// A read that cannot decide this wait's fenced wake, reached with no
+		// budget for its own (readsItself): no read was had for it, so the
+		// deadline decides as with the read on the wire. A report this wait
+		// already refuted leaves it to time out; else the report decides.
+		if stopped := w.ended(ctx); stopped != nil {
+			return true, stopped
+		}
+		if o.judged == r {
+			return o.atDeadline(ctx)
+		}
+		return o.reportDecides(ctx)
+	}
 	if spent && !judgedBefore && shared.at.After(w.deadline) {
 		// A read that ended after this wait's deadline: the report was still
 		// unconfirmed for it when its budget ran out, so it ends with the
