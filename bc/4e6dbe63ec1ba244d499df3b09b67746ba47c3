@@ -1,0 +1,49 @@
+sdk-typescript/src/__tests__/BuildContextLinks.test.ts
+  s_c2fe3bb5380af0::t_c41166e9753c49 369-372,374-377
+  s_c2fe3bb5380af0::t_ce8da845f5b9f6 368,373,378-398
+sdk-go/pkg/daytona/file_identity_test.go
+  s_c2fe3bb5380af0::t_4abf1a5c7da839 1-66
+sdk-go/pkg/daytona/dockerignore.go
+  s_c2fe3bb5380af0::t_4abf1a5c7da839 324,327,331,361-362,379,390,409
+sdk-go/pkg/daytona/file_identity_windows.go
+  s_c2fe3bb5380af0::t_4abf1a5c7da839 1-32
+sdk-typescript/src/utils/DockerIgnore.ts
+  s_c2fe3bb5380af0::t_ce8da845f5b9f6 585,599-630,646-655,657,659,685,687,695,706,713
+sdk-java/src/main/java/io/daytona/sdk/DockerIgnore.java
+  s_c2fe3bb5380af0::t_af032fea9f0bfc 392-395,399,406-416,418-419,421-426,428-432,434,436,439-447,449-450,452-467,507,534
+sdk-java/src/test/java/io/daytona/sdk/BuildContextLinksTest.java
+  s_c2fe3bb5380af0::t_af032fea9f0bfc 27,364-394
+  s_c2fe3bb5380af0::t_c9f8589116c21d 395
+sdk-python/tests/test_build_context_links.py
+  s_c2fe3bb5380af0::t_ec17a2c42c3ae4 319-375
+sdk-python/src/daytona/_utils/dockerignore.py
+  s_c2fe3bb5380af0::t_ec17a2c42c3ae4 559-585,589,591-592,595-596,598-599,626-628,637-638,642,648,654
+sdk-ruby/lib/daytona/utils/docker_ignore.rb
+  s_c2fe3bb5380af0::t_d4044735262e2b 290,331-334,339-342,382
+  s_c2fe3bb5380af0::t_c6207facbacdd2 291-292,296,308-329,335-338,383-385,391,404,410
+  s_c2fe3bb5380af0::t_da074de39697c3 330
+sdk-go/pkg/daytona/file_identity.go
+  s_c2fe3bb5380af0::t_4abf1a5c7da839 1-69
+sdk-go/pkg/daytona/file_identity_other.go
+  s_c2fe3bb5380af0::t_4abf1a5c7da839 1-27
+sdk-ruby/spec/daytona/build_context_links_spec.rb
+  s_c2fe3bb5380af0::t_c6207facbacdd2 316-323,328-351
+  s_c2fe3bb5380af0::t_e26ad8608edde1 7,324-327
+  s_c2fe3bb5380af0::t_c8ad25a8d7e889 352
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "bc4e6dbe63ec1ba244d499df3b09b67746ba47c3",
+  "prompts": {},
+  "sessions": {
+    "s_c2fe3bb5380af0": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f2542ffeOfRjnrnaqiTfaI",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
