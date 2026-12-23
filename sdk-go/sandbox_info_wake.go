@@ -80,8 +80,9 @@ func sandboxWakeFields(object jsonObject, result *sandboxObservation) error {
 		return err
 	}
 	if (result.wake.startPending != nil && !*result.wake.startPending) || info.State == SandboxStateStarted {
-		// No wake is pending: a deadline sent with it describes none.
-		info.StartTimeoutAt = time.Time{}
+		// No wake is pending: a start_pending or deadline sent with it
+		// describes none.
+		info.StartPending, info.StartTimeoutAt = false, time.Time{}
 	}
 	return nil
 }

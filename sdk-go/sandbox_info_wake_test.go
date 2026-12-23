@@ -139,14 +139,16 @@ func TestObserveWakeFrame_updatesTheHandle(t *testing.T) {
 	require.True(t, info.StartTimeoutAt.IsZero())
 }
 
-func TestParseSandbox_aReadWithNoWakePendingHasNoDeadline(t *testing.T) {
+func TestParseSandbox_aReadWithNoWakePendingHasNoPendingStartOrDeadline(t *testing.T) {
 	for name, fields := range map[string]map[string]any{
 		"start_pending false": {"status": "stopped", "start_pending": false, "start_timeout_at": "2026-12-24T00:00:00Z"},
 		"started":             {"status": "running", "start_timeout_at": "2026-12-24T00:00:00Z"},
+		"started but pending": {"status": "running", "start_pending": true, "start_timeout_at": "2026-12-24T00:00:00Z"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			observation, err := parseWakeDetail(t, fields)
 			require.NoError(t, err)
+			require.False(t, observation.info.StartPending)
 			require.True(t, observation.info.StartTimeoutAt.IsZero())
 		})
 	}
