@@ -46,6 +46,11 @@ type SandboxWaitOptions struct {
 	// Wake is the acceptance of a start, resume or restart that carried a
 	// version; nil (an older server) keeps the wait rules above.
 	Wake *Wake
+	// Lookup is the read that found the sandbox just before the wait, when
+	// one did (`sandbox wait`): a wait for running judges its queue fields
+	// as the first observation, so a pending resume is held short from the
+	// first read and a queue timeout ends the wait at once.
+	Lookup *gen.Sandbox
 }
 
 // Wake is what the wait reads from a start, resume or restart's 202.
@@ -293,6 +298,17 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 	// wait for running once a read shows one pending (paused with
 	// start_pending).
 	resumePending := false
+	notePendingResume := func(detail gen.Sandbox) {
+		if options.Target == "running" && detail.Status == "paused" && detail.StartPending != nil && *detail.StartPending {
+			resumePending = true
+		}
+	}
+	if options.Lookup != nil {
+		if _, err, handled := queuedWakeObserved(options, *options.Lookup); handled && err != nil {
+			return api.Raw[gen.Sandbox]{}, err
+		}
+		notePendingResume(*options.Lookup)
+	}
 	resuming := func() bool {
 		return resumePending || (options.Wake != nil && options.Wake.Operation == "resume")
 	}
@@ -350,9 +366,7 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 		},
 		func(raw api.Raw[gen.Sandbox]) (bool, error) {
 			detail := raw.V
-			if options.Target == "running" && detail.Status == "paused" && detail.StartPending != nil && *detail.StartPending {
-				resumePending = true
-			}
+			notePendingResume(detail)
 			if options.Wake != nil {
 				if done, err, handled := wakeObserved(options, detail); handled {
 					return done, err

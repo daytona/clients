@@ -7,9 +7,11 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/daytona/clients/cli/internal/cerr"
@@ -73,14 +75,34 @@ func TestSandboxWait_runningEndsOnAQueueTimeoutWithExitCode8(t *testing.T) {
 			// When
 			_, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
 				{method: http.MethodGet, path: path, status: 200, response: timedOut},
-				{method: http.MethodGet, path: path, status: 200, response: timedOut},
 			})
-			// Then
+			// Then the lookup's read decides: no wait=running read is held on
+			// a sandbox at rest.
 			require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 			require.True(t, errors.Is(err, workload.ErrWakeTimedOut))
 			require.ErrorContains(t, err, operation+" of sandbox "+queuedSandboxID+" timed out in the queue; the sandbox is "+status)
+			require.Contains(t, cerr.DetailsOf(err).Hint, "daytona sandbox "+operation+" "+queuedSandboxID)
 		})
 	}
+}
+
+func TestSandboxWait_runningHoldsShortFromTheFirstReadWhenTheLookupShowsAPendingResume(t *testing.T) {
+	// Given a lookup that shows a resume accepted elsewhere, pending in the queue.
+	pending := queuedDetail(t, "paused", 6, map[string]any{"start_pending": true})
+	path := "/sandboxes/" + queuedSandboxID
+	shortHold := func(t *testing.T, r *http.Request, _ []byte) {
+		held, err := strconv.Atoi(r.URL.Query().Get("timeout_ms"))
+		assert.NoError(t, err)
+		assert.LessOrEqual(t, held, 5000, "a pending resume's read holds at most 5 s")
+	}
+	// When
+	stdout, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "30s"}, []expectedRequest{
+		{method: http.MethodGet, path: path, status: 200, response: pending},
+		{method: http.MethodGet, path: path, status: 200, response: queuedDetail(t, "running", 7, map[string]any{"start_pending": false}), check: shortHold},
+	})
+	// Then the first wait read was already a short hold.
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
 }
 
 func TestSandboxWait_runningKeepsWaitingOnAPausedSandboxWithNoStartPending(t *testing.T) {

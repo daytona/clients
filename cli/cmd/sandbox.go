@@ -135,6 +135,7 @@ func newSandboxWaitCommand() *cobra.Command {
 				ID:      resolved.Detail.Id,
 				Target:  target,
 				Timeout: max(timeout-paused, time.Millisecond),
+				Lookup:  &resolved.Detail,
 			})
 			if err != nil {
 				return err
