@@ -13,11 +13,13 @@ package dockerignore
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"unicode"
 )
 
 // FileName is the name of the ignore file at the root of a build context.
@@ -209,15 +211,20 @@ type Rules struct {
 	// root is the context directory as given; realRoot is the same directory with links resolved.
 	root                 string
 	realRoot             string
+	file                 string
+	found                bool
 	patterns             []*pattern
 	hasExclusions        bool
 	onlyPrefixExclusions bool
+	// legacy holds the lines of the ignore file as earlier CLI versions read them.
+	legacy []string
 }
 
 // Load reads the ignore rules for a build from the Dockerfile at dockerfilePath, whose
 // directory is the build context. As in Docker, an ignore file named after the Dockerfile
 // ("Dockerfile.dockerignore" for "Dockerfile") next to it takes the place of the context's
-// .dockerignore, even when it holds no rules. A pattern Docker rejects is an error.
+// .dockerignore, even when it holds no rules. A pattern Docker rejects, or an ignore file that
+// exists but cannot be read, is an error.
 func Load(dockerfilePath string) (*Rules, error) {
 	absolute, err := filepath.Abs(dockerfilePath)
 	if err != nil {
@@ -225,27 +232,33 @@ func Load(dockerfilePath string) (*Rules, error) {
 	}
 	contextRoot := filepath.Dir(absolute)
 	ignoreFile := filepath.Join(contextRoot, filepath.Base(absolute)+FileName)
-	if !isFile(ignoreFile) {
+	exists, err := fileExists(ignoreFile)
+	if err != nil {
+		return nil, err
+	}
+	if !exists {
 		ignoreFile = filepath.Join(contextRoot, FileName)
 	}
 	return LoadFile(ignoreFile, contextRoot)
 }
 
 // LoadFile reads the rules at ignoreFile for the build context at contextRoot. A missing file
-// gives rules that exclude nothing.
+// gives rules that exclude nothing; one that exists but cannot be read is an error, so that the
+// build does not go ahead without the rules it holds.
 func LoadFile(ignoreFile, contextRoot string) (*Rules, error) {
 	root, err := filepath.Abs(contextRoot)
 	if err != nil {
 		return nil, err
 	}
-	realRoot, err := filepath.EvalSymlinks(root)
+	realRoot, err := RealPath(root)
 	if err != nil {
 		realRoot = root
 	}
-	rules := &Rules{root: root, realRoot: realRoot, onlyPrefixExclusions: true}
+	rules := &Rules{root: root, realRoot: realRoot, file: ignoreFile, onlyPrefixExclusions: true}
 
-	if !isFile(ignoreFile) {
-		return rules, nil
+	exists, err := fileExists(ignoreFile)
+	if err != nil || !exists {
+		return rules, err
 	}
 	content, err := os.ReadFile(ignoreFile)
 	if err != nil {
@@ -255,7 +268,9 @@ func LoadFile(ignoreFile, contextRoot string) (*Rules, error) {
 	if err != nil {
 		return nil, err
 	}
+	rules.found = true
 	rules.patterns = patterns
+	rules.legacy = legacyLines(string(content))
 	for _, p := range patterns {
 		if !p.exclusion {
 			continue
@@ -268,21 +283,33 @@ func LoadFile(ignoreFile, contextRoot string) (*Rules, error) {
 	return rules, nil
 }
 
+// fileExists reports whether an ignore file is present. A missing file is not an error; any other
+// failure to read its status is, and so is something other than a regular file under that name.
+func fileExists(name string) (bool, error) {
+	info, err := os.Stat(name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return false, nil
+	case err != nil:
+		return false, fmt.Errorf("failed to read %s: %w", name, err)
+	case !info.Mode().IsRegular():
+		return false, fmt.Errorf("failed to read %s: not a regular file", name)
+	}
+	return true, nil
+}
+
 // Empty reports whether the rules exclude nothing.
 func (r *Rules) Empty() bool {
 	return r == nil || len(r.patterns) == 0
-}
-
-func isFile(name string) bool {
-	info, err := os.Stat(name)
-	return err == nil && info.Mode().IsRegular()
 }
 
 // Relative returns localPath relative to the context root with "/" separators, or false when it
 // lies outside the context. Links in the parent directories of localPath are resolved first, and
 // the result is taken against the resolved context root, so a path that reaches a file through a
 // linked directory is matched by the name the file has in the context. The last element is not
-// resolved: a link is matched by its own name.
+// resolved: a link is matched by its own name. Each element is spelled as its directory lists
+// it, so on a case-insensitive filesystem a source written in another case gets the name the
+// rules see.
 func (r *Rules) Relative(localPath string) (string, bool) {
 	if r == nil {
 		return "", false
@@ -295,10 +322,14 @@ func (r *Rules) Relative(localPath string) (string, bool) {
 		return ".", true
 	}
 	parent, base := filepath.Dir(absolute), filepath.Base(absolute)
-	if realParent, err := filepath.EvalSymlinks(parent); err == nil {
+	if realParent, err := RealPath(parent); err == nil {
 		parent = realParent
 	}
-	relative, err := filepath.Rel(r.realRoot, filepath.Join(parent, base))
+	return relativeTo(filepath.Join(parent, base), r.realRoot)
+}
+
+func relativeTo(absolute, root string) (string, bool) {
+	relative, err := filepath.Rel(root, absolute)
 	if err != nil {
 		return "", false
 	}
@@ -306,7 +337,7 @@ func (r *Rules) Relative(localPath string) (string, bool) {
 	if relative == ".." || strings.HasPrefix(relative, "../") {
 		return "", false
 	}
-	return relative, true
+	return onDiskRelative(root, relative), true
 }
 
 // match matches a context-relative path the way BuildKit does while it walks the context.
@@ -383,29 +414,26 @@ func (r *Rules) Relatives(localPath string) []string {
 	if err != nil {
 		return names
 	}
-	written, err := filepath.Rel(r.root, absolute)
-	if err != nil {
-		return names
-	}
-	written = filepath.ToSlash(written)
-	if written == ".." || strings.HasPrefix(written, "../") {
-		return names
-	}
-	if len(names) == 0 || names[0] != written {
+	if written, inside := relativeTo(absolute, r.root); inside && (len(names) == 0 || names[0] != written) {
 		names = append(names, written)
 	}
 	return names
 }
 
-// Source applies the rules to the entries of one source of the build context, under every name
-// the source has in the context.
+// Source applies the ignore rules to the entries of one source of the build context, under every
+// name the source has in the context.
 type Source struct {
 	rules *Rules
 	bases []string
+	// own is the .dockerignore at the root of a directory source, which earlier CLI versions
+	// applied to that source. It applies on top of the context's rules, matched from the source
+	// directory, both with Docker's rules and as earlier versions read it (see legacyExcludes), so
+	// that nothing those versions left out is uploaded.
+	own *Rules
 }
 
 // Source returns the view of the rules for the source at localPath, and false for a source
-// outside the context, which the rules do not filter.
+// outside the context, which the context's rules do not filter.
 func (r *Rules) Source(localPath string) (Source, bool) {
 	bases := r.Relatives(localPath)
 	if len(bases) == 0 {
@@ -414,9 +442,55 @@ func (r *Rules) Source(localPath string) (Source, bool) {
 	return Source{rules: r, bases: bases}, true
 }
 
-// Empty reports whether the rules exclude nothing in this source.
-func (s Source) Empty() bool {
-	return s.rules.Empty()
+// WithOwn returns the source with the ignore file at the root of the source directory applied on
+// top of the context's rules.
+func (s Source) WithOwn(own *Rules) Source {
+	s.own = own
+	return s
+}
+
+// LoadOwn reads the .dockerignore at the root of the directory dir, which earlier CLI versions
+// applied to dir when they archived it, for use with [Source.WithOwn]. Its lines always apply as
+// those versions read them; its rules also apply with Docker's rules when Docker accepts them.
+// It returns nil when there is no such file.
+func LoadOwn(dir string) (*Rules, error) {
+	ignoreFile := filepath.Join(dir, FileName)
+	exists, err := fileExists(ignoreFile)
+	if err != nil || !exists {
+		return nil, err
+	}
+	own, err := LoadFile(ignoreFile, dir)
+	if err == nil {
+		return own, nil
+	}
+	content, readErr := os.ReadFile(ignoreFile)
+	if readErr != nil {
+		return nil, fmt.Errorf("failed to read %s: %w", ignoreFile, readErr)
+	}
+	// Docker rejects a pattern in it; earlier versions applied the file anyway.
+	root, absErr := filepath.Abs(dir)
+	if absErr != nil {
+		return nil, absErr
+	}
+	return &Rules{root: root, realRoot: root, file: ignoreFile, found: true, legacy: legacyLines(string(content))}, nil
+}
+
+// AppliesOwn reports whether the .dockerignore at the root of the directory source dir applies on
+// top of these rules. It always does, except for the context root's own file when a
+// Dockerfile-specific ignore file takes its place, as Docker documents.
+func (r *Rules) AppliesOwn(dir string) bool {
+	if r == nil {
+		return true
+	}
+	if relative, inside := r.Relative(dir); inside && relative == "." {
+		return r.file == filepath.Join(r.root, FileName)
+	}
+	return true
+}
+
+// HasIgnoreFile reports whether an ignore file applies to the source, even one without rules.
+func (s Source) HasIgnoreFile() bool {
+	return (s.rules != nil && s.rules.found) || (s.own != nil && s.own.found)
 }
 
 func contextPath(base, entry string) string {
@@ -439,6 +513,12 @@ func (s Source) Excludes(entry string) bool {
 			return true
 		}
 	}
+	if s.own != nil {
+		relative := contextPath(".", entry)
+		if s.own.Excludes(relative) || s.own.legacyExcludes(relative) {
+			return true
+		}
+	}
 	return false
 }
 
@@ -451,5 +531,167 @@ func (s Source) MayIncludeBelow(entry string) bool {
 			return false
 		}
 	}
+	if s.own != nil {
+		relative := contextPath(".", entry)
+		if (s.own.Excludes(relative) || s.own.legacyExcludes(relative)) && !s.own.MayIncludeBelow(relative) {
+			return false
+		}
+	}
 	return true
+}
+
+// legacyLines returns the patterns of an ignore file as earlier CLI versions read them.
+func legacyLines(content string) []string {
+	var patterns []string
+	for _, line := range strings.Split(content, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		patterns = append(patterns, line)
+	}
+	return patterns
+}
+
+// legacyExcludes reports whether earlier CLI versions left out an entry, given relative to the
+// directory the ignore file sits in. Those versions read a "!" rule as a plain name, so an entry
+// that a "!" rule of the same file names, itself or through a parent directory, and that Docker's
+// rules keep, is not counted: the file asks for it explicitly.
+func (r *Rules) legacyExcludes(relative string) bool {
+	if r == nil || relative == "." || !legacyMatch(relative, r.legacy) {
+		return false
+	}
+	if r.Excludes(relative) {
+		return true
+	}
+	for path := relative; path != "."; path = parentOf(path) {
+		for _, p := range r.patterns {
+			if p.exclusion && p.match(path) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func parentOf(relative string) string {
+	if i := strings.LastIndex(relative, "/"); i >= 0 {
+		return relative[:i]
+	}
+	return "."
+}
+
+// legacyMatch is the matcher of earlier CLI versions, kept so that a directory's own ignore file
+// leaves out what it always did. It matches a pattern without a "/" against the base name of the
+// entry at any depth, for one.
+func legacyMatch(filePath string, patterns []string) bool {
+	for _, pattern := range patterns {
+		pattern = filepath.ToSlash(pattern)
+
+		if strings.HasSuffix(pattern, "/") {
+			pattern = strings.TrimSuffix(pattern, "/")
+			if strings.HasPrefix(filePath, pattern+"/") || filePath == pattern {
+				return true
+			}
+			continue
+		}
+
+		if strings.Contains(pattern, "**") {
+			parts := strings.Split(pattern, "**")
+			if len(parts) == 2 {
+				prefix := strings.TrimSuffix(parts[0], "/")
+				suffix := strings.TrimPrefix(parts[1], "/")
+				switch {
+				case prefix == "" && suffix != "":
+					if strings.Contains(filePath, "/"+suffix) || strings.HasSuffix(filePath, suffix) || filePath == suffix {
+						return true
+					}
+				case prefix != "" && suffix == "":
+					if strings.HasPrefix(filePath, prefix+"/") || filePath == prefix {
+						return true
+					}
+				case prefix != "" && suffix != "":
+					if strings.HasPrefix(filePath, prefix+"/") && (strings.Contains(filePath, "/"+suffix) || strings.HasSuffix(filePath, suffix)) {
+						return true
+					}
+				}
+			}
+			continue
+		}
+
+		if strings.Contains(pattern, "*") {
+			if matched, err := filepath.Match(pattern, filepath.Base(filePath)); err == nil && matched {
+				return true
+			}
+			if matched, err := filepath.Match(pattern, filePath); err == nil && matched {
+				return true
+			}
+			continue
+		}
+
+		if filePath == pattern || strings.HasPrefix(filePath, pattern+"/") || filepath.Base(filePath) == pattern {
+			return true
+		}
+	}
+	return false
+}
+
+// onDiskRelative spells each element of a path relative to root as its directory lists it. On a
+// case-insensitive filesystem a path written in another case opens the same file, and the rules
+// must see the name Docker's walk would. An element that does not exist is left as written.
+func onDiskRelative(root, relative string) string {
+	if relative == "." {
+		return relative
+	}
+	parts := strings.Split(relative, "/")
+	current := root
+	for i, part := range parts {
+		parts[i] = listedName(current, part)
+		current = filepath.Join(current, parts[i])
+	}
+	return strings.Join(parts, "/")
+}
+
+// listedName returns the name dir lists for its entry name: name itself when it is listed, else
+// the listed entry that is the same file, else name. A directory is listed only when it treats
+// another case of name as the same file, that is when it is case-insensitive.
+func listedName(dir, name string) string {
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil {
+		return name
+	}
+	swapped := swapCase(name)
+	if swapped == name {
+		return name
+	}
+	if other, err := os.Lstat(filepath.Join(dir, swapped)); err != nil || !os.SameFile(info, other) {
+		// Case-sensitive: the name opened as written is the name listed.
+		return name
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return name
+	}
+	for _, entry := range entries {
+		if entry.Name() == name {
+			return name
+		}
+	}
+	for _, entry := range entries {
+		if strings.EqualFold(entry.Name(), name) {
+			if other, err := os.Lstat(filepath.Join(dir, entry.Name())); err == nil && os.SameFile(info, other) {
+				return entry.Name()
+			}
+		}
+	}
+	return name
+}
+
+func swapCase(name string) string {
+	return strings.Map(func(r rune) rune {
+		if unicode.IsUpper(r) {
+			return unicode.ToLower(r)
+		}
+		return unicode.ToUpper(r)
+	}, name)
 }

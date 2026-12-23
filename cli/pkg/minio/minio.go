@@ -96,9 +96,13 @@ func (c *Client) ListObjects(ctx context.Context, prefix string) ([]string, erro
 
 // ProcessContextPaths archives and uploads each context path, leaving out what the ignore rules
 // of the build context exclude, and returns the hashes of the uploaded archives. A source that
-// the rules exclude entirely is skipped and has no hash. A directory outside the build context,
-// which only an explicit context path can name, is filtered by the .dockerignore at its own
-// root instead.
+// the rules exclude entirely is skipped and has no hash.
+//
+// A directory source is also filtered by the .dockerignore at its own root, as earlier versions
+// filtered it, so that nothing they left out is uploaded now; the exception is the context
+// root's .dockerignore when a Dockerfile-specific ignore file takes its place. A directory
+// outside the build context, which only an explicit context path can name, is filtered by that
+// file alone.
 func (c *Client) ProcessContextPaths(ctx context.Context, contextPaths []string, rules *dockerignore.Rules, orgID string, existingObjects map[string]bool) ([]string, error) {
 	contextHashes := []string{}
 	for _, contextPath := range contextPaths {
@@ -113,12 +117,15 @@ func (c *Client) ProcessContextPaths(ctx context.Context, contextPaths []string,
 		}
 
 		source, inside := rules.Source(absPath)
-		if !inside && fileInfo.IsDir() {
-			own, err := dockerignore.LoadFile(filepath.Join(absPath, dockerignore.FileName), absPath)
+		if fileInfo.IsDir() && rules.AppliesOwn(absPath) {
+			own, err := dockerignore.LoadOwn(absPath)
 			if err != nil {
 				return nil, err
 			}
-			source, _ = own.Source(absPath)
+			if !inside {
+				source, _ = own.Source(absPath)
+			}
+			source = source.WithOwn(own)
 		}
 
 		if fileInfo.IsDir() {
@@ -154,7 +161,7 @@ func linkTargetExcluded(rules *dockerignore.Rules, filePath string) bool {
 	if err != nil || info.Mode()&os.ModeSymlink == 0 {
 		return false
 	}
-	target, err := filepath.EvalSymlinks(filePath)
+	target, err := dockerignore.RealPath(filePath)
 	if err != nil {
 		return false
 	}
@@ -172,7 +179,7 @@ type pendingDir struct {
 // out, and uploads the archive unless storage already holds one with the same hash.
 func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, existingObjects map[string]bool, ignore dockerignore.Source) ([]string, error) {
 	// Suggest an ignore file when a context without one is large
-	dockerignoreExists := !ignore.Empty()
+	dockerignoreExists := ignore.HasIgnoreFile()
 
 	// Captured before the scratch archive exists. Creating and removing it
 	// updates the context directory's mtime, which would otherwise land in the
@@ -218,27 +225,18 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 
 	warned := false
 	var pending []pendingDir
-	err = filepath.Walk(dirPath, func(file string, fi os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-
+	err = filepath.Walk(dirPath, func(file string, fi os.FileInfo, walkErr error) error {
 		relPath, err := filepath.Rel(dirPath, file)
 		if err != nil {
 			return err
 		}
 
+		// Another run's scratch archive may be removed between listing and reading it.
 		if isContextArchiveFile(relPath) {
 			return nil
 		}
-
-		header, err := tar.FileInfoHeader(fi, fi.Name())
-		if err != nil {
-			return err
-		}
-		header.Name = relPath
-		if file == dirPath && pinRootModTime {
-			header.ModTime = rootInfo.ModTime()
+		if walkErr != nil {
+			return walkErr
 		}
 
 		// The walk lists a directory before its entries, so the pending directories that are
@@ -247,9 +245,15 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 			pending = pending[:len(pending)-1]
 		}
 
+		// Decided before a header is built: an excluded entry that cannot be archived, such as a
+		// socket, is left out like any other.
 		if ignore.Excludes(relPath) {
 			if fi.IsDir() && ignore.MayIncludeBelow(relPath) {
 				// A later "!" rule may keep something inside; write this directory only then.
+				header, err := entryHeader(file, relPath, fi)
+				if err != nil {
+					return err
+				}
 				pending = append(pending, pendingDir{relPath: relPath, header: header})
 				return nil
 			}
@@ -259,6 +263,14 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 			}
 			fmt.Printf("Excluding file: %s\n", relPath)
 			return nil
+		}
+
+		header, err := entryHeader(file, relPath, fi)
+		if err != nil {
+			return err
+		}
+		if file == dirPath && pinRootModTime {
+			header.ModTime = rootInfo.ModTime()
 		}
 
 		for _, dir := range pending {
@@ -352,6 +364,25 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 	}
 
 	return []string{hash}, nil
+}
+
+// entryHeader builds the archive header of one entry of a directory source. A link is stored
+// with its target.
+func entryHeader(file, relPath string, fi os.FileInfo) (*tar.Header, error) {
+	link := ""
+	if fi.Mode()&os.ModeSymlink != 0 {
+		target, err := os.Readlink(file)
+		if err != nil {
+			return nil, err
+		}
+		link = target
+	}
+	header, err := tar.FileInfoHeader(fi, link)
+	if err != nil {
+		return nil, err
+	}
+	header.Name = relPath
+	return header, nil
 }
 
 // isBelow reports whether relPath lies inside the directory dir, both relative to the same root.

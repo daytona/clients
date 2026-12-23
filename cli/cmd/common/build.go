@@ -97,8 +97,8 @@ func resolveContextSource(dockerfileDir, srcPath string) string {
 func ensureWithinBuildContext(dockerfileDir, resolvedPath, originalPath string) error {
 	contextRoot, candidate := dockerfileDir, resolvedPath
 
-	realContext, contextErr := filepath.EvalSymlinks(contextRoot)
-	realCandidate, candidateErr := filepath.EvalSymlinks(candidate)
+	realContext, contextErr := dockerignore.RealPath(contextRoot)
+	realCandidate, candidateErr := dockerignore.RealPath(candidate)
 	if contextErr == nil && candidateErr == nil {
 		contextRoot, candidate = realContext, realCandidate
 	}
