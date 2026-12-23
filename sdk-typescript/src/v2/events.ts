@@ -261,6 +261,12 @@ export interface Predicate {
 export interface WakeFence {
   /** Observations of an older version predate the accepted wake and decide nothing. */
   readonly fence: number
+  /**
+   * States an observation without a version does not decide: it may predate
+   * the wake (restart's first step, whose `started` is also the state before
+   * the restart).
+   */
+  readonly versionedStates?: ReadonlySet<SandboxState>
 }
 
 export function targetPredicate(
@@ -316,6 +322,7 @@ export function evaluate(predicate: Predicate, outcome: WaitOutcome, version?: n
     const fields = wakeFields(outcome, version)
     // Older than the accepted wake: the previous attempt's state.
     if (staleForWake(predicate, outcome, version)) return 'keep'
+    if (fields.version === undefined && wake.versionedStates?.has(state) === true) return 'keep'
     if (AT_REST.has(state)) {
       // At rest with the wake over: it timed out in the queue, or was
       // cancelled. Still pending: the sandbox has not been placed yet.

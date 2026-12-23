@@ -307,6 +307,18 @@ describe('start, resume and restart: the wake wait', () => {
     expect(sandbox.state).toBe('started')
   })
 
+  it('a fenced restart takes no unversioned running for its first step', async () => {
+    const { sandbox, get } = sandboxWith({ id: 'sbx', status: 'stopping', version: 10, start_pending: true }, [
+      // A server mid-rollout: this running may be the one before the restart.
+      read('running'),
+      read('stopping', { version: 11 }),
+      read('running', { version: 13, start_pending: false }),
+    ])
+    await sandbox.restart({ timeoutSeconds: 10 })
+    expect(get).toHaveBeenCalledTimes(3)
+    expect(sandbox.state).toBe('started')
+  })
+
   it('restart throws QueueTimeoutError when its start timed out in the queue', async () => {
     const { sandbox } = sandboxWith({ id: 'sbx', status: 'stopping', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }, [
       read('stopped', { version: 12, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }),

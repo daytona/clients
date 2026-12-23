@@ -1404,8 +1404,11 @@ export class Sandbox {
     // snapshot answering a fresh subscribe shows it; a frame received since
     // needs no confirmation. With the fence, a `started` it lets through is
     // the restarted sandbox.
+    // An unversioned `started` (a server mid-rollout) may be the one before
+    // the restart: only one at a known version at or above the fence counts.
     const leftStarted: readonly EngineWaitState[] = wake === undefined ? RESTART_LEFT_STARTED_STATES : [...RESTART_LEFT_STARTED_STATES, 'started']
-    await this.waitForState(leftStarted, { ...step, timeoutSeconds: remainingSeconds(), deadline }, accepted.startTimeoutAt)
+    const firstWake = wake === undefined ? undefined : { ...wake, versionedStates: new Set<SandboxState>(['started']) }
+    await this.waitForState(leftStarted, { ...step, wake: firstWake, timeoutSeconds: remainingSeconds(), deadline }, accepted.startTimeoutAt)
     if (this.state === 'stopping' || this.state === 'stopped') {
       await this.waitForState(RESTART_START_STATES, { ...step, timeoutSeconds: remainingSeconds(), deadline }, accepted.startTimeoutAt)
     }
