@@ -80,6 +80,10 @@ func TestPassthroughDomain_fileBodyIsChecked(t *testing.T) {
 		`{"network_policy":{"allow_domains":["pypi.org"],"passthrough_domains":["api.example.com"]}}`: "is not an --allow-domain entry",
 		`{"network_policy":{"allow_domains":null,"passthrough_domains":["api.example.com"]}}`:         passthroughNeedsAllowDomain,
 		`{"network_policy":{"block_all":true,"passthrough_domains":["api.example.com"]}}`:             passthroughNeedsAllowDomain,
+		// A non-string item is refused, never dropped past the check.
+		`{"network_policy":{"allow_domains":["pypi.org"],"passthrough_domains":[null]}}`:         "network_policy.passthrough_domains[0] must be a string",
+		`{"network_policy":{"block_all":true,"passthrough_domains":[null]}}`:                     "network_policy.passthrough_domains[0] must be a string",
+		`{"network_policy":{"allow_domains":["pypi.org",7],"passthrough_domains":["pypi.org"]}}`: "network_policy.allow_domains[1] must be a string",
 	} {
 		path := filepath.Join(dir, "create.json")
 		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))

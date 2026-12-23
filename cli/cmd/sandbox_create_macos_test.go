@@ -48,7 +48,7 @@ func TestSandboxCreateMacos_modelNeedsReservationNew(t *testing.T) {
 		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", args)
 		require.Equal(t, "error: --model (model) applies only with --reservation new\n", stderrOf(err), "%v", args)
 	}
-	for _, model := range []string{"", " "} {
+	for _, model := range []string{"", " ", "\x1c\x1f", "\u00a0"} {
 		_, _, err := runCLI(t, []string{"sandbox", "create-macos", "--yes", "--image", "base-macos", "--no-wait", "--reservation", "new", "--model", model}, nil)
 		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%q", model)
 		require.Equal(t, "error: --model (model) must not be blank: omit it to buy the cheapest model that fits\n", stderrOf(err), "%q", model)

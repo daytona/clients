@@ -261,15 +261,19 @@ func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFl
 // both lists (lowercased, one trailing dot removed). A `*.` entry matches
 // only the same `*.` entry: it covers subdomains in both lists alike.
 func checkPassthroughDomains(passthroughRaw, allowRaw any) error {
-	passthrough := domainList(passthroughRaw)
-	if len(passthrough) == 0 {
-		return nil
+	passthrough, err := domainList(passthroughRaw, "passthrough_domains")
+	if err != nil || len(passthrough) == 0 {
+		return err
 	}
 	if allowRaw == nil {
 		return cerr.Usage(passthroughNeedsAllowDomain)
 	}
+	allowList, err := domainList(allowRaw, "allow_domains")
+	if err != nil {
+		return err
+	}
 	allowed := map[string]bool{}
-	for _, domain := range domainList(allowRaw) {
+	for _, domain := range allowList {
 		allowed[normalizeDomain(domain)] = true
 	}
 	for _, domain := range passthrough {
@@ -280,20 +284,26 @@ func checkPassthroughDomains(passthroughRaw, allowRaw any) error {
 	return nil
 }
 
-func domainList(raw any) []string {
+// domainList reads a domain list from flags or a --file body. An item that is
+// not a string (a null included) is refused rather than dropped, so it cannot
+// slip past the membership check; a value that is not a list is left to the
+// request decoding, which refuses it.
+func domainList(raw any, field string) ([]string, error) {
 	switch value := raw.(type) {
 	case []string:
-		return value
+		return value, nil
 	case []any:
 		out := make([]string, 0, len(value))
-		for _, item := range value {
-			if text, ok := item.(string); ok {
-				out = append(out, text)
+		for i, item := range value {
+			text, ok := item.(string)
+			if !ok {
+				return nil, cerr.Usage("network_policy.%s[%d] must be a string", field, i)
 			}
+			out = append(out, text)
 		}
-		return out
+		return out, nil
 	}
-	return nil
+	return nil, nil
 }
 
 func normalizeDomain(domain string) string {

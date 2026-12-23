@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	gen "github.com/daytona/clients/cli/gen/api"
@@ -70,7 +71,7 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 	if req.Model != nil && (req.Reservation == nil || *req.Reservation != "new") {
 		return cerr.Usage("--model (model) applies only with --reservation new")
 	}
-	if req.Model != nil && strings.TrimSpace(*req.Model) == "" {
+	if req.Model != nil && strings.TrimFunc(*req.Model, isPythonSpace) == "" {
 		return cerr.Usage("--model (model) must not be blank: omit it to buy the cheapest model that fits")
 	}
 	if req.CaCertificates != nil {
@@ -94,6 +95,12 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 		return cerr.Usage("a macOS sandbox with volumes cannot be persistent")
 	}
 	return nil
+}
+
+// isPythonSpace is Python's str.isspace set, which the SDKs' blank checks
+// use: Unicode white space plus U+001C..U+001F.
+func isPythonSpace(r rune) bool {
+	return (r >= 0x1C && r <= 0x1F) || unicode.IsSpace(r)
 }
 
 const caCertificateFlag = "ca-certificate"
