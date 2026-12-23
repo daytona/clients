@@ -114,6 +114,19 @@ func TestWaitForSandbox_whenReadsKeepFailingTransiently_timesOutStillWaiting(t *
 	require.ErrorContains(t, err, "is still waiting to start")
 }
 
+func TestWaitForSandbox_whenReadsFailWithRetryAfterZero_readsNoFasterThanTheBackoff(t *testing.T) {
+	// Given reads the server refuses with a 503 and Retry-After: 0.
+	client, arrivals := answerReads(t, func(_ int32, w http.ResponseWriter) {
+		w.Header().Set("Retry-After", "0")
+		w.WriteHeader(http.StatusServiceUnavailable)
+	})
+	// When the wait runs for two and a half seconds.
+	_, err := WaitForSandbox(t.Context(), client, fencedStart(2500*time.Millisecond))
+	// Then the reads came 1 s, then 2 s apart, not back to back.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.Equal(t, 2, len(*arrivals))
+}
+
 func TestWaitForSandbox_whenAReadFailsOtherwise_endsTheWait(t *testing.T) {
 	for name, fail := range map[string]func(w http.ResponseWriter){
 		"403": func(w http.ResponseWriter) {
@@ -159,6 +172,9 @@ func TestTransientRead(t *testing.T) {
 	delay, transient = api.TransientRead(refusal(http.StatusTooManyRequests, "RATE_LIMITED", ""), time.Second)
 	require.True(t, transient)
 	require.Equal(t, time.Second, delay)
+	delay, transient = api.TransientRead(refusal(http.StatusServiceUnavailable, "", "0"), time.Second)
+	require.True(t, transient)
+	require.Equal(t, time.Second, delay, "a zero hint waits the fallback")
 	_, transient = api.TransientRead(refusal(http.StatusTooManyRequests, api.CodeLimitExceeded, ""), time.Second)
 	require.False(t, transient)
 	_, transient = api.TransientRead(refusal(http.StatusInternalServerError, "", ""), time.Second)

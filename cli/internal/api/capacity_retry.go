@@ -71,13 +71,15 @@ func (c *Client) RetryCapacity(ctx context.Context, budget time.Duration, attemp
 
 // TransientRead reports whether a failed read may be sent again: a 503, a 429
 // other than LIMIT_EXCEEDED, or a request that got no response. delay is the
-// server's retry hint (body, then Retry-After), else fallback.
+// server's retry hint (body, then Retry-After) when it is longer than
+// fallback, else fallback: a hint of zero or a few milliseconds does not send
+// the reads back to back.
 func TransientRead(err error, fallback time.Duration) (delay time.Duration, transient bool) {
 	var refusal *APIError
 	if errors.As(err, &refusal) {
 		if refusal.Status == http.StatusServiceUnavailable ||
 			(refusal.Status == http.StatusTooManyRequests && refusal.Code != CodeLimitExceeded) {
-			return capacityRetryDelay(refusal, fallback), true
+			return max(capacityRetryDelay(refusal, fallback), fallback), true
 		}
 		return 0, false
 	}
