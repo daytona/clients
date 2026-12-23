@@ -12,6 +12,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/daytona/clients/cli/internal/api"
@@ -96,4 +97,59 @@ func TestWaitForSandbox_fencedResume_endsWithAnUnheldRead(t *testing.T) {
 	held, _ := strconv.Atoi(queries[0].Get("timeout_ms"))
 	require.LessOrEqual(t, held, 1500)
 	require.Empty(t, queries[len(queries)-1].Get("wait"), "the last read is not held")
+}
+
+// holdingTransport answers every read with a queued resume after holding it
+// for its whole timeout_ms, on synctest's clock; it records each query.
+type holdingTransport struct {
+	mu      sync.Mutex
+	queries []url.Values
+}
+
+func (tr *holdingTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	query := request.URL.Query()
+	tr.mu.Lock()
+	tr.queries = append(tr.queries, query)
+	tr.mu.Unlock()
+	if ms, err := strconv.Atoi(query.Get("timeout_ms")); err == nil {
+		select {
+		case <-time.After(time.Duration(ms) * time.Millisecond):
+		case <-request.Context().Done():
+			return nil, request.Context().Err()
+		}
+	}
+	response := httptest.NewRecorder()
+	_, _ = response.WriteString(`{"id":"sbx","status":"paused","version":6,"start_pending":true}`)
+	return response.Result(), nil
+}
+
+func TestWaitForSandbox_fencedResume_sendsTheUnheldReadWhateverTheBudget(t *testing.T) {
+	for _, budget := range []time.Duration{
+		2500 * time.Millisecond, 6600 * time.Millisecond, 6700 * time.Millisecond, 7 * time.Second,
+		7500 * time.Millisecond, 9 * time.Second, 13 * time.Second, 30 * time.Second,
+	} {
+		t.Run(budget.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: a server that holds every wait for running for its
+				// whole timeout_ms, while the resume stays queued.
+				transport := &holdingTransport{}
+				client := api.New("http://api.example", "fixture", "test")
+				client.HTTP.Transport = transport
+				// When
+				_, err := WaitForSandbox(t.Context(), client, SandboxWaitOptions{ID: "sbx", Target: "running", Timeout: budget,
+					Wake: &Wake{Operation: "resume", Fence: 5}})
+				// Then: the wait times out only after a read that is not held,
+				// sent inside the reserved last second.
+				require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+				require.ErrorContains(t, err, "is still waiting to start")
+				transport.mu.Lock()
+				defer transport.mu.Unlock()
+				last := transport.queries[len(transport.queries)-1]
+				require.Empty(t, last.Get("wait"), "the last read is not held: %v", transport.queries)
+				for _, query := range transport.queries[:len(transport.queries)-1] {
+					require.Equal(t, "running", query.Get("wait"), "only the last read is unheld: %v", transport.queries)
+				}
+			})
+		})
+	}
 }

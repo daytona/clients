@@ -13,6 +13,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
@@ -310,6 +311,26 @@ func TestResumeQuery_keepsHoldsShortAndTheLastReadUnheld(t *testing.T) {
 	ctx, cancel = context.WithTimeout(t.Context(), 500*time.Millisecond)
 	defer cancel()
 	require.Nil(t, resumeQuery(ctx))
+}
+
+func TestWakeDelay_keepsTheReserveForTheUnheldReadOfAResume(t *testing.T) {
+	resume, start := &workload.Wake{Operation: "resume", Fence: 5}, &workload.Wake{Operation: "start", Fence: 5}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 1500*time.Millisecond)
+		defer cancel()
+		// A pause that would sleep into the last second stops where it begins.
+		require.Equal(t, 500*time.Millisecond, wakeDelay(ctx, 1200*time.Millisecond, resume, true))
+		require.Equal(t, 300*time.Millisecond, wakeDelay(ctx, 300*time.Millisecond, resume, true))
+		// A start, or a wait with no wake, keeps its pace.
+		require.Equal(t, 1200*time.Millisecond, wakeDelay(ctx, 1200*time.Millisecond, start, true))
+		require.Equal(t, 1200*time.Millisecond, wakeDelay(ctx, 1200*time.Millisecond, nil, true))
+
+		time.Sleep(800 * time.Millisecond)
+		// Inside the reserve, a held read is followed at once by the unheld one,
+		// and after the unheld one the pace stands.
+		require.Zero(t, wakeDelay(ctx, 1200*time.Millisecond, resume, true))
+		require.Equal(t, 1200*time.Millisecond, wakeDelay(ctx, 1200*time.Millisecond, resume, false))
+	})
 }
 
 func TestSandboxExecWake_pollsSlowerWhileTheStartIsPending(t *testing.T) {

@@ -205,15 +205,24 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 	// reads come every second or two, counted from when each was sent: the
 	// server answers a read at stopped at once.
 	var readStarted time.Time
+	var readRemaining time.Duration
+	var heldLast bool
 	pendingReads := 0
+	pace := func(raw api.Raw[gen.Sandbox]) time.Duration {
+		if options.Wake == nil || !WakePending(raw.V, options.Wake) {
+			return interval
+		}
+		cadence := PendingPollIntervals[min(pendingReads, len(PendingPollIntervals)-1)]
+		pendingReads++
+		return max(interval, cadence-time.Since(readStarted))
+	}
 	pacing := wait.Pacing[api.Raw[gen.Sandbox]]{
 		Next: func(raw api.Raw[gen.Sandbox], _ int) time.Duration {
-			if options.Wake == nil || !WakePending(raw.V, options.Wake) {
-				return interval
+			pause := pace(raw)
+			if options.Wake != nil && options.Wake.Operation == "resume" {
+				pause = ResumePause(pause, readRemaining-time.Since(readStarted), heldLast)
 			}
-			cadence := PendingPollIntervals[min(pendingReads, len(PendingPollIntervals)-1)]
-			pendingReads++
-			return max(interval, cadence-time.Since(readStarted))
+			return pause
 		},
 		// A rate limit, a 503 or a lost connection does not end the wait:
 		// the read is sent again within --timeout.
@@ -224,7 +233,7 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 	var requestErr error
 	final, err := wait.UntilPaced(ctx, options.Timeout, pacing,
 		func(ctx context.Context, remaining time.Duration) (api.Raw[gen.Sandbox], error) {
-			readStarted = time.Now()
+			readStarted, readRemaining = time.Now(), remaining
 			var detail api.Raw[gen.Sandbox]
 			query := url.Values{
 				queryKey:     {options.Target},
@@ -245,6 +254,7 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 					query = nil
 				}
 			}
+			heldLast = query != nil
 			err := client.Do(ctx, http.MethodGet, fmt.Sprintf("/sandboxes/%s", url.PathEscape(options.ID)), query, nil, &detail)
 			requestErr = err
 			return detail, err
@@ -448,6 +458,20 @@ const (
 	resumeHold    = 5 * time.Second
 	resumeReserve = time.Second
 )
+
+// ResumePause is the pause before a fenced resume's next read, given the
+// paced one, the budget left, and whether the last read was held: it never
+// sleeps into the reserve kept for the final unheld read, and a held read
+// that ends inside the reserve is followed at once by the unheld one.
+func ResumePause(pause, remaining time.Duration, heldLast bool) time.Duration {
+	if room := remaining - resumeReserve; room > 0 {
+		return min(pause, room)
+	}
+	if heldLast {
+		return 0
+	}
+	return pause
+}
 
 func longPollMillis(timeout time.Duration) int64 {
 	chunk := timeout

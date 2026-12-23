@@ -134,7 +134,7 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 				return "", err
 			}
 			detail = read
-			delay := max(pollInterval, cadence-time.Since(readStarted))
+			delay := wakeDelay(waitCtx, max(pollInterval, cadence-time.Since(readStarted)), wake, query != nil)
 			if wake != nil && detail.Version != nil && *detail.Version < wake.Fence {
 				if err := waitPollFor(waitCtx, delay); err != nil {
 					return "", stillWaking(id, detail, wake)
@@ -163,6 +163,16 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			}
 		}
 	})
+}
+
+// wakeDelay is the pause before a wake's next read: for a fenced resume it
+// keeps the last second before ctx's deadline for the unheld read
+// (workload.ResumePause); held says whether the last read was held.
+func wakeDelay(ctx context.Context, delay time.Duration, wake *workload.Wake, held bool) time.Duration {
+	if deadline, ok := ctx.Deadline(); ok && wake != nil && wake.Operation == "resume" {
+		return workload.ResumePause(delay, time.Until(deadline), held)
+	}
+	return delay
 }
 
 // resumeQuery is the read of a fenced resume. The server does not release a
