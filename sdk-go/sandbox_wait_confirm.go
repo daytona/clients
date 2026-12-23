@@ -470,9 +470,16 @@ func (o *waitObserver) unservedAtDeadline(ctx context.Context, r *confirmReport)
 func (o *waitObserver) await(
 	ctx context.Context, book *confirmBook, r *confirmReport, fetch *confirmFetch,
 ) (decided, again bool, err error) {
-	fresh, answer, last, readErr := o.w.awaitConfirm(ctx, fetch)
+	onFrame := func(event stateObservation, ok bool) (bool, error) { return o.frameDuringRead(ctx, event, ok) }
+	fresh, answer, last, readErr := o.w.awaitConfirm(ctx, fetch, o.watch.events, onFrame)
 	book.mu.Lock()
 	switch answer {
+	case answerFrame:
+		if last && !o.w.sandbox.client.confirmBatches().taken(fetch) {
+			o.unread(r, fetch)
+		}
+		book.mu.Unlock()
+		return true, false, readErr
 	case answerUnserved:
 		// The read cannot decide this wait's fenced wake: it is stored for
 		// the other members, and this wait goes on to read the sandbox
@@ -574,7 +581,27 @@ func (o *waitObserver) queuedTargetWins(ctx context.Context) (bool, error) {
 	earlier := len(o.queued)
 	pending := o.drainDelivered(ctx)
 	o.queued = pending[:earlier:earlier]
-	for _, event := range pending[earlier:] {
+	return o.targetWins(ctx, pending[earlier:])
+}
+
+// frameDuringRead takes a frame the watch delivered while this wait awaits a
+// confirming read (ok false: the watch ended, which the next step handles):
+// decided when it wins over the read (targetWins), else it is kept, in
+// order, for the steps after the read.
+func (o *waitObserver) frameDuringRead(ctx context.Context, event stateObservation, ok bool) (bool, error) {
+	o.watch.took(ok)
+	if !ok {
+		o.watch.events, o.watchEnded = nil, true
+		return false, nil
+	}
+	return o.targetWins(ctx, []stateObservation{event})
+}
+
+// targetWins judges frames taken off the watch during a confirming read, in
+// order, as queuedTargetWins describes: decided by the first that wins over
+// the read; the others are appended to o.queued.
+func (o *waitObserver) targetWins(ctx context.Context, events []stateObservation) (bool, error) {
+	for _, event := range events {
 		if event.NotFound && o.w.missingIsDestroyed {
 			// The sandbox is gone: a wait for destroyed has its target.
 			o.w.sandbox.observeGone()

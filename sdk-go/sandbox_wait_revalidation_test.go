@@ -355,10 +355,17 @@ func TestLifecycle_whenTheHubReportsThePreOperationState_aReadDecides(t *testing
 				confirming := test.stale
 				if !confirmed {
 					confirming = map[string]string{"pause": "pausing", "resume": "booting"}[test.verb]
-					source.events <- test.frame
 				}
+				read := scriptedReads(t, append(append([]string{}, test.before...), confirming)...)
+				var readCount atomic.Int32
 				fake := newFakeServer(t, map[string]http.HandlerFunc{
-					"GET /sandboxes/sbx":               scriptedReads(t, append(append([]string{}, test.before...), confirming)...),
+					"GET /sandboxes/sbx": func(w http.ResponseWriter, r *http.Request) {
+						read(w, r)
+						if !confirmed && int(readCount.Add(1)) == len(test.before)+1 {
+							// The socket reports the target only after the read.
+							source.events <- test.frame
+						}
+					},
 					"POST /sandboxes/sbx/" + test.verb: jsonHandler(t, map[string]string{}),
 				})
 				sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")

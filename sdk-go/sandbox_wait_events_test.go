@@ -29,8 +29,13 @@ func TestWait_whenEventTerminal_isConfirmedByOneRead(t *testing.T) {
 			// status (booting keeps the wait on the socket, which then reports
 			// running).
 			var reads atomic.Int32
+			source := &waitTestSource{events: make(chan stateObservation, 4)}
 			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
 				reads.Add(1)
+				if status == "booting" {
+					// The socket reports running only after the read.
+					defer func() { source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"} }()
+				}
 				switch status {
 				case "404":
 					w.WriteHeader(http.StatusNotFound)
@@ -44,11 +49,7 @@ func TestWait_whenEventTerminal_isConfirmedByOneRead(t *testing.T) {
 			}})
 			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 			require.NoError(t, err)
-			source := &waitTestSource{events: make(chan stateObservation, 4)}
 			source.events <- stateObservation{State: SandboxStateError, RawState: "failed"}
-			if status == "booting" {
-				source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"}
-			}
 			sandbox.client.stateSource = source
 			// When
 			err = sandbox.Wait(t.Context(), nil)
@@ -76,6 +77,34 @@ func TestWait_whenEventTerminal_isConfirmedByOneRead(t *testing.T) {
 			require.EqualValues(t, 1, source.released.Load())
 		})
 	}
+}
+
+func TestWait_whenATargetFrameArrivesDuringAConfirmingRead_endsAtOnce(t *testing.T) {
+	// Given: a live failed frame whose confirming read hangs, and a running
+	// frame the socket delivers once that read is on the wire.
+	source := &waitTestSource{events: make(chan stateObservation, 4)}
+	release := make(chan struct{})
+	t.Cleanup(func() { close(release) })
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": func(w http.ResponseWriter, r *http.Request) {
+		source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"}
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	source.events <- stateObservation{State: SandboxStateError, RawState: "failed"}
+	sandbox.client.stateSource = source
+	// When
+	started := time.Now()
+	err = sandbox.Wait(t.Context(), &WaitOptions{Timeout: 480 * time.Millisecond})
+	// Then: the running frame decides as soon as it arrives, without waiting
+	// out the read or the budget.
+	require.NoError(t, err)
+	require.Equal(t, SandboxStateStarted, sandbox.State())
+	require.Less(t, time.Since(started), 240*time.Millisecond)
+	require.Len(t, fake.requests(), 1)
 }
 
 func TestWait_whenTargetEventObserved_readsNothing(t *testing.T) {
@@ -568,6 +597,7 @@ func TestWait_whenTwoWaitsSeeOneRefutedReport_theyAgree(t *testing.T) {
 		go func() { first <- sandbox.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
 		synctest.Wait()
 		source.send(stateObservation{State: SandboxStateError, RawState: "failed", Version: 1})
+		time.Sleep(2 * confirmWindow)
 		synctest.Wait()
 		second := make(chan error, 1)
 		go func() { second <- other.Wait(t.Context(), &WaitOptions{Timeout: WaitForever}) }()
@@ -1798,7 +1828,7 @@ func TestWait_aConfirmingReadEndsOnlyWhenItsLastWaitLeaves(t *testing.T) {
 // confirmReadOnce makes one confirming read with w as its only member (until
 // another joins).
 func confirmReadOnce(ctx context.Context, w *sandboxWait) error {
-	_, answer, _, err := w.awaitConfirm(ctx, w.startConfirm(false))
+	_, answer, _, err := w.awaitConfirm(ctx, w.startConfirm(false), nil, nil)
 	if answer == answerCut {
 		return unreadError(w.sandbox.id)
 	}
@@ -2032,7 +2062,7 @@ func TestConfirmRead_aWaitThatJoinsAReadWhoseLastMemberLeftInTheWindowIsAnswered
 		defer cancel()
 		answered := make(chan confirmAnswer, 1)
 		go func() {
-			_, answer, _, readErr := second.awaitConfirm(ctx, fetch)
+			_, answer, _, readErr := second.awaitConfirm(ctx, fetch, nil, nil)
 			assert.NoError(t, readErr)
 			answered <- answer
 		}()
@@ -2076,7 +2106,7 @@ func TestConfirmRead_aJoinerTakesUpAReadWhoseLastMemberLeftInsideTheWindow(t *te
 				// When: another wait joins it before the window closes.
 				time.Sleep(joinAt)
 				batcher.join(fetch, time.Time{})
-				_, answer, last, readErr := wait.awaitConfirm(t.Context(), fetch)
+				_, answer, last, readErr := wait.awaitConfirm(t.Context(), fetch, nil, nil)
 				// Then: it takes that one read, made when the window closed.
 				require.Equal(t, answerRead, answer)
 				require.False(t, last)
@@ -2103,7 +2133,7 @@ func TestConfirmRead_aJoinerTakesUpAReadWhoseLastMemberLeftInsideTheWindow(t *te
 			synctest.Wait()
 			batcher.join(fetch, time.Time{})
 			joined := time.Now()
-			_, answer, _, readErr := wait.awaitConfirm(t.Context(), fetch)
+			_, answer, _, readErr := wait.awaitConfirm(t.Context(), fetch, nil, nil)
 			require.Equal(t, answerCut, answer)
 			require.NoError(t, readErr)
 			require.Equal(t, joined, time.Now())
@@ -2495,7 +2525,7 @@ func TestConfirmRead_aReadyReadIsNotTakenPastTheWaitsBudget(t *testing.T) {
 			time.Sleep(time.Second)
 			synctest.Wait()
 			// When
-			_, answer, _, readErr := wait.awaitConfirm(t.Context(), fetch)
+			_, answer, _, readErr := wait.awaitConfirm(t.Context(), fetch, nil, nil)
 			// Then: the read was not had for it.
 			require.Equal(t, answerEnded, answer)
 			require.ErrorIs(t, readErr, ErrTimeout)
@@ -2521,7 +2551,7 @@ func TestConfirmRead_closeWaitsForTheConfirmingRequest(t *testing.T) {
 		<-entered
 		answered := make(chan error, 1)
 		go func() {
-			_, _, _, readErr := wait.awaitConfirm(context.Background(), fetch)
+			_, _, _, readErr := wait.awaitConfirm(context.Background(), fetch, nil, nil)
 			answered <- readErr
 		}()
 		// When
@@ -4747,11 +4777,11 @@ func TestWait_aLateJoinerOfACutConfirmingReadTakesTheTargetDeliveredMeanwhile(t 
 		// When: a newer target is delivered before the request's bound cuts it.
 		source.send(stateObservation{State: SandboxStateStarting, RawState: "booting", Version: 2})
 		source.send(stateObservation{State: SandboxStateStarted, RawState: "running", Version: 9})
-		// Then: the longer Wait takes the target when the cut read ends,
-		// with no second confirming read.
+		// Then: the longer Wait takes the target as it arrives, before the cut
+		// read ends, with no second confirming read.
 		require.NoError(t, <-later)
 		require.Equal(t, 1, reads)
-		require.Equal(t, 50*time.Millisecond, time.Since(began))
+		require.Less(t, time.Since(began), 50*time.Millisecond)
 	})
 }
 

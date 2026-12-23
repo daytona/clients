@@ -1090,6 +1090,9 @@ Every sandbox wait (`Sandbox.Wait`, the lifecycle methods, and the waits of
   `Fork` keep the accepted handle, with their error rules below. A wait whose
   target is `destroyed` (`Delete`) ends on a reported `destroyed` with no
   read, and `destroying` is not terminal for it.
+  A wait keeps taking frames while its confirming read is out: a target
+  newer than the report, or one that corrects it at its own version, ends
+  the wait at once, without waiting for the read or the budget.
   Confirming reads that fall due within 20 ms of each other for sandboxes on
   one stream (first reads and re-reads alike) go out together as one
   `GET /sandboxes/batch-wait` that is not held, up to 200 sandboxes and

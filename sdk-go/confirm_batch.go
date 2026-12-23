@@ -174,6 +174,9 @@ const (
 	// answerCut: the request ended on its own bound or cancellation with
 	// this wait still waiting: no read was had for it.
 	answerCut
+	// answerFrame: a frame the watch delivered meanwhile decided the wait
+	// (err is its outcome); it left the fetch.
+	answerFrame
 	// answerUnserved: the read was had, but it cannot decide this wait's
 	// fenced wake (servesWake): the wait reads the sandbox itself. err is the
 	// read's own failure, for the other members.
@@ -189,36 +192,24 @@ func (fetch *confirmFetch) servesWake() bool {
 
 // awaitConfirm waits, as one member, for fetch: its outcome taken into this
 // wait's handle, or this wait's own end (it then leaves the fetch; last
-// reports whether it was the last member).
+// reports whether it was the last member). Each frame delivered on frames
+// meanwhile goes to onFrame (ok false: the watch ended), and one that decides
+// the wait ends it at once (answerFrame).
 func (w *sandboxWait) awaitConfirm(
 	ctx context.Context, fetch *confirmFetch,
+	frames <-chan stateObservation, onFrame func(event stateObservation, ok bool) (bool, error),
 ) (fresh stateObservation, answer confirmAnswer, last bool, err error) {
-	client := w.sandbox.client
-	batcher := client.confirmBatches()
-	var expired <-chan time.Time
-	if !w.deadline.IsZero() {
-		timer := time.NewTimer(waitRemaining(w.deadline))
-		defer timer.Stop()
-		expired = timer.C
+	if answer, last, err = w.awaitFetch(ctx, fetch, frames, onFrame); answer != answerRead {
+		return stateObservation{}, answer, last, err
 	}
-	select {
-	case <-fetch.done:
-		// A close or a cancellation ready with the result wins over it, and
-		// so does a budget spent before the wait took it (the wait was slow
-		// to look): the read was not had for it.
-		if stopped := w.ended(ctx); stopped != nil {
-			return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), stopped
-		}
-		if !w.deadline.IsZero() && waitRemaining(w.deadline) == 0 {
-			return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
-		}
-	case <-ctx.Done():
-		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), transportError(ctx, ctx.Err())
-	case <-client.ctx.Done():
-		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), closedError()
-	case <-expired:
-		// The budget ran out before the read answered: it was not had. A
-		// budget that is the caller's context deadline is the caller's error.
+	batcher := w.sandbox.client.confirmBatches()
+	// A close or a cancellation ready with the result wins over it, and so
+	// does a budget spent before the wait took it (the wait was slow to
+	// look): the read was not had for it.
+	if stopped := w.ended(ctx); stopped != nil {
+		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), stopped
+	}
+	if !w.deadline.IsZero() && waitRemaining(w.deadline) == 0 {
 		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
 	}
 	if fetch.cut {
@@ -238,6 +229,45 @@ func (w *sandboxWait) awaitConfirm(
 	}
 	fresh, err = w.takeConfirmRead(fetch)
 	return fresh, answerRead, false, err
+}
+
+// awaitFetch waits for fetch to finish (answerRead), for a frame onFrame
+// says decides the wait (answerFrame), or for this wait's own end
+// (answerEnded); on either of the last two the wait leaves the fetch.
+func (w *sandboxWait) awaitFetch(
+	ctx context.Context, fetch *confirmFetch,
+	frames <-chan stateObservation, onFrame func(event stateObservation, ok bool) (bool, error),
+) (confirmAnswer, bool, error) {
+	client := w.sandbox.client
+	batcher := client.confirmBatches()
+	var expired <-chan time.Time
+	if !w.deadline.IsZero() {
+		timer := time.NewTimer(waitRemaining(w.deadline))
+		defer timer.Stop()
+		expired = timer.C
+	}
+	for {
+		select {
+		case event, ok := <-frames:
+			if !ok {
+				frames = nil
+			}
+			if decided, err := onFrame(event, ok); decided {
+				return answerFrame, batcher.leave(fetch, w.deadline), err
+			}
+		case <-fetch.done:
+			return answerRead, false, nil
+		case <-ctx.Done():
+			return answerEnded, batcher.leave(fetch, w.deadline), transportError(ctx, ctx.Err())
+		case <-client.ctx.Done():
+			return answerEnded, batcher.leave(fetch, w.deadline), closedError()
+		case <-expired:
+			// The budget ran out before the read answered: it was not had. A
+			// budget that is the caller's context deadline is the caller's
+			// error.
+			return answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
+		}
+	}
 }
 
 // takeConfirmRead takes a finished confirming read's sandbox into the wait's
