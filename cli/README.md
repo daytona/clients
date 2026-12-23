@@ -1387,6 +1387,10 @@ never prompts:
   `default`. Any other name is a usage error (exit 2): before any request on a
   create, after one read of the current name on a rename; a rename to the
   current name is sent and left to the API.
+- `project create <name> --region REGION` runs the new project in one of the
+  organization's own (BYOC) regions: the project then creates only there, no
+  other project can use that region, and it cannot change later. It needs
+  permission to manage the organization's regions as well.
 - Billing amounts are integer cents plus a currency. One-time top-ups use
   `--amount-cents`; automatic top-up and low-balance settings use
   `--threshold-cents` (and automatic top-up also uses `--target-cents`).

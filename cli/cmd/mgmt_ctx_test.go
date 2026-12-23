@@ -239,6 +239,16 @@ func TestProjectCommands(t *testing.T) {
 	if code != 0 || mustJSON(t, out)["id"] != "12121212-1212-1212-1212-121212121212" {
 		t.Fatal(out)
 	}
+	out, _, code = run(t, d, nil, "project", "create", "byoc", "--region", " byoc-1 ", "-o", "json")
+	if code != 0 || mustJSON(t, out)["id"] != "12121212-1212-1212-1212-121212121212" {
+		t.Fatal(out)
+	}
+	if body := findRequest(t, f, "POST", "/orgs/"+testOrgP+"/projects").Body; body["region_id"] != "byoc-1" || body["name"] != "byoc" {
+		t.Fatalf("project create --region sends region_id: %v", body)
+	}
+	if _, _, code = run(t, d, nil, "project", "create", "byoc", "--region", " "); code != cerr.ExitUsage {
+		t.Fatalf("a blank --region is a usage error, got %d", code)
+	}
 	out, _, code = run(t, d, nil, "project", "update", "lab", "--name", "renamed", "-o", "json")
 	if code != 0 || mustJSON(t, out)["name"] != "renamed" {
 		t.Fatal(out)
