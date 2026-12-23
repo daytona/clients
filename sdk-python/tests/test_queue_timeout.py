@@ -1556,6 +1556,38 @@ async def test_an_unversioned_wake_answer_sent_before_a_stop_does_not_undo_it() 
         await start
 
 
+async def test_an_unversioned_wake_answer_sent_before_a_refused_stop_applies() -> None:
+    # Given a start sent, then a stop sent and refused while the start's
+    # answer is still on its way.
+    class RefusedStopApi(_HeldWakeApi):
+        async def send(self, spec: RequestSpec) -> object:
+            if spec.path.endswith("/stop"):
+                self.specs.append(spec)
+                raise create_error("sandbox is not running", 409, "CONFLICT", "API")
+            return await super().send(spec)
+
+    hub = _StopThenWakeHub(WaitOutcome("stopped", "stopped", start_pending=True))
+    api = RefusedStopApi()
+    sandbox = _sandbox(api, hub)
+    start = asyncio.create_task(sandbox.start(timeout=30))
+    await asyncio.sleep(0)
+    with pytest.raises(ConflictError):
+        await sandbox.stop(timeout=30)
+
+    # When the start's answer arrives, pending until the deadline.
+    api.release.set()
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    # Then the refused stop cancelled nothing: the start is pending.
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+    assert sandbox._wakes == 1
+    start.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await start
+
+
 async def test_an_unversioned_wake_answer_sent_after_a_stop_applies() -> None:
     hub = _StopThenWakeHub(_frame("stopped", 1))
     hub.release.set()

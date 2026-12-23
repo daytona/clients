@@ -1998,11 +1998,9 @@ class AsyncSandbox:
         timeout = _validate_timeout(timeout)
         refuse_unreadable_id(self.id)
         spec, submitted = self._submitted(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/stop"))
-        self._stop_submitted = submitted()
-        try:
-            accepted = await self._lifecycle_mutation(spec)
-        finally:
-            self._stop_submitted = max(self._stop_submitted, submitted())
+        accepted = await self._lifecycle_mutation(spec)
+        # Only an accepted stop cancels a wake sent before it.
+        self._stop_submitted = max(self._stop_submitted, submitted())
         # A stop that cancelled a resume still waiting for capacity lands the
         # sandbox back where it rested: `paused`, its memory kept.
         landed: SandboxState = "paused" if _accepted_status(accepted) == "paused" else "stopped"
