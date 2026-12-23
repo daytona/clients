@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"encoding/json"
+	"maps"
 	"net/http"
 	"strings"
 	"sync"
@@ -122,17 +123,18 @@ func TestWakeEvents_whenAStaleFramePrecedesTheTimeout_theHandleKeepsTheWake(t *t
 
 func TestWake_whenTheSocketReadsAndTheReadsPredateTheWake_theHandleKeepsTheWake(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given a fenced start no socket decides, whose reads predate it.
+		// Given a fenced start no socket decides, whose reads (batch-wait
+		// items with the wake fields) predate it.
 		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 			switch {
 			case r.Method == http.MethodPost:
 				w.Header().Set("Content-Type", "application/json")
 				w.WriteHeader(http.StatusAccepted)
 				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
-			case r.URL.Path == "/sandboxes/sbx":
-				writeJSON(t, w, wakeDetail("stopped", 4, map[string]any{
+			case r.URL.Path == "/sandboxes/batch-wait":
+				writeJSON(t, w, map[string]any{"sandboxes": []any{wakeDetail("stopped", 4, map[string]any{
 					"start_pending": false, "last_error": "QUEUE_TIMEOUT", "error": "no capacity",
-				}))
+				})}})
 			default:
 				t.Errorf("unexpected request %s", r.URL.Path)
 				w.WriteHeader(http.StatusInternalServerError)
@@ -193,11 +195,36 @@ func TestParseSandbox_whenTheVersionIsNegative_returnsBadRequest(t *testing.T) {
 	require.ErrorContains(t, err, "response field version must be a non-negative int64")
 }
 
-func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_eachIsConfirmedByAPlainRead(t *testing.T) {
+func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_theBatchedReadConfirmsThem(t *testing.T) {
+	for name, test := range map[string]struct {
+		item  map[string]any
+		plain map[string]int
+	}{
+		// An item with start_pending at a version above 0 decides the wake.
+		"items with the wake fields": {
+			item:  map[string]any{"version": 7, "start_pending": false, "last_error": "QUEUE_TIMEOUT"},
+			plain: map[string]int{},
+		},
+		// An older server's item, or one at version 0, does not: each wait
+		// reads its sandbox itself.
+		"items without start_pending": {item: map[string]any{"version": 7}, plain: map[string]int{"sbx": 1, "sbxtwo": 1}},
+		"items at version 0": {
+			item:  map[string]any{"version": 0, "start_pending": false, "last_error": "QUEUE_TIMEOUT"},
+			plain: map[string]int{"sbx": 1, "sbxtwo": 1},
+		},
+		"omitted ids": {plain: map[string]int{"sbx": 1, "sbxtwo": 1}},
+	} {
+		t.Run(name, func(t *testing.T) { twoFencedStartsTimeOutTogether(t, test.item, test.plain) })
+	}
+}
+
+// twoFencedStartsTimeOutTogether times two fenced starts out together: their
+// confirming reads go out in one batch-wait, whose item for each sandbox is
+// item (nil: the answer omits it); a plain read shows the queue's timeout.
+func twoFencedStartsTimeOutTogether(t *testing.T, item map[string]any, wantPlain map[string]int) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given two fenced starts whose rows have moved on to a newer version
-		// than the timeout frames (a batch-wait item there would carry no
-		// wake fields and decide nothing).
+		// than the timeout frames.
 		var mu sync.Mutex
 		batches := 0
 		plain := map[string]int{}
@@ -215,7 +242,17 @@ func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_eachIsConfirmedByAPlainRe
 			defer mu.Unlock()
 			if r.URL.Path == "/sandboxes/batch-wait" {
 				batches++
-				writeJSON(t, w, map[string]any{"sandboxes": []any{}})
+				assert.Empty(t, r.URL.Query().Get("wait"))
+				items := []any{}
+				for id := range strings.SplitSeq(r.URL.Query().Get("ids"), ",") {
+					if item != nil {
+						detail := sandboxFixture(id)
+						detail["status"] = "stopped"
+						maps.Copy(detail, item)
+						items = append(items, detail)
+					}
+				}
+				writeJSON(t, w, map[string]any{"sandboxes": items})
 				return
 			}
 			id := strings.TrimPrefix(r.URL.Path, "/sandboxes/")
@@ -242,14 +279,15 @@ func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_eachIsConfirmedByAPlainRe
 		for _, id := range ids {
 			source.send(id, timedOutFrame(6))
 		}
-		// Then each returns the queue timeout at once, from one plain read.
+		// Then each returns the queue timeout at once, from the one batched
+		// read, or from its own plain read when the item could not decide it.
 		for range ids {
 			var queued *QueueTimeoutError
 			require.ErrorAs(t, <-done, &queued)
 		}
 		require.Less(t, time.Since(started), time.Second)
-		require.Zero(t, batches)
-		require.Equal(t, map[string]int{"sbx": 1, "sbxtwo": 1}, plain)
+		require.Equal(t, 1, batches)
+		require.Equal(t, wantPlain, plain)
 		for _, handle := range handles {
 			info := handle.Info()
 			require.Equal(t, SandboxLastErrorQueueTimeout, info.LastError)
@@ -292,24 +330,27 @@ func TestWakeEvents_whenTheConfirmingReadOmitsTheWakeFields_InfoTakesTheReports(
 	})
 }
 
-func TestWakeEvents_whenAFencedWaitReachesABatchRead_itReadsTheSandboxItself(t *testing.T) {
+func TestWakeEvents_whenAFencedWaitReachesABatchRead_itTakesOnlyAnItemWithTheWakeFields(t *testing.T) {
 	for name, answered := range map[string]bool{"on the wire": false, "answered": true} {
 		for budgetName, budget := range map[string]time.Duration{"budget": time.Minute, "wait forever": WaitForever} {
-			t.Run(name+"/"+budgetName, func(t *testing.T) { fencedWaitReachesABatchRead(t, answered, budget) })
+			for itemName, wakeFields := range map[string]bool{"wake fields": true, "older server": false} {
+				t.Run(name+"/"+budgetName+"/"+itemName, func(t *testing.T) {
+					fencedWaitReachesABatchRead(t, answered, budget, wakeFields)
+				})
+			}
 		}
 	}
 }
 
 // fencedWaitReachesABatchRead has a fenced start's report reach a batch-wait
 // read of the same report, on the wire or already answered, with a budget
-// or none.
-func fencedWaitReachesABatchRead(t *testing.T, answered bool, budget time.Duration) {
+// or none; its items carry the wake fields, or (an older server's) omit them.
+func fencedWaitReachesABatchRead(t *testing.T, answered bool, budget time.Duration, wakeFields bool) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given two unfenced resumes (an older server's answers) whose
 		// stopped reports went out together in one batch-wait the server is
 		// still holding, and a fenced start of the first sandbox. The rows
-		// have moved on to version 8, so a batch item carries no wake field
-		// the report's could stand in for.
+		// have moved on to version 8, where the queue gave the start up.
 		release := make(chan struct{})
 		var releaseOnce sync.Once
 		releaseBatch := func() { releaseOnce.Do(func() { close(release) }) }
@@ -337,6 +378,9 @@ func fencedWaitReachesABatchRead(t *testing.T, answered bool, budget time.Durati
 				for _, id := range []string{"sbx", "sbxtwo"} {
 					item := sandboxFixture(id)
 					item["status"], item["version"] = "stopped", 8
+					if wakeFields {
+						item["start_pending"], item["last_error"] = false, "QUEUE_TIMEOUT"
+					}
 					items = append(items, item)
 				}
 				writeJSON(t, w, map[string]any{"sandboxes": items})
@@ -389,18 +433,33 @@ func fencedWaitReachesABatchRead(t *testing.T, answered bool, budget time.Durati
 		// reads.
 		watches[1] <- timedOutFrame(7)
 		time.Sleep(time.Second)
+		if !answered {
+			// The start joins the batch-wait on the wire.
+			select {
+			case <-started:
+				t.Fatal("the start did not wait for the batch-wait read on the wire")
+			default:
+			}
+			releaseBatch()
+			time.Sleep(2 * confirmWindow)
+			synctest.Wait()
+		}
 
-		// Then the start did not take the batch-wait item: one plain read of
-		// its sandbox decided it.
+		// Then the start took the batch-wait item when it carried the wake
+		// fields; else one plain read of its sandbox decided it.
 		select {
 		case startErr := <-started:
 			var queued *QueueTimeoutError
 			require.ErrorAs(t, startErr, &queued)
 		default:
-			t.Fatal("the start took the batch-wait item and waited for a re-read")
+			t.Fatal("the start waited for a re-read")
+		}
+		want := map[string]int{"sbx": 1}
+		if wakeFields {
+			want = map[string]int{}
 		}
 		mu.Lock()
-		require.Equal(t, map[string]int{"sbx": 1}, plain)
+		require.Equal(t, want, plain)
 		mu.Unlock()
 		require.Equal(t, SandboxLastErrorQueueTimeout, starting.Info().LastError)
 	})

@@ -24,9 +24,9 @@ type confirmFetch struct {
 	id string
 	// path is the sandbox's plain read path.
 	path string
-	// fenced: a member waits on a fenced wake, whose confirming read is
-	// always a plain GET (a batch-wait item omits the wake fields).
-	fenced bool
+	// plain: a fenced wait's own read of the sandbox (readsItself), always
+	// a plain GET.
+	plain bool
 	// deadline is the latest among the members' (zero: one has none), until
 	// the window closes; members counts the waits still waiting for the read,
 	// and gone is set (under the batcher's lock) when the last one leaves.
@@ -43,7 +43,7 @@ type confirmFetch struct {
 	chunk   *confirmChunk
 	done    chan struct{}
 	// batched: the window put the read in a batch-wait request (set when it
-	// closes, under the batcher's lock); a fenced wait does not join it.
+	// closes, under the batcher's lock).
 	batched bool
 	// full: a plain GET answered (the window held only this read), which
 	// refreshes every field; else a batch-wait item.
@@ -103,13 +103,13 @@ func (c *Client) confirmBatches() *confirmBatcher {
 // startConfirm registers a confirming read of the wait's sandbox, with the
 // wait as its first member, in its endpoint's collection window. The read is
 // the client's, not the wait's: it outlives the wait that started it while
-// another member waits for it.
-func (w *sandboxWait) startConfirm() *confirmFetch {
+// another member waits for it. plain: a fenced wait's own read (readsItself).
+func (w *sandboxWait) startConfirm(plain bool) *confirmFetch {
 	client := w.sandbox.client
 	batcher := client.confirmBatches()
 	fetch := &confirmFetch{
 		id: w.sandbox.id, path: w.path, deadlines: []time.Time{w.deadline}, members: 1,
-		done: make(chan struct{}), factor: 1, fenced: w.wake != nil,
+		done: make(chan struct{}), factor: 1, plain: plain,
 	}
 	endpoint := client.sandboxEndpoint(w.sandbox.id, w.region)
 	batcher.mu.Lock()
@@ -151,24 +151,15 @@ func (b *confirmBatcher) start(client *Client, endpoint string) {
 // bound while the window is still open. A fetch whose last member left while
 // its window is still open is taken up again, so the joiner rides that one
 // read; one the window already dropped or whose request was cancelled
-// answers the joiner as cut (no read had), and it reads again. A fenced wait
-// does not join a read the window already put in a batch-wait request, whose
-// item carries no wake fields: joined is false, and it reads on its own.
-func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time, fenced bool) (joined bool) {
+// answers the joiner as cut (no read had), and it reads again.
+func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if fenced && fetch.batched {
-		return false
-	}
 	fetch.members++
-	if fenced && fetch.chunk == nil {
-		fetch.fenced = true
-	}
 	if fetch.gone && fetch.chunk == nil && !fetch.dropped {
 		fetch.gone = false
 	}
 	fetch.deadlines = append(fetch.deadlines, deadline)
-	return true
 }
 
 // confirmAnswer is what a member takes from a finished fetch.
@@ -183,7 +174,18 @@ const (
 	// answerCut: the request ended on its own bound or cancellation with
 	// this wait still waiting: no read was had for it.
 	answerCut
+	// answerUnserved: the read was had, but it cannot decide this wait's
+	// fenced wake (servesWake): the wait reads the sandbox itself. err is the
+	// read's own failure, for the other members.
+	answerUnserved
 )
+
+// servesWake reports whether a finished read can decide a fenced wake: a
+// plain GET, or a batch-wait item that servesFencedWait (a failed request, or
+// an answer that omits the id, says nothing of a plain GET).
+func (fetch *confirmFetch) servesWake() bool {
+	return fetch.full || (fetch.err == nil && fetch.found && fetch.item.wake.servesFencedWait())
+}
 
 // awaitConfirm waits, as one member, for fetch: its outcome taken into this
 // wait's handle, or this wait's own end (it then leaves the fetch; last
@@ -219,14 +221,20 @@ func (w *sandboxWait) awaitConfirm(
 		// budget that is the caller's context deadline is the caller's error.
 		return stateObservation{}, answerEnded, batcher.leave(fetch, w.deadline), w.expiredAt(ctx, w.deadline)
 	}
-	switch {
-	case fetch.cut:
+	if fetch.cut {
 		return stateObservation{}, answerCut, false, nil
+	}
+	switch {
 	case fetch.err != nil:
-		return stateObservation{}, answerRead, false, fetch.err
+		err = fetch.err
 	case !fetch.found:
-		missing := newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
-		return stateObservation{}, answerRead, false, missing
+		err = newSDKError(CodeNotFound, 404, "sandbox "+w.sandbox.id+" was not found")
+	}
+	if w.wake != nil && !fetch.servesWake() {
+		return stateObservation{}, answerUnserved, false, err
+	}
+	if err != nil {
+		return stateObservation{}, answerRead, false, err
 	}
 	fresh, err = w.takeConfirmRead(fetch)
 	return fresh, answerRead, false, err
@@ -335,13 +343,12 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 }
 
 // splitSolo separates the sandboxes read alone with the plain GET from those
-// batched. A sandbox with a fenced member is read alone: a batch-wait item
-// carries neither start_pending nor last_error, so it could not decide the
-// wake. A lone sandbox left to batch keeps the plain GET too, which refreshes
-// every field.
+// batched. A sandbox with a fenced wait's own read is read alone: the wait
+// makes it because a batch-wait answer could not decide its wake. A lone
+// sandbox left to batch keeps the plain GET too, which refreshes every field.
 func splitSolo(groups [][]*confirmFetch) (solo, batched [][]*confirmFetch) {
 	for _, group := range groups {
-		if slices.ContainsFunc(group, func(fetch *confirmFetch) bool { return fetch.fenced }) {
+		if slices.ContainsFunc(group, func(fetch *confirmFetch) bool { return fetch.plain }) {
 			solo = append(solo, group)
 		} else {
 			batched = append(batched, group)

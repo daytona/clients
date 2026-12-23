@@ -1824,12 +1824,21 @@ TypeScript tool).
   read of the sandbox, which decides instead (in all three SDKs; a sandbox
   another caller started meanwhile ends the wait at its target); a confirming read at
   the report's status and exact version that omits the start's fields keeps
-  the report's. Batch-wait items omit `start_pending` and `last_error`, so a
-  fenced waiter is never batched: wherever the hub would batch it (events
-  off, a refused or failing socket, the final check) it is read with
-  `GET /sandboxes/{id}` under the ordinary read retry policy, and a fenced
-  wake's reads are never held (a `wait=running` hold need not answer the
-  sandbox's return to rest). A spent budget raises the "still waiting to start; … call
+  the report's. Batch-wait items carry `version`, `start_pending`,
+  `start_timeout_at` and `last_error` (rlp#8363; version 0 on an overlay
+  mismatch), so a fenced waiter is batched like any other (events off, a
+  refused or failing socket, the final check, confirming reads), in rounds
+  that are never held (a `wait=running` hold need not answer the sandbox's
+  return to rest; a batch carrying a fenced waiter is unheld). The one rule,
+  identical in all three SDKs: a batch-wait item (in flight, stored, polled
+  or confirming) serves a fenced waiter iff it carries `start_pending` (the
+  key present) and `version > 0`; the waiter then judges it by the item's own
+  wake fields, merged into the handle only where the item omits one
+  (`last_error` only when sent) and never when older than
+  max(wake, stop) version. Otherwise (no `start_pending`, an older server;
+  version 0 or none; a failed batch; an omitted id) the waiter makes its own
+  unheld `GET /sandboxes/{id}`, which decides instead, under the ordinary
+  read retry policy. A spent budget raises the "still waiting to start; … call
   stop() to cancel" timeout. The 202's `start_pending`, `start_timeout_at`
   and a cleared `last_error` are applied to the handle at acceptance
   (`NoWait` included), and a `running` observation clears `start_pending`.

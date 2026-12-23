@@ -213,13 +213,10 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 	o.once = once
 	o.unheld.Store(once)
 	w := o.w
-	if w.wake != nil {
-		o.member = w.plainReads(ctx, once)
-		return
-	}
 	// The final check's one read never rides a request already on the wire:
 	// it reads the sandbox as it is after its re-subscribe went unanswered,
-	// and an answer to an earlier request may predate that.
+	// and an answer to an earlier request may predate that. A fenced wait's
+	// query is unheld (readsHeld), so it shares only unheld rounds.
 	o.member = w.sandbox.client.batches().join(ctx, w.sandbox.id, func() batchQuery {
 		return w.batchQuery(&o.batchRaw, o.unheld.Load())
 	}, w.deadline, w.readDecides, !w.mayRide() || once, once)
@@ -249,11 +246,7 @@ func (o *waitObserver) socketCannotDecide() bool {
 
 func (o *waitObserver) stopReading() {
 	if o.member != nil {
-		if o.member.stop != nil {
-			o.member.stop()
-		} else {
-			o.w.sandbox.client.batches().leave(o.member)
-		}
+		o.w.sandbox.client.batches().leave(o.member)
 		o.member, o.once = nil, false
 		o.unheld.Store(false)
 	}
@@ -652,7 +645,7 @@ func (o *waitObserver) readFailed(ctx context.Context, err error, plain bool) (b
 	// A batch-wait request's every 429 is transient (batchReadRetryable).
 	transient := batchReadRetryable
 	if plain {
-		// A plain read of the sandbox (plainReads): a 429 naming
+		// A plain read of the sandbox (plainRead): a 429 naming
 		// LIMIT_EXCEEDED is final there.
 		transient = readRetryable
 	}
@@ -688,6 +681,46 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 	if decided, err := o.judgeDelivered(ctx); decided {
 		return true, err
 	}
+	if w.batchServes(result) {
+		return o.judgeRead(ctx, result)
+	}
+	// The batched answer cannot decide this fenced wake: the wait reads the
+	// sandbox itself, unheld, and stays in its batch (or joins it again when
+	// the answer, omitting the sandbox, took it out). A failed read's backoff,
+	// or the server's hint, still spaces those reads while the batch reads
+	// the sandbox: until it passes, the answer decides nothing.
+	member := o.member
+	if o.retry.remaining() > 0 && member != nil && w.sandbox.client.batches().placed(member) {
+		return false, nil
+	}
+	plain := w.plainRead(ctx)
+	if stopped := w.ended(ctx); stopped != nil {
+		return true, stopped
+	}
+	decided, err := o.judgeRead(ctx, plain)
+	if !decided {
+		o.keepBatched(ctx, member)
+	}
+	return decided, err
+}
+
+// keepBatched joins the wait's batch again when a batched answer its own
+// plain read overruled took it out (an answer that omits the sandbox), while
+// member still reads it.
+func (o *waitObserver) keepBatched(ctx context.Context, member *batchMember) {
+	if member == nil || o.member != member || o.w.sandbox.client.batches().placed(member) {
+		return
+	}
+	o.stopReading()
+	if o.socketCannotDecide() {
+		o.startReading(ctx, false)
+	}
+}
+
+// judgeRead judges a read's answer: a batched one, or a fenced wait's own
+// plain read.
+func (o *waitObserver) judgeRead(ctx context.Context, result *batchResult) (bool, error) {
+	w := o.w
 	if result.err != nil {
 		return o.readFailed(ctx, result.err, result.plain)
 	}
@@ -711,7 +744,7 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 		if outcomeErr == nil && w.target(outcome.State) && !outcome.fullRead && w.needsReadAfterTarget(outcome.State) {
 			// A batch-wait item carries neither the boot mode nor the
 			// reservation a macOS start or resume changes; a plain read
-			// (plainReads) carries both.
+			// carries both.
 			o.stopReading()
 			return o.readAfterTarget(ctx)
 		}

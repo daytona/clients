@@ -923,13 +923,21 @@ Every duration is a `time.Duration`:
   with success, back at rest with no start pending ends it as above, and
   the start still pending (or a read from before the wake) leaves the wait
   going on the events and reads that follow. A read that fails leaves the
-  frame to decide, and so does a budget spent before the read can be made. The wake fields arrive on reads of
-  the sandbox and on the events stream, not on batched reads: when no events
-  stream decides such a wait, it reads the sandbox on its own with
-  `GET /sandboxes/{id}` (spaced 200 ms doubling to 2 s, or, while a read
-  shows the wake pending in the queue, 1 s and then 2 s; never held, since
-  a hold for started need not end when the sandbox goes back to rest) instead
-  of joining the batched reads. Without that version (an older
+  frame to decide, and so does a budget spent before the read can be made.
+  When no events stream decides such a wait, it joins the batched reads
+  described in [How waits work](#how-waits-work), in rounds that are never
+  held (a hold for started need not end when the sandbox goes back to
+  rest). A batched item decides it by its own `StartPending`, `LastError`
+  and `StartTimeoutAt` only when it carries `start_pending` at a version
+  above 0; an item without `start_pending` (an older server) or at version
+  0, a failed batched read, and an answer that omits the sandbox decide
+  nothing, and the wait reads the sandbox on its own with one
+  `GET /sandboxes/{id}` that is not held, which decides instead (a failed
+  one is retried after the next batched answer, once its backoff or the
+  server's `RetryAfter` has passed). The same holds for the confirming
+  reads of an events frame: such a wait takes a batched confirming read
+  only when its item carries those fields, else it reads the sandbox
+  itself. Without that version (an older
   server), an accepted `Start` with a finite wait budget that stays stopped
   or paused runs out that budget, counted from acceptance less refused
   attempts and retry pauses, instead of
@@ -994,8 +1002,9 @@ Every duration is a `time.Duration`:
   described next; for the reads after a macOS sandbox was seen reaching
   started, 200 ms doubling to 2 s; 500 ms for Docker; 1 s for image and
   snapshot readiness). Sandbox waits that no events stream can decide (the
-  stream off or unavailable) are read together, except a `Start`, `Resume`
-  or `Restart` whose answer reported its version (see above), up to 200 sandboxes and
+  stream off or unavailable) are read together (a `Start`, `Resume` or
+  `Restart` whose answer reported its version only in rounds that are not
+  held; see above), up to 200 sandboxes and
   11,000 bytes of URL-encoded ids per request (each id counted with its
   3-byte `%2C` separator, under the API's 12,288-byte query limit);
   successive batched reads start at least 1 s apart;

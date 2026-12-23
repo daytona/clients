@@ -320,7 +320,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		case stepShared:
 			r := s.report
 			if o.readsItself(r) {
-				o.plainRead = w.startConfirm()
+				o.plainRead = w.startConfirm(true)
 				fetch := o.plainRead
 				book.mu.Unlock()
 				decided, again, err := o.await(ctx, book, r, fetch)
@@ -340,12 +340,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			return false, nil
 		case stepAwait:
 			r, fetch := s.report, s.report.fetch
-			if !w.sandbox.client.confirmBatches().join(fetch, w.deadline, w.wake != nil) {
-				// The read on the wire is a batch-wait item: a fenced wait
-				// reads the sandbox itself (a plain GET).
-				o.plainRead = w.startConfirm()
-				fetch = o.plainRead
-			}
+			w.sandbox.client.confirmBatches().join(fetch, w.deadline)
 			book.mu.Unlock()
 			decided, again, err := o.await(ctx, book, r, fetch)
 			if again {
@@ -357,7 +352,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		r := s.report
 		// The read is the client's, not this wait's: it outlives the wait
 		// while another member waits for it.
-		r.fetch = w.startConfirm()
+		r.fetch = w.startConfirm(false)
 		r.reads++
 		fetch := r.fetch
 		book.mu.Unlock()
@@ -371,12 +366,18 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 
 // readsItself reports whether a fenced wait with budget left makes its own
 // plain read instead of taking r's stored read: a batch-wait request's
-// outcome, an item or a failure, is not its sandbox's read (an item carries
-// no wake fields; the request's failure, or an answer that omits the id,
-// says nothing of a plain GET). A failed plain read stands for it.
+// outcome that cannot decide its wake (unservedWake). A failed plain read
+// stands for it.
 func (o *waitObserver) readsItself(r *confirmReport) bool {
-	w := o.w
-	return w.wake != nil && r.read != nil && r.read.batched && waitRemaining(w.deadline) != 0
+	return o.unservedWake(r.read) && waitRemaining(o.w.deadline) != 0
+}
+
+// unservedWake reports whether read, a stored confirming read, cannot decide
+// this wait's fenced wake: a batch-wait item without start_pending or at
+// version 0, the request's failure, or an answer that omits the id
+// (confirmFetch.servesWake).
+func (o *waitObserver) unservedWake(read *confirmFetch) bool {
+	return o.w.wake != nil && read != nil && read.batched && !read.servesWake()
 }
 
 // sharedRead is a stored confirming read of a report: what it showed (or
@@ -455,6 +456,14 @@ func (o *waitObserver) await(
 	fresh, answer, last, readErr := o.w.awaitConfirm(ctx, fetch)
 	book.mu.Lock()
 	switch answer {
+	case answerUnserved:
+		// The read cannot decide this wait's fenced wake: it is stored for
+		// the other members, and this wait goes on to read the sandbox
+		// itself (readsItself), or, with no budget left, to the deadline
+		// (takeShared).
+		o.store(r, fetch, fresh, readErr)
+		book.mu.Unlock()
+		return false, true, nil
 	case answerEnded:
 		if last && !o.w.sandbox.client.confirmBatches().taken(fetch) {
 			// No member is left: the read is not had, and a wait on the report
@@ -480,25 +489,7 @@ func (o *waitObserver) await(
 		return false, true, nil
 	case answerRead:
 	}
-	if r.fetch == fetch || o.plainRead == fetch {
-		// The back-off runs from when the request's answer arrived: a slow
-		// read does not bring the next one forward, and every report one
-		// request read falls due at the same instant, whenever its waits take
-		// the result. A fenced wait's own plain read (plainRead) is recorded
-		// too, so its re-reads keep the back-off, and leaves the batch-wait
-		// read on the wire to its members; it counts as a read of the report,
-		// so the waits that judged the previous one take its answer instead
-		// of reading again.
-		r.has, r.fresh, r.err, r.factor = true, fresh, readErr, fetch.factor
-		r.lastAt = cmp.Or(fetch.answeredAt, time.Now())
-		r.read = fetch
-		if r.fetch == fetch {
-			r.fetch = nil
-		} else {
-			r.reads++
-		}
-	}
-	o.plainRead = nil
+	o.store(r, fetch, fresh, readErr)
 	book.mu.Unlock()
 	if o.reportSuperseded(r) {
 		// A state applied meanwhile, under another spelling of the sandbox,
@@ -513,6 +504,29 @@ func (o *waitObserver) await(
 		book.mu.Unlock()
 	}
 	return decided, false, err
+}
+
+// store records a finished read of r (entered with the book locked): the
+// report's read on the wire, or this wait's own plain read (plainRead).
+func (o *waitObserver) store(r *confirmReport, fetch *confirmFetch, fresh stateObservation, readErr error) {
+	if r.fetch == fetch || o.plainRead == fetch {
+		// The back-off runs from when the request's answer arrived: a slow
+		// read does not bring the next one forward, and every report one
+		// request read falls due at the same instant, whenever its waits take
+		// the result. A fenced wait's own plain read (plainRead) is recorded
+		// too, so its re-reads keep the back-off; it counts as a read of the
+		// report, so the waits that judged the previous one take its answer
+		// instead of reading again.
+		r.has, r.fresh, r.err, r.factor = true, fresh, readErr, fetch.factor
+		r.lastAt = cmp.Or(fetch.answeredAt, time.Now())
+		r.read = fetch
+		if r.fetch == fetch {
+			r.fetch = nil
+		} else {
+			r.reads++
+		}
+	}
+	o.plainRead = nil
 }
 
 // unread takes back a read that was not had (entered with the book locked).

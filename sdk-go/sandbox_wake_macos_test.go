@@ -280,7 +280,7 @@ func TestWake_whenFenced_readsUnheldSoTheQueueTimeoutIsSeenAtOnce(t *testing.T) 
 	}
 }
 
-func TestWake_whenFencedWithoutADecidingSocket_readsTheWholeSandboxNotABatch(t *testing.T) {
+func TestWake_whenFencedWithoutADecidingSocket_readsUnheldBatchesJudgedByTheirWakeFields(t *testing.T) {
 	sources := map[string]sandboxStateSource{"events off": nil, "socket reading": readingSource{}}
 	for sourceName, source := range sources {
 		for _, wake := range wakeActions() {
@@ -305,20 +305,21 @@ func TestWake_whenFencedWithoutADecidingSocket_readsTheWholeSandboxNotABatch(t *
 						if settled {
 							fields = map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}
 						}
-						writeJSON(t, w, wakeDetail(wake.rest, 6, fields))
+						writeJSON(t, w, map[string]any{"sandboxes": []any{wakeDetail(wake.rest, 6, fields)}})
 					})
 					if source != nil {
 						sandbox.client.stateSource = source
 					}
 					// When
 					err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: 5 * time.Minute})
-					// Then the queue timeout was seen on plain reads, never a
-					// batch-wait (whose items omit the wake fields).
+					// Then the queue timeout was seen on unheld batch-wait
+					// rounds, from their items' wake fields, with no plain read.
 					var queued *QueueTimeoutError
 					require.ErrorAs(t, err, &queued)
 					require.Len(t, reads, 3)
 					for _, read := range reads {
-						require.Equal(t, "/sandboxes/sbx", read.URL.Path)
+						require.Equal(t, "/sandboxes/batch-wait", read.URL.Path)
+						require.Empty(t, read.URL.Query().Get("wait"))
 						require.NotContains(t, read.URL.RawQuery, "timeout_ms")
 					}
 					require.Equal(t, SandboxLastErrorQueueTimeout, sandbox.Info().LastError)
@@ -342,15 +343,37 @@ func TestWake_whenAPlainReadFindsAMacOSWakeStarted_itDoesNotReadAgain(t *testing
 				synctest.Test(t, func(t *testing.T) {
 					// Given a fenced macOS wake whose plain read finds it
 					// running at 8 with its boot mode and reservation, and a
-					// lagging read behind it that says it timed out at 7.
-					sandbox, reads := wakeServer(t, fencedAccept(wake.rest),
+					// lagging read behind it that says it timed out at 7. An
+					// older server's batch-wait items omit start_pending, so
+					// they have the wait read the sandbox itself.
+					plainReads := []map[string]any{
 						wakeDetail("running", 8, map[string]any{
 							"class": "macos", "start_pending": false, "mac_boot_mode": "warm", "reservation_id": "new-reservation",
 						}),
 						wakeDetail(wake.rest, 7, map[string]any{
 							"class": "macos", "start_pending": false, "last_error": "QUEUE_TIMEOUT",
 						}),
-					)
+					}
+					var mu sync.Mutex
+					count := 0
+					reads := &count
+					sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+						switch {
+						case r.Method == http.MethodPost:
+							w.Header().Set("Content-Type", "application/json")
+							w.WriteHeader(http.StatusAccepted)
+							assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept(wake.rest)))
+						case r.URL.Path == "/sandboxes/batch-wait":
+							item := wakeDetail(wake.rest, 6, map[string]any{"class": "macos"})
+							writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
+						default:
+							mu.Lock()
+							read := plainReads[min(count, len(plainReads)-1)]
+							count++
+							mu.Unlock()
+							writeJSON(t, w, read)
+						}
+					})
 					sandbox.info.Class = SandboxClassMacOS
 					if watches := frames(); watches != nil {
 						sandbox.client.stateSource = &heldStateSource{watches: watches}

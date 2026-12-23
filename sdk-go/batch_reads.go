@@ -63,7 +63,7 @@ type batchResult struct {
 	found   bool
 	unknown bool
 	err     error
-	// plain: detail is a whole sandbox read (plainReads), not a batch item.
+	// plain: detail is a whole sandbox read (plainRead), not a batch item.
 	plain bool
 }
 
@@ -93,8 +93,6 @@ type batchMember struct {
 	// takes the member out of its batch (under b.mu), so the batch's next
 	// round never reads it again before its wait looks.
 	once bool
-	// stop ends a member no batch reads (plainReads); nil for a batch's.
-	stop context.CancelFunc
 }
 
 // slotID is one sandbox a batch reads: the spelling its requests carry and
@@ -224,6 +222,14 @@ func (b *batchReader) leave(member *batchMember) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.remove(member)
+}
+
+// placed reports whether member is still read by a batch (an answer that
+// decided it, or omitted its sandbox, takes it out: settle).
+func (b *batchReader) placed(member *batchMember) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return member.slot != nil
 }
 
 func idCost(id string) int { return len(url.QueryEscape(id)) + 3 }

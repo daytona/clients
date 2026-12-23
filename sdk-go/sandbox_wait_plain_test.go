@@ -15,9 +15,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// plainWakeSandbox is a fenced start whose events are off, so its sandbox is
-// read with plain reads; the first read is answered by refuse, the later ones
-// with the queue's timeout. It records when each read arrived.
+// plainWakeSandbox is a fenced start whose events are off, on a server whose
+// batch-wait items omit start_pending, so each batched answer has the wait
+// read its sandbox itself; the first plain read is answered by refuse, the
+// later ones with the queue's timeout. It records when each plain read
+// arrived.
 func plainWakeSandbox(t *testing.T, refuse func(http.ResponseWriter)) (*Sandbox, *[]time.Time) {
 	t.Helper()
 	var mu sync.Mutex
@@ -27,6 +29,11 @@ func plainWakeSandbox(t *testing.T, refuse func(http.ResponseWriter)) (*Sandbox,
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusAccepted)
 			assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
+			return
+		}
+		if r.URL.Path == "/sandboxes/batch-wait" {
+			assert.Empty(t, r.URL.Query().Get("wait"), "a fenced wait's batch-wait round is unheld")
+			writeJSON(t, w, map[string]any{"sandboxes": []any{wakeDetail("stopped", 6, nil)}})
 			return
 		}
 		assert.Equal(t, "/sandboxes/sbx", r.URL.Path)
@@ -52,11 +59,14 @@ func TestWake_whenAPlainReadIsRefusedWithARetryHint_retriesAfterIt(t *testing.T)
 		})
 		// When
 		err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
-		// Then the next read came after the hint and saw the queue's timeout.
+		// Then the next plain read came with the first batched answer after
+		// the hint, and saw the queue's timeout.
 		var queued *QueueTimeoutError
 		require.ErrorAs(t, err, &queued)
 		require.Len(t, *reads, 2)
-		require.Equal(t, 3*time.Second, (*reads)[1].Sub((*reads)[0]))
+		gap := (*reads)[1].Sub((*reads)[0])
+		require.GreaterOrEqual(t, gap, 3*time.Second)
+		require.Less(t, gap, 3*time.Second+batchMaxInterval)
 	})
 }
 
@@ -84,7 +94,7 @@ func TestWake_whenAPlainReadFailsForGood_endsTheWaitAtOnce(t *testing.T) {
 				require.ErrorAs(t, err, &detail)
 				require.Equal(t, test.status, detail.StatusCode)
 				require.Len(t, *reads, 1)
-				require.Zero(t, time.Since(started))
+				require.Less(t, time.Since(started), time.Second)
 			})
 		})
 	}

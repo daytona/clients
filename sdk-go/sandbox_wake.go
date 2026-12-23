@@ -320,9 +320,14 @@ func (w *sandboxWait) wakeDecides(observation sandboxObservation) (decided, rule
 	return false, false
 }
 
-// readDecides reports whether a read showing observation ends the wait: the
-// wake rule's ruling, else one of its targets or terminal states.
+// readDecides reports whether a batch-wait item showing observation ends the
+// wait: the wake rule's ruling, else one of its targets or terminal states.
+// An item that cannot decide a fenced wake (servesFencedWait) decides
+// nothing: the wait reads the sandbox itself, and stays in its batch.
 func (w *sandboxWait) readDecides(observation sandboxObservation) bool {
+	if w.wake != nil && !observation.wake.servesFencedWait() {
+		return false
+	}
 	if decided, ruled := w.wakeDecides(observation); ruled {
 		return decided
 	}

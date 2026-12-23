@@ -1798,7 +1798,7 @@ func TestWait_aConfirmingReadEndsOnlyWhenItsLastWaitLeaves(t *testing.T) {
 // confirmReadOnce makes one confirming read with w as its only member (until
 // another joins).
 func confirmReadOnce(ctx context.Context, w *sandboxWait) error {
-	_, answer, _, err := w.awaitConfirm(ctx, w.startConfirm())
+	_, answer, _, err := w.awaitConfirm(ctx, w.startConfirm(false))
 	if answer == answerCut {
 		return unreadError(w.sandbox.id)
 	}
@@ -2024,9 +2024,9 @@ func TestConfirmRead_aWaitThatJoinsAReadWhoseLastMemberLeftInTheWindowIsAnswered
 		second, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
 		batcher := sandbox.client.confirmBatches()
-		fetch := first.startConfirm()
+		fetch := first.startConfirm(false)
 		require.True(t, batcher.leave(fetch, first.deadline))
-		batcher.join(fetch, time.Time{}, false)
+		batcher.join(fetch, time.Time{})
 		// When
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -2071,11 +2071,11 @@ func TestConfirmRead_aJoinerTakesUpAReadWhoseLastMemberLeftInsideTheWindow(t *te
 				require.NoError(t, err)
 				batcher := sandbox.client.confirmBatches()
 				began := time.Now()
-				fetch := wait.startConfirm()
+				fetch := wait.startConfirm(false)
 				require.True(t, batcher.leave(fetch, wait.deadline))
 				// When: another wait joins it before the window closes.
 				time.Sleep(joinAt)
-				batcher.join(fetch, time.Time{}, false)
+				batcher.join(fetch, time.Time{})
 				_, answer, last, readErr := wait.awaitConfirm(t.Context(), fetch)
 				// Then: it takes that one read, made when the window closed.
 				require.Equal(t, answerRead, answer)
@@ -2097,11 +2097,11 @@ func TestConfirmRead_aJoinerTakesUpAReadWhoseLastMemberLeftInsideTheWindow(t *te
 			wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
 			batcher := sandbox.client.confirmBatches()
-			fetch := wait.startConfirm()
+			fetch := wait.startConfirm(false)
 			require.True(t, batcher.leave(fetch, wait.deadline))
 			time.Sleep(confirmWindow)
 			synctest.Wait()
-			batcher.join(fetch, time.Time{}, false)
+			batcher.join(fetch, time.Time{})
 			joined := time.Now()
 			_, answer, _, readErr := wait.awaitConfirm(t.Context(), fetch)
 			require.Equal(t, answerCut, answer)
@@ -2491,7 +2491,7 @@ func TestConfirmRead_aReadyReadIsNotTakenPastTheWaitsBudget(t *testing.T) {
 			wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
 			wait.deadline = time.Now().Add(10 * time.Millisecond)
-			fetch := wait.startConfirm()
+			fetch := wait.startConfirm(false)
 			time.Sleep(time.Second)
 			synctest.Wait()
 			// When
@@ -2517,7 +2517,7 @@ func TestConfirmRead_closeWaitsForTheConfirmingRequest(t *testing.T) {
 		})
 		wait, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
 		require.NoError(t, err)
-		fetch := wait.startConfirm()
+		fetch := wait.startConfirm(false)
 		<-entered
 		answered := make(chan error, 1)
 		go func() {
@@ -2546,7 +2546,7 @@ func TestConfirmRead_aReadStartedOnAClosedClientEndsAtOnce(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, sandbox.client.Close())
 		// When
-		fetch := wait.startConfirm()
+		fetch := wait.startConfirm(false)
 		// Then: the read is answered with the closed-client error, no worker runs,
 		// at the same instant.
 		began := time.Now()

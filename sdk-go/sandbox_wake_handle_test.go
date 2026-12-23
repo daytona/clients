@@ -107,13 +107,14 @@ func TestWake_whenNoWait_recordsTheAcceptedWakeOnTheHandle(t *testing.T) {
 	}
 }
 
-func TestWake_whenAPlainReadDecides_noFurtherReadIsSent(t *testing.T) {
+func TestWake_whenABatchedItemDecides_noFurtherReadIsSent(t *testing.T) {
 	want := map[string]int32{"start": 1, "resume": 1, "restart": 1}
 	for _, wake := range wakeActions() {
 		t.Run(wake.action, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
-				// Given a fenced wake read with plain reads (events off), each
-				// answered after a second with the sandbox running.
+				// Given a fenced wake read in batches (events off), each read
+				// answered after a second with the sandbox running, its item
+				// carrying the wake fields.
 				reads := new(atomic.Int32)
 				sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 					if r.Method == http.MethodPost {
@@ -123,8 +124,10 @@ func TestWake_whenAPlainReadDecides_noFurtherReadIsSent(t *testing.T) {
 						return
 					}
 					reads.Add(1)
+					assert.Equal(t, "/sandboxes/batch-wait", r.URL.Path)
 					time.Sleep(time.Second)
-					writeJSON(t, w, wakeDetail("running", 6, nil))
+					item := wakeDetail("running", 6, map[string]any{"start_pending": false})
+					writeJSON(t, w, map[string]any{"sandboxes": []any{item}})
 				})
 				// When
 				err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
