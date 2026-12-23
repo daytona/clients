@@ -5443,6 +5443,42 @@ describe('a fenced wake the socket cannot decide', () => {
 })
 
 describe('a confirming read that omits the wake fields', () => {
+  it('gives every wait on the handle the same merged read', async () => {
+    const id = 'abc-regiona'
+    const api = fakeApi(() => 'stopped')
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (/\/ticket$/.test(url)) {
+        api.mints += 1
+        return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+      }
+      return { data: { id, status: 'starting', version: 10, start_pending: true, start_timeout_at: '2026-12-22T10:00:00Z' }, headers: {} }
+    })
+    // The confirming read: the reported status and version, no wake fields.
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string) => {
+      api.singleReads.push(url)
+      return { data: { ...detail(id, 'stopped'), version: 11, error: 'the start failed' }, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const sandbox = makeSandbox(detail(id, 'stopped'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+      // The fenced start's wait first, then an ordinary wait on the same handle.
+      const starting = sandbox.start({ timeoutSeconds: 5 }).catch((e: unknown) => e)
+      await until(() => ws.subscribed().length === 1)
+      const waiting = sandbox.wait({ until: 'started', timeoutSeconds: 5 }).catch((e: unknown) => e)
+      await new Promise((r) => setTimeout(r, 10))
+      ws.inject({ type: 'event', id, status: 'stopped', version: 11, start_pending: false, last_error: 'NEW_CODE', error: 'the start failed' })
+      expect(await starting).toBeInstanceOf(SandboxTerminalStateError)
+      expect(api.singleReads).toEqual([`/sandboxes/${id}`])
+      expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, 'NEW_CODE'])
+      await h.detach()
+      await waiting
+      expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, 'NEW_CODE'])
+    } finally {
+      await h.detach()
+    }
+  })
+
   it('a held report whose confirming read fails ends the wake with its fields on the handle', async () => {
     const id = 'abc-regiona'
     const api = fakeApi(() => 'stopped')

@@ -741,10 +741,28 @@ function awaitsPlainRead(w: Waiter, confirm: Confirm): boolean {
  */
 function confirmedWake(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, reportVersion: number): WaitOutcome {
   if (read.rawState !== report.rawState) return read
-  const fields = wakeFields(read)
-  if (predicate.wake !== undefined && fields.version !== reportVersion) return read
-  let outcome = report.cause !== undefined && read.cause === undefined ? { ...read, cause: report.cause } : read
-  if (predicate.wake === undefined) return outcome
+  if (predicate.wake !== undefined && wakeFields(read).version !== reportVersion) return read
+  const outcome = withReportCause(read, report)
+  return predicate.wake === undefined ? outcome : withReportWake(outcome, read, report)
+}
+
+/**
+ * The confirming read as every wait on it observes it, merged once: a read
+ * at the reported status and the report's very version takes the report's
+ * cause and the wake fields it leaves out, whichever wait judges it.
+ */
+function observedRead(read: WaitOutcome, report: WaitOutcome, reportVersion: number): WaitOutcome {
+  if (read.rawState !== report.rawState || wakeFields(read).version !== reportVersion) return read
+  return withReportWake(withReportCause(read, report), read, report)
+}
+
+function withReportCause(read: WaitOutcome, report: WaitOutcome): WaitOutcome {
+  return report.cause !== undefined && read.cause === undefined ? { ...read, cause: report.cause } : read
+}
+
+/** `merged` with each of the report's wake fields the read leaves out. */
+function withReportWake(merged: WaitOutcome, read: WaitOutcome, report: WaitOutcome): WaitOutcome {
+  let outcome = merged
   if (report.startPending !== undefined && !readNames(read, 'startPending', 'start_pending')) {
     outcome = { ...outcome, startPending: report.startPending, detail: withField(outcome.detail, 'start_pending', report.startPending) }
   }
@@ -3972,6 +3990,9 @@ export class WaitHub {
     const outcome = confirm.read
     if (outcome === undefined) return false
     const report = confirm.report
+    // Every wait's handle takes the same read: with the report's wake fields
+    // where it confirms the report and leaves them out.
+    const observed = observedRead(outcome, report, confirm.version)
     let refuted = false
     for (const w of waiters) {
       if (awaitsPlainRead(w, confirm)) {
@@ -3982,10 +4003,7 @@ export class WaitHub {
       }
       confirm.judged.add(w)
       try {
-        // The handle takes the read as the wait judges it: with the report's
-        // wake fields where it confirms the report and leaves them out.
-        const confirmed = confirmedWake(w.predicate, outcome, report, confirm.version)
-        if (!staleForWake(w.predicate, confirmed)) w.observe?.(confirmed)
+        if (!staleForWake(w.predicate, observed)) w.observe?.(observed)
         const reported = evaluate(w.predicate, report, confirm.version)
         if (reported !== 'reject') {
           // The report was no terminal state for this wait; the read still
