@@ -27,6 +27,11 @@ type Sandbox struct {
 	// handle, protected by mu: a stop's wait leaves a newer one's pending
 	// start alone.
 	wakes uint64
+	// wakeVersion is the version of the latest wake the handle accepted with
+	// one (zero with wakeVersionKnown unset: none), protected by mu: an
+	// observation older than it does not touch the wake fields.
+	wakeVersion      int64
+	wakeVersionKnown bool
 	// observations counts the updates of the handle's state and wake
 	// fields, protected by mu: fields merged into a read later apply only
 	// while the handle still holds that read (observeWake).
@@ -137,7 +142,11 @@ func (s *Sandbox) Refresh(ctx context.Context) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	before := s.info
 	s.replaceInfo(observation.info)
+	if s.olderThanWake(observation.wake) {
+		keepWakeFields(&s.info, before)
+	}
 	s.reasonFromRead = true
 	s.info.ID = s.id
 	if !s.explicitToolboxURL && endpoint != "" {

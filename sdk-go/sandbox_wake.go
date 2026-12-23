@@ -234,7 +234,9 @@ func (s *Sandbox) observeWait(outcome stateObservation) {
 	defer s.mu.Unlock()
 	s.info.State, s.info.RawState = outcome.State, outcome.RawState
 	s.info.Error = outcome.Reason
-	observeWakeFrame(&s.info, outcome)
+	if !s.olderThanWake(outcome.Wake) {
+		observeWakeFrame(&s.info, outcome)
+	}
 	s.observations++
 	s.reasonFromRead = false
 }
@@ -245,7 +247,7 @@ func (s *Sandbox) observeWait(outcome stateObservation) {
 func (s *Sandbox) observeWake(outcome stateObservation) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if outcome.takenAt == 0 || outcome.takenAt != s.observations {
+	if outcome.takenAt == 0 || outcome.takenAt != s.observations || s.olderThanWake(outcome.Wake) {
 		return
 	}
 	observeWakeFrame(&s.info, outcome)

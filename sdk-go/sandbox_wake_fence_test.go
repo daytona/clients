@@ -554,3 +554,71 @@ func TestWakeEvents_whenAFencedWaitReadsItself_aWaitThatJudgedTheBatchReadTakesI
 		require.Equal(t, 2, r.reads)
 	})
 }
+
+func TestUnfencedWait_whenAnObservationPredatesTheAcceptedWake_itKeepsTheWakeFields(t *testing.T) {
+	timedOut := func(version int) map[string]any {
+		fields := sandboxFixture("sbx")
+		fields["status"], fields["version"] = "stopped", version
+		fields["start_pending"], fields["last_error"] = false, "QUEUE_TIMEOUT"
+		return fields
+	}
+	detail := func(t *testing.T, version int) sandboxObservation {
+		raw, err := json.Marshal(timedOut(version))
+		require.NoError(t, err)
+		observation, err := parseSandbox(raw)
+		require.NoError(t, err)
+		return observation
+	}
+	type observer func(t *testing.T, sandbox *Sandbox, served *map[string]any, version int)
+	stopWait := func(t *testing.T, sandbox *Sandbox) *sandboxWait {
+		stop, err := sandbox.newWait("stop", []SandboxState{SandboxStateStopped})
+		require.NoError(t, err)
+		return stop
+	}
+	for name, observe := range map[string]observer{
+		"a frame": func(t *testing.T, sandbox *Sandbox, _ *map[string]any, version int) {
+			stopWait(t, sandbox).observeWait(timedOutFrame(int64(version)))
+		},
+		"a read": func(t *testing.T, sandbox *Sandbox, _ *map[string]any, version int) {
+			_, err := stopWait(t, sandbox).accept(waitReadResult{detail: detail(t, version)})
+			require.NoError(t, err)
+		},
+		"a batch item": func(t *testing.T, sandbox *Sandbox, _ *map[string]any, version int) {
+			_, err := stopWait(t, sandbox).acceptBatchItem(detail(t, version))
+			require.NoError(t, err)
+		},
+		"a refresh": func(t *testing.T, sandbox *Sandbox, served *map[string]any, version int) {
+			*served = timedOut(version)
+			require.NoError(t, sandbox.Refresh(t.Context()))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a handle whose start was accepted at version 5, still
+			// pending, and a stop's wait, which has no fence.
+			served := &map[string]any{}
+			sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(t, w, *served) })
+			start, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			accepted, err := json.Marshal(fencedAccept("stopped"))
+			require.NoError(t, err)
+			start.fenceWake(accepted)
+
+			// When the handle observes the previous wake's queue timeout at
+			// version 4.
+			observe(t, sandbox, served, 4)
+
+			// Then the accepted wake's fields stand.
+			info := sandbox.Info()
+			require.True(t, info.StartPending)
+			require.False(t, info.StartTimeoutAt.IsZero())
+			require.Empty(t, info.LastError)
+			require.Equal(t, SandboxStateStopped, info.State)
+
+			// And one at a newer version is taken.
+			observe(t, sandbox, served, 6)
+			info = sandbox.Info()
+			require.False(t, info.StartPending)
+			require.Equal(t, SandboxLastErrorQueueTimeout, info.LastError)
+		})
+	}
+}

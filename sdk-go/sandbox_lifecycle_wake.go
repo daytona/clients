@@ -113,5 +113,20 @@ func (w *sandboxWait) fenceWake(body []byte) {
 	if accepted.hasFence {
 		// The accepting update clears the previous wake's last error.
 		s.info.LastError, s.info.RawLastError = "", ""
+		s.wakeVersion, s.wakeVersionKnown = max(s.wakeVersion, accepted.fence.version), true
 	}
+}
+
+// olderThanWake reports whether an observation at wake predates the latest
+// wake the handle accepted, so its wake fields describe an earlier one (or
+// none) and are not taken (requires s.mu). Without versions on both sides
+// it is not older.
+func (s *Sandbox) olderThanWake(wake wakeObservation) bool {
+	return wake.versionKnown && s.wakeVersionKnown && wake.version < s.wakeVersion
+}
+
+// keepWakeFields puts the wake fields of before back into info.
+func keepWakeFields(info *SandboxInfo, before SandboxInfo) {
+	info.StartPending, info.StartTimeoutAt = before.StartPending, before.StartTimeoutAt
+	info.LastError, info.RawLastError = before.LastError, before.RawLastError
 }

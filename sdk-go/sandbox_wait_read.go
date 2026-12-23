@@ -113,7 +113,11 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 	s := w.sandbox
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	before := s.info
 	s.replaceInfo(result.detail.info)
+	if s.olderThanWake(result.detail.wake) {
+		keepWakeFields(&s.info, before)
+	}
 	s.reasonFromRead = true
 	s.info.ID = s.id
 	if !s.explicitToolboxURL && endpoint != "" {
@@ -142,7 +146,11 @@ func (w *sandboxWait) acceptBatchItem(item sandboxObservation) (stateObservation
 	s := w.sandbox
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	before := s.info
 	s.info = mergeBatchItem(s.info, item)
+	if s.olderThanWake(item.wake) {
+		keepWakeFields(&s.info, before)
+	}
 	s.observations++
 	s.reasonFromRead = true
 	if !s.explicitToolboxURL && endpoint != "" {
