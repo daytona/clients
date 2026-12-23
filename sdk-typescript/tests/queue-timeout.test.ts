@@ -496,14 +496,16 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockImplementation(async (url: string) => ({ data: { ...accepted, id: url.split('/')[2] }, headers: {} }))
     let round = 0
-    const get = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+    const get = jest.spyOn(api, 'get').mockImplementation(async (url: string, config?: { params?: unknown }) => {
       if (url !== '/sandboxes/batch-wait') throw new Error(`a fenced wait read ${url}`)
       round++
       // First round: still queued; then the queue timeout.
       const fields = round === 1
         ? { status: 'stopped', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }
         : { status: 'stopped', version: 11, start_pending: false, start_timeout_at: null, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }
-      return { data: { sandboxes: ids.map((id) => ({ ...detail, id, ...fields })) }, headers: {} }
+      // Only the sandboxes the request names are answered.
+      const asked = String((config?.params as { ids?: unknown } | undefined)?.ids ?? '').split(',').filter((id) => id !== '')
+      return { data: { sandboxes: asked.map((id) => ({ ...detail, id, ...fields })) }, headers: {} }
     })
     const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api, { batchMinIntervalMs: 10 })
     try {
@@ -513,7 +515,10 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
       expect(get.mock.calls.length).toBe(2)
       for (const call of get.mock.calls) {
         expect(call[0]).toBe('/sandboxes/batch-wait')
-        expect((call[1] as { params?: { wait?: unknown } }).params?.wait).toBeUndefined()
+        const params = (call[1] as { params?: { ids?: unknown; wait?: unknown } }).params
+        expect(params?.wait).toBeUndefined()
+        // Each round carries every waiting sandbox.
+        expect(String(params?.ids).split(',').sort()).toEqual([...ids].sort())
       }
       for (const sandbox of sandboxes) expect([sandbox.startPending, sandbox.lastError]).toEqual([false, 'QUEUE_TIMEOUT'])
     } finally { await hub.detach() }
