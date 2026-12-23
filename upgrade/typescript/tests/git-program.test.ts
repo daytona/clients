@@ -4,7 +4,7 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, linkSync, mkdirSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -23,30 +23,17 @@ function withPath(path: string, extra: NodeJS.ProcessEnv = {}): NodeJS.ProcessEn
   return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toUpperCase() !== 'PATH')), PATH: path, ...extra };
 }
 
-/** A copy of Node.js under another name: a hard link where the file system allows one. */
-function nodeAs(destination: string): void {
-  try { linkSync(process.execPath, destination); } catch { copyFileSync(process.execPath, destination); }
-}
-
 /**
- * A program named like Git that records that it ran. On Windows it is a copy of Node.js that loads a preload script
- * from NODE_OPTIONS, which acts only when the running executable is named git.
+ * A file named like Git. On Linux and macOS it is a script that records in `marker` that it ran. On Windows it is not a
+ * valid program: starting it fails, so the end-to-end tests check what the installed Git answered instead.
  */
 function plantGit(directory: string, marker: string): void {
   mkdirSync(directory, { recursive: true });
-  if (windows) nodeAs(join(directory, program));
+  if (windows) writeFileSync(join(directory, program), 'not a program\n');
   else {
     writeFileSync(join(directory, program), `#!/bin/sh\necho ran >> "${marker}"\nexit 1\n`);
     chmodSync(join(directory, program), 0o755);
   }
-}
-
-function markerOptions(marker: string, scratch: string): NodeJS.ProcessEnv {
-  if (!windows) return {};
-  const preload = join(scratch, 'git-marker.cjs');
-  writeFileSync(preload, `const path = require('node:path');\nif (path.basename(process.execPath).toLowerCase().startsWith('git')) {\n  require('node:fs').appendFileSync(${JSON.stringify(marker)}, 'ran\\n');\n  process.exit(1);\n}\n`);
-  // NODE_OPTIONS reads a backslash in a quoted value as an escape, so the path is written with forward slashes.
-  return { NODE_OPTIONS: `--require "${preload.replaceAll('\\', '/')}"` };
 }
 
 describe('gitProgram', () => {
@@ -94,7 +81,7 @@ describe('gitProgram', () => {
     const scratch = temporaryProject();
     const installed = join(scratch, 'installed');
     const project = target === 'project' ? checkout : join(checkout, 'packages', 'app');
-    const inside = [join(project, 'node_modules', '.bin'), join(checkout, 'node_modules', '.bin'), join(project, '.venv', 'bin')];
+    const inside = [...new Set([join(project, 'node_modules', '.bin'), join(checkout, 'node_modules', '.bin'), join(project, '.venv', 'bin')])];
     for (const directory of [...inside, installed]) plantGit(directory, join(scratch, 'marker'));
     vi.stubEnv('PATH', [...inside, installed].join(delimiter));
     // When
@@ -121,9 +108,7 @@ describe('gitProgram', () => {
     const root = temporaryProject();
     const installed = temporaryProject();
     const rooted = temporaryProject();
-    nodeAs(join(installed, 'git.com'));
-    nodeAs(join(installed, 'git.exe'));
-    nodeAs(join(rooted, 'git.exe'));
+    for (const file of [join(installed, 'git.com'), join(installed, 'git.exe'), join(rooted, 'git.exe')]) writeFileSync(file, 'not a program\n');
     vi.stubEnv('PATH', [rooted.slice(2), `"${installed}"`].join(';'));
     vi.stubEnv('PATHEXT', '.BAT;.EXE;.COM');
     // When
@@ -146,7 +131,7 @@ describe('a Git found only where it is not run', () => {
     const before = contents(root);
     // When
     const result = spawnSync(process.execPath, [cli, root, '--json', '--yes', ...(force ? ['--force'] : [])],
-      { cwd: scratch, encoding: 'utf8', env: withPath(join(root, 'node_modules', '.bin'), markerOptions(marker, scratch)) });
+      { cwd: scratch, encoding: 'utf8', env: withPath(join(root, 'node_modules', '.bin')) });
     // Then
     expect(existsSync(marker)).toBe(false);
     if (force) {
@@ -164,12 +149,20 @@ describe('Git calls never start a program from the project or the working direct
   const runs = (['write', '--dry', '--force'] as const).flatMap(mode =>
     (['inside', 'outside'] as const).flatMap(start => [true, false].map(pathListsThem => ({ mode, start, pathListsThem }))));
   it.each(runs)('$mode, started $start the project, PATH lists them: $pathListsThem', ({ mode, start, pathListsThem }) => {
-    // Given a repository with untracked SDK code and a program named Git in the project, in bin/ and in the working directory.
-    const root = temporaryProject({
-      'package.json': '{"dependencies":{"@daytona/sdk":"^0.224.0"}}',
-      'index.ts': "import { Daytona } from '@daytona/sdk'; new Daytona().create();",
-    });
+    // Given a repository with untracked SDK code and a program named Git in the project, in bin/ and in the working
+    // directory. Two answers show that the installed Git ran, even where a planted program cannot record that it ran:
+    // the project sits under a directory named deploy, and only Git's checkout root keeps values.yaml (with a custom
+    // URL that would refuse the run) from counting as deployment configuration; and only Git's ignore check keeps
+    // ignored.ts unchanged.
     const scratch = temporaryProject();
+    const base = join(scratch, 'deploy', 'app');
+    const sdk = "import { Daytona } from '@daytona/sdk'; new Daytona().create();";
+    const files = { 'package.json': '{"dependencies":{"@daytona/sdk":"^0.224.0"}}', 'index.ts': sdk, 'ignored.ts': sdk,
+      '.gitignore': 'ignored.ts\n', 'values.yaml': 'DAYTONA_API_URL: https://daytona.internal.example/api\n' };
+    mkdirSync(base, { recursive: true });
+    for (const [file, text] of Object.entries(files)) writeFileSync(join(base, file), text);
+    // Git reports the long form of a path that the temporary directory may name in its short (8.3) form.
+    const root = realpathSync.native(base);
     const marker = join(scratch, 'marker');
     execFileSync('git', ['init', '-q', root]);
     const elsewhere = join(scratch, 'elsewhere');
@@ -180,10 +173,17 @@ describe('Git calls never start a program from the project or the working direct
     const flags = mode === 'write' ? ['--yes'] : mode === '--force' ? ['--force', '--yes'] : ['--dry'];
     // When
     const result = spawnSync(process.execPath, [cli, start === 'inside' ? '.' : root, '--json', ...flags],
-      { cwd, encoding: 'utf8', env: withPath(path, markerOptions(marker, scratch)) });
+      { cwd, encoding: 'utf8', env: withPath(path) });
     // Then the installed Git answered: a write is refused for the untracked files, the other modes proceed.
     expect(existsSync(marker), 'a program from the project or the working directory ran as Git').toBe(false);
     expect(result.status, result.stderr).toBe(mode === 'write' ? 2 : 0);
-    if (mode === 'write') expect(JSON.parse(result.stdout).refused).toMatchObject({ reason: 'dirty-tree' });
+    const report = JSON.parse(result.stdout);
+    if (mode === 'write') expect(report.refused).toMatchObject({ reason: 'dirty-tree' });
+    else {
+      expect(report.refused).toBeUndefined();
+      expect(report.changedFiles).toContain('index.ts');
+      expect(report.changedFiles).not.toContain('ignored.ts');
+      expect(readFileSync(join(root, 'ignored.ts'), 'utf8')).toBe(sdk);
+    }
   });
 });

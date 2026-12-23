@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -21,50 +20,20 @@ PROGRAM = "git.exe" if WINDOWS else "git"
 MISSING = "Git is not installed; review the changes and keep a backup."
 
 
-def _node() -> str:
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("the Windows stand-in for Git is a copy of Node.js")
-    return node
-
-
-def node_as(destination: Path) -> None:
-    """Place a copy of Node.js under another name: a hard link where possible."""
-    try:
-        os.link(_node(), destination)
-    except OSError:
-        shutil.copyfile(_node(), destination)
-
-
 def plant_git(directory: Path, marker: Path) -> None:
-    """Write a program named like Git that records that it ran.
+    """Write a file named like Git into ``directory``.
 
-    On Windows it is a copy of Node.js that loads a preload script from
-    NODE_OPTIONS (``marker_environment``), which acts only when the running
-    executable is named git.
+    On Linux and macOS it is a script that records in ``marker`` that it ran.
+    On Windows it is not a valid program: starting it fails, so the end-to-end
+    tests check what the installed Git answered instead.
     """
     directory.mkdir(parents=True, exist_ok=True)
-    if WINDOWS:
-        node_as(directory / PROGRAM)
-        return
     program = directory / PROGRAM
+    if WINDOWS:
+        program.write_text("not a program\n")
+        return
     program.write_text(f'#!/bin/sh\necho ran >> "{marker}"\nexit 1\n')
     program.chmod(0o755)
-
-
-def marker_environment(marker: Path, scratch: Path) -> dict[str, str]:
-    if not WINDOWS:
-        return {}
-    preload = scratch / "git-marker.cjs"
-    preload.write_text(
-        "const path = require('node:path');\n"
-        "if (path.basename(process.execPath).toLowerCase().startsWith('git')) {\n"
-        f"  require('node:fs').appendFileSync({json.dumps(str(marker))}, 'ran\\n');\n"
-        "  process.exit(1);\n"
-        "}\n"
-    )
-    # NODE_OPTIONS reads a backslash in a quoted value as an escape.
-    return {"NODE_OPTIONS": f'--require "{preload.as_posix()}"'}
 
 
 def test_git_program_skips_project_relative_and_empty_entries(
@@ -92,11 +61,15 @@ def test_git_program_skips_absolute_entries_inside_project_or_checkout(
     checkout, installed = tmp_path / "checkout", tmp_path / "installed"
     (checkout / ".git").mkdir(parents=True)
     project = checkout if target == "project" else checkout / "packages" / "app"
-    inside = [
-        project / "node_modules" / ".bin",
-        checkout / "node_modules" / ".bin",
-        project / ".venv" / "bin",
-    ]
+    inside = list(
+        dict.fromkeys(
+            [
+                project / "node_modules" / ".bin",
+                checkout / "node_modules" / ".bin",
+                project / ".venv" / "bin",
+            ]
+        )
+    )
     for directory in (*inside, installed):
         plant_git(directory, tmp_path / "marker")
     monkeypatch.setenv("PATH", os.pathsep.join([*map(str, inside), str(installed)]))
@@ -150,7 +123,7 @@ def test_cli_refuses_write_when_git_is_only_inside_project(
     app.write_text("from daytona import Daytona\nDaytona().create()\n")
     tools = project / ".venv" / "bin"
     plant_git(tools, marker)
-    env = {**os.environ, "PATH": str(tools), **marker_environment(marker, tmp_path)}
+    env = {**os.environ, "PATH": str(tools)}
     # When running a writing migration.
     result = subprocess.run(
         [sys.executable, "-m", "daytona_upgrade", str(project), "--json", "--yes"]
@@ -197,9 +170,8 @@ def test_git_program_reads_quoted_entries_and_pathext_order(
     rooted, installed = tmp_path / "rooted", tmp_path / "installed"
     for directory in (rooted, installed):
         directory.mkdir()
-    node_as(rooted / "git.exe")
-    node_as(installed / "git.com")
-    node_as(installed / "git.exe")
+    for program in (rooted / "git.exe", installed / "git.com", installed / "git.exe"):
+        program.write_text("not a program\n")
     monkeypatch.setenv("PATH", f'{str(rooted)[2:]};"{installed}"')
     monkeypatch.setenv("PATHEXT", ".BAT;.EXE;.COM")
     # When resolving Git.
@@ -216,13 +188,20 @@ def test_git_calls_never_start_program_from_project_or_working_directory(
     tmp_path: Path, mode: str, start: str, path_lists_them: bool
 ) -> None:
     # Given a repository with untracked SDK code and programs named Git in the
-    # project, in bin/ and in the working directory.
-    project, elsewhere = tmp_path / "project", tmp_path / "elsewhere"
+    # project, in bin/ and in the working directory. The project sits under a
+    # directory named deploy: only an answer from the installed Git keeps
+    # values.yaml from counting as deployment configuration, whose custom URL
+    # would refuse the run, so the result shows which Git answered even where a
+    # planted program cannot record that it ran.
+    project, elsewhere = tmp_path / "deploy" / "project", tmp_path / "elsewhere"
     marker = tmp_path / "marker"
-    project.mkdir()
+    project.mkdir(parents=True)
     subprocess.run(["git", "init", "-q", str(project)], check=True)
     (project / "requirements.txt").write_text("daytona==0.224.0\n")
     (project / "app.py").write_text("from daytona import Daytona\nDaytona().create()\n")
+    (project / "values.yaml").write_text(
+        "DAYTONA_API_URL: https://daytona.internal.example/api\n"
+    )
     npx_bin = project / "node_modules" / ".bin"
     for directory in (project, project / "bin", npx_bin, elsewhere, elsewhere / "bin"):
         plant_git(directory, marker)
@@ -234,7 +213,7 @@ def test_git_calls_never_start_program_from_project_or_working_directory(
     )
     path = os.pathsep.join([*listed, "", ".", "bin", os.environ.get("PATH", "")])
     flags = {"write": ["--yes"], "--dry": ["--dry"], "--force": ["--force", "--yes"]}
-    env = {**os.environ, "PATH": path, **marker_environment(marker, tmp_path)}
+    env = {**os.environ, "PATH": path}
     # When running the tool.
     result = subprocess.run(
         [
@@ -257,5 +236,8 @@ def test_git_calls_never_start_program_from_project_or_working_directory(
         "a program from the project or the working directory ran as Git"
     )
     assert result.returncode == (2 if mode == "write" else 0), result.stderr
+    report = json.loads(result.stdout)
     if mode == "write":
-        assert json.loads(result.stdout)["refused"]["reason"] == "dirty-tree"
+        assert report["refused"]["reason"] == "dirty-tree"
+    else:
+        assert "refused" not in report, report["refused"]
