@@ -58,8 +58,12 @@ with Daytona(DaytonaConfig(api_key="dtn_...")) as d:
 `images.pull()` waits until ready by default. Set `wait=False` to skip the
 readiness wait, or `timeout=120` for a 120-second budget (`None`, `0` or a
 value above about 24.8 days is unbounded). A failed import raises `ImageBuildFailedError` with the server's
-error message. `images.build()` remains non-waiting. Both take the same image
-options (`name`, `region`, `cpu_arch`, `idle_expiry_seconds`), and their
+error message, except one that no builder started in time (`error ==
+"queue_timed_out"`), which raises `ImageBuildTimeoutError` with `reason ==
+"queue_timed_out"`. `images.build()` remains non-waiting. Both take the same image
+options (`name`, `region`, `cpu_arch`, `idle_expiry_seconds`) and
+`create_timeout_seconds` (the server-side budget for the wait for a builder;
+see [Waiting for capacity](#waiting-for-capacity)), and their
 submission is an ordinary request, bounded by `request_timeout`.
 
 Image names may not start with a resource id prefix (`img_`, `snap_`, `sbx_`,
@@ -2471,9 +2475,13 @@ budget starts at acceptance.
 The wait is the one [How waits work](#how-waits-work)
 describes, with one difference: a `started` the events stream already held
 before the request may be from before it, so it ends the wait only once the
-snapshot of a fresh subscribe (or a live event) shows it. `stopped` and
-`paused` are no failures of a start: a sandbox that stays in one runs the
-budget out.
+snapshot of a fresh subscribe (or a live event) shows it. When the API
+answers the start without its version, `stopped` and `paused` are no
+failures of it: a sandbox that stays in one runs the budget out. When it
+answers with the version, a sandbox back at rest whose start is no longer
+pending (`start_pending` false) ends the wait: `QueueTimeoutError` when no
+runner took it in time, else `SandboxTerminalStateError` with its reason (see
+[Waiting for capacity](#waiting-for-capacity)).
 To preserve paused memory and processes, call `resume()`
 instead; it requires a paused sandbox. This also applies to the client methods
 that accept a handle or id.
@@ -2607,8 +2615,9 @@ budget: build-context uploads (each part and the completion request, up to 3
 attempts each), process waits (a long poll cut by a connection
 failure or a client timeout), page walks (`iter()`, below), and the build-log followers and sandbox events
 stream (they reconnect). An error's `retry_after_seconds` comes from the
-`retry_after_seconds` field of the error body; a bare `Retry-After` response
-header does not set it. A client-side timeout ends the SDK's wait, not the
+`retry_after_seconds` field of the error body; when the body gives no hint
+(neither `retry_after_seconds` nor `retry_after_ms`), a `Retry-After` response
+header sets it, in whole seconds rounded up. A client-side timeout ends the SDK's wait, not the
 work it started in the sandbox or on the platform.
 
 Every `iter()` (and `ports.iter_endpoints()`) reads a page again after a
