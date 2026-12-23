@@ -12,7 +12,7 @@ import { UpgradeError } from './model.js';
 const repositoryVariables = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES']);
 const missingGit = 'Git is not installed; review the changes and keep a backup.';
-const skippedGit = 'Git was found only in PATH entries the tool does not run Git from (the project, its Git checkout, the current directory, or a node_modules or .venv directory). Put an installed Git on PATH, or run with --force.';
+const skippedGit = 'Git was found only in PATH entries the tool does not run Git from (the project, its Git checkout, the current directory, or a node_modules, .venv or venv directory). Put an installed Git on PATH, or run with --force.';
 
 /** Windows environment names are case-insensitive; preserve unrelated keys verbatim. */
 export function gitEnvironment(): NodeJS.ProcessEnv {
@@ -20,6 +20,7 @@ export function gitEnvironment(): NodeJS.ProcessEnv {
 }
 
 const caseless = process.platform === 'win32';
+const toolDirectories = ['node_modules', '.venv', 'venv'];
 
 /** A path as written (made absolute) and with its links resolved, in the platform's case rules. */
 function pathKeys(path: string): readonly string[] {
@@ -39,19 +40,24 @@ function ancestors(path: string): readonly string[] {
   return chain;
 }
 
+/** The closest directory at or above `path` with a `.git`. */
+function checkoutOf(path: string): string | undefined {
+  return ancestors(path).find(directory => existsSync(join(directory, '.git')));
+}
+
 /**
  * The directories whose programs never run as Git: the project, the Git checkout that holds it (the closest
- * directory at or above the project with a `.git`), and the `node_modules` and `.venv` directories of the project, the
- * working directory and every directory above them, which npx adds to PATH as `node_modules/.bin` and a Python
- * virtual environment as `.venv/bin` or `.venv\Scripts`.
+ * directory at or above the project with a `.git`), and the `node_modules`, `.venv` and `venv` directories of the
+ * project, the working directory and every directory above them, which npx adds to PATH as `node_modules/.bin` and a
+ * Python virtual environment as `bin` or `Scripts`. Each is taken through the path as written and with links
+ * resolved, and stored in both forms.
  */
 function skippedTrees(project: string, cwd: string | undefined): readonly string[] {
-  let checkout = resolve(project);
-  while (!existsSync(join(checkout, '.git')) && dirname(checkout) !== checkout) checkout = dirname(checkout);
-  const roots = [project, ...(existsSync(join(checkout, '.git')) ? [checkout] : [])];
-  const tools = [project, ...(cwd === undefined ? [] : [cwd])].flatMap(start => pathKeys(start))
-    .flatMap(ancestors).flatMap(directory => [join(directory, 'node_modules'), join(directory, '.venv')]);
-  return [...new Set([...roots.flatMap(pathKeys), ...tools.map(key => caseless ? key.toLowerCase() : key)])];
+  const projectKeys = pathKeys(project);
+  const checkouts = projectKeys.flatMap(key => checkoutOf(key) ?? []);
+  const tools = [...projectKeys, ...(cwd === undefined ? [] : pathKeys(cwd))].flatMap(ancestors)
+    .flatMap(directory => toolDirectories.map(name => join(directory, name)));
+  return [...new Set([...projectKeys, ...checkouts, ...tools].flatMap(pathKeys))];
 }
 
 /** A PATH entry that names one directory whatever the working directory is (on Windows: a drive or UNC root). */

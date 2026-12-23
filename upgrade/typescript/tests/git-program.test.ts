@@ -107,6 +107,54 @@ describe('gitProgram', () => {
     expect(git).toBe(join(installed, program));
   });
 
+  it.skipIf(windows)('finds the Git checkout through the real path of a linked project', () => {
+    // Given a link to a package of a checkout, and Git in another directory of that checkout.
+    const scratch = realpathSync.native(temporaryProject());
+    const checkout = join(scratch, 'repo');
+    mkdirSync(join(checkout, '.git'), { recursive: true });
+    mkdirSync(join(checkout, 'packages', 'app'), { recursive: true });
+    const installed = join(scratch, 'installed');
+    plantGit(join(checkout, 'tools'), join(scratch, 'marker'));
+    plantGit(installed, join(scratch, 'marker'));
+    symlinkSync(join(checkout, 'packages', 'app'), join(scratch, 'app'));
+    vi.stubEnv('PATH', [join(checkout, 'tools'), installed].join(delimiter));
+    // When
+    const git = gitProgram(join(scratch, 'app'));
+    // Then
+    expect(git).toBe(join(installed, program));
+  });
+
+  it.skipIf(windows)('skips an entry that names the target of a linked node_modules or .venv directly', () => {
+    // Given node_modules and .venv directories of the project that link elsewhere, and PATH naming their targets.
+    const root = temporaryProject();
+    const scratch = realpathSync.native(temporaryProject());
+    const installed = join(scratch, 'installed');
+    for (const name of ['modules', 'environment']) plantGit(join(scratch, name, name === 'modules' ? '.bin' : 'bin'), join(scratch, 'marker'));
+    plantGit(installed, join(scratch, 'marker'));
+    symlinkSync(join(scratch, 'modules'), join(root, 'node_modules'));
+    symlinkSync(join(scratch, 'environment'), join(root, '.venv'));
+    vi.stubEnv('PATH', [join(scratch, 'modules', '.bin'), join(scratch, 'environment', 'bin'), installed].join(delimiter));
+    // When
+    const git = gitProgram(root);
+    // Then
+    expect(git).toBe(join(installed, program));
+  });
+
+  it('skips venv/bin and venv/Scripts of a directory above the project', () => {
+    // Given Git in the venv of a directory above a project that has no .git.
+    const scratch = realpathSync.native(temporaryProject());
+    const root = join(scratch, 'packages', 'app');
+    mkdirSync(root, { recursive: true });
+    const installed = join(scratch, 'installed');
+    const environment = [join(scratch, 'venv', 'bin'), join(scratch, 'venv', 'Scripts')];
+    for (const directory of [...environment, installed]) plantGit(directory, join(scratch, 'marker'));
+    vi.stubEnv('PATH', [...environment, installed].join(delimiter));
+    // When
+    const git = gitProgram(root);
+    // Then
+    expect(git).toBe(join(installed, program));
+  });
+
   it.skipIf(windows)('refuses rather than starting an unexecutable Git when a skipped entry holds one', () => {
     // Given an allowed entry whose git cannot be executed, and Git in the project's node_modules/.bin.
     const root = temporaryProject();

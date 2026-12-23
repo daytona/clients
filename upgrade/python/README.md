@@ -111,19 +111,21 @@ Git is the first `git` found in an absolute `PATH` entry (on Windows `git.com`
 or `git.exe`, in `PATHEXT` order). These entries are skipped, by their path as
 written and with links resolved, so a program in the project never runs as Git:
 relative entries; the current directory; entries inside the project or the Git
-checkout that holds it; and entries inside a `node_modules` or `.venv`
+checkout that holds it; and entries inside a `node_modules`, `.venv` or `venv`
 directory of the project, the current directory or any directory above them
-(where npx and virtual environments put their `bin` directories). The
-checkout is the closest directory above the project with a `.git`, so when that
-is a large tree (a home directory kept in Git, for example), a Git installed
-inside it is skipped too. When no `PATH` entry has Git, a writing run proceeds
-with a note that Git is not installed; when Git is found only in skipped
-entries, a writing run is refused (`git-in-project`, exit 2) unless you pass
-`--force`.
+(where npx puts `node_modules/.bin` and a virtual environment its `bin`, or
+`Scripts` on Windows). The checkout is the closest directory at or above the
+project with a `.git`, found from the project's path as written and with links
+resolved, so when that is a large tree (a home directory kept in Git, for
+example), a Git installed inside it is skipped too. When no `PATH` entry has
+Git, a writing run proceeds with a note that Git is not installed. When Git is
+found only in skipped entries, a writing run is refused (`git-in-project`,
+exit 2) unless you pass `--force`; this refusal also wins over a `git` in an
+allowed entry that cannot be executed, which is then not started.
 
 Exit codes: **0** completed (manual items may remain), **1** internal/input
-processing error or strict-mode manual items, **2** refused (dirty tree, Git found only in skipped `PATH` entries, custom
-API URL, a newer 0.x minor than `.v0` without `--allow-newer-v0`, a project-owned SDK module, invalid arguments, or no Daytona dependency/code).
+processing error or strict-mode manual items, **2** refused (dirty tree, Git
+found only in skipped `PATH` entries, custom API URL, a newer 0.x minor than `.v0` without `--allow-newer-v0`, a project-owned SDK module, invalid arguments, or no Daytona dependency/code).
 
 From `2.0.0` on, within a major version the flags, these exit codes and the
 fields and values of the `--json` report ([`report.schema.json`](https://github.com/daytona/clients/blob/main/upgrade/mapping/report.schema.json))

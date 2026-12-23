@@ -15,9 +15,10 @@ NON_REPOSITORY: Final = "Not a Git repository; review the changes and keep a bac
 _MISSING_GIT: Final = "Git is not installed; review the changes and keep a backup."
 SKIPPED_GIT: Final = (
     "Git was found only in PATH entries the tool does not run Git from (the "
-    "project, its Git checkout, the current directory, or a node_modules or "
-    ".venv directory). Put an installed Git on PATH, or run with --force."
+    "project, its Git checkout, the current directory, or a node_modules, .venv "
+    "or venv directory). Put an installed Git on PATH, or run with --force."
 )
+_TOOL_DIRECTORIES: Final = ("node_modules", ".venv", "venv")
 _REPOSITORY_ENV: Final = frozenset(
     {
         "GIT_DIR",
@@ -47,28 +48,41 @@ def _within(key: str, tree: str) -> bool:
     )
 
 
+def _checkout_of(path: Path) -> Path | None:
+    """Return the closest directory at or above ``path`` with a ``.git``."""
+    return next(
+        (
+            directory
+            for directory in (path, *path.parents)
+            if (directory / ".git").exists()
+        ),
+        None,
+    )
+
+
 def _skipped_trees(project: Path, cwd: str | None) -> set[str]:
     """Return the directories whose programs never run as Git.
 
     They are the project, the Git checkout that holds it (the closest directory
-    at or above the project with a ``.git``), and the ``node_modules`` and
-    ``.venv`` directories of the project, the working directory and every
-    directory above them, which npx adds to PATH as ``node_modules/.bin`` and a
-    Python virtual environment as ``.venv/bin`` or ``.venv\\Scripts``.
+    at or above the project with a ``.git``), and the ``node_modules``,
+    ``.venv`` and ``venv`` directories of the project, the working directory and
+    every directory above them, which npx adds to PATH as
+    ``node_modules/.bin`` and a Python virtual environment as ``bin`` or
+    ``Scripts``. Each is taken through the path as written and with links
+    resolved, and stored in both forms.
     """
-    trees = _path_keys(project)
-    start = Path(os.path.abspath(project))
-    for directory in (start, *start.parents):
-        if (directory / ".git").exists():
-            trees |= _path_keys(directory)
-            break
-    starts = {*_path_keys(project), *(_path_keys(cwd) if cwd is not None else ())}
+    project_keys = _path_keys(project)
+    found: list[Path] = [Path(key) for key in project_keys]
+    for key in project_keys:
+        checkout = _checkout_of(Path(key))
+        if checkout is not None:
+            found.append(checkout)
+    starts = {*project_keys, *(_path_keys(cwd) if cwd is not None else ())}
     for key in starts:
         path = Path(key)
         for directory in (path, *path.parents):
-            trees.add(str(directory / "node_modules"))
-            trees.add(str(directory / ".venv"))
-    return trees
+            found.extend(directory / name for name in _TOOL_DIRECTORIES)
+    return {tree for directory in found for tree in _path_keys(directory)}
 
 
 def _git_lookup(project: Path) -> tuple[str | None, bool]:

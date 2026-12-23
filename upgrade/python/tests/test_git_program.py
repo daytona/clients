@@ -165,6 +165,63 @@ def test_git_program_skips_entry_or_git_that_a_link_places_in_project(
     assert git == str(installed / PROGRAM)
 
 
+@pytest.mark.skipif(WINDOWS, reason="POSIX symbolic links")
+def test_git_program_finds_checkout_through_real_path_of_linked_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given a link to a package of a checkout, and Git in another directory of it.
+    checkout, installed = tmp_path / "repo", tmp_path / "installed"
+    (checkout / ".git").mkdir(parents=True)
+    (checkout / "packages" / "app").mkdir(parents=True)
+    plant_git(checkout / "tools", tmp_path / "marker")
+    plant_git(installed, tmp_path / "marker")
+    (tmp_path / "app").symlink_to(checkout / "packages" / "app")
+    monkeypatch.setenv(
+        "PATH", os.pathsep.join([str(checkout / "tools"), str(installed)])
+    )
+    # When resolving Git for the project by its linked path.
+    git = git_program(tmp_path / "app")
+    # Then the checkout's Git is skipped.
+    assert git == str(installed / PROGRAM)
+
+
+@pytest.mark.skipif(WINDOWS, reason="POSIX symbolic links")
+def test_git_program_skips_entry_naming_target_of_linked_tool_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given node_modules and .venv directories of the project that link
+    # elsewhere, and PATH naming their targets.
+    project, installed = tmp_path / "project", tmp_path / "installed"
+    project.mkdir()
+    entries = [tmp_path / "modules" / ".bin", tmp_path / "environment" / "bin"]
+    for directory in (*entries, installed):
+        plant_git(directory, tmp_path / "marker")
+    (project / "node_modules").symlink_to(tmp_path / "modules")
+    (project / ".venv").symlink_to(tmp_path / "environment")
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, [*entries, installed])))
+    # When resolving Git for the project.
+    git = git_program(project)
+    # Then only the installed location is used.
+    assert git == str(installed / PROGRAM)
+
+
+def test_git_program_skips_venv_of_directory_above_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given Git in the venv of a directory above a project that has no .git.
+    base = Path(os.path.realpath(tmp_path))
+    project, installed = base / "packages" / "app", base / "installed"
+    project.mkdir(parents=True)
+    environment = [base / "venv" / "bin", base / "venv" / "Scripts"]
+    for directory in (*environment, installed):
+        plant_git(directory, base / "marker")
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, [*environment, installed])))
+    # When resolving Git for the project.
+    git = git_program(project)
+    # Then only the installed location is used.
+    assert git == str(installed / PROGRAM)
+
+
 @pytest.mark.skipif(WINDOWS, reason="POSIX execute permission")
 def test_git_safety_refuses_rather_than_unexecutable_git_when_skipped_entry_holds_one(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
