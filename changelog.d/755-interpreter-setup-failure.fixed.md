@@ -1,6 +1,6 @@
 **Interpreter kernel setup failures raise** — Python, TypeScript and Go: a code
 run that the sandbox ends before the code reaches a kernel (most often a kernel
-that could not be installed or started, for example on an image without Python)
+that could not be installed or started, for example a Python run on an image without Python)
 now raises `KernelUnavailableError` /
 `ErrKernelUnavailable` (503, source `SDK`) carrying the sandbox's setup
 diagnostic, instead of returning an empty result with `process.reason ==

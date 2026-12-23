@@ -299,16 +299,18 @@ res, err := sandbox.RunCode(ctx, "x = 21\nprint(x * 2)", nil)
 
 In a Linux sandbox, GPU sandboxes included, the first run of a language starts
 its kernel in about two seconds and needs no network access: the platform
-provides `ipykernel` and Deno. Python code needs Python in the image, and
-TypeScript and JavaScript on a musl-based image (such as Alpine) need `deno` on
-the image's `PATH`. A Python the platform's `ipykernel` does not cover (other
-than CPython 3.9 to 3.14, or 3.11 to 3.13 on musl; free-threaded builds and
-images with glibc older than 2.26 included) installs `ipykernel` from PyPI
+provides `ipykernel` and Deno. Python code needs Python in the image. The
+platform's Deno needs glibc, so TypeScript and JavaScript on a musl-based image
+(such as Alpine) need a `deno` built for it on the image's `PATH`. A Python the
+platform's `ipykernel` does not cover installs `ipykernel` from PyPI
 (`pypi.org`, `files.pythonhosted.org`) on its first run, which a network
-policy must allow. A macOS sandbox still installs the kernel on the first run
-of a language unless its image ships it (Python's `ipykernel` from PyPI, Deno
-from `dl.deno.land`), which adds a few seconds and needs those hosts reachable
-under a network policy. When the kernel cannot be installed or
+policy must allow: any Python other than CPython 3.9 to 3.14 on glibc or 3.11
+to 3.13 on musl, a free-threaded build, and a Python on an image with glibc
+older than 2.26. A macOS sandbox still installs the kernel on the first run of
+a language, which adds a few seconds and needs those hosts reachable under a
+network policy: Python installs `ipykernel` from PyPI unless the image's Python
+already has it and its `venv` module, and TypeScript and JavaScript download
+Deno from `dl.deno.land` unless `deno` is on the image's `PATH`. When the kernel cannot be installed or
 started, `RunCode` returns `ErrKernelUnavailable` with the sandbox's setup
 diagnostic in the message.
 

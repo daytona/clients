@@ -1560,21 +1560,24 @@ its kernel in about two seconds and needs no network access: the platform
 provides `ipykernel` and Deno. What remains for the image:
 
 - Python code needs Python in the image.
-- TypeScript and JavaScript on a musl-based image (such as Alpine) need `deno`
-  on the image's `PATH`; the platform's Deno needs glibc.
-- A Python the platform's `ipykernel` does not cover (other than CPython 3.9
-  to 3.14, or 3.11 to 3.13 on musl; free-threaded builds and images with glibc
-  older than 2.26 included) installs `ipykernel` from PyPI (`pypi.org`,
-  `files.pythonhosted.org`) on its first run, so a sandbox whose network policy
-  blocks those hosts needs those domains in `allowDomains`.
+- The platform's Deno needs glibc, so TypeScript and JavaScript on a
+  musl-based image (such as Alpine) need a `deno` built for it on the image's
+  `PATH`.
+- A Python the platform's `ipykernel` does not cover installs `ipykernel` from
+  PyPI (`pypi.org`, `files.pythonhosted.org`) on its first run, so a sandbox
+  whose network policy blocks those hosts needs those domains in
+  `allowDomains`. That is any Python other than CPython 3.9 to 3.14 on glibc or
+  3.11 to 3.13 on musl, a free-threaded build, and a Python on an image with
+  glibc older than 2.26.
 
 A macOS sandbox still installs the kernel on the first run of a language,
 which takes a few seconds longer: Python installs `ipykernel` from PyPI
 (`pypi.org`, `files.pythonhosted.org`) unless the image's Python already has it
 and its `venv` module, and TypeScript / JavaScript download Deno from
 `dl.deno.land` unless `deno` is on the image's `PATH`. A macOS sandbox whose
-network policy blocks those hosts needs an image that ships the kernel, or
-those domains in `allowDomains`.
+network policy blocks those hosts needs an image whose Python has `ipykernel`
+and `venv` and that has `deno` on its `PATH`, or those domains in
+`allowDomains`.
 
 When the kernel cannot be installed or started, the code does not run and
 `runCode()` throws `KernelUnavailableError` with the sandbox's setup

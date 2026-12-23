@@ -103,27 +103,29 @@ type RunCodeOptions struct {
 // The first run of a language starts its kernel. In a Linux sandbox, GPU
 // sandboxes included, that takes about two seconds and needs no network access:
 // the platform provides ipykernel and Deno. Python code needs Python in the
-// image, and TypeScript and JavaScript on a musl-based image (such as Alpine)
-// need deno on the image's PATH. A Python the platform's ipykernel does not
-// cover (other than CPython 3.9 to 3.14, or 3.11 to 3.13 on musl; free-threaded
-// builds and images with glibc older than 2.26 included) installs ipykernel
+// image. The platform's Deno needs glibc, so TypeScript and JavaScript on a
+// musl-based image (such as Alpine) need a deno built for it on the image's
+// PATH. A Python the platform's ipykernel does not cover installs ipykernel
 // from PyPI (pypi.org, files.pythonhosted.org) on its first run, which a
-// network policy must allow. A macOS sandbox still installs the kernel, which
-// takes a few seconds longer: Python installs ipykernel from PyPI unless the
-// image's Python has it and its venv module, and TypeScript and JavaScript
-// download Deno from dl.deno.land unless deno is on the image's PATH; under a
-// network policy that blocks those hosts, allow them or use an image that ships
-// the kernel. When the sandbox ends the run before the code reaches a kernel
-// (most often a kernel that could not be installed or started), RunCode returns
-// ErrKernelUnavailable (source SDK) carrying the sandbox's setup diagnostic,
-// alongside the partial result with ProcessReasonFailed. A run that waited behind another run in an
-// explicit context that ended meanwhile (its kernel exited, or the context was
-// deleted) returns ErrSessionEnded (410, source SDK) carrying the sandbox's
-// diagnostic instead, with the same partial result. A kernel lost mid-run
-// returns its partial output with ProcessReasonLost and a nil error; its state
-// is gone. Context-free runs start a new kernel on the next run; an explicit
-// context has ended, and every later run in it returns ErrSessionEnded until it
-// is deleted and created again.
+// network policy must allow: any Python other than CPython 3.9 to 3.14 on glibc
+// or 3.11 to 3.13 on musl, a free-threaded build, and a Python on an image with
+// glibc older than 2.26. A macOS sandbox still installs the kernel, which takes
+// a few seconds longer: Python installs ipykernel from PyPI unless the image's
+// Python has it and its venv module, and TypeScript and JavaScript download
+// Deno from dl.deno.land unless deno is on the image's PATH; under a network
+// policy that blocks those hosts, allow them, or use an image whose Python has
+// ipykernel and venv and that has deno on its PATH. When the sandbox ends the
+// run before the code reaches a kernel (most often a kernel that could not be
+// installed or started), RunCode returns ErrKernelUnavailable (source SDK)
+// carrying the sandbox's setup diagnostic, alongside the partial result with
+// ProcessReasonFailed. A run that waited behind another run in an explicit
+// context that ended meanwhile (its kernel exited, or the context was deleted)
+// returns ErrSessionEnded (410, source SDK) carrying the sandbox's diagnostic
+// instead, with the same partial result. A kernel lost mid-run returns its
+// partial output with ProcessReasonLost and a nil error; its state is gone.
+// Context-free runs start a new kernel on the next run; an explicit context has
+// ended, and every later run in it returns ErrSessionEnded until it is deleted
+// and created again.
 func (s *Sandbox) RunCode(ctx context.Context, code string, opts *RunCodeOptions) (*RunCodeResult, error) {
 	return s.Interpreter().Run(ctx, code, opts)
 }
