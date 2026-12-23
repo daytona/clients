@@ -219,6 +219,14 @@ func (h *ProcessHandle) newFollowAfterEnd(
 	followCtx, cancel := context.WithCancelCause(ctx)
 	after := &followAfterEnd{processID: h.id, cancel: cancel}
 	if ended != nil {
+		select {
+		case <-ended:
+			// Already known (a terminal create): the end applies from the
+			// first event the follow reads.
+			after.markEnded()
+			return followCtx, after, after.releaser(cancel)
+		default:
+		}
 		go func() {
 			select {
 			case <-ended:
@@ -227,8 +235,14 @@ func (h *ProcessHandle) newFollowAfterEnd(
 			}
 		}()
 	}
-	return followCtx, after, func() {
-		after.stop()
+	return followCtx, after, after.releaser(cancel)
+}
+
+// releaser stops the grace timer, so it never fires after the follow
+// returned, and cancels the follow's context.
+func (f *followAfterEnd) releaser(cancel context.CancelCauseFunc) func() {
+	return func() {
+		f.stop()
 		cancel(nil)
 	}
 }
@@ -262,6 +276,7 @@ type followAfterEnd struct {
 	cancel    context.CancelCauseFunc
 	mu        sync.Mutex
 	ended     bool
+	stopped   bool
 	timer     *time.Timer
 	events    int
 	budget    logBudget
@@ -271,7 +286,7 @@ type followAfterEnd struct {
 func (f *followAfterEnd) markEnded() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.ended {
+	if f.ended || f.stopped {
 		return
 	}
 	f.ended = true
@@ -284,9 +299,12 @@ func (f *followAfterEnd) isEnded() bool {
 	return f.ended
 }
 
+// stop disarms the grace timer; a markEnded after it (the end arriving as
+// the follow returns) arms none.
 func (f *followAfterEnd) stop() {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.stopped = true
 	if f.timer != nil {
 		f.timer.Stop()
 	}

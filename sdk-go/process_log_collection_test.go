@@ -583,25 +583,86 @@ func TestExecStreaming_returnsTheWritersOwnCancellationWhenTheGraceRunsOutMeanwh
 }
 
 func TestExecStreaming_startsWithTheEndKnownWhenTheCreateReportsIt(t *testing.T) {
+	// Given: a terminal create, and a stream that sends one frame (c1), never
+	// reports the end and stays open.
+	oldGrace := followAfterEndGrace
+	followAfterEndGrace = 200 * time.Millisecond
+	t.Cleanup(func() { followAfterEndGrace = oldGrace })
+	pages := &logReads{t: t, next: cursorCycle("p1"), data: "p"}
+	var followCursors []string
+	var mu sync.Mutex
+	handler, follows := streamingRunRoutes(t, func(w http.ResponseWriter, r *http.Request, cursor string) bool {
+		mu.Lock()
+		followCursors = append(followCursors, cursor)
+		mu.Unlock()
+		return openAfterTheEnd(t, false, "")(w, r, cursor)
+	}, pages)
+	sandbox, _ := processTestSandbox(t, map[string]http.HandlerFunc{
+		"POST /processes": jsonHandler(t, exitedExecFixture()),
+		"/":               handler,
+	})
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	var output strings.Builder
+	// When
+	_, err := sandbox.Exec(ctx, "command", &ExecOptions{Stdout: &output})
+	// Then: the grace starts at once, closes the stream, and the pages resume from c1.
+	require.NoError(t, err)
+	require.Equal(t, int32(1), follows.Load())
+	require.Equal(t, []string{""}, followCursors)
+	require.Equal(t, []string{"c1", "p1"}, pages.cursors())
+	require.Equal(t, "spp", output.String())
+}
+
+func TestExecStreaming_appliesTheBudgetAfterTheEndFromTheFirstFrameOfATerminalCreate(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given: a terminal create, and a stream that never reports the end
-		// and sends a frame with a new cursor per request before dropping.
-		pages := &logReads{t: t, next: cursorCycle("p1"), data: "p"}
-		handler, follows := streamingRunRoutes(t, func(w http.ResponseWriter, _ *http.Request, cursor string) bool {
-			_, err := io.WriteString(w, sseLogFrame(endlessCursors(cursor), "x"))
+		// Given: a terminal create, an event ceiling of 8, and one stream that
+		// sends 20 frames and never reports the end.
+		oldEvents := logCollectionMaxFrames
+		logCollectionMaxFrames = 8
+		t.Cleanup(func() { logCollectionMaxFrames = oldEvents })
+		handler, _ := streamingRunRoutes(t, func(w http.ResponseWriter, _ *http.Request, _ string) bool {
+			var body strings.Builder
+			for i := 1; i <= 20; i++ {
+				body.WriteString(sseLogFrame("c"+strconv.Itoa(i), "x"))
+			}
+			_, err := io.WriteString(w, body.String())
 			return err == nil
-		}, pages)
+		}, nil)
 		mux := http.NewServeMux()
 		mux.HandleFunc("POST /processes", jsonHandler(t, exitedExecFixture()))
 		mux.Handle("/", handler)
 		sandbox := dockerTimingSandbox(t, waitTestTransport{handler: mux.ServeHTTP}.RoundTrip)
-		started := time.Now()
+		var output strings.Builder
 		// When
-		_, err := sandbox.Exec(t.Context(), "command", &ExecOptions{Stdout: io.Discard})
-		// Then: the resumes stop with the grace and the rest is read by pages.
-		require.NoError(t, err)
-		require.Less(t, follows.Load(), int32(100))
-		require.Equal(t, []string{pages.cursors()[0], "p1"}, pages.cursors())
-		require.Less(t, time.Since(started), followAfterEndGrace+time.Second)
+		_, err := sandbox.Exec(t.Context(), "command", &ExecOptions{Stdout: &output})
+		// Then: every frame counts from the first; the ninth is not written.
+		require.ErrorIs(t, err, ErrPayloadTooLarge)
+		require.Equal(t, "xxxxxxxx", output.String())
+	})
+}
+
+func TestFollowAfterEnd_neverLeavesTheGraceTimerArmed(t *testing.T) {
+	handle := &ProcessHandle{id: "p"}
+	t.Run("an end known before the follow", func(t *testing.T) {
+		// Given
+		ended := make(chan struct{})
+		close(ended)
+		_, after, release := handle.newFollowAfterEnd(t.Context(), ended)
+		// Then: the end is known at once, and releasing stops the armed timer.
+		require.True(t, after.isEnded())
+		require.NotNil(t, after.timer)
+		release()
+		require.False(t, after.timer.Stop(), "the grace timer was still armed after release")
+	})
+	t.Run("an end that arrives after release", func(t *testing.T) {
+		// Given
+		_, after, release := handle.newFollowAfterEnd(t.Context(), make(chan struct{}))
+		release()
+		// When
+		after.markEnded()
+		// Then
+		require.Nil(t, after.timer)
+		require.False(t, after.isEnded())
 	})
 }
