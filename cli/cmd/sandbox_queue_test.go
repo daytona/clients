@@ -307,6 +307,9 @@ func TestSandboxCreate_reportsCreateTimeouts(t *testing.T) {
 			require.Equal(t, tc.exit, cerr.ExitCode(err))
 			require.EqualError(t, err, tc.message)
 			require.Contains(t, cerr.DetailsOf(err).Hint, "daytona sandbox get "+ga2SandboxID)
+			if tc.reason == "queue_timed_out" {
+				require.Contains(t, cerr.DetailsOf(err).Hint, "a retry with the same --name or --idempotency-key within an hour returns it again")
+			}
 		})
 	}
 }
@@ -326,6 +329,12 @@ func TestSandboxFork_reportsAQueueTimeout(t *testing.T) {
 	// Then
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 	require.ErrorContains(t, err, "queue_timed_out")
+	// A fork's retry mints a fresh key: the hint does not promise the same
+	// fork back.
+	hint := cerr.DetailsOf(err).Hint
+	require.Equal(t, "the failed fork stays readable with `daytona sandbox get "+forkID+"`; delete it with `daytona sandbox delete "+forkID+
+		"`. A retry forks anew, unless it passes the same --idempotency-key within an hour, which returns this fork again", hint)
+	require.NotContains(t, hint, "--name")
 }
 
 func TestSandboxCreate_sendsCreateTimeout_onlyWhenGiven(t *testing.T) {

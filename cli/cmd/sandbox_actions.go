@@ -208,6 +208,7 @@ func newSandboxActionCommand(verb string, run func(cmd *cobra.Command, resolved 
 				Target:  waitFor,
 				Timeout: timeout,
 				Create:  verb == "fork",
+				Fork:    verb == "fork",
 			}
 			if accepted, ok := result.(api.Raw[gen.AsyncOperation]); ok && (verb == "start" || verb == "resume" || verb == "restart") {
 				waitOptions.Wake = workload.ParseWake(verb, accepted.JSON)

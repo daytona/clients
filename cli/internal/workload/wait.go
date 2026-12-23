@@ -39,6 +39,10 @@ type SandboxWaitOptions struct {
 	// Create marks the wait of a create or fork: a failed sandbox whose error
 	// names a create timeout is reported as that timeout.
 	Create bool
+	// Fork marks a create wait that is a fork's, whose retry forks anew
+	// unless it passes the same --idempotency-key (no key derives from
+	// --name, as a create's does).
+	Fork bool
 	// Wake is the acceptance of a start, resume or restart that carried a
 	// version; nil (an older server) keeps the wait rules above.
 	Wake *Wake
@@ -185,8 +189,11 @@ func createFailure(options SandboxWaitOptions, detail gen.Sandbox) error {
 	}
 	switch *detail.Error {
 	case "queue_timed_out":
-		return cerr.Wrap(cerr.ExitTimeout, ErrCreateTimedOut, "create timed out in the queue (queue_timed_out); retry, or pass a longer --create-timeout").
-			WithHint("the failed sandbox stays readable with `daytona sandbox get %s`; a retry with the same --name or --idempotency-key within an hour returns it again, so delete it first (`daytona sandbox delete %s`) or pass a new --idempotency-key", options.ID, options.ID)
+		failure := cerr.Wrap(cerr.ExitTimeout, ErrCreateTimedOut, "create timed out in the queue (queue_timed_out); retry, or pass a longer --create-timeout")
+		if options.Fork {
+			return failure.WithHint("the failed fork stays readable with `daytona sandbox get %s`; delete it with `daytona sandbox delete %s`. A retry forks anew, unless it passes the same --idempotency-key within an hour, which returns this fork again", options.ID, options.ID)
+		}
+		return failure.WithHint("the failed sandbox stays readable with `daytona sandbox get %s`; a retry with the same --name or --idempotency-key within an hour returns it again, so delete it first (`daytona sandbox delete %s`) or pass a new --idempotency-key", options.ID, options.ID)
 	case "boot_timed_out":
 		return cerr.Wrap(cerr.ExitConflict, ErrCreateTimedOut, "sandbox did not finish booting before its create timeout (boot_timed_out)").
 			WithHint("check it with `daytona sandbox get %s`; delete it with `daytona sandbox delete %s`", options.ID, options.ID)
