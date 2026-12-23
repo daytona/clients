@@ -1319,6 +1319,34 @@ describe('a wake accepted without a version', () => {
     expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
   })
 
+  it('a versioned answer below a version the handle observed changes nothing', async () => {
+    const api = createHttpClient('http://api.invalid')
+    let answerWake: () => void = () => undefined
+    const wakeAnswered = new Promise<void>((resolve) => { answerWake = resolve })
+    jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
+      if (url.endsWith('/stop')) return { data: { id: 'sbx', status: 'stopping' }, headers: {} }
+      await wakeAnswered
+      return { data: { id: 'sbx', status: 'starting', version: 5, start_pending: true, start_timeout_at: TIMEOUT_AT }, headers: {} }
+    })
+    const startReads: unknown[] = []
+    jest.spyOn(api, 'get').mockImplementation(async (_url, config) => {
+      const wait = (config?.params as { wait?: string } | undefined)?.wait
+      if (wait === 'stopped') return read('stopped', { version: 6, start_pending: false })
+      startReads.push(wait)
+      throw createDaytonaError('gone', 404, 'NOT_FOUND', 'DAYTONA_API')
+    })
+    const sandbox = createSandbox({ ...detail, status: 'stopped' } as never, api)
+    const starting = sandbox.start({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    // The unversioned stop ends on a read at version 6 that shows no start pending.
+    await sandbox.stop({ timeoutSeconds: 10 })
+    expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
+    answerWake()
+    expect(await starting).toMatchObject({ statusCode: 404 })
+    expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
+    // The start's own wait still fences at the answer's version: unheld reads.
+    expect(startReads).toEqual([undefined])
+  })
+
   it.each([
     ['409', 409, 'SANDBOX_TRANSITION_IN_PROGRESS'],
     ['403', 403, 'FORBIDDEN'],

@@ -378,6 +378,8 @@ export class Sandbox {
   private stopSubmitted = 0
   /** The version of the latest accepted stop: a wake's answer older than it, or than `wakeVersion`, is a late one and changes nothing. */
   private stopVersion?: number
+  /** The highest version any observation showed: a wake's answer below it describes a start the handle has seen past. */
+  private seenVersion = 0
   /** The version of the observation that showed the pending start the handle carries, when one did. */
   private pendingSeenAt?: number
   private toolboxProxyUrlValue?: string
@@ -590,6 +592,7 @@ export class Sandbox {
     const info = typeof sandboxOrId === 'string' || !isSandboxInfo(sandboxOrId) ? undefined : sandboxOrId
     this.sandboxId = typeof sandboxOrId === 'string' ? sandboxOrId : isSandboxInfo(sandboxOrId) ? sandboxOrId.sandboxId : sandboxOrId.id
     this.observed = sandbox ? metadataFromSandbox(sandbox) : metadataFromInfo(info ?? { sandboxId: this.id })
+    this.noteSeen(this.observed.version)
     this.api = api
     this.apiKey = apiKey
     this.requestTimeout = init.requestTimeout
@@ -813,7 +816,10 @@ export class Sandbox {
     try {
       const sandbox = await this.api.get<api.Sandbox>(`/sandboxes/${strictUriEncode(this.id)}`, requestConfig).then((response) => response.data)
       assertSandboxResponse(sandbox)
-      if (fence !== undefined && typeof sandbox.version === 'number' && sandbox.version < fence) return metadataFromSandbox(sandbox)
+      if (fence !== undefined && typeof sandbox.version === 'number' && sandbox.version < fence) {
+        this.noteSeen(sandbox.version)
+        return metadataFromSandbox(sandbox)
+      }
       this.adoptRead(sandbox)
       return undefined
     } catch (error) {
@@ -839,6 +845,7 @@ export class Sandbox {
    */
   private adoptBatchItem(sandbox: SandboxDto): void {
     const fresh = metadataFromSandbox(sandbox)
+    this.noteSeen(fresh.version)
     const merged: Record<string, unknown> = { ...this.observed }
     for (const [key, value] of Object.entries(fresh)) {
       if (key === 'labels') continue
@@ -892,6 +899,7 @@ export class Sandbox {
   /** Take a validated full read's fields (a refresh). */
   private adoptRead(sandbox: SandboxDto): void {
     const observed = metadataFromSandbox(sandbox)
+    this.noteSeen(observed.version)
     const predates = this.predatesWake(observed.version)
     const wake = predates
       ? { startPending: this.observed.startPending, startTimeoutAt: this.observed.startTimeoutAt, lastError: this.observed.lastError }
@@ -907,6 +915,10 @@ export class Sandbox {
     }
     if (!predates) this.notePendingSeen(observed.version)
     this.refreshToolbox(sandbox)
+  }
+
+  private noteSeen(version: number | undefined): void {
+    if (typeof version === 'number' && version > this.seenVersion) this.seenVersion = version
   }
 
   private notePendingSeen(version: number | undefined): void {
@@ -1044,6 +1056,7 @@ export class Sandbox {
           // The observation's error message, verbatim: none means the sandbox
           // has none, so it clears the handle's.
           this.observed.error = outcome.reason
+          this.noteSeen(outcome.version)
           if (this.predatesWake(outcome.version)) return
           // A frame carries the wake fields only when the server sends them; a
           // started sandbox has no start pending, whatever the frame says.
@@ -1086,8 +1099,8 @@ export class Sandbox {
    * POST a start, resume or restart, with `{ queue_timeout_seconds }` only
    * when the caller passed it, and take what the answer says about the wake.
    * An answer that breaks `expected` throws before the handle takes any of it;
-   * one versioned below the latest wake or stop the handle accepted (a late
-   * answer) leaves the handle's wake fields alone, as does an unversioned
+   * one versioned below the latest wake or stop the handle accepted, or below
+   * the latest version it observed (a late answer), leaves the handle's wake fields alone, as does an unversioned
    * one to a wake sent before the handle's latest accepted stop.
    */
   private async postWake(verb: 'start' | 'resume' | 'restart', queueTimeoutSeconds: number | undefined, expected?: ResponseFields): Promise<{ readonly data: unknown; readonly accepted: WakeAccepted }> {
@@ -1100,7 +1113,10 @@ export class Sandbox {
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     if (expected !== undefined) checkResponse(r.data, expected, verb)
     const accepted = wakeAccepted(r.data)
-    if (accepted.version !== undefined && accepted.version >= Math.max(this.wakeVersion ?? -1, this.stopVersion ?? -1)) {
+    // Below a version the handle has observed, the answer is a late one
+    // too: the handle has seen what became of that start (the wait still
+    // fences at its version).
+    if (accepted.version !== undefined && accepted.version >= Math.max(this.wakeVersion ?? -1, this.stopVersion ?? -1, this.seenVersion)) {
       // A wake the server versioned clears the last one's outcome.
       this.wakeGeneration++
       this.wakeVersion = accepted.version
