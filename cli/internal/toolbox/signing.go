@@ -124,8 +124,10 @@ var localNamesFollowWindows = runtime.GOOS == "windows"
 // one plain file name on this machine, so joining it to a local directory
 // stays in that directory. Refused everywhere: an empty name, `.`, `..`, and
 // names holding `/` or NUL. Refused on Windows too: names holding `\` or `:`
-// (separators, drive and UNC forms, alternate data streams) and names made
-// only of dots and spaces, which Windows reads as `.` or `..`.
+// (separators, drive and UNC forms, alternate data streams) or a character
+// Windows does not allow in names (`* ? " < > |`), names made only of dots
+// and spaces, which Windows reads as `.` or `..`, and reserved device names
+// (`CON`, `NUL`, `COM1`, ..., with or without an extension).
 func LocalFileName(name string) (string, error) {
 	if PlainLocalName(name, localNamesFollowWindows) {
 		return name, nil
@@ -141,9 +143,23 @@ func PlainLocalName(name string, windows bool) bool {
 		return false
 	}
 	if windows {
-		return !strings.ContainsAny(name, `\:`) && strings.TrimRight(name, ". ") != ""
+		return !strings.ContainsAny(name, `\:*?"<>|`) && strings.TrimRight(name, ". ") != "" && !windowsDeviceName(name)
 	}
 	return true
+}
+
+// windowsDeviceName reports whether name is a reserved device name, which
+// Windows opens as the device in every directory: the part before the first
+// dot, without trailing spaces, is one of them in any case.
+func windowsDeviceName(name string) bool {
+	stem, _, _ := strings.Cut(name, ".")
+	switch strings.ToUpper(strings.TrimRight(stem, " ")) {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+		"COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "COM¹", "COM²", "COM³",
+		"LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9", "LPT¹", "LPT²", "LPT³":
+		return true
+	}
+	return false
 }
 
 // decodeSignedFileURLPayload checks the sign response at runtime the way the

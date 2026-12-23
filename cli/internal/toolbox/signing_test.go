@@ -47,9 +47,9 @@ func TestSingleFileLocalDestination_volumeRootAndBackslashFollowThePlatform(t *t
 }
 
 func TestPlainLocalName(t *testing.T) {
-	plain := []string{"report.txt", ".env", "a b", "x..y", "...txt", "-n", "x'y;#.txt"}
+	plain := []string{"report.txt", ".env", "a b", "x..y", "...txt", "-n", "x'y;#.txt", "console.log", "com10", "nul-x.txt", "lpt"}
 	refused := []string{"", ".", "..", "a/b", "/", "a\x00b"}
-	pathsOnWindows := []string{`q3\..\..\.git\hooks\pre-commit`, `C:x`, `C:\x`, `\\host\share\x`, `x.txt:stream`, `\x`, "...", ".. ", " ", ". ."}
+	pathsOnWindows := []string{`q3\..\..\.git\hooks\pre-commit`, `C:x`, `C:\x`, `\\host\share\x`, `x.txt:stream`, `\x`, "...", ".. ", " ", ". .", "a*b", "a?b", `a"b`, "a<b", "a>b", "a|b", "CON", "nul.txt", "Com1.tar.gz", "lpt¹", "aux .log", "conin$"}
 	for _, name := range plain {
 		assert.True(t, PlainLocalName(name, false), "%q on POSIX", name)
 		assert.True(t, PlainLocalName(name, true), "%q on Windows", name)
