@@ -1,0 +1,40 @@
+cli/cmd/mgmt_ctx_test.go
+  s_48bd12deab9042::t_dea5f3a086a86f 249-255
+cli/cmd/sandbox_create_helpers.go
+  s_48bd12deab9042::t_687d3740d1fd67 103-111,255-268,271-295,299-301
+  s_48bd12deab9042::t_064f89d5235789 302
+cli/cmd/sandbox_create_macos_test.go
+  s_48bd12deab9042::t_e74260cb926d5f 51-55
+cli/cmd/sandbox_passthrough_domains_test.go
+  s_48bd12deab9042::t_22cb759d35894e 9-10,57-96
+cli/cmd/sandbox_create_macos.go
+  s_48bd12deab9042::t_faf6c54fef6a1d 10,73-74
+  s_48bd12deab9042::t_ad0c50003568c8 75
+cli/cmd/sandbox_settings.go
+  s_48bd12deab9042::t_687d3740d1fd67 460-465
+cli/cmd/reservation_create.go
+  s_48bd12deab9042::t_dea5f3a086a86f 217-218
+cli/cmd/reservation_create_test.go
+  s_48bd12deab9042::t_dea5f3a086a86f 184-186,194-197,199-200
+  s_48bd12deab9042::t_47d14802fcf616 198
+cli/README.md
+  s_48bd12deab9042::t_543e7d5ac44913 1556-1558
+  s_48bd12deab9042::t_0ff8430c51c46f 572-574,576
+  s_48bd12deab9042::t_c18556c21671cc 1562-1563
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "99d8733fdf2fbffd8f9835ede17cd50795bd5d59",
+  "prompts": {},
+  "sessions": {
+    "s_48bd12deab9042": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c3977e4ffeggn82prCBCS8yX",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
