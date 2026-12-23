@@ -201,7 +201,7 @@ func TestSandboxCreateGpu_helpIsPublicAndComplete(t *testing.T) {
 	text := squashSpaces(help)
 	for _, line := range []string{
 		"daytona sandbox create-gpu <image> [flags]",
-		"--gpu-type TYPE GPU type, or several in order of preference (repeatable or comma-separated): gb10 (a whole NVIDIA DGX Spark), h100, or any other type name (default: the platform's default type)",
+		"--gpu-type TYPE GPU type, or several in order of preference (repeatable or comma-separated): gb10 (a whole NVIDIA DGX Spark), h100, t4, or any other type name (default: the platform's default type)",
 		"--gpu-count N number of GPUs, each a whole card no other sandbox uses (gb10 takes 1) (default 1)",
 		"--on-lifecycle-timeout ACTION action when --lifecycle-timeout elapses: delete (a GPU sandbox is never persistent)",
 		"--on-idle-timeout ACTION action when --idle-timeout elapses: delete (a GPU sandbox is never persistent)",

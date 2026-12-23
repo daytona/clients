@@ -102,6 +102,7 @@ def test_the_gpu_type_enum_keeps_the_contract_values() -> None:
     assert [member.value for member in GpuType if member.name != "UNKNOWN_DEFAULT_OPEN_API"] == [
         "gb10",
         "h100",
+        "t4",
     ]
 
 

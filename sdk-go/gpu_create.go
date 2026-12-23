@@ -20,6 +20,8 @@ const (
 	GPUTypeGB10 GPUType = "gb10"
 	// GPUTypeH100 is an NVIDIA H100.
 	GPUTypeH100 GPUType = "h100"
+	// GPUTypeT4 is an NVIDIA T4.
+	GPUTypeT4 GPUType = "t4"
 )
 
 // CreateGPUOptions configures a GPU sandbox. Zero fields use platform
