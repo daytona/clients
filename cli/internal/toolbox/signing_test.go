@@ -9,6 +9,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
@@ -21,10 +23,9 @@ import (
 )
 
 func TestSingleFileLocalDestination_treatsTrailingSlashAsDirectoryIntent(t *testing.T) {
-	got := SingleFileLocalDestination("/tmp/newdir/", "/remote/demo.txt")
-	if got != "/tmp/newdir/demo.txt" {
-		t.Fatalf("got %q", got)
-	}
+	got, err := SingleFileLocalDestination("/tmp/newdir/", "/remote/demo.txt")
+	require.NoError(t, err)
+	require.Equal(t, filepath.Join("/tmp/newdir", "demo.txt"), got)
 }
 
 // Directory intent follows the platform's separators only: on Windows `C:\`
@@ -32,12 +33,53 @@ func TestSingleFileLocalDestination_treatsTrailingSlashAsDirectoryIntent(t *test
 // trailing backslash is part of the file name, so `/tmp/name\` is the
 // requested file, not a directory.
 func TestSingleFileLocalDestination_volumeRootAndBackslashFollowThePlatform(t *testing.T) {
+	destination := func(rawPath string) string {
+		got, err := SingleFileLocalDestination(rawPath, "/remote/demo.txt")
+		require.NoError(t, err)
+		return got
+	}
 	if runtime.GOOS == "windows" {
-		require.Equal(t, `C:\demo.txt`, SingleFileLocalDestination(`C:\`, "/remote/demo.txt"))
+		require.Equal(t, `C:\demo.txt`, destination(`C:\`))
 		return
 	}
-	require.Equal(t, `/tmp/name\`, SingleFileLocalDestination(`/tmp/name\`, "/remote/demo.txt"))
-	require.Equal(t, `C:\`, SingleFileLocalDestination(`C:\`, "/remote/demo.txt"))
+	require.Equal(t, `/tmp/name\`, destination(`/tmp/name\`))
+	require.Equal(t, `C:\`, destination(`C:\`))
+}
+
+func TestPlainLocalName(t *testing.T) {
+	plain := []string{"report.txt", ".env", "a b", "x..y", "...txt", "-n", "x'y;#.txt"}
+	refused := []string{"", ".", "..", "a/b", "/", "a\x00b"}
+	pathsOnWindows := []string{`q3\..\..\.git\hooks\pre-commit`, `C:x`, `C:\x`, `\\host\share\x`, `x.txt:stream`, `\x`, "...", ".. ", " ", ". ."}
+	for _, name := range plain {
+		assert.True(t, PlainLocalName(name, false), "%q on POSIX", name)
+		assert.True(t, PlainLocalName(name, true), "%q on Windows", name)
+	}
+	for _, name := range refused {
+		assert.False(t, PlainLocalName(name, false), "%q on POSIX", name)
+		assert.False(t, PlainLocalName(name, true), "%q on Windows", name)
+	}
+	for _, name := range pathsOnWindows {
+		assert.True(t, PlainLocalName(name, false), "%q on POSIX", name)
+		assert.False(t, PlainLocalName(name, true), "%q on Windows", name)
+	}
+}
+
+func TestSingleFileLocalDestination_refusesWindowsPathNamesUnderWindowsRules(t *testing.T) {
+	saved := localNamesFollowWindows
+	localNamesFollowWindows = true
+	t.Cleanup(func() { localNamesFollowWindows = saved })
+	dir := t.TempDir()
+	for _, name := range []string{`q3\..\..\.git\hooks\pre-commit`, `C:x`, `x:stream`, `..`} {
+		_, err := SingleFileLocalDestination(dir+string(os.PathSeparator), "/remote/"+name)
+		require.Error(t, err, name)
+		assert.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+		assert.Contains(t, err.Error(), "not a plain local file name")
+	}
+	// An explicit local file name does not use the remote name.
+	explicit := dir + string(os.PathSeparator) + "out.txt"
+	got, err := SingleFileLocalDestination(explicit, `/remote/q3\..\x`)
+	require.NoError(t, err)
+	assert.Equal(t, explicit, got)
 }
 
 func TestSignFileURL_rejectsInvalidPayloadShapes(t *testing.T) {

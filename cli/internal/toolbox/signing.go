@@ -12,6 +12,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 
@@ -91,17 +92,58 @@ func SignFileURL(ctx context.Context, apiClient *api.Client, detailClass, sandbo
 	return decodeSignedFileURLPayload(raw, apiClient.ConfiguredURL)
 }
 
-func SingleFileLocalDestination(rawPath, remotePath string) string {
-	if targetDir, ok := localDirectoryIntent(rawPath); ok {
-		if isWindowsVolumeRootDir(targetDir) {
-			return targetDir + path.Base(remotePath)
+// SingleFileLocalDestination is the local path a one-file download of
+// remotePath writes: rawPath itself, or, when rawPath names a directory, the
+// remote file's name inside it. That name must be one plain local file name
+// (LocalFileName); otherwise nothing is written and the error asks for an
+// explicit local name.
+func SingleFileLocalDestination(rawPath, remotePath string) (string, error) {
+	targetDir, ok := localDirectoryIntent(rawPath)
+	if !ok {
+		info, err := os.Stat(rawPath)
+		if err != nil || !info.IsDir() {
+			return rawPath, nil
 		}
-		return filepath.Join(targetDir, path.Base(remotePath))
+		targetDir = rawPath
 	}
-	if info, err := os.Stat(rawPath); err == nil && info.IsDir() {
-		return filepath.Join(rawPath, path.Base(remotePath))
+	name, err := LocalFileName(path.Base(remotePath))
+	if err != nil {
+		return "", err
 	}
-	return rawPath
+	if isWindowsVolumeRootDir(targetDir) {
+		return targetDir + name, nil
+	}
+	return filepath.Join(targetDir, name), nil
+}
+
+// localNamesFollowWindows selects the Windows rules in LocalFileName; tests
+// set it to check them on every platform.
+var localNamesFollowWindows = runtime.GOOS == "windows"
+
+// LocalFileName returns name, the last element of a sandbox path, when it is
+// one plain file name on this machine, so joining it to a local directory
+// stays in that directory. Refused everywhere: an empty name, `.`, `..`, and
+// names holding `/` or NUL. Refused on Windows too: names holding `\` or `:`
+// (separators, drive and UNC forms, alternate data streams) and names made
+// only of dots and spaces, which Windows reads as `.` or `..`.
+func LocalFileName(name string) (string, error) {
+	if PlainLocalName(name, localNamesFollowWindows) {
+		return name, nil
+	}
+	return "", cerr.Usage("sandbox file name %q is not a plain local file name", name).
+		WithHint("name the local file or directory in the destination instead of copying into a directory")
+}
+
+// PlainLocalName reports whether name is one plain local file name under
+// LocalFileName's rules, the Windows rules when windows is set.
+func PlainLocalName(name string, windows bool) bool {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
+		return false
+	}
+	if windows {
+		return !strings.ContainsAny(name, `\:`) && strings.TrimRight(name, ". ") != ""
+	}
+	return true
 }
 
 // decodeSignedFileURLPayload checks the sign response at runtime the way the
