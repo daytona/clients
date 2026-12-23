@@ -21,8 +21,8 @@ import (
 // Stop also cancels a pending start, resume or restart (StartPending): the
 // sandbox returns to rest (stopped, or paused for a resume) with its data
 // kept. A stop that cancels a resume no runner took leaves the sandbox
-// paused: the API answers paused, and Stop returns at once with State paused
-// rather than waiting for stopped. Closing the connection, cancelling the
+// paused: the API answers paused, and Stop waits for paused instead of
+// stopped. Closing the connection, cancelling the
 // context or a wait running out never cancels anything on the server.
 // QueueTimeout is refused with ErrBadRequest.
 func (s *Sandbox) Stop(ctx context.Context, opts *LifecycleWaitOptions) error {
@@ -286,8 +286,8 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	var wakes uint64
 	if transition.action == "stop" {
 		var paused bool
-		if paused, wakes = s.stopLeftPaused(accepted); paused {
-			return nil
+		if paused, wakes = s.stopAccepted(accepted); paused {
+			w.states = []SandboxState{SandboxStatePaused}
 		}
 	}
 	if transition.action == "resume" {

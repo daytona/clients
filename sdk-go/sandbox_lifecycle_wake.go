@@ -55,12 +55,12 @@ func (s *Sandbox) submitWake(
 	return body, retryTime, nil
 }
 
-// stopLeftPaused records an accepted stop, which cancels any pending start,
+// stopAccepted records an accepted stop, which cancels any pending start,
 // and reports whether its answer says the sandbox is paused: a stop that
-// cancelled a resume no runner took leaves it there, so there is no stopped
-// to wait for. wakes is the handle's wake count at the stop, for
-// clearPendingStart.
-func (s *Sandbox) stopLeftPaused(body []byte) (paused bool, wakes uint64) {
+// cancelled a resume no runner took leaves it there, so the stop waits for
+// paused instead of stopped. wakes is the handle's wake count at the stop,
+// for clearPendingStart.
+func (s *Sandbox) stopAccepted(body []byte) (paused bool, wakes uint64) {
 	var accepted struct {
 		Status string `json:"status"`
 	}
@@ -68,9 +68,6 @@ func (s *Sandbox) stopLeftPaused(body []byte) (paused bool, wakes uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
-	if paused {
-		s.info.State, s.info.RawState = sandboxState("paused"), "paused"
-	}
 	return paused, s.wakes
 }
 

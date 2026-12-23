@@ -78,31 +78,36 @@ func TestWake_whenTheMacOSReadAfterTheTargetIsFenced_judgesItByTheWakeRule(t *te
 	}
 }
 
-func TestStop_whenItCancelsAPendingResume_returnsPausedAtOnce(t *testing.T) {
-	for _, wait := range []time.Duration{time.Minute, NoWait} {
-		t.Run(wait.String(), func(t *testing.T) {
-			// Given a handle with a pending resume, and a stop the API answers
-			// with the sandbox paused again.
+func TestStop_whenItCancelsAPendingResume_waitsForPaused(t *testing.T) {
+	for name, wait := range map[string]time.Duration{"wait": time.Minute, "no wait": NoWait} {
+		t.Run(name, func(t *testing.T) {
+			// Given a handle with a pending resume, a stop the API answers
+			// with the sandbox paused again, and reads that show it paused.
 			fake := newFakeServer(t, map[string]http.HandlerFunc{
 				"POST /sandboxes/sbx/stop": func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Type", "application/json")
 					w.WriteHeader(http.StatusAccepted)
 					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"id": "sbx", "status": "paused"}))
 				},
+				"GET /sandboxes/sbx": jsonHandler(t, wakeDetail("paused", 7, map[string]any{"start_pending": false})),
 			})
 			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
 			require.NoError(t, err)
 			sandbox.info.StartPending, sandbox.info.StartTimeoutAt = true, time.Now().Add(time.Hour)
 			// When
 			err = sandbox.Stop(t.Context(), &LifecycleWaitOptions{Timeout: wait})
-			// Then it did not wait for stopped.
+			// Then it waited for paused, not stopped (NoWait reads nothing).
 			require.NoError(t, err)
-			require.Len(t, fake.requests(), 1)
-			require.Equal(t, SandboxStatePaused, sandbox.State())
 			info := sandbox.Info()
-			require.Equal(t, "paused", info.RawState)
 			require.False(t, info.StartPending)
 			require.True(t, info.StartTimeoutAt.IsZero())
+			if wait == NoWait {
+				require.Len(t, fake.requests(), 1)
+				return
+			}
+			require.Len(t, fake.requests(), 2)
+			require.Equal(t, SandboxStatePaused, sandbox.State())
+			require.Equal(t, "paused", info.RawState)
 		})
 	}
 }
