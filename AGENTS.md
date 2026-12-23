@@ -944,14 +944,23 @@ TypeScript tool).
   base64; the page that crosses it is not kept or written) with
   `PayloadTooLargeError` / `ErrPayloadTooLarge` (413, `PAYLOAD_TOO_LARGE`,
   `SDK`; the CLI exit 1, `*ProcessLogTooLongError`, with a hint naming the
-  cursor to resume from), never returning part of the output as complete. A
-  timed-out run's snapshot keeps its eight-page limit. Go's streaming runs
-  (`followResuming`, with writers or callbacks) apply the same bound once the
-  process has ended (a stream state event, or `RunCode`'s wait): a resume to
-  a position an earlier request opened from ends the follow, and past 4,096
-  requests, 4,096,000 events or 256 MiB of frame data it returns
-  `ErrPayloadTooLarge`. The CLI does not resume a dropped stream of a process
-  its create reported ended; it reads the rest by pages.
+  cursor to resume from). Python and TypeScript return no output with the
+  error; Go returns the frames read before the page that crossed the ceiling
+  with `Reason` unknown, so the partial output is never reported as a
+  complete run. A timed-out run's snapshot keeps its eight-page limit. Go's
+  streaming runs (`followResuming`, with writers or callbacks) are bounded
+  once the process is known to have ended (a stream state event, or
+  `RunCode`'s wait): the follow, resumes included, gets
+  `followAfterEndGrace` (10 s) to reach eof, then the request in progress is
+  cancelled and the rest is read by pages from the last cursor with the same
+  ceiling; events after the end count toward 4,096,000 events and 256 MiB of
+  frame data. A Go stream that never reports the end (`Exec` with writers
+  runs no concurrent wait) is a running process and stays bounded only by the
+  run's `Timeout`. The CLI's follow (`followResuming`) does the same after the
+  create or a stream state event reports the end, except that a drop after
+  the end is not resumed at all; its paged read (`finishProcessLogs`) skips
+  the byte ceiling for `StreamProcessOptions.Transfer` (the archive stream of
+  `sandbox cp`), keeping the page ceiling and the repeated-cursor stop.
 - **Blocking runs refuse `stdin="open"`**; `start()` / `session.start()` send
   `keep_logs` `on_exit_ttl` when none is given; an execution timeout of `0` is
   omitted (no deadline); PTYs get `TERM=xterm-256color` unless `env` sets it.
