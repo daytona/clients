@@ -158,12 +158,24 @@ func (s *Sandbox) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	return s.takeRead(observation, true)
+}
+
+// takeRead records a read of the sandbox on the handle: its toolbox URL,
+// and, with state, everything else it shows.
+func (s *Sandbox) takeRead(observation sandboxObservation, state bool) error {
 	endpoint, err := scopedToolboxURL(observation.toolboxURL, s.id, "")
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !state {
+		if !s.explicitToolboxURL && endpoint != "" {
+			s.toolboxURL = endpoint
+		}
+		return nil
+	}
 	before := s.info
 	s.replaceInfo(observation.info)
 	if s.staleWakeFields(observation.wake) {

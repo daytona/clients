@@ -207,8 +207,12 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     (`ErrSandboxStartFailed`, the answer after a reboot that failed) is
     checked with one read of the sandbox: a state other than started (a
     reboot that failed leaves it error) returns `*SandboxTerminalStateError`
-    with the sandbox's reason, else the toolbox's error is returned. Any other
-    failure returns at once.
+    with the sandbox's reason, else the toolbox's error is returned. A read
+    older than the version the restart's answer reported (or than one the
+    handle already took) is from before the reboot and is no answer: the
+    handle keeps its state, the toolbox is asked again at the usual pace
+    within the budget, and a timeout then wraps the toolbox's answer. Any
+    other failure returns at once.
   - A waiting call refuses an answer without a `status` string with
     `ErrBadRequest` (source SDK): it does not say which restart was accepted.
     With `NoWait` the answer is not read.

@@ -797,6 +797,49 @@ func TestRestartInPlace_whenTheAPIStillRunsIt_returnsTheToolboxError(t *testing.
 	}
 }
 
+// staleInPlaceServer accepts a reboot at version 4 and reads the sandbox at
+// version 2, from before it; its probes answer probes in turn.
+func staleInPlaceServer(t *testing.T, probes ...int) *fakeServer {
+	t.Helper()
+	stale := sandboxFixture("sbx")
+	stale["status"], stale["version"] = "booting", 2
+	return inPlaceServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]any{"id": "sbx", "status": "running", "version": 4}),
+		"GET /sandboxes/sbx":          jsonHandler(t, stale),
+	}, probes...)
+}
+
+func TestRestartInPlace_whenTheReadPredatesTheFence_probesAgain(t *testing.T) {
+	// Given a probe answered SANDBOX_NOT_RUNNING, a read from before the
+	// reboot, and a toolbox that then answers.
+	fake := staleInPlaceServer(t, http.StatusConflict, http.StatusOK)
+	sandbox := dockerVolumeSandbox(t, fake)
+	before := sandbox.State()
+	// When
+	err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: 30 * time.Second})
+	// Then the stale read decided nothing and was not taken: the toolbox
+	// was probed again.
+	require.NoError(t, err)
+	require.Equal(t, before, sandbox.State())
+	require.Equal(t, []string{"POST /sandboxes/sbx/restart", "GET /version", "GET /sandboxes/sbx", "GET /version"}, requestLines(fake))
+}
+
+func TestRestartInPlace_whenReadsKeepPredatingTheFence_timesOutWithTheProbeError(t *testing.T) {
+	// Given probes answered SANDBOX_NOT_RUNNING and reads from before the
+	// reboot.
+	fake := staleInPlaceServer(t, http.StatusConflict)
+	sandbox := dockerVolumeSandbox(t, fake)
+	before := sandbox.State()
+	// When
+	err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: time.Second})
+	// Then the budget runs out with the probe's answer as its cause.
+	require.ErrorIs(t, err, ErrRequestTimeout)
+	require.ErrorIs(t, err, ErrSandboxNotRunning)
+	var terminal *SandboxTerminalStateError
+	require.NotErrorAs(t, err, &terminal)
+	require.Equal(t, before, sandbox.State())
+}
+
 func TestRestartInPlace_whenTheToolboxRefuses_returnsAtOnce(t *testing.T) {
 	fake := inPlaceServer(t, nil, http.StatusNotFound)
 	sandbox := dockerVolumeSandbox(t, fake)

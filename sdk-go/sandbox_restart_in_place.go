@@ -47,7 +47,7 @@ func (s *Sandbox) awaitRebootedToolbox(ctx context.Context, w *sandboxWait) erro
 	known := s.toolboxURL != ""
 	s.mu.RUnlock()
 	if !known {
-		if err := s.refreshWithin(ctx, w); err != nil {
+		if _, err := s.refreshWithin(ctx, w); err != nil {
 			return err
 		}
 	}
@@ -72,12 +72,20 @@ func (s *Sandbox) awaitRebootedToolbox(ctx context.Context, w *sandboxWait) erro
 		if err == nil {
 			return nil
 		}
-		if final := s.probeFailed(ctx, w, err); final != nil {
+		stale, final := s.probeFailed(ctx, w, err)
+		if final != nil {
 			return final
 		}
-		pause, retryable := retry.next(ctx, err)
-		if !retryable {
-			return err
+		var pause time.Duration
+		if stale {
+			// The read said nothing about the reboot: probe again, and let a
+			// timeout carry the probe's answer.
+			retry.lastErr = err
+		} else {
+			var retryable bool
+			if pause, retryable = retry.next(ctx, err); !retryable {
+				return err
+			}
 		}
 		// Never sooner than the probe spacing, whatever the backoff.
 		pause = max(pause, restartProbeInterval-time.Since(probeStarted))
@@ -94,37 +102,61 @@ func (s *Sandbox) awaitRebootedToolbox(ctx context.Context, w *sandboxWait) erro
 // answers that the sandbox is not running, or that it failed to start (the
 // answer after a reboot that failed): one read of the sandbox decides between
 // a reboot that failed and the toolbox's own error; and a probe the wait's
-// deadline cut. Nil leaves the failure to the retry policy.
-func (s *Sandbox) probeFailed(ctx context.Context, w *sandboxWait, err error) error {
+// deadline cut. Nil leaves the failure to the retry policy; stale reports a
+// read from before the reboot, which decides nothing, so the toolbox is
+// probed again.
+func (s *Sandbox) probeFailed(ctx context.Context, w *sandboxWait, err error) (stale bool, final error) {
 	if errors.Is(err, ErrSandboxNotRunning) || errors.Is(err, ErrSandboxStartFailed) {
-		if refreshErr := s.refreshWithin(ctx, w); refreshErr != nil {
-			return refreshErr
+		old, refreshErr := s.refreshWithin(ctx, w)
+		switch {
+		case refreshErr != nil:
+			return false, refreshErr
+		case old:
+			return true, nil
 		}
 		if info := s.Info(); info.State != SandboxStateStarted {
-			return w.terminalError(stateObservation{State: info.State, RawState: info.RawState, Reason: info.Error})
+			observed := stateObservation{State: info.State, RawState: info.RawState, Reason: info.Error}
+			return false, w.terminalError(observed)
 		}
-		return err
+		return false, err
 	}
 	spent := !w.deadline.IsZero() && !time.Now().Before(w.deadline)
 	if ctx.Err() == nil && errors.Is(err, ErrClientTimeout) && spent {
-		return w.probeExpired(ctx, err)
+		return false, w.probeExpired(ctx, err)
 	}
-	return nil
+	return false, nil
 }
 
-// refreshWithin reads the sandbox once, bounded by the wait's deadline.
-func (s *Sandbox) refreshWithin(ctx context.Context, w *sandboxWait) error {
+// refreshWithin reads the sandbox once, bounded by the wait's deadline. A
+// read older than the restart's fence, or than a version the handle already
+// took, is stale: the handle takes only its toolbox URL, not the older state.
+func (s *Sandbox) refreshWithin(ctx context.Context, w *sandboxWait) (stale bool, err error) {
 	readCtx := ctx
 	if !w.deadline.IsZero() {
 		var cancel context.CancelFunc
 		readCtx, cancel = context.WithDeadline(ctx, w.deadline)
 		defer cancel()
 	}
-	err := s.Refresh(readCtx)
-	if err != nil && ctx.Err() == nil && readCtx.Err() != nil {
-		return w.probeExpired(ctx, err)
+	observation, err := s.client.getSandbox(readCtx, s.id)
+	if err != nil {
+		if ctx.Err() == nil && readCtx.Err() != nil {
+			return false, w.probeExpired(ctx, err)
+		}
+		return false, err
 	}
-	return err
+	stale = observation.wake.versionKnown && s.olderThanTaken(observation.wake.version, w)
+	return stale, s.takeRead(observation, !stale)
+}
+
+// olderThanTaken reports whether a read at version predates the restart's
+// fence or a version whose wake fields the handle took.
+func (s *Sandbox) olderThanTaken(version int64, w *sandboxWait) bool {
+	if w.wake != nil && version < w.wake.version {
+		return true
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.observedVersionKnown && version < s.observedVersion
 }
 
 // probeExpired is the error of an in-place restart whose deadline passed:
