@@ -438,11 +438,11 @@ export class Daytona implements AsyncDisposable {
       const dotenvFile = findDotenvFileDefiningEndpoint()
       if (dotenvFile) {
         throw new DaytonaInvalidArgumentError(
-          `The Daytona API endpoint is ambiguous: the dotenv file \`${dotenvFile}\` names` +
-            ` DAYTONA_API_URL or DAYTONA_SERVER_URL where a dotenv loader can read it as an assignment,` +
-            ` and that variable is present in the process environment, so the endpoint cannot be` +
-            ` attributed to you. Pass \`apiUrl\` to the Daytona constructor to say which endpoint you` +
-            ` mean, or remove the variable name from \`${dotenvFile}\`.`,
+          `The Daytona API endpoint is ambiguous: a dotenv loader may read the file \`${dotenvFile}\`` +
+            ` as setting DAYTONA_API_URL or DAYTONA_SERVER_URL, and an endpoint variable is present in` +
+            ` the process environment, so the endpoint cannot be attributed to you. Pass \`apiUrl\` to` +
+            ` the Daytona constructor to say which endpoint you mean, or remove those variable names` +
+            ` from \`${dotenvFile}\`.`,
         )
       }
     }
