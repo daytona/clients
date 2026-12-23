@@ -1830,15 +1830,21 @@ from the start) cannot be decoded: it is left out of `results` and reported
 with a `RuntimeWarning`. When the sandbox no longer holds the start of the
 log, the outputs after the lost part are kept.
 
-The first run of a language in a sandbox starts its kernel and installs it when
-the image does not ship it, which adds a few seconds: Python installs
-`ipykernel` from PyPI (`pypi.org`, `files.pythonhosted.org`) unless the image's
-Python already has it and its `venv` module, and TypeScript / JavaScript download Deno from
-`dl.deno.land` unless `deno` is on the image's `PATH`. A sandbox whose network
-policy blocks those hosts needs an image that ships the kernel, or those
-domains in `allow_domains`. When the kernel cannot be installed or started,
-the code does not run and `run_code()` raises `KernelUnavailableError` with the
-sandbox's setup diagnostic:
+The first run of a language in a sandbox starts its kernel, which adds a second
+or two and needs no network access: the platform provides `ipykernel` and Deno
+in Linux sandboxes. What remains for the image:
+
+- Python code needs Python in the image.
+- TypeScript and JavaScript on a musl-based image (such as Alpine) need `deno`
+  on the image's `PATH`; the platform's Deno needs glibc.
+- A Python other than CPython 3.9 to 3.14 (3.11 to 3.13 on musl) installs
+  `ipykernel` from PyPI (`pypi.org`, `files.pythonhosted.org`) on its first
+  run, so a sandbox whose network policy blocks those hosts needs those domains
+  in `allow_domains`.
+
+When the kernel cannot be installed or started, the code does not run and
+`run_code()` raises `KernelUnavailableError` with the sandbox's setup
+diagnostic:
 
 ```python
 from daytona.v2 import KernelUnavailableError

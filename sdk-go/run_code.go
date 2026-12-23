@@ -100,14 +100,13 @@ type RunCodeOptions struct {
 // and an explicit context whose kernel exited returns ErrSessionEnded (410)
 // until it is deleted and created again.
 //
-// The first run of a language starts its kernel and installs it when the image
-// does not ship it: Python installs ipykernel from PyPI (pypi.org,
-// files.pythonhosted.org) unless the image's Python has it and its venv module;
-// TypeScript and JavaScript download Deno from dl.deno.land unless deno is on
-// the image's PATH.
-// That run takes a few seconds longer, and a network policy blocking those hosts
-// prevents the install: allow them or use an image that ships the kernel. When
-// the sandbox ends the run before the code reaches a kernel (most often a kernel
+// The first run of a language starts its kernel, which takes a second or two
+// longer and needs no network access: the platform provides ipykernel and Deno
+// in Linux sandboxes. Python code needs Python in the image, and TypeScript and
+// JavaScript on a musl-based image (such as Alpine) need deno on the image's
+// PATH. A Python other than CPython 3.9 to 3.14 (3.11 to 3.13 on musl) installs
+// ipykernel from PyPI (pypi.org, files.pythonhosted.org) on its first run,
+// which a network policy must allow. When the sandbox ends the run before the code reaches a kernel (most often a kernel
 // that could not be installed or started), RunCode returns ErrKernelUnavailable
 // (source SDK) carrying the sandbox's setup diagnostic, alongside the partial
 // result with ProcessReasonFailed. A run that waited behind another run in an
