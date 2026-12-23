@@ -31,16 +31,7 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 	if opts != nil {
 		options = *opts
 	}
-	if options.AutoRenew != nil && options.Reservation != "new" {
-		return nil, badRequest("AutoRenew requires Reservation new")
-	}
-	if options.Model != "" && options.Reservation != "new" {
-		return nil, badRequest("Model requires Reservation new")
-	}
-	if !utf8.ValidString(options.Model) {
-		return nil, badRequest("Model must be valid UTF-8")
-	}
-	if err := checkCACertificates(options.CACertificates); err != nil {
+	if err := checkMacOSPurchase(options); err != nil {
 		return nil, err
 	}
 	prepared, err := prepareCreateCommon(CreateFromSnapshotOptions{
@@ -78,6 +69,21 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 		prepared.body.CACertificates = &certificates
 	}
 	return c.submitCreate(ctx, prepared)
+}
+
+// checkMacOSPurchase refuses the purchase options a macOS create takes only
+// with Reservation "new", and CA certificates outside the contract's bounds.
+func checkMacOSPurchase(options CreateMacOSOptions) error {
+	if options.AutoRenew != nil && options.Reservation != "new" {
+		return badRequest("AutoRenew requires Reservation new")
+	}
+	if options.Model != "" && options.Reservation != "new" {
+		return badRequest("Model requires Reservation new")
+	}
+	if !utf8.ValidString(options.Model) {
+		return badRequest("Model must be valid UTF-8")
+	}
+	return checkCACertificates(options.CACertificates)
 }
 
 // checkCACertificates holds the list to the contract's bounds (at most 4

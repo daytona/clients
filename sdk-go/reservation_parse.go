@@ -52,6 +52,18 @@ func parseReservation(raw JSONValue) (*MacReservation, error) {
 	return reservation, nil
 }
 
+// parseReservationRenewal reads the optional renewal settings: whether an
+// empty Mac renews, and the term a reservation bought with term_days renews by.
+func parseReservationRenewal(object jsonObject, reservation *MacReservation) error {
+	var err error
+	reservation.AutoRenewWhenEmpty, err = field[*bool](object, "auto_renew_when_empty", false)
+	if err != nil {
+		return err
+	}
+	reservation.TermDays, err = integerField(object, "term_days", false)
+	return err
+}
+
 func parseReservationScalars(object jsonObject, reservation *MacReservation) error {
 	var err error
 	for _, entry := range []struct {
@@ -108,12 +120,7 @@ func parseReservationScalars(object jsonObject, reservation *MacReservation) err
 			return err
 		}
 	}
-	reservation.AutoRenewWhenEmpty, err = field[*bool](object, "auto_renew_when_empty", false)
-	if err != nil {
-		return err
-	}
-	reservation.TermDays, err = integerField(object, "term_days", false)
-	if err != nil {
+	if err = parseReservationRenewal(object, reservation); err != nil {
 		return err
 	}
 	if !present(object["created_at"]) {

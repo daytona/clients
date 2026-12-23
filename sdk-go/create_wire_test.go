@@ -109,8 +109,8 @@ func TestCreateMacOS_whenOptionsAreGiven(t *testing.T) {
 		Name: "mac", Region: "region-c", Wait: NoWait, CreateTimeout: &provision,
 		Persistent: &persistent, Reservation: "new", AutoRenew: &renew, Model: "m4pro-12c-24g",
 		CACertificates: []string{"-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"},
-		Resources: &MacOSResources{CPU: 6, MemoryMiB: 8704, DiskMiB: 82432},
-		Env:       map[string]string{}, Secrets: []string{}, Volumes: []VolumeMount{},
+		Resources:      &MacOSResources{CPU: 6, MemoryMiB: 8704, DiskMiB: 82432},
+		Env:            map[string]string{}, Secrets: []string{}, Volumes: []VolumeMount{},
 		Ports: []PortMapping{{Port: 5900}}, ClearNetworkPolicy: true,
 		LifecyclePolicy: &LifecyclePolicyOptions{Timeout: time.Hour, OnTimeout: LifecycleActionStop},
 	})

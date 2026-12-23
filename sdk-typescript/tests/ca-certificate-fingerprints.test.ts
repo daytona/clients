@@ -6,6 +6,7 @@
 import { clientAt } from './helpers/client'
 import { startFakeApi } from './networkPolicyTestServer'
 import type { Sandbox } from '../src/v2/Sandbox'
+import type { SandboxDto } from '../src/v2/types'
 
 const DETAIL = {
   id: 'mac', class: 'macos', status: 'running', name: 'mac',
@@ -30,7 +31,7 @@ it('reads the CA certificate fingerprints and keeps them through a batch item th
     expect(Object.isFrozen(sandbox.caCertificateFingerprints)).toBe(true)
     // A batch-wait item does not carry them: the handle keeps what it read.
     // SAFETY: the private adopter is what the batched reads call.
-    ;(sandbox as unknown as { adoptBatchItem(item: object): void }).adoptBatchItem({ id: 'mac', class: 'macos', status: 'stopped' })
+    ;(sandbox as unknown as { adoptBatchItem(item: SandboxDto): void }).adoptBatchItem({ id: 'mac', class: 'macos', status: 'stopped' })
     expect(sandbox.caCertificateFingerprints).toEqual(FINGERPRINTS)
     // A full read that omits them reports none (the API omits an empty list).
     await sandbox.refreshData()

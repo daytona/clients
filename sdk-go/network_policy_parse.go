@@ -58,7 +58,8 @@ func parseNetworkPolicy(raw JSONValue, name string) (*NetworkPolicy, error) {
 	object = jsonObject{
 		name + ".version": object["version"], name + ".block_all": object["block_all"],
 		name + ".allow_cidrs": object["allow_cidrs"], name + ".allow_domains": object["allow_domains"],
-		name + ".outbound_proxy": object["outbound_proxy"], name + ".passthrough_domains": object["passthrough_domains"],
+		name + ".outbound_proxy":      object["outbound_proxy"],
+		name + ".passthrough_domains": object["passthrough_domains"],
 	}
 	policy := &NetworkPolicy{}
 	policy.Version, err = integerField(object, name+".version", true)
