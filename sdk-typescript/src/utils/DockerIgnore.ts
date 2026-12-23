@@ -582,7 +582,7 @@ export class DockerIgnore {
   }
 }
 
-type ListingFs = Pick<DockerIgnoreFs, 'lstatSync' | 'statSync' | 'readdirSync'>
+type ListingFs = Pick<DockerIgnoreFs, 'lstatSync' | 'statSync' | 'readdirSync' | 'realpathSync'>
 
 function relativeTo(absolute: string, root: string, fs?: ListingFs): string | undefined {
   let relative: string | undefined = pathe.relative(root, absolute)
@@ -596,8 +596,38 @@ function relativeTo(absolute: string, root: string, fs?: ListingFs): string | un
   return fs ? onDiskRelative(fs, root, relative) : relative
 }
 
-function sameFile(a: { dev: bigint; ino: bigint } | undefined, b: { dev: bigint; ino: bigint } | undefined): boolean {
-  return !!a && !!b && a.dev === b.dev && a.ino === b.ino
+// The file ID Windows reports for a file it cannot name by one.
+const WINDOWS_NO_FILE_ID = 0xffff_ffff_ffff_ffffn
+
+/**
+ * Whether an inode number or Windows file ID names a single file. A file system without them reports
+ * 0, and Windows reports all ones for a file whose ID it cannot give.
+ */
+export function isKnownFileId(fileId: bigint, windows = process.platform === 'win32'): boolean {
+  return fileId !== 0n && !(windows && fileId === WINDOWS_NO_FILE_ID)
+}
+
+/**
+ * Whether two paths are the same file. Their device and inode decide when both name a single file;
+ * otherwise the paths are compared with every link resolved, and two entries of which one is a link,
+ * compared without following it, are never the same.
+ */
+function sameFile(fs: ListingFs, first: string, second: string, follow = true): boolean {
+  let a, b
+  try {
+    a = follow ? fs.statSync(first, { bigint: true }) : fs.lstatSync(first, { bigint: true })
+    b = follow ? fs.statSync(second, { bigint: true }) : fs.lstatSync(second, { bigint: true })
+  } catch {
+    return false
+  }
+  if (!a || !b) return false
+  if (isKnownFileId(a.ino) && isKnownFileId(b.ino)) return a.dev === b.dev && a.ino === b.ino
+  if (!follow && (a.isSymbolicLink() || b.isSymbolicLink())) return false
+  try {
+    return pathe.normalize(fs.realpathSync(first)) === pathe.normalize(fs.realpathSync(second))
+  } catch {
+    return false
+  }
 }
 
 /**
@@ -613,18 +643,20 @@ export function isWithinBySameFile(fs: ListingFs, path: string, root: string): b
  * relative to it. `absolute` itself is not followed if it is a link.
  */
 function relativeBySameFile(fs: ListingFs, absolute: string, root: string): string | undefined {
-  const identity = (path: string, follow: boolean) => {
-    try {
-      return follow ? fs.statSync(path, { bigint: true }) : fs.lstatSync(path, { bigint: true })
-    } catch {
-      return undefined
-    }
+  try {
+    if (!fs.statSync(root).isDirectory()) return undefined
+  } catch {
+    return undefined
   }
-  const rootInfo = identity(root, true)
-  if (!rootInfo) return undefined
-  if (sameFile(identity(absolute, false), rootInfo)) return '.'
+  let isLink = false
+  try {
+    isLink = fs.lstatSync(absolute).isSymbolicLink()
+  } catch {
+    // missing: compared by its parents only
+  }
+  if (!isLink && sameFile(fs, absolute, root)) return '.'
   for (let directory = pathe.dirname(absolute); ; directory = pathe.dirname(directory)) {
-    if (sameFile(identity(directory, true), rootInfo)) return pathe.relative(directory, absolute) || '.'
+    if (sameFile(fs, directory, root)) return pathe.relative(directory, absolute) || '.'
     if (pathe.dirname(directory) === directory) return undefined
   }
 }
@@ -650,9 +682,9 @@ function onDiskRelative(fs: ListingFs, root: string, relative: string): string {
  * `name`. Links are compared, not followed.
  */
 function listedName(fs: ListingFs, directory: string, name: string): string {
+  const path = pathe.join(directory, name)
   try {
-    const info = fs.lstatSync(pathe.join(directory, name), { bigint: true })
-    if (!info || !mayBeAlias(fs, directory, name, info)) return name
+    if (!fs.lstatSync(path) || !mayBeAlias(fs, directory, name)) return name
     const entries = fs.readdirSync(directory)
     if (entries.includes(name)) return name
     const folded = name.toLowerCase()
@@ -660,14 +692,7 @@ function listedName(fs: ListingFs, directory: string, name: string): string {
       ...entries.filter((e) => e.toLowerCase() === folded),
       ...entries.filter((e) => e.toLowerCase() !== folded),
     ]
-    for (const entry of ordered) {
-      try {
-        if (sameFile(info, fs.lstatSync(pathe.join(directory, entry), { bigint: true }))) return entry
-      } catch {
-        // gone since it was listed
-      }
-    }
-    return name
+    return ordered.find((entry) => sameFile(fs, path, pathe.join(directory, entry), false)) ?? name
   } catch {
     return name
   }
@@ -678,18 +703,14 @@ function listedName(fs: ListingFs, directory: string, name: string): string {
  * case-insensitive file system, a Windows short name (which holds a `~`) or a non-ASCII name; an
  * ASCII name whose other case is not the same entry is the listed name.
  */
-function mayBeAlias(fs: ListingFs, directory: string, name: string, info: { dev: bigint; ino: bigint }): boolean {
+function mayBeAlias(fs: ListingFs, directory: string, name: string): boolean {
   // eslint-disable-next-line no-control-regex
   if (/[^\x00-\x7f]|~/.test(name)) return true
   // Windows drops a trailing dot or space when it opens a name.
   if (process.platform === 'win32' && /[. ]$/.test(name)) return true
   const swapped = [...name].map((c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join('')
   if (swapped === name) return false
-  try {
-    return sameFile(info, fs.lstatSync(pathe.join(directory, swapped), { bigint: true }))
-  } catch {
-    return false
-  }
+  return sameFile(fs, pathe.join(directory, name), pathe.join(directory, swapped), false)
 }
 
 function realPath(fs: Pick<DockerIgnoreFs, 'realpathSync'>, path: string): string {

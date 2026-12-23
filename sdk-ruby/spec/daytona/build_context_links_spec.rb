@@ -4,6 +4,7 @@
 # frozen_string_literal: true
 
 require 'rubygems/package'
+require 'delegate'
 require 'tmpdir'
 
 # `.dockerignore` rules apply to a COPY source reached through a linked directory: a source is
@@ -310,5 +311,42 @@ RSpec.describe 'build context sources written in another case' do
         end
       end
     end
+  end
+end
+
+RSpec.describe 'file identities that name no single file' do
+  let(:dockerignore) { Daytona::Utils::DockerIgnore }
+
+  # Every stat result reports file_id on device 0, as a file system without usable IDs does
+  def with_file_id(file_id)
+    %i[stat lstat].each do |method|
+      allow(File).to receive(method).and_wrap_original do |original, *args|
+        stat = SimpleDelegator.new(original.call(*args))
+        stat.define_singleton_method(:dev) { 0 }
+        stat.define_singleton_method(:ino) { file_id }
+        stat
+      end
+    end
+  end
+
+  it 'never takes two directories as the same by an unusable file ID' do
+    Dir.mktmpdir do |dir|
+      context = File.join(dir, 'ctx')
+      FileUtils.mkdir_p(File.join(context, 'sub'))
+      FileUtils.mkdir_p(File.join(dir, 'outside'))
+      with_file_id(0)
+
+      expect(dockerignore.relative_by_same_file(File.join(dir, 'outside', 'x'), context)).to be_nil
+      # The paths themselves still decide
+      expect(dockerignore.relative_by_same_file(File.join(context, 'sub', 'x'), context)).to eq('sub/x')
+    end
+  end
+
+  it 'treats 0, and all ones on Windows, as unusable file IDs' do
+    expect(dockerignore.known_file_id?(0, windows: false)).to be(false)
+    expect(dockerignore.known_file_id?((2**64) - 1, windows: false)).to be(true)
+    expect(dockerignore.known_file_id?((2**64) - 1, windows: true)).to be(false)
+    expect(dockerignore.known_file_id?((2**128) - 1, windows: true)).to be(false)
+    expect(dockerignore.known_file_id?(42, windows: true)).to be(true)
   end
 end

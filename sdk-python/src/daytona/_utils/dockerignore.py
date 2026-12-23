@@ -556,25 +556,47 @@ def is_within_by_same_file(path: str, root: str) -> bool:
     return _relative_by_same_file(path, root) is not None
 
 
+_WINDOWS = os.name == "nt"
+# File IDs Windows reports for a file it cannot name by one: all ones in 64 and in 128 bits.
+_WINDOWS_NO_FILE_ID = (2**64 - 1, 2**128 - 1)
+
+
+def _is_known_file_id(file_id: int, windows: bool) -> bool:
+    """Whether an inode number or Windows file ID names a single file. A file system without them
+    reports 0, and Windows reports all ones for a file whose ID it cannot give."""
+    return file_id != 0 and not (windows and file_id in _WINDOWS_NO_FILE_ID)
+
+
+def _same_file(first: str, second: str, follow: bool = True) -> bool:
+    """Whether two paths are the same file. Their device and inode decide when both name a single
+    file; otherwise the paths are compared with every link resolved, and two entries of which one
+    is a link, compared without following it, are never the same."""
+    stat_of = os.stat if follow else os.lstat
+    try:
+        first_stat, second_stat = stat_of(first), stat_of(second)
+    except OSError:
+        return False
+    if _is_known_file_id(first_stat.st_ino, _WINDOWS) and _is_known_file_id(second_stat.st_ino, _WINDOWS):
+        return (first_stat.st_dev, first_stat.st_ino) == (second_stat.st_dev, second_stat.st_ino)
+    if not follow and (stat.S_ISLNK(first_stat.st_mode) or stat.S_ISLNK(second_stat.st_mode)):
+        return False
+    return os.path.realpath(first) == os.path.realpath(second)
+
+
 def _relative_by_same_file(absolute: str, root: str) -> str | None:
     """Find ``root`` among ``absolute`` and its parent directories by file identity, and return
     ``absolute`` relative to it. ``absolute`` itself is not followed if it is a link."""
-    try:
-        root_stat = os.stat(root)
-    except OSError:
+    if not os.path.isdir(root):
         return None
-    try:
-        if os.path.samestat(os.lstat(absolute), root_stat):
-            return "."
-    except OSError:
-        pass
+    if not os.path.islink(absolute) and _same_file(absolute, root):
+        return "."
     directory = os.path.dirname(absolute)
     while True:
-        try:
-            if os.path.samestat(os.stat(directory), root_stat):
+        if _same_file(directory, root):
+            try:
                 return os.path.relpath(absolute, directory).replace(os.sep, "/")
-        except (OSError, ValueError):
-            pass
+            except ValueError:
+                return None
         parent = os.path.dirname(directory)
         if parent == directory:
             return None
@@ -601,10 +623,10 @@ def _listed_name(directory: str, name: str) -> str:
     """The name ``directory`` lists for its entry ``name``: ``name`` itself when it is listed, else
     the listed entry that is the same file (another case, a Windows short name or another Unicode
     form), else ``name``. Links are compared, not followed."""
+    path = os.path.join(directory, name)
+    if not os.path.lexists(path) or not _may_be_alias(directory, name):
+        return name
     try:
-        info = os.lstat(os.path.join(directory, name))
-        if not _may_be_alias(directory, name, info):
-            return name
         entries = os.listdir(directory)
     except OSError:
         return name
@@ -612,30 +634,24 @@ def _listed_name(directory: str, name: str) -> str:
         return name
     folded = name.casefold()
     for entry in sorted(entries, key=lambda entry: entry.casefold() != folded):
-        try:
-            if os.path.samestat(info, os.lstat(os.path.join(directory, entry))):
-                return entry
-        except OSError:
-            continue
+        if _same_file(path, os.path.join(directory, entry), follow=False):
+            return entry
     return name
 
 
-def _may_be_alias(directory: str, name: str, info: os.stat_result) -> bool:
+def _may_be_alias(directory: str, name: str) -> bool:
     """Whether ``name`` may open an entry ``directory`` lists under another name. That needs a
     case-insensitive file system, a Windows short name (which holds a ``~``) or a non-ASCII name;
     an ASCII name whose other case is not the same entry is the listed name."""
     if not name.isascii() or "~" in name:
         return True
-    if os.name == "nt" and name.endswith((".", " ")):
+    if _WINDOWS and name.endswith((".", " ")):
         # Windows drops a trailing dot or space when it opens a name.
         return True
     swapped = name.swapcase()
     if swapped == name:
         return False
-    try:
-        return os.path.samestat(info, os.lstat(os.path.join(directory, swapped)))
-    except OSError:
-        return False
+    return _same_file(os.path.join(directory, name), os.path.join(directory, swapped), follow=False)
 
 
 # The context-relative name of an entry and, per pattern, whether it matched the entry's parent

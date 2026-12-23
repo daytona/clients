@@ -365,6 +365,37 @@ describeWithLinks('build context sources reached through linked directories', ()
     }
   })
 
+  // Every stat result reports fileId on device 0, as a file system without usable IDs does
+  const withFileId = (fileId: bigint) => {
+    const stub = (real: object) =>
+      Object.assign(Object.create(Object.getPrototypeOf(real)), real, { dev: 0n, ino: fileId })
+    return {
+      ...fs,
+      statSync: (path: string, options?: object) => stub(fs.statSync(path, options as never) as object),
+      lstatSync: (path: string, options?: object) => stub(fs.lstatSync(path, options as never) as object),
+    } as unknown as typeof fs
+  }
+
+  it('never takes two directories as the same by an unusable file ID', async () => {
+    const { isWithinBySameFile } = await import('../utils/DockerIgnore')
+    const context = pathe.join(tempDir, 'ctx')
+    fs.mkdirSync(pathe.join(context, 'sub'), { recursive: true })
+    fs.mkdirSync(pathe.join(tempDir, 'outside'))
+    const stub = withFileId(0n)
+
+    expect(isWithinBySameFile(stub, pathe.join(tempDir, 'outside', 'x'), context)).toBe(false)
+    // The paths themselves still decide
+    expect(isWithinBySameFile(stub, pathe.join(context, 'sub', 'x'), context)).toBe(true)
+  })
+
+  it('treats 0, and all ones on Windows, as unusable file IDs', async () => {
+    const { isKnownFileId } = await import('../utils/DockerIgnore')
+    expect(isKnownFileId(0n, false)).toBe(false)
+    expect(isKnownFileId(0xffff_ffff_ffff_ffffn, false)).toBe(true)
+    expect(isKnownFileId(0xffff_ffff_ffff_ffffn, true)).toBe(false)
+    expect(isKnownFileId(42n, true)).toBe(true)
+  })
+
   it('keeps the names of a context reached through a link', async () => {
     const { DockerIgnore } = await import('../utils/DockerIgnore')
     const real = pathe.join(tempDir, 'real')

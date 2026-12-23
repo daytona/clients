@@ -287,13 +287,13 @@ module Daytona
       # @param absolute [String]
       # @param root [String]
       # @return [String, nil]
-      def self.relative_by_same_file(absolute, root) # rubocop:disable Metrics/MethodLength
-        root_stat = File.stat(root)
-        return '.' if same_file?(lstat_or_nil(absolute), root_stat)
+      def self.relative_by_same_file(absolute, root) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/MethodLength
+        return nil unless File.directory?(root)
+        return '.' if !File.symlink?(absolute) && same_file?(absolute, root)
 
         directory = File.dirname(absolute)
         loop do
-          if same_file?(stat_or_nil(directory), root_stat)
+          if same_file?(directory, root)
             relative = Pathname.new(absolute).relative_path_from(Pathname.new(directory)).to_s
             return File::ALT_SEPARATOR ? relative.tr(File::ALT_SEPARATOR, '/') : relative
           end
@@ -305,8 +305,41 @@ module Daytona
         nil
       end
 
-      def self.same_file?(first, second)
-        !first.nil? && !second.nil? && first.dev == second.dev && first.ino == second.ino
+      # File IDs Windows reports for a file it cannot name by one: all ones in 64 and in 128 bits
+      WINDOWS_NO_FILE_ID = [(2**64) - 1, (2**128) - 1].freeze
+      private_constant :WINDOWS_NO_FILE_ID
+
+      # Whether an inode number or Windows file ID names a single file. A file system without them
+      # reports 0, and Windows reports all ones for a file whose ID it cannot give.
+      #
+      # @param file_id [Integer]
+      # @param windows [Boolean]
+      # @return [Boolean]
+      def self.known_file_id?(file_id, windows: Gem.win_platform?)
+        file_id != 0 && !(windows && WINDOWS_NO_FILE_ID.include?(file_id))
+      end
+
+      # Whether two paths are the same file. Their device and inode decide when both name a single
+      # file; otherwise the paths are compared with every link resolved, and two entries of which
+      # one is a link, compared without following it, are never the same.
+      #
+      # @param first [String]
+      # @param second [String]
+      # @param follow [Boolean]
+      # @return [Boolean]
+      def self.same_file?(first, second, follow: true) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+        stats = [first, second].map { |path| follow ? stat_or_nil(path) : lstat_or_nil(path) }
+        return false if stats.include?(nil)
+        return same_identity?(*stats) if stats.all? { |stat| known_file_id?(stat.ino) }
+        return false if !follow && stats.any?(&:symlink?)
+
+        File.realpath(first) == File.realpath(second)
+      rescue SystemCallError
+        false
+      end
+
+      def self.same_identity?(first, second)
+        first.dev == second.dev && first.ino == second.ino
       end
 
       def self.stat_or_nil(path)
@@ -346,15 +379,16 @@ module Daytona
       # @param directory [String]
       # @param name [String]
       # @return [String]
-      def self.listed_name(directory, name) # rubocop:disable Metrics/CyclomaticComplexity
-        info = File.lstat(File.join(directory, name))
-        return name unless may_be_alias?(directory, name, info)
+      def self.listed_name(directory, name) # rubocop:disable Metrics/CyclomaticComplexity, Metrics/PerceivedComplexity
+        path = File.join(directory, name)
+        return name unless File.exist?(path) || File.symlink?(path)
+        return name unless may_be_alias?(directory, name)
 
         entries = Dir.children(directory)
         return name if entries.include?(name)
 
         entries.sort_by { |entry| entry.casecmp?(name) ? 0 : 1 }.find do |entry|
-          same_file?(info, lstat_or_nil(File.join(directory, entry)))
+          same_file?(path, File.join(directory, entry), follow: false)
         end || name
       rescue SystemCallError
         name
@@ -366,15 +400,14 @@ module Daytona
       #
       # @param directory [String]
       # @param name [String]
-      # @param info [File::Stat]
       # @return [Boolean]
-      def self.may_be_alias?(directory, name, info)
+      def self.may_be_alias?(directory, name)
         return true if !name.ascii_only? || name.include?('~')
         # Windows drops a trailing dot or space when it opens a name.
         return true if Gem.win_platform? && name.end_with?('.', ' ')
 
         swapped = name.swapcase
-        swapped != name && same_file?(info, lstat_or_nil(File.join(directory, swapped)))
+        swapped != name && same_file?(File.join(directory, name), File.join(directory, swapped), follow: false)
       end
 
       # Matches a context-relative path the way BuildKit does while it walks the context.

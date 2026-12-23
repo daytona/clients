@@ -24,6 +24,7 @@ import software.amazon.awssdk.services.s3.model.NoSuchKeyException;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.PutObjectResponse;
 
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -358,6 +359,38 @@ class BuildContextLinksTest {
         DockerIgnore dockerignore = DockerIgnore.load(context.resolve(".dockerignore"));
 
         assertThat(dockerignore.relative(context.resolve("DANGLING"))).isEqualTo("dangling");
+    }
+
+    @Test
+    void unusableFileIdsNeverMakeTwoDirectoriesTheSame(@TempDir Path dir) throws IOException {
+        Path context = dir.resolve("ctx");
+        Files.createDirectories(context.resolve("sub"));
+        Files.createDirectories(dir.resolve("outside"));
+        DockerIgnore.IdentityReader real = DockerIgnore.identityReader;
+        try {
+            for (long fileId : new long[] {0L, -1L}) {
+                // Every file reports fileId on device 0, as a file system without usable IDs does.
+                DockerIgnore.identityReader = (path, follow) -> new long[] {0L, fileId};
+                boolean windows = File.separatorChar == '\\';
+                if (fileId == -1L && !windows) {
+                    continue;
+                }
+                assertThat(DockerIgnore.relativeBySameFile(dir.resolve("outside").resolve("x"), context)).isNull();
+                // The paths themselves still decide.
+                assertThat(DockerIgnore.relativeBySameFile(context.resolve("sub").resolve("x"), context))
+                        .isEqualTo("sub/x");
+            }
+        } finally {
+            DockerIgnore.identityReader = real;
+        }
+    }
+
+    @Test
+    void zeroAndAllOnesOnWindowsAreUnusableFileIds() {
+        assertThat(DockerIgnore.isKnownFileId(0L, false)).isFalse();
+        assertThat(DockerIgnore.isKnownFileId(-1L, false)).isTrue();
+        assertThat(DockerIgnore.isKnownFileId(-1L, true)).isFalse();
+        assertThat(DockerIgnore.isKnownFileId(42L, true)).isTrue();
     }
 
     @Test

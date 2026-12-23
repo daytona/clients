@@ -389,41 +389,82 @@ final class DockerIgnore {
      * link.
      */
     static String relativeBySameFile(Path absolute, Path root) {
-        if (!Files.isSymbolicLink(absolute) && sameFile(absolute, root)) {
+        if (!Files.isDirectory(root)) {
+            return null;
+        }
+        if (!Files.isSymbolicLink(absolute) && sameFile(absolute, root, true)) {
             return ".";
         }
         for (Path directory = absolute.getParent(); directory != null; directory = directory.getParent()) {
-            if (sameFile(directory, root)) {
+            if (sameFile(directory, root, true)) {
                 return directory.relativize(absolute).toString().replace(File.separatorChar, '/');
             }
         }
         return null;
     }
 
+    /** Reads the device and inode of a file, or {@code null} when the platform reports none. */
+    interface IdentityReader {
+        long[] read(Path path, boolean follow);
+    }
+
+    /** How file identities are read; a test seam. */
+    static IdentityReader identityReader = DockerIgnore::readUnixIdentity;
+
+    // The file ID Windows reports for a file it cannot name by one: all ones.
+    private static final long WINDOWS_NO_FILE_ID = -1L;
+
     /**
-     * Whether two paths, links followed, are the same file. File keys are optional (Windows has
-     * none), so without them the file system is asked directly.
+     * Whether an inode number or Windows file ID names a single file. A file system without them
+     * reports 0, and Windows reports all ones for a file whose ID it cannot give.
      */
-    private static boolean sameFile(Path first, Path second) {
-        Object firstKey = fileKey(first, true);
-        Object secondKey = fileKey(second, true);
-        if (firstKey != null && secondKey != null) {
-            return firstKey.equals(secondKey);
-        }
+    static boolean isKnownFileId(long fileId, boolean windows) {
+        return fileId != 0 && !(windows && fileId == WINDOWS_NO_FILE_ID);
+    }
+
+    private static long[] readUnixIdentity(Path path, boolean follow) {
+        LinkOption[] options = follow ? new LinkOption[0] : new LinkOption[] {LinkOption.NOFOLLOW_LINKS};
         try {
-            return Files.isSameFile(first, second);
+            Object device = Files.getAttribute(path, "unix:dev", options);
+            Object inode = Files.getAttribute(path, "unix:ino", options);
+            if (device instanceof Long && inode instanceof Long) {
+                return new long[] {(Long) device, (Long) inode};
+            }
+        } catch (IOException | RuntimeException e) {
+            // No unix attribute view (Windows) or the file is gone.
+        }
+        return null;
+    }
+
+    /**
+     * Whether two paths are the same file. Their device and inode decide when both name a single
+     * file; otherwise the paths are compared with every link resolved, and two entries of which one
+     * is a link, compared without following it, are never the same.
+     */
+    static boolean sameFile(Path first, Path second, boolean follow) {
+        LinkOption[] options = follow ? new LinkOption[0] : new LinkOption[] {LinkOption.NOFOLLOW_LINKS};
+        BasicFileAttributes firstAttributes;
+        BasicFileAttributes secondAttributes;
+        try {
+            firstAttributes = Files.readAttributes(first, BasicFileAttributes.class, options);
+            secondAttributes = Files.readAttributes(second, BasicFileAttributes.class, options);
         } catch (IOException | RuntimeException e) {
             return false;
         }
-    }
-
-    /** The identity of a file, or {@code null} when it has none the platform reports. */
-    private static Object fileKey(Path path, boolean follow) {
+        boolean windows = File.separatorChar == '\\';
+        long[] firstId = identityReader.read(first, follow);
+        long[] secondId = identityReader.read(second, follow);
+        if (firstId != null && secondId != null
+                && isKnownFileId(firstId[1], windows) && isKnownFileId(secondId[1], windows)) {
+            return firstId[0] == secondId[0] && firstId[1] == secondId[1];
+        }
+        if (!follow && (firstAttributes.isSymbolicLink() || secondAttributes.isSymbolicLink())) {
+            return false;
+        }
         try {
-            LinkOption[] options = follow ? new LinkOption[0] : new LinkOption[] {LinkOption.NOFOLLOW_LINKS};
-            return Files.readAttributes(path, BasicFileAttributes.class, options).fileKey();
+            return first.toRealPath().equals(second.toRealPath());
         } catch (IOException | RuntimeException e) {
-            return null;
+            return false;
         }
     }
 
@@ -461,37 +502,14 @@ final class DockerIgnore {
         if (entries.contains(name)) {
             return name;
         }
-        Object key = fileKey(path, false);
         for (boolean sameCase : new boolean[] {true, false}) {
             for (String entry : entries) {
-                if (entry.equalsIgnoreCase(name) != sameCase) {
-                    continue;
-                }
-                if (sameEntry(path, key, directory.resolve(entry), sameCase)) {
+                if (entry.equalsIgnoreCase(name) == sameCase && sameFile(path, directory.resolve(entry), false)) {
                     return entry;
                 }
             }
         }
         return name;
-    }
-
-    /**
-     * Whether the listed {@code entry} is the entry {@code path} opens, compared without following
-     * links. Without a file key (Windows) two entries that are not links are compared by the file
-     * system; for a link only another case of the same name is taken as the listed name.
-     */
-    private static boolean sameEntry(Path path, Object key, Path entry, boolean sameCase) {
-        if (key != null) {
-            return key.equals(fileKey(entry, false));
-        }
-        if (Files.isSymbolicLink(path) || Files.isSymbolicLink(entry)) {
-            return sameCase;
-        }
-        try {
-            return Files.isSameFile(path, entry);
-        } catch (IOException | RuntimeException e) {
-            return false;
-        }
     }
 
     /**
@@ -513,12 +531,7 @@ final class DockerIgnore {
         if (swapped.toString().equals(name)) {
             return false;
         }
-        Path other = directory.resolve(swapped.toString());
-        if (!Files.exists(other, LinkOption.NOFOLLOW_LINKS)) {
-            return false;
-        }
-        Object key = fileKey(directory.resolve(name), false);
-        return key == null || key.equals(fileKey(other, false));
+        return sameFile(directory.resolve(name), directory.resolve(swapped.toString()), false);
     }
 
     private static Path realPath(Path path) {
