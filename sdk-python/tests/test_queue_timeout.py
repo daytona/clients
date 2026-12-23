@@ -1665,7 +1665,7 @@ async def test_a_late_versioned_wake_answer_older_than_an_observed_end_is_not_ad
     if lagging_refresh:
         api.reads = [_detail("stopped", version=4, start_pending=False)]
         await sandbox.refresh_data()
-        assert sandbox._info.version == 4
+        assert (sandbox.start_pending, sandbox._seen_version) == (False, 6)
 
     # When the start's answer arrives, pending until the deadline.
     api.release.set()
@@ -1680,6 +1680,30 @@ async def test_a_late_versioned_wake_answer_older_than_an_observed_end_is_not_ad
     start.cancel()
     with contextlib.suppress(asyncio.CancelledError):
         await start
+
+
+async def test_a_delayed_read_older_than_one_the_handle_took_keeps_its_wake_fields() -> None:
+    # Given a resume accepted at version 11, then an unversioned stop whose
+    # wait ends on paused at version 12, no start pending.
+    hub = _StopThenWakeHub(_frame("paused", 12, start_pending=False))
+    hub.release.set()
+    api = _StopThenWakeApi(None, 11)
+    sandbox = _sandbox(api, hub, state="paused")
+    resume = asyncio.create_task(sandbox.resume(timeout=30))
+    for _ in range(3):
+        await asyncio.sleep(0)
+    assert (sandbox._wake_version, sandbox.start_pending) == (11, True)
+    await sandbox.stop(timeout=30)
+
+    # When a delayed read from version 11 says the start is pending.
+    api.reads = [_detail("paused", version=11, start_pending=True, start_timeout_at=_DEADLINE)]
+    await sandbox.refresh_data()
+
+    # Then the newer end the handle took stands.
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+    resume.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await resume
 
 
 def test_each_attempt_of_a_lifecycle_request_takes_the_next_send_number() -> None:

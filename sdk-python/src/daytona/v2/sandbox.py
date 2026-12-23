@@ -466,12 +466,16 @@ class AsyncSandbox:
         versions accepts none, and nothing is undone). One it keeps that itself
         says a start is pending (``says_pending``, not a pending start the
         handle kept because the observation omitted the field) records its
-        version (``_pending_version``). Every versioned observation raises
-        ``_seen_version``."""
+        version (``_pending_version``). Nor does an observation older than
+        the highest version the handle already took (``_seen_version``, which
+        every versioned observation raises) change them: a delayed read must
+        not bring back a start a newer one showed ended."""
+        seen = self._seen_version
         if version is not None:
-            self._seen_version = max(version, self._seen_version or 0)
+            self._seen_version = max(version, seen or 0)
         accepted = [v for v in (self._wake_version, self._stop_version) if v is not None]
-        if accepted and (version is None or version < max(accepted)):
+        older = version is not None and seen is not None and version < seen
+        if older or (accepted and (version is None or version < max(accepted))):
             self._info = dataclasses.replace(
                 self._info,
                 start_pending=before.start_pending,

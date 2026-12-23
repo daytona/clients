@@ -185,6 +185,9 @@ stop the handle accepted (the higher of `_wake_version` and `_stop_version`)
 never overwrites its wake fields (`_keep_wake_fields`, after `_adopt_read`,
 `_adopt_batch_item` and the wait's frames), whether or not the wait taking it
 is fenced: the newer wake's fields, or the stop's clear, stand. Nor does one
+older than the highest version the handle already took (`_seen_version`):
+a delayed read does not bring back a start a newer observation showed
+ended; the wait's own verdict still judges the observation itself. Nor does one
 without a version while either is known: it cannot be ordered against them.
 When the wake's or stop's answer omits its version (or sends 0), the handle
 has no version to order by, and observations without one still replace the
