@@ -373,3 +373,18 @@ def test_file_id_rules() -> None:
     assert not _is_known_file_id(2**64 - 1, windows=True)
     assert not _is_known_file_id(2**128 - 1, windows=True)
     assert _is_known_file_id(42, windows=True)
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("source", ["SECRETS", "SECRETS/token.txt", "Secrets/Token.txt"])
+def test_on_disk_spelling_is_found_when_file_ids_are_unusable(
+    case_insensitive_dir: Path, monkeypatch: pytest.MonkeyPatch, source: str, strict: bool
+) -> None:
+    context = case_insensitive_dir / "ctx"
+    _write(context / ".dockerignore", "secrets/\n")
+    _write(context / "secrets" / "token.txt", f"{_MARKER} token")
+    _write(context / "app.py", "kept app")
+    _with_file_id(monkeypatch, 0)
+
+    for built in _build_source(context, source, strict):
+        assert not built.members

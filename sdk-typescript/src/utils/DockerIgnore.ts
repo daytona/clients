@@ -631,6 +631,25 @@ function sameFile(fs: ListingFs, first: string, second: string, follow = true): 
 }
 
 /**
+ * Whether the entry `other` may be the one `path` opens, for finding the name a directory lists.
+ * Links are compared, not followed. Without usable file IDs on both, two entries whose names differ
+ * only in case count as the same: a name that opens an entry but is not listed can only be such an
+ * alias. Any other pair is compared as `sameFile` does.
+ */
+function mayBeSameEntry(fs: ListingFs, path: string, other: string, sameCase: boolean): boolean {
+  let a, b
+  try {
+    a = fs.lstatSync(path, { bigint: true })
+    b = fs.lstatSync(other, { bigint: true })
+  } catch {
+    return false
+  }
+  if (!a || !b) return false
+  if (isKnownFileId(a.ino) && isKnownFileId(b.ino)) return a.dev === b.dev && a.ino === b.ino
+  return sameCase || sameFile(fs, path, other, false)
+}
+
+/**
  * Whether `root`, or a directory that is the same file, is `path` or one of its parents. On a
  * case-insensitive file system the two can spell the same directory in different cases.
  */
@@ -692,7 +711,10 @@ function listedName(fs: ListingFs, directory: string, name: string): string {
       ...entries.filter((e) => e.toLowerCase() === folded),
       ...entries.filter((e) => e.toLowerCase() !== folded),
     ]
-    return ordered.find((entry) => sameFile(fs, path, pathe.join(directory, entry), false)) ?? name
+    return (
+      ordered.find((entry) => mayBeSameEntry(fs, path, pathe.join(directory, entry), entry.toLowerCase() === folded)) ??
+      name
+    )
   } catch {
     return name
   }
@@ -710,7 +732,7 @@ function mayBeAlias(fs: ListingFs, directory: string, name: string): boolean {
   if (process.platform === 'win32' && /[. ]$/.test(name)) return true
   const swapped = [...name].map((c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join('')
   if (swapped === name) return false
-  return sameFile(fs, pathe.join(directory, name), pathe.join(directory, swapped), false)
+  return mayBeSameEntry(fs, pathe.join(directory, name), pathe.join(directory, swapped), true)
 }
 
 function realPath(fs: Pick<DockerIgnoreFs, 'realpathSync'>, path: string): string {

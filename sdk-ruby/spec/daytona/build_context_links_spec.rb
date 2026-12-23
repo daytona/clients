@@ -342,6 +342,21 @@ RSpec.describe 'file identities that name no single file' do
     end
   end
 
+  it 'finds the on-disk spelling of a name when file IDs are unusable' do
+    Dir.mktmpdir(nil, ENV.fetch('CASE_INSENSITIVE_TEST_DIR', nil)) do |dir|
+      context = File.join(dir, 'ctx')
+      FileUtils.mkdir_p(File.join(context, 'secrets'))
+      File.write(File.join(context, 'secrets/token.txt'), 'token')
+      File.write(File.join(context, '.dockerignore'), "secrets/\n")
+      skip 'no case-insensitive directory available' unless File.exist?(File.join(context, 'SECRETS'))
+      loaded = dockerignore.load(File.join(context, '.dockerignore'))
+      with_file_id(0)
+
+      expect(loaded.relative(File.join(context, 'SECRETS', 'token.txt'))).to eq('secrets/token.txt')
+      expect(loaded.relative(File.join(context, 'Secrets'))).to eq('secrets')
+    end
+  end
+
   it 'treats 0, and all ones on Windows, as unusable file IDs' do
     expect(dockerignore.known_file_id?(0, windows: false)).to be(false)
     expect(dockerignore.known_file_id?((2**64) - 1, windows: false)).to be(true)

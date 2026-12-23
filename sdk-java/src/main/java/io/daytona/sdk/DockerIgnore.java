@@ -437,6 +437,26 @@ final class DockerIgnore {
     }
 
     /**
+     * Whether the entry {@code other} may be the one {@code path} opens, for finding the name a
+     * directory lists. Links are compared, not followed. Without usable file IDs on both, two entries
+     * whose names differ only in case count as the same: a name that opens an entry but is not listed
+     * can only be such an alias. Any other pair is compared as {@link #sameFile} does.
+     */
+    static boolean mayBeSameEntry(Path path, Path other, boolean sameCase) {
+        if (!Files.exists(path, LinkOption.NOFOLLOW_LINKS) || !Files.exists(other, LinkOption.NOFOLLOW_LINKS)) {
+            return false;
+        }
+        boolean windows = File.separatorChar == '\\';
+        long[] pathId = identityReader.read(path, false);
+        long[] otherId = identityReader.read(other, false);
+        if (pathId != null && otherId != null
+                && isKnownFileId(pathId[1], windows) && isKnownFileId(otherId[1], windows)) {
+            return pathId[0] == otherId[0] && pathId[1] == otherId[1];
+        }
+        return sameCase || sameFile(path, other, false);
+    }
+
+    /**
      * Whether two paths are the same file. Their device and inode decide when both name a single
      * file; otherwise the paths are compared with every link resolved, and two entries of which one
      * is a link, compared without following it, are never the same.
@@ -504,7 +524,7 @@ final class DockerIgnore {
         }
         for (boolean sameCase : new boolean[] {true, false}) {
             for (String entry : entries) {
-                if (entry.equalsIgnoreCase(name) == sameCase && sameFile(path, directory.resolve(entry), false)) {
+                if (entry.equalsIgnoreCase(name) == sameCase && mayBeSameEntry(path, directory.resolve(entry), sameCase)) {
                     return entry;
                 }
             }
@@ -531,7 +551,7 @@ final class DockerIgnore {
         if (swapped.toString().equals(name)) {
             return false;
         }
-        return sameFile(directory.resolve(name), directory.resolve(swapped.toString()), false);
+        return mayBeSameEntry(directory.resolve(name), directory.resolve(swapped.toString()), true);
     }
 
     private static Path realPath(Path path) {

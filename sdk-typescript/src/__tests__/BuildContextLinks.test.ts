@@ -388,12 +388,16 @@ describeWithLinks('build context sources reached through linked directories', ()
     expect(isWithinBySameFile(stub, pathe.join(context, 'sub', 'x'), context)).toBe(true)
   })
 
-  it('treats 0, and all ones on Windows, as unusable file IDs', async () => {
-    const { isKnownFileId } = await import('../utils/DockerIgnore')
-    expect(isKnownFileId(0n, false)).toBe(false)
-    expect(isKnownFileId(0xffff_ffff_ffff_ffffn, false)).toBe(true)
-    expect(isKnownFileId(0xffff_ffff_ffff_ffffn, true)).toBe(false)
-    expect(isKnownFileId(42n, true)).toBe(true)
+  itCaseInsensitive('finds the on-disk spelling of a name when file IDs are unusable', async () => {
+    const { DockerIgnore } = await import('../utils/DockerIgnore')
+    const context = pathe.join(caseInsensitiveDir(), 'ctx')
+    write(pathe.join(context, '.dockerignore'), 'secrets/\n')
+    write(pathe.join(context, 'secrets/token.txt'), `${MARKER} token`)
+    const stub = withFileId(0n)
+    const dockerignore = DockerIgnore.load(stub, pathe.join(context, '.dockerignore'))
+
+    expect(dockerignore?.relative(pathe.join(context, 'SECRETS', 'token.txt'), stub)).toBe('secrets/token.txt')
+    expect(dockerignore?.relative(pathe.join(context, 'Secrets'), stub)).toBe('secrets')
   })
 
   it('keeps the names of a context reached through a link', async () => {
@@ -407,5 +411,16 @@ describeWithLinks('build context sources reached through linked directories', ()
 
     expect(dockerignore?.relative(linked, fs)).toBe('.')
     expect(dockerignore?.relative(pathe.join(linked, '.env'), fs)).toBe('.env')
+  })
+})
+
+// Runs on every platform, Windows included, where the suite above is skipped
+describe('file IDs', () => {
+  it('treats 0, and all ones on Windows, as unusable file IDs', async () => {
+    const { isKnownFileId } = await import('../utils/DockerIgnore')
+    expect(isKnownFileId(0n, false)).toBe(false)
+    expect(isKnownFileId(0xffff_ffff_ffff_ffffn, false)).toBe(true)
+    expect(isKnownFileId(0xffff_ffff_ffff_ffffn, true)).toBe(false)
+    expect(isKnownFileId(42n, true)).toBe(true)
   })
 })

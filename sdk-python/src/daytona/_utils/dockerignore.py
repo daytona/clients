@@ -583,6 +583,20 @@ def _same_file(first: str, second: str, follow: bool = True) -> bool:
     return os.path.realpath(first) == os.path.realpath(second)
 
 
+def _may_be_same_entry(path: str, other: str, same_case: bool) -> bool:
+    """Whether the entry ``other`` may be the one ``path`` opens, for finding the name a directory
+    lists. Links are compared, not followed. Without usable file IDs on both, two entries whose
+    names differ only in case count as the same: a name that opens an entry but is not listed can
+    only be such an alias. Any other pair is compared as :func:`_same_file` does."""
+    try:
+        first_stat, second_stat = os.lstat(path), os.lstat(other)
+    except OSError:
+        return False
+    if _is_known_file_id(first_stat.st_ino, _WINDOWS) and _is_known_file_id(second_stat.st_ino, _WINDOWS):
+        return (first_stat.st_dev, first_stat.st_ino) == (second_stat.st_dev, second_stat.st_ino)
+    return same_case or _same_file(path, other, follow=False)
+
+
 def _relative_by_same_file(absolute: str, root: str) -> str | None:
     """Find ``root`` among ``absolute`` and its parent directories by file identity, and return
     ``absolute`` relative to it. ``absolute`` itself is not followed if it is a link."""
@@ -634,7 +648,7 @@ def _listed_name(directory: str, name: str) -> str:
         return name
     folded = name.casefold()
     for entry in sorted(entries, key=lambda entry: entry.casefold() != folded):
-        if _same_file(path, os.path.join(directory, entry), follow=False):
+        if _may_be_same_entry(path, os.path.join(directory, entry), entry.casefold() == folded):
             return entry
     return name
 
@@ -651,7 +665,7 @@ def _may_be_alias(directory: str, name: str) -> bool:
     swapped = name.swapcase()
     if swapped == name:
         return False
-    return _same_file(os.path.join(directory, name), os.path.join(directory, swapped), follow=False)
+    return _may_be_same_entry(os.path.join(directory, name), os.path.join(directory, swapped), same_case=True)
 
 
 # The context-relative name of an entry and, per pattern, whether it matched the entry's parent

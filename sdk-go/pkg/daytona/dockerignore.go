@@ -376,7 +376,7 @@ func listedName(dir, name string) string {
 			if strings.EqualFold(entry.Name(), name) != sameCase {
 				continue
 			}
-			if sameFile(path, filepath.Join(dir, entry.Name()), false) {
+			if mayBeSameEntry(path, filepath.Join(dir, entry.Name()), sameCase) {
 				return entry.Name()
 			}
 		}
@@ -406,7 +406,7 @@ func mayBeAlias(dir, name string) bool {
 	if swapped == name {
 		return false
 	}
-	return sameFile(filepath.Join(dir, name), filepath.Join(dir, swapped), false)
+	return mayBeSameEntry(filepath.Join(dir, name), filepath.Join(dir, swapped), true)
 }
 
 // match matches a context-relative path the way BuildKit does while it walks the context.

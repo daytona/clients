@@ -666,8 +666,8 @@ class Image(BaseModel):
         resolved = os.path.realpath(candidate)
         try:
             relative = os.path.relpath(resolved, real_root)
-        except ValueError as error:  # different drives on Windows
-            raise DaytonaValidationError(f"forbidden path outside the build context: {resolved}") from error
+        except ValueError:  # different drives on Windows
+            relative = os.pardir
 
         outside = relative == os.pardir or relative.startswith(os.pardir + os.sep)
         # A case-insensitive file system may spell the context in another case in the two paths.

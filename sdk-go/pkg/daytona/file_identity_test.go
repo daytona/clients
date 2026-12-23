@@ -64,3 +64,34 @@ func TestUnusableFileIdentitiesNeverMakeTwoDirectoriesTheSame(t *testing.T) {
 	}
 	identityOf = readFileIdentity
 }
+
+func TestOnDiskSpellingIsFoundWhenFileIdentitiesAreUnusable(t *testing.T) {
+	contextDir := filepath.Join(caseInsensitiveDir(t), "ctx")
+	writeTestFile(t, filepath.Join(contextDir, ".dockerignore"), "secrets/\n")
+	writeTestFile(t, filepath.Join(contextDir, "secrets", "token.txt"), excludedMarker+" token")
+	identityOf = func(string, bool) (fileIdentity, bool) { return unixFileIdentity(0, 0) }
+	t.Cleanup(func() { identityOf = readFileIdentity })
+
+	for _, strict := range []bool{false, true} {
+		for _, source := range []string{"SECRETS", "SECRETS/token.txt", "Secrets/Token.txt"} {
+			if names := buildLinkedSource(t, contextDir, source, strict).names; len(names) != 0 {
+				t.Errorf("source %s, strict %v: archived %v", source, strict, names)
+			}
+		}
+	}
+}
+
+func TestToExtendedLengthPath(t *testing.T) {
+	for path, want := range map[string]string{
+		`C:\a\b`:           `\\?\C:\a\b`,
+		`\\server\share\x`: `\\?\UNC\server\share\x`,
+		`\\?\C:\a`:         `\\?\C:\a`,
+		`\\.\pipe\p`:       `\\.\pipe\p`,
+		`relative\x`:       `relative\x`,
+		`/unix/path`:       `/unix/path`,
+	} {
+		if got := toExtendedLengthPath(path); got != want {
+			t.Errorf("toExtendedLengthPath(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

@@ -386,6 +386,22 @@ class BuildContextLinksTest {
     }
 
     @Test
+    void onDiskSpellingIsFoundWhenFileIdsAreUnusable(@TempDir Path dir) throws IOException {
+        Path context = caseInsensitiveDir(dir).resolve("ctx");
+        write(context.resolve(".dockerignore"), "secrets/\n");
+        write(context.resolve("secrets/token.txt"), MARKER + " token");
+        DockerIgnore dockerignore = DockerIgnore.load(context.resolve(".dockerignore"));
+        DockerIgnore.IdentityReader real = DockerIgnore.identityReader;
+        try {
+            DockerIgnore.identityReader = (path, follow) -> new long[] {0L, 0L};
+            assertThat(dockerignore.relative(context.resolve("SECRETS").resolve("token.txt"))).isEqualTo("secrets/token.txt");
+            assertThat(dockerignore.relative(context.resolve("Secrets"))).isEqualTo("secrets");
+        } finally {
+            DockerIgnore.identityReader = real;
+        }
+    }
+
+    @Test
     void zeroAndAllOnesOnWindowsAreUnusableFileIds() {
         assertThat(DockerIgnore.isKnownFileId(0L, false)).isFalse();
         assertThat(DockerIgnore.isKnownFileId(-1L, false)).isTrue();

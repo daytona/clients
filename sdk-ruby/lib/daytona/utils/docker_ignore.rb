@@ -338,6 +338,23 @@ module Daytona
         false
       end
 
+      # Whether the entry `other` may be the one `path` opens, for finding the name a directory lists.
+      # Links are compared, not followed. Without usable file IDs on both, two entries whose names
+      # differ only in case count as the same: a name that opens an entry but is not listed can only
+      # be such an alias. Any other pair is compared as {same_file?} does.
+      #
+      # @param path [String]
+      # @param other [String]
+      # @param same_case [Boolean] Whether the two names differ only in case
+      # @return [Boolean]
+      def self.may_be_same_entry?(path, other, same_case:)
+        stats = [path, other].map { |entry| lstat_or_nil(entry) }
+        return false if stats.include?(nil)
+        return same_identity?(*stats) if stats.all? { |stat| known_file_id?(stat.ino) }
+
+        same_case || same_file?(path, other, follow: false)
+      end
+
       def self.same_identity?(first, second)
         first.dev == second.dev && first.ino == second.ino
       end
@@ -388,7 +405,7 @@ module Daytona
         return name if entries.include?(name)
 
         entries.sort_by { |entry| entry.casecmp?(name) ? 0 : 1 }.find do |entry|
-          same_file?(path, File.join(directory, entry), follow: false)
+          may_be_same_entry?(path, File.join(directory, entry), same_case: entry.casecmp?(name))
         end || name
       rescue SystemCallError
         name
@@ -407,7 +424,9 @@ module Daytona
         return true if Gem.win_platform? && name.end_with?('.', ' ')
 
         swapped = name.swapcase
-        swapped != name && same_file?(File.join(directory, name), File.join(directory, swapped), follow: false)
+        return false if swapped == name
+
+        may_be_same_entry?(File.join(directory, name), File.join(directory, swapped), same_case: true)
       end
 
       # Matches a context-relative path the way BuildKit does while it walks the context.
