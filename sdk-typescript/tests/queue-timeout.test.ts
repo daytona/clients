@@ -548,6 +548,24 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     } finally { await hub.detach() }
   })
 
+  it('with the events stream off, a fenced resume reads plainly after a batch-wait answer that omits its id', async () => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get').mockImplementation(async (url: string) => url === '/sandboxes/batch-wait'
+      ? { data: { sandboxes: [] }, headers: {} }
+      : { data: { ...detail, id, status: 'paused', version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: QUEUE_TIMED_OUT }, headers: {} })
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      // The plain read decides, never the omission as a not-found.
+      const error: unknown = await sandbox.resume({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(get.mock.calls.map((call) => call[0])).toEqual(['/sandboxes/batch-wait', `/sandboxes/${id}`])
+      expect((get.mock.calls[1]?.[1] as { params?: unknown } | undefined)?.params).toBeUndefined()
+    } finally { await hub.detach() }
+  })
+
   it.each([
     ['at version 0 leaves them', 0, [false, undefined]],
     ['at a version takes them', 12, [true, TIMEOUT_AT]],
@@ -1085,6 +1103,24 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
       const error: unknown = await sandbox.start({ timeoutSeconds: 2 }).catch((e: unknown) => e)
       expect(error).toMatchObject({ statusCode: 429, code: 'LIMIT_EXCEEDED' })
       // A failed batch-wait sends the fenced wait to its plain read.
+      expect(get.mock.calls.map(([url]) => url)).toEqual(['/sandboxes/batch-wait', `/sandboxes/${id}`])
+    } finally { await hub.detach() }
+  })
+
+  it('with the events stream off, a fenced start reads plainly after a batch-wait that fails for good', async () => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+      if (url === '/sandboxes/batch-wait') throw createDaytonaError('batch refused', 409, 'CONFLICT', 'DAYTONA_API')
+      return { data: { ...detail, id, status: 'running', version: 11, start_pending: false }, headers: {} }
+    })
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      const sandbox = createSandbox(id, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      // The plain read decides, not the batch's failure.
+      await sandbox.start({ timeoutSeconds: 10 })
+      expect(sandbox.state).toBe('started')
       expect(get.mock.calls.map(([url]) => url)).toEqual(['/sandboxes/batch-wait', `/sandboxes/${id}`])
     } finally { await hub.detach() }
   })
