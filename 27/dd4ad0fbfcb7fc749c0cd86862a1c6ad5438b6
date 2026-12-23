@@ -1,0 +1,49 @@
+cli/internal/mcp/tools/links_protocol_test.go
+  s_faebbd7d8e182e::t_bb0bcece671b18 24-25
+cli/internal/mcp/server/instructions.go
+  s_faebbd7d8e182e::t_c3633a52d46954 15
+cli/internal/mcp/server/testdata/project.json
+  s_faebbd7d8e182e::t_bee295b8aa2d6c 282,1002
+cli/internal/mcp/tools/links.go
+  s_faebbd7d8e182e::t_c3633a52d46954 50,56
+changelog.d/mcp-file-link-commands.fixed.md
+  s_faebbd7d8e182e::t_f261949bfb19d8 2-8
+cli/internal/mcp/tools/links_local_names_test.go
+  s_faebbd7d8e182e::t_cd1c13850c4cab 197-198,206
+  s_faebbd7d8e182e::t_a481f22b4f9fe2 11,13-14,25-27,36-51,66,154-156,158,174-177,179-180,182-196,207-208,210-211,213-219,221-232
+  s_faebbd7d8e182e::t_3f8d4e5de1b42d 15,202
+  s_faebbd7d8e182e::t_b7a1bea5605d4d 134-137,199-201,203-205,209
+  s_faebbd7d8e182e::t_bc09c9c8f7fbac 8,138-147,149-153,157,159-173,178,181,212,220
+mcp/sandboxtools/instructions_template.go
+  s_faebbd7d8e182e::t_12710b90d3ca46 62-63
+cli/internal/mcp/server/testdata/project-tools.json
+  s_faebbd7d8e182e::t_bee295b8aa2d6c 358,511
+cli/internal/mcp/server/testdata/project-writes.json
+  s_faebbd7d8e182e::t_bee295b8aa2d6c 358,1078
+cli/internal/mcp/tools/file_links.go
+  s_faebbd7d8e182e::t_0a0e4ace1cbe89 27-31,40,48,55,62-69
+  s_faebbd7d8e182e::t_9c0e0f1f2a35c7 70
+  s_faebbd7d8e182e::t_26000214894f2a 32-37
+cli/internal/mcp/server/testdata/project-no-api.json
+  s_faebbd7d8e182e::t_bee295b8aa2d6c 172,892
+cli/internal/mcp/tools/links_test.go
+  s_faebbd7d8e182e::t_bb0bcece671b18 29-30,32,37,41,43
+cli/internal/mcp/server/testdata/one-sandbox.json
+  s_faebbd7d8e182e::t_bee295b8aa2d6c 13,618
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "27dd4ad0fbfcb7fc749c0cd86862a1c6ad5438b6",
+  "prompts": {},
+  "sessions": {
+    "s_faebbd7d8e182e": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f48a4ffeMJQ3UVtUgnh7sN",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
