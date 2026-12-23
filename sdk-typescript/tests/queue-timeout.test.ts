@@ -1118,7 +1118,8 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
 
 describe('an observation without a version, once the handle knows one', () => {
   const accepted = { id: 'sbx', status: 'starting', version: 10, start_pending: true, start_timeout_at: TIMEOUT_AT }
-  const timedOut = { status: 'stopped', start_pending: false, start_timeout_at: null, last_error: 'QUEUE_TIMEOUT' }
+  // `labels` is a field each observation changes on its own: it shows the observation was applied.
+  const timedOut = { status: 'stopped', start_pending: false, start_timeout_at: null, last_error: 'QUEUE_TIMEOUT', labels: { seen: 'yes' } }
   const spent = () => new RequestTimeoutError('budget spent', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
 
   /** A handle whose versioned start (v10) is pending, its wait's budget spent; `hubWait` serves its later waits. */
@@ -1134,7 +1135,7 @@ describe('an observation without a version, once the handle knows one', () => {
     } as unknown as WaitHub
     const sandbox = createSandbox({ ...detail, status: 'stopped' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
     await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
-    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([true, TIMEOUT_AT, undefined])
+    expect([sandbox.state, sandbox.labels, sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual(['stopped', {}, true, TIMEOUT_AT, undefined])
     return sandbox
   }
 
@@ -1142,11 +1143,12 @@ describe('an observation without a version, once the handle knows one', () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
     const sandbox = await pendingHandle(api, async (_predicate, options) => {
-      options.onObserved?.({ state: 'stopped', rawState: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT', lastErrorSent: true })
+      // A frame carries no detail: its state is what shows it was applied.
+      options.onObserved?.({ state: 'starting', rawState: 'starting', startPending: false, lastError: 'QUEUE_TIMEOUT', lastErrorSent: true })
       throw spent()
     })
     await expect(sandbox.wait({ until: 'started', timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
-    expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual(['stopped', true, TIMEOUT_AT, undefined])
+    expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual(['starting', true, TIMEOUT_AT, undefined])
   })
 
   it('a read leaves the wake fields', async () => {
@@ -1155,7 +1157,7 @@ describe('an observation without a version, once the handle knows one', () => {
     jest.spyOn(api, 'get').mockResolvedValue(read('stopped', timedOut))
     const sandbox = await pendingHandle(api)
     await sandbox.refreshData()
-    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([true, TIMEOUT_AT, undefined])
+    expect([sandbox.state, sandbox.labels, sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual(['stopped', { seen: 'yes' }, true, TIMEOUT_AT, undefined])
   })
 
   it('a batched item leaves the wake fields', async () => {
@@ -1167,7 +1169,7 @@ describe('an observation without a version, once the handle knows one', () => {
       return item
     })
     await sandbox.wait({ until: 'stopped', timeoutSeconds: 10 })
-    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([true, TIMEOUT_AT, undefined])
+    expect([sandbox.state, sandbox.labels, sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual(['stopped', { seen: 'yes' }, true, TIMEOUT_AT, undefined])
   })
 
   it('a replayed terminal report leaves the wake fields', async () => {
