@@ -3195,11 +3195,10 @@ class WaitHub:
                     sock.refuted[identity] = key
                 if self._read_for_fenced(sock, sandbox_id, current):
                     return
-                if refuted:
-                    if current.task is None or current.task.done():
-                        current.task = asyncio.get_running_loop().create_task(
-                            self._confirm_reads(sock, sandbox_id, current)
-                        )
+                if refuted and (current.task is None or current.task.done()):
+                    current.task = asyncio.get_running_loop().create_task(
+                        self._confirm_reads(sock, sandbox_id, current)
+                    )
                 return
             if current.task is not None and not current.task.done():
                 self._cover(current)
