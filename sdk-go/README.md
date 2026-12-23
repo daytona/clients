@@ -680,6 +680,15 @@ replacement without the proxy. Adding a proxy returns `ErrBadRequest`
 when macOS proxy support is disabled, or `ErrServiceUnavailable` when the
 outbound proxy feature is disabled.
 
+**TLS passthrough.** `NetworkPolicySpec.PassthroughDomains` lists entries of
+`AllowDomains` whose HTTPS (TCP 443) connections are relayed without TLS
+termination: HTTP on them is not inspected and secrets are never substituted
+on them. Nil or empty terminates every allowed domain. The API refuses an
+entry that is not in `AllowDomains` or that overlaps an attached secret's
+allowed domains, and returns `ErrServiceUnavailable` where no capacity in the
+region supports it yet. `GetNetworkPolicy` reports them as
+`NetworkPolicy.PassthroughDomains`.
+
 ```go
 domains := []string{"pypi.org"} // the rules to keep: an update replaces them all
 info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{

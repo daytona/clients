@@ -588,6 +588,13 @@ one image's id and another image's name is ambiguous: `list_builds` and
   sandbox cannot stop; create a replacement without the proxy. Adding a proxy
   raises `BadRequestError` (400) when macOS proxy support is disabled, or
   `ServiceUnavailableError` (503) when the outbound proxy feature is disabled.
+  `passthrough_domains` lists entries of `allow_domains` whose HTTPS
+  (TCP 443) connections are relayed without TLS termination: HTTP on them is
+  not inspected and secrets are never substituted on them. Omitted or empty
+  terminates every allowed domain. The API refuses an entry that is not in
+  `allow_domains` or that overlaps an attached secret's allowed domains, and
+  answers 503 where no capacity in the region supports it yet. The policy
+  reads them back as `passthrough_domains` (empty when none).
 - **Runtime-managed sandbox secrets** (supported Linux sandbox configurations)
   — `sandbox.get_secrets()` and `sandbox.replace_secrets(secrets=[...], if_match=...)`
   over `GET|PUT /sandboxes/{id}/secrets`.

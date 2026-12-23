@@ -1537,6 +1537,14 @@ never prompts:
   `MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`, stop a persistent sandbox,
   read its current policy and ETag, then retry the removal. An ephemeral
   sandbox cannot stop; create a replacement without the proxy.
+- `sandbox create --allow-domain api.example.com --passthrough-domain api.example.com`
+  (also on `sandbox create-macos`, `sandbox create-gpu` and
+  `sandbox network-policy set`) relays the HTTPS (TCP 443) connections of an
+  allowed domain without TLS termination. HTTP on those connections is not
+  inspected, and secrets are never substituted on them. Each entry must also
+  be in `--allow-domain`, and the API refuses one that overlaps an attached
+  secret's `allowed_domains`. `network-policy get` shows them as
+  `passthrough_domains`.
 
 ### Durations
 

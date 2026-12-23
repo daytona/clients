@@ -590,6 +590,12 @@ class NetworkPolicyInput(TypedDict, total=False):
     allow_cidrs: Sequence[str]
     allow_domains: Optional[Sequence[str]]
     outbound_proxy: Optional[OutboundProxyInput]
+    #: Entries of ``allow_domains`` whose TCP 443 connections are relayed by
+    #: SNI without TLS termination: HTTP is not inspected there, and secrets
+    #: are never substituted on them. Omitted or empty terminates every allowed
+    #: domain. The API checks that each entry is in ``allow_domains`` and
+    #: overlaps no attached secret's allowed domains.
+    passthrough_domains: Sequence[str]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -612,6 +618,9 @@ class NetworkPolicy:
     allow_domains: Optional[tuple[str, ...]] = None
     # None when egress is not proxied.
     outbound_proxy: Optional[OutboundProxy] = None
+    #: Allowed domains relayed without TLS termination; empty when every
+    #: allowed domain is terminated.
+    passthrough_domains: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -398,6 +398,14 @@ export interface NetworkPolicyInput {
   readonly allowDomains?: readonly string[] | null
   /** Sends web egress through a forward proxy. `null` sends an explicit "not proxied". */
   readonly outboundProxy?: OutboundProxyInput | null
+  /**
+   * Entries of `allowDomains` whose TCP 443 connections are relayed by SNI
+   * without TLS termination: HTTP is not inspected there, and secrets are
+   * never substituted on them. Omitted or empty terminates every allowed
+   * domain. The API checks that each entry is in `allowDomains` and overlaps
+   * no attached secret's allowed domains.
+   */
+  readonly passthroughDomains?: readonly string[]
 }
 
 export interface VolumeMount {
@@ -434,6 +442,8 @@ export interface NetworkPolicy {
   readonly allowDomains?: readonly string[]
   /** Absent when egress is not proxied. */
   readonly outboundProxy?: OutboundProxy
+  /** Allowed domains relayed without TLS termination; empty when every allowed domain is terminated. */
+  readonly passthroughDomains: readonly string[]
 }
 
 export interface NetworkPolicyInfo {

@@ -188,6 +188,12 @@ func bootSourceSet(value any) bool {
 	return true
 }
 
+const passthroughDomainFlag = "passthrough-domain"
+
+func passthroughDomainUsage(prefix string) string {
+	return prefix + "an --allow-domain entry whose HTTPS (TCP 443) connections are relayed without TLS termination: no HTTP inspection and no secret substitution on them (repeatable)"
+}
+
 // setNetworkPolicy maps the network-policy flags onto `network_policy`
 // on Linux and macOS creates. A domain list implies default-deny: an
 // omitted --block-all is left for the API to normalize to true, and an
@@ -196,7 +202,7 @@ func bootSourceSet(value any) bool {
 func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFlags) error {
 	changed := cmd.Flags().Changed
 	proxyChanged := changed(outboundProxyFlag) || changed(outboundProxySecretFlag)
-	if !changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") && !proxyChanged {
+	if !changed("allow-domain") && !changed("allow-cidr") && !changed("block-all") && !proxyChanged && !changed(passthroughDomainFlag) {
 		return nil
 	}
 	if changed("allow-domain") && changed("block-all") && !flags.blockAll {
@@ -213,6 +219,9 @@ func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFl
 	}
 	if changed("allow-cidr") {
 		policy.Set("allow_cidrs", flags.allowCIDRs)
+	}
+	if changed(passthroughDomainFlag) {
+		policy.Set("passthrough_domains", flags.passthrough)
 	}
 	if changed("block-all") {
 		policy.Set("block_all", flags.blockAll)
