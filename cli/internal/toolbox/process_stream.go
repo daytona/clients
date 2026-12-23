@@ -230,8 +230,9 @@ func (c *Client) followResuming(ctx context.Context, processID, cursor, encoding
 			onEnd: markEnded,
 		})
 		known := ending.Load()
-		if ctx.Err() == nil && known != nil && (errors.Is(context.Cause(followCtx), errProcessFollowAfterEndGrace) ||
-			(err != nil && followDropped(err))) {
+		graceEnded := errors.Is(context.Cause(followCtx), errProcessFollowAfterEndGrace) &&
+			(err == nil || errors.Is(err, context.Canceled) || followDropped(err) || cerr.ExitCode(err) == cerr.ExitInterrupted)
+		if ctx.Err() == nil && known != nil && (graceEnded || (err != nil && followDropped(err))) {
 			return *known, next, false, nil
 		}
 		if err == nil || ctx.Err() != nil || !followDropped(err) {

@@ -166,7 +166,7 @@ func (h *ProcessHandle) followResuming(
 		opened := cursor
 		next, dropped, err := h.followOnce(followCtx, cursor, idle, counted)
 		cursor = next
-		if graceEnded(ctx, followCtx) {
+		if graceEnded(ctx, followCtx) && (err == nil || errors.Is(err, context.Canceled)) {
 			return h.followRestByPages(ctx, cursor, after, onEvent)
 		}
 		if err != nil || dropped == nil {
