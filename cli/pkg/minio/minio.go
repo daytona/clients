@@ -18,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/daytona/clients/cli/pkg/dockerignore"
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
@@ -76,110 +77,6 @@ func (c *Client) UploadFile(ctx context.Context, objectName string, data []byte)
 	return nil
 }
 
-func readIgnoreFile(rootPath, filename string) []string {
-	ignoreFile := filepath.Join(rootPath, filename)
-	content, err := os.ReadFile(ignoreFile)
-	if err != nil {
-		return nil
-	}
-
-	var patterns []string
-	lines := strings.Split(string(content), "\n")
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		// Skip empty lines and comments
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		patterns = append(patterns, line)
-	}
-	return patterns
-}
-
-func matchPattern(filePath string, patterns []string) bool {
-	filePath = filepath.ToSlash(filePath)
-
-	for _, pattern := range patterns {
-		pattern = filepath.ToSlash(pattern)
-
-		if strings.HasSuffix(pattern, "/") {
-			pattern = strings.TrimSuffix(pattern, "/")
-			if strings.HasPrefix(filePath, pattern+"/") || filePath == pattern {
-				return true
-			}
-			continue
-		}
-
-		// Handle double star patterns (**) - matches any number of directories
-		if strings.Contains(pattern, "**") {
-			// Convert ** to a simpler pattern for basic matching
-			parts := strings.Split(pattern, "**")
-			if len(parts) == 2 {
-				prefix := parts[0]
-				suffix := parts[1]
-
-				// Remove trailing/leading slashes from prefix/suffix
-				prefix = strings.TrimSuffix(prefix, "/")
-				suffix = strings.TrimPrefix(suffix, "/")
-
-				if prefix == "" && suffix != "" {
-					// Pattern like **/node_modules
-					if strings.Contains(filePath, "/"+suffix) || strings.HasSuffix(filePath, suffix) || filePath == suffix {
-						return true
-					}
-				} else if prefix != "" && suffix == "" {
-					// Pattern like .git/**
-					if strings.HasPrefix(filePath, prefix+"/") || filePath == prefix {
-						return true
-					}
-				} else if prefix != "" && suffix != "" {
-					// Pattern like src/**/test
-					if strings.HasPrefix(filePath, prefix+"/") && (strings.Contains(filePath, "/"+suffix) || strings.HasSuffix(filePath, suffix)) {
-						return true
-					}
-				}
-			}
-			continue
-		}
-
-		if strings.Contains(pattern, "*") {
-			matched, err := filepath.Match(pattern, filepath.Base(filePath))
-			if err == nil && matched {
-				return true
-			}
-			// Also check full path for patterns like */node_modules
-			matched, err = filepath.Match(pattern, filePath)
-			if err == nil && matched {
-				return true
-			}
-			continue
-		}
-
-		// Handle exact matches and prefix matches
-		if filePath == pattern ||
-			strings.HasPrefix(filePath, pattern+"/") ||
-			filepath.Base(filePath) == pattern {
-			return true
-		}
-	}
-	return false
-}
-
-func shouldExcludeFile(filePath, rootPath string) bool {
-	relPath, err := filepath.Rel(rootPath, filePath)
-	if err != nil {
-		return false
-	}
-
-	dockerignorePatterns := readIgnoreFile(rootPath, ".dockerignore")
-
-	if len(dockerignorePatterns) == 0 {
-		return false
-	}
-
-	return matchPattern(relPath, dockerignorePatterns)
-}
-
 func (c *Client) ListObjects(ctx context.Context, prefix string) ([]string, error) {
 	var objects []string
 
@@ -197,12 +94,85 @@ func (c *Client) ListObjects(ctx context.Context, prefix string) ([]string, erro
 	return objects, nil
 }
 
-func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, existingObjects map[string]bool) ([]string, error) {
-	// Check if .dockerignore exists and provide helpful message if context is large
-	dockerignoreExists := false
-	if _, err := os.Stat(filepath.Join(dirPath, ".dockerignore")); err == nil {
-		dockerignoreExists = true
+// ProcessContextPaths archives and uploads each context path, leaving out what the ignore rules
+// of the build context exclude, and returns the hashes of the uploaded archives. A source that
+// the rules exclude entirely is skipped and has no hash. A directory outside the build context,
+// which only an explicit context path can name, is filtered by the .dockerignore at its own
+// root instead.
+func (c *Client) ProcessContextPaths(ctx context.Context, contextPaths []string, rules *dockerignore.Rules, orgID string, existingObjects map[string]bool) ([]string, error) {
+	contextHashes := []string{}
+	for _, contextPath := range contextPaths {
+		absPath, err := filepath.Abs(contextPath)
+		if err != nil {
+			return nil, fmt.Errorf("invalid context path %s: %w", contextPath, err)
+		}
+
+		fileInfo, err := os.Stat(absPath)
+		if err != nil {
+			return nil, fmt.Errorf("failed to access context path %s: %w", contextPath, err)
+		}
+
+		source, inside := rules.Source(absPath)
+		if !inside && fileInfo.IsDir() {
+			own, err := dockerignore.LoadFile(filepath.Join(absPath, dockerignore.FileName), absPath)
+			if err != nil {
+				return nil, err
+			}
+			source, _ = own.Source(absPath)
+		}
+
+		if fileInfo.IsDir() {
+			if source.Excludes(".") && !source.MayIncludeBelow(".") {
+				fmt.Printf("Excluding directory: %s\n", contextPath)
+				continue
+			}
+			dirHashes, err := c.ProcessDirectory(ctx, absPath, orgID, existingObjects, source)
+			if err != nil {
+				return nil, fmt.Errorf("failed to process directory %s: %w", absPath, err)
+			}
+			contextHashes = append(contextHashes, dirHashes...)
+			continue
+		}
+
+		if source.Excludes(".") || linkTargetExcluded(rules, absPath) {
+			fmt.Printf("Excluding file: %s\n", contextPath)
+			continue
+		}
+		hash, err := c.ProcessFile(ctx, absPath, orgID, existingObjects)
+		if err != nil {
+			return nil, fmt.Errorf("failed to process file %s: %w", absPath, err)
+		}
+		contextHashes = append(contextHashes, hash)
 	}
+	return contextHashes, nil
+}
+
+// linkTargetExcluded reports whether a file source is a link whose target the rules exclude.
+// ProcessFile uploads the content of the target, so the target's own name must be kept too.
+func linkTargetExcluded(rules *dockerignore.Rules, filePath string) bool {
+	info, err := os.Lstat(filePath)
+	if err != nil || info.Mode()&os.ModeSymlink == 0 {
+		return false
+	}
+	target, err := filepath.EvalSymlinks(filePath)
+	if err != nil {
+		return false
+	}
+	source, inside := rules.Source(target)
+	return inside && source.Excludes(".")
+}
+
+// pendingDir is an excluded directory whose header is written only if an entry below it is kept.
+type pendingDir struct {
+	relPath string
+	header  *tar.Header
+}
+
+// ProcessDirectory archives the directory at dirPath with the entries that ignore excludes left
+// out, and uploads the archive unless storage already holds one with the same hash.
+func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, existingObjects map[string]bool, ignore dockerignore.Source) ([]string, error) {
+	// Suggest an ignore file when a context without one is large
+	dockerignoreExists := !ignore.Empty()
 
 	// Captured before the scratch archive exists. Creating and removing it
 	// updates the context directory's mtime, which would otherwise land in the
@@ -243,9 +213,11 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 	defer tw.Close()
 
 	fileCount := 0
+	entryCount := 0
 	totalSize := int64(0)
 
 	warned := false
+	var pending []pendingDir
 	err = filepath.Walk(dirPath, func(file string, fi os.FileInfo, err error) error {
 		if err != nil {
 			return err
@@ -260,15 +232,6 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 			return nil
 		}
 
-		if shouldExcludeFile(file, dirPath) {
-			if fi.IsDir() {
-				fmt.Printf("Excluding directory: %s\n", relPath)
-				return filepath.SkipDir
-			}
-			fmt.Printf("Excluding file: %s\n", relPath)
-			return nil
-		}
-
 		header, err := tar.FileInfoHeader(fi, fi.Name())
 		if err != nil {
 			return err
@@ -278,9 +241,37 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 			header.ModTime = rootInfo.ModTime()
 		}
 
+		// The walk lists a directory before its entries, so the pending directories that are
+		// not parents of this entry had nothing kept below them.
+		for len(pending) > 0 && !isBelow(relPath, pending[len(pending)-1].relPath) {
+			pending = pending[:len(pending)-1]
+		}
+
+		if ignore.Excludes(relPath) {
+			if fi.IsDir() && ignore.MayIncludeBelow(relPath) {
+				// A later "!" rule may keep something inside; write this directory only then.
+				pending = append(pending, pendingDir{relPath: relPath, header: header})
+				return nil
+			}
+			if fi.IsDir() {
+				fmt.Printf("Excluding directory: %s\n", relPath)
+				return filepath.SkipDir
+			}
+			fmt.Printf("Excluding file: %s\n", relPath)
+			return nil
+		}
+
+		for _, dir := range pending {
+			if err := tw.WriteHeader(dir.header); err != nil {
+				return err
+			}
+		}
+		pending = nil
+
 		if err := tw.WriteHeader(header); err != nil {
 			return err
 		}
+		entryCount++
 
 		// Write file contents if regular file
 		if fi.Mode().IsRegular() {
@@ -314,6 +305,12 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 			return nil, fmt.Errorf("context directory is too large for tar archive. Please create a .dockerignore file to exclude large directories like .git, node_modules, dist, etc. Original error: %w", err)
 		}
 		return nil, fmt.Errorf("failed to process directory: %w", err)
+	}
+
+	if entryCount == 0 {
+		// Everything in the directory is excluded, so it adds nothing to the context.
+		fmt.Printf("Excluding directory: %s\n", dirPath)
+		return nil, nil
 	}
 
 	fmt.Printf("Context processing complete: %d files, %.2f MB total\n", fileCount, float64(totalSize)/(1024*1024))
@@ -355,6 +352,11 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 	}
 
 	return []string{hash}, nil
+}
+
+// isBelow reports whether relPath lies inside the directory dir, both relative to the same root.
+func isBelow(relPath, dir string) bool {
+	return dir == "." || strings.HasPrefix(relPath, dir+string(filepath.Separator))
 }
 
 func (c *Client) ProcessFile(ctx context.Context, filePath, orgID string, existingObjects map[string]bool) (string, error) {

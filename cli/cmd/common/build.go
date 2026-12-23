@@ -14,6 +14,7 @@ import (
 
 	apiclient "github.com/daytona/clients/api-client-go"
 	apiclient_cli "github.com/daytona/clients/cli/apiclient"
+	"github.com/daytona/clients/cli/pkg/dockerignore"
 	"github.com/daytona/clients/cli/pkg/minio"
 )
 
@@ -54,7 +55,7 @@ func ListExistingObjects(ctx context.Context, minioClient *minio.Client, orgID s
 }
 
 // getContextHashes processes context paths and returns their hashes
-func getContextHashes(ctx context.Context, apiClient *apiclient.APIClient, contextPaths []string) ([]string, error) {
+func getContextHashes(ctx context.Context, apiClient *apiclient.APIClient, contextPaths []string, rules *dockerignore.Rules) ([]string, error) {
 	contextHashes := []string{}
 	if len(contextPaths) == 0 {
 		return contextHashes, nil
@@ -78,36 +79,7 @@ func getContextHashes(ctx context.Context, apiClient *apiclient.APIClient, conte
 		return nil, fmt.Errorf("failed to list existing objects: %w", err)
 	}
 
-	// Process each context path
-	for _, contextPath := range contextPaths {
-		absPath, err := filepath.Abs(contextPath)
-		if err != nil {
-			return nil, fmt.Errorf("invalid context path %s: %w", contextPath, err)
-		}
-
-		fileInfo, err := os.Stat(absPath)
-		if err != nil {
-			return nil, fmt.Errorf("failed to access context path %s: %w", contextPath, err)
-		}
-
-		if fileInfo.IsDir() {
-			// Process directory
-			dirHashes, err := minioClient.ProcessDirectory(ctx, absPath, accessParams.OrganizationId, existingObjects)
-			if err != nil {
-				return nil, fmt.Errorf("failed to process directory %s: %w", absPath, err)
-			}
-			contextHashes = append(contextHashes, dirHashes...)
-		} else {
-			// Process single file
-			hash, err := minioClient.ProcessFile(ctx, absPath, accessParams.OrganizationId, existingObjects)
-			if err != nil {
-				return nil, fmt.Errorf("failed to process file %s: %w", absPath, err)
-			}
-			contextHashes = append(contextHashes, hash)
-		}
-	}
-
-	return contextHashes, nil
+	return minioClient.ProcessContextPaths(ctx, contextPaths, rules, accessParams.OrganizationId, existingObjects)
 }
 
 // resolveContextSource mirrors how `docker build` interprets a COPY/ADD source:
@@ -339,6 +311,11 @@ func GetCreateBuildInfoDto(ctx context.Context, dockerfilePath string, contextPa
 		return nil, err
 	}
 
+	rules, err := dockerignore.Load(dockerfilePath)
+	if err != nil {
+		return nil, err
+	}
+
 	// If no context paths are provided, automatically parse the Dockerfile to find them
 	if len(contextPaths) == 0 {
 		autoContextPaths, err := parseDockerfileForSources(string(dockerfileContent), dockerfileDir)
@@ -370,7 +347,7 @@ func GetCreateBuildInfoDto(ctx context.Context, dockerfilePath string, contextPa
 		return nil, err
 	}
 
-	contextHashes, err := getContextHashes(ctx, apiClient, contextPaths)
+	contextHashes, err := getContextHashes(ctx, apiClient, contextPaths, rules)
 	if err != nil {
 		return nil, err
 	}

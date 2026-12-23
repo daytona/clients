@@ -22,6 +22,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/daytona/clients/cli/pkg/dockerignore"
 )
 
 const testOrgID = "test-org"
@@ -234,7 +236,7 @@ func TestProcessDirectoryProducesStableHashAcrossRuns(t *testing.T) {
 	writeFile(t, dir, "Dockerfile", "FROM alpine\n")
 	t.Chdir(t.TempDir())
 
-	first, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{})
+	first, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}, dockerignore.Source{})
 	if err != nil {
 		t.Fatalf("first ProcessDirectory returned an error: %v", err)
 	}
@@ -243,7 +245,7 @@ func TestProcessDirectoryProducesStableHashAcrossRuns(t *testing.T) {
 	// run's hash, otherwise an unchanged context is re-uploaded every time.
 	time.Sleep(1100 * time.Millisecond)
 
-	second, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{})
+	second, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}, dockerignore.Source{})
 	if err != nil {
 		t.Fatalf("second ProcessDirectory returned an error: %v", err)
 	}
@@ -273,7 +275,7 @@ func TestProcessDirectoryKeepsRootEntryTypeForSymlinkedContext(t *testing.T) {
 	}
 	t.Chdir(t.TempDir())
 
-	if _, err := client.ProcessDirectory(context.Background(), link, testOrgID, map[string]bool{}); err != nil {
+	if _, err := client.ProcessDirectory(context.Background(), link, testOrgID, map[string]bool{}, dockerignore.Source{}); err != nil {
 		t.Fatalf("ProcessDirectory returned an error: %v", err)
 	}
 
@@ -314,7 +316,7 @@ func TestProcessDirectoryRestoresSymlinkTargetTimestamp(t *testing.T) {
 
 	// The scratch archive is created inside the target even when the run is
 	// pointed at the link, so the target's timestamp must be put back.
-	if _, err := client.ProcessDirectory(context.Background(), link, testOrgID, map[string]bool{}); err != nil {
+	if _, err := client.ProcessDirectory(context.Background(), link, testOrgID, map[string]bool{}, dockerignore.Source{}); err != nil {
 		t.Fatalf("ProcessDirectory returned an error: %v", err)
 	}
 
@@ -339,7 +341,7 @@ func TestProcessDirectoryIncludesNestedFilesNamedLikeScratchArchives(t *testing.
 	writeFile(t, nested, contextTarPrefix+"sample.tar", "user fixture")
 	t.Chdir(t.TempDir())
 
-	if _, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}); err != nil {
+	if _, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}, dockerignore.Source{}); err != nil {
 		t.Fatalf("ProcessDirectory returned an error: %v", err)
 	}
 
@@ -360,7 +362,7 @@ func TestProcessDirectoryPreservesExistingContextTar(t *testing.T) {
 	// The command is commonly run from the context directory itself.
 	t.Chdir(dir)
 
-	if _, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}); err != nil {
+	if _, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}, dockerignore.Source{}); err != nil {
 		t.Fatalf("ProcessDirectory returned an error: %v", err)
 	}
 
@@ -392,7 +394,7 @@ func TestProcessDirectoryConcurrentRunsDoNotCollide(t *testing.T) {
 		wg.Add(1)
 		go func(index int) {
 			defer wg.Done()
-			_, errs[index] = client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{})
+			_, errs[index] = client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}, dockerignore.Source{})
 		}(i)
 	}
 	wg.Wait()
@@ -432,7 +434,7 @@ func TestProcessDirectoryCleansUpOnCacheHit(t *testing.T) {
 	workingDir := t.TempDir()
 	t.Chdir(workingDir)
 
-	primed, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{})
+	primed, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}, dockerignore.Source{})
 	if err != nil {
 		t.Fatalf("priming ProcessDirectory returned an error: %v", err)
 	}
@@ -440,7 +442,7 @@ func TestProcessDirectoryCleansUpOnCacheHit(t *testing.T) {
 	uploadsBefore := storage.puts()
 	existingObjects := map[string]bool{testOrgID + "/" + primed[0]: true}
 
-	cached, err := client.ProcessDirectory(context.Background(), dir, testOrgID, existingObjects)
+	cached, err := client.ProcessDirectory(context.Background(), dir, testOrgID, existingObjects, dockerignore.Source{})
 	if err != nil {
 		t.Fatalf("cached ProcessDirectory returned an error: %v", err)
 	}
@@ -464,7 +466,7 @@ func TestProcessDirectoryCleansUpOnError(t *testing.T) {
 	workingDir := t.TempDir()
 	t.Chdir(workingDir)
 
-	if _, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}); err == nil {
+	if _, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}, dockerignore.Source{}); err == nil {
 		t.Fatal("expected ProcessDirectory to fail when the upload fails")
 	}
 
@@ -480,7 +482,7 @@ func TestProcessDirectorySkipsStaleScratchArchives(t *testing.T) {
 	writeFile(t, dir, contextTarPrefix+"stale.tar", "archive from an interrupted run")
 	t.Chdir(t.TempDir())
 
-	if _, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}); err != nil {
+	if _, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}, dockerignore.Source{}); err != nil {
 		t.Fatalf("ProcessDirectory returned an error: %v", err)
 	}
 
@@ -520,7 +522,7 @@ func TestProcessDirectoryDoesNotWriteToWorkingDirectory(t *testing.T) {
 			workingDir := t.TempDir()
 			t.Chdir(workingDir)
 
-			_, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{})
+			_, err := client.ProcessDirectory(context.Background(), dir, testOrgID, map[string]bool{}, dockerignore.Source{})
 			if tt.failUploads && err == nil {
 				t.Fatal("expected ProcessDirectory to fail when the upload fails")
 			}
@@ -540,5 +542,282 @@ func TestProcessDirectoryDoesNotWriteToWorkingDirectory(t *testing.T) {
 				t.Errorf("working directory should stay untouched, found %v", names)
 			}
 		})
+	}
+}
+
+// newIgnoredContext writes a build context whose ignore rules exclude every file holding
+// "EXCLUDED", next to files that are kept.
+func newIgnoredContext(t *testing.T) string {
+	t.Helper()
+
+	dir := t.TempDir()
+	files := map[string]string{
+		"Dockerfile":          "FROM alpine\n",
+		".dockerignore":       "/.env\n**/*.pem\n/secrets/\n",
+		".env":                "EXCLUDED env",
+		"app.py":              "kept app",
+		"keys/server.pem":     "EXCLUDED root key",
+		"keys/readme.txt":     "kept readme",
+		"secrets/a.txt":       "EXCLUDED secret",
+		"secrets/deep/b.txt":  "EXCLUDED deep secret",
+		"src/main.py":         "kept main",
+		"src/.env":            "kept nested env",
+		"src/keys/server.pem": "EXCLUDED src key",
+	}
+	for name, content := range files {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Dir(path), filepath.Base(path), content)
+	}
+	return dir
+}
+
+func glob(t *testing.T, pattern string) []string {
+	t.Helper()
+	matches, err := filepath.Glob(pattern)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return matches
+}
+
+// uploadContext uploads paths the way a build does and returns every archived entry with its
+// content, across all uploaded archives.
+func uploadContext(t *testing.T, dir string, paths []string) map[string]string {
+	t.Helper()
+
+	client, storage := newFakeStorage(t)
+	rules, err := dockerignore.Load(filepath.Join(dir, "Dockerfile"))
+	if err != nil {
+		t.Fatalf("failed to load ignore rules: %v", err)
+	}
+	hashes, err := client.ProcessContextPaths(context.Background(), paths, rules, testOrgID, map[string]bool{})
+	if err != nil {
+		t.Fatalf("ProcessContextPaths returned an error: %v", err)
+	}
+	archives := storage.archives()
+	if len(archives) != len(hashes) {
+		t.Fatalf("got %d hashes for %d uploaded archives", len(hashes), len(archives))
+	}
+
+	entries := map[string]string{}
+	for name, archive := range archives {
+		for entry, content := range tarEntries(t, archive) {
+			entries[name+":"+entry] = content
+		}
+	}
+	return entries
+}
+
+func assertNothingExcluded(t *testing.T, entries map[string]string) {
+	t.Helper()
+	for name, content := range entries {
+		if strings.Contains(content, "EXCLUDED") {
+			t.Errorf("archive holds an excluded file: %s", name)
+		}
+	}
+}
+
+func assertKept(t *testing.T, entries map[string]string, contents ...string) {
+	t.Helper()
+	for _, want := range contents {
+		found := false
+		for _, content := range entries {
+			if content == want {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("archive does not hold %q", want)
+		}
+	}
+}
+
+func TestProcessContextPathsAppliesTheContextIgnoreFileToEverySource(t *testing.T) {
+	dir := newIgnoredContext(t)
+	t.Chdir(t.TempDir())
+
+	t.Run("COPY . /app", func(t *testing.T) {
+		entries := uploadContext(t, dir, []string{dir})
+		assertNothingExcluded(t, entries)
+		assertKept(t, entries, "kept app", "kept readme", "kept main", "kept nested env")
+	})
+
+	t.Run("COPY * /app", func(t *testing.T) {
+		entries := uploadContext(t, dir, glob(t, filepath.Join(dir, "*")))
+		assertNothingExcluded(t, entries)
+		assertKept(t, entries, "kept app", "kept readme", "kept main")
+	})
+
+	t.Run("COPY src/ /app", func(t *testing.T) {
+		entries := uploadContext(t, dir, []string{filepath.Join(dir, "src")})
+		assertNothingExcluded(t, entries)
+		assertKept(t, entries, "kept main", "kept nested env")
+	})
+
+	t.Run("single excluded files and directories", func(t *testing.T) {
+		paths := []string{
+			filepath.Join(dir, ".env"),
+			filepath.Join(dir, "keys", "server.pem"),
+			filepath.Join(dir, "secrets"),
+			filepath.Join(dir, "secrets", "deep"),
+		}
+		if entries := uploadContext(t, dir, paths); len(entries) != 0 {
+			t.Errorf("excluded sources were uploaded: %v", entries)
+		}
+	})
+}
+
+func TestProcessContextPathsAppliesTheDockerfileIgnoreFile(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "Dockerfile", "FROM alpine\n")
+	writeFile(t, dir, "Dockerfile.dockerignore", ".env\n")
+	writeFile(t, dir, ".env", "EXCLUDED env")
+	writeFile(t, dir, "app.py", "kept app")
+	t.Chdir(t.TempDir())
+
+	for _, withContextIgnore := range []bool{false, true} {
+		if withContextIgnore {
+			// The Dockerfile's own ignore file replaces this one.
+			writeFile(t, dir, ".dockerignore", "app.py\n")
+		}
+		for name, paths := range map[string][]string{
+			"COPY . /app": {dir},
+			"COPY * /app": glob(t, filepath.Join(dir, "*")),
+		} {
+			entries := uploadContext(t, dir, paths)
+			assertNothingExcluded(t, entries)
+			assertKept(t, entries, "kept app")
+			if t.Failed() {
+				t.Fatalf("%s with .dockerignore present: %v", name, withContextIgnore)
+			}
+		}
+	}
+}
+
+func TestProcessContextPathsReincludedFileBringsItsExcludedParents(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "Dockerfile", "FROM alpine\n")
+	writeFile(t, dir, ".dockerignore", "secrets\n!secrets/sub/public.txt\n")
+	for name, content := range map[string]string{
+		"secrets/sub/public.txt": "kept public",
+		"secrets/sub/key.txt":    "EXCLUDED key",
+		"secrets/other/x.txt":    "EXCLUDED other",
+	} {
+		path := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Dir(path), filepath.Base(path), content)
+	}
+	t.Chdir(t.TempDir())
+
+	for _, source := range []string{dir, filepath.Join(dir, "secrets")} {
+		entries := uploadContext(t, dir, []string{source})
+		assertNothingExcluded(t, entries)
+		assertKept(t, entries, "kept public")
+
+		names := []string{}
+		for name := range entries {
+			_, entry, _ := strings.Cut(name, ":")
+			names = append(names, filepath.ToSlash(entry))
+		}
+		slices.Sort(names)
+		want := []string{".", ".dockerignore", "Dockerfile", "secrets", "secrets/sub", "secrets/sub/public.txt"}
+		if source != dir {
+			want = []string{".", "sub", "sub/public.txt"}
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("source %s: archive entries %v, want %v", source, names, want)
+		}
+	}
+}
+
+func TestProcessContextPathsMatchesSourcesBehindLinkedDirectories(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks requires elevated privileges on Windows")
+	}
+
+	dir := t.TempDir()
+	writeFile(t, dir, "Dockerfile", "FROM alpine\n")
+	writeFile(t, dir, ".dockerignore", ".env\n*.pem\ncreds/\n**/secrets\n")
+	writeFile(t, dir, ".env", "EXCLUDED env")
+	writeFile(t, dir, "prod.pem", "EXCLUDED pem")
+	writeFile(t, dir, "app.py", "kept app")
+	for _, sub := range []string{"creds", "secrets", filepath.Join("services", "foo")} {
+		if err := os.MkdirAll(filepath.Join(dir, sub), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, filepath.Join(dir, "creds"), "key.txt", "EXCLUDED creds")
+	writeFile(t, filepath.Join(dir, "secrets"), "token.txt", "EXCLUDED token")
+	for link, target := range map[string]string{
+		"alias_root":          ".",
+		"alias_sec":           "secrets",
+		"env_link":            ".env",
+		"services/foo/assets": "../..",
+	} {
+		if err := os.Symlink(target, filepath.Join(dir, filepath.FromSlash(link))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Chdir(t.TempDir())
+
+	sources := map[string][]string{
+		"COPY alias_root/.env":             {filepath.Join(dir, "alias_root", ".env")},
+		"COPY alias_root/prod.pem":         {filepath.Join(dir, "alias_root", "prod.pem")},
+		"COPY alias_root/creds":            {filepath.Join(dir, "alias_root", "creds")},
+		"COPY alias_root/.*":               glob(t, filepath.Join(dir, "alias_root", ".*")),
+		"COPY alias_sec/token.txt":         {filepath.Join(dir, "alias_sec", "token.txt")},
+		"COPY services/foo/assets/*":       glob(t, filepath.Join(dir, "services", "foo", "assets", "*")),
+		"COPY env_link":                    {filepath.Join(dir, "env_link")},
+		"COPY alias_sec (link source)":     {filepath.Join(dir, "alias_sec")},
+		"COPY . (links stay link entries)": {dir},
+	}
+	for name, paths := range sources {
+		t.Run(name, func(t *testing.T) {
+			assertNothingExcluded(t, uploadContext(t, dir, paths))
+		})
+	}
+
+	entries := uploadContext(t, dir, glob(t, filepath.Join(dir, "services", "foo", "assets", "*")))
+	assertKept(t, entries, "kept app")
+}
+
+func TestProcessContextPathsFiltersAnOutsideDirectoryWithItsOwnIgnoreFile(t *testing.T) {
+	root := t.TempDir()
+	contextDir := filepath.Join(root, "ctx")
+	shared := filepath.Join(root, "shared")
+	for _, dir := range []string{contextDir, shared} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeFile(t, contextDir, "Dockerfile", "FROM alpine\n")
+	writeFile(t, contextDir, ".dockerignore", "lib.py\n")
+	writeFile(t, shared, ".dockerignore", "**/*.pem\n")
+	writeFile(t, shared, "lib.py", "kept lib")
+	writeFile(t, shared, "server.pem", "EXCLUDED shared key")
+	t.Chdir(t.TempDir())
+
+	entries := uploadContext(t, contextDir, []string{shared})
+	assertNothingExcluded(t, entries)
+	assertKept(t, entries, "kept lib")
+}
+
+func TestProcessContextPathsSkipsADirectoryWithNothingReincluded(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, dir, "Dockerfile", "FROM alpine\n")
+	writeFile(t, dir, ".dockerignore", "secrets\n!secrets/public.txt\n")
+	if err := os.MkdirAll(filepath.Join(dir, "secrets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(dir, "secrets"), "key.txt", "EXCLUDED key")
+	t.Chdir(t.TempDir())
+
+	if entries := uploadContext(t, dir, []string{filepath.Join(dir, "secrets")}); len(entries) != 0 {
+		t.Errorf("a directory with every entry excluded was uploaded: %v", entries)
 	}
 }
