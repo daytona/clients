@@ -15,6 +15,16 @@ import {
 import type { PtyDuplex } from '../src/v2/index'
 import { LOG_COLLECTION_MAX_PAGES } from '../src/v2/logCollection'
 
+// The byte ceiling, lowered by one test.
+const mockByteCeiling: { value?: number } = {}
+jest.mock('../src/v2/logCollection', () => {
+  const actual = jest.requireActual<typeof import('../src/v2/logCollection')>('../src/v2/logCollection')
+  return {
+    ...actual,
+    get LOG_COLLECTION_MAX_BYTES(): number { return mockByteCeiling.value ?? actual.LOG_COLLECTION_MAX_BYTES },
+  }
+})
+
 type Listener = (event?: unknown) => void
 
 /** A WebSocket the test drives: `accept()` opens it, `serverClose()` closes it from the sandbox's side. */
@@ -299,6 +309,35 @@ describe('PTY attach', () => {
     // Then
     await expect(readAll(connection)).rejects.toMatchObject({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', source: 'SDK' })
     expect(get).toHaveBeenCalledTimes(1 + LOG_COLLECTION_MAX_PAGES)
+  })
+
+  it('ends the log tail with PayloadTooLargeError past the byte ceiling', async () => {
+    // Given: tail pages of 2 decoded bytes each, past a ceiling of 5 bytes.
+    mockByteCeiling.value = 5
+    let next = 0
+    get.mockResolvedValueOnce(page('c0', false))
+      .mockImplementation(async () => {
+        next++
+        return page(`c${next}`, false, 'ab')
+      })
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    socket.serverClose(1005)
+    // When: the first two pages arrive; the third would pass the ceiling.
+    let received = ''
+    const reading = (async () => {
+      for await (const chunk of connection.readable) received += decoder.decode(chunk)
+    })()
+    // Then
+    try {
+      await expect(reading).rejects.toMatchObject({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', source: 'SDK' })
+      expect(received).toBe('abab')
+      expect(get).toHaveBeenCalledTimes(1 + 3)
+    } finally {
+      mockByteCeiling.value = undefined
+    }
   })
 
   it('reads no log for a replaying connection that delivered output', async () => {

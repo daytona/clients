@@ -114,7 +114,11 @@ export class Session {
     this.id = requireSessionId(id, 'sessionId')
   }
 
-  /** Run in this shell, wait, and collect output using the process run path. */
+  /**
+   * Run in this shell, wait, and collect output using the process run path
+   * (a log that does not end after 4,096 pages or 256 MiB of frame data
+   * throws `PayloadTooLargeError`).
+   */
   public async run(command: string, options: SessionRunOptions = {}): Promise<ProcessResult> {
     options = snapshotOptions('SessionRunOptions', options, SESSION_RUN_OPTION_KEYS) ?? {}
     const { timeoutSeconds, keepLogs, signal, ...start } = options

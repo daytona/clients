@@ -342,6 +342,27 @@ async def test_ends_the_log_tail_with_payload_too_large_at_the_page_ceiling(
 
 
 @pytest.mark.anyio
+async def test_ends_the_log_tail_with_payload_too_large_past_the_byte_ceiling(
+    pty: AsyncPtyService, sockets: Sockets, toolbox: Toolbox, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given: tail pages of 2 decoded bytes each, past a ceiling of 5 bytes.
+    monkeypatch.setattr(process_module, "_LOG_COLLECTION_MAX_BYTES", 5)
+    toolbox.page(None, _page("c0", False))
+    for index in range(10):
+        toolbox.page(f"c{index}", _page(f"c{index + 1}", False, "ab"))
+    connection = await pty.attach()
+    sockets.last.server_close(1005)
+    # When: the first two pages arrive; the third would pass the ceiling.
+    received = b""
+    with pytest.raises(PayloadTooLargeError):
+        async for chunk in connection:
+            received += chunk
+    # Then
+    assert received == b"abab"
+    assert len(toolbox.log_reads) == 1 + 3
+
+
+@pytest.mark.anyio
 async def test_reads_no_log_for_a_replaying_connection_that_delivered_output(
     pty: AsyncPtyService, sockets: Sockets, toolbox: Toolbox
 ) -> None:

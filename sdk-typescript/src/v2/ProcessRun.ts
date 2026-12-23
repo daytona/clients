@@ -45,7 +45,7 @@ export async function collectLogPages(
   handle: ProcessHandle,
   options: { maxPages?: number; signal?: AbortSignal; maxBytes?: number } = {},
 ): Promise<LogPage[]> {
-  const maxBytes = options.maxBytes ?? LOG_COLLECTION_MAX_BYTES
+  const maxBytes = Math.min(options.maxBytes ?? LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_BYTES)
   const pages: LogPage[] = []
   const seen = new Set<string>()
   let cursor: string | undefined

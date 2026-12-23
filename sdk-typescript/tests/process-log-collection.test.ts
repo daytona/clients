@@ -19,6 +19,16 @@ import {
 } from '../src/v2/ProcessRun'
 import { PayloadTooLargeError } from '../src/v2/index'
 
+// The byte ceiling, lowered by one test.
+const mockByteCeiling: { value?: number } = {}
+jest.mock('../src/v2/logCollection', () => {
+  const actual = jest.requireActual<typeof import('../src/v2/logCollection')>('../src/v2/logCollection')
+  return {
+    ...actual,
+    get LOG_COLLECTION_MAX_BYTES(): number { return mockByteCeiling.value ?? actual.LOG_COLLECTION_MAX_BYTES },
+  }
+})
+
 type NextCursor = (cursor: string | undefined) => string
 
 /** The next cursor after each read: the first read goes to `cursors[0]`, each later one to the cursor after it, wrapping around. */
@@ -105,6 +115,19 @@ describe('process log collection', () => {
     expect(pages.flatMap((page) => page.items.map((frame) => frame.data))).toEqual(['é', 'é', 'é'])
   })
 
+  it('does not let maxBytes raise the byte ceiling', async () => {
+    // Given: a ceiling of 5 bytes and three pages of 2 bytes.
+    mockByteCeiling.value = 5
+    const { handle, reads } = handleOver(endless, 'é')
+    // When / Then
+    try {
+      await expect(collectLogPages(handle, { maxBytes: Number.MAX_SAFE_INTEGER })).rejects.toBeInstanceOf(PayloadTooLargeError)
+      expect(reads).toHaveLength(3)
+    } finally {
+      mockByteCeiling.value = undefined
+    }
+  })
+
   it('keeps the timed-out snapshot limit below the ceiling', async () => {
     const { handle } = handleOver(endless)
     await expect(collectLogPages(handle, { maxPages: TIMED_OUT_LOG_PAGE_LIMIT })).resolves.toHaveLength(TIMED_OUT_LOG_PAGE_LIMIT)
@@ -112,6 +135,7 @@ describe('process log collection', () => {
 
   it('counts frame data in UTF-8 bytes', () => {
     expect(LOG_COLLECTION_MAX_BYTES).toBe(256 * 1024 * 1024)
+    expect(LOG_COLLECTION_MAX_PAGES).toBe(4096)
     expect(utf8Length('a')).toBe(1)
     expect(utf8Length('é')).toBe(2)
     expect(utf8Length('€')).toBe(3)

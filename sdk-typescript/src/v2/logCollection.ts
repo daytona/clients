@@ -6,8 +6,8 @@
 import { createDaytonaError } from './errors/DaytonaError.js'
 
 /**
- * The most of a log the SDK reads after its process ended: pages, and UTF-8
- * bytes of frame data held at once. Both sit far above what a sandbox keeps of
+ * The most of a log the SDK reads after its process ended: pages, and bytes of
+ * frame data (UTF-8 for text, decoded for a PTY's base64). Both sit far above what a sandbox keeps of
  * one process's log, so only a log that never ends reaches them; the read then
  * throws `PayloadTooLargeError` instead of returning part of the output.
  * Same values as the Python SDK's, the Go SDK's and the CLI's.

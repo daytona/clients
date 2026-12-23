@@ -24,7 +24,7 @@ import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
 import { queryText } from './pageParams.js'
 import { abortAware, callSignal, throwIfAborted } from './abort.js'
-import { LOG_COLLECTION_MAX_PAGES, logTooLong } from './logCollection.js'
+import { LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_PAGES, logTooLong } from './logCollection.js'
 import { identityText, inspectAsString } from '../diagnostics.js'
 
 const LOGS_OPTION_KEYS = optionKeys<LogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
@@ -449,9 +449,11 @@ function terminalConnection(
   // The log position still to read once the socket closed, and whether a page read is in flight.
   let tail: string | undefined
   let reading = false
-  // Cursors the tail has read from: a repeated one ends it, as in every cursor walk.
+  // Cursors the tail has read from: a repeated one ends it, as in every cursor walk; it stops at the
+  // log collection ceiling of pages and decoded bytes.
   const seen = new Set<string>()
   let tailPages = 0
+  let tailBytes = 0
   const deliver = (bytes: Uint8Array): void => {
     const waiter = waiters.shift()
     if (waiter) waiter.resolve({ value: bytes, done: false })
@@ -477,6 +479,8 @@ function terminalConnection(
     readTailPage(tail).then((page) => {
       reading = false
       if (tail === undefined) return
+      for (const chunk of page.chunks) tailBytes += chunk.byteLength
+      if (tailBytes > LOG_COLLECTION_MAX_BYTES) return end(logTooLong(processId))
       for (const chunk of page.chunks) if (chunk.byteLength > 0) deliver(chunk)
       if (page.next === undefined || seen.has(page.next)) end()
       else {

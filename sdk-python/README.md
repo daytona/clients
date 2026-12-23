@@ -1479,12 +1479,13 @@ refuses `stdin="open"`: use `start()` for a process that reads stdin.
 Once the process has ended, `run()`, `session.run()` and `interpreter.run()` /
 `sandbox.run_code()` read its log a page at a time. That read ends at the
 log's end or at a position it has already read, and stops at 4,096 pages or
-256 MiB of output, far above what a sandbox keeps of one process's log: past
-either it raises `PayloadTooLargeError` (413, `PAYLOAD_TOO_LARGE`, source
+256 MiB of frame data, far above what a sandbox keeps of one process's log:
+past either it raises `PayloadTooLargeError` (413, `PAYLOAD_TOO_LARGE`, source
 `SDK`) rather than return part of the output. Read such a log with
 `ProcessHandle.logs()` a page at a time, or follow it with `stream_logs()`. A
+result whose `reason` is `"timed_out"` reads at most eight pages instead. A
 PTY connection that reads the log of a process that ended before it opened
-stops at the same 4,096 pages with the same error.
+stops at the same limits, after its first page, with the same error.
 
 `run()`, `session.run()` and `ProcessHandle.wait()` wait in rounds: the
 sandbox holds each request for at most 30 seconds (its read is bounded at 35

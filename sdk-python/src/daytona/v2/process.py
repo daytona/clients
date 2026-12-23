@@ -171,8 +171,8 @@ _PTY_CLEANUP_SECONDS: Final = 5.0
 # returned with a ``timed_out`` result is bounded instead of chasing the tail.
 # Same value as the TS SDK's TIMED_OUT_LOG_PAGE_LIMIT.
 TIMED_OUT_LOG_PAGE_LIMIT = 8
-# The most of a log the SDK reads after its process ended: pages, and UTF-8
-# bytes of frame data held at once. Both sit far above what a sandbox keeps of
+# The most of a log the SDK reads after its process ended: pages, and bytes
+# of frame data (UTF-8 for text, decoded for a PTY's base64). Both sit far above what a sandbox keeps of
 # one process's log, so only a log that never ends reaches them; the read then
 # raises PayloadTooLargeError instead of returning part of the output. Same
 # values as the TS SDK's LOG_COLLECTION_MAX_PAGES / _MAX_BYTES, the Go SDK's
@@ -699,10 +699,12 @@ class AsyncPtyConnection:
         self._failure: Optional[BaseException] = None
         # The log position still to read once the socket closed, a page per
         # read that needs more. `_tail_seen` holds the cursors it has read
-        # from: a repeated one ends it, as in every cursor walk.
+        # from: a repeated one ends it, as in every cursor walk; it stops at
+        # the log collection ceiling of pages and decoded bytes.
         self._tail: Optional[str] = None
         self._tail_seen: Set[str] = set()
         self._tail_pages = 0
+        self._tail_bytes = 0
         self._read_lock = anyio.Lock()
         # The close the socket raises (`websockets` is imported only once a
         # terminal is attached, not with the SDK).
@@ -857,6 +859,10 @@ class AsyncPtyConnection:
                 self._end(None)
             return
         if self._closed_locally:
+            return
+        self._tail_bytes += sum(len(chunk) for chunk in chunks)
+        if self._tail_bytes > _LOG_COLLECTION_MAX_BYTES:
+            self._end(_log_too_long(self.handle.id))
             return
         self._pending.extend(chunk for chunk in chunks if chunk)
         if page.eof or not page.next_cursor or page.next_cursor in self._tail_seen:
@@ -1110,7 +1116,8 @@ class AsyncProcessService:
         The result holds the output available when the call returns:
         its per-process log is bounded, so very large output loses its oldest
         frames, and a result that timed out collects only the first few log
-        pages.
+        pages. A log that does not end after 4,096 pages or 256 MiB of frame
+        data raises ``PayloadTooLargeError`` rather than return part of it.
 
         **Shell selection.** A string ``command`` runs through the sandbox shell
         (``bash``, else ``sh``; pin another with ``shell=``). Quote globs and brackets

@@ -721,7 +721,9 @@ export class InterpreterService {
    * again.
    *
    * A `code` that is not a string, or an empty `language`, throws
-   * `BadRequestError` before any request.
+   * `BadRequestError` before any request. Once the run has ended, a log that
+   * does not end after 4,096 pages or 256 MiB of frame data throws
+   * `PayloadTooLargeError` rather than return part of it.
    */
   public async run(code: string, options: InterpreterRunOptions = {}): Promise<InterpreterResult> {
     assertKnownOptions('InterpreterRunOptions', options, RUN_OPTION_KEYS)
