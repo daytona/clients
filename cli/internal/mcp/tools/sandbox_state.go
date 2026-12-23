@@ -35,6 +35,16 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			return "", err
 		}
 		status := resolved.Detail.Status
+		// A restart's stop reads stopping with its start pending: that start
+		// is waited for, never requested again, even if the queue gives up
+		// on it while the stop finishes.
+		var transitionWake *workload.Wake
+		if status == "stopping" && resolved.Detail.StartPending != nil && *resolved.Detail.StartPending {
+			transitionWake = &workload.Wake{Operation: "start"}
+			if resolved.Detail.Version != nil {
+				transitionWake.Fence = *resolved.Detail.Version
+			}
+		}
 		if status == "pausing" || status == "stopping" {
 			waitCtx, cancel := workContext(ctx)
 			defer cancel()
@@ -74,6 +84,8 @@ func (r *Runtime) recoverState(ctx context.Context, tool string, call sandboxCal
 			if status == "paused" || status == "stopped" {
 				status = "waking"
 			}
+		} else if transitionWake != nil && status == "stopped" {
+			wake, status = transitionWake, "waking"
 		}
 		switch status {
 		case "running":
