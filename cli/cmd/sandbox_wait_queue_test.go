@@ -82,6 +82,22 @@ func TestSandboxWait_runningEndsOnAQueueTimeoutWithExitCode8(t *testing.T) {
 	}
 }
 
+func TestSandboxWait_runningKeepsWaitingOnAPausedSandboxWithNoStartPending(t *testing.T) {
+	// Given a paused sandbox no resume is pending for, resumed by someone
+	// else during the wait.
+	paused := queuedDetail(t, "paused", 7, map[string]any{"start_pending": false})
+	path := "/sandboxes/" + queuedSandboxID
+	// When
+	stdout, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+		{method: http.MethodGet, path: path, status: 200, response: paused},
+		{method: http.MethodGet, path: path, status: 200, response: paused},
+		{method: http.MethodGet, path: path, status: 200, response: queuedDetail(t, "running", 8, map[string]any{"start_pending": false})},
+	})
+	// Then paused is no conflict: the wait goes on until running.
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
 func TestSandboxWait_runningStillConflictsOnASandboxAtRest(t *testing.T) {
 	// Given a stopped sandbox no start is pending for.
 	stopped := queuedDetail(t, "stopped", 7, map[string]any{"start_pending": false})
