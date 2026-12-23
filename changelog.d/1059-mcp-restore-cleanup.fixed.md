@@ -11,4 +11,4 @@ repeat may outlast the call's own time limit, since the platform can hold it
 as long as the first request, and a repeat whose answer is lost too is sent
 once more. If no repeat returns the sandbox, or the check or the delete
 cannot be completed, the call fails with `SECRET_CLEANUP_FAILED` and says to
-find and delete the sandbox.
+run `sandbox_list` and delete the sandbox.
