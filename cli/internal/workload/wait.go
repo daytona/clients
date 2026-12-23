@@ -176,7 +176,8 @@ func wakeObserved(options SandboxWaitOptions, detail gen.Sandbox) (done bool, er
 		if detail.Version == nil {
 			return false, nil, false
 		}
-		return pending == nil || !*pending, nil, true
+		// Running is the start, whatever start_pending says.
+		return true, nil, true
 	case "stopped", "paused":
 		if pending == nil {
 			return false, nil, false

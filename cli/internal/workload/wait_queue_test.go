@@ -379,3 +379,25 @@ func TestRetryRead_retriesACatalogReadDroppedAfterAHomeNotFound(t *testing.T) {
 		}, transport.paths)
 	})
 }
+
+func TestWaitForSandbox_fencedWake_endsOnRunningEvenWithStartPending(t *testing.T) {
+	// Given: a read at the fence that shows the sandbox running while still
+	// reporting start_pending.
+	var reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		reads.Add(1)
+		_, _ = w.Write([]byte(`{"id":"sbx","status":"running","version":6,"start_pending":true}`))
+	}))
+	defer srv.Close()
+	client := api.New(srv.URL, "fixture", "test")
+	for _, operation := range []string{"start", "resume"} {
+		reads.Store(0)
+		// When
+		detail, err := WaitForSandbox(t.Context(), client, SandboxWaitOptions{ID: "sbx", Target: "running", Timeout: 3 * time.Second,
+			Wake: &Wake{Operation: operation, Fence: 5}})
+		// Then: running is the start; the wait ends on the first read.
+		require.NoError(t, err, operation)
+		require.Equal(t, "running", detail.V.Status, operation)
+		require.Equal(t, int32(1), reads.Load(), operation)
+	}
+}
