@@ -232,9 +232,11 @@ func TestRestart_whenATimeoutFrameQueuesBehindAnotherReport_itIsNotTheLeavingSte
 		err = w.run(t.Context())
 
 		// Then the settled stopped is the wake's outcome, not the step's
-		// target: the step raises the queue timeout.
+		// target: the step raises the queue timeout, after exactly one
+		// confirming read per report.
 		var queued *QueueTimeoutError
 		require.ErrorAs(t, err, &queued)
+		require.Equal(t, 2, reads)
 		require.Equal(t, SandboxLastErrorQueueTimeout, sandbox.Info().LastError)
 	})
 }
