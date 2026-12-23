@@ -41,6 +41,8 @@ type wakeObservation struct {
 	lastError    string
 	// lastErrorSent: the observation carried last_error (null included).
 	lastErrorSent bool
+	// timeoutAtSent: the observation carried start_timeout_at (null included).
+	timeoutAtSent bool
 	cause         string
 }
 
@@ -73,13 +75,14 @@ func sandboxWakeFields(object jsonObject, result *sandboxObservation) error {
 	info.RawLastError, info.LastError = lastError, sandboxLastError(lastError)
 	result.wake.lastError = lastError
 	_, result.wake.lastErrorSent = object["last_error"]
+	_, result.wake.timeoutAtSent = object["start_timeout_at"]
 	info.StartTimeoutAt, err = timestampField(object, "start_timeout_at")
 	return err
 }
 
 // mergeBatchWake takes the wake fields a batched read's item carries (the
 // server's items may carry version alone): start_pending (false also ends the
-// deadline), start_timeout_at, and last_error (null clears it). A field the
+// deadline), start_timeout_at and last_error (null clears either). A field the
 // item leaves out keeps the handle's. A started sandbox has no wake pending.
 func mergeBatchWake(out *SandboxInfo, item sandboxObservation) {
 	fresh := item.info
@@ -89,7 +92,7 @@ func mergeBatchWake(out *SandboxInfo, item sandboxObservation) {
 			out.StartTimeoutAt = time.Time{}
 		}
 	}
-	if item.carried["start_timeout_at"] {
+	if item.wake.timeoutAtSent {
 		out.StartTimeoutAt = fresh.StartTimeoutAt
 	}
 	if item.wake.lastErrorSent {

@@ -1041,3 +1041,24 @@ func fencedWaitReachesAFailedBatchRead(t *testing.T, fail func(*testing.T, http.
 	mu.Unlock()
 	require.Equal(t, SandboxStateStarted, starting.State())
 }
+
+func TestWake_whenABatchItemSendsANullDeadline_clearsTheHandlesDeadline(t *testing.T) {
+	// Given a handle whose start was accepted at version 5 with a deadline.
+	sandbox, _ := acceptedStartSandbox(t, fencedAccept("stopped"))
+	require.False(t, sandbox.Info().StartTimeoutAt.IsZero())
+	wait, err := sandbox.newWait("stop", []SandboxState{SandboxStateStopped})
+	require.NoError(t, err)
+	raw, err := json.Marshal(wakeDetail("stopped", 6, map[string]any{"start_pending": true, "start_timeout_at": nil}))
+	require.NoError(t, err)
+	item, err := parseSandbox(raw)
+	require.NoError(t, err)
+
+	// When a newer batch item says the start has no deadline.
+	_, err = wait.acceptBatchItem(item)
+	require.NoError(t, err)
+
+	// Then the deadline is cleared; the start is still pending.
+	info := sandbox.Info()
+	require.True(t, info.StartPending)
+	require.True(t, info.StartTimeoutAt.IsZero())
+}

@@ -87,6 +87,8 @@ func TestMergeBatchItem_takesOnlyTheWakeFieldsTheItemCarries(t *testing.T) {
 		"pending stays":    {map[string]any{"status": "stopped", "start_pending": true}, true, true, "QUEUE_TIMEOUT"},
 		"last error null":  {map[string]any{"status": "stopped", "last_error": nil}, true, true, ""},
 		"last error moves": {map[string]any{"status": "stopped", "last_error": "LATER"}, true, true, "LATER"},
+		"deadline null":    {map[string]any{"status": "stopped", "start_timeout_at": nil}, true, false, "QUEUE_TIMEOUT"},
+		"deadline moves":   {map[string]any{"status": "stopped", "start_timeout_at": "2026-12-24T00:00:00Z"}, true, true, "QUEUE_TIMEOUT"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			item, err := parseWakeDetail(t, test.fields)
@@ -95,6 +97,9 @@ func TestMergeBatchItem_takesOnlyTheWakeFieldsTheItemCarries(t *testing.T) {
 			require.Equal(t, test.pending, merged.StartPending)
 			require.Equal(t, test.deadline, !merged.StartTimeoutAt.IsZero())
 			require.Equal(t, test.lastError, merged.RawLastError)
+			if name == "deadline moves" {
+				require.True(t, merged.StartTimeoutAt.Equal(time.Date(2026, 12, 24, 0, 0, 0, 0, time.UTC)))
+			}
 		})
 	}
 }
