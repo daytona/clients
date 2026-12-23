@@ -1,0 +1,49 @@
+sdk-typescript/DEVELOPMENT.md
+  s_b90f74f27dadbf::t_3448b668d3b4e3 305
+sdk-typescript/src/v0-unbundled.ts
+  s_b90f74f27dadbf::t_3448b668d3b4e3 25
+sdk-python/DEVELOPMENT.md
+  s_b90f74f27dadbf::t_3448b668d3b4e3 71
+upgrade/python/DEVELOPMENT.md
+  s_b90f74f27dadbf::t_3448b668d3b4e3 184
+changelog.d/v0-pin-0-244-0-urls.changed.md
+  s_b90f74f27dadbf::t_796bae7d6870b4 1-8
+AGENTS.md
+  s_b90f74f27dadbf::t_3448b668d3b4e3 368
+upgrade/typescript/src/mapping.json
+  s_b90f74f27dadbf::t_6f6fa065f7cdff 7
+changelog.d/v0-pin-0-244-0-snapshots.added.md
+  s_b90f74f27dadbf::t_796bae7d6870b4 1-4
+scripts/check-no-bundled-v0.sh
+  s_b90f74f27dadbf::t_3448b668d3b4e3 49
+sdk-typescript/src/Daytona.ts
+  s_b90f74f27dadbf::t_3448b668d3b4e3 293
+changelog.d/v0-pin-0-244-0-waits.fixed.md
+  s_b90f74f27dadbf::t_796bae7d6870b4 1-8
+scripts/v0-sdk-version
+  s_b90f74f27dadbf::t_6f6fa065f7cdff 1-2
+changelog.d/v0-pin-0-244-0.changed.md
+  s_b90f74f27dadbf::t_796bae7d6870b4 1-6
+upgrade/python/src/daytona_upgrade/mapping.json
+  s_b90f74f27dadbf::t_6f6fa065f7cdff 7
+sdk-python/tests/test_root_client.py
+  s_b90f74f27dadbf::t_3448b668d3b4e3 1031,1056
+upgrade/mapping/mapping.json
+  s_b90f74f27dadbf::t_6f6fa065f7cdff 7
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5b3b79a9e681750f1aa104555407705fdd7436d0",
+  "prompts": {},
+  "sessions": {
+    "s_b90f74f27dadbf": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c7b6ba5ffeaSIj1qvbmN41sb",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
