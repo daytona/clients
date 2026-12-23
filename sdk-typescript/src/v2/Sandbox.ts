@@ -874,7 +874,8 @@ export class Sandbox {
     }
     // SAFETY: built from the handle's own metadata and a parsed one, key by key.
     this.observed = merged as unknown as SandboxMetadata
-    if (!predates) this.notePendingSeen(fresh.version)
+    // Only an item that says whether a start is pending dates the handle's.
+    if (!predates && (typeof sandbox.start_pending === 'boolean' || fresh.state === 'started')) this.notePendingSeen(fresh.version)
     this.refreshToolbox(sandbox)
   }
 

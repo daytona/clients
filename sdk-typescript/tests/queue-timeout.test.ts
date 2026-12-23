@@ -1029,6 +1029,35 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
       expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
     })
 
+    it('a batched item without start_pending does not date a pending start the stop then keeps', async () => {
+      const api = createHttpClient('http://api.invalid')
+      jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'stopping', version: 6 }, headers: {} })
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      let batchAsked = false
+      jest.spyOn(api, 'get').mockImplementation(async (url: string) => {
+        if (url === '/sandboxes/batch-wait') {
+          batchAsked = true
+          await gate
+          // Newer than the stop, but silent on the pending start.
+          return { data: { sandboxes: [{ ...detail, status: 'stopped', version: 8 }] }, headers: {} }
+        }
+        // An unversioned read (a server mid-rollout) shows a pending start.
+        return read('stopped', { start_pending: true, start_timeout_at: TIMEOUT_AT })
+      })
+      const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+      try {
+        const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+        const stopping = sandbox.stop({ timeoutSeconds: 10 })
+        for (let i = 0; i < 100 && !batchAsked; i++) await new Promise((r) => setTimeout(r, 5))
+        await sandbox.refreshData()
+        expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
+        release()
+        await stopping
+        expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
+      } finally { await hub.detach() }
+    })
+
     it('a stop with no wake accepted meanwhile still clears what its wait observed', async () => {
       const api = createHttpClient('http://api.invalid')
       postsFor(api)
