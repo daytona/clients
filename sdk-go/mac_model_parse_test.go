@@ -113,6 +113,7 @@ func TestMacModelsRejectMalformedTermPrices(t *testing.T) {
 		"days":           []any{map[string]any{"days": "30", "cents_per_hour": 10, "term_cents": 7200}},
 		"cents_per_hour": []any{map[string]any{"days": 30, "cents_per_hour": nil, "term_cents": 7200}},
 		"Mac term price": []any{"nope"},
+		"32-bit":         []any{map[string]any{"days": int64(1) << 31, "cents_per_hour": 10, "term_cents": 7200}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given

@@ -144,8 +144,9 @@ export interface CreateReservationOptions {
    * Buy one term per Mac instead of periods: 1 (24 hours) or 30 (30 days), the
    * terms the catalog prices (`MacPrice.termPrices`). Automatic renewal then
    * adds one term of the same length. Leave `periods` out; the API refuses both.
+   * Any other value, `null` included, is refused before the request.
    */
-  readonly termDays?: number
+  readonly termDays?: 1 | 30
   /** With auto-renew on, also renew when no sandbox uses the Mac (default false). */
   readonly autoRenewWhenEmpty?: boolean
 }

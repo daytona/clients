@@ -61,7 +61,13 @@ func parseReservationRenewal(object jsonObject, reservation *MacReservation) err
 		return err
 	}
 	reservation.TermDays, err = integerField(object, "term_days", false)
-	return err
+	if err != nil {
+		return err
+	}
+	if reservation.TermDays < math.MinInt32 || reservation.TermDays > math.MaxInt32 {
+		return badRequest("response field term_days must be a 32-bit integer")
+	}
+	return nil
 }
 
 func parseReservationScalars(object jsonObject, reservation *MacReservation) error {

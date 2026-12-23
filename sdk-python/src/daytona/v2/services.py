@@ -54,6 +54,7 @@ from ._core import (
     enum_str,
     idempotency_key_text,
     image_options_body,
+    int32_field,
     json_object_from_mapping,
     optional_query_text,
     page_params,
@@ -1175,7 +1176,7 @@ class AsyncReservationsService:
         auto_renew: Optional[bool] = None,
         periods: Optional[int] = None,
         auto_renew_when_empty: Optional[bool] = None,
-        term_days: Optional[int] = None,
+        term_days: Optional[Literal[1, 30]] = None,
     ) -> MacReservation:
         """Reserve a Mac of ``model`` in ``region``.
 
@@ -1230,7 +1231,7 @@ class AsyncReservationsService:
         idempotency_key: Optional[str] = None,
         periods: Optional[int] = None,
         auto_renew_when_empty: Optional[bool] = None,
-        term_days: Optional[int] = None,
+        term_days: Optional[Literal[1, 30]] = None,
     ) -> MacReservationBatch:
         """Reserve count Macs of one model in region in one request.
 
@@ -1395,10 +1396,12 @@ def _check_reservation_bool(name: str, value: object) -> None:
 
 
 def _check_reservation_term_days(term_days: object) -> None:
-    # The API owns the terms on sale (1 and 30 days today) and refuses a
-    # term_days sent with periods; the SDK checks only the type.
-    if term_days is not None and (not isinstance(term_days, int) or isinstance(term_days, bool) or term_days < 1):
-        raise create_error("term_days must be a positive integer", 400, "BAD_REQUEST", "SDK")
+    # The contract's terms (1 or 30 days); the API decides which a model sells
+    # and refuses a term_days sent with periods.
+    if term_days is not None and (
+        not isinstance(term_days, int) or isinstance(term_days, bool) or term_days not in (1, 30)
+    ):
+        raise create_error("term_days must be 1 or 30", 400, "BAD_REQUEST", "SDK")
 
 
 def _check_reservation_periods(periods: object) -> None:
@@ -1434,7 +1437,7 @@ def _reservation_from_wire(value: MacReservationWire | MacReservationListItem) -
         renewal_pending=value.renewal_pending,
         auto_renew=value.auto_renew,
         auto_renew_when_empty=value.auto_renew_when_empty,
-        term_days=value.term_days,
+        term_days=int32_field(value.term_days, "term_days", "reservation response"),
         origin=_mac_reservation_origin(raw_origin),
         raw_origin=raw_origin,
         resources_used=mac_resources_from_wire(value.resources_used),

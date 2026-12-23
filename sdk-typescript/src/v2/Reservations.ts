@@ -43,21 +43,18 @@ function setReservationPurchaseFields(
   if (autoRenew !== undefined) body.auto_renew = autoRenew
   if (autoRenewWhenEmpty !== undefined) body.auto_renew_when_empty = autoRenewWhenEmpty
   if (periods !== undefined) body.periods = periods
-  if (termDays !== undefined) {
-    // SAFETY: a positive integer (checked above); the API owns the terms on sale and refuses others.
-    body.term_days = termDays as NonNullable<api.CreateReservationRequest['term_days']>
-  }
+  if (termDays === 1 || termDays === 30) body.term_days = termDays
 }
 
 function checkReservationBool(name: string, value: boolean | undefined): void {
   if (value !== undefined && typeof value !== 'boolean') throw badRequest(`${name} must be a boolean`)
 }
 
-// The API owns the terms on sale (1 and 30 days today) and refuses termDays
-// sent with periods; the SDK checks only the type.
+// The contract's terms (1 or 30 days); the API decides which a model sells
+// and refuses termDays sent with periods. `null` is refused, as for periods.
 function checkReservationTermDays(termDays: number | undefined): void {
-  if (termDays !== undefined && (!Number.isInteger(termDays) || termDays < 1)) {
-    throw badRequest('termDays must be a positive integer')
+  if (termDays !== undefined && termDays !== 1 && termDays !== 30) {
+    throw badRequest('termDays must be 1 or 30')
   }
 }
 

@@ -193,3 +193,15 @@ func TestReservationsRejectDurationOverflow(t *testing.T) {
 	require.ErrorIs(t, err, ErrBadRequest)
 	require.ErrorContains(t, err, "period_seconds")
 }
+
+func TestReservationsRejectTermDaysOutsideInt32(t *testing.T) {
+	// Given
+	fixture := reservationFixture()
+	fixture["term_days"] = int64(1) << 31
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /reservations/id": jsonHandler(t, fixture)})
+	// When
+	_, err := newTestClient(t, fake.Server).Reservations().Get(t.Context(), "id")
+	// Then
+	require.ErrorIs(t, err, ErrBadRequest)
+	require.ErrorContains(t, err, "term_days")
+}

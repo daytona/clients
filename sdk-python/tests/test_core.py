@@ -13418,6 +13418,20 @@ async def test_mac_models_catalog_reads_free_macs_and_prices():
 
 
 @pytest.mark.anyio
+async def test_a_term_price_days_outside_int32_is_a_malformed_catalog_response():
+    price = {
+        "cents_per_hour": 1,
+        "period_cents": 24,
+        "currency": "usd",
+        "period_seconds": 86400,
+        "term_prices": [{"days": 2**31, "cents_per_hour": 1, "term_cents": 24}],
+    }
+    catalog = {"regions": [{"id": "r", "default_model": "m", "models": [{"model": _MAC_MODELS[0], "available": 1, "price": price}]}]}
+    with pytest.raises(BadRequestError, match="term_prices.days must be a signed 32-bit integer"):
+        await AsyncMacModelsService(RecordingTransport([catalog])).catalog()
+
+
+@pytest.mark.anyio
 async def test_reservation_contract_enums_preserve_unknown_wire_values() -> None:
     reservations = AsyncReservationsService(
         RecordingTransport(
@@ -13537,16 +13551,32 @@ async def test_reservation_purchases_send_term_days_and_read_it_back():
     assert (await AsyncReservationsService(RecordingTransport([_mac_reservation_payload()])).get("r")).term_days is None
 
 
-@pytest.mark.parametrize("term_days", [0, -1, True, 1.5, "30"])
+@pytest.mark.parametrize("term_days", [0, -1, 2, 7, 31, 2**31, True, 1.5, 30.0, "30"])
 @pytest.mark.anyio
 async def test_reservation_term_days_is_validated_before_purchase(term_days):
     api = RecordingTransport([])
     service = AsyncReservationsService(api)
-    with pytest.raises(BadRequestError, match="term_days must be a positive integer"):
+    with pytest.raises(BadRequestError, match="term_days must be 1 or 30"):
         await service.create(region="mac-region", term_days=term_days)
-    with pytest.raises(BadRequestError, match="term_days must be a positive integer"):
+    with pytest.raises(BadRequestError, match="term_days must be 1 or 30"):
         await service.create_bulk(region="mac-region", count=2, term_days=term_days)
     assert api.specs == []
+
+
+@pytest.mark.anyio
+async def test_reservation_term_days_none_is_omitted_as_typescript_refuses_null():
+    # Python's None omits the option; TypeScript refuses termDays: null, as it
+    # refuses periods: null (AGENTS.md, "TypeScript null in options").
+    api = RecordingTransport([_mac_reservation_payload()])
+    await AsyncReservationsService(api).create(region="mac-region", term_days=None)
+    assert api.specs[0].json_body == {"region_id": "mac-region"}
+
+
+@pytest.mark.anyio
+async def test_a_term_days_outside_int32_is_a_malformed_reservation_response():
+    service = AsyncReservationsService(RecordingTransport([_mac_reservation_payload(term_days=2**31)]))
+    with pytest.raises(BadRequestError, match="term_days must be a signed 32-bit integer"):
+        await service.get("r")
 
 
 @pytest.mark.parametrize("periods", [0, -1, 31, True, 1.5])

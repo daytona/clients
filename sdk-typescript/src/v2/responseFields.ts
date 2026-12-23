@@ -147,5 +147,5 @@ export const MAC_RESERVATION: ResponseFields = {
   resources_used: nested(MAC_RESOURCES), capacity: nested(MAC_RESOURCES, true), model: 'string?',
   end_reason: 'string?', activated_at: 'timestamp?', pending_mac_started_at: 'timestamp?', period_started_at: 'timestamp?',
   period_end: 'timestamp?', reissued_at: 'timestamp?', ended_at: 'timestamp?', renewal_error: 'string?',
-  term_days: 'integer?',
+  term_days: 'int32?',
 }

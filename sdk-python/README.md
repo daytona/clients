@@ -1326,11 +1326,17 @@ your organization's auto-reserve setting is on, the server buys a reservation of
 cheapest model that fits. `reservation="new"` always buys such a reservation for the
 sandbox (`auto_renew` and `model`, the Mac model to buy instead of the
 cheapest that fits, are accepted only here). `ca_certificates` (at most 4
-PEM strings) adds CA certificates that the sandbox's processes and the egress
-proxy trust for TLS; `sandbox.ca_certificate_fingerprints` reads back their
+PEM strings) adds CA certificates that processes the sandbox's daemon starts
+trust through the CA bundle variables (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`,
+`NODE_EXTRA_CA_CERTS`, ...), as does the platform's egress proxy for the
+sandbox's upstream connections; apps that use the macOS system trust store do
+not trust them; `sandbox.ca_certificate_fingerprints` reads back their
 SHA-256 fingerprints. A reservation ID targets that
 reservation. Acceptance does not reserve room; the sandbox can wait for room
-or time out. Reservations are billed per 24-hour period; without `model`,
+or time out. Reservations are billed per 24-hour period, or per term when
+bought with `term_days` (1 or 30 days, priced per model in the catalog's
+`MacPrice.term_prices`; automatic renewal adds one term of the same length,
+and `MacReservation.term_days` reports it); without `model`,
 `reservations.create()` reserves the region's default model and never upgrades
 an unavailable model to another one.
 

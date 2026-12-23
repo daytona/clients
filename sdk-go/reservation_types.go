@@ -92,8 +92,9 @@ type CreateReservationOptions struct {
 	Periods int
 	// TermDays buys one term instead of periods: 1 (24 hours) or 30 (30 days),
 	// the terms the catalog prices (MacPrice.TermPrices). Automatic renewal then
-	// adds one term of the same length. Zero omits it. Leave Periods zero with
-	// TermDays; the API refuses both, and owns which terms are on sale.
+	// adds one term of the same length. Zero omits it; any other value is
+	// ErrBadRequest before the request. Leave Periods zero with TermDays; the
+	// API refuses both, and decides which terms a model sells.
 	TermDays int
 	// IdempotencyKey is reused on retries to avoid buying a second Mac.
 	// Empty generates a fresh key for this call.

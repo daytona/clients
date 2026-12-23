@@ -836,8 +836,8 @@ TypeScript tool).
     `expiresInSeconds`, `createAccessToken()` `ttlSeconds` / `operations` /
     `ports`, `followBuildLogs()` (client and sandbox) `cursor` /
     `timeoutSeconds` / `onEvent`; `reservations.create()` and `createBulk()`
-    `model`, `autoRenew`, `autoRenewWhenEmpty`, and `periods`; `createBulk()`
-    `minCount`; `reservations.renew()` `periods`; `reservations.update()`
+    `model`, `autoRenew`, `autoRenewWhenEmpty`, `periods`, and `termDays`;
+    `createBulk()` `minCount`; `reservations.renew()` `periods`; `reservations.update()`
     `autoRenew` and `autoRenewWhenEmpty`; `sandbox.volumes.pull()`
     `timeoutSeconds`; and `sandbox.mcp.endpoint()`
     `ttlSeconds`.

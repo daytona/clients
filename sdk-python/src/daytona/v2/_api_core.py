@@ -16,6 +16,7 @@ from ._core import (
     TransportPayload,
     _expect_model_from_dict,
     expect_object,
+    int32_field,
     parse_image,
     parse_image_build,
     parse_timestamp,
@@ -242,6 +243,12 @@ def expect_mac_models(value: TransportPayload) -> list[MacModel]:
     return [mac_model_from_wire(model) for model in wire.mac_models]
 
 
+def _term_days(days: int) -> int:
+    # The contract's int32: wider values are a malformed catalog response.
+    int32_field(days, "term_prices.days", "Mac catalog response")
+    return days
+
+
 def expect_mac_catalog(value: TransportPayload) -> MacCatalog:
     wire = _expect_model_from_dict(
         value, _gen.api.MacCatalog, "Mac catalog response", _gen.api.MacCatalog.model_validate
@@ -263,7 +270,7 @@ def expect_mac_catalog(value: TransportPayload) -> MacCatalog:
                             currency=entry.price.currency,
                             term_prices=tuple(
                                 MacTermPrice(
-                                    days=term.days,
+                                    days=_term_days(term.days),
                                     cents_per_hour=float(term.cents_per_hour),
                                     term_cents=term.term_cents,
                                 )

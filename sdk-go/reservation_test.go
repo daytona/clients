@@ -219,8 +219,10 @@ func TestReservationsSendsPeriodCountsAndOnlySelectedSettings(t *testing.T) {
 	require.ErrorIs(t, err, ErrBadRequest)
 	_, err = service.Create(ctx, "region-a", &CreateReservationOptions{TermDays: -1})
 	require.ErrorIs(t, err, ErrBadRequest)
-	_, err = service.CreateBulk(ctx, "region-a", 2, &CreateReservationsBulkOptions{TermDays: -30})
-	require.ErrorIs(t, err, ErrBadRequest)
+	for _, term := range []int{-30, 2, 7, 31} {
+		_, err = service.CreateBulk(ctx, "region-a", 2, &CreateReservationsBulkOptions{TermDays: term})
+		require.ErrorIs(t, err, ErrBadRequest, term)
+	}
 	_, err = service.UpdateWithOptions(ctx, "reservation", UpdateReservationOptions{})
 	require.ErrorIs(t, err, ErrBadRequest)
 	requests := fake.requests()

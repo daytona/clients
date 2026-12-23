@@ -7,6 +7,7 @@ import axios from 'axios'
 import type * as api from '../src/v2/gen/api-types.js'
 import { ReservationsService } from '../src/v2/Reservations.js'
 import { INTERNAL } from '../src/v2/internal'
+import { BadRequestError } from '../src/v2/errors/DaytonaError.js'
 import type { MacReservation } from '../src/v2/macTypes.js'
 
 // Full API response fixture, including optional lifecycle and billing fields.
@@ -209,20 +210,28 @@ describe('reservation wire-to-public fields', () => {
     expect(bulk.reservations.map((item) => item.termDays)).toEqual([30, 30])
   })
 
-  it.each([0, -1, 1.5, '30', true])('refuses termDays %j before any request', async (termDays) => {
+  // null is refused, as for periods (AGENTS.md "TypeScript null in options");
+  // Python's term_days=None omits the option.
+  it.each([0, -1, 2, 7, 31, 2 ** 31, 1.5, '30', true, null])('refuses termDays %j before any request', async (termDays) => {
     const http = axios.create({ adapter: async () => { throw new Error('no request expected') } })
     const service = new ReservationsService(INTERNAL, http)
-    // @ts-expect-error a value that is not a number reaches the runtime check too
-    const invalid: number = termDays
-    await expect(service.create({ region: wire.region_id, termDays: invalid })).rejects.toThrow('termDays must be a positive integer')
-    await expect(service.createBulk({ region: wire.region_id, count: 2, termDays: invalid })).rejects.toThrow('termDays must be a positive integer')
+    // SAFETY: values outside the type reach the runtime check, as from untyped callers.
+    const invalid = termDays as unknown as 1 | 30
+    for (const call of [
+      () => service.create({ region: wire.region_id, termDays: invalid }),
+      () => service.createBulk({ region: wire.region_id, count: 2, termDays: invalid }),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ name: 'BadRequestError', message: 'termDays must be 1 or 30', statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    }
   })
 
-  it('refuses a term_days that is not an integer as a malformed response', async () => {
+  it.each([['not an integer', '30'], ['outside int32', 2 ** 31]])('refuses a term_days that is %s as a malformed response', async (_name, value) => {
     const http = axios.create({ adapter: async (config) => ({
-      config, status: 200, statusText: 'OK', headers: {}, data: { ...wire, term_days: '30' },
+      config, status: 200, statusText: 'OK', headers: {}, data: { ...wire, term_days: value },
     }) })
-    await expect(new ReservationsService(INTERNAL, http).get(wire.id)).rejects.toThrow('term_days')
+    const error = await new ReservationsService(INTERNAL, http).get(wire.id).catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining('term_days') })
   })
 })
 

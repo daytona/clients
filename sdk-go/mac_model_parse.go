@@ -116,6 +116,9 @@ func parseMacTermPrices(object jsonObject) ([]MacTermPrice, error) {
 		if entry.Days, parseErr = integerField(term, "days", true); parseErr != nil {
 			return nil, parseErr
 		}
+		if entry.Days < math.MinInt32 || entry.Days > math.MaxInt32 {
+			return nil, badRequest("response field days must be a 32-bit integer")
+		}
 		if entry.CentsPerHour, parseErr = field[float64](term, "cents_per_hour", true); parseErr != nil {
 			return nil, parseErr
 		}

@@ -18,7 +18,7 @@ import type { ResponseFields } from './responseFields.js'
 
 const MAC_CATALOG_KEYS = optionKeys<MacCatalogOptions>()({ region: true })
 
-const MAC_TERM_PRICE: ResponseFields = { days: 'integer', cents_per_hour: 'number', term_cents: 'integer' }
+const MAC_TERM_PRICE: ResponseFields = { days: 'int32', cents_per_hour: 'number', term_cents: 'integer' }
 const MAC_PRICE: ResponseFields = {
   cents_per_hour: 'number', period_cents: 'integer', currency: 'string', period_seconds: 'integer',
   term_prices: arrayOf(nested(MAC_TERM_PRICE), true),

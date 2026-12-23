@@ -92,8 +92,9 @@ func checkReservationPurchase(body reservationPurchase) error {
 	if !utf8.ValidString(body.Region) || !utf8.ValidString(body.Model) {
 		return badRequest("region and Model must be valid UTF-8")
 	}
-	if body.TermDays < 0 || body.TermDays > math.MaxInt32 {
-		return badRequest("TermDays must be 0 (omitted) or a positive integer")
+	// The contract's terms; the API decides which a model sells.
+	if body.TermDays != 0 && body.TermDays != 1 && body.TermDays != 30 {
+		return badRequest("TermDays must be 0 (omitted), 1 or 30")
 	}
 	return checkReservationPeriods(body.Periods)
 }

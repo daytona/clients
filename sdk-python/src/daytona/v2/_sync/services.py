@@ -734,7 +734,7 @@ class ReservationsService:
         auto_renew: Optional[bool] = None,
         periods: Optional[int] = None,
         auto_renew_when_empty: Optional[bool] = None,
-        term_days: Optional[int] = None,
+        term_days: Optional[Literal[1, 30]] = None,
     ) -> MacReservation:
         """Reserve a Mac of ``model`` in ``region``.
 
@@ -780,7 +780,7 @@ class ReservationsService:
         idempotency_key: Optional[str] = None,
         periods: Optional[int] = None,
         auto_renew_when_empty: Optional[bool] = None,
-        term_days: Optional[int] = None,
+        term_days: Optional[Literal[1, 30]] = None,
     ) -> MacReservationBatch:
         """Reserve count Macs of one model in region in one request.
 

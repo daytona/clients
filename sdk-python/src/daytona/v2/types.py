@@ -1995,7 +1995,7 @@ class CreateReservationRequest(TypedDict):
     auto_renew: NotRequired[Optional[bool]]
     auto_renew_when_empty: NotRequired[bool]
     periods: NotRequired[Optional[int]]
-    term_days: NotRequired[int]
+    term_days: NotRequired[Literal[1, 30]]
 
 
 class CreateReservationsBulkRequest(TypedDict):
@@ -2008,7 +2008,7 @@ class CreateReservationsBulkRequest(TypedDict):
     auto_renew: NotRequired[Optional[bool]]
     auto_renew_when_empty: NotRequired[bool]
     periods: NotRequired[Optional[int]]
-    term_days: NotRequired[int]
+    term_days: NotRequired[Literal[1, 30]]
 
 
 class CreateReservationRenewalRequest(TypedDict):

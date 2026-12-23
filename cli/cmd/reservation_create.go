@@ -6,7 +6,6 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"math/big"
 	"net/http"
 	"os"
@@ -70,7 +69,7 @@ func newReservationCreateCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			requestedTerm, err := reservationPurchaseTerm(body["term_days"])
+			requestedTerm, err := reservationPurchaseTerm(body)
 			if err != nil {
 				return err
 			}
@@ -195,20 +194,28 @@ func reservationPurchasePeriods(raw any) (int64, error) {
 }
 
 // reservationPurchaseTerm is the term the purchase buys, from --term-days or
-// the --file body: zero when it buys periods. The API owns which terms are on
-// sale; a value that is not a positive integer is refused here.
-func reservationPurchaseTerm(raw any) (int64, error) {
+// the --file body: zero when it buys periods. It is refused before the
+// confirmation when it is not one of the contract's terms (1 or 30; an
+// explicit null too, which would otherwise buy the default period) or comes
+// with periods, which the API refuses beside it. The API decides which terms
+// a model sells.
+func reservationPurchaseTerm(body input.Body) (int64, error) {
+	raw, present := body["term_days"]
+	if !present {
+		return 0, nil
+	}
 	var term int64
 	switch value := raw.(type) {
-	case nil:
-		return 0, nil
 	case int32:
 		term = int64(value)
 	case json.Number:
 		term, _ = value.Int64()
 	}
-	if term < 1 || term > math.MaxInt32 {
-		return 0, cerr.Usage("term_days must be a positive integer, such as 1 or 30")
+	if term != 1 && term != 30 {
+		return 0, cerr.Usage("term_days must be 1 or 30")
+	}
+	if _, periods := body["periods"]; periods {
+		return 0, cerr.Usage("periods and term_days do not combine: a term purchase buys one term per Mac")
 	}
 	return term, nil
 }
