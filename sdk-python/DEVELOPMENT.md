@@ -233,20 +233,22 @@ Reads in `_wait_for_state`:
   id per sandbox whatever the spellings of its waits, split into requests of
   at most `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
   URL-encoded id bytes, each id charged 3 more for the `%2C` separator, which
-  keeps the query under the API's 12,288-byte limit; a lone sandbox, and
-  every sandbox a fenced wake waits on (batch-wait items carry no
-  `start_pending` or `last_error`), stays a plain `GET /sandboxes/{id}`. A
+  keeps the query under the API's 12,288-byte limit; a lone sandbox stays a
+  plain `GET /sandboxes/{id}`, and so does a sandbox a fenced wake waits on
+  once a batch-wait read of its report could not decide it (or one of its
+  waits reads plainly, `plain_reads`). A
   request is bounded when
   the window flushes by the latest budget among the waits on its ids then
   (`_confirm_bound`); one cut short by that bound while a wait that joined
   after it went out still waits is no read for that wait (`_CutShort`), and
-  the report is read again. A fenced wait never takes a batch-wait answer
-  of its report, in flight or stored, whether an item, a failed request or
-  one that omits the sandbox (`_fenced_unread`; the request kind decides,
-  `_Confirm.batched`, and a failed plain read decides as before): it stays
-  unjudged and the report is read again at once (`_confirm_read`'s
-  `retry`, or `_read_for_fenced` for a stored read), which the flush then
-  sends as a plain read.
+  the report is read again. A fenced wait takes a batch-wait item of its
+  report, in flight or stored, only when the item carries its wake fields
+  (`_carries_wake`: `start_pending` present, at a version above 0); never an
+  item without them, a failed request or one that omits the sandbox
+  (`_fenced_unread`; the request kind decides, `_Confirm.batched`, and a
+  failed plain read decides as before): it stays unjudged and the report is
+  read again at once (`_confirm_read`'s `retry`, or `_read_for_fenced` for
+  a stored read), which the flush then sends as a plain read.
   A read that shows the waiter's target resolves it, and one that shows a
   terminal state no lag can show (or the reported state again) raises with
   the read's state and reason; so, for a fenced wake, does a read at or
@@ -336,9 +338,13 @@ Reads in `_wait_for_state`:
   `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
   URL-encoded id bytes, each id charged 3 more for the `%2C` separator, under
   the API's 12,288-byte query limit, a sandbox charged once whatever the
-  number of its waits: `_slot_cost`). A fenced wake (`wake_version`) gets a
-  slot of its own instead (the key's last member), read with an unheld
-  `GET /sandboxes/{id}` on the same pacing, events off included; its
+  number of its waits: `_slot_cost`). A fenced wake (`wake_version`) is
+  read unheld, in the same batches as other unheld waits, and decided by
+  its item's wake fields; an item without them (`_carries_wake`: an older
+  server omits `start_pending`, version 0 marks an overlay mismatch) moves it
+  to a slot of its own (`plain_reads`, the key's last member, found through
+  `_plain_slots`), read at once and from then on with an unheld
+  `GET /sandboxes/{id}` on the same pacing, events off included; that
   answer is a full read (`full_read`), which the handle takes whole. Events off
   and a mint refused with 404 or 501 `WORKLOAD_PLANE_ELSEWHERE`
   (`permanent_fallback`) read for as long as the waits last, since no socket
@@ -367,11 +373,12 @@ Reads in `_wait_for_state`:
   the item's state; every other field the item carries with a non-null value
   replaces the handle's, while an omitted or null one keeps it
   (`_adopt_batch_item`, `_BATCH_ITEM_FIELDS`), except that a `started` item
-  that omits `start_pending` clears it and `start_timeout_at` (batch-wait
-  items never carry them); the error message follows
-  presence instead: an omitted `error` keeps the handle's, and an explicit
-  null clears it (the API always sends it, null when no failure is
-  recorded). Rounds are spaced by
+  that omits `start_pending` clears it and `start_timeout_at` (an older
+  server's items never carry them); the error message, `last_error` and
+  `start_timeout_at` follow presence instead: an omitted one keeps the
+  handle's, and an explicit null clears it (the API always sends `error`,
+  null when no failure is recorded), still under the older-than-wake guard
+  (`_keep_wake_fields`). Rounds are spaced by
   the interval lengthened by 0-20% (`_batch_spread`), never shortened; an
   answer that arrives once the next round was due (a held read, its first
   renewal included) also delays that round by the lengthening, counted from

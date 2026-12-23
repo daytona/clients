@@ -3693,9 +3693,10 @@ class TestWakeFenceSparseConfirmingReads:
     items carry the version but not ``start_pending``/``last_error``)
     confirms a fenced timeout report instead of refuting it."""
 
-    async def test_timeouts_confirmed_together_are_read_plainly(self) -> None:
+    async def test_timeouts_confirmed_together_without_wake_fields_are_read_plainly(self) -> None:
         # Given two fenced starts whose timeouts are reported in one confirm
-        # window, and rows that moved on to a newer version (13) by the read.
+        # window, rows that moved on to a newer version (13) by the read, and
+        # an older server whose batch-wait items omit the wake fields.
         fc = FakeConnector()
         hub = make_hub(fc)
         ids = ["abc-region-a", "def-region-a"]
@@ -3721,23 +3722,71 @@ class TestWakeFenceSparseConfirmingReads:
             await drain()
             for sandbox_id in ids:
                 ws.inject({**_start_timed_out_frame(), "id": sandbox_id, "version": 12})
-            # Then each is confirmed by its own plain read, which carries the
-            # start's fields, and raises the queue timeout at once.
+            # Then the batch-wait decides neither, each is confirmed by its own
+            # plain read, which carries the start's fields, and raises the
+            # queue timeout at once.
             for task in tasks:
                 with pytest.raises(QueueTimeoutError):
                     await asyncio.wait_for(task, timeout=1)
-            assert batched.call_count == 0
+            assert batched.call_count == 1
             assert [route.call_count for route in plain] == [1, 1]
 
-    async def test_an_unfenced_sandbox_due_with_a_fenced_one_is_still_read_plainly(self) -> None:
+    async def test_timeouts_confirmed_together_share_one_batch_wait_with_wake_fields(self) -> None:
+        # Given two fenced starts whose timeouts are reported in one confirm
+        # window, and batch-wait items that carry the wake fields.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        ids = ["abc-region-a", "def-region-a"]
+
+        def batch(request: httpx.Request) -> httpx.Response:
+            asked = request.url.params["ids"].split(",")
+            items = [
+                {
+                    **_sandbox_detail_payload(i, "stopped"),
+                    "version": 13,
+                    "start_pending": False,
+                    "start_timeout_at": None,
+                    "last_error": "QUEUE_TIMEOUT",
+                }
+                for i in asked
+            ]
+            return httpx.Response(200, json={"sandboxes": items})
+
+        with respx.mock:
+            ticket_mock("region-a")
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+            plain = [_timed_out_detail(sandbox_id, version=13) for sandbox_id in ids]
+            ws = fc.prepare()
+            tasks = [asyncio.create_task(hub.wait(i, _wake_predicate(11), timeout=5)) for i in ids]
+            await drain()
+            for sandbox_id in ids:
+                ws.inject({**_start_timed_out_frame(), "id": sandbox_id, "version": 12})
+            # Then one unheld batch-wait confirms both from its items.
+            for task in tasks:
+                with pytest.raises(QueueTimeoutError):
+                    await asyncio.wait_for(task, timeout=1)
+            assert batched.call_count == 1
+            assert "timeout_ms" not in batched.calls[0].request.url.params
+            assert [route.call_count for route in plain] == [0, 0]
+
+    async def test_a_fenced_and_an_unfenced_sandbox_due_together_share_a_batch_wait(self) -> None:
         # Given a fenced wait and an ordinary one whose reports fall due in
-        # the same confirm window: neither shares a batch with the other.
+        # the same confirm window, and items that carry the wake fields.
         fc = FakeConnector()
         hub = make_hub(fc)
         with respx.mock:
             ticket_mock("region-a")
+            items = [
+                {
+                    **_sandbox_detail_payload("abc-region-a", "stopped"),
+                    "version": 13,
+                    "start_pending": False,
+                    "last_error": "QUEUE_TIMEOUT",
+                },
+                {**_sandbox_detail_payload("def-region-a", "failed"), "version": 4, "start_pending": False},
+            ]
             batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(
-                return_value=httpx.Response(200, json={"sandboxes": []})
+                return_value=httpx.Response(200, json={"sandboxes": items})
             )
             fenced = _timed_out_detail("abc-region-a", version=13)
             other = respx.get(f"{_API_URL}/sandboxes/def-region-a").mock(
@@ -3753,8 +3802,8 @@ class TestWakeFenceSparseConfirmingReads:
                 await asyncio.wait_for(first, timeout=1)
             with pytest.raises(SandboxTerminalStateError):
                 await asyncio.wait_for(second, timeout=1)
-        assert batched.call_count == 0
-        assert (fenced.call_count, other.call_count) == (1, 1)
+        assert batched.call_count == 1
+        assert (fenced.call_count, other.call_count) == (0, 0)
 
     @staticmethod
     def _resume_predicate() -> _TargetPredicate:
@@ -3937,24 +3986,80 @@ class TestWakeFenceSparseConfirmingReads:
         assert (merged.start_pending, merged.last_error) == (True, "QUEUE_TIMEOUT")
 
 
-@pytest.mark.anyio
-class TestWakeFencePlainReads:
-    """Where the hub would batch a fenced wake (the socket cannot decide), it
-    reads the sandbox plainly: batched items omit the start's fields."""
+def _wake_item(sandbox_id: str, status: str, version: int, **fields: object) -> Dict[str, object]:
+    """A batch-wait item as the API builds it now: with the wake fields."""
+    return {
+        **_sandbox_detail_payload(sandbox_id, status),
+        "version": version,
+        "start_pending": False,
+        "start_timeout_at": None,
+        "last_error": None,
+        **fields,
+    }
 
-    async def test_a_fenced_wake_reads_plainly_when_the_ticket_is_refused(self) -> None:
+
+@pytest.mark.anyio
+class TestWakeFenceBatchedReads:
+    """Where the socket cannot decide, a fenced wake is read with the other
+    waits' unheld batch-waits, whose items carry its wake fields; an item
+    without ``start_pending`` (an older server) or at version 0 moves it to
+    plain reads of its sandbox."""
+
+    async def test_a_fenced_wake_is_read_in_unheld_batches_when_the_ticket_is_refused(self) -> None:
         fc = FakeConnector()
         hub = make_hub(fc)
         with respx.mock:
             ticket_mock("region-a", status=404)
             batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(
-                return_value=httpx.Response(200, json={"sandboxes": []})
+                return_value=httpx.Response(
+                    200,
+                    json={"sandboxes": [_wake_item("abc-region-a", "stopped", 9, last_error="QUEUE_TIMEOUT")]},
+                )
             )
             detail = _timed_out_detail(version=9)
             with pytest.raises(QueueTimeoutError):
-                await asyncio.wait_for(hub.wait("abc-region-a", _wake_predicate(5), timeout=5), timeout=4)
-        assert detail.call_count >= 1
-        assert batched.call_count == 0
+                await asyncio.wait_for(
+                    hub.wait(
+                        "abc-region-a", _wake_predicate(5), timeout=5, read_query=lambda: ("wait", "running")
+                    ),
+                    timeout=4,
+                )
+        assert batched.call_count >= 1
+        assert all(
+            "wait" not in call.request.url.params and "timeout_ms" not in call.request.url.params
+            for call in batched.calls
+        )
+        assert detail.call_count == 0
+
+    @pytest.mark.parametrize(
+        "item",
+        [
+            {**_sandbox_detail_payload("abc-region-a", "stopped"), "version": 9},
+            _wake_item("abc-region-a", "stopped", 0, last_error="QUEUE_TIMEOUT"),
+        ],
+        ids=["no-start-pending", "version-0"],
+    )
+    async def test_an_item_without_the_wake_fields_falls_back_to_unheld_plain_reads(
+        self, item: Dict[str, object]
+    ) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a", status=404)
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(
+                return_value=httpx.Response(200, json={"sandboxes": [item]})
+            )
+            detail = _timed_out_detail(version=9)
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(
+                    hub.wait(
+                        "abc-region-a", _wake_predicate(5), timeout=5, read_query=lambda: ("wait", "running")
+                    ),
+                    timeout=4,
+                )
+        assert batched.call_count == 1
+        assert detail.call_count == 1
+        assert all("wait" not in call.request.url.params for call in [*batched.calls, *detail.calls])
 
     async def test_an_unfenced_wait_still_reads_in_batches(self) -> None:
         fc = FakeConnector()
@@ -3970,18 +4075,32 @@ class TestWakeFencePlainReads:
 
 
 @pytest.mark.anyio
-async def test_a_fenced_wakes_plain_reads_are_unheld() -> None:
+async def test_fenced_wakes_with_events_off_share_batch_wait_rounds() -> None:
+    # Given five fenced starts with events off, still waiting for capacity
+    # for two rounds, then timed out in the queue.
     fc = FakeConnector()
-    hub = make_hub(fc)
+    hub = make_hub(fc, enabled=False)
+    ids = [f"sbx{n}-region-a" for n in range(5)]
+    rounds: List[List[str]] = []
+
+    def batch(request: httpx.Request) -> httpx.Response:
+        asked = request.url.params["ids"].split(",")
+        rounds.append(asked)
+        if len(rounds) < 3:
+            items = [_wake_item(i, "stopped", 6, start_pending=True) for i in asked]
+        else:
+            items = [_wake_item(i, "stopped", 7, last_error="QUEUE_TIMEOUT") for i in asked]
+        return httpx.Response(200, json={"sandboxes": items})
+
     with respx.mock:
-        ticket_mock("region-a", status=404)
-        detail = _timed_out_detail(version=9)
-        with pytest.raises(QueueTimeoutError):
-            await asyncio.wait_for(
-                hub.wait(
-                    "abc-region-a", _wake_predicate(5), timeout=5, read_query=lambda: ("wait", "running")
-                ),
-                timeout=4,
-            )
-    assert detail.call_count >= 1
-    assert all("wait" not in call.request.url.params for call in detail.calls)
+        batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+        plain = [_timed_out_detail(sandbox_id, version=7) for sandbox_id in ids]
+        waits = [asyncio.create_task(hub.wait(i, _wake_predicate(5), timeout=10)) for i in ids]
+        # Then each round is one unheld batch-wait of all five, and the last
+        # one's items decide the queue timeout.
+        for wait in waits:
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(wait, timeout=8)
+    assert [sorted(r) for r in rounds] == [sorted(ids)] * 3
+    assert all("timeout_ms" not in call.request.url.params for call in batched.calls)
+    assert [route.call_count for route in plain] == [0] * 5

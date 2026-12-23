@@ -65,7 +65,8 @@ def _detail(status: str, **fields: object) -> dict[str, object]:
 
 class _Api:
     """Answers the lifecycle POST with ``accepted`` and each GET with the next
-    scripted sandbox (the last one repeats)."""
+    scripted sandbox (the last one repeats; a batch-wait carries it as its
+    one item)."""
 
     request_timeout_seconds = 30.0
     max_response_bytes = DEFAULT_MAX_RESPONSE_BYTES
@@ -80,7 +81,10 @@ class _Api:
         self.specs.append(spec)
         if spec.method != "GET":
             return self.accepted
-        return self.reads.pop(0) if len(self.reads) > 1 else self.reads[0]
+        read = self.reads.pop(0) if len(self.reads) > 1 else self.reads[0]
+        if spec.path == "/sandboxes/batch-wait":
+            return {"sandboxes": [read]}
+        return read
 
     def posts(self) -> list[RequestSpec]:
         return [spec for spec in self.specs if spec.method == "POST"]
@@ -874,8 +878,8 @@ def _gets(api: _Api) -> list[RequestSpec]:
     return [spec for spec in api.specs if spec.method == "GET"]
 
 
-async def test_a_fenced_wake_with_events_off_reads_the_sandbox_plainly() -> None:
-    # Batched reads omit the start's fields: the hub reads a fenced wake plainly instead.
+async def test_a_fenced_wake_with_events_off_is_read_by_an_unheld_batch_wait() -> None:
+    # Batch-wait items carry the start's fields: the item decides the wake.
     hub = _events_off_hub()
     api = _Api(
         {"id": "sbx", "status": "assigned", "version": 11, "start_pending": True},
@@ -887,7 +891,26 @@ async def test_a_fenced_wake_with_events_off_reads_the_sandbox_plainly() -> None
     finally:
         await hub._close_hub()
 
-    assert [spec.path for spec in _gets(api)] == ["/sandboxes/sbx"]
+    assert [(spec.path, spec.params) for spec in _gets(api)] == [("/sandboxes/batch-wait", {"ids": "sbx"})]
+
+
+async def test_a_batch_item_without_start_pending_is_followed_by_a_plain_read() -> None:
+    # An older server's item omits the start's fields: the wake is read plainly.
+    hub = _events_off_hub()
+    api = _Api(
+        {"id": "sbx", "status": "assigned", "version": 11, "start_pending": True},
+        reads=[
+            _detail("paused", version=12),
+            _detail("paused", version=12, start_pending=False, last_error="QUEUE_TIMEOUT"),
+        ],
+    )
+    try:
+        with pytest.raises(QueueTimeoutError):
+            await _sandbox(api, hub, state="paused").resume(timeout=30)
+    finally:
+        await hub._close_hub()
+
+    assert [spec.path for spec in _gets(api)] == ["/sandboxes/batch-wait", "/sandboxes/sbx"]
 
 
 class _SharedApi(_Api):
@@ -903,12 +926,17 @@ class _SharedApi(_Api):
         sandbox_id = spec.path.split("/")[2]
         if spec.method != "GET":
             return {**self.accepted, "id": sandbox_id}
+        if sandbox_id == "batch-wait":
+            return {"sandboxes": [self._next(i) for i in str(spec.params["ids"]).split(",")]}
+        return self._next(sandbox_id)
+
+    def _next(self, sandbox_id: str) -> dict[str, object]:
         reads = self.by_id[sandbox_id]
         return reads.pop(0) if len(reads) > 1 else reads[0]
 
 
 @pytest.mark.parametrize("verb", ["start", "resume", "restart"])
-async def test_fenced_wakes_with_events_off_never_hold_a_read(verb: str) -> None:
+async def test_fenced_wakes_with_events_off_share_unheld_batch_waits(verb: str) -> None:
     # Given the events stream off and fenced wakes of many sandboxes waiting
     # at once through one client (one reader, so one hub slot table).
     hub = _events_off_hub()
@@ -932,11 +960,11 @@ async def test_fenced_wakes_with_events_off_never_hold_a_read(verb: str) -> None
     finally:
         await hub._close_hub()
 
-    # Then no sandbox shares a batch-wait with another: each is read on its
-    # own, unheld, once per hub round until it is up.
+    # Then the sandboxes share unheld batch-waits, fewer requests than one
+    # read of each per hub round, and none is read on its own.
     gets = _gets(api)
-    assert all(not spec.params for spec in gets)
-    assert sorted(spec.path for spec in gets) == sorted(f"/sandboxes/{i}" for i in ids for _ in range(3))
+    assert all(spec.path == "/sandboxes/batch-wait" and set(spec.params) == {"ids"} for spec in gets)
+    assert len(gets) < len(ids) * 3
 
 
 async def test_a_plain_read_that_ends_a_fenced_wake_clears_its_deadline() -> None:
@@ -1001,6 +1029,24 @@ async def test_a_batched_running_item_clears_the_pending_start() -> None:
     assert (sandbox.state, sandbox.start_pending, sandbox.start_timeout_at) == ("started", False, None)
 
 
+def test_a_batch_item_with_the_wake_fields_replaces_the_handles() -> None:
+    # Given a handle whose start was pending with a deadline.
+    sandbox = _sandbox(_Api(None), None)
+    sandbox._update(start_pending=True, start_timeout_at=datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc))
+    item = {k: v for k, v in _detail("stopped", version=13).items() if k != "toolbox_proxy_url"}
+
+    # When an item says the start timed out in the queue.
+    sandbox._adopt_batch_item({**item, "start_pending": False, "start_timeout_at": None, "last_error": "QUEUE_TIMEOUT"})
+    assert (sandbox.start_pending, sandbox.start_timeout_at, sandbox.raw_last_error) == (False, None, "QUEUE_TIMEOUT")
+
+    # And a newer one says a new start is pending, with no error (null).
+    sandbox._adopt_batch_item(
+        {**item, "version": 14, "start_pending": True, "start_timeout_at": _DEADLINE, "last_error": None}
+    )
+    assert (sandbox.start_pending, sandbox.raw_last_error) == (True, None)
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+
+
 def test_a_batched_item_of_another_state_keeps_the_pending_start() -> None:
     sandbox = _sandbox(_Api(None), None)
     deadline = datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
@@ -1012,11 +1058,15 @@ def test_a_batched_item_of_another_state_keeps_the_pending_start() -> None:
 
 
 async def test_a_macos_start_a_plain_read_ended_reads_it_only_once() -> None:
-    # The plain read that resolved the wait already carries the boot mode and reservation.
+    # The plain read that resolved the wait (after an item without the
+    # start's fields) already carries the boot mode and reservation.
     hub = _events_off_hub()
     api = _Api(
         {"id": "sbx", "status": "stopped", "version": 11, "start_pending": True},
-        reads=[_detail("running", version=12, start_pending=False, **{"class": "macos"})],
+        reads=[
+            _detail("running", version=12, **{"class": "macos"}),
+            _detail("running", version=12, start_pending=False, **{"class": "macos"}),
+        ],
     )
     sandbox = _sandbox(api, hub)
     sandbox._update(sandbox_class="macos")
@@ -1026,7 +1076,7 @@ async def test_a_macos_start_a_plain_read_ended_reads_it_only_once() -> None:
         await hub._close_hub()
 
     assert sandbox.state == "started"
-    assert len(_gets(api)) == 1
+    assert [spec.path for spec in _gets(api)] == ["/sandboxes/batch-wait", "/sandboxes/sbx"]
 
 
 _STOP_ENDS = pytest.mark.parametrize(

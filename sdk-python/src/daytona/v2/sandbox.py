@@ -1350,8 +1350,9 @@ class AsyncSandbox:
 
     def _adopt_batch_item(self, detail: JsonObject) -> Optional[AsyncSandbox]:
         """Take a batched read's item: its state and wire status, its error
-        message when it carries the field (a null clears the handle's, an
-        omitted one keeps it), and every other field it carries present and
+        message, ``last_error`` and ``start_timeout_at`` when it carries the
+        field (a null clears the handle's, an omitted one keeps it), and every
+        other field it carries present and
         not null, which replaces the handle's. Any other field it omits, or
         sends as null, keeps the handle's: the API builds batch-wait items
         without the detail extras (labels, the lifecycle policy, spot, the run
@@ -1367,6 +1368,11 @@ class AsyncSandbox:
             updates["error"] = fresh.error
         for name, keys in _BATCH_ITEM_FIELDS.items():
             if any(detail.get(key) is not None for key in keys):
+                updates[name] = getattr(fresh, name)
+        # The start's outcome and deadline ride with the wake fields; an older
+        # server's item omits them, which keeps the handle's.
+        for name, key in _BATCH_ITEM_KEYED_FIELDS.items():
+            if key in detail:
                 updates[name] = getattr(fresh, name)
         if fresh.state == "started" and detail.get("start_pending") is None:
             # A running sandbox has no pending start, whether or not the item says so.
@@ -3190,9 +3196,14 @@ _BATCH_ITEM_FIELDS: Final[Mapping[str, Tuple[str, ...]]] = {
     "ssh_gateway_host": ("ssh_gateway_host",),
     "ssh_gateway_port": ("ssh_gateway_port",),
     "start_pending": ("start_pending",),
-    "raw_last_error": ("last_error",),
-    "start_timeout_at": ("start_timeout_at",),
     "version": ("version",),
+}
+
+#: The handle fields a batched read's item replaces whenever it carries their
+#: key, a null included: a null says there is none, as a full read's does.
+_BATCH_ITEM_KEYED_FIELDS: Final[Mapping[str, str]] = {
+    "raw_last_error": "last_error",
+    "start_timeout_at": "start_timeout_at",
 }
 
 

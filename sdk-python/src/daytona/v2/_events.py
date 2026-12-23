@@ -547,7 +547,7 @@ def _read_outcome(detail: Dict[str, JsonValue], *, full_read: bool = False) -> W
 
 def _with_report_wake(read: WaitOutcome, report: WaitOutcome) -> WaitOutcome:
     """A confirming read that shows the report's status at its version but
-    omits the start's fields (a batched read's item carries none) keeps the
+    omits the start's fields (an older server's batched item carries none) keeps the
     report's: it confirms the report, it does not refute it. A later version
     may be another start, so it keeps only what it carries."""
     if (
@@ -671,8 +671,9 @@ def _learned_key(endpoint: str) -> _SocketKey:
 #: Waiters share a batch when they read through one transport, ride one socket
 #: endpoint (the learned ``X-Daytona-Cell`` value, else the region tag) and
 #: hold for one query: a request never holds sandboxes of two endpoints. The
-#: last member marks a fenced wake's plain reads (:meth:`WaitHub._plain_read`),
-#: which never share a request with batch-wait reads.
+#: last member marks plain reads (:meth:`WaitHub._plain_read`): a fenced wake
+#: whose batch-wait item lacked its wake fields (:func:`_carries_wake`) is
+#: read that way from then on, never sharing a request.
 _SlotKey = Tuple[int, _SocketKey, ReadQuery, bool]
 
 
@@ -707,6 +708,9 @@ class _Waiter:
     last_read_at: Optional[float] = None
     last_raw: Optional[str] = None
     region_hint: Optional[str] = None
+    # A fenced wake a batch-wait item could not decide (:func:`_carries_wake`):
+    # read with plain reads of its sandbox from then on.
+    plain_reads: bool = False
 
 
 @dataclass(eq=False)
@@ -966,12 +970,27 @@ _CONFIRM_REREAD_S: Final = (2.0, 4.0, 8.0, 16.0)
 _CONFIRM_REREAD_MAX_S: Final = 30.0
 
 
+def _carries_wake(read: WaitOutcome) -> bool:
+    """Whether a read carries what a fenced wake decides on: a plain read
+    does; a batch-wait item does when it carries ``start_pending`` (an older
+    server's items omit it) at a version above 0 (version 0 marks an item the
+    API could not match to the sandbox's record)."""
+    if read.full_read:
+        return True
+    return (
+        read.detail is not None
+        and "start_pending" in read.detail
+        and read.version is not None
+        and read.version > 0
+    )
+
+
 def _needs_plain_read(waiter: _Waiter, read: WaitOutcome) -> bool:
-    """Whether a confirming read cannot decide ``waiter``: a batch-wait item
-    carries no ``start_pending`` or ``last_error``, which a fenced wake
-    decides on, so such a wait never takes one, in flight or stored, and is
-    read with its own plain read instead."""
-    return waiter.predicate.wake_version is not None and not read.full_read
+    """Whether a read cannot decide ``waiter``: a fenced wake never takes a
+    batch-wait item without its wake fields (:func:`_carries_wake`), in
+    flight, stored, polled or confirming, and is read with its own plain read
+    instead."""
+    return waiter.predicate.wake_version is not None and not _carries_wake(read)
 
 
 def _lag_free(read: WaitOutcome, report: WaitOutcome, predicate: _Predicate) -> bool:
@@ -1185,6 +1204,8 @@ class WaitHub:
         self._batch_max_interval_s: float = _BATCH_MAX_INTERVAL_S
         # The batches of waiters read together, per read query.
         self._slots: Dict[_SlotKey, List[_BatchSlot]] = {}
+        # The plain-read batches (one sandbox each), by key and identity.
+        self._plain_slots: Dict[Tuple[_SlotKey, str], _BatchSlot] = {}
         # Confirming reads collecting, by (transport, socket).
         self._confirm_windows: Dict[Tuple[int, _SocketKey], _ConfirmWindow] = {}
         # A 429 or 503 holds every batch back until then.
@@ -1313,6 +1334,7 @@ class WaitHub:
                 for waiter in slot.waiters:
                     waiter.read_slot = None
         self._slots.clear()
+        self._plain_slots.clear()
 
     def _discard_closed_loop_resources(self) -> None:
         self._closed = True
@@ -1952,14 +1974,14 @@ class WaitHub:
             return
         reader: _Reader = waiter.reader if waiter.reader is not None else self._api
         endpoint, _ = self._socket_key_for(waiter.sandbox_id, waiter.region_hint)
-        # A fenced wake (a start, resume or restart that the server answered
-        # with its version) is read with plain reads of its sandbox: batch-wait
-        # items carry no `start_pending` or `last_error`, which decide it.
-        plain = waiter.predicate.wake_version is not None
-        if plain:
-            # Unheld: a read held for the target does not answer every state a
-            # wake can end in (`paused` after a resume).
+        if waiter.predicate.wake_version is not None:
+            # A fenced wake (a start, resume or restart that the server
+            # answered with its version) is read unheld: a read held for the
+            # target does not answer every state a wake can end in (`paused`
+            # after a resume). Its batch-wait items carry its wake fields; one
+            # that does not moves it to plain reads (``plain_reads``).
             query = None
+        plain = waiter.plain_reads
         key: _SlotKey = (id(reader), endpoint, query, plain)
         slots = self._slots.setdefault(key, [])
         # A batch on the wire takes newcomers too: they join its next round,
@@ -1967,14 +1989,21 @@ class WaitHub:
         # register at different times still share one request per query.
         # A wait on a sandbox a batch already reads joins that batch at no cost.
         identity = sandbox_identity(waiter.sandbox_id)
-        found = next((slot for slot in slots if identity in slot.ids), None)
-        if found is None and not plain:
-            found = next((slot for slot in slots if self._slot_cost(slot, waiter) is not None), None)
+        found: Optional[_BatchSlot]
+        if plain:
+            # One slot per sandbox: found by its key, not by a scan.
+            found = self._plain_slots.get((key, identity))
+        else:
+            found = next((slot for slot in slots if identity in slot.ids), None)
+            if found is None:
+                found = next((slot for slot in slots if self._slot_cost(slot, waiter) is not None), None)
         if found is None:
             found = _BatchSlot(
                 key=key, reader=reader, interval=self._batch_min_interval_s, gather=waiter.read_once
             )
             slots.append(found)
+            if plain:
+                self._plain_slots[(key, identity)] = found
         slot = found
         self._slot_add(slot, waiter)
         slot.joined_at = _clock.monotonic()
@@ -2060,6 +2089,9 @@ class WaitHub:
                 slots.remove(slot)
                 if not slots:
                     del self._slots[slot.key]
+            plain_key = (slot.key, sandbox_identity(waiter.sandbox_id))
+            if slot.key[3] and self._plain_slots.get(plain_key) is slot:
+                del self._plain_slots[plain_key]
             if slot.task is not None and not slot.task.done() and slot.task is not asyncio.current_task():
                 slot.task.cancel()
 
@@ -2294,6 +2326,14 @@ class WaitHub:
                     )
                     changed = True
                     continue
+                if not slot.key[3] and _needs_plain_read(waiter, _read_outcome(detail)):
+                    # An item without the wake's fields (an older server, or
+                    # version 0): the wake is read plainly from now on, at once.
+                    waiter.plain_reads = True
+                    self._stop_reading(waiter)
+                    self._place(waiter, None)
+                    changed = True
+                    continue
                 raw = str(detail.get("status") or "")
                 if slot.statuses.get(waiter.sandbox_id) != raw:
                     changed = True
@@ -2510,7 +2550,7 @@ class WaitHub:
             # The server would answer a read held for this query at once while
             # the sandbox stays like this: the id moves to the unheld reads,
             # so one sandbox does not turn its held batch into polling. A
-            # fenced wake's plain reads are always unheld (``_place``).
+            # fenced wake's reads are always unheld (``_place``).
             query = None
         slot = waiter.read_slot
         if slot is not None and slot.key[2] != query:
@@ -3462,17 +3502,22 @@ class WaitHub:
             spellings.setdefault(sandbox_identity(sandbox_id), []).append(sandbox_id)
 
         def fenced(group: List[str]) -> bool:
-            # A batch-wait item lacks the `start_pending` and `last_error` a
-            # wake fence decides on: such a sandbox is read on its own.
-            return any(
-                w.predicate.wake_version is not None
-                for sandbox_id in group
-                for w in (
-                    self._confirm_waiters(entries[sandbox_id].confirm)
-                    if entries[sandbox_id].confirm is not None
+            # A fenced wake the report's latest batch-wait read could not
+            # decide (no wake fields, a failed request, an omitted id), or one
+            # already read plainly (``plain_reads``): its sandbox is read on
+            # its own. Any other fenced wake shares the batch-wait.
+            for sandbox_id in group:
+                confirm = entries[sandbox_id].confirm
+                if confirm is not None and self._needs_own_read(confirm):
+                    return True
+                waiters = (
+                    self._confirm_waiters(confirm)
+                    if confirm is not None
                     else self._live(list(self._waiters.get(sandbox_id, [])))
                 )
-            )
+                if any(w.plain_reads and w.predicate.wake_version is not None for w in waiters):
+                    return True
+            return False
 
         plain = [group for group in spellings.values() if fenced(group)]
         batched = [group for group in spellings.values() if not fenced(group)]

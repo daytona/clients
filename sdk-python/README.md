@@ -2188,10 +2188,11 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   and ends when a resting sandbox says its start is no longer pending:
   `QueueTimeoutError` when no runner took it in time (`last_error`
   `QUEUE_TIMEOUT`), else `SandboxTerminalStateError` with its reason. The
-  events stream and plain reads carry these fields, and such a wait is
-  read with plain reads wherever other waits are read in batches (the
-  batched reads do not carry them), so it raises `QueueTimeoutError` as
-  soon as a read shows the timeout, with or without the stream.
+  events stream, plain reads and batched reads carry these fields, so such a
+  wait is read in the same unheld batches as other waits and raises
+  `QueueTimeoutError` as soon as a read shows the timeout, with or without
+  the stream. A batched read from a server that omits `start_pending`, or
+  at version 0, is followed by a plain read of that sandbox instead.
 
 - **A target state** the sandbox events stream reports ends the wait with no
   further request. When `start()`, `resume()`, `create*()` or `fork()` sees a sandbox reach

@@ -1074,11 +1074,14 @@ async def test_a_batched_read_keeps_the_fields_its_sparse_item_lacks(monkeypatch
 def test_every_handle_field_has_a_batch_item_rule() -> None:
     import dataclasses
 
-    from daytona.v2.sandbox import _BATCH_ITEM_FIELDS
+    from daytona.v2.sandbox import _BATCH_ITEM_FIELDS, _BATCH_ITEM_KEYED_FIELDS
     from daytona.v2.types import _SandboxInfo
 
     always = {"id", "state", "raw_state", "error", "wire_timestamps"}
-    assert {f.name for f in dataclasses.fields(_SandboxInfo)} == always | set(_BATCH_ITEM_FIELDS)
+    assert not set(_BATCH_ITEM_FIELDS) & set(_BATCH_ITEM_KEYED_FIELDS)
+    assert {f.name for f in dataclasses.fields(_SandboxInfo)} == (
+        always | set(_BATCH_ITEM_FIELDS) | set(_BATCH_ITEM_KEYED_FIELDS)
+    )
 
 
 @pytest.mark.anyio
