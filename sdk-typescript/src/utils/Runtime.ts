@@ -199,30 +199,72 @@ export function warnIfDotenvApiUrlIgnored(reader: DaytonaEnvReader, apiUrl: stri
 const ENDPOINT_VARS = ['DAYTONA_API_URL', 'DAYTONA_SERVER_URL'] as const
 
 /**
- * One assignment as the dotenv loader accepts it: an optional `export`, a key, either `=`
- * or `:` followed by whitespace, and a value that may be quoted — and a quoted value may
- * span newlines.
+ * Whether a text names an endpoint variable where some dotenv loader could read it as an
+ * assignment: the name, not preceded by a character that can be part of a key (`[\w.-]`),
+ * then any whitespace and `=`, or `:` and whitespace.
  *
- * The grammar deliberately mirrors the loader's, so this check cannot disagree with the
- * thing that populated the environment. Matching lines in isolation would both report a
- * key sitting inside a multiline quoted value, and miss the `KEY: value` form.
+ * The loaders disagree with each other, so this bounds all of them rather than copying any
+ * one grammar:
+ * - the `dotenv` package accepts any JavaScript whitespace (`\s`, which includes form feed,
+ *   vertical tab, no-break space and the Unicode line and paragraph separators) before the
+ *   name, after `export`, around `=` and after `:`, its whitespace runs may cross line
+ *   breaks, and a line may also start after U+2028 or U+2029;
+ * - Bun accepts whitespace between the name and `:`, ends a line at a lone carriage return,
+ *   and before 1.4 takes a lone 0xA0 byte as whitespace;
+ * - Node's `--env-file` drops every carriage return before parsing, wherever it sits, and
+ *   after an `=` with nothing before it carries on reading on the same line;
+ * - Node 20.6 to 20.11 reads every line on its own, so a line inside a multi-line quoted
+ *   value is an assignment there, and Node 20.12, 21.7 and 22.0 take an assignment from
+ *   anywhere in the text, after a `#` included;
+ * - quoted values end in different places: `OTHER: "a` followed by an assignment line opens
+ *   a value that swallows that line for `dotenv` and Bun, while recent Node ignores the
+ *   colon line and sets the variable on the next one.
  *
- * Returned from a function rather than held in a module constant: evaluating a regex
- * literal yields a fresh object, so the `g` flag's `lastIndex` cannot leak between files.
+ * So the name is reported in comments and inside values too. A refused construction is
+ * recoverable by passing `apiUrl`; an endpoint taken from the file without notice is not.
+ *
+ * No nested quantifiers, so the cost of a scan is linear in the size of the file.
  */
-function dotenvAssignments(): RegExp {
-  return /^[ \t]*(?:export[ \t]+)?([\w.-]+)(?:[ \t]*=[ \t]*|:[ \t]+)(?:'[^']*'|"(?:\\[\s\S]|[^"\\])*"|`(?:\\[\s\S]|[^`\\])*`|[^#\r\n]*)?[ \t]*(?:#[^\r\n]*)?\r?$/gm
+const ENDPOINT_ASSIGNMENT = new RegExp(`(?<![\\w.-])(?:${ENDPOINT_VARS.join('|')})\\s*(?:=|:\\s)`)
+
+/** The contents of a file as `fs.readFileSync` returns them without an encoding. */
+type DotenvBytes = { toString(encoding: string): string }
+
+/** The encodings the `dotenv` preloader was told to read its file with, if any. */
+function configuredDotenvEncodings(): string[] {
+  if (typeof process === 'undefined') return []
+  const encodings = [process.env?.DOTENV_ENCODING, process.env?.DOTENV_CONFIG_ENCODING]
+  const argv = Array.isArray(process.argv) ? process.argv : []
+  for (const arg of argv) {
+    if (arg.startsWith('dotenv_config_encoding=')) encodings.push(arg.slice('dotenv_config_encoding='.length))
+  }
+  return encodings.filter((encoding): encoding is string => !!encoding)
 }
 
-function definesEndpointVar(text: string): boolean {
-  // Editors on Windows write a byte-order mark and the loaders tolerate it, but `^` would
-  // not match an assignment sitting on the first line behind one.
-  const source = text.replace(/^\uFEFF/, '')
-  const pattern = dotenvAssignments()
-  for (let match = pattern.exec(source); match; match = pattern.exec(source)) {
-    if ((ENDPOINT_VARS as readonly string[]).includes(match[1])) return true
+/**
+ * The text of a dotenv file as each loader sees it: decoded as UTF-8 and with any encoding
+ * the `dotenv` preloader was configured with, byte for byte (Bun), and byte for byte with
+ * every carriage return removed (Node's `--env-file`). Decoding as Latin-1 keeps one
+ * character per byte, so a lone 0xA0 byte, which is not valid UTF-8, stays a no-break space
+ * instead of turning into a replacement character.
+ */
+function dotenvTextViews(bytes: DotenvBytes): string[] {
+  const perByte = bytes.toString('latin1')
+  const decoded: string[] = []
+  for (const encoding of configuredDotenvEncodings()) {
+    // An encoding the runtime does not know fails the loader's read as well.
+    try {
+      decoded.push(bytes.toString(encoding))
+    } catch {
+      continue
+    }
   }
-  return false
+  return [bytes.toString('utf8'), ...decoded, perByte, perByte.replace(/\r/g, '')]
+}
+
+/** Whether the raw contents of a dotenv file could set an endpoint variable in any loader. */
+export function dotenvContentDefinesEndpoint(bytes: DotenvBytes): boolean {
+  return dotenvTextViews(bytes).some((text) => ENDPOINT_ASSIGNMENT.test(text))
 }
 
 /**
@@ -303,18 +345,26 @@ function explicitDotenvPaths(): string[] {
       paths.push(execArgv[++i])
     }
   }
-  // The dotenv preloader takes its path from DOTENV_CONFIG_PATH or from a
-  // `dotenv_config_path=` command-line argument. Its default, `.env`, is already covered by
-  // PRELOADABLE_DOTENV_FILES; a configured path is not.
-  const configPath = process.env?.DOTENV_CONFIG_PATH
-  if (configPath) paths.push(configPath)
+  // The dotenv preloader takes its path from DOTENV_PATH, DOTENV_CONFIG_PATH or a
+  // `dotenv_config_path=` command-line argument, and expands a leading `~` to the home
+  // directory. Its default, `.env`, is already covered by PRELOADABLE_DOTENV_FILES; a
+  // configured path is not.
+  const configured = [process.env?.DOTENV_PATH, process.env?.DOTENV_CONFIG_PATH]
   const argv = Array.isArray(process.argv) ? process.argv : []
   for (const arg of argv) {
-    if (!arg.startsWith('dotenv_config_path=')) continue
-    const value = arg.slice('dotenv_config_path='.length)
-    if (value) paths.push(value)
+    if (arg.startsWith('dotenv_config_path=')) configured.push(arg.slice('dotenv_config_path='.length))
+  }
+  for (const value of configured) {
+    if (value) paths.push(expandHome(value))
   }
   return paths
+}
+
+function expandHome(dotenvPath: string): string {
+  if (!dotenvPath.startsWith('~')) return dotenvPath
+  const os = tryRequire('os')
+  const nodePath = tryRequire('path')
+  return os && nodePath ? nodePath.join(os.homedir(), dotenvPath.slice(1)) : dotenvPath
 }
 
 /**
@@ -362,13 +412,13 @@ function scanForDotenvEndpoint(searchDirs: string[]): string | undefined {
   }
   for (const file of [...new Set(candidates)]) {
     if (!fs.existsSync(file)) continue
-    let text: string
+    let bytes: DotenvBytes
     try {
-      text = fs.readFileSync(file, 'utf8') as string
+      bytes = fs.readFileSync(file)
     } catch {
       continue
     }
-    if (definesEndpointVar(text)) return file
+    if (dotenvContentDefinesEndpoint(bytes)) return file
   }
   return undefined
 }

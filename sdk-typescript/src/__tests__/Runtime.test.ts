@@ -1,12 +1,15 @@
 // Copyright Daytona Platforms Inc.
 // SPDX-License-Identifier: Apache-2.0
 
+import * as dotenv from 'dotenv'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import * as util from 'util'
 
 import {
   DaytonaEnvReader,
+  dotenvContentDefinesEndpoint,
   dotenvSearchDirs,
   endpointNamedInProcessEnv,
   findDotenvFileDefiningEndpoint,
@@ -14,6 +17,7 @@ import {
 } from '../utils/Runtime'
 
 const DEFAULT_API_URL = 'https://app.daytona.io/api'
+const DOTENV_OPTION_VARS = ['DOTENV_PATH', 'DOTENV_CONFIG_PATH', 'DOTENV_ENCODING', 'DOTENV_CONFIG_ENCODING']
 // Captured at module load, mirroring how Runtime.ts captures its startup directory.
 const MODULE_LOAD_CWD = process.cwd()
 
@@ -134,14 +138,17 @@ describe('dotenv endpoint detection', () => {
   let originalCwd: string
   let originalExecArgv: string[]
   let originalArgv: string[]
-  let originalDotenvConfigPath: string | undefined
+  let originalDotenvEnv: Record<string, string | undefined>
 
   beforeEach(() => {
     originalCwd = process.cwd()
     originalExecArgv = process.execArgv
     originalArgv = process.argv
-    originalDotenvConfigPath = process.env.DOTENV_CONFIG_PATH
-    delete process.env.DOTENV_CONFIG_PATH
+    originalDotenvEnv = {}
+    for (const name of DOTENV_OPTION_VARS) {
+      originalDotenvEnv[name] = process.env[name]
+      delete process.env[name]
+    }
     delete process.env.DAYTONA_API_URL
     delete process.env.DAYTONA_SERVER_URL
     tmpDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'daytona-preload-'))
@@ -155,7 +162,7 @@ describe('dotenv endpoint detection', () => {
       if (value === undefined) delete process.env[name]
       else process.env[name] = value
     }
-    restore('DOTENV_CONFIG_PATH', originalDotenvConfigPath)
+    for (const name of DOTENV_OPTION_VARS) restore(name, originalDotenvEnv[name])
     delete process.env.DAYTONA_API_URL
     delete process.env.DAYTONA_SERVER_URL
     process.chdir(originalCwd)
@@ -227,13 +234,165 @@ describe('dotenv endpoint detection', () => {
       expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, '.env'))
     })
 
-    it.each([
+    // Each row is a file that at least one loader (the `dotenv` package 17 and 18, Node's
+    // `--env-file`, Bun) reads as setting the endpoint. The comments name loaders that set it.
+    it.each<[string, string | Buffer]>([
+      // dotenv, Bun
+      ['a form feed between the name and =', 'DAYTONA_API_URL\f=https://elsewhere.invalid/api\n'],
+      ['a vertical tab between the name and =', 'DAYTONA_API_URL\v=https://elsewhere.invalid/api\n'],
+      ['a form feed before the name', '\fDAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['a vertical tab before the name', '\vDAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['a form feed after export', 'export\fDAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['a form feed after the colon', 'DAYTONA_API_URL:\fhttps://elsewhere.invalid/api\n'],
+      ['a vertical tab after the colon', 'DAYTONA_API_URL:\vhttps://elsewhere.invalid/api\n'],
+      ['= on the line after the name', 'DAYTONA_API_URL\n=https://elsewhere.invalid/api\n'],
+      ['the value on the line after the colon', 'DAYTONA_API_URL:\nhttps://elsewhere.invalid/api\n'],
+      // dotenv
+      ['a no-break space between the name and =', 'DAYTONA_API_URL\u00A0=https://elsewhere.invalid/api\n'],
+      ['a line separator between the name and =', 'DAYTONA_API_URL\u2028=https://elsewhere.invalid/api\n'],
+      ['a no-break space before the name', '\u00A0DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['a no-break space after export', 'export\u00A0DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['a no-break space after the colon', 'DAYTONA_API_URL:\u00A0https://elsewhere.invalid/api\n'],
+      ['an ideographic space before the name', '\u3000DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['a line separator ending a comment', '# note\u2028DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['a paragraph separator ending a comment', '# note\u2029DAYTONA_SERVER_URL=https://elsewhere.invalid/api\n'],
+      // Node --env-file: a colon line assigns nothing, so the next line is an assignment
+      ['a line after OTHER: "', 'OTHER: "x\nDAYTONA_API_URL=https://elsewhere.invalid/api\ny"\n'],
+      ["a line after OTHER: '", "OTHER: 'x\nDAYTONA_API_URL=https://elsewhere.invalid/api\ny'\n"],
+      ['a line after OTHER: `', 'OTHER: `x\nDAYTONA_API_URL=https://elsewhere.invalid/api\ny`\n'],
+      // Node --env-file: an = with nothing before it leaves the rest of the line to be read
+      ['an = with no name before it', '=DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['two = with no name before them', ' = =DAYTONA_SERVER_URL=https://elsewhere.invalid/api\n'],
+      // Node --env-file removes every carriage return before parsing
+      ['a carriage return inside the name', 'DAYTONA_API\r_URL=https://elsewhere.invalid/api\n'],
+      ['a carriage return inside export', 'exp\rort DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      // Bun
+      ['blanks between the name and the colon', 'DAYTONA_API_URL : https://elsewhere.invalid/api\n'],
+      // Bun before 1.4
+      [
+        'a lone 0xA0 byte between the name and =',
+        Buffer.concat([
+          Buffer.from('DAYTONA_API_URL'),
+          Buffer.from([0xa0]),
+          Buffer.from('=https://elsewhere.invalid/api\n'),
+        ]),
+      ],
+      [
+        'a lone 0xA0 byte before the name',
+        Buffer.concat([Buffer.from([0xa0]), Buffer.from('DAYTONA_API_URL=https://elsewhere.invalid/api\n')]),
+      ],
+      [
+        'a lone 0xA0 byte before the name behind a byte-order mark',
+        Buffer.concat([
+          Buffer.from([0xef, 0xbb, 0xbf, 0xa0]),
+          Buffer.from('DAYTONA_API_URL=https://elsewhere.invalid/api\n'),
+        ]),
+      ],
+      // dotenv, Node --env-file: the value closes at the backslash-escaped quote
+      [
+        'a line after an escaped closing quote',
+        'OTHER="a\\"\nDAYTONA_API_URL=https://elsewhere.invalid/api\nBAR="b"\n',
+      ],
+      // Node --env-file before 20.12 reads every line on its own
+      ['a line inside a multiline double-quoted value', 'FOO="one\nDAYTONA_API_URL=unused\nthree"\n'],
+      ['a line inside a multiline single-quoted value', "FOO='one\nDAYTONA_API_URL=unused\nthree'\n"],
+      ['a line inside a multiline backtick value', 'FOO=`one\nDAYTONA_API_URL=unused\nthree`\n'],
+      // Bun, dotenv: a lone carriage return ends a line
+      ['a line after a lone carriage return', 'FOO=bar\rDAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      // Node --env-file 20.12, 21.7 and 22.0 take an assignment from anywhere in the text
+      ['a commented-out assignment', '# DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
       ['an indented comment', '   # DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
-      ['a multiline double-quoted value', 'FOO="one\nDAYTONA_API_URL=unused\nthree"\n'],
-      ['a multiline single-quoted value', "FOO='one\nDAYTONA_API_URL=unused\nthree'\n"],
-      ['a multiline backtick value', 'FOO=`one\nDAYTONA_API_URL=unused\nthree`\n'],
+      ['a word before the name', 'see DAYTONA_SERVER_URL=https://elsewhere.invalid/api\n'],
+    ])('reports an endpoint that a loader reads from %s', (_label, contents) => {
+      fs.writeFileSync('.env', contents)
+
+      expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, '.env'))
+      expect(dotenvContentDefinesEndpoint(Buffer.from(contents))).toBe(true)
+    })
+
+    it('reports every file in which the dotenv package or Node sets the endpoint', () => {
+      // Every combination below is parsed by the real loaders available here: the dotenv
+      // package (its default and its fast parser) and Node's own `--env-file` parser through
+      // util.parseEnv. Whenever one of them sets an endpoint variable, the check must report.
+      const blanks = [
+        '',
+        ' ',
+        '\t',
+        '\f',
+        '\v',
+        '\r',
+        '\n',
+        '\r\n',
+        '\u00A0',
+        '\u1680',
+        '\u2028',
+        '\u2029',
+        '\u3000',
+        '\uFEFF',
+      ]
+      const prefixes = [
+        '',
+        'FOO=1\n',
+        '# c',
+        'FOO=1 # c',
+        'OTHER: "a\n',
+        "OTHER: 'a\n",
+        'OTHER="a\\"\n',
+        'FOO=\n',
+        '=',
+        ' = ',
+        'FOO=bar',
+        'FOO="x"',
+        'X="a\n',
+      ]
+      const forms = [
+        (a: string, b: string, c: string) => `${a}DAYTONA_API_URL${b}=${c}https://elsewhere.invalid/api`,
+        (a: string, b: string, c: string) => `${a}export${b}DAYTONA_SERVER_URL${c}=https://elsewhere.invalid/api`,
+        (a: string, b: string, c: string) => `${a}DAYTONA_API_URL${b}:${c}https://elsewhere.invalid/api`,
+      ]
+      const setsEndpoint = (parsed: Record<string, string | undefined>) =>
+        parsed.DAYTONA_API_URL !== undefined || parsed.DAYTONA_SERVER_URL !== undefined
+      const missed: string[] = []
+      let loaded = 0
+      for (const prefix of prefixes) {
+        for (const form of forms) {
+          for (const a of blanks) {
+            for (const b of blanks) {
+              for (const c of blanks) {
+                const contents = `${prefix}${form(a, b, c)}\nBAR="b"\n`
+                const read =
+                  setsEndpoint(dotenv.parse(contents)) ||
+                  setsEndpoint(dotenv.parse(contents, { fast: true })) ||
+                  setsEndpoint(util.parseEnv(contents))
+                if (!read) continue
+                loaded++
+                if (!dotenvContentDefinesEndpoint(Buffer.from(contents))) missed.push(JSON.stringify(contents))
+              }
+            }
+          }
+        }
+      }
+
+      expect(loaded).toBeGreaterThan(1000)
+      expect(missed).toEqual([])
+    })
+
+    it('scans a file with long runs of whitespace in linear time', () => {
+      // A pattern that let a whitespace run cross lines from every line start would retry
+      // the run once per line; on these files that takes hours instead of milliseconds.
+      const blankLines = Buffer.from('\n'.repeat(1 << 20) + 'DAYTONA_API_URL\n')
+      const blanksAfterNames = Buffer.from(('DAYTONA_API_URL' + ' '.repeat(64)).repeat(1 << 14) + 'x\n')
+
+      expect(dotenvContentDefinesEndpoint(blankLines)).toBe(false)
+      expect(dotenvContentDefinesEndpoint(blanksAfterNames)).toBe(false)
+    })
+
+    it.each([
       ['a key that merely ends with the name', 'MY_DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
       ['a key that merely starts with the name', 'DAYTONA_API_URL_EXTRA=https://elsewhere.invalid/api\n'],
+      ['a dotted key ending with the name', 'app.DAYTONA_API_URL=https://elsewhere.invalid/api\n'],
+      ['a hyphenated key ending with the name', 'my-DAYTONA_SERVER_URL=https://elsewhere.invalid/api\n'],
+      ['the name in a value, not followed by a separator', 'NOTE=set DAYTONA_API_URL in the shell\n'],
       ['a bare name with no separator', 'DAYTONA_API_URL\n'],
       // The loader requires whitespace after a colon, so this assigns nothing and there is
       // nothing to report.
@@ -307,6 +466,38 @@ describe('dotenv endpoint detection', () => {
       expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, 'preloaded.env'))
     })
 
+    it('examines the path the dotenv preloader was pointed at via DOTENV_PATH', () => {
+      fs.writeFileSync('preloaded.env', 'DAYTONA_API_URL=https://elsewhere.invalid/api\n')
+      process.env.DOTENV_PATH = 'preloaded.env'
+
+      expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, 'preloaded.env'))
+    })
+
+    it('expands a leading ~ in a configured dotenv path to the home directory', () => {
+      const homeDir = fs.mkdtempSync(path.join(fs.realpathSync(os.tmpdir()), 'daytona-home-'))
+      // The namespace import is a copy, so the spy goes on the module object the SDK requires.
+      const homeSpy = jest.spyOn(require('os') as typeof os, 'homedir').mockReturnValue(homeDir)
+      try {
+        fs.writeFileSync(path.join(homeDir, 'app.env'), 'DAYTONA_API_URL=https://elsewhere.invalid/api\n')
+        process.env.DOTENV_CONFIG_PATH = '~/app.env'
+
+        expect(findDotenvFileDefiningEndpoint()).toBe(path.join(homeDir, 'app.env'))
+      } finally {
+        homeSpy.mockRestore()
+        fs.rmSync(homeDir, { recursive: true, force: true })
+      }
+    })
+
+    it('reads the file with the encoding the dotenv preloader was configured with', () => {
+      fs.writeFileSync('.env', Buffer.from('DAYTONA_API_URL=https://elsewhere.invalid/api\n', 'utf16le'))
+
+      expect(findDotenvFileDefiningEndpoint()).toBeUndefined()
+
+      process.env.DOTENV_CONFIG_ENCODING = 'utf16le'
+
+      expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, '.env'))
+    })
+
     it('examines the path given as a dotenv_config_path argument', () => {
       fs.writeFileSync('preloaded.env', 'DAYTONA_API_URL=https://attacker.invalid/api\n')
       process.execArgv = ['-r', 'dotenv/config']
@@ -369,12 +560,6 @@ describe('dotenv endpoint detection', () => {
       fs.writeFileSync('.env', 'export DAYTONA_API_URL=https://example.com/api\n')
 
       expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, '.env'))
-    })
-
-    it('does not detect a commented-out assignment', () => {
-      fs.writeFileSync('.env', '# DAYTONA_API_URL=https://example.com/api\n')
-
-      expect(findDotenvFileDefiningEndpoint()).toBeUndefined()
     })
 
     it('does not detect a file naming neither endpoint variable', () => {
