@@ -580,8 +580,9 @@ public class Process {
             @Override
             public void onFailure(WebSocket webSocket, Throwable t, Response response) {
                 flush();
-                String msg = (t == null || t.getMessage() == null || t.getMessage().isEmpty())
-                        ? "WebSocket failure" : t.getMessage();
+                String msg = ApiSuppliedUrl.websocketFailureMessage(response,
+                        (t == null || t.getMessage() == null || t.getMessage().isEmpty())
+                                ? "WebSocket failure" : t.getMessage());
                 failure.compareAndSet(null, new DaytonaException("Log streaming failed: " + msg, t));
                 doneLatch.countDown();
             }

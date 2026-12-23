@@ -115,10 +115,8 @@ class ApiSuppliedUrlTest {
         assertThat(error).isInstanceOf(DaytonaException.class);
         assertThat(elsewhere.getRequestCount()).as("requests sent to the redirect target").isZero();
         assertThat(redirecting.getRequestCount()).isEqualTo(1);
-        assertThat(error.getMessage()).doesNotContain(KEY).doesNotContain(elsewhere.url("/").toString());
-        if (error.getMessage().contains(ApiSuppliedUrl.REDIRECT_NOT_FOLLOWED_MESSAGE)) {
-            assertThat(error.getMessage()).contains(String.valueOf(status));
-        }
+        assertThat(error.getMessage()).doesNotContain(KEY).doesNotContain(elsewhere.url("/").toString())
+                .contains(ApiSuppliedUrl.REDIRECT_NOT_FOLLOWED_MESSAGE + " (HTTP " + status + ")");
     }
 
     private Sandbox sandbox(String toolboxUrl, String apiUrl, java.util.function.Supplier<String> analyticsUrl) {
@@ -139,6 +137,8 @@ class ApiSuppliedUrlTest {
                     (ThrowingConsumer<Sandbox>) s -> s.process.executeCommand("id")));
             calls.add(Arguments.of(status, "websocket",
                     (ThrowingConsumer<Sandbox>) s -> s.codeInterpreter.runCode("print(1)")));
+            calls.add(Arguments.of(status, "pty",
+                    (ThrowingConsumer<Sandbox>) s -> s.process.connectPty("session")));
         }
         return calls.stream();
     }
@@ -303,5 +303,88 @@ class ApiSuppliedUrlTest {
         assertThat(sandbox.getMetrics(OffsetDateTime.now().minusHours(1), null)).isEmpty();
         assertThat(redirecting.takeRequest(5, TimeUnit.SECONDS).getHeader("Authorization"))
                 .isEqualTo("Bearer " + KEY);
+    }
+
+    @Test
+    void aRedirectedStreamedDownloadReportsTheRedirectWhateverTheBodySays() {
+        redirecting.enqueue(new MockResponse().setResponseCode(302)
+                .setHeader("Location", elsewhere.url("/elsewhere").toString())
+                .setHeader("Content-Type", "application/json")
+                .setBody("{\"statusCode\":404,\"message\":\"not found\"}"));
+        Sandbox sandbox = sandbox(redirecting.url("/toolbox").toString(), HTTPS_API, () -> null);
+
+        Throwable error = org.assertj.core.api.Assertions.catchThrowable(
+                () -> sandbox.fs.downloadFileStream("/file.txt").close());
+
+        assertNotFollowed(302, error);
+        assertThat(((DaytonaException) error).getStatusCode()).isEqualTo(302);
+    }
+
+    @Test
+    void buildLogsFollowParameterGoesBeforeAFragment() throws Exception {
+        redirecting.enqueue(new MockResponse().setBody("line\n"));
+        List<String> lines = new ArrayList<String>();
+
+        new BuildLogStreamer(new okhttp3.OkHttpClient(), KEY, HTTPS_API)
+                .streamLogs(redirecting.url("/logs?name=a").toString() + "#part", lines::add, () -> false);
+
+        assertThat(lines).containsExactly("line");
+        assertThat(redirecting.takeRequest(5, TimeUnit.SECONDS).getPath()).isEqualTo("/logs?name=a&follow=true");
+    }
+
+    /**
+     * A toolbox client whose sandbox URL check moves the base path to {@code changedTo}, as a
+     * refresh running between the check and the request would. Requests are answered locally, and
+     * their hosts recorded, so nothing leaves the process.
+     */
+    private static ApiSuppliedUrl.ToolboxApiClient clientChangedDuringCheck(String changedTo, List<String> hosts) {
+        String checked = "https://proxy.example/toolbox";
+        java.util.concurrent.atomic.AtomicReference<ApiSuppliedUrl.ToolboxApiClient> ref =
+                new java.util.concurrent.atomic.AtomicReference<ApiSuppliedUrl.ToolboxApiClient>();
+        ApiSuppliedUrl.ToolboxApiClient client = new ApiSuppliedUrl.ToolboxApiClient(() -> {
+            ref.get().setBasePath(changedTo);
+            return checked;
+        }, HTTPS_API);
+        ref.set(client);
+        client.setBasePath(checked + "/sb-1");
+        client.setHttpClient(new okhttp3.OkHttpClient.Builder().addInterceptor(chain -> {
+            hosts.add(chain.request().url().host());
+            return new okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200).message("OK")
+                    .body(okhttp3.ResponseBody.create("[]", okhttp3.MediaType.get("application/json")))
+                    .build();
+        }).build());
+        return client;
+    }
+
+    @Test
+    void aGeneratedRequestUsesTheBasePathThatWasChecked() throws Exception {
+        List<String> hosts = new ArrayList<String>();
+        ApiSuppliedUrl.ToolboxApiClient client = clientChangedDuringCheck(PUBLIC_HTTP + "/toolbox/sb-1", hosts);
+
+        new io.daytona.toolbox.client.api.FileSystemApi(client).listFiles("/", null);
+
+        assertThat(hosts).containsExactly("proxy.example");
+    }
+
+    @Test
+    void aHandBuiltRequestGetsTheBasePathThatWasChecked() {
+        List<String> hosts = new ArrayList<String>();
+        ApiSuppliedUrl.ToolboxApiClient client = clientChangedDuringCheck(PUBLIC_HTTP + "/toolbox/sb-1", hosts);
+
+        assertThat(client.getBasePath()).isEqualTo("https://proxy.example/toolbox/sb-1");
+    }
+
+    @Test
+    void aRefusedBasePathIsRefusedEvenWhenTheSandboxUrlPasses() {
+        List<String> hosts = new ArrayList<String>();
+        ApiSuppliedUrl.ToolboxApiClient client = clientChangedDuringCheck(PUBLIC_HTTP + "/toolbox/sb-1", hosts);
+        client.setBasePath(PUBLIC_HTTP + "/toolbox/sb-1");
+
+        Throwable error = org.assertj.core.api.Assertions.catchThrowable(
+                () -> new io.daytona.toolbox.client.api.FileSystemApi(client).listFiles("/", null));
+
+        assertRefused(error, ApiSuppliedUrl.REFUSED_TOOLBOX_URL_MESSAGE);
+        assertThat(hosts).isEmpty();
     }
 }

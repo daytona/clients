@@ -127,7 +127,11 @@ final class ApiSuppliedUrl {
                             + "\") to check on it, and pass the returned Sandbox to daytona.delete() to remove it.";
             throw new DaytonaException(REFUSED_BUILD_LOGS_URL_MESSAGE + created);
         }
-        return url + (url.contains("?") ? "&" : "?") + "follow=true";
+        // The query goes before any fragment, which is never sent.
+        int fragment = url.indexOf('#');
+        String beforeFragment = fragment < 0 ? url : url.substring(0, fragment);
+        String afterFragment = fragment < 0 ? "" : url.substring(fragment);
+        return beforeFragment + (beforeFragment.contains("?") ? "&" : "?") + "follow=true" + afterFragment;
     }
 
     /** A copy of {@code client} that follows no redirect: every SDK request carries the caller's credential. */
@@ -141,6 +145,17 @@ final class ApiSuppliedUrl {
     /** The error for a credentialed request answered with redirect {@code status}. */
     static DaytonaException redirectNotFollowed(int status) {
         return new DaytonaException(status, REDIRECT_NOT_FOLLOWED_MESSAGE + " (HTTP " + status + ")");
+    }
+
+    /**
+     * The message of a websocket handshake answered with a redirect, or {@code fallback} for any
+     * other failure.
+     */
+    static String websocketFailureMessage(okhttp3.Response response, String fallback) {
+        if (response != null && response.code() >= 300 && response.code() < 400) {
+            return REDIRECT_NOT_FOLLOWED_MESSAGE + " (HTTP " + response.code() + ")";
+        }
+        return fallback;
     }
 
     /**
@@ -159,17 +174,26 @@ final class ApiSuppliedUrl {
             setHttpClient(noRedirects(getHttpClient()));
         }
 
-        /** Throws when the toolbox URL may not be used; the error names no URL. */
-        void ensureAllowed() {
-            if (!allowed(toolboxProxyUrl.get(), apiUrl)) {
+        /**
+         * The base path requests are built from, read once, after both it and the sandbox's toolbox
+         * URL pass the rule, so a refresh that changes the path meanwhile cannot redirect the request.
+         *
+         * @throws DaytonaException when the toolbox URL may not be used; the error names no URL
+         */
+        private String allowedBasePath() {
+            return allowedBase(super.getBasePath());
+        }
+
+        private String allowedBase(String base) {
+            if (!allowed(toolboxProxyUrl.get(), apiUrl) || !allowed(base, apiUrl)) {
                 throw new DaytonaException(REFUSED_TOOLBOX_URL_MESSAGE);
             }
+            return base;
         }
 
         @Override
         public String getBasePath() {
-            ensureAllowed();
-            return super.getBasePath();
+            return allowedBasePath();
         }
 
         @Override
@@ -180,8 +204,10 @@ final class ApiSuppliedUrl {
                                     Map<String, Object> formParams, String[] authNames,
                                     io.daytona.toolbox.client.ApiCallback callback)
                 throws io.daytona.toolbox.client.ApiException {
-            ensureAllowed();
-            return super.buildRequest(baseUrl, path, method, queryParams, collectionQueryParams, body, headerParams,
+            // The generated client reads the base path for each part of the request it builds; one
+            // checked copy passed as the base URL makes every part use the URL that was checked.
+            String requestBase = baseUrl != null ? allowedBase(baseUrl) : allowedBasePath();
+            return super.buildRequest(requestBase, path, method, queryParams, collectionQueryParams, body, headerParams,
                     cookieParams, formParams, authNames, callback);
         }
 

@@ -294,7 +294,8 @@ public class PtyHandle {
 
         @Override
         public void onFailure(WebSocket ws, Throwable t, Response response) {
-            String msg = t == null ? "PTY websocket failure" : t.getMessage();
+            String msg = ApiSuppliedUrl.websocketFailureMessage(response,
+                    t == null ? "PTY websocket failure" : t.getMessage());
             error = (msg != null && !msg.isEmpty()) ? msg : "PTY websocket failure";
             failure = t;
             connected = false;
