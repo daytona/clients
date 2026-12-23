@@ -19,10 +19,22 @@ var archiveBeforeHardLink func(source string)
 var archiveCopyHardLinks bool
 
 // fileIdentity names one file on the machine: its device and inode on Unix,
-// its volume serial number and file index on Windows.
+// its volume serial number and file ID on Windows (128 bits where the volume
+// reports them, else the 64-bit file index in low).
 type fileIdentity struct {
-	volume uint64
-	index  uint64
+	volume    uint64
+	high, low uint64
+}
+
+// knownFileIdentity returns the identity of file id (high, low) on volume,
+// and false when the id names no single file: zero, which a volume without
+// file IDs reports, and all ones in either width, which Windows reports for
+// a file whose ID cannot be given in the width asked for.
+func knownFileIdentity(volume, high, low uint64) (fileIdentity, bool) {
+	if (high == 0 && (low == 0 || low == ^uint64(0))) || (high == ^uint64(0) && low == ^uint64(0)) {
+		return fileIdentity{}, false
+	}
+	return fileIdentity{volume: volume, high: high, low: low}, true
 }
 
 // extractedFiles holds the identity of every regular file an extraction

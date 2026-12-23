@@ -82,3 +82,28 @@ func TestOpenRegularIn_givesExistingHardLinkItsOwnFile(t *testing.T) {
 		t.Fatalf("linked content %q", got)
 	}
 }
+
+func TestOpenRegularIn_handleReportsItsFileIdentity(t *testing.T) {
+	t.Parallel()
+
+	// Given a file created for writing by the extractor
+	dir := t.TempDir()
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer root.Close()
+	file, err := openRegularIn(root, "new.txt", filepath.Join(dir, "new.txt"), 0o644)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer file.Close()
+
+	// When its identity is read through that handle
+	_, _, err = openedFileIdentity(file)
+
+	// Then the write handle allows it
+	if err != nil {
+		t.Fatalf("identity of a write handle: %v", err)
+	}
+}

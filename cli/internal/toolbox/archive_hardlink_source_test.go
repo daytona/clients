@@ -169,3 +169,22 @@ func TestExtractArchive_refusesHardLinkSourceReplacedAfterItsCheck(t *testing.T)
 		requireContent(t, existing, "local")
 	})
 }
+
+func TestKnownFileIdentity_refusesIDsThatNameNoSingleFile(t *testing.T) {
+	all := ^uint64(0)
+	for _, id := range []struct{ high, low uint64 }{{0, 0}, {0, all}, {all, all}} {
+		_, ok := knownFileIdentity(7, id.high, id.low)
+		if ok {
+			t.Fatalf("file ID %x:%x accepted as an identity", id.high, id.low)
+		}
+		if (extractedFiles{}).has(fileIdentity{volume: 7, high: id.high, low: id.low}, ok) {
+			t.Fatalf("file ID %x:%x matched", id.high, id.low)
+		}
+	}
+	for _, id := range []struct{ high, low uint64 }{{0, 1}, {0, all - 1}, {1, 0}, {all, 0}} {
+		got, ok := knownFileIdentity(7, id.high, id.low)
+		if !ok || got != (fileIdentity{volume: 7, high: id.high, low: id.low}) {
+			t.Fatalf("file ID %x:%x refused", id.high, id.low)
+		}
+	}
+}

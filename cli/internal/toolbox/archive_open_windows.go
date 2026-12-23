@@ -7,11 +7,13 @@ package toolbox
 
 import (
 	"archive/tar"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -179,17 +181,29 @@ func extractedFileIn(parent *os.Root, name string, written extractedFiles) (bool
 	return written.has(id, ok), nil
 }
 
-// openedFileIdentity is the volume serial number and file index of an open
-// file. A volume that reports a zero file index has no identity (ok false).
+// fileIDInfo is FILE_ID_INFO, the 128-bit file ID of a file.
+type fileIDInfo struct {
+	VolumeSerialNumber uint64
+	FileID             [16]byte
+}
+
+// openedFileIdentity is the volume serial number and file ID of an open
+// file: the 128-bit ID where the volume reports one (it is unique on ReFS,
+// whose 64-bit index may not be), else the 64-bit file index. An ID that
+// names no single file (knownFileIdentity) is no identity (ok false).
 func openedFileIdentity(file *os.File) (fileIdentity, bool, error) {
+	var info fileIDInfo
+	err := windows.GetFileInformationByHandleEx(windows.Handle(file.Fd()), windows.FileIdInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	if err == nil {
+		id, ok := knownFileIdentity(info.VolumeSerialNumber, binary.LittleEndian.Uint64(info.FileID[8:]), binary.LittleEndian.Uint64(info.FileID[:8]))
+		return id, ok, nil
+	}
 	var d windows.ByHandleFileInformation
 	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &d); err != nil {
 		return fileIdentity{}, false, &os.PathError{Op: "GetFileInformationByHandle", Path: file.Name(), Err: err}
 	}
-	if d.FileIndexHigh == 0 && d.FileIndexLow == 0 {
-		return fileIdentity{}, false, nil
-	}
-	return fileIdentity{volume: uint64(d.VolumeSerialNumber), index: uint64(d.FileIndexHigh)<<32 | uint64(d.FileIndexLow)}, true, nil
+	id, ok := knownFileIdentity(uint64(d.VolumeSerialNumber), 0, uint64(d.FileIndexHigh)<<32|uint64(d.FileIndexLow))
+	return id, ok, nil
 }
 
 var procReOpenFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReOpenFile")

@@ -184,20 +184,24 @@ func copyHardLinkTargetAt(sourceParent *os.File, sourceBase string, destParent *
 	return nil
 }
 
-// identityAt is the identity of name inside parent, not following a link.
-func identityAt(parent *os.File, name string) (fileIdentity, error) {
+// identityAt is the identity of name inside parent, not following a link;
+// false when the file system reports no inode number.
+func identityAt(parent *os.File, name string) (fileIdentity, bool, error) {
 	var stat unix.Stat_t
 	if err := unix.Fstatat(int(parent.Fd()), name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
-		return fileIdentity{}, err
+		return fileIdentity{}, false, err
 	}
-	return fileIdentity{volume: uint64(stat.Dev), index: uint64(stat.Ino)}, nil
+	id, ok := knownFileIdentity(uint64(stat.Dev), 0, uint64(stat.Ino))
+	return id, ok, nil
 }
 
-// openedFileIdentity is the identity of an open file; Unix always has one.
+// openedFileIdentity is the identity of an open file; false when the file
+// system reports no inode number.
 func openedFileIdentity(file *os.File) (fileIdentity, bool, error) {
 	var stat unix.Stat_t
 	if err := unix.Fstat(int(file.Fd()), &stat); err != nil {
 		return fileIdentity{}, false, err
 	}
-	return fileIdentity{volume: uint64(stat.Dev), index: uint64(stat.Ino)}, true, nil
+	id, ok := knownFileIdentity(uint64(stat.Dev), 0, uint64(stat.Ino))
+	return id, ok, nil
 }

@@ -142,11 +142,11 @@ func (e *unixArchiveExtractor) ExtractHardLink(header *tar.Header, relPath strin
 		}
 		return fmt.Errorf("tar hard link %s -> %s: %w", header.Name, header.Linkname, err)
 	}
-	sourceID, err := identityAt(sourceParent, sourceBase)
+	sourceID, known, err := identityAt(sourceParent, sourceBase)
 	if err != nil {
 		return fmt.Errorf("tar hard link %s -> %s: %w", header.Name, header.Linkname, err)
 	}
-	if !e.written.has(sourceID, true) {
+	if !e.written.has(sourceID, known) {
 		return hardLinkSourceNotExtracted(header)
 	}
 	destParent, destBase, _, err := e.openParent(relPath, true)
@@ -164,8 +164,8 @@ func (e *unixArchiveExtractor) ExtractHardLink(header *tar.Header, relPath strin
 		if err := unix.Linkat(int(sourceParent.Fd()), sourceBase, int(destParent.Fd()), destBase, 0); err == nil {
 			// The source name may have changed since it was checked: the
 			// new name must still be a file this extraction wrote.
-			linked, statErr := identityAt(destParent, destBase)
-			if statErr == nil && e.written.has(linked, true) {
+			linked, known, statErr := identityAt(destParent, destBase)
+			if statErr == nil && e.written.has(linked, known) {
 				return nil
 			}
 			_ = unix.Unlinkat(int(destParent.Fd()), destBase, 0)
