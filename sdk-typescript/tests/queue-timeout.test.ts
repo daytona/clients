@@ -316,6 +316,17 @@ describe('start, resume and restart: the wake wait', () => {
     expect(error).toMatchObject({ operation: 'restart', state: 'stopped', timeoutAt: TIMEOUT_AT, message: 'restart of sandbox sbx timed out in the queue; the sandbox is stopped' })
   })
 
+  it('a restart answer without a status throws and leaves the handle as it was', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', version: 12, start_pending: true, start_timeout_at: TIMEOUT_AT }, headers: {} })
+    const get = jest.spyOn(api, 'get')
+    const sandbox = createSandbox({ ...detail, status: 'stopped', version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT' } as never, api)
+    const error: unknown = await sandbox.restart({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK' })
+    expect(get).not.toHaveBeenCalled()
+    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([false, undefined, 'QUEUE_TIMEOUT'])
+  })
+
   it('a refresh exposes the wake fields', async () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'get').mockResolvedValue(read('stopped', { version: 4, start_pending: true, start_timeout_at: TIMEOUT_AT, last_error: null }))

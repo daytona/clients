@@ -1024,14 +1024,16 @@ export class Sandbox {
   /**
    * POST a start, resume or restart, with `{ queue_timeout_seconds }` only
    * when the caller passed it, and take what the answer says about the wake.
+   * An answer that breaks `expected` throws before the handle takes any of it.
    */
-  private async postWake(verb: 'start' | 'resume' | 'restart', queueTimeoutSeconds: number | undefined): Promise<{ readonly data: unknown; readonly accepted: WakeAccepted }> {
+  private async postWake(verb: 'start' | 'resume' | 'restart', queueTimeoutSeconds: number | undefined, expected?: ResponseFields): Promise<{ readonly data: unknown; readonly accepted: WakeAccepted }> {
     // SAFETY: the callers checked `this.api`.
     const http = this.api as AxiosInstance
     const id = strictUriEncode(this.id)
     const path = verb === 'start' ? `/sandboxes/${id}/start` : verb === 'resume' ? `/sandboxes/${id}/resume` : `/sandboxes/${id}/restart`
     const r = queueTimeoutSeconds === undefined ? await http.post(path) : await http.post(path, { queue_timeout_seconds: queueTimeoutSeconds })
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
+    if (expected !== undefined) checkResponse(r.data, expected, verb)
     const accepted = wakeAccepted(r.data)
     if (accepted.version !== undefined) {
       // A wake the server versioned clears the last one's outcome.
@@ -1327,8 +1329,9 @@ export class Sandbox {
     const queueTimeoutSeconds = checkedQueueTimeoutSeconds(options.queueTimeoutSeconds)
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     refuseUnreadableId(this.id)
-    const { data, accepted } = await this.postWake('restart', queueTimeoutSeconds)
-    const { status } = checkResponse<{ status: string }>(data, RESTART_ACCEPTED, 'restart')
+    const { data, accepted } = await this.postWake('restart', queueTimeoutSeconds, RESTART_ACCEPTED)
+    // SAFETY: postWake checked `data` against RESTART_ACCEPTED.
+    const { status } = data as { status: string }
     // The budget counts from acceptance, as for the other lifecycle verbs.
     const deadline = waitDeadline(timeoutSeconds)
     if (status === RESTART_IN_PLACE_STATUS) {
