@@ -606,3 +606,21 @@ func TestSandboxResume_whenThe202SaysVersion0_waitsAsForAnUnversionedWake(t *tes
 	require.NoError(t, err)
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
 }
+
+func TestSandboxStart_whenThe202SaysVersion0_stillWaitsOutThePendingStart(t *testing.T) {
+	// Given a start accepted at version 0 with a start pending, which the
+	// reads still show pending before it times out in the queue.
+	ack := `{"status":"pending","id":"` + queueID + `","version":0,"start_pending":true,"start_timeout_at":"2026-12-23T00:00:00Z"}`
+	requests := []expectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/" + queueID, status: 200, response: sandboxDetailFixture(queueID, "linux", "stopped")},
+		{method: http.MethodPost, path: "/sandboxes/" + queueID + "/start", status: 202, response: ack},
+		wakeRead("stopped", 0, `,"start_pending":true`),
+		wakeRead("stopped", 0, `,"start_pending":false,"last_error":"QUEUE_TIMEOUT"`),
+	}
+	// When
+	_, _, err := runCLIWithOptions(t, runCLIOptions{output: "json", contextTimeout: 10 * time.Second},
+		[]string{"sandbox", "start", queueID, "--timeout", "8s"}, requests)
+	// Then the pending read does not end the wait; the queue timeout does.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.EqualError(t, err, "start of sandbox "+queueID+" timed out in the queue; the sandbox is stopped")
+}
