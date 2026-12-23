@@ -297,10 +297,11 @@ def test_source_written_in_another_case_is_matched_by_its_on_disk_name(
         assert not built.members
 
 
+@pytest.mark.parametrize("strict", [False, True])
 @pytest.mark.parametrize("source", ["rel_upper/token.txt", "abs_alias/.env", "abs_alias/secrets"])
 @pytest.mark.parametrize("written", ["Proj", "proj"])
 def test_link_that_spells_the_context_in_another_case_is_matched_inside_it(
-    case_insensitive_dir: Path, source: str, written: str
+    case_insensitive_dir: Path, source: str, written: str, strict: bool
 ) -> None:
     context = case_insensitive_dir / "Proj"
     _write(context / ".dockerignore", ".env\nsecrets/\n")
@@ -310,7 +311,8 @@ def test_link_that_spells_the_context_in_another_case_is_matched_inside_it(
     (context / "rel_upper").symlink_to("../PROJ/secrets", target_is_directory=True)
     (context / "abs_alias").symlink_to(case_insensitive_dir / "PROJ", target_is_directory=True)
 
-    for built in _build_source(case_insensitive_dir / written, source, strict=False):
+    # The link resolves inside the context, so strict context checks accept it.
+    for built in _build_source(case_insensitive_dir / written, source, strict):
         assert not built.members
-    for built in _build_source(case_insensitive_dir / written, "abs_alias/app.py", strict=False):
+    for built in _build_source(case_insensitive_dir / written, "abs_alias/app.py", strict):
         assert "kept app" in built.contents.values()

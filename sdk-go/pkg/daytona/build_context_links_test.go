@@ -338,11 +338,15 @@ func TestLinkThatSpellsTheContextInAnotherCaseIsMatchedInsideIt(t *testing.T) {
 	symlinkTo(t, "../PROJ/secrets", filepath.Join(contextDir, "rel_upper"))
 	symlinkTo(t, filepath.Join(base, "PROJ"), filepath.Join(contextDir, "abs_alias"))
 
-	for _, written := range []string{"Proj", "proj"} {
-		for _, source := range []string{"rel_upper/token.txt", "abs_alias/.env", "abs_alias/secrets"} {
-			built := buildLinkedSource(t, filepath.Join(base, written), source, false)
-			assert.Empty(t, built.names, "context %s, source %s", written, source)
+	// The links resolve inside the context, so strict context checks accept them.
+	for _, strict := range []bool{false, true} {
+		for _, written := range []string{"Proj", "proj"} {
+			for _, source := range []string{"rel_upper/token.txt", "abs_alias/.env", "abs_alias/secrets"} {
+				built := buildLinkedSource(t, filepath.Join(base, written), source, strict)
+				assert.Empty(t, built.names, "context %s, source %s, strict %v", written, source, strict)
+			}
+			built := buildLinkedSource(t, filepath.Join(base, written), "abs_alias/app.py", strict)
+			assert.True(t, built.holds("kept app"), "context %s, strict %v", written, strict)
 		}
-		assert.True(t, buildLinkedSource(t, filepath.Join(base, written), "abs_alias/app.py", false).holds("kept app"))
 	}
 }

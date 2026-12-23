@@ -550,6 +550,12 @@ def _relative_to(absolute: str, root: str) -> str | None:
     return _on_disk_relative(root, relative)
 
 
+def is_within_by_same_file(path: str, root: str) -> bool:
+    """Whether ``root``, or a directory that is the same file, is ``path`` or one of its parents.
+    On a case-insensitive file system the two can spell the same directory in different cases."""
+    return _relative_by_same_file(path, root) is not None
+
+
 def _relative_by_same_file(absolute: str, root: str) -> str | None:
     """Find ``root`` among ``absolute`` and its parent directories by file identity, and return
     ``absolute`` relative to it. ``absolute`` itself is not followed if it is a link."""
@@ -619,6 +625,9 @@ def _may_be_alias(directory: str, name: str, info: os.stat_result) -> bool:
     case-insensitive file system, a Windows short name (which holds a ``~``) or a non-ASCII name;
     an ASCII name whose other case is not the same entry is the listed name."""
     if not name.isascii() or "~" in name:
+        return True
+    if os.name == "nt" and name.endswith((".", " ")):
+        # Windows drops a trailing dot or space when it opens a name.
         return True
     swapped = name.swapcase()
     if swapped == name:

@@ -388,20 +388,33 @@ final class DockerIgnore {
      * returns {@code absolute} relative to it. {@code absolute} itself is not followed if it is a
      * link.
      */
-    private static String relativeBySameFile(Path absolute, Path root) {
-        Object rootKey = fileKey(root, true);
-        if (rootKey == null) {
-            return null;
-        }
-        if (rootKey.equals(fileKey(absolute, false))) {
+    static String relativeBySameFile(Path absolute, Path root) {
+        if (!Files.isSymbolicLink(absolute) && sameFile(absolute, root)) {
             return ".";
         }
         for (Path directory = absolute.getParent(); directory != null; directory = directory.getParent()) {
-            if (rootKey.equals(fileKey(directory, true))) {
+            if (sameFile(directory, root)) {
                 return directory.relativize(absolute).toString().replace(File.separatorChar, '/');
             }
         }
         return null;
+    }
+
+    /**
+     * Whether two paths, links followed, are the same file. File keys are optional (Windows has
+     * none), so without them the file system is asked directly.
+     */
+    private static boolean sameFile(Path first, Path second) {
+        Object firstKey = fileKey(first, true);
+        Object secondKey = fileKey(second, true);
+        if (firstKey != null && secondKey != null) {
+            return firstKey.equals(secondKey);
+        }
+        try {
+            return Files.isSameFile(first, second);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     /** The identity of a file, or {@code null} when it has none the platform reports. */
@@ -454,13 +467,31 @@ final class DockerIgnore {
                 if (entry.equalsIgnoreCase(name) != sameCase) {
                     continue;
                 }
-                // Without a file identity (Windows) a case-insensitive match is the listed name.
-                if (key == null ? sameCase : key.equals(fileKey(directory.resolve(entry), false))) {
+                if (sameEntry(path, key, directory.resolve(entry), sameCase)) {
                     return entry;
                 }
             }
         }
         return name;
+    }
+
+    /**
+     * Whether the listed {@code entry} is the entry {@code path} opens, compared without following
+     * links. Without a file key (Windows) two entries that are not links are compared by the file
+     * system; for a link only another case of the same name is taken as the listed name.
+     */
+    private static boolean sameEntry(Path path, Object key, Path entry, boolean sameCase) {
+        if (key != null) {
+            return key.equals(fileKey(entry, false));
+        }
+        if (Files.isSymbolicLink(path) || Files.isSymbolicLink(entry)) {
+            return sameCase;
+        }
+        try {
+            return Files.isSameFile(path, entry);
+        } catch (IOException | RuntimeException e) {
+            return false;
+        }
     }
 
     /**
@@ -470,6 +501,10 @@ final class DockerIgnore {
      */
     private static boolean mayBeAlias(Path directory, String name) {
         if (name.indexOf('~') >= 0 || !name.chars().allMatch(c -> c < 0x80)) {
+            return true;
+        }
+        if (File.separatorChar == '\\' && (name.endsWith(".") || name.endsWith(" "))) {
+            // Windows drops a trailing dot or space when it opens a name.
             return true;
         }
         StringBuilder swapped = new StringBuilder(name.length());

@@ -283,6 +283,8 @@ RSpec.describe 'build context sources written in another case' do
   %w[Proj proj].each do |written|
     %w[rel_upper/token.txt abs_alias/.env abs_alias/secrets].each do |source|
       it "matches #{source} through a link that spells the context in another case (context #{written})" do
+        skip 'creating symlinks needs privileges on Windows' if Gem.win_platform?
+
         context = File.join(@root, 'Proj')
         FileUtils.mkdir_p(File.join(context, 'secrets'))
         File.write(File.join(context, '.dockerignore'), ".env\nsecrets/\n")
@@ -292,17 +294,20 @@ RSpec.describe 'build context sources written in another case' do
         File.symlink('../PROJ/secrets', File.join(context, 'rel_upper'))
         File.symlink(File.join(@root, 'PROJ'), File.join(context, 'abs_alias'))
 
-        uploaded = lambda do |copy|
+        uploaded = lambda do |copy, strict|
           dockerfile = File.join(@root, written, 'Dockerfile')
           File.write(dockerfile, "FROM alpine\nCOPY #{copy} /app/\n")
           @names = []
-          Daytona::Image.from_dockerfile(dockerfile).context_list.each do |c|
+          Daytona::Image.from_dockerfile(dockerfile, strict_context: strict).context_list.each do |c|
             storage.upload(c.source_path, 'org-1', c.archive_path, dockerignore_path: c.dockerignore_path)
           end
           @names
         end
-        expect(uploaded.call(source)).to be_empty
-        expect(uploaded.call('abs_alias/app.py')).not_to be_empty
+        # The links resolve inside the context, so strict context checks accept them.
+        [false, true].each do |strict|
+          expect(uploaded.call(source, strict)).to be_empty
+          expect(uploaded.call('abs_alias/app.py', strict)).not_to be_empty
+        end
       end
     end
   end

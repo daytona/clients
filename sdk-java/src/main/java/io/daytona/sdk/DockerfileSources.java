@@ -147,7 +147,8 @@ final class DockerfileSources {
             // A symlink whose target is missing still leaves the context.
             throw new IllegalArgumentException("forbidden path outside the build context: " + candidate, e);
         }
-        if (!resolved.startsWith(realRoot)) {
+        // A case-insensitive file system may spell the context in another case in the two paths.
+        if (!resolved.startsWith(realRoot) && DockerIgnore.relativeBySameFile(resolved, realRoot) == null) {
             throw new IllegalArgumentException("forbidden path outside the build context: " + resolved);
         }
     }

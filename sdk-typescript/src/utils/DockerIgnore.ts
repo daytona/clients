@@ -601,6 +601,14 @@ function sameFile(a: { dev: bigint; ino: bigint } | undefined, b: { dev: bigint;
 }
 
 /**
+ * Whether `root`, or a directory that is the same file, is `path` or one of its parents. On a
+ * case-insensitive file system the two can spell the same directory in different cases.
+ */
+export function isWithinBySameFile(fs: ListingFs, path: string, root: string): boolean {
+  return relativeBySameFile(fs, path, root) !== undefined
+}
+
+/**
  * Find `root` among `absolute` and its parent directories by file identity, and return `absolute`
  * relative to it. `absolute` itself is not followed if it is a link.
  */
@@ -673,6 +681,8 @@ function listedName(fs: ListingFs, directory: string, name: string): string {
 function mayBeAlias(fs: ListingFs, directory: string, name: string, info: { dev: bigint; ino: bigint }): boolean {
   // eslint-disable-next-line no-control-regex
   if (/[^\x00-\x7f]|~/.test(name)) return true
+  // Windows drops a trailing dot or space when it opens a name.
+  if (process.platform === 'win32' && /[. ]$/.test(name)) return true
   const swapped = [...name].map((c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join('')
   if (swapped === name) return false
   try {

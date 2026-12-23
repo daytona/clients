@@ -6,6 +6,7 @@
 import * as pathe from 'pathe'
 import { quote, parse as parseShellQuote } from 'shell-quote'
 import { DaytonaInvalidArgumentError, DaytonaNotFoundError } from './errors/DaytonaError'
+import { isWithinBySameFile } from './utils/DockerIgnore'
 import { dynamicRequire } from './utils/Import'
 
 const SUPPORTED_PYTHON_SERIES = ['3.9', '3.10', '3.11', '3.12', '3.13'] as const
@@ -891,7 +892,9 @@ export class Image {
     }
 
     const relative = pathe.relative(realRoot, resolved)
-    return relative === '..' || relative.startsWith('../') ? resolved : null
+    const outside = relative === '..' || relative.startsWith('../')
+    // A case-insensitive file system may spell the context in another case in the two paths
+    return outside && !isWithinBySameFile(fs, resolved, realRoot) ? resolved : null
   }
 
   /**

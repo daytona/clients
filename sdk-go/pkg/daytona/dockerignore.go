@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"unicode"
@@ -388,6 +389,10 @@ func listedName(dir, name string) string {
 // case-insensitive filesystem, a Windows short name (which holds a "~") or a non-ASCII name; an
 // ASCII name whose other case is not the same entry is the listed name.
 func mayBeAlias(dir, name string, info os.FileInfo) bool {
+	if runtime.GOOS == "windows" && (strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ")) {
+		// Windows drops a trailing dot or space when it opens a name.
+		return true
+	}
 	for _, r := range name {
 		if r >= utf8.RuneSelf || r == '~' {
 			return true

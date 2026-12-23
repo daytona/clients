@@ -93,10 +93,15 @@ const caseInsensitiveBase = ((): string | undefined => {
   }
   for (const base of [process.env.CASE_INSENSITIVE_TEST_DIR, os.tmpdir()]) {
     if (!base) continue
-    const probe = fs.mkdtempSync(pathe.join(base, 'daytona-case-probe-'))
-    const found = isCaseInsensitive(probe)
-    fs.rmSync(probe, { recursive: true, force: true })
-    if (found) return base
+    let probe: string | undefined
+    try {
+      probe = fs.mkdtempSync(pathe.join(base, 'daytona-case-probe-'))
+      if (isCaseInsensitive(probe)) return base
+    } catch {
+      // Not usable: try the next candidate
+    } finally {
+      if (probe) fs.rmSync(probe, { recursive: true, force: true })
+    }
   }
   return undefined
 })()
@@ -349,9 +354,14 @@ describeWithLinks('build context sources reached through linked directories', ()
     fs.symlinkSync('../PROJ/secrets', pathe.join(context, 'rel_upper'), 'dir')
     fs.symlinkSync(pathe.join(base, 'PROJ'), pathe.join(context, 'abs_alias'), 'dir')
 
-    for (const built of await buildSource(pathe.join(base, written), source, false)) expect(built.members).toEqual({})
-    for (const built of await buildSource(pathe.join(base, written), 'abs_alias/app.py', false)) {
-      expect(contents(built)).toContain('kept app')
+    // The link resolves inside the context, so strict context checks accept it
+    for (const strict of [false, true]) {
+      for (const built of await buildSource(pathe.join(base, written), source, strict)) {
+        expect(built.members).toEqual({})
+      }
+      for (const built of await buildSource(pathe.join(base, written), 'abs_alias/app.py', strict)) {
+        expect(contents(built)).toContain('kept app')
+      }
     }
   })
 

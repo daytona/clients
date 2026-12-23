@@ -341,10 +341,13 @@ class BuildContextLinksTest {
         link(context.resolve("rel_upper"), "../PROJ/secrets");
         Files.createSymbolicLink(context.resolve("abs_alias"), base.resolve("PROJ"));
 
-        for (String source : List.of("rel_upper/token.txt", "abs_alias/.env", "abs_alias/secrets")) {
-            assertThat(build(base.resolve(written), source, false).entries).as(source).isEmpty();
+        // The links resolve inside the context, so strict context checks accept them.
+        for (boolean strict : new boolean[] {false, true}) {
+            for (String source : List.of("rel_upper/token.txt", "abs_alias/.env", "abs_alias/secrets")) {
+                assertThat(build(base.resolve(written), source, strict).entries).as(source).isEmpty();
+            }
+            assertThat(build(base.resolve(written), "abs_alias/app.py", strict).entries).containsValue("kept app");
         }
-        assertThat(build(base.resolve(written), "abs_alias/app.py", false).entries).containsValue("kept app");
     }
 
     @Test

@@ -18,6 +18,7 @@ import toml
 from pydantic import BaseModel, PrivateAttr
 
 from .._sync.object_storage import ObjectStorage
+from .._utils.dockerignore import is_within_by_same_file
 from .errors import DaytonaNotFoundError, DaytonaValidationError
 
 SupportedPythonSeries = Literal["3.9", "3.10", "3.11", "3.12", "3.13"]
@@ -668,7 +669,9 @@ class Image(BaseModel):
         except ValueError as error:  # different drives on Windows
             raise DaytonaValidationError(f"forbidden path outside the build context: {resolved}") from error
 
-        if relative == os.pardir or relative.startswith(os.pardir + os.sep):
+        outside = relative == os.pardir or relative.startswith(os.pardir + os.sep)
+        # A case-insensitive file system may spell the context in another case in the two paths.
+        if outside and not is_within_by_same_file(resolved, real_root):
             raise DaytonaValidationError(f"forbidden path outside the build context: {resolved}")
 
     @staticmethod

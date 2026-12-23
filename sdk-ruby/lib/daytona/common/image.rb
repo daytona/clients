@@ -551,9 +551,12 @@ module Daytona
       # @return [Boolean]
       def within?(real_root, resolved)
         relative = Pathname.new(resolved).relative_path_from(Pathname.new(real_root)).to_s
-        relative != '..' && !relative.start_with?("..#{File::SEPARATOR}")
+        return true if relative != '..' && !relative.start_with?("..#{File::SEPARATOR}")
+
+        # A case-insensitive file system may spell the context in another case in the two paths.
+        !Utils::DockerIgnore.relative_by_same_file(resolved, real_root).nil?
       rescue ArgumentError
-        false
+        !Utils::DockerIgnore.relative_by_same_file(resolved, real_root).nil?
       end
 
       # Resolves a path to its real location, or nil when it cannot be resolved

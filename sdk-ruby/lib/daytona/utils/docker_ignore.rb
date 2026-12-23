@@ -370,6 +370,8 @@ module Daytona
       # @return [Boolean]
       def self.may_be_alias?(directory, name, info)
         return true if !name.ascii_only? || name.include?('~')
+        # Windows drops a trailing dot or space when it opens a name.
+        return true if Gem.win_platform? && name.end_with?('.', ' ')
 
         swapped = name.swapcase
         swapped != name && same_file?(info, lstat_or_nil(File.join(directory, swapped)))
