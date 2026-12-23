@@ -78,8 +78,8 @@ func TestPassthroughDomain_fileBodyIsChecked(t *testing.T) {
 	dir := t.TempDir()
 	for body, message := range map[string]string{
 		`{"network_policy":{"allow_domains":["pypi.org"],"passthrough_domains":["api.example.com"]}}`: "is not an --allow-domain entry",
-		`{"network_policy":{"allow_domains":null,"passthrough_domains":["api.example.com"]}}`:        passthroughNeedsAllowDomain,
-		`{"network_policy":{"block_all":true,"passthrough_domains":["api.example.com"]}}`:            passthroughNeedsAllowDomain,
+		`{"network_policy":{"allow_domains":null,"passthrough_domains":["api.example.com"]}}`:         passthroughNeedsAllowDomain,
+		`{"network_policy":{"block_all":true,"passthrough_domains":["api.example.com"]}}`:             passthroughNeedsAllowDomain,
 	} {
 		path := filepath.Join(dir, "create.json")
 		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
