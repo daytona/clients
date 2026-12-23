@@ -425,6 +425,17 @@ leaves the mode of local directories that already exist unchanged, at any
 depth. The copied directory itself keeps its mode, or gets the default mode
 when the copy creates it. Files it writes get their recorded bits. On Windows
 a mode only sets or clears the read-only attribute.
+A hard link entry is extracted only when its target is a file the same
+download wrote (checked by device and inode, on Windows by volume and file
+index); one that names a file the destination already held fails the copy
+with `the target is not a file extracted from this archive`.
+
+When a `sandbox cp` download (with or without `-r`) lands in a local
+directory under the sandbox file or directory name, that name must be one
+plain local file name: not `.` or `..`, and on Windows without `\` or `:`
+(which Windows reads as separators, drive or UNC forms, or file streams) and
+not only dots and spaces. Otherwise the copy is refused before anything is
+written; name the local file or directory in the destination instead.
 
 `daytona image logs <id-or-name>` accepts an image name or id. Without
 `--follow` it reads at most 64 MiB of logs; `--follow` streams larger ones. Image build/import
@@ -1175,6 +1186,13 @@ token in the URL. Tokens minted without a helper must explicitly name
   deletion stays), and the tool's result says so; a lifetime you set and
   the organization refuses is an error. A running process may not count as
   activity on every deployment; set lifetime and idle limits deliberately.
+- `sandbox_upload_url` and `sandbox_download_url` return a `curl` command
+  only when the sandbox file name is one plain local file name on every
+  client (not `.` or `..`, no `\` or `:`, not only dots and spaces) and the name
+  and link hold no single quote or control character; otherwise they return
+  only the link, with a note, and the local file name is yours to choose.
+  The command is quoted for POSIX shells and PowerShell (run it there as
+  `curl.exe`).
 - Signed file links last 15 minutes by default, at most one hour for an
   upload and one day for a download. Signed preview links last one hour by
   default, at most one day. Treat links as credentials: a link remains
