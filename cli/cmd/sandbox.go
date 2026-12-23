@@ -136,6 +136,9 @@ func newSandboxWaitCommand() *cobra.Command {
 				Target:  target,
 				Timeout: max(timeout-paused, time.Millisecond),
 				Lookup:  &resolved.Detail,
+				// A sandbox created with --no-wait that ended failed on its
+				// create timeout is reported as that timeout, as by create.
+				Create: target == "running",
 			})
 			if err != nil {
 				return err

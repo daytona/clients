@@ -216,3 +216,23 @@ func TestSandboxWait_keepsTheRegionCatalogWhenItsSandboxReadIsRetried(t *testing
 	require.NoError(t, err)
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
 }
+
+func TestSandboxWait_runningReportsACreateTimeout(t *testing.T) {
+	for reason, code := range map[string]int{"queue_timed_out": cerr.ExitTimeout, "boot_timed_out": cerr.ExitConflict} {
+		t.Run(reason, func(t *testing.T) {
+			// Given a sandbox created with --no-wait that ended failed on its
+			// create timeout.
+			failed := queuedDetail(t, "failed", 4, map[string]any{"error": reason})
+			path := "/sandboxes/" + queuedSandboxID
+			// When
+			_, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+				{method: http.MethodGet, path: path, status: 200, response: failed},
+				{method: http.MethodGet, path: path, status: 200, response: failed},
+			})
+			// Then it is reported as the create's timeout, with its exit code.
+			require.Equal(t, code, cerr.ExitCode(err))
+			require.ErrorIs(t, err, workload.ErrCreateTimedOut)
+			require.ErrorContains(t, err, reason)
+		})
+	}
+}

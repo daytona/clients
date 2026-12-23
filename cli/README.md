@@ -1487,7 +1487,8 @@ never prompts:
   printed instead; if a create's read fails, `{"id", "name", "status"}` from the
   create's answer is printed with a warning on stderr. No lifecycle
   command prints a sandbox access token.
-- A create that ends `failed` reports why. `queue_timed_out` (not placed
+- A create that ends `failed` reports why, and so does a later
+  `sandbox wait --for running` on it. `queue_timed_out` (not placed
   before `--create-timeout`) prints
   `create timed out in the queue (queue_timed_out); retry, or pass a longer --create-timeout`
   and exits 8; `boot_timed_out` prints
