@@ -135,8 +135,9 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
   if (options.model !== undefined && options.reservation !== 'new') {
     throw badRequest('macos create takes model only with reservation: "new"')
   }
-  // The API refuses a blank model as not a Mac model ID; omit it to buy the
-  // cheapest model that fits. (A non-string is refused by the type checks.)
+  // A blank model is refused before the request, as the API refuses it as not
+  // a Mac model ID: to buy the cheapest model that fits, the caller omits
+  // `model`. (A non-string is refused by the type checks.)
   if (typeof options.model === 'string' && isBlank(options.model)) throw badRequest('model must not be blank')
   const cores = macosCores(options.resources?.cpu)
   warnResourcesDeprecated(options.resources, true)

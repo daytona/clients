@@ -719,8 +719,9 @@ class AsyncDaytona:
                 'macos create takes model only with reservation="new"', 400, "BAD_REQUEST", "SDK"
             )
         if isinstance(model, str) and not model.strip():
-            # The API refuses a blank model as not a Mac model ID; omit it to
-            # buy the cheapest model that fits.
+            # Refused before the request, as the API refuses a blank model as
+            # not a Mac model ID: callers omit ``model`` to buy the cheapest
+            # model that fits.
             raise create_error("model must not be blank", 400, "BAD_REQUEST", "SDK")
         if resources is not None and not isinstance(resources, MacosResources):
             raise create_error("create_macos takes resources=MacosResources(...)", 400, "BAD_REQUEST", "SDK")
