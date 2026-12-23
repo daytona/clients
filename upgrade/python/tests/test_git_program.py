@@ -36,6 +36,18 @@ def plant_git(directory: Path, marker: Path) -> None:
     program.chmod(0o755)
 
 
+def link_directory(link: Path, target: Path) -> None:
+    """Link a directory: a junction on Windows, which needs no privilege."""
+    if WINDOWS:
+        subprocess.run(
+            ["cmd", "/c", "mklink", "/J", str(link), str(target)],
+            check=True,
+            capture_output=True,
+        )
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
 def test_git_program_skips_project_relative_and_empty_entries(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -145,19 +157,34 @@ def test_cli_refuses_write_when_git_is_only_inside_project(
         assert app.read_text() == "from daytona import Daytona\nDaytona().create()\n"
 
 
-@pytest.mark.skipif(WINDOWS, reason="POSIX symbolic links")
-def test_git_program_skips_entry_or_git_that_a_link_places_in_project(
+def test_git_program_skips_entry_that_a_directory_link_places_in_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Given a PATH entry that links into the project, and an entry outside it
-    # whose git links into the project.
+    # Given a PATH entry that links into the project.
     project, installed = tmp_path / "project", tmp_path / "installed"
     plant_git(project / "tools", tmp_path / "marker")
     plant_git(installed, tmp_path / "marker")
-    (tmp_path / "linked").symlink_to(project / "tools")
+    link_directory(tmp_path / "linked", project / "tools")
+    monkeypatch.setenv(
+        "PATH", os.pathsep.join([str(tmp_path / "linked"), str(installed)])
+    )
+    # When resolving Git for the project.
+    git = git_program(project)
+    # Then only the installed location is used.
+    assert git == str(installed / PROGRAM)
+
+
+@pytest.mark.skipif(WINDOWS, reason="file links need a privilege on Windows")
+def test_git_program_skips_git_that_a_file_link_places_in_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given an entry outside the project whose git links into the project.
+    project, installed = tmp_path / "project", tmp_path / "installed"
+    plant_git(project / "tools", tmp_path / "marker")
+    plant_git(installed, tmp_path / "marker")
     (tmp_path / "shims").mkdir()
     (tmp_path / "shims" / "git").symlink_to(project / "tools" / "git")
-    entries = [tmp_path / "linked", tmp_path / "shims", installed]
+    entries = [tmp_path / "shims", installed]
     monkeypatch.setenv("PATH", os.pathsep.join(map(str, entries)))
     # When resolving Git for the project.
     git = git_program(project)
@@ -165,7 +192,6 @@ def test_git_program_skips_entry_or_git_that_a_link_places_in_project(
     assert git == str(installed / PROGRAM)
 
 
-@pytest.mark.skipif(WINDOWS, reason="POSIX symbolic links")
 def test_git_program_finds_checkout_through_real_path_of_linked_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -175,7 +201,7 @@ def test_git_program_finds_checkout_through_real_path_of_linked_project(
     (checkout / "packages" / "app").mkdir(parents=True)
     plant_git(checkout / "tools", tmp_path / "marker")
     plant_git(installed, tmp_path / "marker")
-    (tmp_path / "app").symlink_to(checkout / "packages" / "app")
+    link_directory(tmp_path / "app", checkout / "packages" / "app")
     monkeypatch.setenv(
         "PATH", os.pathsep.join([str(checkout / "tools"), str(installed)])
     )
@@ -185,7 +211,6 @@ def test_git_program_finds_checkout_through_real_path_of_linked_project(
     assert git == str(installed / PROGRAM)
 
 
-@pytest.mark.skipif(WINDOWS, reason="POSIX symbolic links")
 def test_git_program_skips_entry_naming_target_of_linked_tool_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -196,13 +221,44 @@ def test_git_program_skips_entry_naming_target_of_linked_tool_directory(
     entries = [tmp_path / "modules" / ".bin", tmp_path / "environment" / "bin"]
     for directory in (*entries, installed):
         plant_git(directory, tmp_path / "marker")
-    (project / "node_modules").symlink_to(tmp_path / "modules")
-    (project / ".venv").symlink_to(tmp_path / "environment")
+    link_directory(project / "node_modules", tmp_path / "modules")
+    link_directory(project / ".venv", tmp_path / "environment")
     monkeypatch.setenv("PATH", os.pathsep.join(map(str, [*entries, installed])))
     # When resolving Git for the project.
     git = git_program(project)
     # Then only the installed location is used.
     assert git == str(installed / PROGRAM)
+
+
+def test_cli_never_runs_git_next_to_written_project_link(tmp_path: Path) -> None:
+    # Given a repository reached through links/app, and Git in
+    # links/node_modules/.bin, listed by absolute path.
+    base = Path(os.path.realpath(tmp_path))
+    real, marker = base / "real" / "app", base / "marker"
+    real.mkdir(parents=True)
+    subprocess.run(["git", "init", "-q", str(real)], check=True)
+    (real / "requirements.txt").write_text("daytona==0.224.0\n")
+    (real / "app.py").write_text("from daytona import Daytona\nDaytona().create()\n")
+    (base / "links").mkdir()
+    link_directory(base / "links" / "app", real)
+    tools = base / "links" / "node_modules" / ".bin"
+    plant_git(tools, marker)
+    (base / "elsewhere").mkdir()
+    path = os.pathsep.join([str(tools), os.environ.get("PATH", "")])
+    # When running a writing migration on the written link path.
+    result = subprocess.run(
+        [sys.executable, "-m", "daytona_upgrade", str(base / "links" / "app")]
+        + ["--json", "--yes"],
+        cwd=base / "elsewhere",
+        env={**os.environ, "PATH": path},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    # Then the installed Git answered: the untracked files refuse the write.
+    assert not marker.exists(), "a program next to the link ran as Git"
+    assert result.returncode == 2, result.stderr
+    assert json.loads(result.stdout)["refused"]["reason"] == "dirty-tree"
 
 
 def test_git_program_skips_venv_of_directory_above_project(

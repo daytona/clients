@@ -14,6 +14,11 @@ import { contents, temporaryProject } from './helpers.js';
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const windows = process.platform === 'win32';
 const program = windows ? 'git.exe' : 'git';
+/** A directory link: a junction on Windows, which needs no privilege; the type is ignored elsewhere. */
+function linkDirectory(target: string, link: string): void {
+  symlinkSync(target, link, 'junction');
+}
+
 const originalPath = Object.entries(process.env).find(([key]) => key.toUpperCase() === 'PATH')?.[1] ?? '';
 
 afterEach(() => vi.unstubAllEnvs());
@@ -90,24 +95,38 @@ describe('gitProgram', () => {
     expect(git).toBe(join(installed, program));
   });
 
-  it.skipIf(windows)('skips an entry or a Git that a link places in the project', () => {
-    // Given a PATH entry that links into the project, and an entry outside it whose git links into the project.
+  it('skips an entry that a directory link places in the project', () => {
+    // Given a PATH entry that links into the project.
     const root = temporaryProject();
     const scratch = temporaryProject();
     const installed = join(scratch, 'installed');
     plantGit(join(root, 'tools'), join(scratch, 'marker'));
     plantGit(installed, join(scratch, 'marker'));
-    symlinkSync(join(root, 'tools'), join(scratch, 'linked'));
-    mkdirSync(join(scratch, 'shims'));
-    symlinkSync(join(root, 'tools', 'git'), join(scratch, 'shims', 'git'));
-    vi.stubEnv('PATH', [join(scratch, 'linked'), join(scratch, 'shims'), installed].join(delimiter));
+    linkDirectory(join(root, 'tools'), join(scratch, 'linked'));
+    vi.stubEnv('PATH', [join(scratch, 'linked'), installed].join(delimiter));
     // When
     const git = gitProgram(root);
     // Then
     expect(git).toBe(join(installed, program));
   });
 
-  it.skipIf(windows)('finds the Git checkout through the real path of a linked project', () => {
+  it.skipIf(windows)('skips a Git that a file link places in the project', () => {
+    // Given an entry outside the project whose git links into the project.
+    const root = temporaryProject();
+    const scratch = temporaryProject();
+    const installed = join(scratch, 'installed');
+    plantGit(join(root, 'tools'), join(scratch, 'marker'));
+    plantGit(installed, join(scratch, 'marker'));
+    mkdirSync(join(scratch, 'shims'));
+    symlinkSync(join(root, 'tools', 'git'), join(scratch, 'shims', 'git'));
+    vi.stubEnv('PATH', [join(scratch, 'shims'), installed].join(delimiter));
+    // When
+    const git = gitProgram(root);
+    // Then
+    expect(git).toBe(join(installed, program));
+  });
+
+  it('finds the Git checkout through the real path of a linked project', () => {
     // Given a link to a package of a checkout, and Git in another directory of that checkout.
     const scratch = realpathSync.native(temporaryProject());
     const checkout = join(scratch, 'repo');
@@ -116,7 +135,7 @@ describe('gitProgram', () => {
     const installed = join(scratch, 'installed');
     plantGit(join(checkout, 'tools'), join(scratch, 'marker'));
     plantGit(installed, join(scratch, 'marker'));
-    symlinkSync(join(checkout, 'packages', 'app'), join(scratch, 'app'));
+    linkDirectory(join(checkout, 'packages', 'app'), join(scratch, 'app'));
     vi.stubEnv('PATH', [join(checkout, 'tools'), installed].join(delimiter));
     // When
     const git = gitProgram(join(scratch, 'app'));
@@ -124,15 +143,15 @@ describe('gitProgram', () => {
     expect(git).toBe(join(installed, program));
   });
 
-  it.skipIf(windows)('skips an entry that names the target of a linked node_modules or .venv directly', () => {
+  it('skips an entry that names the target of a linked node_modules or .venv directly', () => {
     // Given node_modules and .venv directories of the project that link elsewhere, and PATH naming their targets.
     const root = temporaryProject();
     const scratch = realpathSync.native(temporaryProject());
     const installed = join(scratch, 'installed');
     for (const name of ['modules', 'environment']) plantGit(join(scratch, name, name === 'modules' ? '.bin' : 'bin'), join(scratch, 'marker'));
     plantGit(installed, join(scratch, 'marker'));
-    symlinkSync(join(scratch, 'modules'), join(root, 'node_modules'));
-    symlinkSync(join(scratch, 'environment'), join(root, '.venv'));
+    linkDirectory(join(scratch, 'modules'), join(root, 'node_modules'));
+    linkDirectory(join(scratch, 'environment'), join(root, '.venv'));
     vi.stubEnv('PATH', [join(scratch, 'modules', '.bin'), join(scratch, 'environment', 'bin'), installed].join(delimiter));
     // When
     const git = gitProgram(root);
@@ -220,6 +239,31 @@ describe('a Git found only where it is not run', () => {
       expect(JSON.parse(result.stdout).refused).toMatchObject({ reason: 'git-in-project' });
       expect(contents(root)).toEqual(before);
     }
+  });
+});
+
+describe('a project given through a directory link', () => {
+  it('never runs Git from node_modules/.bin next to the link', () => {
+    // Given a repository reached through links/app, and Git in links/node_modules/.bin, listed by absolute path.
+    const scratch = realpathSync.native(temporaryProject());
+    const marker = join(scratch, 'marker');
+    const real = join(scratch, 'real', 'app');
+    mkdirSync(real, { recursive: true });
+    writeFileSync(join(real, 'package.json'), '{"dependencies":{"@daytona/sdk":"^0.224.0"}}');
+    writeFileSync(join(real, 'index.ts'), "import { Daytona } from '@daytona/sdk'; new Daytona().create();");
+    execFileSync('git', ['init', '-q', real]);
+    mkdirSync(join(scratch, 'links'));
+    linkDirectory(real, join(scratch, 'links', 'app'));
+    const tools = join(scratch, 'links', 'node_modules', '.bin');
+    plantGit(tools, marker);
+    mkdirSync(join(scratch, 'elsewhere'));
+    // When
+    const result = spawnSync(process.execPath, [cli, join(scratch, 'links', 'app'), '--json', '--yes'],
+      { cwd: join(scratch, 'elsewhere'), encoding: 'utf8', env: withPath([tools, originalPath].join(delimiter)) });
+    // Then the installed Git answered: the untracked files refuse the write.
+    expect(existsSync(marker), 'a program next to the link ran as Git').toBe(false);
+    expect(result.status, result.stderr).toBe(2);
+    expect(JSON.parse(result.stdout).refused).toMatchObject({ reason: 'dirty-tree' });
   });
 });
 
