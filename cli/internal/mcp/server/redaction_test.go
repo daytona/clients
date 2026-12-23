@@ -183,8 +183,8 @@ func TestRedactResultScrubsTheErrorCodeOfASuccessfulResult(t *testing.T) {
 }
 
 func TestBinaryContentHoldingTheCredentialIsReplacedByANote(t *testing.T) {
-	// Given: binary blocks that hold the credential, beside blocks that do not,
-	// in a slice and blocks another result also holds.
+	// Given: binary blocks that hold the credential, beside blocks that do not.
+	// Another result shares the slice and the blocks it points to.
 	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
 	clean := &mcp.ImageContent{Data: []byte("GIF89a clean"), MIMEType: "image/gif"}
 	shared := []mcp.Content{
