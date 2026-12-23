@@ -6,6 +6,7 @@ package httpserve
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -157,4 +158,57 @@ func TestSandboxModeRedactsTheTokenFromTheErrorCode(t *testing.T) {
 	require.True(t, reply.Result.IsError, raw)
 	require.Equal(t, "[redacted]", reply.Result.Meta["com.daytona/error_code"])
 	require.NotContains(t, raw, token)
+}
+
+func TestSandboxModeWithholdsAnImageReadThatHoldsTheToken(t *testing.T) {
+	for _, signature := range []string{"\x89PNG\r\n\x1a\n", "\xff\xd8\xff", "GIF89a", "RIFF\x00\x00\x00\x00WEBP"} {
+		t.Run(fmt.Sprintf("%q", signature), func(t *testing.T) {
+			// Given: a file with an image signature holds the caller's token.
+			token, raw, _ := callWithEcho(t, "toolbox:fs", `{"name":"sandbox_read_file","arguments":{"path":"/tmp/a.img"}}`,
+				func(token string, w http.ResponseWriter, r *http.Request) bool {
+					if !strings.HasSuffix(r.URL.Path, "/files/download") {
+						return false
+					}
+					w.Header().Set("Content-Type", "application/octet-stream")
+					_, _ = io.WriteString(w, signature+"TOKEN="+token+"\n")
+					return true
+				})
+			// Then: no content block, decoded, carries the token.
+			var reply struct {
+				Result struct {
+					Content []struct {
+						Type string `json:"type"`
+						Text string `json:"text"`
+						Data []byte `json:"data"`
+					} `json:"content"`
+				} `json:"result"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(raw), &reply), raw)
+			require.NotEmpty(t, reply.Result.Content)
+			withheld := false
+			for _, block := range reply.Result.Content {
+				require.NotEqual(t, "image", block.Type, raw)
+				require.NotContains(t, block.Text, token)
+				require.NotContains(t, string(block.Data), token)
+				withheld = withheld || strings.Contains(block.Text, "contained a credential and was withheld")
+			}
+			require.True(t, withheld, raw)
+		})
+	}
+}
+
+func TestSandboxModeReturnsAnImageReadWithoutTheToken(t *testing.T) {
+	// Given: an image file that does not hold the caller's token.
+	_, raw, _ := callWithEcho(t, "toolbox:fs", `{"name":"sandbox_read_file","arguments":{"path":"/tmp/a.gif"}}`,
+		func(_ string, w http.ResponseWriter, r *http.Request) bool {
+			if !strings.HasSuffix(r.URL.Path, "/files/download") {
+				return false
+			}
+			w.Header().Set("Content-Type", "application/octet-stream")
+			_, _ = io.WriteString(w, "GIF89a plain pixels")
+			return true
+		})
+	// Then: the image is returned as it is.
+	require.Contains(t, raw, `"type":"image"`)
+	require.Contains(t, raw, base64.StdEncoding.EncodeToString([]byte("GIF89a plain pixels")))
 }

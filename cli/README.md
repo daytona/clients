@@ -1159,7 +1159,9 @@ token in the URL. Tokens minted without a helper must explicitly name
   paused on a reservation with auto-renew on keeps that reservation
   renewing. `api_writes` is not an authorization boundary.
 - Both MCP servers replace the connection's own credential with
-  `[redacted]` in a tool result's text, structured content and error code.
+  `[redacted]` in a tool result's text, structured content and error code,
+  and replace an image (such as a file `sandbox_read_file` returns as an
+  image) that holds it with a note saying it was withheld.
 - Do not put secrets in model-visible `env` values; use secret references.
   Execution can still print anything the sandbox's processes can read.
   A file-only token can write code a later process runs: it is not an

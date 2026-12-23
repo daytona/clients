@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -136,7 +137,8 @@ func connectionMiddleware(opts Options, runtime *tools.Runtime, configError stri
 
 // RedactResult removes this request's credentials (those recorded with
 // creds.WithTokenRedaction and creds.ObserveToken) from a tool result: its
-// text, its structured content and its error-code metadata. The Daytona MCP
+// text, its structured content and its error-code metadata. An image, audio
+// or embedded binary block that holds one is replaced by a note. The Daytona MCP
 // and the Sandbox MCP apply it to every tool result, successful or failed.
 func RedactResult(ctx context.Context, call *mcp.CallToolResult) {
 	redactContent(ctx, call)
@@ -184,15 +186,55 @@ func redactContent(ctx context.Context, call *mcp.CallToolResult) {
 			}
 		}
 	}
-	for _, content := range call.Content {
-		if text, ok := content.(*mcp.TextContent); ok {
-			if scrubbedJSON != nil && text.Text == string(original) {
-				text.Text = string(scrubbedJSON)
-				continue
+	var kept []mcp.Content
+	for i, content := range call.Content {
+		replacement := content
+		switch block := content.(type) {
+		case *mcp.TextContent:
+			if scrubbedJSON != nil && block.Text == string(original) {
+				block.Text = string(scrubbedJSON)
+				break
 			}
-			text.Text = creds.RedactTokens(ctx, text.Text)
+			block.Text = creds.RedactTokens(ctx, block.Text)
+		case *mcp.ImageContent:
+			if creds.HoldsToken(ctx, block.Data) {
+				replacement = withheldContent("image")
+			}
+		case *mcp.AudioContent:
+			if creds.HoldsToken(ctx, block.Data) {
+				replacement = withheldContent("audio")
+			}
+		case *mcp.EmbeddedResource:
+			if resource := block.Resource; resource != nil {
+				if creds.HoldsToken(ctx, resource.Blob) || creds.RedactTokens(ctx, resource.URI) != resource.URI {
+					replacement = withheldContent("resource")
+					break
+				}
+				resource.Text = creds.RedactTokens(ctx, resource.Text)
+			}
+		case *mcp.ResourceLink:
+			for _, field := range []*string{&block.URI, &block.Name, &block.Title, &block.Description} {
+				*field = creds.RedactTokens(ctx, *field)
+			}
+		}
+		// The binary blocks are replaced, never edited: their bytes cannot be
+		// scrubbed without corrupting them, and the slice may be shared.
+		if replacement != content && kept == nil {
+			kept = slices.Clone(call.Content[:i])
+		}
+		if kept != nil {
+			kept = append(kept, replacement)
 		}
 	}
+	if kept != nil {
+		call.Content = kept
+	}
+}
+
+// withheldContent stands in for a binary content block that holds a
+// credential of the request.
+func withheldContent(kind string) *mcp.TextContent {
+	return &mcp.TextContent{Text: "The " + kind + " content contained a credential and was withheld."}
 }
 
 // withholdResult replaces a result whose credential cannot be scrubbed, such
