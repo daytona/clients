@@ -296,7 +296,11 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 		budget -= retryTime
 	}
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
-	return w.run(ctx)
+	err = w.run(ctx)
+	if transition.action == "stop" {
+		s.clearPendingStart()
+	}
+	return err
 }
 
 // Start requests a cold boot of the sandbox identified by id, discarding saved

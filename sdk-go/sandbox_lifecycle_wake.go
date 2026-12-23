@@ -64,13 +64,22 @@ func (s *Sandbox) stopLeftPaused(body []byte) bool {
 		Status string `json:"status"`
 	}
 	paused := json.Unmarshal(body, &accepted) == nil && accepted.Status == "paused"
+	s.clearPendingStart()
+	if paused {
+		s.mu.Lock()
+		s.info.State, s.info.RawState = sandboxState("paused"), "paused"
+		s.mu.Unlock()
+	}
+	return paused
+}
+
+// clearPendingStart records that an accepted stop cancelled the pending
+// start. The stop's wait runs it again: the cancelled start's own stopped
+// observation (held, live or a lagging read) still says start_pending true.
+func (s *Sandbox) clearPendingStart() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
-	if paused {
-		s.info.State, s.info.RawState = sandboxState("paused"), "paused"
-	}
-	return paused
 }
 
 // fenceWake arms the wake rule when the 202 reported its version, and
