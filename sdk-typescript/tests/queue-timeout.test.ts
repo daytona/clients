@@ -927,6 +927,35 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
       expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
     })
 
+    it('keeps a pending start the handle saw at a version above the stop\'s', async () => {
+      const api = createHttpClient('http://api.invalid')
+      jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'stopping', version: 6 }, headers: {} })
+      // Another caller's start, accepted after the stop.
+      jest.spyOn(api, 'get').mockResolvedValue(read('stopped', { version: 7, start_pending: true, start_timeout_at: TIMEOUT_AT }))
+      let release: () => void = () => undefined
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      let stopWaiting = false
+      const hub = {
+        closed: false,
+        enabled: true,
+        wait: async (_id: string, _predicate: Predicate, options: { onObserved?: (o: WaitOutcome) => void }) => {
+          stopWaiting = true
+          await gate
+          const frame: WaitOutcome = { state: 'stopped', rawState: 'stopped', version: 7 }
+          options.onObserved?.(frame)
+          return frame
+        },
+      } as unknown as WaitHub
+      const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      const stopping = sandbox.stop({ timeoutSeconds: 10 })
+      for (let i = 0; i < 100 && !stopWaiting; i++) await new Promise((r) => setTimeout(r, 5))
+      await sandbox.refreshData()
+      expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
+      release()
+      await stopping
+      expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
+    })
+
     it('a stop with no wake accepted meanwhile still clears what its wait observed', async () => {
       const api = createHttpClient('http://api.invalid')
       postsFor(api)

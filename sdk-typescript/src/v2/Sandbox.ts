@@ -370,6 +370,8 @@ export class Sandbox {
   private wakeVersion?: number
   /** The version of the latest accepted stop: a wake's answer older than it, or than `wakeVersion`, is a late one and changes nothing. */
   private stopVersion?: number
+  /** The version of the observation that showed the pending start the handle carries, when one did. */
+  private pendingSeenAt?: number
   private toolboxProxyUrlValue?: string
   private readonly auth: SandboxAuth
   /** @internal */
@@ -862,20 +864,23 @@ export class Sandbox {
       merged['startPending'] = false
       merged['startTimeoutAt'] = undefined
     }
-    if (this.predatesWake(fresh.version)) {
+    const predates = this.predatesWake(fresh.version)
+    if (predates) {
       merged['startPending'] = this.observed.startPending
       merged['startTimeoutAt'] = this.observed.startTimeoutAt
       merged['lastError'] = this.observed.lastError
     }
     // SAFETY: built from the handle's own metadata and a parsed one, key by key.
     this.observed = merged as unknown as SandboxMetadata
+    if (!predates) this.notePendingSeen(fresh.version)
     this.refreshToolbox(sandbox)
   }
 
   /** Take a validated full read's fields (a refresh). */
   private adoptRead(sandbox: SandboxDto): void {
     const observed = metadataFromSandbox(sandbox)
-    const wake = this.predatesWake(observed.version)
+    const predates = this.predatesWake(observed.version)
+    const wake = predates
       ? { startPending: this.observed.startPending, startTimeoutAt: this.observed.startTimeoutAt, lastError: this.observed.lastError }
       : {}
     // A read that omits persistence, kvm or the fork origin keeps the value
@@ -887,7 +892,12 @@ export class Sandbox {
       kvm: observed.kvm ?? this.observed.kvm,
       forkedFrom: observed.forkedFrom || this.observed.forkedFrom,
     }
+    if (!predates) this.notePendingSeen(observed.version)
     this.refreshToolbox(sandbox)
+  }
+
+  private notePendingSeen(version: number | undefined): void {
+    this.pendingSeenAt = this.observed.startPending === true ? version : undefined
   }
 
   /**
@@ -1027,6 +1037,7 @@ export class Sandbox {
           if (startPending === false) this.observed.startTimeoutAt = undefined
           // A frame's explicit null clears it; a frame without the field keeps it.
           if (outcome.lastError !== undefined || outcome.lastErrorSent === true) this.observed.lastError = outcome.lastError
+          if (startPending !== undefined) this.notePendingSeen(outcome.version)
         },
         adopt: (detail) => { this.adoptBatchItem(detail) },
         adoptRead: (detail) => { this.adoptRead(detail) },
@@ -1075,6 +1086,7 @@ export class Sandbox {
       this.observed.startPending = accepted.startPending ?? true
       this.observed.startTimeoutAt = accepted.startTimeoutAt
       this.observed.lastError = undefined
+      this.notePendingSeen(accepted.version)
     }
     return { data: r.data, accepted }
   }
@@ -1192,9 +1204,13 @@ export class Sandbox {
       if (this.wakeGeneration === generation) return false
       return stopVersion === undefined || this.wakeVersion === undefined
     }
+    // A pending start the handle saw at a version above the stop's is
+    // another caller's wake, accepted after the stop.
+    const newerPendingSeen = (): boolean => stopVersion !== undefined && this.observed.startPending === true && this.pendingSeenAt !== undefined && this.pendingSeenAt > stopVersion
     const clearPending = (): void => {
       this.observed.startPending = false
       this.observed.startTimeoutAt = undefined
+      this.pendingSeenAt = undefined
     }
     if (!newerWake()) clearPending()
     if (stopVersion !== undefined) this.stopVersion = Math.max(this.stopVersion ?? -1, stopVersion)
@@ -1203,7 +1219,7 @@ export class Sandbox {
       // and the sandbox rests paused.
       await this.waitForState([stopAnswerStatus(r.data) === 'paused' ? 'paused' : 'stopped'], { timeoutSeconds, operation: 'stop' })
     } finally {
-      if (!wakeAcceptedSince()) clearPending()
+      if (!wakeAcceptedSince() && !newerPendingSeen()) clearPending()
     }
   }
 
