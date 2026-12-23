@@ -189,6 +189,31 @@ func TestWake_whenAcceptedWithNothingPending_clearsTheWakeDeadline(t *testing.T)
 	require.True(t, sandbox.Info().StartTimeoutAt.IsZero())
 }
 
+func TestWake_whenANewerPendingWakeNamesNoDeadline_clearsThePreviousOne(t *testing.T) {
+	// Given a handle that shows an earlier wake's deadline, and a newer
+	// pending start whose 202 names none.
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/start": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{
+				"id": "sbx", "status": "stopped", "version": 6, "start_pending": true,
+			}))
+		},
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	sandbox.info.StartPending, sandbox.info.StartTimeoutAt = true, time.Now().Add(time.Hour)
+	sandbox.wakeVersion, sandbox.wakeVersionKnown = 5, true
+	// When
+	err = sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: NoWait})
+	// Then the new wake is pending with no deadline, as in Python and
+	// TypeScript.
+	require.NoError(t, err)
+	require.True(t, sandbox.Info().StartPending)
+	require.True(t, sandbox.Info().StartTimeoutAt.IsZero())
+}
+
 func TestParseSandbox_whenTheVersionIsNegative_returnsBadRequest(t *testing.T) {
 	_, err := parseWakeDetail(t, map[string]any{"version": -1})
 	require.ErrorIs(t, err, ErrBadRequest)
