@@ -4,7 +4,8 @@
 #
 # Tests for no-redirects.sh: the OkHttp builder of a generated client turns
 # redirects off, a second run leaves the file unchanged, a file without the
-# builder fails the run, and the checked-in clients are already rewritten.
+# builder fails the run, and the checked-in clients are what the script makes
+# of them (it accepts them and leaves them unchanged).
 #
 # Usage: bash hack/java-client/no-redirects.test.sh
 
@@ -44,7 +45,11 @@ fi
 for client in api-client-java/src/main/java/io/daytona/api/client \
   toolbox-api-client-java/src/main/java/io/daytona/toolbox/client \
   analytics-api-client-java/src/main/java/io/daytona/analytics/api/client; do
-  if ! grep -A1 -xF "$builder" "$root/$client/ApiClient.java" | grep -qxF "$rule"; then
+  copy="$work/$(basename "$(dirname "$client")")-ApiClient.java"
+  cp "$root/$client/ApiClient.java" "$copy"
+  if ! bash "$script" "$copy" >/dev/null 2>&1; then
+    fail "$client/ApiClient.java was refused"
+  elif ! cmp -s "$copy" "$root/$client/ApiClient.java"; then
     fail "$client/ApiClient.java follows redirects by default"
   fi
 done
