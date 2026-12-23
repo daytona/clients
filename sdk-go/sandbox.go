@@ -22,7 +22,11 @@ type Sandbox struct {
 	info   SandboxInfo
 	// reasonFromRead permits borrowing info.Error only until an event replaces
 	// the observation. It is protected with info by mu.
-	reasonFromRead     bool
+	reasonFromRead bool
+	// wakes counts the wakes (start, resume, restart) accepted on the
+	// handle, protected by mu: a stop's wait leaves a newer one's pending
+	// start alone.
+	wakes              uint64
 	toolboxURL         string
 	explicitToolboxURL bool
 	// toolboxScoped records whether the toolbox URL is scoped to this

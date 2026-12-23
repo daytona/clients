@@ -58,27 +58,33 @@ func (s *Sandbox) submitWake(
 // stopLeftPaused records an accepted stop, which cancels any pending start,
 // and reports whether its answer says the sandbox is paused: a stop that
 // cancelled a resume no runner took leaves it there, so there is no stopped
-// to wait for.
-func (s *Sandbox) stopLeftPaused(body []byte) bool {
+// to wait for. wakes is the handle's wake count at the stop, for
+// clearPendingStart.
+func (s *Sandbox) stopLeftPaused(body []byte) (paused bool, wakes uint64) {
 	var accepted struct {
 		Status string `json:"status"`
 	}
-	paused := json.Unmarshal(body, &accepted) == nil && accepted.Status == "paused"
+	paused = json.Unmarshal(body, &accepted) == nil && accepted.Status == "paused"
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
 	if paused {
 		s.info.State, s.info.RawState = sandboxState("paused"), "paused"
 	}
-	return paused
+	return paused, s.wakes
 }
 
-// clearPendingStart records that an accepted stop cancelled the pending
-// start. The stop's wait runs it again: the cancelled start's own stopped
-// observation (held, live or a lagging read) still says start_pending true.
-func (s *Sandbox) clearPendingStart() {
+// clearPendingStart records again, after the stop's wait, that the stop
+// cancelled the pending start: the cancelled start's own stopped observation
+// (held, live or a lagging read) still says start_pending true. A wake
+// accepted on the handle since the stop (wakes moved on) is newer than the
+// stop, and stands.
+func (s *Sandbox) clearPendingStart(wakes uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.wakes != wakes {
+		return
+	}
 	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
 }
 
@@ -93,6 +99,7 @@ func (w *sandboxWait) fenceWake(body []byte) {
 	s := w.sandbox
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.wakes++
 	if accepted.startPending != nil {
 		s.info.StartPending = *accepted.startPending
 	}

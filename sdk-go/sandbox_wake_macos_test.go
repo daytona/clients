@@ -6,6 +6,7 @@ package daytona
 import (
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -192,6 +193,39 @@ func TestStop_whenTheWaitFails_clearsThePendingStart(t *testing.T) {
 	info := sandbox.Info()
 	require.False(t, info.StartPending)
 	require.True(t, info.StartTimeoutAt.IsZero())
+}
+
+func TestStop_whenAStartIsAcceptedDuringItsWait_keepsThatStartPending(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a stop whose wait is still waiting for stopped.
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			switch {
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/stop"):
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"id": "sbx", "status": "stopping"}))
+			case r.Method == http.MethodPost:
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
+			default:
+				writeJSON(t, w, wakeDetail("stopping", 4, nil))
+			}
+		})
+		source := &idSource{}
+		sandbox.client.stateSource = source
+		done := make(chan error, 1)
+		go func() { done <- sandbox.Stop(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+		synctest.Wait()
+		// When a start is accepted on the handle before the stop's wait ends.
+		require.NoError(t, sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: NoWait}))
+		source.send("sbx", stateObservation{State: SandboxStateStopped, RawState: "stopped", Version: 4})
+		require.NoError(t, <-done)
+		// Then the stop leaves the newer start pending.
+		info := sandbox.Info()
+		require.True(t, info.StartPending)
+		require.False(t, info.StartTimeoutAt.IsZero())
+	})
 }
 
 func TestWake_whenFenced_readsUnheldSoTheQueueTimeoutIsSeenAtOnce(t *testing.T) {
