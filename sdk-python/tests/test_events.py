@@ -4036,8 +4036,9 @@ class TestWakeFenceBatchedReads:
         [
             {**_sandbox_detail_payload("abc-region-a", "stopped"), "version": 9},
             _wake_item("abc-region-a", "stopped", 0, last_error="QUEUE_TIMEOUT"),
+            _wake_item("abc-region-a", "stopped", 9, start_pending=None, last_error="QUEUE_TIMEOUT"),
         ],
-        ids=["no-start-pending", "version-0"],
+        ids=["no-start-pending", "version-0", "null-start-pending"],
     )
     async def test_an_item_without_the_wake_fields_falls_back_to_unheld_plain_reads(
         self, item: Dict[str, object]

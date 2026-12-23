@@ -984,14 +984,15 @@ _CONFIRM_REREAD_MAX_S: Final = 30.0
 
 def _carries_wake(read: WaitOutcome) -> bool:
     """Whether a read carries what a fenced wake decides on: a plain read
-    does; a batch-wait item does when it carries ``start_pending`` (an older
-    server's items omit it) at a version above 0 (version 0 marks an item the
-    API could not match to the sandbox's record)."""
+    does; a batch-wait item does when it carries ``start_pending`` as a
+    boolean (an older server's items omit it; a null says nothing) at a
+    version above 0 (version 0 marks an item the API could not match to the
+    sandbox's record)."""
     if read.full_read:
         return True
     return (
         read.detail is not None
-        and "start_pending" in read.detail
+        and isinstance(read.detail.get("start_pending"), bool)
         and read.version is not None
         and read.version > 0
     )

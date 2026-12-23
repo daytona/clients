@@ -248,7 +248,7 @@ Reads in `_wait_for_state`:
   after it went out still waits is no read for that wait (`_CutShort`), and
   the report is read again. A fenced wait takes a batch-wait item of its
   report, in flight or stored, only when the item carries its wake fields
-  (`_carries_wake`: `start_pending` present, at a version above 0); never an
+  (`_carries_wake`: `start_pending` a boolean, at a version above 0); never an
   item without them, a failed request or one that omits the sandbox
   (`_fenced_unread`; the request kind decides, `_Confirm.batched`, and a
   failed plain read decides as before): it stays unjudged and the report is
