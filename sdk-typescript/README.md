@@ -1555,15 +1555,33 @@ a process warning (`DAYTONA_INTERPRETER_OUTPUT_DROPPED`) where the runtime
 has `process.emitWarning`. When the sandbox no longer holds the start of the
 log, the outputs after the lost part are kept.
 
-The first run of a language in a sandbox starts its kernel and installs it when
-the image does not ship it, which adds a few seconds: Python installs
-`ipykernel` from PyPI (`pypi.org`, `files.pythonhosted.org`) unless the image's
-Python already has it and its `venv` module, and TypeScript / JavaScript download Deno from
-`dl.deno.land` unless `deno` is on the image's `PATH`. A sandbox whose network
-policy blocks those hosts needs an image that ships the kernel, or those
-domains in `allowDomains`. When the kernel cannot be installed or started, the
-code does not run and `runCode()` throws `KernelUnavailableError` with the
-sandbox's setup diagnostic:
+In a Linux sandbox, GPU sandboxes included, the first run of a language starts
+its kernel in about two seconds and needs no network access: the platform
+provides `ipykernel` and Deno. What remains for the image:
+
+- Python code needs Python in the image.
+- The platform's Deno needs glibc, so TypeScript and JavaScript on a
+  musl-based image (such as Alpine) need a `deno` built for it on the image's
+  `PATH`.
+- A Python the platform's `ipykernel` does not cover installs `ipykernel` from
+  PyPI (`pypi.org`, `files.pythonhosted.org`) on its first run, so a sandbox
+  whose network policy blocks those hosts needs those domains in
+  `allowDomains`. That is any Python other than CPython 3.9 to 3.14 on glibc or
+  3.11 to 3.13 on musl, a free-threaded build, and a Python on an image with
+  glibc older than 2.26.
+
+A macOS sandbox still installs the kernel on the first run of a language,
+which takes a few seconds longer: Python installs `ipykernel` from PyPI
+(`pypi.org`, `files.pythonhosted.org`) unless the image's Python already has it
+and its `venv` module, and TypeScript / JavaScript download Deno from
+`dl.deno.land` unless `deno` is on the image's `PATH`. A macOS sandbox whose
+network policy blocks those hosts needs an image whose Python has `ipykernel`
+and `venv` and that has `deno` on its `PATH`, or those domains in
+`allowDomains`.
+
+When the kernel cannot be installed or started, the code does not run and
+`runCode()` throws `KernelUnavailableError` with the sandbox's setup
+diagnostic:
 
 ```ts
 import { KernelUnavailableError } from '@daytona/sdk/v2'
@@ -1572,7 +1590,7 @@ try {
   await sandbox.runCode('console.log(1)', { language: 'typescript' })
 } catch (error) {
   if (!(error instanceof KernelUnavailableError)) throw error
-  console.error(error.message) // ... allow egress to dl.deno.land ...
+  console.error(error.message) // ... the platform's deno needs glibc ...
 }
 ```
 

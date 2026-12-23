@@ -471,17 +471,25 @@ class AsyncInterpreterService:
           its context follows the rule for a kernel that stopped (below).
 
         **First run of a language.** The sandbox starts the language's kernel
-        on its first run, installing it when the image does not ship it:
-        Python installs ``ipykernel`` from PyPI (``pypi.org``,
-        ``files.pythonhosted.org``) unless the image's Python already has it
-        and its ``venv`` module;
-        TypeScript and JavaScript download Deno from ``dl.deno.land`` unless
-        ``deno`` is on the image's ``PATH``. That run takes a few seconds
-        longer, and under a network policy that blocks those hosts it cannot
-        install the kernel: allow those domains, or use an image that ships
-        ``ipykernel`` / ``deno``. When the sandbox ends the run before the
-        code reaches a kernel (most often a kernel that could not be installed
-        or started), this raises
+        on its first run. In a Linux sandbox, GPU sandboxes included, that
+        takes about two seconds and needs no network access: the platform
+        provides ``ipykernel`` and Deno. Python code needs Python in the
+        image. The platform's Deno needs glibc, so TypeScript and JavaScript
+        on a musl-based image (such as Alpine) need a ``deno`` built for it on
+        the image's ``PATH``. A Python the platform's ``ipykernel`` does not
+        cover installs ``ipykernel`` from PyPI (``pypi.org``,
+        ``files.pythonhosted.org``) on its first run, which a network policy
+        must allow: any Python other than CPython 3.9 to 3.14 on glibc or
+        3.11 to 3.13 on musl, a free-threaded build, and a Python on an image
+        with glibc older than 2.26. A macOS sandbox still installs the kernel, which takes a
+        few seconds longer: Python installs ``ipykernel`` from PyPI unless the
+        image's Python already has it and its ``venv`` module, and TypeScript
+        and JavaScript download Deno from ``dl.deno.land`` unless ``deno`` is
+        on the image's ``PATH``; under a network policy that blocks those
+        hosts, allow those domains, or use an image whose Python has
+        ``ipykernel`` and ``venv`` and that has ``deno`` on its ``PATH``. When
+        the sandbox ends the run before the code reaches a kernel (most often a
+        kernel that could not be installed or started), this raises
         :class:`~daytona.v2.errors.KernelUnavailableError` (503, source
         ``SDK``) carrying the sandbox's setup diagnostic. A run that waited
         behind another run in an explicit context that ended meanwhile (its
