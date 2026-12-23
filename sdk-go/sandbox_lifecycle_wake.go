@@ -96,11 +96,15 @@ func (s *Sandbox) stopAccepted(body []byte) (paused bool, mark stopMark) {
 // wake adopted since, one newer than the stop; without them, any wake the
 // handle adopted since (the 202 of a start sent before the stop may arrive
 // during its wait, so the count alone cannot tell). A stale stop clears
-// nothing.
+// nothing, and neither does one older than a pending start the handle has
+// seen since (a refresh during the stop's wait showing a newer start).
 func (s *Sandbox) clearPendingStart(mark stopMark) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if mark.stale {
+		return
+	}
+	if mark.versionKnown && s.pendingVersionKnown && s.pendingVersion > mark.version {
 		return
 	}
 	if s.wakes != mark.wakes {
@@ -154,6 +158,14 @@ func (w *sandboxWait) fenceWake(body []byte) {
 		// The accepting update clears the previous wake's last error.
 		s.info.LastError, s.info.RawLastError = "", ""
 		s.wakeVersion, s.wakeVersionKnown = max(s.wakeVersion, accepted.fence.version), true
+	}
+}
+
+// notePendingStart records the version of an observation the handle took
+// that shows a start pending (requires s.mu).
+func (s *Sandbox) notePendingStart(wake wakeObservation) {
+	if wake.startPending != nil && *wake.startPending && wake.versionKnown {
+		s.pendingVersion, s.pendingVersionKnown = max(s.pendingVersion, wake.version), true
 	}
 }
 

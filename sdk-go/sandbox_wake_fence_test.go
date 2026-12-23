@@ -730,7 +730,8 @@ func TestStop_whenAWakes202ArrivesDuringItsWait_clearsThePendingStartOnlyForAnOl
 			synctest.Test(t, func(t *testing.T) {
 				// Given a stop whose wait first adopts a start's 202 (as when
 				// it arrives while the stop waits), then reads the sandbox
-				// stopped at 8 with start_pending still true.
+				// stopped at the stop's version with start_pending still true
+				// (a newer one would be a start after the stop).
 				var start *sandboxWait
 				var once sync.Once
 				accepted, err := json.Marshal(test.wake)
@@ -743,7 +744,7 @@ func TestStop_whenAWakes202ArrivesDuringItsWait_clearsThePendingStartOnlyForAnOl
 						return
 					}
 					once.Do(func() { start.fenceWake(accepted) })
-					writeJSON(t, w, wakeDetail("stopped", 8, map[string]any{"start_pending": true, "start_timeout_at": wakeDeadline}))
+					writeJSON(t, w, wakeDetail("stopped", 6, map[string]any{"start_pending": true, "start_timeout_at": wakeDeadline}))
 				})
 				start, err = sandbox.newWait("start", []SandboxState{SandboxStateStarted})
 				require.NoError(t, err)

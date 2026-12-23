@@ -242,6 +242,7 @@ func (s *Sandbox) observeWait(outcome stateObservation) {
 	s.info.Error = outcome.Reason
 	if !s.olderThanWake(outcome.Wake) {
 		observeWakeFrame(&s.info, outcome)
+		s.notePendingStart(outcome.Wake)
 	}
 	s.observations++
 	s.reasonFromRead = false
@@ -257,6 +258,7 @@ func (s *Sandbox) observeWake(outcome stateObservation) {
 		return
 	}
 	observeWakeFrame(&s.info, outcome)
+	s.notePendingStart(outcome.Wake)
 	s.observations++
 }
 

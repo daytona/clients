@@ -175,6 +175,46 @@ func TestStop_whenTheWaitEndsOnTheCancelledStartsPendingStopped_clearsThePending
 	}
 }
 
+func TestStop_whenItsWaitSeesANewerPendingStart_keepsThatStartPending(t *testing.T) {
+	pending := true
+	for name, test := range map[string]struct {
+		version int
+		frames  []stateObservation
+		kept    bool
+	}{
+		"a read newer than the stop":         {version: 7, kept: true},
+		"a live frame newer than the stop":   {version: 7, frames: []stateObservation{wakeFrame("stopped", 7, &pending)}, kept: true},
+		"a lagging read older than the stop": {version: 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a handle with a pending start, and a stop accepted at
+			// version 6 whose wait ends on a stopped saying start_pending.
+			fake := newFakeServer(t, map[string]http.HandlerFunc{
+				"POST /sandboxes/sbx/stop": func(w http.ResponseWriter, _ *http.Request) {
+					w.Header().Set("Content-Type", "application/json")
+					w.WriteHeader(http.StatusAccepted)
+					assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"id": "sbx", "status": "stopping", "version": 6}))
+				},
+				"GET /sandboxes/sbx": jsonHandler(t, wakeDetail("stopped", test.version, map[string]any{
+					"start_pending": true, "start_timeout_at": wakeDeadline,
+				})),
+			})
+			sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+			require.NoError(t, err)
+			if test.frames != nil {
+				sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{test.frames}}
+			}
+			sandbox.info.StartPending, sandbox.info.StartTimeoutAt = true, time.Now().Add(time.Hour)
+			// When
+			err = sandbox.Stop(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+			// Then a start newer than the stop stays pending; the stop's own
+			// cancelled start does not.
+			require.NoError(t, err)
+			require.Equal(t, test.kept, sandbox.Info().StartPending)
+		})
+	}
+}
+
 func TestStop_whenTheWaitFails_clearsThePendingStart(t *testing.T) {
 	// Given a handle with a pending start, and a stop whose wait runs out on
 	// reads that still say start_pending.

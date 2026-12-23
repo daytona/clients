@@ -174,7 +174,9 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   deployment; `Info().StartTimeoutAt` is the deadline). When the queue gives
   up, the sandbox is back at rest with its data intact and the wait returns
   `*daytona.QueueTimeoutError`. `Stop` cancels a pending start, resume or
-  restart and clears `StartPending`; for a resume no runner took, the API
+  restart and clears `StartPending` (a start the handle has seen pending at
+  a version newer than the stop's, which came after it, stays); for a resume
+  no runner took, the API
   answers the stop with paused, the sandbox stays paused with its memory,
   and `Stop` waits for paused instead of stopped. Cancelling the context, closing the client or a wait running out
   never cancels anything on the server. See

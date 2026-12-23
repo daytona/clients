@@ -38,6 +38,11 @@ type Sandbox struct {
 	wakeVersionKnown bool
 	stopVersion      int64
 	stopVersionKnown bool
+	// pendingVersion is the newest version at which an observation the
+	// handle took showed a start pending: a stop accepted before it does not
+	// clear it (clearPendingStart).
+	pendingVersion      int64
+	pendingVersionKnown bool
 	// observations counts the updates of the handle's state and wake
 	// fields, protected by mu: fields merged into a read later apply only
 	// while the handle still holds that read (observeWake).
@@ -152,6 +157,8 @@ func (s *Sandbox) Refresh(ctx context.Context) error {
 	s.replaceInfo(observation.info)
 	if s.olderThanWake(observation.wake) {
 		keepWakeFields(&s.info, before)
+	} else {
+		s.notePendingStart(observation.wake)
 	}
 	s.reasonFromRead = true
 	s.info.ID = s.id
