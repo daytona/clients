@@ -1,0 +1,22 @@
+sdk-go/process_log_collection_test.go
+  s_8e230f0830a6db::t_1cad66699e2efd 586-602,604-614
+  s_8e230f0830a6db::t_b7d69d20a69145 603,615-617,619-629,631,636,638-666
+sdk-go/exec_stream.go
+  s_8e230f0830a6db::t_89f223abc6641a 222-229,238-245,279,289,302-303,307
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "243db18d3cd937493740bc9293f4c7abdbcc8200",
+  "prompts": {},
+  "sessions": {
+    "s_8e230f0830a6db": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f2543ffeNnZMuzD4w1NQJr",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
