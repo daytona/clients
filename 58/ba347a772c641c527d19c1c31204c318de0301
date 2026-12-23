@@ -1,0 +1,60 @@
+sdk-typescript/src/v2/types.ts
+  s_48bd12deab9042::t_a048761376b093 810-811
+changelog.d/1067-network-policy-passthrough-domains.added.md
+  s_48bd12deab9042::t_543e7d5ac44913 2-3
+sdk-typescript/src/v2/clientCreateRequests.ts
+  s_48bd12deab9042::t_a048761376b093 10,138-140
+sdk-go/README.md
+  s_48bd12deab9042::t_543e7d5ac44913 684-685
+changelog.d/1067-macos-create-model.added.md
+  s_48bd12deab9042::t_8693c86c8869de 6-7
+sdk-go/network_policy_passthrough_test.go
+  s_48bd12deab9042::t_388c9c10775279 49-50,52-56,58-62,66
+sdk-go/macos_options.go
+  s_48bd12deab9042::t_a048761376b093 70-73
+sdk-go/create_wire_test.go
+  s_48bd12deab9042::t_e74260cb926d5f 254
+sdk-typescript/tests/networkPolicyPassthrough.test.ts
+  s_48bd12deab9042::t_26bfadd1910c47 68-70
+sdk-typescript/tests/mac-models.test.ts
+  s_48bd12deab9042::t_d43a6df7c2c075 55-58,61,66
+sdk-python/src/daytona/v2/daytona.py
+  s_48bd12deab9042::t_a048761376b093 667-668,721-724
+sdk-typescript/tests/unit.test.ts
+  s_48bd12deab9042::t_e74260cb926d5f 10604
+sdk-go/macos_create.go
+  s_48bd12deab9042::t_b1296f7d6199fd 9
+  s_48bd12deab9042::t_a048761376b093 87-89
+  s_48bd12deab9042::t_ea3da1b9211c32 90
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_48bd12deab9042::t_4c4159bd62cfdd 625-626
+sdk-python/tests/test_network_policy_passthrough.py
+  s_48bd12deab9042::t_26bfadd1910c47 70-71
+sdk-python/tests/test_core.py
+  s_48bd12deab9042::t_445b7757783472 13827-13831
+  s_48bd12deab9042::t_e74260cb926d5f 13894-13901
+changelog.d/1067-mac-reservation-terms.added.md
+  s_48bd12deab9042::t_543e7d5ac44913 11-12
+sdk-python/README.md
+  s_48bd12deab9042::t_543e7d5ac44913 592
+  s_48bd12deab9042::t_155437ef72b7ac 1339-1343
+sdk-typescript/README.md
+  s_48bd12deab9042::t_155437ef72b7ac 1065-1069
+  s_48bd12deab9042::t_543e7d5ac44913 547
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "58ba347a772c641c527d19c1c31204c318de0301",
+  "prompts": {},
+  "sessions": {
+    "s_48bd12deab9042": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c3977e4ffeggn82prCBCS8yX",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
