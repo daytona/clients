@@ -30,7 +30,7 @@ func POSIXQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\'
 // returns "" when the file name or the URL cannot be given safely on every
 // client: a name that is not one plain local file name under the strictest
 // (Windows) rules, or a name or URL holding a single quote or a control
-// character.
+// character. The tool result then carries an empty command and a note.
 func FileCommand(method, remotePath, signedURL string) string {
 	name := path.Base(remotePath)
 	if !clitoolbox.PlainLocalName(name, true) || !commandSafe(name) || !commandSafe(signedURL) {

@@ -73,7 +73,7 @@ func TestFileLinkToolsReturnOnlyTheURLForUnsafeNames(t *testing.T) {
 				out, ok := result.StructuredContent.(map[string]any)
 				require.True(t, ok)
 				assert.Equal(t, "https://download.example/signed", out["url"])
-				assert.NotContains(t, out, "command")
+				assert.Equal(t, "", out["command"])
 				assert.Contains(t, out["note"], "No command")
 				if tool == "sandbox_upload_url" {
 					assert.Contains(t, out["note"], "multipart form field file")

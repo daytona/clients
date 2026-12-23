@@ -1191,8 +1191,9 @@ token in the URL. Tokens minted without a helper must explicitly name
 - `sandbox_upload_url` and `sandbox_download_url` return a `curl` command
   only when the sandbox file name is one plain local file name on every
   client (not `.` or `..`, no `\` or `:`, not only dots and spaces) and the name
-  and link hold no single quote or control character; otherwise they return
-  only the link, with a note, and the local file name is yours to choose.
+  and link hold no single quote or control character; otherwise `command` is
+  an empty string, the `note` says why, and you use `url` with a local file
+  name of your choice.
   The command is one statement in POSIX shells and in PowerShell (run it
   there as `curl.exe`). Windows PowerShell 5.1 passes an upload's file name
   that holds a space to `curl.exe` in two parts; use the link there.
