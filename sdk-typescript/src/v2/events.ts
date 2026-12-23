@@ -706,19 +706,27 @@ function awaitsPlainRead(w: Waiter, confirm: Confirm): boolean {
  * The confirming read `read` of `report`, as a wait judges it. A read shows
  * no frame's `cause`: the report's carries over to the state it confirms.
  * For a fenced wait, only a read at the reported status and the report's
- * very version takes the report's wake fields (its `cause`, and the
- * `start_pending` and `last_error` a sparse read leaves out): a read at
- * another version may follow a newer wake the report says nothing of.
+ * very version takes the report's wake fields (its `cause`, and each of
+ * `start_pending` and `last_error` the read leaves out; one it names, null
+ * included, stands): a read at another version may follow a newer wake the
+ * report says nothing of.
  */
 function confirmedWake(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, reportVersion: number): WaitOutcome {
   if (read.rawState !== report.rawState) return read
   const fields = wakeFields(read)
   if (predicate.wake !== undefined && fields.version !== reportVersion) return read
   let outcome = report.cause !== undefined && read.cause === undefined ? { ...read, cause: report.cause } : read
-  if (predicate.wake === undefined || report.startPending === undefined || fields.startPending !== undefined) return outcome
-  outcome = { ...outcome, startPending: report.startPending }
-  if (fields.lastError === undefined && report.lastError !== undefined) outcome = { ...outcome, lastError: report.lastError }
+  if (predicate.wake === undefined) return outcome
+  if (report.startPending !== undefined && !readNames(read, 'startPending', 'start_pending')) outcome = { ...outcome, startPending: report.startPending }
+  if (report.lastError !== undefined && !readNames(read, 'lastError', 'last_error')) outcome = { ...outcome, lastError: report.lastError }
   return outcome
+}
+
+/** Whether a read names a wake field, null included. */
+function readNames(read: WaitOutcome, field: 'startPending' | 'lastError', wireField: 'start_pending' | 'last_error'): boolean {
+  if (read[field] !== undefined || (field === 'lastError' && read.lastErrorSent === true)) return true
+  const detail = read.detail as Record<string, unknown> | undefined
+  return detail !== undefined && detail[wireField] !== undefined
 }
 
 /**

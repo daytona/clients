@@ -2173,6 +2173,25 @@ describe('protocol fixture parity', () => {
       await hub.detach()
     })
 
+    test.each([
+      // The read names start_pending only: the report's last_error decides.
+      ['the last_error a read leaves out', { start_pending: false }, QueueTimeoutError],
+      // The read clears last_error: the report's does not stand in for it.
+      ['the start_pending a read leaves out, and not the last_error it clears', { last_error: null }, SandboxTerminalStateError],
+    ] as const)('a read at the report\'s version takes from it %s', async (_kind, fields, expected) => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api: apiReading({ version: 12, ...fields }) })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      await drain()
+      // No cause: only the wake fields can make it a queue timeout.
+      ws.inject(frame({ version: 12, cause: '' }))
+      const error: unknown = await wait.catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(SandboxTerminalStateError)
+      expect((error as Error).constructor).toBe(expected)
+      await hub.detach()
+    })
+
     test("the frame's cause decides when the confirming read carries no last_error", async () => {
       const fc = makeFakeConnector()
       const hub = makeHub(fc, { api: apiReading({ version: 12, start_pending: false }) })
