@@ -656,17 +656,20 @@ class TestSandboxGetMetricsErrors:
             analytics_api_url_provider=lambda: analytics_api_url,
         )
 
-    def test_plain_http_analytics_url_is_refused_before_any_request(self, mock_toolbox_api_client, mock_sandbox_api):
-        sandbox = self._metrics_sandbox(
-            mock_toolbox_api_client, mock_sandbox_api, "http://192.0.2.1/analytics", "https://api.example/api"
-        )
+    def test_plain_http_analytics_url_is_refused_before_any_request(
+        self, mock_toolbox_api_client, mock_sandbox_api, recording_http_server
+    ):
+        # 127.1 reaches the local server but is not a loopback host as written.
+        url = recording_http_server.url.replace("127.0.0.1", "127.1")
+        sandbox = self._metrics_sandbox(mock_toolbox_api_client, mock_sandbox_api, url, "https://api.example/api")
 
         with pytest.raises(DaytonaError) as exc_info:
             sandbox.get_metrics()
 
         assert REFUSED_ANALYTICS_URL_MESSAGE in str(exc_info.value)
-        assert "192.0.2.1" not in str(exc_info.value)
+        assert "127.1" not in str(exc_info.value)
         assert "test-key" not in str(exc_info.value)
+        assert not recording_http_server.requests
         mock_sandbox_api.get_sandbox_metrics.assert_not_called()
 
     def test_plain_http_analytics_url_is_accepted_only_under_an_http_api_url(
