@@ -375,6 +375,8 @@ class AsyncSandbox:
         self._docker: Optional[AsyncDockerService] = None
         self._ports: Optional[AsyncPortsService] = None
         self._volumes: Optional[AsyncSandboxVolumesService] = None
+        # The wakes (start, resume, restart) accepted on this handle.
+        self._wakes = 0
         self._bind_sandbox_token_auth()
 
     def _bind_sandbox_token_auth(self) -> None:
@@ -1928,12 +1930,15 @@ class AsyncSandbox:
         # An accepted stop cancels any start still waiting for capacity,
         # whether or not its wait then completes.
         self._update(start_pending=False, start_timeout_at=None)
+        wakes = self._wakes
         try:
             await self._wait_for_state([landed], timeout=timeout)
         except SandboxTerminalStateError as error:
             raise _with_operation(self.id, error, "stop") from error.__cause__
         finally:
-            self._update(start_pending=False, start_timeout_at=None)
+            if self._wakes == wakes:
+                # Not a wake this handle accepted while the stop waited.
+                self._update(start_pending=False, start_timeout_at=None)
 
     async def pause(self, *, timeout: float = 60) -> None:
         """Pause the sandbox with its memory and wait until it is ``paused``.
@@ -2220,6 +2225,7 @@ class AsyncSandbox:
     def _adopt_wake(self, wake: _WakeAccepted) -> None:
         """The accepted start replaces the last one's outcome on the handle."""
         assert wake.version is not None
+        self._wakes += 1
         self._update(
             start_pending=True if wake.start_pending is None else wake.start_pending,
             start_timeout_at=None if wake.start_pending is False else wake.start_timeout_at,

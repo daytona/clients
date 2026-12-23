@@ -12,11 +12,12 @@ in ``sandbox_wake_test.go``, ``sandbox_wake_events_test.go`` and
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import copy
 import json
 import pickle
 from datetime import datetime, timezone
-from typing import Callable, Optional
+from typing import Callable, Optional, Union
 
 import pytest
 import respx
@@ -689,6 +690,75 @@ async def test_an_accepted_stop_whose_wait_times_out_still_clears_the_pending_st
         await sandbox.stop(timeout=30)
 
     assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+
+
+class _StopThenWakeHub(_ScriptedHub):
+    """Holds the stop's wait (target ``stopped``) until ``release``, then ends
+    it with ``stop_end`` (an outcome, or an error to raise); a wake's wait
+    (target ``started``) waits until cancelled."""
+
+    def __init__(self, stop_end: Union[WaitOutcome, BaseException]) -> None:
+        super().__init__()
+        self.release = asyncio.Event()
+        self.stop_end = stop_end
+
+    async def wait(
+        self,
+        sandbox_id: str,
+        predicate: _TargetPredicate,
+        *,
+        on_observed: Callable[[WaitOutcome], None],
+        **_options: object,
+    ) -> WaitOutcome:
+        if "started" in predicate.states:
+            await asyncio.Event().wait()
+        await self.release.wait()
+        if isinstance(self.stop_end, BaseException):
+            raise self.stop_end
+        on_observed(self.stop_end)
+        return self.stop_end
+
+
+class _StopThenWakeApi(_Api):
+    async def send(self, spec: RequestSpec) -> object:
+        self.specs.append(spec)
+        if spec.path.endswith("/stop"):
+            return {"id": "sbx", "status": "stopping"}
+        return {"id": "sbx", "status": "assigned", "version": 7, "start_pending": True, "start_timeout_at": _DEADLINE}
+
+
+@pytest.mark.parametrize(
+    "stop_end",
+    [
+        create_error("sandbox failed to reach the requested state before timeout", 408, "REQUEST_TIMEOUT", "SDK"),
+        _frame("stopped", 6),
+        asyncio.CancelledError(),
+    ],
+    ids=["timeout", "stopped", "cancelled"],
+)
+async def test_a_wake_accepted_while_a_stop_waits_stays_pending(stop_end: Union[WaitOutcome, BaseException]) -> None:
+    # Given a stop waiting, and the same handle's resume accepted at version 7.
+    hub = _StopThenWakeHub(stop_end)
+    sandbox = _sandbox(_StopThenWakeApi(None), hub, state="paused")
+    sandbox._update(start_pending=True)
+    stop = asyncio.create_task(sandbox.stop(timeout=30))
+    await asyncio.sleep(0)
+    resume = asyncio.create_task(sandbox.resume(timeout=30))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert sandbox.start_pending is True
+
+    # When the stop's wait ends, however it ends.
+    hub.release.set()
+    with contextlib.suppress(RequestTimeoutError, asyncio.CancelledError):
+        await stop
+    resume.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await resume
+
+    # Then the newer wake still shows as pending, with its deadline.
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
 
 
 async def test_a_macos_read_after_the_target_is_fenced() -> None:
