@@ -14,7 +14,7 @@ import contextlib
 import gc
 import itertools
 import json
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Literal, Optional, Tuple
 
 import httpx
 import pytest
@@ -3806,6 +3806,72 @@ class TestWakeFenceSparseConfirmingReads:
             batched, plain = await self._fenced_start_beside_a_batch(stored=True)
         assert batched.call_count == 1
         assert plain.call_count == 1
+
+    async def _fenced_start_beside_a_failed_batch(
+        self, *, stored: bool, answer: Literal["503", "omit"]
+    ) -> Tuple[respx.Route, respx.Route, WaitOutcome]:
+        """The resumes' batch-wait of ``_fenced_start_beside_a_batch`` fails
+        (503) or answers without A (``omit``), while a plain read shows A
+        `started@8`; the fenced start on A joins while it is on the wire, or
+        once it answered (``stored``), and returns the start's outcome."""
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        ids = ["abc-region-a", "def-region-a"]
+        release = asyncio.Event()
+        sent: List[str] = []
+
+        async def batch(request: httpx.Request) -> httpx.Response:
+            sent.append(request.url.params["ids"])
+            await release.wait()
+            if answer == "503":
+                return httpx.Response(503, json={"error": "unavailable"})
+            items = [{**_sandbox_detail_payload("def-region-a", "stopped"), "version": 8}]
+            return httpx.Response(200, json={"sandboxes": items})
+
+        ticket_mock("region-a")
+        batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+        plain = respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+            return_value=httpx.Response(
+                200, json={**_sandbox_detail_payload("abc-region-a", "running"), "version": 8, "start_pending": False}
+            )
+        )
+        ws = fc.prepare()
+        keeper = asyncio.create_task(
+            hub.wait(
+                "abc-region-a",
+                _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"destroyed"})),
+                timeout=10,
+            )
+        )
+        resumes = [asyncio.create_task(hub.wait(i, self._resume_predicate(), timeout=10)) for i in ids]
+        await drain()
+        for sandbox_id in ids:
+            ws.inject({**_start_timed_out_frame(), "id": sandbox_id, "version": 7})
+        await asyncio.wait_for(_wait_for(lambda: len(sent) == 1), timeout=2)
+        if stored:
+            release.set()
+            await asyncio.wait_for(asyncio.gather(*resumes, return_exceptions=True), timeout=1)
+        start = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(5), timeout=2))
+        await drain()
+        release.set()
+        outcome = await asyncio.wait_for(start, timeout=2)
+        await asyncio.wait_for(asyncio.gather(*resumes, return_exceptions=True), timeout=1)
+        keeper.cancel()
+        await asyncio.gather(keeper, return_exceptions=True)
+        return batched, plain, outcome
+
+    @pytest.mark.parametrize("stored", [False, True], ids=["in-flight", "stored"])
+    async def test_a_fenced_wait_takes_no_failed_batch_read(self, stored: bool) -> None:
+        with respx.mock:
+            batched, plain, outcome = await self._fenced_start_beside_a_failed_batch(stored=stored, answer="503")
+        assert outcome.state == "started"
+        assert (batched.call_count, plain.call_count) == (1, 1)
+
+    async def test_a_fenced_wait_takes_no_batch_answer_that_omits_it(self) -> None:
+        with respx.mock:
+            batched, plain, outcome = await self._fenced_start_beside_a_failed_batch(stored=False, answer="omit")
+        assert outcome.state == "started"
+        assert (batched.call_count, plain.call_count) == (1, 1)
 
     async def test_a_sparse_read_of_another_status_still_refutes(self) -> None:
         from daytona.v2._events import _with_report_wake

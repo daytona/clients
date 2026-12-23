@@ -1014,6 +1014,9 @@ class _Confirm:
     # handed the same way.
     read: Optional[WaitOutcome] = None
     failed: Optional[BaseException] = None
+    # Whether the latest read (answer or failure) was a batch-wait request,
+    # whose failure or omission a fenced wait does not take either.
+    batched: bool = False
     # Whether a read of the report is on the wire now (not a back-off pause).
     reading: bool = False
     # The back-off's lengthening (1.0-1.2) for the next re-read: drawn once per
@@ -1051,6 +1054,8 @@ class _ConfirmEntry:
     # When the request's answer (or failure) arrived, the same for every id it
     # read (a monotonic time).
     answered_at: Optional[float] = None
+    # Whether the request that reads it is a batch-wait (set at the flush).
+    batched: bool = False
 
 
 def _answered(entries: Iterable[_ConfirmEntry]) -> None:
@@ -3180,8 +3185,10 @@ class WaitHub:
                 current.ids.append(sandbox_id)
             if current.failed is not None:
                 # The latest read failed: that failed read is the outcome for
-                # the waits since, too.
+                # the waits since, too (a fenced wait, after a failed
+                # batch-wait, is read on its own).
                 self._apply_failure(current, self._unjudged(current))
+                self._read_for_fenced(sock, sandbox_id, current)
                 return
             if current.read is not None:
                 # Already read: that read decides for the waits since, too,
@@ -3314,6 +3321,10 @@ class WaitHub:
             # wait that joins later (``_report_terminal``).
             confirm.read, confirm.failed, confirm.judged = None, error, set()
             self._apply_failure(confirm, self._unjudged(confirm))
+            if self._needs_own_read(confirm):
+                # A fenced wait a failed batch-wait could not decide: it gets
+                # its own plain read now (the flush sees it and reads plainly).
+                return "retry"
             # A failed read decides nothing for a wait whose target is the
             # (refuted) report: its re-reads go on.
             return "refuted" if self._awaits_report(confirm) else "done"
@@ -3330,10 +3341,19 @@ class WaitHub:
         return "refuted" if refuted else "done"
 
     def _needs_own_read(self, confirm: _Confirm) -> bool:
-        """Whether a wait on the report is left that its latest read, a
-        batch-wait item, cannot decide (:func:`_needs_plain_read`)."""
-        read = confirm.read
-        return read is not None and any(_needs_plain_read(w, read) for w in self._unjudged(confirm))
+        """Whether a wait on the report is left that its latest read cannot
+        decide (:meth:`_fenced_unread`)."""
+        return any(self._fenced_unread(w, confirm) for w in self._unjudged(confirm))
+
+    @staticmethod
+    def _fenced_unread(waiter: _Waiter, confirm: _Confirm) -> bool:
+        """Whether ``waiter`` is a fenced wait the report's latest read does
+        not decide: a batch-wait item (:func:`_needs_plain_read`), or a
+        failed batch-wait or one that omitted the sandbox. The request kind
+        decides, not its success: a failed plain read decides as before."""
+        if confirm.read is not None:
+            return _needs_plain_read(waiter, confirm.read)
+        return confirm.failed is not None and confirm.batched and waiter.predicate.wake_version is not None
 
     def _read_for_fenced(self, sock: _SocketState, sandbox_id: str, confirm: _Confirm) -> bool:
         """Read the report again at once for a fenced wait a stored
@@ -3341,10 +3361,8 @@ class WaitHub:
         the wire will be followed by one)."""
         if not self._needs_own_read(confirm):
             return False
-        read = confirm.read
-        assert read is not None
         for w in self._unjudged(confirm):
-            if _needs_plain_read(w, read) and _evaluate(w.predicate, confirm.report, w.sandbox_id) == "reject":
+            if self._fenced_unread(w, confirm) and _evaluate(w.predicate, confirm.report, w.sandbox_id) == "reject":
                 # Its budget running out before its read decides raises the report.
                 w.pending_report = confirm.report
         if confirm.task is not None and not confirm.task.done():
@@ -3383,6 +3401,7 @@ class WaitHub:
             finally:
                 if reading is not None and future.done():
                     reading.answered_at = entry.answered_at
+                    reading.batched = entry.batched
         except asyncio.CancelledError:
             if not future.done():
                 future.cancel()
@@ -3482,6 +3501,7 @@ class WaitHub:
             bound_at = max(entries[sandbox_id].bound_at for sandbox_id in members)
             for sandbox_id in members:
                 entries[sandbox_id].bound_at = bound_at
+                entries[sandbox_id].batched = True
             requests.append(
                 self._confirm_batch(
                     window.reader,
@@ -3597,6 +3617,9 @@ class WaitHub:
         error, report = confirm.failed, confirm.report
         assert error is not None
         for w in waiters:
+            if self._fenced_unread(w, confirm):
+                # Left unjudged: it is read on its own (``_needs_own_read``).
+                continue
             confirm.judged.add(w)
             verdict = _evaluate(w.predicate, report, w.sandbox_id)
             if _breaks_contract(error):

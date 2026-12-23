@@ -241,7 +241,9 @@ Reads in `_wait_for_state`:
   (`_confirm_bound`); one cut short by that bound while a wait that joined
   after it went out still waits is no read for that wait (`_CutShort`), and
   the report is read again. A fenced wait never takes a batch-wait answer
-  of its report, in flight or stored (`_needs_plain_read`): it stays
+  of its report, in flight or stored, whether an item, a failed request or
+  one that omits the sandbox (`_fenced_unread`; the request kind decides,
+  `_Confirm.batched`, and a failed plain read decides as before): it stays
   unjudged and the report is read again at once (`_confirm_read`'s
   `retry`, or `_read_for_fenced` for a stored read), which the flush then
   sends as a plain read.
