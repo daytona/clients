@@ -390,9 +390,9 @@ func fencedWaitReachesABatchRead(t *testing.T, answered bool) {
 		// Then the start did not take the batch-wait item: one plain read of
 		// its sandbox decided it.
 		select {
-		case err := <-started:
+		case startErr := <-started:
 			var queued *QueueTimeoutError
-			require.ErrorAs(t, err, &queued)
+			require.ErrorAs(t, startErr, &queued)
 		default:
 			t.Fatal("the start took the batch-wait item and waited for a re-read")
 		}

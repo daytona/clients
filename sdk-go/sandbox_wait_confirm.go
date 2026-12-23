@@ -319,9 +319,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			return o.reportDecides(ctx)
 		case stepShared:
 			r := s.report
-			if w.wake != nil && r.err == nil && r.read != nil && !r.read.full && waitRemaining(w.deadline) > 0 {
-				// A batch-wait item carries no wake fields: a fenced wait
-				// reads the sandbox itself.
+			if o.readsItself(r) {
 				o.plainRead = w.startConfirm()
 				fetch := o.plainRead
 				book.mu.Unlock()
@@ -369,6 +367,14 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 		}
 		return decided, err
 	}
+}
+
+// readsItself reports whether a fenced wait with budget left makes its own
+// plain read instead of taking r's stored read: a batch-wait item carries no
+// wake fields.
+func (o *waitObserver) readsItself(r *confirmReport) bool {
+	w := o.w
+	return w.wake != nil && r.err == nil && r.read != nil && !r.read.full && waitRemaining(w.deadline) > 0
 }
 
 // sharedRead is a stored confirming read of a report: what it showed (or
