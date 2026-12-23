@@ -211,6 +211,46 @@ func TestSandboxRestart_inPlaceRebootThatFailedIsAConflict(t *testing.T) {
 	}
 }
 
+// staleInPlaceRead is a read of the sandbox from before a reboot accepted at
+// version 4.
+func staleInPlaceRead() toolboxExpectedRequest {
+	stale := strings.Replace(toolboxSandboxDetailFixture(restartID, "linux", "booting"), `"status":"booting"`, `"status":"booting","version":2`, 1)
+	return toolboxExpectedRequest{method: http.MethodGet, path: "/sandboxes/" + restartID, status: 200, auth: true, response: stale}
+}
+
+func TestSandboxRestart_inPlaceReadFromBeforeTheFenceProbesAgain(t *testing.T) {
+	// Given a probe answered SANDBOX_NOT_RUNNING, a read from before the
+	// reboot, then a toolbox that answers.
+	stdout, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusConflict, "SANDBOX_NOT_RUNNING"),
+		staleInPlaceRead(),
+		versionProbe(http.StatusOK, ""),
+		inPlaceResolve(),
+	})
+	// Then the stale read decided nothing: the toolbox was probed again.
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
+func TestSandboxRestart_inPlaceReadsFromBeforeTheFenceTimeOutWithTheProbeError(t *testing.T) {
+	// Given probes answered SANDBOX_NOT_RUNNING and reads from before the
+	// reboot until --timeout runs out.
+	expected := []toolboxExpectedRequest{inPlaceResolve(), inPlaceAccepted()}
+	for range 3 {
+		expected = append(expected, versionProbe(http.StatusConflict, "SANDBOX_NOT_RUNNING"), staleInPlaceRead())
+	}
+	// When
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID, "--timeout", "1200ms"}, expected)
+	// Then it times out with the probe's answer, not the stale status.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.NotContains(t, err.Error(), "reached booting")
+	var daemon *toolboxclient.DaemonError
+	require.ErrorAs(t, err, &daemon)
+	require.Equal(t, "SANDBOX_NOT_RUNNING", daemon.Code)
+}
+
 func TestSandboxRestart_inPlaceStartFailedTheAPIStillRunsKeepsTheToolboxError(t *testing.T) {
 	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
 		inPlaceResolve(),

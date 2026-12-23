@@ -47,12 +47,20 @@ func restartsInPlace(result any) (bool, error) {
 // answer after a reboot that failed).
 var restartFailedCodes = map[string]bool{api.CodeSandboxNotRunning: true, api.CodeSandboxStartFailed: true}
 
+// staleReadProbeSpacing is the pause before the toolbox is probed again
+// after a read from before the reboot.
+const staleReadProbeSpacing = 500 * time.Millisecond
+
 // waitForRebootedSandbox waits until the toolbox of a sandbox that reboots in
 // place answers again, then reads the sandbox, all within timeout. A toolbox
 // that answers that the sandbox is not running, or that it failed to start,
-// ends the wait with one read: a status other than running (the reboot
-// failed) is a conflict, else the toolbox's error stands.
-func waitForRebootedSandbox(ctx context.Context, resolved workload.ResolvedSandbox, timeout time.Duration, command string) (api.Raw[gen.Sandbox], error) {
+// is checked with one read: a status other than running (the reboot failed)
+// is a conflict, else the toolbox's error stands. A read below wake's fence
+// (nil: an older server) is from before the reboot and is no answer: the
+// toolbox is probed again within timeout, and a timeout carries its answer.
+func waitForRebootedSandbox(
+	ctx context.Context, resolved workload.ResolvedSandbox, timeout time.Duration, command string, wake *workload.Wake,
+) (api.Raw[gen.Sandbox], error) {
 	target, err := toolboxclient.TargetFromDetail(resolved.Detail, resolved.Client.ConfiguredURL)
 	if err != nil {
 		return api.Raw[gen.Sandbox]{}, err
@@ -62,33 +70,50 @@ func waitForRebootedSandbox(ctx context.Context, resolved workload.ResolvedSandb
 		return api.Raw[gen.Sandbox]{}, err
 	}
 	deadline := time.Now().Add(timeout)
-	waitErr := toolClient.WaitReachable(ctx, timeout)
-	var daemon *toolboxclient.DaemonError
-	if waitErr != nil && !(errors.As(waitErr, &daemon) && restartFailedCodes[daemon.Code]) {
-		return api.Raw[gen.Sandbox]{}, waitErr
-	}
 	readCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
-	var detail api.Raw[gen.Sandbox]
 	path := fmt.Sprintf("/sandboxes/%s", url.PathEscape(resolved.Detail.Id))
-	_, err = workload.RetryRead(readCtx, deadline, func(ctx context.Context) error {
-		return resolved.Client.Do(ctx, http.MethodGet, path, nil, nil, &detail)
-	})
-	if err != nil {
-		if ctx.Err() == nil && readCtx.Err() != nil {
-			return api.Raw[gen.Sandbox]{}, cerr.Wrap(cerr.ExitTimeout, err, "timed out after %s reading sandbox %s after its restart", timeout, resolved.Detail.Id).
-				WithHint("the server keeps working; check on it with `daytona sandbox get`, or wait longer with a larger --timeout")
+	for {
+		waitErr := toolClient.WaitReachable(ctx, time.Until(deadline))
+		var daemon *toolboxclient.DaemonError
+		if waitErr != nil && !(errors.As(waitErr, &daemon) && restartFailedCodes[daemon.Code]) {
+			return api.Raw[gen.Sandbox]{}, waitErr
 		}
-		return api.Raw[gen.Sandbox]{}, err
+		var detail api.Raw[gen.Sandbox]
+		_, err = workload.RetryRead(readCtx, deadline, func(ctx context.Context) error {
+			return resolved.Client.Do(ctx, http.MethodGet, path, nil, nil, &detail)
+		})
+		if err != nil {
+			if ctx.Err() == nil && readCtx.Err() != nil {
+				return api.Raw[gen.Sandbox]{}, cerr.Wrap(cerr.ExitTimeout, err, "timed out after %s reading sandbox %s after its restart", timeout, resolved.Detail.Id).
+					WithHint("the server keeps working; check on it with `daytona sandbox get`, or wait longer with a larger --timeout")
+			}
+			return api.Raw[gen.Sandbox]{}, err
+		}
+		if waitErr == nil {
+			return detail, nil
+		}
+		stale := wake != nil && detail.V.Version != nil && *detail.V.Version < wake.Fence
+		if !stale && detail.V.Status == restartInPlaceStatus {
+			return api.Raw[gen.Sandbox]{}, waitErr
+		}
+		if !stale {
+			if detail.V.Error != nil && *detail.V.Error != "" {
+				return api.Raw[gen.Sandbox]{}, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running: %s", resolved.Detail.Id, detail.V.Status, *detail.V.Error)
+			}
+			return api.Raw[gen.Sandbox]{}, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running", resolved.Detail.Id, detail.V.Status)
+		}
+		pause := min(staleReadProbeSpacing, time.Until(deadline))
+		timer := time.NewTimer(max(pause, 0))
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return api.Raw[gen.Sandbox]{}, cerr.FromContext(ctx)
+		case <-timer.C:
+		}
+		if !time.Now().Before(deadline) {
+			return api.Raw[gen.Sandbox]{}, cerr.Wrap(cerr.ExitTimeout, waitErr, "timed out after %s waiting for the sandbox's toolbox to answer", timeout).
+				WithHint("the sandbox may still be rebooting; check it with `daytona sandbox get`, or wait longer with a larger --timeout")
+		}
 	}
-	if waitErr == nil {
-		return detail, nil
-	}
-	if detail.V.Status == restartInPlaceStatus {
-		return api.Raw[gen.Sandbox]{}, waitErr
-	}
-	if detail.V.Error != nil && *detail.V.Error != "" {
-		return api.Raw[gen.Sandbox]{}, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running: %s", resolved.Detail.Id, detail.V.Status, *detail.V.Error)
-	}
-	return api.Raw[gen.Sandbox]{}, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running", resolved.Detail.Id, detail.V.Status)
 }

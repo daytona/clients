@@ -310,7 +310,10 @@ every five seconds while the guest is unreachable; the read of the sandbox
 that follows shares `--timeout`. A toolbox that answers that the sandbox is
 not running, or that it failed to start (the answer after a reboot that
 failed), is checked with one read: a status other than `running` (a reboot
-that failed leaves it `failed`) exits with code 6 with the reason. Unless
+that failed leaves it `failed`) exits with code 6 with the reason. A read
+older than the version the restart's acceptance reported is from before the
+reboot and is no answer: the toolbox is asked again within `--timeout`, and
+a timeout exits 8 with the toolbox's answer as its cause. Unless
 `--no-wait` is given (which reads nothing back), an acceptance without a
 string `status` exits with code 1. A macOS sandbox, a GPU
 sandbox that does not run in a virtual machine, or one that is not
