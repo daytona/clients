@@ -1825,8 +1825,8 @@ TypeScript tool).
   fenced waiter is never batched: wherever the hub would batch it (events
   off, a refused or failing socket, the final check) it is read with
   `GET /sandboxes/{id}` under the ordinary read retry policy, and a fenced
-  resume's reads are unheld (a `wait=running` hold does not answer
-  `paused`). A spent budget raises the "still waiting to start; … call
+  wake's reads are never held (a `wait=running` hold need not answer the
+  sandbox's return to rest). A spent budget raises the "still waiting to start; … call
   stop() to cancel" timeout. The 202's `start_pending`, `start_timeout_at`
   and a cleared `last_error` are applied to the handle at acceptance
   (`NoWait` included), and a `running` observation clears `start_pending`.

@@ -194,72 +194,51 @@ func TestStop_whenTheWaitFails_clearsThePendingStart(t *testing.T) {
 	require.True(t, info.StartTimeoutAt.IsZero())
 }
 
-func TestResume_whenFenced_readsUnheldSoTheQueueTimeoutIsSeenAtOnce(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Given a fenced resume, and a server that holds a read for running
-		// until its timeout_ms, as it does while the sandbox stays paused.
-		var mu sync.Mutex
-		var queries []string
-		reads := 0
-		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusAccepted)
-				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("paused")))
-				return
-			}
-			mu.Lock()
-			queries = append(queries, r.URL.RawQuery)
-			reads++
-			settled := reads > 2
-			mu.Unlock()
-			if hold, err := time.ParseDuration(r.URL.Query().Get("timeout_ms") + "ms"); err == nil {
-				time.Sleep(hold)
-			}
-			fields := map[string]any{"start_pending": true}
-			if settled {
-				fields = map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}
-			}
-			writeJSON(t, w, wakeDetail("paused", 6, fields))
+func TestWake_whenFenced_readsUnheldSoTheQueueTimeoutIsSeenAtOnce(t *testing.T) {
+	for _, wake := range wakeActions() {
+		t.Run(wake.action, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a fenced wake with the events off, and a server that holds
+				// a read for running until its timeout_ms, as it may while the
+				// sandbox stays at rest.
+				var mu sync.Mutex
+				var queries []string
+				reads := 0
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusAccepted)
+						assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept(wake.rest)))
+						return
+					}
+					mu.Lock()
+					queries = append(queries, r.URL.RawQuery)
+					reads++
+					settled := reads > 2
+					mu.Unlock()
+					if hold, err := time.ParseDuration(r.URL.Query().Get("timeout_ms") + "ms"); err == nil {
+						time.Sleep(hold)
+					}
+					fields := map[string]any{"start_pending": true}
+					if settled {
+						fields = map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}
+					}
+					writeJSON(t, w, wakeDetail(wake.rest, 6, fields))
+				})
+				started := time.Now()
+				// When
+				err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: 5 * time.Minute})
+				// Then the settlement is seen within seconds, by reads never held.
+				var queued *QueueTimeoutError
+				require.ErrorAs(t, err, &queued)
+				require.Less(t, time.Since(started), 5*time.Second)
+				for _, query := range queries {
+					require.NotContains(t, query, "wait=")
+					require.NotContains(t, query, "timeout_ms")
+				}
+			})
 		})
-		started := time.Now()
-		// When
-		err := sandbox.Resume(t.Context(), &LifecycleWaitOptions{Timeout: 5 * time.Minute})
-		// Then the settlement is seen within seconds, by reads never held.
-		var queued *QueueTimeoutError
-		require.ErrorAs(t, err, &queued)
-		require.Less(t, time.Since(started), 5*time.Second)
-		for _, query := range queries {
-			require.NotContains(t, query, "timeout_ms")
-		}
-	})
-}
-
-func TestStart_whenFenced_stillHoldsItsReads(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		// Given a fenced start, which the server's hold for running releases
-		// on stopped.
-		var mu sync.Mutex
-		var queries []string
-		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodPost {
-				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(http.StatusAccepted)
-				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
-				return
-			}
-			mu.Lock()
-			queries = append(queries, r.URL.RawQuery)
-			mu.Unlock()
-			writeJSON(t, w, wakeDetail("running", 6, nil))
-		})
-		// When
-		err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
-		// Then
-		require.NoError(t, err)
-		require.NotEmpty(t, queries)
-		require.Contains(t, queries[len(queries)-1], "wait=running")
-	})
+	}
 }
 
 func TestWake_whenFencedWithoutADecidingSocket_readsTheWholeSandboxNotABatch(t *testing.T) {
@@ -301,9 +280,7 @@ func TestWake_whenFencedWithoutADecidingSocket_readsTheWholeSandboxNotABatch(t *
 					require.Len(t, reads, 3)
 					for _, read := range reads {
 						require.Equal(t, "/sandboxes/sbx", read.URL.Path)
-						if wake.action == "resume" {
-							require.NotContains(t, read.URL.RawQuery, "timeout_ms")
-						}
+						require.NotContains(t, read.URL.RawQuery, "timeout_ms")
 					}
 					require.Equal(t, SandboxLastErrorQueueTimeout, sandbox.Info().LastError)
 				})

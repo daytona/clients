@@ -919,8 +919,8 @@ Every duration is a `time.Duration`:
   `*daytona.SandboxTerminalStateError`). The wake fields arrive on reads of
   the sandbox and on the events stream, not on batched reads: when no events
   stream decides such a wait, it reads the sandbox on its own with
-  `GET /sandboxes/{id}` (spaced 200 ms doubling to 2 s; a `Resume`'s reads
-  are never held, since a hold for started does not end on paused) instead
+  `GET /sandboxes/{id}` (spaced 200 ms doubling to 2 s, and never held, since
+  a hold for started need not end when the sandbox goes back to rest) instead
   of joining the batched reads. Without that version (an older
   server), an accepted `Start` with a finite wait budget that stays stopped
   or paused runs out that budget, counted from acceptance less refused

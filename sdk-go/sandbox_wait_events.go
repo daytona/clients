@@ -1063,7 +1063,7 @@ func (o *waitObserver) readAfterTarget(ctx context.Context) (bool, error) {
 func (w *sandboxWait) batchQuery(batchRaw *atomic.Pointer[string], unheld bool) batchQuery {
 	query := batchQuery{endpoint: w.sandbox.client.sandboxEndpoint(w.sandbox.id, w.region)}
 	if unheld || !w.readsHeld() {
-		// The final check's one read, or a fenced resume's: the sandbox as it
+		// The final check's one read, or a fenced wake's: the sandbox as it
 		// is now.
 		return query
 	}
