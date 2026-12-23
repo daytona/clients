@@ -1214,6 +1214,53 @@ async def test_a_read_older_than_the_stop_keeps_the_stops_clear() -> None:
     assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
 
 
+@pytest.mark.parametrize(
+    "stop_end",
+    [
+        create_error("sandbox failed to reach the requested state before timeout", 408, "REQUEST_TIMEOUT", "SDK"),
+        _frame("stopped", 6),
+        _frame("stopped", 8),
+    ],
+    ids=["timeout", "stopped-at-the-stop", "stopped-later"],
+)
+async def test_a_pending_start_a_refresh_saw_after_the_stop_stays_pending(
+    stop_end: Union[WaitOutcome, BaseException],
+) -> None:
+    # Given a stop accepted at version 6, and a refresh during its wait that
+    # shows another caller's start, pending at version 7.
+    hub = _StopThenWakeHub(stop_end)
+    api = _StopThenWakeApi(6)
+    api.reads = [_detail("stopped", version=7, start_pending=True, start_timeout_at=_DEADLINE)]
+    sandbox = _sandbox(api, hub, state="started")
+    stop = asyncio.create_task(sandbox.stop(timeout=30))
+    for _ in range(3):
+        await asyncio.sleep(0)
+    await sandbox.refresh_data()
+    assert sandbox.start_pending is True
+
+    # When the stop's wait ends.
+    hub.release.set()
+    with contextlib.suppress(RequestTimeoutError):
+        await stop
+
+    # Then the newer start still shows as pending, with its deadline.
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+
+
+async def test_a_pending_start_seen_before_the_stop_is_cleared() -> None:
+    hub = _StopThenWakeHub(_frame("stopped", 6))
+    hub.release.set()
+    api = _StopThenWakeApi(6)
+    api.reads = [_detail("stopped", version=5, start_pending=True, start_timeout_at=_DEADLINE)]
+    sandbox = _sandbox(api, hub, state="stopped")
+    await sandbox.refresh_data()
+
+    await sandbox.stop(timeout=30)
+
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+
+
 async def test_a_late_answer_to_an_older_wake_keeps_the_newer_wakes_fields() -> None:
     # Given a resume accepted at version 7 whose answer arrived first, then the
     # late answer to a start the server accepted at version 5.

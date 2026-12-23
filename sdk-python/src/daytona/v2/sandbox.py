@@ -383,6 +383,9 @@ class AsyncSandbox:
         self._wakes = 0
         self._wake_version: Optional[int] = None
         self._stop_version: Optional[int] = None
+        # The latest version an observation showed a pending start at (a wake
+        # another caller sent): a stop accepted before it does not cancel it.
+        self._pending_version: Optional[int] = None
         self._bind_sandbox_token_auth()
 
     def _bind_sandbox_token_auth(self) -> None:
@@ -450,17 +453,20 @@ class AsyncSandbox:
         """Undo what an observation at ``version`` did to the wake fields when
         it is older than the latest wake or stop the handle accepted (a frame
         or read from before it): the newer wake's fields, or the stop's clear,
-        stand."""
+        stand. One it keeps that shows a pending start records its version
+        (``_pending_version``)."""
         accepted = [v for v in (self._wake_version, self._stop_version) if v is not None]
-        if not accepted or version is None or version >= max(accepted):
+        if accepted and version is not None and version < max(accepted):
+            self._info = dataclasses.replace(
+                self._info,
+                start_pending=before.start_pending,
+                start_timeout_at=before.start_timeout_at,
+                raw_last_error=before.raw_last_error,
+                version=max(before.version or 0, version),
+            )
             return
-        self._info = dataclasses.replace(
-            self._info,
-            start_pending=before.start_pending,
-            start_timeout_at=before.start_timeout_at,
-            raw_last_error=before.raw_last_error,
-            version=max(before.version or 0, version),
-        )
+        if version is not None and self._info.start_pending is True:
+            self._pending_version = max(version, self._pending_version or 0)
 
     def _is_macos(self) -> bool:
         return self.sandbox_class == "macos"
@@ -1998,8 +2004,12 @@ class AsyncSandbox:
 
     def _woken_after(self, stop_version: Optional[int]) -> bool:
         """Whether the handle adopted a wake the server accepted after a stop
-        it accepted at ``stop_version``."""
-        return stop_version is not None and self._wake_version is not None and self._wake_version > stop_version
+        it accepted at ``stop_version``, or saw a pending start at a later
+        version (a wake another caller sent, read by a refresh)."""
+        if stop_version is None:
+            return False
+        newest = max(self._wake_version or 0, self._pending_version or 0)
+        return newest > stop_version
 
     async def pause(self, *, timeout: float = 60) -> None:
         """Pause the sandbox with its memory and wait until it is ``paused``.
