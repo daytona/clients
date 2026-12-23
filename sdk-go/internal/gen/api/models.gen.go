@@ -908,6 +908,42 @@ func (e CpuArchitecture) Valid() bool {
 	}
 }
 
+// Defines values for CreateReservationRequestTermDays.
+const (
+	CreateReservationRequestTermDaysN1  CreateReservationRequestTermDays = 1
+	CreateReservationRequestTermDaysN30 CreateReservationRequestTermDays = 30
+)
+
+// Valid indicates whether the value is a known member of the CreateReservationRequestTermDays enum.
+func (e CreateReservationRequestTermDays) Valid() bool {
+	switch e {
+	case CreateReservationRequestTermDaysN1:
+		return true
+	case CreateReservationRequestTermDaysN30:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateReservationsBulkRequestTermDays.
+const (
+	CreateReservationsBulkRequestTermDaysN1  CreateReservationsBulkRequestTermDays = 1
+	CreateReservationsBulkRequestTermDaysN30 CreateReservationsBulkRequestTermDays = 30
+)
+
+// Valid indicates whether the value is a known member of the CreateReservationsBulkRequestTermDays enum.
+func (e CreateReservationsBulkRequestTermDays) Valid() bool {
+	switch e {
+	case CreateReservationsBulkRequestTermDaysN1:
+		return true
+	case CreateReservationsBulkRequestTermDaysN30:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DataPolicy.
 const (
 	Standard DataPolicy = "standard"
@@ -977,10 +1013,32 @@ func (e ExternalBucketOrigin) Valid() bool {
 	}
 }
 
+// Defines values for GpuCatalogStatus.
+const (
+	Reported   GpuCatalogStatus = "reported"
+	Stale      GpuCatalogStatus = "stale"
+	Unreported GpuCatalogStatus = "unreported"
+)
+
+// Valid indicates whether the value is a known member of the GpuCatalogStatus enum.
+func (e GpuCatalogStatus) Valid() bool {
+	switch e {
+	case Reported:
+		return true
+	case Stale:
+		return true
+	case Unreported:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for GpuType.
 const (
-	Gb10 GpuType = "gb10"
-	H100 GpuType = "h100"
+	Gb10       GpuType = "gb10"
+	H100       GpuType = "h100"
+	RtxPro6000 GpuType = "rtx-pro-6000"
 )
 
 // Valid indicates whether the value is a known member of the GpuType enum.
@@ -989,6 +1047,8 @@ func (e GpuType) Valid() bool {
 	case Gb10:
 		return true
 	case H100:
+		return true
+	case RtxPro6000:
 		return true
 	default:
 		return false
@@ -1085,6 +1145,27 @@ func (e ImageBuildStatus) Valid() bool {
 	case ImageBuildStatusRunning:
 		return true
 	case ImageBuildStatusSucceeded:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImageDiskSizeStatus.
+const (
+	ImageDiskSizeStatusFailed    ImageDiskSizeStatus = "failed"
+	ImageDiskSizeStatusPreparing ImageDiskSizeStatus = "preparing"
+	ImageDiskSizeStatusReady     ImageDiskSizeStatus = "ready"
+)
+
+// Valid indicates whether the value is a known member of the ImageDiskSizeStatus enum.
+func (e ImageDiskSizeStatus) Valid() bool {
+	switch e {
+	case ImageDiskSizeStatusFailed:
+		return true
+	case ImageDiskSizeStatusPreparing:
+		return true
+	case ImageDiskSizeStatusReady:
 		return true
 	default:
 		return false
@@ -1844,6 +1925,24 @@ func (e RegistryKind) Valid() bool {
 	case RegistryKindGcr:
 		return true
 	case RegistryKindGhcr:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for SandboxAccessOperation.
+const (
+	Desktop       SandboxAccessOperation = "desktop"
+	ProcessAttach SandboxAccessOperation = "process_attach"
+)
+
+// Valid indicates whether the value is a known member of the SandboxAccessOperation enum.
+func (e SandboxAccessOperation) Valid() bool {
+	switch e {
+	case Desktop:
+		return true
+	case ProcessAttach:
 		return true
 	default:
 		return false
@@ -3101,6 +3200,13 @@ type CpuCatalogRegion struct {
 	// DefaultType Default CPU type for an unhinted create, when configured.
 	DefaultType *string `json:"default_type,omitempty"`
 
+	// DgxSpark Whether a DGX Spark host is live in this region, so a GPU create with
+	// `gpu_type` `gb10` can run here. A Spark host builds no images: an
+	// image for such a create is imported in another region of the same
+	// macro region. If this field is absent, DGX Spark availability is
+	// unknown.
+	DgxSpark *bool `json:"dgx_spark,omitempty"`
+
 	// Id Region identifier.
 	Id string `json:"id"`
 }
@@ -3234,8 +3340,10 @@ type CreateGpuSandboxRequest struct {
 	Ports *[]PortMapping `json:"ports,omitempty"`
 
 	// RegionId The region to create the sandbox in. Any listed region, including
-	// `earth` (anywhere). When omitted: the project's default region, then
-	// the organization's, then `earth`.
+	// `earth` (anywhere). When omitted: the project's own region if it has
+	// one, else `earth`. Where region-less GPU creates are not placed
+	// across regions, an omitted region is the project's default region,
+	// then the organization's, then `earth`.
 	RegionId *string `json:"region_id,omitempty"`
 
 	// Secrets Project secrets to attach. Each is a secret name, injected under an
@@ -3269,6 +3377,14 @@ type CreateImageCopyRequest struct {
 
 	// SourceProjectId The project that owns the source image.
 	SourceProjectId openapi_types.UUID `json:"source_project_id"`
+}
+
+// CreateImageDiskSizeRequest The disk size to prepare a macOS image at.
+type CreateImageDiskSizeRequest struct {
+	// DiskMib The disk size in MiB: other than the image's `disk_mib`. A larger size
+	// is at most the largest `sandbox_disk_mib` of the Mac models
+	// (`GET /mac-models`); a smaller one is at least 81920.
+	DiskMib int32 `json:"disk_mib"`
 }
 
 // CreateImageMultipartRequest The `multipart/form-data` variant of `POST /images`: a Dockerfile build
@@ -3351,6 +3467,15 @@ type CreateMacosSandboxRequest struct {
 	// auto-reserve setting.
 	AutoRenew *bool `json:"auto_renew,omitempty"`
 
+	// CaCertificates CA certificates to trust for TLS in this sandbox, each one PEM-encoded
+	// X.509 certificate. Processes the sandbox's daemon starts trust them through
+	// `SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,
+	// `NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO` and `DENO_CERT`, and the
+	// platform's egress proxy trusts them for this sandbox's upstream
+	// connections. Apps that use the macOS system trust store do not trust them.
+	// At most 4.
+	CaCertificates *[]string `json:"ca_certificates,omitempty"`
+
 	// Cores CPU cores for this sandbox, at least 4. A Mac core is one CPU of the Mac (Apple Silicon has no SMT). Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
 	Cores *int32 `json:"cores,omitempty"`
 
@@ -3361,7 +3486,7 @@ type CreateMacosSandboxRequest struct {
 	// create bought stays bought and charged after that delete.
 	CreateTimeoutSeconds *int64 `json:"create_timeout_seconds,omitempty"`
 
-	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
+	// DiskMib Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).
 	DiskMib *int32 `json:"disk_mib,omitempty"`
 
 	// Env Sandbox-specific environment variables. Names must be valid environment variable names.
@@ -3382,9 +3507,9 @@ type CreateMacosSandboxRequest struct {
 	// secrets.
 	IdentityTokens *[]SandboxIdentityToken `json:"identity_tokens,omitempty"`
 
-	// Image The macOS image, by name or `img_…` id: a platform macOS image,
-	// typically `base-macos`, or a macOS image of this project in the
-	// request's region, such as an image captured from a macOS sandbox.
+	// Image The name or `img_…` ID of a platform macOS image such as `base-macos`,
+	// or a macOS image in this project. You can also use a named project
+	// image from another eligible region when regional sharing is enabled.
 	Image string `json:"image"`
 
 	// Labels User-defined labels. Not visible inside the sandbox.
@@ -3395,6 +3520,9 @@ type CreateMacosSandboxRequest struct {
 
 	// MemoryMib Memory for this sandbox in MiB, at least 4096. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).
 	MemoryMib *int32 `json:"memory_mib,omitempty"`
+
+	// Model With `reservation: "new"`, the ID of the Mac model to buy from `GET /mac-models`. Case and surrounding spaces are ignored. The sandbox starts on the Mac you buy. The API returns `400` if the sandbox cannot fit and `409 NO_MAC_AVAILABLE` if the model is unavailable. Omit `model` or pass null to buy the cheapest available model that fits.
+	Model *string `json:"model,omitempty"`
 
 	// Name Optional sandbox name (defaults to `sandbox-<short-id>`).
 	Name *string `json:"name,omitempty"`
@@ -3417,7 +3545,7 @@ type CreateMacosSandboxRequest struct {
 	// default region, then the organization's, then `earth`.
 	RegionId *string `json:"region_id,omitempty"`
 
-	// Reservation Omitted uses any Mac reservation of the organization in the region that fits this size. "new" buys a reservation of the cheapest available Mac model that fits this size. A reservation ID uses only that reservation. An accepted create can wait for space on a Mac until `create_timeout_seconds`.
+	// Reservation Pass a reservation ID to use only that Mac. Pass `"new"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. An accepted create can wait for space until `create_timeout_seconds`.
 	Reservation *string `json:"reservation,omitempty"`
 
 	// Secrets Project secrets to attach. Each is a secret name, injected under an
@@ -3534,6 +3662,9 @@ type CreateProjectApiKeyRequest struct {
 type CreateProjectRequest struct {
 	// Name The project name: at most 64 characters after trimming, with no control characters. `default` is reserved.
 	Name string `json:"name"`
+
+	// RegionId The region the project runs in: one of the organization's BYOC (Bring Your Own Cloud) regions. The project then creates only in that region, no other project can use it, and it cannot change later. Absent means the project uses Daytona's regions. Setting it also requires permission to manage the organization's regions.
+	RegionId *string `json:"region_id,omitempty"`
 }
 
 // CreateRegionProxyTokenRequest The body of a proxy-token create. Name `expires_at` or set `no_expiry`.
@@ -3568,7 +3699,7 @@ type CreateReservationRenewalRequest struct {
 
 // CreateReservationRequest POST /reservations body.
 type CreateReservationRequest struct {
-	// AutoRenew Automatically add one period near the reservation's end. Defaults to the organization's auto-reserve setting.
+	// AutoRenew Automatically add one period, or one term when you set `term_days`, near the reservation's end. Defaults to the organization's auto-reserve setting.
 	AutoRenew *bool `json:"auto_renew,omitempty"`
 
 	// AutoRenewWhenEmpty With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false. This setting has no effect when auto-renew is off.
@@ -3585,11 +3716,17 @@ type CreateReservationRequest struct {
 	// made there; otherwise the project, organization, then platform default
 	// applies.
 	RegionId string `json:"region_id"`
+
+	// TermDays Buy a 24-hour term (1) or a 30-day term (30). Automatic renewal buys another term of the same length. Omit `periods` when you set `term_days`.
+	TermDays *CreateReservationRequestTermDays `json:"term_days,omitempty"`
 }
+
+// CreateReservationRequestTermDays Buy a 24-hour term (1) or a 30-day term (30). Automatic renewal buys another term of the same length. Omit `periods` when you set `term_days`.
+type CreateReservationRequestTermDays int32
 
 // CreateReservationsBulkRequest POST /reservations/bulk body.
 type CreateReservationsBulkRequest struct {
-	// AutoRenew Automatically add one period near each reservation's end. Defaults to the organization's auto-reserve setting.
+	// AutoRenew Automatically add one period, or one term when you set `term_days`, near each reservation's end. Defaults to the organization's auto-reserve setting.
 	AutoRenew *bool `json:"auto_renew,omitempty"`
 
 	// AutoRenewWhenEmpty With `auto_renew` on, renew even when no sandbox is using the Mac. Defaults to false. This setting has no effect when auto-renew is off.
@@ -3598,7 +3735,7 @@ type CreateReservationsBulkRequest struct {
 	// Count How many Macs to reserve, 1 to 100.
 	Count int32 `json:"count"`
 
-	// MinCount The fewest Macs to accept, 1 to `count`. Omitted means `count`: all or nothing. With fewer than `count` Macs free, or fewer left under the organization's Mac reservation limit, but at least `min_count`, the request reserves as many as it can.
+	// MinCount The fewest Macs to accept, 1 to `count`. Omitted means `count`: all or nothing. With fewer than `count` Macs free, or fewer left under the organization's or the project's Mac reservation limit, but at least `min_count`, the request reserves as many as it can.
 	MinCount *int32 `json:"min_count,omitempty"`
 
 	// Model Mac model slug from GET /mac-models. Omitted, null, or blank uses the region's default model, initially m4-10c-16g. If that model is unavailable, the purchase fails; it never upgrades to another model.
@@ -3612,7 +3749,13 @@ type CreateReservationsBulkRequest struct {
 	// made there; otherwise the project, organization, then platform default
 	// applies.
 	RegionId string `json:"region_id"`
+
+	// TermDays Buy a 24-hour term (1) or a 30-day term (30) for each Mac. Automatic renewal buys another term of the same length. Omit `periods` when you set `term_days`.
+	TermDays *CreateReservationsBulkRequestTermDays `json:"term_days,omitempty"`
 }
+
+// CreateReservationsBulkRequestTermDays Buy a 24-hour term (1) or a 30-day term (30) for each Mac. Automatic renewal buys another term of the same length. Omit `periods` when you set `term_days`.
+type CreateReservationsBulkRequestTermDays int32
 
 // CreateSandboxFromSnapshotRequest Settings for creating a Linux sandbox from a snapshot.
 type CreateSandboxFromSnapshotRequest struct {
@@ -4070,8 +4213,10 @@ type ForkSandboxOperation struct {
 	Id string `json:"id"`
 
 	// Status On the first acceptance, `pending`. On an idempotent replay, the fork's current status.
-	// A successful Windows fork goes directly to `running` with
-	// its own identity; a Windows child left `stopped` does not start automatically.
+	// A Windows child of a running source either goes directly to `running` with
+	// its own identity, or lands `paused` and resumes automatically, depending on the
+	// source host; a Windows child of a paused source stays `paused`. A Windows child
+	// left `stopped` does not start automatically.
 	// On Linux and macOS, a child of a running source starts or resumes automatically;
 	// a child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.
 	Status string `json:"status"`
@@ -4095,13 +4240,73 @@ type ForkSandboxRequest struct {
 	Name *string `json:"name,omitempty"`
 }
 
+// GpuCatalog `GET /gpu-catalog` body.
+type GpuCatalog struct {
+	// Regions The included regions, in the order `GET /regions` lists them.
+	Regions []GpuCatalogRegion `json:"regions"`
+}
+
+// GpuCatalogRegion One region's GPU types.
+type GpuCatalogRegion struct {
+	// AutomaticPlacement Whether a create can land here without naming it.
+	AutomaticPlacement bool `json:"automatic_placement"`
+
+	// GpuStatus How recent this region's GPU figures are.
+	GpuStatus GpuCatalogStatus `json:"gpu_status"`
+
+	// GpuTypes Every GPU type a create may name here, by ID.
+	GpuTypes []GpuCatalogType `json:"gpu_types"`
+
+	// Id Region ID.
+	Id string `json:"id"`
+
+	// ObservedAt When the figures were observed; null when the region has not reported
+	// them.
+	ObservedAt *time.Time `json:"observed_at,omitempty"`
+
+	// ParentRegionIds The regions this one is inside, outermost first, as `GET /regions`
+	// lists them.
+	ParentRegionIds []string `json:"parent_region_ids"`
+}
+
+// GpuCatalogStatus How recent a region's GPU figures are.
+type GpuCatalogStatus string
+
+// GpuCatalogType One GPU type in one region.
+type GpuCatalogType struct {
+	// AcceptedCounts Every `gpu` a create naming only this type is accepted for here.
+	AcceptedCounts []int32 `json:"accepted_counts"`
+
+	// FreeCounts Every `gpu` that recently could start with default resources; null
+	// unless `gpu_status` is `reported`.
+	FreeCounts *[]int32 `json:"free_counts,omitempty"`
+
+	// Id The `gpu_type` value to send, for example `h100`, or `gb10` for a DGX
+	// Spark.
+	Id string `json:"id"`
+
+	// MaxAccepted The largest `gpu` a create naming only this type is accepted for
+	// here; 0 when the region has no machine of the type.
+	MaxAccepted int32 `json:"max_accepted"`
+
+	// MaxFree The largest `gpu` that recently could start with default resources; 0
+	// when none could; null unless `gpu_status` is `reported`.
+	MaxFree *int32 `json:"max_free,omitempty"`
+
+	// Name Display name.
+	Name string `json:"name"`
+
+	// VramMib Per-card memory in MiB, a catalog value.
+	VramMib *int64 `json:"vram_mib,omitempty"`
+}
+
 // GpuLimits defines model for GpuLimits.
 type GpuLimits struct {
 	// Concurrent The concurrent GPU limit and current usage, counted in GPU cards: every running GPU sandbox counts its GPU count.
 	Concurrent UsageLimit `json:"concurrent"`
 }
 
-// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
+// GpuType A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.
 type GpuType string
 
 // GpuTypeSelector A GPU type slug, or several slugs in order of preference.
@@ -4152,9 +4357,10 @@ type Image struct {
 	Anonymous bool `json:"anonymous"`
 
 	// BaseImage The base image reference of the final stage of the Dockerfile, as
-	// written in its `FROM`. Null for an image that was not built from a
-	// Dockerfile, for a Dockerfile image built before this field existed,
-	// and for a base reference that the API does not store.
+	// written in its `FROM`, with any global `ARG` default substituted. Null
+	// for an image that was not built from a Dockerfile, for a Dockerfile
+	// image built before this field existed, and for a base reference that
+	// the API does not store.
 	BaseImage *string `json:"base_image,omitempty"`
 
 	// BilledBytes The storage size the image is billed at, in bytes: its own recorded
@@ -4185,9 +4391,21 @@ type Image struct {
 	Deprecated bool `json:"deprecated"`
 
 	// DiskMib The disk size in MiB that a macOS sandbox created from this image gets
-	// when the create omits `disk_mib`; a create cannot ask for less. Set for
-	// images captured from a macOS sandbox; null for other images.
+	// when the create omits `disk_mib`. A create can ask for less only at a
+	// size listed `ready` in `disk_sizes`, when the organization has image
+	// disk sizes. Set for images captured from a macOS sandbox; null for
+	// other images.
 	DiskMib *int64 `json:"disk_mib,omitempty"`
+
+	// DiskSizes The disk sizes, larger or smaller than `disk_mib`, prepared for a
+	// macOS image with `POST /images/{id}/disk-sizes`, smallest first. When
+	// the organization has image disk sizes and the Mac supports them, a
+	// create at a size that is `ready` boots without changing the disk; in a
+	// region other than the image's, the first boot at a larger size may
+	// still expand the disk, and a smaller size may be unavailable (the
+	// create returns 400). An empty array for a macOS image with none; null
+	// for other images, platform images included.
+	DiskSizes *[]ImageDiskSize `json:"disk_sizes,omitempty"`
 
 	// Error Build failure reason; null unless `status` is `failed`.
 	Error *string `json:"error,omitempty"`
@@ -4359,15 +4577,47 @@ type ImageCopy struct {
 	Status string `json:"status"`
 }
 
+// ImageDiskSize One prepared disk size of a macOS image.
+type ImageDiskSize struct {
+	// DiskMib The disk size in MiB.
+	DiskMib int32 `json:"disk_mib"`
+
+	// Error Why the preparation failed; null unless `status` is `failed`.
+	Error *string `json:"error,omitempty"`
+
+	// Status `preparing`, `ready`, or `failed`.
+	Status ImageDiskSizeStatus `json:"status"`
+}
+
+// ImageDiskSizeOperation A disk size of an image being prepared, or already prepared.
+type ImageDiskSizeOperation struct {
+	// DiskMib The disk size in MiB.
+	DiskMib int32 `json:"disk_mib"`
+
+	// Error Why the preparation failed; null unless `status` is `failed`.
+	Error *string `json:"error,omitempty"`
+
+	// Id The image ID.
+	Id string `json:"id"`
+
+	// Status `preparing` while a Mac of the organization prepares the size,
+	// `ready` once the size is available in the image's region, or `failed`.
+	Status ImageDiskSizeStatus `json:"status"`
+}
+
+// ImageDiskSizeStatus The state of one prepared size.
+type ImageDiskSizeStatus string
+
 // ImageListItem An image with its pagination cursor.
 type ImageListItem struct {
 	// Anonymous Whether the image has no permanent name.
 	Anonymous bool `json:"anonymous"`
 
 	// BaseImage The base image reference of the final stage of the Dockerfile, as
-	// written in its `FROM`. Null for an image that was not built from a
-	// Dockerfile, for a Dockerfile image built before this field existed,
-	// and for a base reference that the API does not store.
+	// written in its `FROM`, with any global `ARG` default substituted. Null
+	// for an image that was not built from a Dockerfile, for a Dockerfile
+	// image built before this field existed, and for a base reference that
+	// the API does not store.
 	BaseImage *string `json:"base_image,omitempty"`
 
 	// BilledBytes The storage size the image is billed at, in bytes: its own recorded
@@ -4401,9 +4651,21 @@ type ImageListItem struct {
 	Deprecated bool `json:"deprecated"`
 
 	// DiskMib The disk size in MiB that a macOS sandbox created from this image gets
-	// when the create omits `disk_mib`; a create cannot ask for less. Set for
-	// images captured from a macOS sandbox; null for other images.
+	// when the create omits `disk_mib`. A create can ask for less only at a
+	// size listed `ready` in `disk_sizes`, when the organization has image
+	// disk sizes. Set for images captured from a macOS sandbox; null for
+	// other images.
 	DiskMib *int64 `json:"disk_mib,omitempty"`
+
+	// DiskSizes The disk sizes, larger or smaller than `disk_mib`, prepared for a
+	// macOS image with `POST /images/{id}/disk-sizes`, smallest first. When
+	// the organization has image disk sizes and the Mac supports them, a
+	// create at a size that is `ready` boots without changing the disk; in a
+	// region other than the image's, the first boot at a larger size may
+	// still expand the disk, and a smaller size may be unavailable (the
+	// create returns 400). An empty array for a macOS image with none; null
+	// for other images, platform images included.
+	DiskSizes *[]ImageDiskSize `json:"disk_sizes,omitempty"`
 
 	// Error Build failure reason; null unless `status` is `failed`.
 	Error *string `json:"error,omitempty"`
@@ -4873,6 +5135,9 @@ type MacPrice struct {
 
 	// PeriodSeconds The reservation period in seconds.
 	PeriodSeconds int64 `json:"period_seconds"`
+
+	// TermPrices The price of each reservation term on sale for this model. Not set when no term is on sale.
+	TermPrices *[]MacTermPrice `json:"term_prices,omitempty"`
 }
 
 // MacReservation A Mac reservation.
@@ -4880,7 +5145,7 @@ type MacReservation struct {
 	// ActivatedAt When the reservation became active.
 	ActivatedAt *time.Time `json:"activated_at,omitempty"`
 
-	// AutoRenew The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.
+	// AutoRenew The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.
 	AutoRenew bool `json:"auto_renew"`
 
 	// AutoRenewWhenEmpty Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.
@@ -4930,9 +5195,10 @@ type MacReservation struct {
 	PeriodStartedAt *time.Time `json:"period_started_at,omitempty"`
 
 	// ProjectId The project whose key bought the reservation. The reservation serves
-	// every project of the organization; this project's monthly budget gates
-	// its renewals, manual and automatic, which answer
-	// `PROJECT_BUDGET_EXCEEDED` while the project is held.
+	// every project of the organization, unless the organization ties
+	// reservations to their project; then it serves only this one. This
+	// project's monthly budget gates its renewals, manual and automatic,
+	// which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
 	ProjectId openapi_types.UUID `json:"project_id"`
 
 	// RegionId The reservation region.
@@ -4951,11 +5217,14 @@ type MacReservation struct {
 	// Paused sandboxes and sandboxes with status `deleting` count.
 	ResourcesUsed MacResources `json:"resources_used"`
 
-	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac.
+	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
 	SlotsUsed int64 `json:"slots_used"`
 
 	// Status The reservation status.
 	Status MacReservationStatus `json:"status"`
+
+	// TermDays The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.
+	TermDays *int32 `json:"term_days,omitempty"`
 }
 
 // MacReservationBatch The reservations one bulk purchase created.
@@ -4978,7 +5247,7 @@ type MacReservationListItem struct {
 	// ActivatedAt When the reservation became active.
 	ActivatedAt *time.Time `json:"activated_at,omitempty"`
 
-	// AutoRenew The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.
+	// AutoRenew The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.
 	AutoRenew bool `json:"auto_renew"`
 
 	// AutoRenewWhenEmpty Whether automatic renewal also applies when no sandbox is using the Mac. Has no effect if `auto_renew` is false.
@@ -5031,9 +5300,10 @@ type MacReservationListItem struct {
 	PeriodStartedAt *time.Time `json:"period_started_at,omitempty"`
 
 	// ProjectId The project whose key bought the reservation. The reservation serves
-	// every project of the organization; this project's monthly budget gates
-	// its renewals, manual and automatic, which answer
-	// `PROJECT_BUDGET_EXCEEDED` while the project is held.
+	// every project of the organization, unless the organization ties
+	// reservations to their project; then it serves only this one. This
+	// project's monthly budget gates its renewals, manual and automatic,
+	// which answer `PROJECT_BUDGET_EXCEEDED` while the project is held.
 	ProjectId openapi_types.UUID `json:"project_id"`
 
 	// RegionId The reservation region.
@@ -5052,11 +5322,14 @@ type MacReservationListItem struct {
 	// Paused sandboxes and sandboxes with status `deleting` count.
 	ResourcesUsed MacResources `json:"resources_used"`
 
-	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac.
+	// SlotsUsed macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).
 	SlotsUsed int64 `json:"slots_used"`
 
 	// Status The reservation status.
 	Status MacReservationStatus `json:"status"`
+
+	// TermDays The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.
+	TermDays *int32 `json:"term_days,omitempty"`
 }
 
 // MacReservationOrigin defines model for MacReservationOrigin.
@@ -5078,9 +5351,21 @@ type MacResources struct {
 	MemoryMib int32 `json:"memory_mib"`
 }
 
+// MacTermPrice The price of one reservation term, in the price's currency.
+type MacTermPrice struct {
+	// CentsPerHour The hourly rate of one Mac in cents for this term, which can be fractional. A term bills 24 hours per day. Multiply the rate by the hours of all the terms you buy and round up once to a whole cent to find the balance required.
+	CentsPerHour float64 `json:"cents_per_hour"`
+
+	// Days The term length in days: 1 or 30.
+	Days int32 `json:"days"`
+
+	// TermCents Price of one term for one Mac in cents, rounded up to a whole cent.
+	TermCents int64 `json:"term_cents"`
+}
+
 // MacosSettings An organization's macOS settings.
 type MacosSettings struct {
-	// MacosAutoReserve Whether a macOS create or start buys a Mac reservation when the organization has none in the region. On unless an admin turns it off.
+	// MacosAutoReserve Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not. On unless an admin turns it off.
 	MacosAutoReserve bool `json:"macos_auto_reserve"`
 
 	// MacosAutoReserveDisabledAt When an admin last turned auto-reserve off; null while it is on.
@@ -5091,6 +5376,9 @@ type MacosSettings struct {
 
 	// MacosAutoReserveMaxReservations The most live auto-created reservations the org may hold at once.
 	MacosAutoReserveMaxReservations int32 `json:"macos_auto_reserve_max_reservations"`
+
+	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation.
+	MacosReservationProjectBinding bool `json:"macos_reservation_project_binding"`
 }
 
 // MemberLimits defines model for MemberLimits.
@@ -5291,8 +5579,16 @@ type NetworkPolicyRules struct {
 	// when egress is not proxied.
 	OutboundProxy *OutboundProxy `json:"outbound_proxy,omitempty"`
 
+	// PassthroughDomains Allowed domains whose TCP 443 connections are relayed by SNI without
+	// TLS termination. Empty when every allowed domain is terminated.
+	// Passthrough does not inspect HTTP, so domain fronting on a shared TLS
+	// endpoint is possible, and secrets are never substituted on these
+	// connections.
+	PassthroughDomains *[]string `json:"passthrough_domains,omitempty"`
+
 	// Version Policy format version: `4` when `outbound_proxy.identity` is true, `3`
-	// when `outbound_proxy` is set otherwise, else `2`.
+	// when `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6`
+	// or `5`) when `passthrough_domains` is not empty.
 	Version int32 `json:"version"`
 }
 
@@ -5642,6 +5938,11 @@ type OrganizationPage struct {
 
 // OrganizationRegion A region an organization created on its own infrastructure.
 type OrganizationRegion struct {
+	// AvailableForNewProject Whether a new project can be given this region: no project runs in it
+	// and it is not the default region of the organization or of a project.
+	// Returned only by the region list.
+	AvailableForNewProject *bool `json:"available_for_new_project,omitempty"`
+
 	// CreatedAt When the region was created.
 	CreatedAt time.Time `json:"created_at"`
 
@@ -6184,6 +6485,9 @@ type Project struct {
 	// OrgId The organization ID.
 	OrgId openapi_types.UUID `json:"org_id"`
 
+	// RegionId The region the project runs in, or `null` when it uses Daytona's regions.
+	RegionId *string `json:"region_id,omitempty"`
+
 	// UpdatedAt When the project was last updated.
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -6477,15 +6781,29 @@ type ProjectLifecyclePolicy struct {
 	Policy ProjectLifecycleDefaults `json:"policy"`
 }
 
-// ProjectLimits The project's own limits on sandboxes and image builds, each with the
-// project's current usage against it.
+// ProjectLimits The project's own limits on sandboxes, image builds and Mac reservations;
+// the sandbox and image-build limits with the project's current usage
+// against them.
 type ProjectLimits struct {
 	// ImageBuilds The project's image-build limits.
 	ImageBuilds ProjectImageBuildLimits `json:"image_builds"`
 
+	// MacReservations The project's Mac reservation limit.
+	MacReservations ProjectMacReservationLimits `json:"mac_reservations"`
+
 	// Sandboxes The project's sandbox counts. Only the concurrent count can carry a
 	// project limit.
 	Sandboxes ProjectSandboxLimits `json:"sandboxes"`
+}
+
+// ProjectMacReservationLimits The project's Mac reservation limit. It is counted on its own in each parent region that sells
+// Macs, so this read reports the limit only. GET /reservations lists the organization's
+// reservations with each one's project_id and region_id, from which the project's count in each
+// region can be made.
+type ProjectMacReservationLimits struct {
+	// Limit The most Mac reservations the project may hold at once in each parent region that sells
+	// Macs, or null for no project limit.
+	Limit *int64 `json:"limit"`
 }
 
 // ProjectMember defines model for ProjectMember.
@@ -6904,6 +7222,15 @@ type ReservationPage struct {
 	Reservations []MacReservationListItem `json:"reservations"`
 }
 
+// ResizeSandboxRequest A new size for a sandbox.
+type ResizeSandboxRequest struct {
+	// Cores CPU cores, at least 4 and at most the cores of the largest Mac model. Omitted or null keeps the current cores.
+	Cores *int32 `json:"cores,omitempty"`
+
+	// MemoryMib Memory in MiB, at least 4096 and at most the memory of the largest Mac model. Omitted or null keeps the current memory.
+	MemoryMib *int32 `json:"memory_mib,omitempty"`
+}
+
 // Role defines model for Role.
 type Role struct {
 	// Description The role's purpose.
@@ -6958,6 +7285,9 @@ type RotateRegionProxyTokenRequest struct {
 
 // Sandbox A sandbox and its current configuration.
 type Sandbox struct {
+	// CaCertificateFingerprints Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.
+	CaCertificateFingerprints *[]string `json:"ca_certificate_fingerprints,omitempty"`
+
 	// Class Sandbox class.
 	Class SandboxClass `json:"class"`
 
@@ -7117,6 +7447,9 @@ type Sandbox_GpuType struct {
 	union json.RawMessage
 }
 
+// SandboxAccessOperation What a signature authorizes. Each value is one proxy door.
+type SandboxAccessOperation string
+
 // SandboxAccessToken `POST …/access-token` response.
 type SandboxAccessToken struct {
 	// AccessToken The sandbox access token.
@@ -7267,6 +7600,14 @@ type SandboxIdentityFetch struct {
 
 	// ExpirationSeconds The tokens' lifetime in seconds, 60 to 900.
 	ExpirationSeconds *int64 `json:"expiration_seconds,omitempty"`
+
+	// HopLimit How many routing hops inside the sandbox a session response may
+	// travel, 1 to 64, as AWS IMDSv2's hop limit. 1 stops a caller whose
+	// traffic the sandbox's kernel forwards, such as a container on a
+	// Docker bridge; 2 lets it through. A container whose network a
+	// userspace process in the sandbox proxies (rootless Docker, Podman) is
+	// not stopped.
+	HopLimit *int64 `json:"hop_limit,omitempty"`
 }
 
 // SandboxIdentityFetchAudience One audience of the fetch endpoint and the algorithm its tokens are
@@ -7361,6 +7702,9 @@ type SandboxList struct {
 
 // SandboxListItem One sandbox in a paginated response.
 type SandboxListItem struct {
+	// CaCertificateFingerprints Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.
+	CaCertificateFingerprints *[]string `json:"ca_certificate_fingerprints,omitempty"`
+
 	// Class Sandbox class.
 	Class SandboxClass `json:"class"`
 
@@ -7875,6 +8219,18 @@ type SetSandboxNetworkPolicyRequest struct {
 	// other rule in the policy; destinations inside `allow_cidrs` are still
 	// reached directly.
 	OutboundProxy *OutboundProxySettings `json:"outbound_proxy,omitempty"`
+
+	// PassthroughDomains Domain entries from `allow_domains` whose TCP 443 connections are
+	// relayed by SNI without TLS termination. Each entry must also appear in
+	// `allow_domains`; a `*.` entry matches subdomains only, as it does
+	// there. Omitted or empty means every allowed domain is terminated.
+	// Passthrough does not inspect HTTP, so a destination that
+	// shares a TLS endpoint with other tenants can be used for domain
+	// fronting, and secrets are never substituted on these connections. An
+	// entry that overlaps the `allowed_domains` of a secret attached to the
+	// sandbox (`["*"]` overlaps every entry) is rejected. When no capacity in the
+	// region supports passthrough yet, the request is refused with `503`.
+	PassthroughDomains *[]string `json:"passthrough_domains,omitempty"`
 }
 
 // SetSandboxPortRequest defines model for SetSandboxPortRequest.
@@ -7910,6 +8266,12 @@ type SetSecretRequest struct {
 
 	// Value The secret value (max 64 KiB). Write-only — never echoed back.
 	Value string `json:"value"`
+}
+
+// SignSandboxAccessUrlRequest A request to sign a sandbox access URL.
+type SignSandboxAccessUrlRequest struct {
+	// Operation The connection the signature authorizes.
+	Operation SandboxAccessOperation `json:"operation"`
 }
 
 // SignSandboxFileUrlRequest A request to sign a sandbox file URL.
@@ -7955,6 +8317,23 @@ type SignedPreviewUrl struct {
 	// Url Host-based preview URL, `<scheme>://<port>-<token>.<domain>/` — the
 	// token stands in the hostname where the sandbox ID otherwise would.
 	Url string `json:"url"`
+}
+
+// SignedSandboxAccessUrl The signed query of a sandbox access URL.
+type SignedSandboxAccessUrl struct {
+	// Expires The value of the URL's `expires` query parameter: the expiry as a
+	// Unix time in seconds.
+	Expires int64 `json:"expires"`
+
+	// ExpiresAt The same expiry (RFC 3339).
+	ExpiresAt time.Time `json:"expires_at"`
+
+	// Operation The connection the signature authorizes.
+	Operation SandboxAccessOperation `json:"operation"`
+
+	// Signature The value of the URL's `signature` query parameter. Pass it back
+	// unchanged.
+	Signature string `json:"signature"`
 }
 
 // Snapshot defines model for Snapshot.
@@ -8235,11 +8614,14 @@ type UpdateImageRequest struct {
 
 // UpdateMacosSettingsRequest The macOS settings to change: any non-empty subset of the fields.
 type UpdateMacosSettingsRequest struct {
-	// MacosAutoReserve Whether a macOS create or start buys a Mac reservation when the organization has none in the region.
+	// MacosAutoReserve Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not.
 	MacosAutoReserve *bool `json:"macos_auto_reserve,omitempty"`
 
 	// MacosAutoReserveMaxReservations Maximum number of automatically created reservations.
 	MacosAutoReserveMaxReservations *int32 `json:"macos_auto_reserve_max_reservations,omitempty"`
+
+	// MacosReservationProjectBinding Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project.
+	MacosReservationProjectBinding *bool `json:"macos_reservation_project_binding,omitempty"`
 }
 
 // UpdateMemberRequest defines model for UpdateMemberRequest.
@@ -8350,6 +8732,13 @@ type UpdateProjectLimitsRequest struct {
 	// limit.
 	MaxConcurrentVms *int64 `json:"max_concurrent_vms,omitempty"`
 
+	// MaxMacReservations The most Mac reservations the project may hold at once in each parent region that sells
+	// Macs, or null for no project limit. Each such region (for example, US East) counts the
+	// project's reservations in the regions under it on its own, so a project may hold up to this
+	// many in each. The organization's Mac reservation limit still applies to the total.
+	// Renewals of reservations the project already holds are not refused.
+	MaxMacReservations *int64 `json:"max_mac_reservations,omitempty"`
+
 	// MaxPersistentVms Cannot be set on a project: projects do not limit their persistent sandbox count. Send null
 	// or omit it; an integer is refused.
 	// Deprecated: this property has been marked as deprecated upstream, but no `x-deprecated-reason` was set
@@ -8369,7 +8758,7 @@ type UpdateProjectRequest struct {
 
 // UpdateReservationRequest PATCH /reservations/{id} body.
 type UpdateReservationRequest struct {
-	// AutoRenew Automatically add one period near the reservation's end. Omit to keep the current setting.
+	// AutoRenew Automatically add one period, or one term for a reservation bought with `term_days`, near the reservation's end. Omit to keep the current setting.
 	AutoRenew *bool `json:"auto_renew,omitempty"`
 
 	// AutoRenewWhenEmpty With `auto_renew` on, renew even when no sandbox is using the Mac. Omit to keep the current setting.
@@ -9301,6 +9690,14 @@ type GetCpuCatalogParams struct {
 	RegionIds *string `form:"region_ids,omitempty" json:"region_ids,omitempty"`
 }
 
+// GetGpuCatalogParams defines parameters for GetGpuCatalog.
+type GetGpuCatalogParams struct {
+	// RegionIds Comma-separated region IDs, as GET /regions lists them. A region that
+	// contains others stands for the regions inside it that a create naming
+	// it can land in. Defaults to every listed region.
+	RegionIds *string `form:"region_ids,omitempty" json:"region_ids,omitempty"`
+}
+
 // ListImagesParams defines parameters for ListImages.
 type ListImagesParams struct {
 	// Limit Maximum number of items to return, 1–200 (default 100). A value below 1 is treated as 1, and a value above 200 as 200.
@@ -9430,6 +9827,12 @@ type ListImageBuildsParams struct {
 
 // ChangeImageFormatParams defines parameters for ChangeImageFormat.
 type ChangeImageFormatParams struct {
+	// IdOnly Resolve the path value strictly as an ID, without a name fallback.
+	IdOnly *IdOnly `form:"id_only,omitempty" json:"id_only,omitempty"`
+}
+
+// CreateImageDiskSizeParams defines parameters for CreateImageDiskSize.
+type CreateImageDiskSizeParams struct {
 	// IdOnly Resolve the path value strictly as an ID, without a name fallback.
 	IdOnly *IdOnly `form:"id_only,omitempty" json:"id_only,omitempty"`
 }
@@ -9756,13 +10159,13 @@ type ListReservationsParams struct {
 
 // CreateReservationParams defines parameters for CreateReservation.
 type CreateReservationParams struct {
-	// IdempotencyKey Unique per organization. A replay checks the original region, model, and number of periods. It does not apply changes to auto-renew settings.
+	// IdempotencyKey Unique per organization. A replay checks the original region, model, and number of periods or term. It does not apply changes to auto-renew settings.
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
 // CreateReservationsBulkParams defines parameters for CreateReservationsBulk.
 type CreateReservationsBulkParams struct {
-	// IdempotencyKey Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods. It does not apply changes to auto-renew settings.
+	// IdempotencyKey Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods or term. It does not apply changes to auto-renew settings.
 	IdempotencyKey string `json:"Idempotency-Key"`
 }
 
@@ -10197,6 +10600,9 @@ type CreateImageMultipartRequestBody = CreateImageMultipartRequest
 // UpdateImageJSONRequestBody defines body for UpdateImage for application/json ContentType.
 type UpdateImageJSONRequestBody = UpdateImageRequest
 
+// CreateImageDiskSizeJSONRequestBody defines body for CreateImageDiskSize for application/json ContentType.
+type CreateImageDiskSizeJSONRequestBody = CreateImageDiskSizeRequest
+
 // AcceptInvitationJSONRequestBody defines body for AcceptInvitation for application/json ContentType.
 type AcceptInvitationJSONRequestBody = AcceptInvitationRequest
 
@@ -10359,6 +10765,9 @@ type CreateMacosSandboxJSONRequestBody = CreateMacosSandboxRequest
 // MintSandboxAccessTokenJSONRequestBody defines body for MintSandboxAccessToken for application/json ContentType.
 type MintSandboxAccessTokenJSONRequestBody = MintSandboxAccessTokenJSONBody
 
+// SignSandboxAccessUrlJSONRequestBody defines body for SignSandboxAccessUrl for application/json ContentType.
+type SignSandboxAccessUrlJSONRequestBody = SignSandboxAccessUrlRequest
+
 // SignSandboxFileUrlJSONRequestBody defines body for SignSandboxFileUrl for application/json ContentType.
 type SignSandboxFileUrlJSONRequestBody = SignSandboxFileUrlRequest
 
@@ -10388,6 +10797,9 @@ type CreateSandboxSignedPreviewUrlJSONRequestBody = CreateSandboxSignedPreviewUr
 
 // CreateSandboxProcessExitActionJSONRequestBody defines body for CreateSandboxProcessExitAction for application/json ContentType.
 type CreateSandboxProcessExitActionJSONRequestBody = CreateSandboxProcessExitActionRequest
+
+// ResizeSandboxJSONRequestBody defines body for ResizeSandbox for application/json ContentType.
+type ResizeSandboxJSONRequestBody = ResizeSandboxRequest
 
 // SetSandboxSecretsJSONRequestBody defines body for SetSandboxSecrets for application/json ContentType.
 type SetSandboxSecretsJSONRequestBody = SetSandboxSecretsRequest
