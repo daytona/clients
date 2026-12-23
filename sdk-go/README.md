@@ -681,9 +681,12 @@ when macOS proxy support is disabled, or `ErrServiceUnavailable` when the
 outbound proxy feature is disabled.
 
 **TLS passthrough.** `NetworkPolicySpec.PassthroughDomains` lists entries of
-`AllowDomains` whose HTTPS (TCP 443) connections are relayed without TLS
-termination: HTTP on them is not inspected and secrets are never substituted
-on them. Nil or empty terminates every allowed domain. The API refuses an
+`AllowDomains` whose HTTPS connections are relayed without TLS termination:
+HTTP on them is not inspected and secrets are never substituted on them.
+Passthrough routes by the TLS server name alone, so a destination that shares
+a TLS endpoint with other hosts can be used for domain fronting: treat an
+entry as an allowance for that server name, not an HTTP host restriction. Nil
+or empty terminates every allowed domain. The API refuses an
 entry that is not in `AllowDomains` or that overlaps an attached secret's
 allowed domains, and returns `ErrServiceUnavailable` where no capacity in the
 region supports it yet. `GetNetworkPolicy` reports them as

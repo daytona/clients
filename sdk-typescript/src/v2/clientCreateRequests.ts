@@ -173,11 +173,14 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
 // characters); the API parses and checks the PEM itself.
 function caCertificates(value: readonly string[] | undefined): string[] | undefined {
   if (value === undefined) return undefined
-  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw badRequest('caCertificates must be an array of PEM strings')
-  if (value.length > 4) throw badRequest('caCertificates takes at most 4 certificates')
+  if (!Array.isArray(value)) throw badRequest('caCertificates must be an array of PEM strings')
+  // Every index, holes of a sparse array included (`some` skips them).
+  const certificates: string[] = Array.from(value)
+  if (certificates.some((item: unknown) => typeof item !== 'string')) throw badRequest('caCertificates must be an array of PEM strings')
+  if (certificates.length > 4) throw badRequest('caCertificates takes at most 4 certificates')
   // Characters are code points, as the contract's maxLength counts them.
-  if (value.some((item: string) => [...item].length > 16384)) throw badRequest('each of caCertificates must be at most 16384 characters')
-  return [...value]
+  if (certificates.some((item) => [...item].length > 16384)) throw badRequest('each of caCertificates must be at most 16384 characters')
+  return certificates
 }
 
 /** The Linux CPU checks, shared by `create` and `createGpu`. */

@@ -4,6 +4,7 @@
  */
 
 import axios from 'axios'
+import { BadRequestError } from '../src/v2/errors/DaytonaError.js'
 import { MacModelsService } from '../src/v2/MacModels.js'
 import { INTERNAL } from '../src/v2/internal'
 
@@ -57,6 +58,8 @@ describe('Mac model registry', () => {
         { model, available: 1, price: { cents_per_hour: 130, period_cents: 3120, period_seconds: 86400, currency: 'usd', term_prices: [{ days: 30, cents_per_hour: 130 }] } },
       ] }],
     } }) })
-    await expect(new MacModelsService(INTERNAL, http).catalog()).rejects.toThrow('term_cents')
+    const error = await new MacModelsService(INTERNAL, http).catalog().catch((caught: unknown) => caught)
+    expect(error).toBeInstanceOf(BadRequestError)
+    expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining('term_cents') })
   })
 })

@@ -67,7 +67,9 @@ type CreateMacOSOptions struct {
 	AutoRenew *bool
 	// Model is the ID of the Mac model to buy (MacModels().List; case and
 	// surrounding spaces are ignored), only when Reservation is "new". Empty
-	// buys the cheapest available model that fits. The API returns
+	// omits it (Python and TypeScript send an explicit "" as given, which the
+	// API also reads as no model) and buys the cheapest available model that
+	// fits. The API returns
 	// ErrBadRequest when the sandbox cannot fit it and ErrNoMacAvailable when
 	// it is unavailable.
 	Model string

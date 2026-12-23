@@ -483,8 +483,9 @@ export class Sandbox {
   /**
    * macOS only: the lowercase hex SHA-256 fingerprints of the CA certificates
    * the sandbox was created with (`createMacos({ caCertificates })`), in
-   * request order, as of the handle's last read; empty when it has none or no
-   * read has reported them.
+   * request order without duplicates, as of the handle's last read; empty when
+   * it has none or no read has reported them. Not part of `toJSON()` (as the
+   * SSH gateway is not): `get()` reads them again.
    */
   public get caCertificateFingerprints(): readonly string[] { return this.observed.caCertificateFingerprints ?? EMPTY_FINGERPRINTS }
   /** The sandbox-scoped bearer currently used: from create, a caller override, or minting.

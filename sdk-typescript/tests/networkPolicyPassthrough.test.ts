@@ -30,7 +30,7 @@ describe('network policy passthrough domains', () => {
   it('sends passthroughDomains on create and update and reads them back', async () => {
     const api = await startFakeApi([
       { status: 200, body: { id: 'sbx-a', status: 'running' } },
-      policyResponse({ version: 3, block_all: true, allow_cidrs: [], allow_domains: DOMAINS, passthrough_domains: ['*.example.com'] }),
+      policyResponse({ version: 5, block_all: true, allow_cidrs: [], allow_domains: DOMAINS, passthrough_domains: ['*.example.com'] }),
     ])
     const client = withApiUrl(api.url, () => new Daytona({ apiKey: 'key' }))
     let passthrough: readonly string[] | undefined
@@ -65,7 +65,7 @@ describe('network policy passthrough domains', () => {
     [{ passthrough_domains: null }, []],
     [{ passthrough_domains: ['a.example'] }, ['a.example']],
   ])('reads %j as passthroughDomains %j', async (wire, expected) => {
-    const api = await startFakeApi([policyResponse({ version: 3, block_all: true, allow_cidrs: [], ...wire }, 200)])
+    const api = await startFakeApi([policyResponse({ version: 5, block_all: true, allow_cidrs: [], ...wire }, 200)])
     const client = withApiUrl(api.url, () => new Daytona({ apiKey: 'key' }))
     try {
       const policy = await lazySandbox(client, 'sbx').getNetworkPolicy()
@@ -76,7 +76,7 @@ describe('network policy passthrough domains', () => {
   })
 
   it('refuses passthrough_domains that are not strings in a response', async () => {
-    const api = await startFakeApi([policyResponse({ version: 3, block_all: true, allow_cidrs: [], passthrough_domains: [1] }, 200)])
+    const api = await startFakeApi([policyResponse({ version: 5, block_all: true, allow_cidrs: [], passthrough_domains: [1] }, 200)])
     const client = withApiUrl(api.url, () => new Daytona({ apiKey: 'key' }))
     try {
       await expect(lazySandbox(client, 'sbx').getNetworkPolicy()).rejects.toThrow('desired.passthrough_domains')

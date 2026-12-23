@@ -10606,6 +10606,8 @@ describe('macOS sandboxes and reservations', () => {
     // @ts-expect-error a single PEM string reaches the runtime check too
     await expect(client.createMacos('base-macos', { caCertificates: '-----BEGIN CERTIFICATE-----' })).rejects.toThrow('caCertificates must be an array of PEM strings')
     await expect(client.createMacos('base-macos', { caCertificates: Array(5).fill('pem') })).rejects.toThrow('caCertificates takes at most 4 certificates')
+    // A hole in a sparse array is no certificate.
+    await expect(client.createMacos('base-macos', { caCertificates: new Array<string>(2).fill('pem', 1) })).rejects.toThrow('caCertificates must be an array of PEM strings')
     await expect(client.createMacos('base-macos', { caCertificates: ['x'.repeat(16385)] })).rejects.toThrow('each of caCertificates must be at most 16384 characters')
     expect(post).not.toHaveBeenCalled()
   })

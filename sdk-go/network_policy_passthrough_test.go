@@ -17,7 +17,7 @@ func TestNetworkPolicyPassthroughDomainsAreSent(t *testing.T) {
 		"PUT /sandboxes/sbx/network-policy": policyResponse(t, map[string]any{
 			"desired_revision": 2,
 			"desired": map[string]any{
-				"version": 3, "block_all": true, "allow_cidrs": []string{},
+				"version": 5, "block_all": true, "allow_cidrs": []string{},
 				"allow_domains": []string{"pypi.org", "*.example.com"}, "passthrough_domains": []string{"*.example.com"},
 			},
 		}),
@@ -60,7 +60,7 @@ func TestNetworkPolicyReadsPassthroughDomains(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given
-			desired := map[string]any{"version": 3, "block_all": true, "allow_cidrs": []string{}}
+			desired := map[string]any{"version": 5, "block_all": true, "allow_cidrs": []string{}}
 			if tc.value != nil {
 				desired["passthrough_domains"] = tc.value
 			}

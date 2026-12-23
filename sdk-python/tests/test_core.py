@@ -13816,6 +13816,8 @@ async def test_ca_certificate_fingerprints_are_read_and_a_batch_item_without_the
     assert sandbox.ca_certificate_fingerprints == ()
     await sandbox.refresh_data()
     assert sandbox.ca_certificate_fingerprints == tuple(fingerprints)
+    # Not part of the handle JSON, as the SSH gateway is not: get() reads them again.
+    assert "caCertificateFingerprints" not in sandbox.to_json()
     # A batch-wait item does not carry them: the handle keeps what it read.
     sandbox._adopt_batch_item({"id": "mac", "status": "stopped", "class": "macos"})
     assert sandbox.ca_certificate_fingerprints == tuple(fingerprints)

@@ -19,7 +19,7 @@ _DOMAINS = ["pypi.org", "*.example.com"]
 
 async def test_passthrough_domains_are_sent_on_create_and_update_and_read_back() -> None:
     desired = {
-        "version": 3,
+        "version": 5,
         "block_all": True,
         "allow_cidrs": [],
         "allow_domains": _DOMAINS,
@@ -67,7 +67,7 @@ def test_passthrough_domains_that_are_not_a_list_of_strings_are_refused(value: o
     [({}, ()), ({"passthrough_domains": None}, ()), ({"passthrough_domains": ["a.example"]}, ("a.example",))],
 )
 async def test_passthrough_domains_are_read_as_a_tuple(wire: dict[str, object], expected: tuple[str, ...]) -> None:
-    desired = {"version": 3, "block_all": True, "allow_cidrs": [], **wire}
+    desired = {"version": 5, "block_all": True, "allow_cidrs": [], **wire}
     with FakeApi([_policy_response(desired, status=200)]) as api:
         client = AsyncDaytona(_config_at(api.url, api_key="key"))
         try:
@@ -78,7 +78,7 @@ async def test_passthrough_domains_are_read_as_a_tuple(wire: dict[str, object], 
 
 
 async def test_passthrough_domains_that_are_not_strings_in_a_response_are_refused() -> None:
-    desired = {"version": 3, "block_all": True, "allow_cidrs": [], "passthrough_domains": [1]}
+    desired = {"version": 5, "block_all": True, "allow_cidrs": [], "passthrough_domains": [1]}
     with FakeApi([_policy_response(desired, status=200)]) as api:
         client = AsyncDaytona(_config_at(api.url, api_key="key"))
         try:

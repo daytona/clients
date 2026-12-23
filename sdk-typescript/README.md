@@ -544,8 +544,11 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   throws `BadRequestError` (400) when macOS proxy support is disabled, or
   `ServiceUnavailableError` (503) when the outbound proxy feature is disabled.
   `passthroughDomains` lists entries of `allowDomains` whose HTTPS
-  (TCP 443) connections are relayed without TLS termination: HTTP on them is
-  not inspected and secrets are never substituted on them. Omitted or empty
+  connections are relayed without TLS termination: HTTP on them is not
+  inspected and secrets are never substituted on them. Passthrough routes by
+  the TLS server name alone, so a destination that shares a TLS endpoint with
+  other hosts can be used for domain fronting: treat an entry as an allowance
+  for that server name, not an HTTP host restriction. Omitted or empty
   terminates every allowed domain. The API refuses an entry that is not in
   `allowDomains` or that overlaps an attached secret's allowed domains, and
   answers 503 where no capacity in the region supports it yet. The policy

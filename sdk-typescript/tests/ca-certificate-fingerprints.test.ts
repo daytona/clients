@@ -5,8 +5,6 @@
 
 import { clientAt } from './helpers/client'
 import { startFakeApi } from './networkPolicyTestServer'
-import type { Sandbox } from '../src/v2/Sandbox'
-import type { SandboxDto } from '../src/v2/types'
 
 const DETAIL = {
   id: 'mac', class: 'macos', status: 'running', name: 'mac',
@@ -14,29 +12,34 @@ const DETAIL = {
 }
 const FINGERPRINTS = ['ab'.repeat(32), 'cd'.repeat(32)]
 
-async function withSandbox(bodies: readonly unknown[], run: (sandbox: Sandbox) => Promise<void>): Promise<void> {
-  const api = await startFakeApi(bodies.map((body) => ({ status: 200, body })))
+it('reads the CA certificate fingerprints and keeps them through a batch-wait read that omits them', async () => {
+  const api = await startFakeApi([
+    { status: 200, body: { ...DETAIL, persistent: true, ca_certificate_fingerprints: FINGERPRINTS } },
+    { status: 202, body: {} },
+    // The stop's wait (events off) reads in batches: the item has no fingerprints.
+    { status: 200, body: { ...DETAIL, persistent: true, status: 'stopped' } },
+    { status: 200, body: { ...DETAIL, persistent: true, status: 'stopped' } },
+  ])
   const client = clientAt(api.url)
   try {
-    await run(await client.v2.get('mac'))
-  } finally {
-    await client.close()
-    await api.close()
-  }
-}
-
-it('reads the CA certificate fingerprints and keeps them through a batch item that omits them', async () => {
-  await withSandbox([{ ...DETAIL, ca_certificate_fingerprints: FINGERPRINTS }, DETAIL], async (sandbox) => {
+    const sandbox = await client.v2.get('mac')
     expect(sandbox.caCertificateFingerprints).toEqual(FINGERPRINTS)
     expect(Object.isFrozen(sandbox.caCertificateFingerprints)).toBe(true)
-    // A batch-wait item does not carry them: the handle keeps what it read.
-    // SAFETY: the private adopter is what the batched reads call.
-    ;(sandbox as unknown as { adoptBatchItem(item: SandboxDto): void }).adoptBatchItem({ id: 'mac', class: 'macos', status: 'stopped' })
+    // Not part of the handle JSON, as the SSH gateway is not: get() reads them again.
+    expect(sandbox.toJSON()).not.toHaveProperty('caCertificateFingerprints')
+    await sandbox.stop()
+    expect(api.requests.map((request) => `${request.method} ${request.path.split('?')[0]}`)).toEqual([
+      'GET /sandboxes/mac', 'POST /sandboxes/mac/stop', 'GET /sandboxes/batch-wait',
+    ])
+    expect(sandbox.state).toBe('stopped')
     expect(sandbox.caCertificateFingerprints).toEqual(FINGERPRINTS)
     // A full read that omits them reports none (the API omits an empty list).
     await sandbox.refreshData()
     expect(sandbox.caCertificateFingerprints).toEqual([])
-  })
+  } finally {
+    await client.close()
+    await api.close()
+  }
 })
 
 it('refuses fingerprints that are not strings as a malformed response', async () => {
