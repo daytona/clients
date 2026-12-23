@@ -408,6 +408,29 @@ async def test_a_stop_answered_at_version_0_orders_nothing() -> None:
     assert sandbox._stop_version is None
 
 
+@pytest.mark.parametrize(
+    "item",
+    [
+        {"id": "sbx", "status": "stopped", "version": 9, "start_pending": False, "start_timeout_at": _DEADLINE},
+        {"id": "sbx", "status": "stopped", "version": 9, "start_pending": False},
+        {"id": "sbx", "status": "running", "version": 9, "start_timeout_at": _DEADLINE},
+    ],
+    ids=["not-pending-with-a-deadline", "not-pending-without-one", "started-with-a-deadline"],
+)
+@pytest.mark.parametrize("full_read", [False, True], ids=["batch-item", "plain-read"])
+async def test_a_start_that_no_longer_waits_has_no_deadline(item: dict[str, object], full_read: bool) -> None:
+    api = _Api(None, reads=[_detail(str(item["status"]), **{k: v for k, v in item.items() if k != "status"})])
+    sandbox = _sandbox(api, None, state="stopped")
+    sandbox._update(start_pending=True, start_timeout_at=datetime(2026, 12, 22, tzinfo=timezone.utc))
+
+    if full_read:
+        await sandbox.refresh_data()
+    else:
+        sandbox._adopt_batch_item(item)
+
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+
+
 async def test_a_restart_whose_start_timed_out_raises_queue_timeout() -> None:
     api = _Api({"id": "sbx", "status": "stopping", "version": 20, "start_pending": True})
     hub = _ScriptedHub(_frame("running", 19), _frame("stopped", 25, cause="start_timed_out", **_TIMED_OUT))

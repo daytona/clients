@@ -390,7 +390,9 @@ Reads in `_wait_for_state`:
   `start_timeout_at` follow presence instead: an omitted one keeps the
   handle's, and an explicit null clears it (the API always sends `error`,
   null when no failure is recorded), still under the older-than-wake guard
-  (`_keep_wake_fields`). Rounds are spaced by
+  (`_keep_wake_fields`). An item (or read) that says `start_pending: false`,
+  or is `started`, clears `start_timeout_at` whatever deadline it carries:
+  no start waits. Rounds are spaced by
   the interval lengthened by 0-20% (`_batch_spread`), never shortened; an
   answer that arrives once the next round was due (a held read, its first
   renewal included) also delays that round by the lengthening, counted from

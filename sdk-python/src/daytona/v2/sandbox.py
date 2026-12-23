@@ -1366,7 +1366,9 @@ class AsyncSandbox:
         not null, which replaces the handle's. Any other field it omits, or
         sends as null, keeps the handle's: the API builds batch-wait items
         without the detail extras (labels, the lifecycle policy, spot, the run
-        timestamps, the macOS boot mode and reservation, ...)."""
+        timestamps, the macOS boot mode and reservation, ...). An item that
+        says ``start_pending: false``, or is ``started``, clears the deadline
+        whatever ``start_timeout_at`` it carries."""
         fresh = _sandbox_info_from_wire(detail)
         info = self._info
         updates: Dict[str, object] = {"state": fresh.state, "raw_state": fresh.raw_state}
@@ -1387,6 +1389,8 @@ class AsyncSandbox:
         if fresh.state == "started" and detail.get("start_pending") is None:
             # A running sandbox has no pending start, whether or not the item says so.
             updates["start_pending"] = False
+        if fresh.state == "started" or fresh.start_pending is False:
+            # No start waits: the deadline goes, whatever the item carries.
             updates["start_timeout_at"] = None
         # Timestamps the item carries replace the handle's; a null one keeps it.
         updates["wire_timestamps"] = {**info.wire_timestamps, **fresh.wire_timestamps}
@@ -3267,10 +3271,15 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
     ssh_port = data.get("ssh_gateway_port")
     start_pending = data.get("start_pending")
     version = data.get("version")
+    state = sandbox_state(raw_status)
+    # No start waits (it ended, or the sandbox runs): a deadline sent with it is none.
+    start_timeout_at = (
+        None if start_pending is False or state == "started" else parse_timestamp(data.get("start_timeout_at"))
+    )
     return _SandboxInfo(
         id=sandbox_id,
         name=_wire_text(data.get("name")),
-        state=sandbox_state(raw_status),
+        state=state,
         raw_state=raw_status,
         image=_image_ref(data.get("image")),
         snapshot=_snapshot_ref(data.get("snapshot")),
@@ -3303,7 +3312,7 @@ def _sandbox_info_from_wire(data: Mapping[str, JsonValue]) -> _SandboxInfo:
         error=_wire_text(data.get("error")),
         start_pending=start_pending if isinstance(start_pending, bool) else None,
         raw_last_error=_wire_text(data.get("last_error")) or None,
-        start_timeout_at=parse_timestamp(data.get("start_timeout_at")),
+        start_timeout_at=start_timeout_at,
         version=version if isinstance(version, int) and not isinstance(version, bool) else None,
         # A blank host is no host, as an absent one; port 0 is no port, as the
         # CLI reads it.
