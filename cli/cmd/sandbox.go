@@ -108,12 +108,14 @@ func newSandboxWaitCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			deadline := time.Now().Add(timeout)
 			cache := workload.NewCatalogCache()
 			var resolved workload.ResolvedSandbox
-			err = workload.RetryRead(cmd.Context(), deadline, func(ctx context.Context) error {
-				resolved, err = workload.ResolveSandbox(ctx, home, cache, args[0])
-				return err
+			// Retry pauses spend --timeout; the lookup itself does not, as
+			// before it retried.
+			paused, err := workload.RetryRead(cmd.Context(), time.Now().Add(timeout), func(ctx context.Context) error {
+				var resolveErr error
+				resolved, resolveErr = workload.ResolveSandbox(ctx, home, cache, args[0])
+				return resolveErr
 			})
 			if err != nil {
 				return err
@@ -121,7 +123,7 @@ func newSandboxWaitCommand() *cobra.Command {
 			detail, err := workload.WaitForSandbox(cmd.Context(), resolved.Client, workload.SandboxWaitOptions{
 				ID:      resolved.Detail.Id,
 				Target:  target,
-				Timeout: max(time.Until(deadline), time.Millisecond),
+				Timeout: max(timeout-paused, time.Millisecond),
 			})
 			if err != nil {
 				return err

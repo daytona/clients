@@ -71,7 +71,7 @@ func waitForRebootedSandbox(ctx context.Context, resolved workload.ResolvedSandb
 	defer cancel()
 	var detail api.Raw[gen.Sandbox]
 	path := fmt.Sprintf("/sandboxes/%s", url.PathEscape(resolved.Detail.Id))
-	err = workload.RetryRead(readCtx, deadline, func(ctx context.Context) error {
+	_, err = workload.RetryRead(readCtx, deadline, func(ctx context.Context) error {
 		return resolved.Client.Do(ctx, http.MethodGet, path, nil, nil, &detail)
 	})
 	if err != nil {

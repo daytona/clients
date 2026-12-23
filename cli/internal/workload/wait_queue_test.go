@@ -179,7 +179,7 @@ func TestRetryRead_retriesTransientFailuresWithinTheDeadline(t *testing.T) {
 				reads := 0
 				began := time.Now()
 				// When
-				err := RetryRead(t.Context(), began.Add(tc.deadline), func(ctx context.Context) error {
+				paused, err := RetryRead(t.Context(), began.Add(tc.deadline), func(ctx context.Context) error {
 					reads++
 					if reads <= len(tc.failures) {
 						return tc.failures[reads-1]
@@ -188,6 +188,7 @@ func TestRetryRead_retriesTransientFailuresWithinTheDeadline(t *testing.T) {
 				})
 				// Then it reads again after 1 s, then 2 s, while the deadline allows.
 				require.Equal(t, tc.reads, reads)
+				require.Equal(t, time.Since(began), paused)
 				if tc.err == nil {
 					require.NoError(t, err)
 					require.Equal(t, 3*time.Second, time.Since(began))

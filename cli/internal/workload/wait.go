@@ -114,23 +114,25 @@ func transientReadBackoff(failures int) time.Duration {
 // RetryRead runs read, a read-only lookup, again after each transient failure
 // (api.TransientRead), paced as a wait's reads are, until it succeeds, fails
 // otherwise, or the next attempt would start after deadline. It returns the
-// last failure.
-func RetryRead(ctx context.Context, deadline time.Time, read func(context.Context) error) error {
+// time it paused between attempts and the last failure.
+func RetryRead(ctx context.Context, deadline time.Time, read func(context.Context) error) (time.Duration, error) {
+	var paused time.Duration
 	for failures := 1; ; failures++ {
 		err := read(ctx)
 		if err == nil {
-			return nil
+			return paused, nil
 		}
 		delay, transient := api.TransientRead(err, transientReadBackoff(failures))
 		if !transient || ctx.Err() != nil || time.Until(deadline) <= delay {
-			return err
+			return paused, err
 		}
 		timer := time.NewTimer(delay)
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return err
+			return paused, err
 		case <-timer.C:
+			paused += delay
 		}
 	}
 }
