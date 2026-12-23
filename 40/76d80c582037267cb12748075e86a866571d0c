@@ -1,0 +1,35 @@
+cli/cmd/sandbox_exec_test.go
+  s_8e230f0830a6db::t_c2f152008c4761 20
+  s_8e230f0830a6db::t_c453a9a4dc69b6 290-321
+  s_8e230f0830a6db::t_eaf0b863d60f4b 322
+cli/README.md
+  s_8e230f0830a6db::t_9165685932f263 472-479
+cli/cmd/sandbox_exec.go
+  s_8e230f0830a6db::t_06f311dac1170d 11,19
+  s_8e230f0830a6db::t_b732097ccab8ec 208-212,226-254
+  s_8e230f0830a6db::t_37059155d3e4cb 255
+cli/internal/toolbox/process_stream.go
+  s_8e230f0830a6db::t_24c21aeba37e35 21,91,194,246-250,256,259-285,302,314,317
+  s_8e230f0830a6db::t_00995670cf0c64 188-193,199
+cli/internal/toolbox/process_log_collection_test.go
+  s_8e230f0830a6db::t_85dba01c2feedb 87-90,96,139-141,163-209,211-212,218-226,228-243,246
+  s_8e230f0830a6db::t_d219788e56fd5b 227,244-245
+  s_8e230f0830a6db::t_71f2acc445a5ef 210,213-217
+  s_8e230f0830a6db::t_22d81048f91ed6 86
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "4076d80c582037267cb12748075e86a866571d0c",
+  "prompts": {},
+  "sessions": {
+    "s_8e230f0830a6db": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f2543ffeNnZMuzD4w1NQJr",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
