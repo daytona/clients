@@ -887,6 +887,36 @@ async def test_an_in_place_restart_takes_no_read_older_than_one_the_handle_took(
 
 
 @pytest.mark.anyio
+async def test_an_in_place_restart_runs_out_with_its_latest_probe_failure(api_url: str) -> None:
+    # Given a probe that fails in transit, then probes the toolbox refuses
+    # while the reads stay from before the restart.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    probes = [_proxy_error(502, "BAD_GATEWAY")]
+
+    def probe(_request: httpx.Request) -> httpx.Response:
+        return probes.pop(0) if probes else _proxy_error(409, "SANDBOX_NOT_RUNNING")
+
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json={**_IN_PLACE, "version": 4})
+            )
+            respx.get(f"{api_url}/sandboxes/sbx").mock(
+                return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 2})
+            )
+            respx.get(f"{_TOOLBOX_URL}/version").mock(side_effect=probe)
+
+            with pytest.raises(RequestTimeoutError) as exc:
+                await sandbox.restart(timeout=1.5)
+
+        # Then the timeout's cause is the latest failure, not the older one.
+        assert isinstance(exc.value.__cause__, SandboxNotRunningError)
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
 async def test_an_in_place_restart_whose_reads_stay_stale_runs_out_with_the_probes_error(api_url: str) -> None:
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")

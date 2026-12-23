@@ -2389,8 +2389,9 @@ class AsyncSandbox:
         ``fence`` (the restart's version) or than the highest version the
         handle took (``_seen_version``) answers nothing and is not taken: the
         toolbox is probed again at the usual pace within the deadline, and a
-        timeout carries the probe's error as its cause."""
-        stale: Optional[DaytonaError] = None
+        timeout carries the latest probe's error as its cause."""
+        # The latest probe failure, transient or answered by a stale read.
+        last: Optional[DaytonaError] = None
         if self._toolbox is None:
             await self._refresh_data_within(deadline=deadline)
         toolbox = self._require_toolbox()
@@ -2398,7 +2399,7 @@ class AsyncSandbox:
         while True:
             probe_started = _clock.monotonic()
             if deadline is not None and probe_started >= deadline:
-                raise _wait_timed_out() from (retry.last_error or stale)
+                raise _wait_timed_out() from last
             probe_timeout = (
                 _RESTART_PROBE_TIMEOUT_S
                 if deadline is None
@@ -2410,7 +2411,7 @@ class AsyncSandbox:
             except (SandboxNotRunningError, SandboxStartFailedError) as error:
                 floor = max(fence or 0, self._seen_version or 0)
                 if not await self._refresh_data_within(deadline=deadline, fence=floor or None):
-                    stale = error
+                    last = error
                     pause = probe_started + _RESTART_PROBE_INTERVAL_S - _clock.monotonic()
                     if deadline is not None:
                         pause = min(pause, deadline - _clock.monotonic())
@@ -2435,6 +2436,7 @@ class AsyncSandbox:
                     raise _wait_timed_out() from error
                 if not retry.note(error):
                     raise
+                last = error
             await retry.pause(deadline, not_before=probe_started + _RESTART_PROBE_INTERVAL_S)
 
     async def fork(
