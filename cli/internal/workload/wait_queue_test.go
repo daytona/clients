@@ -21,9 +21,14 @@ import (
 )
 
 func TestParseWake_needsAnIntegerVersion(t *testing.T) {
-	for _, body := range []string{``, `{}`, `{"version":null}`, `{"version":"5"}`, `{"version":5.5}`, `not json`} {
+	for _, body := range []string{
+		``, `{}`, `{"version":null}`, `{"version":"5"}`, `{"version":5.5}`, `{"version":-1}`, `not json`,
+	} {
 		require.Nil(t, ParseWake("start", []byte(body)), body)
 	}
+	zero := ParseWake("start", []byte(`{"version":0}`))
+	require.NotNil(t, zero)
+	require.Equal(t, int64(0), zero.Fence)
 
 	wake := ParseWake("resume", []byte(`{"version":5,"start_pending":true,"start_timeout_at":"2026-12-23T00:00:00Z"}`))
 
