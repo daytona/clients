@@ -230,7 +230,10 @@ Reads in `_wait_for_state`:
 - A wait decided by a target event makes no further request, except
   a macOS sandbox coming up that reaches `started` (the last bullet)
   (`_on_observed` takes the frame's state and error message verbatim, so
-  a frame without one clears the handle's; only `_observe_destroyed`, for a
+  a frame without one clears the handle's; its `start_pending` and
+  `last_error` apply each only when the frame sent it, an explicit null
+  `last_error` clearing the handle's (`WaitOutcome.last_error_sent`, kept
+  with the held frame), and a `started` frame leaves no pending start; only `_observe_destroyed`, for a
   404 during a delete, keeps a message held with `destroyed` through
   `_kept_error`; `spot_evicted_at`, the lifecycle-policy deadlines and the
   activity clock stay as of the last read).

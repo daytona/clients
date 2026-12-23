@@ -651,6 +651,9 @@ class WaitOutcome:
     # report (:func:`_with_report_wake`): its ``last_error``, ``None``
     # included, is the report's.
     wake_from_report: bool = False
+    # Whether a frame sent ``last_error`` (an explicit null included): each
+    # wake field applies only when the frame sent it.
+    last_error_sent: bool = False
 
 
 #: What a wait's batched read holds for: the query key (``wait`` or
@@ -873,9 +876,10 @@ class _SocketState:
     raw_states: Dict[str, str] = field(default_factory=dict)
     # The error message the latest frame carried, per id; absent when it carried none.
     reasons: Dict[str, str] = field(default_factory=dict)
-    # The latest frame's ``start_pending``, ``last_error`` and ``cause``, per
-    # id; absent when it carried none of them.
-    wake_fields: Dict[str, Tuple[Optional[bool], Optional[str], Optional[str]]] = field(default_factory=dict)
+    # The latest frame's ``start_pending``, ``last_error``, ``cause`` and
+    # whether it sent ``last_error`` (an explicit null included), per id;
+    # absent when it carried none of them.
+    wake_fields: Dict[str, Tuple[Optional[bool], Optional[str], Optional[str], bool]] = field(default_factory=dict)
     # Set when a waiter registers; the socket loop sleeps on it while it has
     # nothing to subscribe instead of polling.
     wake: asyncio.Event = field(default_factory=asyncio.Event)
@@ -1761,7 +1765,9 @@ class WaitHub:
     @staticmethod
     def _held_outcome(sock: _SocketState, sandbox_id: str) -> WaitOutcome:
         """The observation the socket holds for ``sandbox_id``: its latest frame."""
-        start_pending, last_error, cause = sock.wake_fields.get(sandbox_id, (None, None, None))
+        start_pending, last_error, cause, last_error_sent = sock.wake_fields.get(
+            sandbox_id, (None, None, None, False)
+        )
         return WaitOutcome(
             sock.states[sandbox_id],
             sock.raw_states.get(sandbox_id, ""),
@@ -1770,6 +1776,7 @@ class WaitHub:
             start_pending=start_pending,
             last_error=last_error,
             cause=cause,
+            last_error_sent=last_error_sent,
         )
 
     def _finish_waiter(self, waiter: _Waiter) -> None:
@@ -3004,8 +3011,13 @@ class WaitHub:
                     sock.reasons[sid] = reason
                 _, start_pending, last_error = _wake_fields(frame)
                 cause = frame.get("cause") if ftype == "event" else None
-                wake = (start_pending, last_error, cause if isinstance(cause, str) and cause else None)
-                if wake == (None, None, None):
+                wake = (
+                    start_pending,
+                    last_error,
+                    cause if isinstance(cause, str) and cause else None,
+                    "last_error" in frame,
+                )
+                if wake == (None, None, None, False):
                     sock.wake_fields.pop(sid, None)
                 else:
                     sock.wake_fields[sid] = wake
@@ -3020,6 +3032,7 @@ class WaitHub:
                         start_pending=wake[0],
                         last_error=wake[1],
                         cause=wake[2],
+                        last_error_sent=wake[3],
                     ),
                     answered=answered,
                     version=version,

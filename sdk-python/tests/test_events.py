@@ -3542,6 +3542,35 @@ class TestWakeFence:
             ("stopped", 12, False, "QUEUE_TIMEOUT")
         ]
 
+    async def test_a_frame_says_whether_it_sent_last_error(self) -> None:
+        # Given frames that send `last_error: null`, then omit it.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        observed: List[WaitOutcome] = []
+        held: List[WaitOutcome] = []
+        with respx.mock:
+            ticket_mock("region-a")
+            ws = fc.prepare()
+            task = asyncio.create_task(
+                hub.wait("abc-region-a", _started_predicate(), timeout=10, on_observed=observed.append)
+            )
+            await drain()
+            for frame in [
+                {"type": "event", "id": "abc-region-a", "status": "stopped", "version": 6, "last_error": None},
+                {"type": "event", "id": "abc-region-a", "status": "stopped", "version": 7, "start_pending": True},
+            ]:
+                ws.inject(frame)
+                await drain()
+                (sock,) = hub._sockets.values()
+                held.append(hub._held_outcome(sock, "abc-region-a"))
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
+        # Then, live and held, the first says it sent last_error (null), the
+        # second does not.
+        expected = [(6, None, True), (7, None, False)]
+        assert [(o.version, o.last_error, o.last_error_sent) for o in observed] == expected
+        assert [(o.version, o.last_error, o.last_error_sent) for o in held] == expected
+
     async def test_a_newer_read_that_settles_the_wake_at_the_other_resting_state_decides(self) -> None:
         # Given a timeout reported `stopped` at version 12, and a read that
         # shows the wake settled `paused` at version 13.

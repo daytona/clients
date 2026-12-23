@@ -807,6 +807,28 @@ async def test_a_polled_restart_ignores_the_running_before_it() -> None:
 
 
 @pytest.mark.parametrize(
+    ("fields", "last_error"),
+    [
+        ({"last_error_sent": True}, None),
+        ({"start_pending": False}, "QUEUE_TIMEOUT"),
+        ({}, "QUEUE_TIMEOUT"),
+    ],
+    ids=["null-last-error-only", "start-pending-only", "neither"],
+)
+async def test_a_frame_applies_only_the_wake_fields_it_sent(fields: dict[str, object], last_error: Optional[str]) -> None:
+    # Given a handle whose start timed out in the queue, and a running frame
+    # that sends only some of the wake fields.
+    sandbox = _sandbox(_Api(None), _ScriptedHub(_frame("running", 7, **fields)))
+    sandbox._update(start_pending=True, raw_last_error="QUEUE_TIMEOUT")
+
+    await sandbox.wait(until="started", timeout=30)
+
+    # Then an explicit null last_error clears the handle's, an omitted one
+    # keeps it, and a running sandbox has no pending start either way.
+    assert (sandbox.start_pending, sandbox.raw_last_error) == (False, last_error)
+
+
+@pytest.mark.parametrize(
     "fields",
     [{}, {"start_pending": True}, {"start_pending": True, "last_error": "QUEUE_TIMEOUT"}],
     ids=["no-fields", "pending", "pending-with-error"],
