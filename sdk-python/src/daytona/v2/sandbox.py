@@ -453,16 +453,18 @@ class AsyncSandbox:
         """Undo what an observation at ``version`` did to the wake fields when
         it is older than the latest wake or stop the handle accepted (a frame
         or read from before it): the newer wake's fields, or the stop's clear,
-        stand. One it keeps that shows a pending start records its version
-        (``_pending_version``)."""
+        stand. An observation without a version cannot be ordered against
+        them, so it is undone too while one is known (a server that sends no
+        versions accepts none, and nothing is undone). One it keeps that shows
+        a pending start records its version (``_pending_version``)."""
         accepted = [v for v in (self._wake_version, self._stop_version) if v is not None]
-        if accepted and version is not None and version < max(accepted):
+        if accepted and (version is None or version < max(accepted)):
             self._info = dataclasses.replace(
                 self._info,
                 start_pending=before.start_pending,
                 start_timeout_at=before.start_timeout_at,
                 raw_last_error=before.raw_last_error,
-                version=max(before.version or 0, version),
+                version=before.version if version is None else max(before.version or 0, version),
             )
             return
         if version is not None and self._info.start_pending is True:

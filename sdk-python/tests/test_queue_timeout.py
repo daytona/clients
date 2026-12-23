@@ -1323,6 +1323,44 @@ async def test_a_pending_start_seen_before_the_stop_is_cleared() -> None:
     assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
 
 
+async def test_a_read_without_a_version_keeps_an_accepted_wakes_fields() -> None:
+    # Given a wake accepted at version 7, still waiting for capacity.
+    api = _Api(None, reads=[_detail("stopped", start_pending=False, last_error="QUEUE_TIMEOUT")])
+    sandbox = _sandbox(api, None, state="stopped")
+    deadline = datetime(2026, 12, 22, tzinfo=timezone.utc)
+    sandbox._adopt_wake(_WakeAccepted(version=7, start_timeout_at=deadline, start_pending=True))
+
+    # When a refresh without a version says the start is over.
+    await sandbox.refresh_data()
+
+    # Then it cannot be placed after the wake: the wake's fields stand.
+    assert (sandbox.start_pending, sandbox.start_timeout_at, sandbox.raw_last_error) == (True, deadline, None)
+    assert sandbox._info.version == 7
+
+
+async def test_a_read_without_a_version_keeps_an_accepted_stops_clear() -> None:
+    hub = _StopThenWakeHub(_frame("stopped", 6))
+    hub.release.set()
+    api = _StopThenWakeApi(6)
+    api.reads = [_detail("stopped", start_pending=True, start_timeout_at=_DEADLINE)]
+    sandbox = _sandbox(api, hub, state="started")
+    await sandbox.stop(timeout=30)
+
+    await sandbox.refresh_data()
+
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+
+
+async def test_without_versions_anywhere_a_read_still_replaces_the_wake_fields() -> None:
+    api = _Api(None, reads=[_detail("stopped", start_pending=True, start_timeout_at=_DEADLINE)])
+    sandbox = _sandbox(api, None, state="stopped")
+
+    await sandbox.refresh_data()
+
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+
+
 async def test_a_late_answer_to_an_older_wake_keeps_the_newer_wakes_fields() -> None:
     # Given a resume accepted at version 7 whose answer arrived first, then the
     # late answer to a start the server accepted at version 5.

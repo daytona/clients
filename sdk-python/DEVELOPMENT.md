@@ -170,7 +170,10 @@ and the newer wake's fields stand. A frame or read older than the latest wake or
 stop the handle accepted (the higher of `_wake_version` and `_stop_version`)
 never overwrites its wake fields (`_keep_wake_fields`, after `_adopt_read`,
 `_adopt_batch_item` and the wait's frames), whether or not the wait taking it
-is fenced: the newer wake's fields, or the stop's clear, stand.
+is fenced: the newer wake's fields, or the stop's clear, stand. Nor does one
+without a version while either is known: it cannot be ordered against them (a
+server that sends no versions accepts no wake or stop at one, so its
+observations still replace the fields).
 
 All lifecycle methods take `timeout=` in seconds (default 60, `0` unbounded).
 The v2 client's methods delegate to the handle, including when given an id.
