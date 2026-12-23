@@ -1310,6 +1310,26 @@ async def test_a_pending_start_a_refresh_saw_after_the_stop_stays_pending(
     assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
 
 
+async def test_a_batch_item_without_start_pending_does_not_mark_a_later_pending_start() -> None:
+    # Given a start seen pending at version 5, then a batch item at version 7
+    # that omits start_pending (the handle keeps its own, but the item said
+    # nothing about it).
+    hub = _StopThenWakeHub(_frame("stopped", 8))
+    hub.release.set()
+    api = _StopThenWakeApi(6)
+    api.reads = [_detail("stopped", version=5, start_pending=True, start_timeout_at=_DEADLINE)]
+    sandbox = _sandbox(api, hub, state="stopped")
+    await sandbox.refresh_data()
+    sandbox._adopt_batch_item({"id": "sbx", "status": "stopped", "version": 7})
+    assert sandbox.start_pending is True
+
+    # When a stop is accepted at version 6.
+    await sandbox.stop(timeout=30)
+
+    # Then it cancels that start: only version 5 said it was pending.
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+
+
 async def test_a_pending_start_seen_before_the_stop_is_cleared() -> None:
     hub = _StopThenWakeHub(_frame("stopped", 6))
     hub.release.set()

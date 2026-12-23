@@ -449,14 +449,16 @@ class AsyncSandbox:
             info = dataclasses.replace(info, persistent=persistent)
         self._info = info
 
-    def _keep_wake_fields(self, before: _SandboxInfo, version: Optional[int]) -> None:
+    def _keep_wake_fields(self, before: _SandboxInfo, version: Optional[int], *, says_pending: bool) -> None:
         """Undo what an observation at ``version`` did to the wake fields when
         it is older than the latest wake or stop the handle accepted (a frame
         or read from before it): the newer wake's fields, or the stop's clear,
         stand. An observation without a version cannot be ordered against
         them, so it is undone too while one is known (a server that sends no
-        versions accepts none, and nothing is undone). One it keeps that shows
-        a pending start records its version (``_pending_version``)."""
+        versions accepts none, and nothing is undone). One it keeps that itself
+        says a start is pending (``says_pending``, not a pending start the
+        handle kept because the observation omitted the field) records its
+        version (``_pending_version``)."""
         accepted = [v for v in (self._wake_version, self._stop_version) if v is not None]
         if accepted and (version is None or version < max(accepted)):
             self._info = dataclasses.replace(
@@ -467,7 +469,7 @@ class AsyncSandbox:
                 version=before.version if version is None else max(before.version or 0, version),
             )
             return
-        if version is not None and self._info.start_pending is True:
+        if version is not None and says_pending:
             self._pending_version = max(version, self._pending_version or 0)
 
     def _is_macos(self) -> bool:
@@ -1353,7 +1355,7 @@ class AsyncSandbox:
             kvm=fresh.kvm if fresh.kvm is not None else self.kvm,
             forked_from=fresh.forked_from or self.forked_from,
         )
-        self._keep_wake_fields(before, fresh._info.version)
+        self._keep_wake_fields(before, fresh._info.version, says_pending=fresh._info.start_pending is True)
         return fresh
 
     def _adopt_batch_item(self, detail: JsonObject) -> Optional[AsyncSandbox]:
@@ -1389,7 +1391,7 @@ class AsyncSandbox:
         # Timestamps the item carries replace the handle's; a null one keeps it.
         updates["wire_timestamps"] = {**info.wire_timestamps, **fresh.wire_timestamps}
         self._info = dataclasses.replace(info, **updates)  # type: ignore[arg-type]
-        self._keep_wake_fields(info, fresh.version)
+        self._keep_wake_fields(info, fresh.version, says_pending=detail.get("start_pending") is True)
         # Batch items carry no toolbox proxy URL today; one that does is
         # validated and adopted as a full read's is (the caller rebinds the
         # handle to it, ``_adopt_toolbox_endpoint``).
@@ -1564,7 +1566,7 @@ class AsyncSandbox:
                     self._update(start_pending=False)
             if self._info.start_pending is False:
                 self._update(start_timeout_at=None)
-            self._keep_wake_fields(before, outcome.version)
+            self._keep_wake_fields(before, outcome.version, says_pending=outcome.start_pending is True)
 
         def _read_query() -> Optional[tuple[str, str]]:
             if wait_target is None:
