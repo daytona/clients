@@ -507,11 +507,17 @@ export class DockerIgnore {
    * the resolved context root, so a path that reaches a file through a linked directory gets the
    * name the file has in the context. The last element is not resolved: a link is named by itself.
    */
-  relative(path: string, fs?: Pick<DockerIgnoreFs, 'realpathSync'>): string | undefined {
+  relative(path: string, fs?: Pick<DockerIgnoreFs, 'realpathSync' | 'lstatSync' | 'readdirSync'>): string | undefined {
     const absolute = pathe.resolve(path)
     if (!fs) return relativeTo(absolute, this.contextRoot)
     if (absolute === this.contextRoot) return '.'
-    return relativeTo(pathe.join(realPath(fs, pathe.dirname(absolute)), pathe.basename(absolute)), this.realContextRoot)
+
+    if (absolute === this.contextRoot) return '.'
+    return relativeTo(
+      pathe.join(realPath(fs, pathe.dirname(absolute)), pathe.basename(absolute)),
+      this.realContextRoot,
+      fs,
+    )
   }
 
   /**
@@ -519,8 +525,8 @@ export class DockerIgnore {
    * it is written with. A source is left out when the rules exclude either name, since Docker sends
    * it under neither. Empty when `path` lies outside the context.
    */
-  relatives(fs: Pick<DockerIgnoreFs, 'realpathSync'>, path: string): string[] {
-    const names = [this.relative(path, fs), this.relative(path)]
+  relatives(fs: Pick<DockerIgnoreFs, 'realpathSync' | 'lstatSync' | 'readdirSync'>, path: string): string[] {
+    const names = [this.relative(path, fs), relativeTo(pathe.resolve(path), this.contextRoot, fs)]
     return [...new Set(names.filter((name): name is string => name !== undefined))]
   }
 
@@ -572,10 +578,50 @@ export class DockerIgnore {
   }
 }
 
-function relativeTo(absolute: string, root: string): string | undefined {
+function relativeTo(
+  absolute: string,
+  root: string,
+  fs?: Pick<DockerIgnoreFs, 'lstatSync' | 'readdirSync'>,
+): string | undefined {
   const relative = pathe.relative(root, absolute)
   if (pathe.isAbsolute(relative) || relative === '..' || relative.startsWith('../')) return undefined
-  return relative || '.'
+  if (!relative) return '.'
+  return fs ? onDiskRelative(fs, root, relative) : relative
+}
+
+/**
+ * Spell each element of `relative` as its directory lists it. On a case-insensitive file system a
+ * path written in another case opens the same file, and the rules must see the name Docker's walk
+ * would. An element that does not exist is left as written.
+ */
+function onDiskRelative(fs: Pick<DockerIgnoreFs, 'lstatSync' | 'readdirSync'>, root: string, relative: string): string {
+  const parts = relative.split('/')
+  let current = root
+  parts.forEach((part, index) => {
+    parts[index] = listedName(fs, current, part)
+    current = pathe.join(current, parts[index])
+  })
+  return parts.join('/')
+}
+
+/**
+ * The name `directory` lists for its entry `name`, which differs only in a directory that treats
+ * another case of `name` as the same file.
+ */
+function listedName(fs: Pick<DockerIgnoreFs, 'lstatSync' | 'readdirSync'>, directory: string, name: string): string {
+  const swapped = [...name].map((c) => (c === c.toUpperCase() ? c.toLowerCase() : c.toUpperCase())).join('')
+  if (swapped === name) return name
+  try {
+    const info = fs.lstatSync(pathe.join(directory, name), { bigint: true })
+    const other = fs.lstatSync(pathe.join(directory, swapped), { bigint: true })
+    if (!info || !other || info.ino !== other.ino || info.dev !== other.dev) return name
+    const entries = fs.readdirSync(directory)
+    if (entries.includes(name)) return name
+    const folded = name.toLowerCase()
+    return entries.find((entry) => entry.toLowerCase() === folded) ?? name
+  } catch {
+    return name
+  }
 }
 
 function realPath(fs: Pick<DockerIgnoreFs, 'realpathSync'>, path: string): string {

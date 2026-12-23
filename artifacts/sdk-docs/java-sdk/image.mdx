@@ -58,8 +58,8 @@ instructions are uploaded to Daytona object storage when the image is used to cr
 snapshot or a Sandbox. Like Docker, files excluded by `<Dockerfile name>.dockerignore`
 next to the Dockerfile, or else by `.dockerignore` in the context, are not uploaded. A
 `COPY` source reached through a linked directory is matched by the path it resolves to in
-the context as well, and left out silently when excluded, as a directory's excluded entries
-are.
+the context as well. When the rules exclude it, it is left out without an error, just as
+excluded entries of a directory are left out.
 
 A `COPY` source outside the Dockerfile's directory, such as `../shared` or an
 absolute path, is read and uploaded as well. Use `#fromDockerfile(String, boolean)` with

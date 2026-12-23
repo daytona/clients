@@ -542,7 +542,40 @@ def _relative_to(absolute: str, root: str) -> str | None:
     relative = relative.replace(os.sep, "/")
     if relative == ".." or relative.startswith("../"):
         return None
-    return relative
+    return _on_disk_relative(root, relative)
+
+
+def _on_disk_relative(root: str, relative: str) -> str:
+    """Spell each element of ``relative`` as its directory lists it.
+
+    On a case-insensitive file system a path written in another case opens the same file, and the
+    rules must see the name Docker's walk would. An element that does not exist is left as written.
+    """
+    if relative == ".":
+        return relative
+    parts = relative.split("/")
+    current = root
+    for index, part in enumerate(parts):
+        parts[index] = _listed_name(current, part)
+        current = os.path.join(current, parts[index])
+    return "/".join(parts)
+
+
+def _listed_name(directory: str, name: str) -> str:
+    """The name ``directory`` lists for its entry ``name``, which differs only in a directory that
+    treats another case of ``name`` as the same file."""
+    swapped = name.swapcase()
+    if swapped == name:
+        return name
+    try:
+        if not os.path.samestat(os.lstat(os.path.join(directory, name)), os.lstat(os.path.join(directory, swapped))):
+            return name
+        entries = os.listdir(directory)
+    except OSError:
+        return name
+    if name in entries:
+        return name
+    return next((entry for entry in entries if entry.casefold() == name.casefold()), name)
 
 
 # The context-relative name of an entry and, per pattern, whether it matched the entry's parent

@@ -156,7 +156,7 @@ func ensureWithinBuildContext(realRoot, candidate string) error {
 	if _, err := os.Lstat(candidate); err != nil {
 		return nil
 	}
-	resolved, err := filepath.EvalSymlinks(candidate)
+	resolved, err := realPath(candidate)
 	if err != nil {
 		// A symlink whose target is missing still leaves the context.
 		return errors.NewDaytonaError(fmt.Sprintf("forbidden path outside the build context: %s", candidate), 0, nil)

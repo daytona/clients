@@ -264,10 +264,47 @@ module Daytona
       def self.relative_to(absolute, root)
         relative = Pathname.new(absolute).relative_path_from(Pathname.new(root)).to_s
         relative = relative.tr(File::ALT_SEPARATOR, '/') if File::ALT_SEPARATOR
-        relative == '..' || relative.start_with?('../') ? nil : relative
+        relative == '..' || relative.start_with?('../') ? nil : on_disk_relative(root, relative)
       rescue ArgumentError
         # A different drive on Windows
         nil
+      end
+
+      # Spells each element of `relative` as its directory lists it. On a case-insensitive file
+      # system a path written in another case opens the same file, and the rules must see the name
+      # Docker's walk would. An element that does not exist is left as written.
+      #
+      # @param root [String]
+      # @param relative [String]
+      # @return [String]
+      def self.on_disk_relative(root, relative)
+        return relative if relative == '.'
+
+        current = root
+        relative.split('/').map do |part|
+          listed = listed_name(current, part)
+          current = File.join(current, listed)
+          listed
+        end.join('/')
+      end
+
+      # The name `directory` lists for its entry `name`, which differs only in a directory that
+      # treats another case of `name` as the same file
+      #
+      # @param directory [String]
+      # @param name [String]
+      # @return [String]
+      def self.listed_name(directory, name)
+        swapped = name.swapcase
+        return name if swapped == name
+        return name unless File.identical?(File.join(directory, name), File.join(directory, swapped))
+
+        entries = Dir.children(directory)
+        return name if entries.include?(name)
+
+        entries.find { |entry| entry.casecmp?(name) } || name
+      rescue SystemCallError
+        name
       end
 
       # Matches a context-relative path the way BuildKit does while it walks the context.
@@ -329,7 +366,7 @@ module Daytona
       # @param source_path [String] The file or directory to archive
       # @param name [String] The name of the source in the archive
       # @return [Array<Array(String, String)>]
-      def context_entries(source_path, name = File.basename(File.expand_path(source_path))) # rubocop:disable Metrics/MethodLength
+      def context_entries(source_path, name = File.basename(File.expand_path(source_path))) # rubocop:disable Metrics/AbcSize, Metrics/MethodLength
         source_path = File.expand_path(source_path)
         views = []
         relatives(source_path).each do |relative|

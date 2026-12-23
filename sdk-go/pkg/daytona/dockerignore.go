@@ -15,6 +15,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/daytona/clients/sdk-go/pkg/errors"
 )
@@ -245,7 +246,7 @@ func loadDockerignore(dockerignorePath string) (*dockerIgnore, error) {
 	}
 
 	contextRoot := filepath.Dir(absolute)
-	realContextRoot, err := filepath.EvalSymlinks(contextRoot)
+	realContextRoot, err := realPath(contextRoot)
 	if err != nil {
 		realContextRoot = contextRoot
 	}
@@ -280,7 +281,7 @@ func (d *dockerIgnore) relative(localPath string) (string, bool) {
 		return ".", true
 	}
 	parent := filepath.Dir(absolute)
-	if realParent, err := filepath.EvalSymlinks(parent); err == nil {
+	if realParent, err := realPath(parent); err == nil {
 		parent = realParent
 	}
 	return relativeTo(filepath.Join(parent, filepath.Base(absolute)), d.realContextRoot)
@@ -311,7 +312,59 @@ func relativeTo(absolute, root string) (string, bool) {
 	if relative == ".." || strings.HasPrefix(relative, "../") {
 		return "", false
 	}
-	return relative, true
+	return onDiskRelative(root, relative), true
+}
+
+// onDiskRelative spells each element of a path relative to root as its directory lists it. On a
+// case-insensitive filesystem a path written in another case opens the same file, and the rules
+// must see the name Docker's walk would. An element that does not exist is left as written.
+func onDiskRelative(root, relative string) string {
+	if relative == "." {
+		return relative
+	}
+	parts := strings.Split(relative, "/")
+	current := root
+	for i, part := range parts {
+		parts[i] = listedName(current, part)
+		current = filepath.Join(current, parts[i])
+	}
+	return strings.Join(parts, "/")
+}
+
+// listedName returns the name dir lists for its entry name, which differs only in a directory
+// that treats another case of name as the same file.
+func listedName(dir, name string) string {
+	swapped := strings.Map(func(r rune) rune {
+		if unicode.IsUpper(r) {
+			return unicode.ToLower(r)
+		}
+		return unicode.ToUpper(r)
+	}, name)
+	if swapped == name {
+		return name
+	}
+	info, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil {
+		return name
+	}
+	if other, err := os.Lstat(filepath.Join(dir, swapped)); err != nil || !os.SameFile(info, other) {
+		return name
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return name
+	}
+	for _, entry := range entries {
+		if entry.Name() == name {
+			return name
+		}
+	}
+	for _, entry := range entries {
+		if strings.EqualFold(entry.Name(), name) {
+			return entry.Name()
+		}
+	}
+	return name
 }
 
 // match matches a context-relative path the way BuildKit does while it walks the context.

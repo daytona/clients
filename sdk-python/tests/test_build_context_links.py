@@ -181,7 +181,7 @@ def test_direct_copy_of_an_excluded_path_archives_nothing(tmp_path: Path, source
     context = _issue_tree(tmp_path)
 
     for built in _build_source(context, source, strict):
-        assert built.leaked() == []
+        assert not built.members
 
 
 @pytest.mark.parametrize("strict", [False, True])
@@ -235,8 +235,10 @@ def test_glob_below_a_directory_linked_to_the_root(
         assert built.leaked() == [], case
         if case in ("G3", "G4"):
             assert [name for name, member in built.members.items() if member.issym()], case
-        if case == "G1":
+        if case in ("G1", "G2"):
             assert "kept app" in built.contents.values()
+        if case == "G0":
+            assert "kept logo" in built.contents.values()
 
 
 def test_relative_keeps_a_context_reached_through_a_link(tmp_path: Path) -> None:
@@ -253,3 +255,36 @@ def test_relative_keeps_a_context_reached_through_a_link(tmp_path: Path) -> None
     assert dockerignore.relative(str(linked)) == "."
     assert dockerignore.relative(str(linked / ".env")) == ".env"
     assert dockerignore.relative(os.path.join(str(linked), "alias", "..", ".env")) == ".env"
+
+
+def _case_insensitive_dir(tmp_path: Path) -> Path:
+    """A directory whose entries are found in any case: the temp directory on macOS and Windows,
+    or one under CASE_INSENSITIVE_TEST_DIR (for example a tmpfs mounted with casefold)."""
+    candidates = [tmp_path]
+    base = os.environ.get("CASE_INSENSITIVE_TEST_DIR")
+    if base:
+        scratch = Path(base) / f"py-{tmp_path.name}"
+        scratch.mkdir(exist_ok=True)
+        candidates.insert(0, scratch)
+    for candidate in candidates:
+        probe = candidate / "probe"
+        probe.write_text("", encoding="utf-8")
+        found = (candidate / "PROBE").exists()
+        probe.unlink()
+        if found:
+            return candidate
+    pytest.skip("no case-insensitive directory available")
+
+
+@pytest.mark.parametrize("strict", [False, True])
+@pytest.mark.parametrize("source", [".ENV", "SECRETS/token.txt", "SECRETS", "Secrets/Token.txt"])
+def test_source_written_in_another_case_is_matched_by_its_on_disk_name(
+    tmp_path: Path, source: str, strict: bool
+) -> None:
+    context = _case_insensitive_dir(tmp_path) / "ctx"
+    _write(context / ".dockerignore", ".env\nsecrets/\n")
+    _write(context / ".env", f"{_MARKER} env")
+    _write(context / "secrets" / "token.txt", f"{_MARKER} token")
+
+    for built in _build_source(context, source, strict):
+        assert not built.members

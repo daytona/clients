@@ -1250,7 +1250,7 @@ func FromDockerfilePath(path string, opts ...func(*options.FromDockerfilePath)) 
 
 FromDockerfilePath creates an Image from the Dockerfile at path.
 
-Unlike [FromDockerfile](<#FromDockerfile>), which takes Dockerfile text, this reads the file and uploads the sources of its COPY instructions as the build context. The Dockerfile's directory is the build context. Like Docker, files excluded by "\<Dockerfile name\>.dockerignore" next to the Dockerfile, or else by ".dockerignore" in the context, are not uploaded. A COPY source reached through a linked directory is matched by the path it resolves to in the context as well, and left out silently when excluded, as a directory's excluded entries are.
+Unlike [FromDockerfile](<#FromDockerfile>), which takes Dockerfile text, this reads the file and uploads the sources of its COPY instructions as the build context. The Dockerfile's directory is the build context. Like Docker, files excluded by "\<Dockerfile name\>.dockerignore" next to the Dockerfile, or else by ".dockerignore" in the context, are not uploaded. A COPY source reached through a linked directory is matched by the path it resolves to in the context as well. When the rules exclude it, it is left out without an error, just as excluded entries of a directory are left out.
 
 Optional parameters can be configured using functional options:
 

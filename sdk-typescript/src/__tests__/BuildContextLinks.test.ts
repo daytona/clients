@@ -235,7 +235,7 @@ describeWithLinks('build context sources reached through linked directories', ()
       async (source) => {
         const context = issueTree()
 
-        for (const built of await buildSource(context, source, strict)) expect(leaked(built)).toEqual([])
+        for (const built of await buildSource(context, source, strict)) expect(built.members).toEqual({})
       },
     )
 
@@ -264,7 +264,8 @@ describeWithLinks('build context sources reached through linked directories', ()
       for (const built of await buildSource(context, source as string, strict)) {
         expect(leaked(built)).toEqual([])
         if (caseName === 'G3' || caseName === 'G4') expect(links(built)).not.toEqual([])
-        if (caseName === 'G1') expect(contents(built)).toContain('kept app')
+        if (caseName === 'G1' || caseName === 'G2') expect(contents(built)).toContain('kept app')
+        if (caseName === 'G0') expect(contents(built)).toContain('kept logo')
       }
     })
   })
@@ -287,6 +288,39 @@ describeWithLinks('build context sources reached through linked directories', ()
       }
       for (const built of await buildSource(context, 'packages/app/index.js', false)) {
         expect(contents(built)).toEqual(['kept index'])
+      }
+    },
+  )
+
+  // A directory whose entries are found in any case: the temp directory on macOS and Windows, or one
+  // under CASE_INSENSITIVE_TEST_DIR (for example a tmpfs mounted with casefold)
+  const caseInsensitiveDir = (): string | undefined => {
+    const candidates = [tempDir]
+    const base = process.env.CASE_INSENSITIVE_TEST_DIR
+    if (base) candidates.unshift(fs.mkdtempSync(pathe.join(base, 'ts-')))
+    return candidates.find((dir) => {
+      fs.writeFileSync(pathe.join(dir, 'probe'), '')
+      const found = fs.existsSync(pathe.join(dir, 'PROBE'))
+      fs.rmSync(pathe.join(dir, 'probe'))
+      return found
+    })
+  }
+
+  it.each(['.ENV', 'SECRETS/token.txt', 'SECRETS', 'Secrets/Token.txt'])(
+    'matches %s, written in another case, by its on-disk name',
+    async (source) => {
+      const dir = caseInsensitiveDir()
+      if (!dir) return
+      const context = pathe.join(dir, 'ctx')
+      write(pathe.join(context, '.dockerignore'), '.env\nsecrets/\n')
+      write(pathe.join(context, '.env'), `${MARKER} env`)
+      write(pathe.join(context, 'secrets/token.txt'), `${MARKER} token`)
+      try {
+        for (const strict of [false, true]) {
+          for (const built of await buildSource(context, source, strict)) expect(built.members).toEqual({})
+        }
+      } finally {
+        if (dir !== tempDir) fs.rmSync(dir, { recursive: true, force: true })
       }
     },
   )

@@ -157,7 +157,7 @@ RSpec.describe 'build context sources reached through linked directories' do
 
       %w[.env prod.pem creds .git secrets/token.txt].each do |source|
         it "archives nothing for a direct copy of #{source}" do
-          build(issue_tree(marker), source, strict).each { |built| expect(leaked(built, marker)).to eq([]) }
+          build(issue_tree(marker), source, strict).each { |built| expect(built[:members]).to be_empty }
         end
       end
 
@@ -182,7 +182,8 @@ RSpec.describe 'build context sources reached through linked directories' do
           build(glob_tree(marker, rules, linked), source, strict).each do |built|
             expect(leaked(built, marker)).to eq([])
             expect(links(built)).not_to be_empty if %w[G3 G4].include?(name)
-            expect(contents(built)).to include('kept app') if name == 'G1'
+            expect(contents(built)).to include('kept app') if %w[G1 G2].include?(name)
+            expect(contents(built)).to include('kept logo') if name == 'G0'
           end
         end
       end
@@ -220,5 +221,62 @@ RSpec.describe 'build context sources reached through linked directories' do
 
     expect(dockerignore.relative(linked)).to eq('.')
     expect(dockerignore.relative(File.join(linked, '.env'))).to eq('.env')
+  end
+end
+
+RSpec.describe 'build context sources written in another case' do
+  marker = 'EXCLUDED-MARKER'
+
+  let(:s3_client) { instance_double(Aws::S3::Client) }
+  let(:transfer_manager) { instance_double(Aws::S3::TransferManager) }
+  let(:storage) do
+    allow(Aws::S3::Client).to receive(:new).and_return(s3_client)
+    Daytona::ObjectStorage.new(endpoint_url: 'https://s3.example.com', aws_access_key_id: 'key-id',
+                               aws_secret_access_key: 'secret', aws_session_token: 'token', region: 'us-east-2')
+  end
+
+  # A directory whose entries are found in any case: the temp directory on macOS and Windows, or
+  # one under CASE_INSENSITIVE_TEST_DIR (for example a tmpfs mounted with casefold)
+  around do |example|
+    Dir.mktmpdir(nil, ENV.fetch('CASE_INSENSITIVE_TEST_DIR', nil)) do |dir|
+      File.write(File.join(dir, 'probe'), '')
+      found = File.exist?(File.join(dir, 'PROBE'))
+      File.delete(File.join(dir, 'probe'))
+      skip 'no case-insensitive directory available' unless found
+      @root = dir
+      example.run
+    end
+  end
+
+  before do
+    allow(s3_client).to receive(:head_object).and_raise(Aws::S3::Errors::NotFound.new(nil, 'not found'))
+    allow(Aws::S3::TransferManager).to receive(:new).with(client: s3_client).and_return(transfer_manager)
+    allow(transfer_manager).to receive(:upload_file) { |archive, **| @names.concat(archive_names(archive)) }
+  end
+
+  def archive_names(path)
+    names = []
+    File.open(path, 'rb') { |archive| Gem::Package::TarReader.new(archive) { |tar| tar.each { |e| names << e.full_name } } }
+    names
+  end
+
+  [false, true].each do |strict|
+    ['.ENV', 'SECRETS/token.txt', 'SECRETS', 'Secrets/Token.txt'].each do |source|
+      it "archives nothing for #{source} with strict_context #{strict}" do
+        context = File.join(@root, 'ctx')
+        FileUtils.mkdir_p(File.join(context, 'secrets'))
+        File.write(File.join(context, '.dockerignore'), ".env\nsecrets/\n")
+        File.write(File.join(context, '.env'), "#{marker} env")
+        File.write(File.join(context, 'secrets/token.txt'), "#{marker} token")
+        dockerfile = File.join(context, 'Dockerfile')
+        File.write(dockerfile, "FROM alpine\nCOPY #{source} /app/\n")
+
+        @names = []
+        Daytona::Image.from_dockerfile(dockerfile, strict_context: strict).context_list.each do |c|
+          storage.upload(c.source_path, 'org-1', c.archive_path, dockerignore_path: c.dockerignore_path)
+        end
+        expect(@names).to be_empty
+      end
+    end
   end
 end

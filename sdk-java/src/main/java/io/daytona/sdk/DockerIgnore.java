@@ -372,7 +372,55 @@ final class DockerIgnore {
             return null;
         }
         String relative = root.relativize(absolute).toString().replace(File.separatorChar, '/');
-        return relative.isEmpty() ? "." : relative;
+        return relative.isEmpty() ? "." : onDiskRelative(root, relative);
+    }
+
+    /**
+     * Spells each element of {@code relative} as its directory lists it. On a case-insensitive file
+     * system a path written in another case opens the same file, and the rules must see the name
+     * Docker's walk would. An element that does not exist is left as written.
+     */
+    private static String onDiskRelative(Path root, String relative) {
+        String[] parts = relative.split("/", -1);
+        Path current = root;
+        for (int i = 0; i < parts.length; i++) {
+            parts[i] = listedName(current, parts[i]);
+            current = current.resolve(parts[i]);
+        }
+        return String.join("/", parts);
+    }
+
+    /**
+     * The name {@code directory} lists for its entry {@code name}, which differs only in a directory
+     * that treats another case of {@code name} as the same file.
+     */
+    private static String listedName(Path directory, String name) {
+        StringBuilder swapped = new StringBuilder(name.length());
+        name.codePoints().forEach(c -> swapped.appendCodePoint(
+                Character.isUpperCase(c) ? Character.toLowerCase(c) : Character.toUpperCase(c)));
+        if (swapped.toString().equals(name)) {
+            return name;
+        }
+        try {
+            if (!Files.isSameFile(directory.resolve(name), directory.resolve(swapped.toString()))) {
+                return name;
+            }
+            List<String> entries = new ArrayList<>();
+            try (Stream<Path> list = Files.list(directory)) {
+                list.forEach(entry -> entries.add(entry.getFileName().toString()));
+            }
+            if (entries.contains(name)) {
+                return name;
+            }
+            for (String entry : entries) {
+                if (entry.equalsIgnoreCase(name)) {
+                    return entry;
+                }
+            }
+        } catch (IOException | RuntimeException e) {
+            return name;
+        }
+        return name;
     }
 
     private static Path realPath(Path path) {

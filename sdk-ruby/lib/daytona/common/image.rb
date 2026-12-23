@@ -263,8 +263,8 @@ module Daytona
     # @param dockerfile_commands [Array<String>] The commands to add to the Dockerfile
     # @param context_dir [String, nil] The path to the context directory. Files excluded by its
     #   `.dockerignore` are not uploaded. A COPY source reached through a linked directory is matched
-    #   by the path it resolves to in the context as well, and left out silently when excluded, as a
-    #   directory's excluded entries are
+    #   by the path it resolves to in the context as well. When the rules exclude it, it is left out
+    #   without an error, just as excluded entries of a directory are left out
     # @param strict_context [Boolean] When true, a COPY source that resolves outside context_dir is
     #   rejected instead of read. Requires context_dir, so that the boundary is explicit rather than
     #   taken from the working directory. Sources that legitimately live elsewhere belong in
@@ -297,8 +297,8 @@ module Daytona
       # The Dockerfile's directory is the build context. Like Docker, files excluded by
       # `<Dockerfile name>.dockerignore` next to the Dockerfile, or else by `.dockerignore` in the
       # context, are not uploaded. A COPY source reached through a linked directory is matched by the
-      # path it resolves to in the context as well, and left out silently when excluded, as a
-      # directory's excluded entries are.
+      # path it resolves to in the context as well. When the rules exclude it, it is left out without
+      # an error, just as excluded entries of a directory are left out.
       #
       # @param path [String] The path to the Dockerfile
       # @param strict_context [Boolean] When true, a COPY source that resolves outside the

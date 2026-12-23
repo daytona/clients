@@ -78,6 +78,7 @@ func linkGlobTree(t *testing.T, rules string, linked bool) string {
 }
 
 type builtContext struct {
+	names  []string
 	files  map[string]string
 	links  []string
 	hashes []string
@@ -128,6 +129,7 @@ func buildLinkedSource(t *testing.T, contextDir, source string, strict bool) bui
 				break
 			}
 			require.NoError(t, err)
+			built.names = append(built.names, header.Name)
 			switch header.Typeflag {
 			case tar.TypeSymlink:
 				built.links = append(built.links, strings.TrimSuffix(header.Name, "/"))
@@ -184,7 +186,7 @@ func TestDirectCopyOfAnExcludedPathArchivesNothing(t *testing.T) {
 	for _, strict := range []bool{false, true} {
 		for _, source := range []string{".env", "prod.pem", "creds", ".git", "secrets/token.txt"} {
 			built := buildLinkedSource(t, linkIssueTree(t), source, strict)
-			assert.Empty(t, built.leaked(), "source %s, strict %v", source, strict)
+			assert.Empty(t, built.names, "source %s, strict %v", source, strict)
 		}
 	}
 }
@@ -259,8 +261,11 @@ func TestGlobBelowADirectoryLinkedToTheRoot(t *testing.T) {
 			if tc.name == "G3" || tc.name == "G4" {
 				assert.NotEmpty(t, built.links, tc.name)
 			}
-			if tc.name == "G1" {
+			if tc.name == "G1" || tc.name == "G2" {
 				assert.True(t, built.holds("kept app"), tc.name)
+			}
+			if tc.name == "G0" {
+				assert.True(t, built.holds("kept logo"), tc.name)
 			}
 		}
 	}
@@ -281,5 +286,43 @@ func TestRelativeKeepsAContextReachedThroughALink(t *testing.T) {
 		relative, inside := ignore.relative(path)
 		assert.True(t, inside, path)
 		assert.Equal(t, want, relative, path)
+	}
+}
+
+// caseInsensitiveDir returns a directory whose entries are found in any case: the temp directory
+// on macOS and Windows, or one under CASE_INSENSITIVE_TEST_DIR (for example a tmpfs mounted with
+// casefold). It skips the test when there is none.
+func caseInsensitiveDir(t *testing.T) string {
+	t.Helper()
+	candidates := []string{t.TempDir()}
+	if base := os.Getenv("CASE_INSENSITIVE_TEST_DIR"); base != "" {
+		scratch, err := os.MkdirTemp(base, "go-")
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = os.RemoveAll(scratch) })
+		candidates = append([]string{scratch}, candidates...)
+	}
+	for _, dir := range candidates {
+		writeTestFile(t, filepath.Join(dir, "probe"), "")
+		_, err := os.Stat(filepath.Join(dir, "PROBE"))
+		require.NoError(t, os.Remove(filepath.Join(dir, "probe")))
+		if err == nil {
+			return dir
+		}
+	}
+	t.Skip("no case-insensitive directory available")
+	return ""
+}
+
+func TestSourceWrittenInAnotherCaseIsMatchedByItsOnDiskName(t *testing.T) {
+	contextDir := filepath.Join(caseInsensitiveDir(t), "ctx")
+	writeTestFile(t, filepath.Join(contextDir, ".dockerignore"), ".env\nsecrets/\n")
+	writeTestFile(t, filepath.Join(contextDir, ".env"), excludedMarker+" env")
+	writeTestFile(t, filepath.Join(contextDir, "secrets", "token.txt"), excludedMarker+" token")
+
+	for _, strict := range []bool{false, true} {
+		for _, source := range []string{".ENV", "SECRETS/token.txt", "SECRETS", "Secrets/Token.txt"} {
+			built := buildLinkedSource(t, contextDir, source, strict)
+			assert.Empty(t, built.names, "source %s, strict %v", source, strict)
+		}
 	}
 }

@@ -191,7 +191,7 @@ class BuildContextLinksTest {
     @MethodSource("directSources")
     void directCopyOfAnExcludedPathArchivesNothing(String source, boolean strict, @TempDir Path dir)
             throws IOException {
-        assertThat(build(issueTree(dir), source, strict).leaked()).isEmpty();
+        assertThat(build(issueTree(dir), source, strict).entries).isEmpty();
     }
 
     static Stream<Arguments> directSources() {
@@ -254,8 +254,11 @@ class BuildContextLinksTest {
             if (name.equals("G3") || name.equals("G4")) {
                 assertThat(built.links()).as(name).isNotEmpty();
             }
-            if (name.equals("G1")) {
+            if (name.equals("G1") || name.equals("G2")) {
                 assertThat(built.entries).as(name).containsValue("kept app");
+            }
+            if (name.equals("G0")) {
+                assertThat(built.entries).as(name).containsValue("kept logo");
             }
         }
     }
@@ -267,6 +270,41 @@ class BuildContextLinksTest {
                 Arguments.of("G2", "**/*.pem\n**/creds\n", true, "services/foo/assets/*"),
                 Arguments.of("G3", "*.pem\ncreds/\n", true, "services/foo/assets"),
                 Arguments.of("G4", "*.pem\ncreds/\n", true, "services/foo/"));
+    }
+
+    /**
+     * A directory whose entries are found in any case: the temp directory on macOS and Windows, or
+     * one under CASE_INSENSITIVE_TEST_DIR (for example a tmpfs mounted with casefold).
+     */
+    private static Path caseInsensitiveDir(Path dir) throws IOException {
+        List<Path> candidates = new ArrayList<>(List.of(dir));
+        String base = System.getenv("CASE_INSENSITIVE_TEST_DIR");
+        if (base != null && !base.isEmpty()) {
+            candidates.add(0, Files.createTempDirectory(Path.of(base), "java-"));
+        }
+        for (Path candidate : candidates) {
+            Files.writeString(candidate.resolve("probe"), "");
+            boolean found = Files.exists(candidate.resolve("PROBE"));
+            Files.delete(candidate.resolve("probe"));
+            if (found) {
+                return candidate;
+            }
+        }
+        org.junit.jupiter.api.Assumptions.assumeTrue(false, "no case-insensitive directory available");
+        return dir;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {".ENV", "SECRETS/token.txt", "SECRETS", "Secrets/Token.txt"})
+    void sourceWrittenInAnotherCaseIsMatchedByItsOnDiskName(String source, @TempDir Path dir) throws IOException {
+        Path context = caseInsensitiveDir(dir).resolve("ctx-" + source.replace('/', '_').replace('.', '_'));
+        write(context.resolve(".dockerignore"), ".env\nsecrets/\n");
+        write(context.resolve(".env"), MARKER + " env");
+        write(context.resolve("secrets/token.txt"), MARKER + " token");
+
+        for (boolean strict : new boolean[] {false, true}) {
+            assertThat(build(context, source, strict).entries).as(source).isEmpty();
+        }
     }
 
     @Test
