@@ -1471,7 +1471,8 @@ never prompts:
   `restart` do not retry capacity refusals. A refusal the retry gives up on
   is printed with the server's retry hint (its `Retry-After`) when it sent
   one. `--debug` reports each retry on stderr. While a command waits for a
-  sandbox, a read of it that fails with 503, 429 other than `LIMIT_EXCEEDED`,
+  sandbox (including the lookup `sandbox wait` starts with and the read that
+  ends an in-place restart), a read of it that fails with 503, 429 other than `LIMIT_EXCEEDED`,
   or no response is sent again within `--timeout`, after a pause doubling
   from 1s to 10s, or the same hint when it is longer (a `Retry-After: 0`
   waits the pause); any other failed read ends the wait. A 429's message

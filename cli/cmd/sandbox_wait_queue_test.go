@@ -48,6 +48,21 @@ func TestSandboxWait_runningWaitsForAStartPendingInTheQueue(t *testing.T) {
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
 }
 
+func TestSandboxWait_retriesATransientResolveRead(t *testing.T) {
+	// Given a lookup answered 503 once.
+	running := queuedDetail(t, "running", 6, nil)
+	path := "/sandboxes/" + queuedSandboxID
+	// When
+	stdout, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+		{method: http.MethodGet, path: path, status: http.StatusServiceUnavailable, response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`},
+		{method: http.MethodGet, path: path, status: 200, response: running},
+		{method: http.MethodGet, path: path, status: 200, response: running},
+	})
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
 func TestSandboxWait_runningEndsOnAQueueTimeoutWithExitCode8(t *testing.T) {
 	for status, operation := range map[string]string{"stopped": "start", "paused": "resume"} {
 		t.Run(status, func(t *testing.T) {

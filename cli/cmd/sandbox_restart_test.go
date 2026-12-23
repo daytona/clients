@@ -162,6 +162,19 @@ func TestSandboxRestart_inPlaceWaitsUntilTheToolboxAnswers(t *testing.T) {
 	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
 }
 
+func TestSandboxRestart_inPlaceRetriesATransientFinalRead(t *testing.T) {
+	stdout, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusOK, ""),
+		{method: http.MethodGet, path: "/sandboxes/" + restartID, status: http.StatusServiceUnavailable, auth: true,
+			response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`},
+		inPlaceResolve(),
+	})
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
 func TestSandboxRestart_inPlaceTimesOutWhileTheToolboxIsDown(t *testing.T) {
 	expected := []toolboxExpectedRequest{inPlaceResolve(), inPlaceAccepted()}
 	// 0, 0.5 s and 1 s into a 1.5 s budget; the next would be due at 2 s.

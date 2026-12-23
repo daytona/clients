@@ -6,6 +6,7 @@ package cmd
 import (
 	"context"
 	"net/url"
+	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -103,19 +104,24 @@ func newSandboxWaitCommand() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			cache := workload.NewCatalogCache()
-			resolved, err := workload.ResolveSandbox(cmd.Context(), home, cache, args[0])
+			timeout, err := workload.ParseTimeout(a.Globals.Timeout)
 			if err != nil {
 				return err
 			}
-			timeout, err := workload.ParseTimeout(a.Globals.Timeout)
+			deadline := time.Now().Add(timeout)
+			cache := workload.NewCatalogCache()
+			var resolved workload.ResolvedSandbox
+			err = workload.RetryRead(cmd.Context(), deadline, func(ctx context.Context) error {
+				resolved, err = workload.ResolveSandbox(ctx, home, cache, args[0])
+				return err
+			})
 			if err != nil {
 				return err
 			}
 			detail, err := workload.WaitForSandbox(cmd.Context(), resolved.Client, workload.SandboxWaitOptions{
 				ID:      resolved.Detail.Id,
 				Target:  target,
-				Timeout: timeout,
+				Timeout: max(time.Until(deadline), time.Millisecond),
 			})
 			if err != nil {
 				return err

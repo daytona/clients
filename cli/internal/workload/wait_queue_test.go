@@ -4,6 +4,7 @@
 package workload
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -153,6 +154,45 @@ func TestWaitForSandbox_fencedResume_sendsTheUnheldReadWhateverTheBudget(t *test
 				require.Empty(t, last.Get("wait"), "the last read is not held: %v", transport.queries)
 				for _, query := range transport.queries[:len(transport.queries)-1] {
 					require.Equal(t, "running", query.Get("wait"), "only the last read is unheld: %v", transport.queries)
+				}
+			})
+		})
+	}
+}
+
+func TestRetryRead_retriesTransientFailuresWithinTheDeadline(t *testing.T) {
+	unavailable := &api.APIError{Status: http.StatusServiceUnavailable, Code: "SERVICE_UNAVAILABLE"}
+	for _, tc := range []struct {
+		name     string
+		failures []error
+		deadline time.Duration
+		reads    int
+		err      error
+	}{
+		{"transient, then success", []error{unavailable, unavailable}, time.Minute, 3, nil},
+		{"any other failure ends it", []error{&api.APIError{Status: http.StatusForbidden}}, time.Minute, 1, &api.APIError{Status: http.StatusForbidden}},
+		{"no retry past the deadline", []error{unavailable, unavailable}, 1500 * time.Millisecond, 2, unavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a read that fails with tc.failures, then succeeds.
+				reads := 0
+				began := time.Now()
+				// When
+				err := RetryRead(t.Context(), began.Add(tc.deadline), func(ctx context.Context) error {
+					reads++
+					if reads <= len(tc.failures) {
+						return tc.failures[reads-1]
+					}
+					return nil
+				})
+				// Then it reads again after 1 s, then 2 s, while the deadline allows.
+				require.Equal(t, tc.reads, reads)
+				if tc.err == nil {
+					require.NoError(t, err)
+					require.Equal(t, 3*time.Second, time.Since(began))
+				} else {
+					require.Equal(t, tc.err, err)
 				}
 			})
 		})

@@ -71,7 +71,10 @@ func waitForRebootedSandbox(ctx context.Context, resolved workload.ResolvedSandb
 	defer cancel()
 	var detail api.Raw[gen.Sandbox]
 	path := fmt.Sprintf("/sandboxes/%s", url.PathEscape(resolved.Detail.Id))
-	if err := resolved.Client.Do(readCtx, http.MethodGet, path, nil, nil, &detail); err != nil {
+	err = workload.RetryRead(readCtx, deadline, func(ctx context.Context) error {
+		return resolved.Client.Do(ctx, http.MethodGet, path, nil, nil, &detail)
+	})
+	if err != nil {
 		if ctx.Err() == nil && readCtx.Err() != nil {
 			return api.Raw[gen.Sandbox]{}, cerr.Wrap(cerr.ExitTimeout, err, "timed out after %s reading sandbox %s after its restart", timeout, resolved.Detail.Id).
 				WithHint("the server keeps working; check on it with `daytona sandbox get`, or wait longer with a larger --timeout")

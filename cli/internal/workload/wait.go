@@ -111,6 +111,30 @@ func transientReadBackoff(failures int) time.Duration {
 	return min(time.Second<<min(failures-1, 4), 10*time.Second)
 }
 
+// RetryRead runs read, a read-only lookup, again after each transient failure
+// (api.TransientRead), paced as a wait's reads are, until it succeeds, fails
+// otherwise, or the next attempt would start after deadline. It returns the
+// last failure.
+func RetryRead(ctx context.Context, deadline time.Time, read func(context.Context) error) error {
+	for failures := 1; ; failures++ {
+		err := read(ctx)
+		if err == nil {
+			return nil
+		}
+		delay, transient := api.TransientRead(err, transientReadBackoff(failures))
+		if !transient || ctx.Err() != nil || time.Until(deadline) <= delay {
+			return err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return err
+		case <-timer.C:
+		}
+	}
+}
+
 // wakeObserved applies the wake rule to one fenced observation. handled is
 // false when the observation does not settle anything the rule decides, and
 // the operation's own rules apply.
