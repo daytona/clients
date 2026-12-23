@@ -695,8 +695,8 @@ info, err := sandbox.UpdateNetworkPolicy(ctx, daytona.NetworkPolicySpec{
 `client.CreateGPU(ctx, image, opts)` (`POST /sandboxes/gpu`) creates a sandbox
 with GPUs passed through, from a registered image name or `img_` ID.
 `CreateGPUOptions.GPUType` lists the types in order of preference
-(`GPUTypeGB10`, `GPUTypeH100`, or any other name as a `GPUType`, sent
-unchanged); nil uses the platform's default type. `GPUCount` is the number of
+(`GPUTypeGB10`, `GPUTypeH100`, `GPUTypeRTXPro6000`, or any other name as a
+`GPUType`, sent unchanged); nil uses the platform's default type. `GPUCount` is the number of
 GPUs (zero sends the default 1). The API checks types and counts and returns
 `ErrBadRequest` naming the valid values. The other options work as on
 `Create`.

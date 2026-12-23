@@ -177,6 +177,8 @@ class GpuType(str, Enum):
     """NVIDIA DGX Spark (GB10): a whole Spark, one GPU."""
     H100 = "h100"
     """NVIDIA H100."""
+    RTX_PRO_6000 = "rtx-pro-6000"
+    """NVIDIA RTX PRO 6000."""
 
     def __str__(self) -> str:
         return self.value
