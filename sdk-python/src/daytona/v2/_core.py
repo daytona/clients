@@ -3191,10 +3191,11 @@ def _read_part_headers(body: bytes, start: int) -> Tuple[Dict[str, bytes], int]:
         index += 1
         if line[:1] in (b" ", b"\t") or b":" not in line:
             raise _invalid_headers()
-        joined = line.strip(b" \t")
+        pieces = [line.strip(b" \t")]
         while index < len(lines) and lines[index][:1] in (b" ", b"\t"):
-            joined += b" " + lines[index].strip(b" \t")
+            pieces.append(lines[index].strip(b" \t"))
             index += 1
+        joined = b" ".join(pieces)
         name, _, value = joined.partition(b":")
         if not name or any(byte not in _HEADER_NAME_BYTES and byte != 0x20 for byte in name):
             raise _invalid_headers()

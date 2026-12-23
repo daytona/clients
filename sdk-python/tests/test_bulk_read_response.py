@@ -11,6 +11,7 @@ import http.server
 import json
 import re
 import threading
+import time
 from pathlib import Path
 from typing import Any, Iterator, List, Sequence
 
@@ -277,3 +278,18 @@ def test_the_sync_client_checks_the_response_too() -> None:
         assert sandbox.fs.read_many(["/a", "/b"]).files == {"/a": b"1"}
         with pytest.raises(BadRequestError, match="second part for /b"):
             sandbox.fs.read_many(["/a", "/b"])
+
+
+def test_a_header_folded_over_many_lines_is_read_in_linear_time() -> None:
+    # Joining each continuation line onto the value so far copies it every time;
+    # at this size that took about 15 seconds, collecting the pieces takes well under one.
+    folded = (
+        f'--{BOUNDARY}\r\nContent-Disposition: form-data; name="file"; filename="/a"\r\n'
+        "X-Folded: a\r\n"
+    ).encode() + b" b\r\n" * 640_000 + b"\r\none\r\n"
+    started = time.monotonic()
+
+    result = _parse(_response(folded), ["/a"])
+
+    assert result.files == {"/a": b"one"}
+    assert time.monotonic() - started < 5
