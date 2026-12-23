@@ -25,9 +25,17 @@ import (
 func POSIXQuote(s string) string { return "'" + strings.ReplaceAll(s, "'", "'\\''") + "'" }
 
 // FileCommand quotes both the POSIX shell and curl's multipart filename grammar.
-// -g keeps curl from reading [ ] { } in the URL as a range pattern.
+// -g keeps curl from reading [ ] { } in the URL as a range pattern. The
+// quoting is also literal in PowerShell, as long as nothing holds `'`. It
+// returns "" when the file name or the URL cannot be given safely on every
+// client: a name that is not one plain local file name under the strictest
+// (Windows) rules, or a name or URL holding a single quote or a control
+// character.
 func FileCommand(method, remotePath, signedURL string) string {
 	name := path.Base(remotePath)
+	if !clitoolbox.PlainLocalName(name, true) || !commandSafe(name) || !commandSafe(signedURL) {
+		return ""
+	}
 	// A basename beginning with '-' must not become a curl option or stdin.
 	if strings.HasPrefix(name, "-") {
 		name = "./" + name
@@ -37,6 +45,18 @@ func FileCommand(method, remotePath, signedURL string) string {
 		return "curl -gfsS -F " + POSIXQuote("file=@\""+escaped+"\"") + " " + POSIXQuote(signedURL)
 	}
 	return "curl -gfsSL -o " + POSIXQuote(name) + " " + POSIXQuote(signedURL)
+}
+
+// noCommandNote explains a link returned without a command.
+const noCommandNote = "No command: the file name is not a plain local file name on every client, or cannot be quoted for every shell. Use url with a local file name you choose."
+
+// commandSafe reports whether value stays one literal single-quoted word in
+// both POSIX shells and PowerShell, which also reads U+2018 to U+201B as
+// single quotes.
+func commandSafe(value string) bool {
+	return !strings.ContainsFunc(value, func(r rune) bool {
+		return r == '\'' || (r >= '\u2018' && r <= '\u201b') || unicode.IsControl(r) || unicode.In(r, unicode.Cf, unicode.Zl, unicode.Zp)
+	})
 }
 
 func (r *Runtime) fileURL(ctx context.Context, in fileLinkInput, method string) (*mcp.CallToolResult, fileLinkOutput, error) {
@@ -95,9 +115,14 @@ func (r *Runtime) fileURL(ctx context.Context, in fileLinkInput, method string) 
 		return failure[fileLinkOutput](err)
 	}
 	out := fileLinkOutput{URL: signedURL, ExpiresAt: link.ExpiresAt, Command: FileCommand(method, filePath, signedURL)}
-	if resolved.Detail.Status != "running" {
-		out.Note = "The sandbox must be running when the link is used; call sandbox_exec to start or resume it first."
+	var notes []string
+	if out.Command == "" {
+		notes = append(notes, noCommandNote)
 	}
+	if resolved.Detail.Status != "running" {
+		notes = append(notes, "The sandbox must be running when the link is used; call sandbox_exec to start or resume it first.")
+	}
+	out.Note = strings.Join(notes, " ")
 	return boundedJSON(out)
 }
 

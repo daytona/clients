@@ -279,7 +279,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Download one file: POSIX command (PowerShell: curl.exe/raw url), or browser link. Archive directories first with sandbox_exec.",
+      "description": "Download one file: curl command (PowerShell: curl.exe), or only url when the name is unsafe; url also opens in a browser. Archive directories first with sandbox_exec.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -311,8 +311,7 @@
       "outputSchema": {
         "required": [
           "url",
-          "expires_at",
-          "command"
+          "expires_at"
         ],
         "type": "object"
       }
@@ -999,7 +998,7 @@
         "openWorldHint": true,
         "readOnlyHint": false
       },
-      "description": "Upload one file: POSIX command (PowerShell: curl.exe/raw url). Needs local shell; without one use sandbox_write_file for text.",
+      "description": "Upload one file: curl command (PowerShell: curl.exe), or only url when the name is unsafe. Needs local shell; without one use sandbox_write_file for text.",
       "inputSchema": {
         "additionalProperties": false,
         "properties": {
@@ -1031,8 +1030,7 @@
       "outputSchema": {
         "required": [
           "url",
-          "expires_at",
-          "command"
+          "expires_at"
         ],
         "type": "object"
       }
