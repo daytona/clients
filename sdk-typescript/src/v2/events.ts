@@ -682,6 +682,11 @@ function lagFree(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, r
   const fields = wakeFields(read)
   return fields.startPending === false && fields.version !== undefined && fields.version >= reportVersion
 }
+/** Whether a wait takes no part of a confirming read: a fenced wait never takes a batch-wait item, which lacks the wake fields it decides on. */
+function awaitsPlainRead(w: Waiter, read: WaitOutcome): boolean {
+  return w.predicate.wake !== undefined && read.fullRead !== true
+}
+
 /**
  * The confirming read `read` of `report`, as a wait judges it. A read shows
  * no frame's `cause`: the report's carries over to the state it confirms.
@@ -748,6 +753,8 @@ interface Confirm {
   /** The waits that judged the latest read for themselves: a read belongs to the report, and each wait judges it once against its own targets. */
   judged: Set<Waiter>
   timer?: ReturnType<typeof setTimeout>
+  /** While the reads wait out a back-off: ends the pause and reads at once. */
+  readNow?: () => void
   cancelled: boolean
 }
 
@@ -3416,6 +3423,7 @@ export class WaitHub {
       if (!current.ids.includes(sandboxId)) current.ids.push(sandboxId)
       if (current.read !== undefined) this.applyRead(current, this.unjudged(current))
       else this.applyFailure(current, this.unjudged(current))
+      this.readForFenced(sock, sandboxId, current)
       // A wait the refuted report would end or fail depends on its re-reads
       // (a commit sends no new frame): they go on (on the back-off) if they
       // had stopped.
@@ -3447,6 +3455,7 @@ export class WaitHub {
           sock.refuted.set(identity, key)
           if (current.done && !current.cancelled) this.runConfirmReads(sock, sandboxId, current)
         }
+        this.readForFenced(sock, sandboxId, current)
         return
       }
       if (!current.done) {
@@ -3468,9 +3477,9 @@ export class WaitHub {
   }
 
   /** Run a confirmation's reads (the first, then the back-off re-reads) in the background. */
-  private runConfirmReads(sock: SocketState, sandboxId: string, confirm: Confirm): void {
+  private runConfirmReads(sock: SocketState, sandboxId: string, confirm: Confirm, atOnce = false): void {
     confirm.done = false
-    void this.confirmReads(sock, sandboxId, confirm)
+    void this.confirmReads(sock, sandboxId, confirm, atOnce)
       .catch((error: unknown) => {
         // Never a floating rejection: the report's remaining waits take it.
         const failure = error instanceof Error ? error : new ConnectionError(String(error), { cause: error })
@@ -3534,8 +3543,8 @@ export class WaitHub {
    * stop when the report changes (`dropConfirm`), a read decides, or the last
    * wait the report concerns leaves.
    */
-  private async confirmReads(sock: SocketState, sandboxId: string, confirm: Confirm): Promise<void> {
-    let retryAtOnce = false
+  private async confirmReads(sock: SocketState, sandboxId: string, confirm: Confirm, atOnce = false): Promise<void> {
+    let retryAtOnce = atOnce
     const began = Date.now()
     for (;;) {
       if (confirm.reads > 0 && !retryAtOnce) {
@@ -3546,11 +3555,20 @@ export class WaitHub {
         // after they stopped count from the restart.
         const answeredAt = confirm.answeredAtMs
         const from = answeredAt === undefined ? Date.now() : Math.max(answeredAt, began)
+        let early = false
         await new Promise<void>((resolve) => {
           confirm.timer = setTimeout(resolve, Math.max(0, from + base * confirm.factor - Date.now()))
           unrefTimer(confirm.timer)
+          confirm.readNow = (): void => {
+            early = true
+            clearTimeout(confirm.timer)
+            resolve()
+          }
         })
         confirm.timer = undefined
+        confirm.readNow = undefined
+        // A read brought forward keeps the back-off where it was.
+        if (early) retryAtOnce = true
         if (confirm.cancelled || this.closed || sock.confirms.get(sandboxIdentity(sandboxId)) !== confirm) return
         // Only waits the report is neither a target nor a terminal state of
         // remain: the stream decides them.
@@ -3607,6 +3625,8 @@ export class WaitHub {
     const refuted = this.applyRead(confirm, this.confirmWaiters(confirm))
     const identity = sandboxIdentity(sandboxId)
     if (refuted && sock.confirms.get(identity) === confirm) sock.refuted.set(identity, confirm.key)
+    // A fenced wait that joined after a batch-wait went out is read at once, plainly.
+    if (this.fencedUnread(confirm)) return 'retry'
     return refuted ? 'refuted' : 'done'
   }
 
@@ -3776,6 +3796,19 @@ export class WaitHub {
     return this.confirmWaiters(confirm).filter((w) => !confirm.judged.has(w))
   }
 
+  /** Whether a fenced wait on `confirm` waits for a plain read: its latest read came from a batch-wait the wait joined after. */
+  private fencedUnread(confirm: Confirm): boolean {
+    const read = confirm.read
+    return read !== undefined && this.confirmWaiters(confirm).some((w) => awaitsPlainRead(w, read))
+  }
+
+  /** Read at once for a fenced wait that joined a report whose latest read was a batch-wait (a read under way handles it when it answers). */
+  private readForFenced(sock: SocketState, sandboxId: string, confirm: Confirm): void {
+    if (confirm.cancelled || !this.fencedUnread(confirm)) return
+    if (confirm.readNow !== undefined) confirm.readNow()
+    else if (confirm.done) this.runConfirmReads(sock, sandboxId, confirm, true)
+  }
+
   /** Each wait takes the report's failed latest read. */
   private applyFailure(confirm: Confirm, waiters: readonly Waiter[]): void {
     const error = confirm.failed
@@ -3811,6 +3844,12 @@ export class WaitHub {
     const report = confirm.report
     let refuted = false
     for (const w of waiters) {
+      if (awaitsPlainRead(w, outcome)) {
+        // It is judged by its own plain read (readForFenced); until then the
+        // report stays pending for it.
+        if (evaluate(w.predicate, report, confirm.version) === 'reject') w.pendingReport = report
+        continue
+      }
       confirm.judged.add(w)
       try {
         if (!staleForWake(w.predicate, outcome)) w.observe?.(outcome)
