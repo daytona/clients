@@ -44,21 +44,31 @@ func TestRuntimeSearchPutsAReplacementBeforeItsDeprecatedOperation(t *testing.T)
 }
 
 func TestRuntimeSearchRanksAReplacementWhereItsDeprecatedOperationWould(t *testing.T) {
-	// Given: a query that names no verb, so all three score the same and the
-	// shortest name wins. That name is the deprecated list's.
 	old, exists := apiindex.Lookup("list_images")
 	require.True(t, exists)
 	current, exists := apiindex.Lookup("search_images")
 	require.True(t, exists)
-	other, exists := apiindex.Lookup("delete_image")
-	require.True(t, exists)
-	e := executor{deps: &runtimeDeps{kind: "api_key"}, operations: []apiindex.Operation{other, old, current}}
-	// When
-	_, found, err := e.search(t.Context(), nil, SearchInput{Query: "images", Limit: 1})
-	// Then: the replacement takes the list's place, ahead of a shorter name.
-	require.NoError(t, err)
-	require.Len(t, found.Operations, 1)
-	require.Equal(t, current.ID, found.Operations[0].Operation)
+	for _, tc := range []struct{ name, query, rival, rivalID string }{
+		// No verb: the list, its replacement and the rival score the same.
+		{"equal score", "images", "delete_image", "delete_image"},
+		// The list's verb: the list and the rival outscore the replacement.
+		{"higher score", "list images", "list_image_builds", "list_image_x"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// Given: a rival whose name is longer than the list's and shorter
+			// than the replacement's, so of the two only the list precedes it.
+			rival, exists := apiindex.Lookup(tc.rival)
+			require.True(t, exists)
+			rival.ID = tc.rivalID
+			e := executor{deps: &runtimeDeps{kind: "api_key"}, operations: []apiindex.Operation{rival, old, current}}
+			// When
+			_, found, err := e.search(t.Context(), nil, SearchInput{Query: tc.query, Limit: 1})
+			// Then: the replacement takes the list's place, ahead of the rival.
+			require.NoError(t, err)
+			require.Len(t, found.Operations, 1)
+			require.Equal(t, current.ID, found.Operations[0].Operation)
+		})
+	}
 }
 
 func TestRuntimeSearchOmitsTheRetiredSandboxUsageRead(t *testing.T) {

@@ -83,9 +83,9 @@ cannot mutate the shared index. `apiindex.Refusal` describes exclusions.
 `Deprecated` and `Replacement` carry the deprecation review. Search ranks a
 replacement by the better of its own match and its deprecated operation's,
 lists the deprecated operation after the others of its score, and shows it
-with its `replacement`. When a deployment serves only one of the two, the error for
-the other names the one to call instead. A replacement is never named to a
-credential that cannot call it.
+with its `replacement`. When a deployment serves only one of the two, the
+error for the other names the one to call instead. A replacement is never
+named to a credential that cannot call it.
 
 The model's JSON tags use snake_case: this is an internal index, not a JSON
 Schema document. Search presentation converts `additional_properties`,

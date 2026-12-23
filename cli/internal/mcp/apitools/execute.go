@@ -154,9 +154,9 @@ func (e executor) execute(ctx context.Context, in executionInput) (result *mcp.C
 }
 
 // alternativeHint names the operation to call instead when a deployment
-// serves only one of a deprecated operation and its replacement: a deprecated
-// list answers 410 where search serves it, and search answers 501 or 404
-// where it is not enabled.
+// serves only one of a deprecated operation and its replacement: the
+// deprecated operation answers 410 where its replacement serves it, and a
+// replacement that is a search answers 501 or 404 where it is not enabled.
 func (e executor) alternativeHint(op apiindex.Operation, err error) string {
 	var ae *api.APIError
 	if !errors.As(err, &ae) {
@@ -169,9 +169,10 @@ func (e executor) alternativeHint(op apiindex.Operation, err error) string {
 		return ""
 	}
 	// With a path parameter, a 404 is a missing resource, not a missing route.
-	notServed := api.SearchNotServed(err) &&
-		(ae.Status != http.StatusNotFound || !strings.Contains(op.Path, "{"))
-	if old := e.replaced(op); notServed && len(old) > 0 {
+	if !api.SearchNotServed(err) || ae.Status == http.StatusNotFound && strings.Contains(op.Path, "{") {
+		return ""
+	}
+	if old := e.replaced(op); len(old) > 0 {
 		return "this deployment does not serve " + op.ID + "; use " + old[0].ID + " instead"
 	}
 	return ""
