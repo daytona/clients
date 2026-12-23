@@ -1609,6 +1609,45 @@ async def test_an_unversioned_wake_answer_sent_after_a_stop_applies() -> None:
         await start
 
 
+async def test_a_late_versioned_wake_answer_older_than_an_observed_end_is_not_adopted() -> None:
+    # Given a start whose answer (version 5) is delayed, and the same handle's
+    # unversioned stop that ends on stopped at version 6, no start pending.
+    class HeldVersionedWakeApi(_HeldWakeApi):
+        async def send(self, spec: RequestSpec) -> object:
+            answer = await super().send(spec)
+            if spec.path.endswith("/start"):
+                return {**answer, "version": 5}  # type: ignore[dict-item]
+            return answer
+
+    class RecordingHub(_StopThenWakeHub):
+        async def wait(self, sandbox_id: str, predicate: _TargetPredicate, **options: object) -> WaitOutcome:
+            self.predicates.append(predicate)
+            return await super().wait(sandbox_id, predicate, **options)  # type: ignore[arg-type]
+
+    hub = RecordingHub(_frame("stopped", 6, start_pending=False))
+    hub.release.set()
+    api = HeldVersionedWakeApi()
+    sandbox = _sandbox(api, hub)
+    start = asyncio.create_task(sandbox.start(timeout=30))
+    await asyncio.sleep(0)
+    await sandbox.stop(timeout=30)
+    assert (sandbox.start_pending, sandbox._info.version) == (False, 6)
+
+    # When the start's answer arrives, pending until the deadline.
+    api.release.set()
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    # Then the pending start the handle already saw end does not come back,
+    # while the start's own wait is still fenced at its version.
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+    assert (sandbox._wakes, sandbox._wake_version) == (0, None)
+    assert [p.wake_version for p in hub.predicates] == [None, 5]
+    start.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await start
+
+
 def test_each_attempt_of_a_lifecycle_request_takes_the_next_send_number() -> None:
     sandbox = _sandbox(_Api(None), None)
     spec, submitted = sandbox._submitted(RequestSpec("POST", "/sandboxes/sbx/start"))

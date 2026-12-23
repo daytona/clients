@@ -176,7 +176,10 @@ one number when the request is built, the next at each attempt the transport
 sends, through `RequestSpec.on_send`), and `_stop_submitted` is the latest
 accepted stop's, set once its answer arrives: a refused stop cancels nothing. A delayed answer to a wake older than one the
 handle already adopted is not adopted either, so `_wake_version` only rises
-and the newer wake's fields stand. A frame or read older than the latest wake or
+and the newer wake's fields stand; nor is one at a version below the
+handle's latest observed one (a read or frame showed the sandbox past it,
+its start perhaps already ended), though that wake's wait is still fenced
+at its version. A frame or read older than the latest wake or
 stop the handle accepted (the higher of `_wake_version` and `_stop_version`)
 never overwrites its wake fields (`_keep_wake_fields`, after `_adopt_read`,
 `_adopt_batch_item` and the wait's frames), whether or not the wait taking it

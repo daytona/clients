@@ -2337,7 +2337,8 @@ class AsyncSandbox:
         wake version, but its ``start_pending`` and deadline, when it carries
         them, are still the handle's; one that carries neither changes nothing,
         and so does one whose request went out before a stop this handle sent
-        (the stop cancelled it, and nothing orders the two answers)."""
+        (the stop cancelled it, and nothing orders the two answers). Nor
+        does one at a version below the handle's latest observed one."""
         if wake.version is None:
             if wake.start_pending is None or wake.submitted < self._stop_submitted:
                 return
@@ -2353,6 +2354,9 @@ class AsyncSandbox:
             return
         if self._wake_version is not None and wake.version < self._wake_version:
             # A delayed answer to a wake older than one the handle adopted.
+            return
+        if self._info.version is not None and wake.version < self._info.version:
+            # A delayed answer to a wake whose end the handle already observed.
             return
         self._wakes += 1
         self._wake_version = wake.version
