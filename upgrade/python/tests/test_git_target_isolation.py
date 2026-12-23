@@ -41,11 +41,12 @@ def test_dirty_target_when_environment_redirects_to_clean_repository(
 
 
 def test_git_invocation_when_repository_variables_are_inherited(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Given a wire executable that rejects redirection or a missing -C root.
-    tools = tmp_path / "bin"
-    tools.mkdir()
+    tools = tmp_path_factory.mktemp("bin")
     binary = tools / "git"
     conditions = " || ".join(f'[ -n "${{{name}+x}}" ]' for name in GIT_VARIABLES)
     binary.write_text(
@@ -64,12 +65,13 @@ def test_git_invocation_when_repository_variables_are_inherited(
 
 
 def test_cli_writes_when_force_bypasses_broken_git(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Given a Git executable that records and fails any invocation.
     marker = tmp_path / "git-called"
-    tools = tmp_path / "bin"
-    tools.mkdir()
+    tools = tmp_path_factory.mktemp("bin")
     binary = tools / "git"
     binary.write_text(f'#!/bin/sh\necho called > "{marker}"\nexit 99\n')
     binary.chmod(0o755)

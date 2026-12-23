@@ -77,6 +77,22 @@ describe('gitProgram', () => {
     expect(gitSafety(root, false)).toEqual({ note: 'Git is not installed; review the changes and keep a backup.' });
   });
 
+  it.each(['project', 'subdirectory'] as const)('skips absolute entries inside the %s and its Git checkout', target => {
+    // Given a checkout whose node_modules/.bin and .venv directories hold Git, listed in PATH by absolute path, as npx
+    // and an activated environment do.
+    const checkout = temporaryProject({ '.git/HEAD': 'ref: refs/heads/main\n' });
+    const scratch = temporaryProject();
+    const installed = join(scratch, 'installed');
+    const project = target === 'project' ? checkout : join(checkout, 'packages', 'app');
+    const inside = [join(project, 'node_modules', '.bin'), join(checkout, 'node_modules', '.bin'), join(project, '.venv', 'bin')];
+    for (const directory of [...inside, installed]) plantGit(directory, join(scratch, 'marker'));
+    vi.stubEnv('PATH', [...inside, installed].join(delimiter));
+    // When
+    const git = gitProgram(project);
+    // Then
+    expect(git).toBe(join(installed, program));
+  });
+
   it.skipIf(windows)('prefers a later executable Git over an earlier file that cannot be executed', () => {
     // Given
     const blocked = temporaryProject({ git: '#!/bin/sh\nexit 0\n' });
@@ -120,12 +136,10 @@ describe('Git calls never start a program from the project or the working direct
     const marker = join(scratch, 'marker');
     execFileSync('git', ['init', '-q', root]);
     const elsewhere = join(scratch, 'elsewhere');
-    plantGit(root, marker);
-    plantGit(join(root, 'bin'), marker);
-    plantGit(elsewhere, marker);
-    plantGit(join(elsewhere, 'bin'), marker);
+    const npxBin = join(root, 'node_modules', '.bin');
+    for (const directory of [root, join(root, 'bin'), npxBin, elsewhere, join(elsewhere, 'bin')]) plantGit(directory, marker);
     const cwd = start === 'inside' ? root : elsewhere;
-    const path = [...(pathListsThem ? new Set([root, cwd]) : []), '', '.', 'bin', originalPath].join(delimiter);
+    const path = [...(pathListsThem ? new Set([root, cwd, npxBin]) : []), '', '.', 'bin', originalPath].join(delimiter);
     const flags = mode === 'write' ? ['--yes'] : mode === '--force' ? ['--force', '--yes'] : ['--dry'];
     // When
     const result = spawnSync(process.execPath, [cli, start === 'inside' ? '.' : root, '--json', ...flags],

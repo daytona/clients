@@ -108,9 +108,10 @@ Warnings are advice, not manual items: `--strict` ignores them.
 | `-h`, `--help` | Print usage |
 
 Git is the first `git` found in an absolute `PATH` entry (on Windows `git.com`
-or `git.exe`, in `PATHEXT` order); entries that are relative or name the project
-or the current directory are skipped, so a program in the project never runs as
-Git. When no such entry has Git, a writing run proceeds with a note that Git is
+or `git.exe`, in `PATHEXT` order). Relative entries, the current directory and
+entries inside the project or the Git checkout that holds it (such as
+`node_modules/.bin` or an activated virtual environment) are skipped, so a
+program in the project never runs as Git. When no such entry has Git, a writing run proceeds with a note that Git is
 not installed.
 
 Exit codes: **0** completed (manual items may remain), **1** internal/input

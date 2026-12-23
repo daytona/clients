@@ -83,6 +83,29 @@ def test_git_program_skips_project_relative_and_empty_entries(
     assert git == str(installed / PROGRAM)
 
 
+@pytest.mark.parametrize("target", ["project", "subdirectory"])
+def test_git_program_skips_absolute_entries_inside_project_or_checkout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, target: str
+) -> None:
+    # Given a checkout whose node_modules/.bin and .venv directories hold Git,
+    # listed in PATH by absolute path, as npx and an activated environment do.
+    checkout, installed = tmp_path / "checkout", tmp_path / "installed"
+    (checkout / ".git").mkdir(parents=True)
+    project = checkout if target == "project" else checkout / "packages" / "app"
+    inside = [
+        project / "node_modules" / ".bin",
+        checkout / "node_modules" / ".bin",
+        project / ".venv" / "bin",
+    ]
+    for directory in (*inside, installed):
+        plant_git(directory, tmp_path / "marker")
+    monkeypatch.setenv("PATH", os.pathsep.join([*map(str, inside), str(installed)]))
+    # When resolving Git for the project.
+    git = git_program(project)
+    # Then only the location outside the checkout is used.
+    assert git == str(installed / PROGRAM)
+
+
 def test_git_program_skips_working_directory(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -111,7 +134,7 @@ def test_git_program_prefers_later_executable_over_unexecutable_file(
     plant_git(installed, tmp_path / "marker")
     monkeypatch.setenv("PATH", os.pathsep.join([str(blocked), str(installed)]))
     # When resolving Git.
-    git = git_program(tmp_path)
+    git = git_program(tmp_path / "project")
     # Then the executable one is used, as a bare-name lookup would.
     assert git == str(installed / "git")
 
@@ -150,10 +173,15 @@ def test_git_calls_never_start_program_from_project_or_working_directory(
     subprocess.run(["git", "init", "-q", str(project)], check=True)
     (project / "requirements.txt").write_text("daytona==0.224.0\n")
     (project / "app.py").write_text("from daytona import Daytona\nDaytona().create()\n")
-    for directory in (project, project / "bin", elsewhere, elsewhere / "bin"):
+    npx_bin = project / "node_modules" / ".bin"
+    for directory in (project, project / "bin", npx_bin, elsewhere, elsewhere / "bin"):
         plant_git(directory, marker)
     cwd = project if start == "inside" else elsewhere
-    listed = list(dict.fromkeys([str(project), str(cwd)])) if path_lists_them else []
+    listed = (
+        list(dict.fromkeys([str(project), str(cwd), str(npx_bin)]))
+        if path_lists_them
+        else []
+    )
     path = os.pathsep.join([*listed, "", ".", "bin", os.environ.get("PATH", "")])
     flags = {"write": ["--yes"], "--dry": ["--dry"], "--force": ["--force", "--yes"]}
     env = {**os.environ, "PATH": path, **marker_environment(marker, tmp_path)}

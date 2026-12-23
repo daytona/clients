@@ -14,11 +14,12 @@ from daytona_upgrade.cli import _dirty
 
 
 def test_recognizes_non_git_directory_when_caller_locale_is_translated(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Given a git wire fake that translates its error unless explicitly localized.
-    tools = tmp_path / "bin"
-    tools.mkdir()
+    tools = tmp_path_factory.mktemp("bin")
     binary = tools / "git"
     binary.write_text(
         '#!/bin/sh\nif [ "$LC_ALL" = C ] && [ "$LANG" = C ]; then\n echo "fatal: not a git repository" >&2\nelse\n echo "fatal: kein Git-Repository" >&2\nfi\nexit 128\n'

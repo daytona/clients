@@ -34,6 +34,27 @@ def _directory_key(directory: Path) -> str:
     return os.path.normcase(path)
 
 
+def _within(key: str, tree: str) -> bool:
+    return key == tree or key.startswith(
+        tree if tree.endswith(os.sep) else tree + os.sep
+    )
+
+
+def _project_trees(project: Path) -> set[str]:
+    """Return the project and the Git checkout that holds it (closest ``.git`` at or above it)."""
+    trees = {_directory_key(project)}
+    start = Path(os.path.abspath(project))
+    for directory in (start, *start.parents):
+        if (directory / ".git").exists():
+            trees.add(_directory_key(directory))
+            break
+    return trees
+
+
+def _skipped(key: str, cwd: str | None, trees: set[str]) -> bool:
+    return key == cwd or any(_within(key, tree) for tree in trees)
+
+
 def git_program(project: Path) -> str | None:
     """Return the installed Git as an absolute path, or ``None`` when PATH has none.
 
@@ -41,16 +62,17 @@ def git_program(project: Path) -> str | None:
     working directory before PATH, so a ``git.exe`` shipped in the project would
     run instead. Only absolute PATH entries are searched (on Windows with the
     PATHEXT extensions a program can be started with directly, ``.com`` and
-    ``.exe``), and entries naming the project directory or the working directory
-    are skipped. A regular file that is not executable is returned only when no
+    ``.exe``). Entries naming the working directory are skipped, and so are
+    entries inside the project or the Git checkout that holds it, such as an
+    activated virtual environment. A regular file that is not executable is returned only when no
     executable one exists, so starting it reports why it cannot run.
     """
     windows = os.name == "nt"
-    excluded = {_directory_key(project)}
+    trees = _project_trees(project)
     try:
-        excluded.add(_directory_key(Path.cwd()))
+        cwd: str | None = _directory_key(Path.cwd())
     except OSError:
-        pass
+        cwd = None
     raw = os.environ.get("PATH")
     if raw is None:
         raw = "" if windows else "/usr/bin:/bin"
@@ -75,7 +97,7 @@ def git_program(project: Path) -> str | None:
         if (
             not entry
             or not directory.is_absolute()
-            or _directory_key(directory) in excluded
+            or _skipped(_directory_key(directory), cwd, trees)
         ):
             continue
         for extension in extensions:

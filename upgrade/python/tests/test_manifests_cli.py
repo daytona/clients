@@ -88,13 +88,13 @@ def test_cli_uses_shared_environment_message_when_reporting_setting(
 @pytest.mark.parametrize("json_output", [False, True])
 def test_cli_uses_shared_refusal_when_tree_is_dirty(
     tmp_path: Path,
+    tmp_path_factory: pytest.TempPathFactory,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     json_output: bool,
 ) -> None:
     # Given a narrow git wire fake reporting a dirty working tree.
-    tools = tmp_path / "bin"
-    tools.mkdir()
+    tools = tmp_path_factory.mktemp("bin")
     git = tools / "git"
     git.write_text("#!/bin/sh\necho ' M app.py'\n")
     git.chmod(0o755)
