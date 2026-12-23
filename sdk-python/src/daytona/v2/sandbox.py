@@ -448,11 +448,11 @@ class AsyncSandbox:
 
     def _keep_wake_fields(self, before: _SandboxInfo, version: Optional[int]) -> None:
         """Undo what an observation at ``version`` did to the wake fields when
-        it is older than the latest wake the handle accepted (a frame or read
-        from before it): the newer wake's fields stand."""
-        if self._wake_version is None or version is None or version >= self._wake_version:
-            return
-        if self._stop_version is not None and self._stop_version > self._wake_version:
+        it is older than the latest wake or stop the handle accepted (a frame
+        or read from before it): the newer wake's fields, or the stop's clear,
+        stand."""
+        accepted = [v for v in (self._wake_version, self._stop_version) if v is not None]
+        if not accepted or version is None or version >= max(accepted):
             return
         self._info = dataclasses.replace(
             self._info,

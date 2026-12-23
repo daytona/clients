@@ -164,11 +164,11 @@ accepted at a lower version is cancelled, and a delayed answer to it is not
 adopted; one at a higher version is never cleared, either time. Without that
 version, the count decides. A delayed answer to a wake older than one the
 handle already adopted is not adopted either, so `_wake_version` only rises
-and the newer wake's fields stand. A frame or read older than the latest wake the
-handle accepted (`_wake_version`) never overwrites its wake fields
-(`_keep_wake_fields`, after `_adopt_read`, `_adopt_batch_item` and the wait's
-frames), whether or not the wait taking it is fenced, unless a stop accepted
-after that wake superseded it.
+and the newer wake's fields stand. A frame or read older than the latest wake or
+stop the handle accepted (the higher of `_wake_version` and `_stop_version`)
+never overwrites its wake fields (`_keep_wake_fields`, after `_adopt_read`,
+`_adopt_batch_item` and the wait's frames), whether or not the wait taking it
+is fenced: the newer wake's fields, or the stop's clear, stand.
 
 All lifecycle methods take `timeout=` in seconds (default 60, `0` unbounded).
 The v2 client's methods delegate to the handle, including when given an id.

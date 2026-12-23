@@ -729,6 +729,8 @@ class _StopThenWakeApi(_Api):
         self.wake_version = wake_version
 
     async def send(self, spec: RequestSpec) -> object:
+        if spec.method == "GET":
+            return await super().send(spec)
         self.specs.append(spec)
         if spec.path.endswith("/stop"):
             stop: dict[str, object] = {"id": "sbx", "status": "stopping"}
@@ -1106,17 +1108,21 @@ async def test_a_stop_older_than_an_adopted_wake_does_not_clear_it() -> None:
     assert sandbox.start_timeout_at == datetime(2026, 12, 22, tzinfo=timezone.utc)
 
 
-async def test_a_read_older_than_a_superseded_wake_is_taken_whole() -> None:
-    # Given a wake at version 5 that a stop accepted at version 6 superseded.
-    api = _Api({}, reads=[_detail("stopped", version=4, start_pending=False, last_error="QUEUE_TIMEOUT")])
-    sandbox = _sandbox(api, None)
-    sandbox._wake_version, sandbox._stop_version = 5, 6
-    sandbox._update(start_pending=True, version=6)
+async def test_a_read_older_than_the_stop_keeps_the_stops_clear() -> None:
+    # Given a wake accepted at version 5, then a stop accepted at version 6.
+    hub = _StopThenWakeHub(_frame("stopped", 6))
+    hub.release.set()
+    api = _StopThenWakeApi(6)
+    api.reads = [_detail("stopped", version=5, start_pending=True)]
+    sandbox = _sandbox(api, hub, state="paused")
+    sandbox._adopt_wake(_WakeAccepted(version=5, start_timeout_at=datetime(2026, 12, 22, tzinfo=timezone.utc)))
+    await sandbox.stop(timeout=30)
 
+    # When a refresh from before the stop (version 5) says a start is pending.
     await sandbox.refresh_data()
 
-    # Then the wake's fields do not stand against it.
-    assert (sandbox.start_pending, sandbox.raw_last_error) == (False, "QUEUE_TIMEOUT")
+    # Then the stop's clear stands.
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
 
 
 async def test_a_late_answer_to_an_older_wake_keeps_the_newer_wakes_fields() -> None:
