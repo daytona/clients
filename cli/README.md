@@ -428,7 +428,9 @@ a mode only sets or clears the read-only attribute.
 A hard link entry is extracted only when its target is a file the same
 download wrote (checked by device and inode, on Windows by volume and file
 index); one that names a file the destination already held fails the copy
-with `the target is not a file extracted from this archive`.
+with `the target is not a file extracted from this archive`. A Windows volume
+that reports no file index gives no identity to check, so there every hard
+link entry fails the copy.
 
 When a `sandbox cp` download (with or without `-r`) lands in a local
 directory under the sandbox file or directory name, that name must be one

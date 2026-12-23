@@ -48,7 +48,13 @@ func FileCommand(method, remotePath, signedURL string) string {
 }
 
 // noCommandNote explains a link returned without a command.
-const noCommandNote = "No command: the file name is not a plain local file name on every client, or cannot be quoted for every shell. Use url with a local file name you choose."
+func noCommandNote(method string) string {
+	const why = "No command: the file name is not a plain local file name on every client, or cannot be quoted for every shell. "
+	if method == http.MethodPost {
+		return why + "Send a local file you choose to url as the multipart form field file."
+	}
+	return why + "Download url to a local file name you choose."
+}
 
 // commandSafe reports whether value stays one literal single-quoted word in
 // both POSIX shells and PowerShell, which also reads U+2018 to U+201B as
@@ -117,7 +123,7 @@ func (r *Runtime) fileURL(ctx context.Context, in fileLinkInput, method string) 
 	out := fileLinkOutput{URL: signedURL, ExpiresAt: link.ExpiresAt, Command: FileCommand(method, filePath, signedURL)}
 	var notes []string
 	if out.Command == "" {
-		notes = append(notes, noCommandNote)
+		notes = append(notes, noCommandNote(method))
 	}
 	if resolved.Detail.Status != "running" {
 		notes = append(notes, "The sandbox must be running when the link is used; call sandbox_exec to start or resume it first.")

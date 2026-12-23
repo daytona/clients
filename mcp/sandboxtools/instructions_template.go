@@ -59,7 +59,8 @@ var instructionTemplate = [][]instructionSentence{
 			"all": "To show the user an app, call sandbox_preview_url and give them the link; " +
 				"to give them a file, call sandbox_download_url and give them the link to open in a browser; " +
 				"to bring in a file of theirs, call sandbox_upload_url " +
-				"and give them its command to run on their machine, or its link when it returns no command.",
+				"and give them its command to run on their machine; when it returns no command, " +
+				"tell them to send the file to its url as the multipart form field file.",
 			"windows": "To show the user an app, call sandbox_preview_url and give them the link; " +
 				"move files with sandbox_read_file and sandbox_write_file.",
 			"preview": "To show the user an app, call sandbox_preview_url and give them the link.",

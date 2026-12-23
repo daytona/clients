@@ -75,6 +75,11 @@ func TestFileLinkToolsReturnOnlyTheURLForUnsafeNames(t *testing.T) {
 				assert.Equal(t, "https://download.example/signed", out["url"])
 				assert.NotContains(t, out, "command")
 				assert.Contains(t, out["note"], "No command")
+				if tool == "sandbox_upload_url" {
+					assert.Contains(t, out["note"], "multipart form field file")
+				} else {
+					assert.Contains(t, out["note"], "local file name you choose")
+				}
 			})
 		}
 	}
