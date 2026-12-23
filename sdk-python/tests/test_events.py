@@ -3500,6 +3500,46 @@ class TestWakeFence:
         assert raised.value.raw_state == "stopped"
         assert isinstance(raised.value, SandboxTerminalStateError)
 
+    async def test_a_newer_read_that_settles_the_wake_at_the_other_resting_state_decides(self) -> None:
+        # Given a timeout reported `stopped` at version 12, and a read that
+        # shows the wake settled `paused` at version 13.
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        with respx.mock:
+            ticket_mock("region-a")
+            detail = respx.get(f"{_API_URL}/sandboxes/abc-region-a").mock(
+                return_value=httpx.Response(
+                    200,
+                    json={
+                        **_sandbox_detail_payload("abc-region-a", "paused"),
+                        "start_pending": False,
+                        "last_error": "QUEUE_TIMEOUT",
+                        "version": 13,
+                    },
+                )
+            )
+            ws = fc.prepare()
+            task = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(11), timeout=30))
+            await drain()
+            ws.inject({**_start_timed_out_frame(), "version": 12})
+            # Then that one read decides: no lag can make the wake pending again.
+            with pytest.raises(QueueTimeoutError) as raised:
+                await asyncio.wait_for(task, timeout=1)
+        assert raised.value.raw_state == "paused"
+        assert detail.call_count == 1
+
+    async def test_an_older_read_at_the_other_resting_state_is_still_lag(self) -> None:
+        from daytona.v2._events import _lag_free
+
+        report = WaitOutcome("stopped", "stopped", version=12, start_pending=False)
+        settled = dict(start_pending=False, last_error="QUEUE_TIMEOUT")
+        assert _lag_free(WaitOutcome("paused", "paused", version=12, **settled), report, _wake_predicate(11))
+        assert not _lag_free(WaitOutcome("paused", "paused", version=11, **settled), report, _wake_predicate(11))
+        assert not _lag_free(
+            WaitOutcome("paused", "paused", version=13, start_pending=True), report, _wake_predicate(11)
+        )
+        assert not _lag_free(WaitOutcome("paused", "paused", version=13, **settled), report, _started_predicate())
+
     async def test_a_snapshot_from_before_the_start_is_ignored(self) -> None:
         # Given a start accepted at version 11 and a snapshot of the previous
         # attempt's timeout (version 8).

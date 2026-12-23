@@ -963,10 +963,22 @@ _CONFIRM_REREAD_S: Final = (2.0, 4.0, 8.0, 16.0)
 _CONFIRM_REREAD_MAX_S: Final = 30.0
 
 
-def _lag_free(read: WaitOutcome, report: WaitOutcome) -> bool:
+def _lag_free(read: WaitOutcome, report: WaitOutcome, predicate: _Predicate) -> bool:
     """Whether a confirming read's terminal state decides a wait: one no lag
     can show, or the reported state itself, shown again (an operation's own
-    failure state). Another terminal state may be the read lagging behind."""
+    failure state). Another terminal state may be the read lagging behind,
+    except for a fenced wake: a read at or above the report's version that
+    settles the wake (a resting sandbox whose start is no longer pending)
+    decides before the lag check, whichever resting state it shows."""
+    if (
+        predicate.wake_version is not None
+        and read.raw_state in _WAKE_RESTING
+        and read.start_pending is False
+        and read.version is not None
+        and report.version is not None
+        and read.version >= report.version
+    ):
+        return True
     return read.state in _IRREVERSIBLE or read.state == report.state
 
 
@@ -3573,7 +3585,7 @@ class WaitHub:
                 # other read refutes it for this wait too: the re-reads go on,
                 # so a commit with no new frame is still seen.
                 verdict = _evaluate(w.predicate, outcome, w.sandbox_id)
-                if verdict == "resolve" or (verdict == "reject" and _lag_free(outcome, report)):
+                if verdict == "resolve" or (verdict == "reject" and _lag_free(outcome, report, w.predicate)):
                     self._settle(w, outcome, verdict)
                 elif reported == "resolve":
                     refuted = True
@@ -3588,7 +3600,7 @@ class WaitHub:
         if verdict == "resolve":
             self._settle(w, outcome, verdict)
             return False
-        if verdict == "reject" and _lag_free(outcome, report):
+        if verdict == "reject" and _lag_free(outcome, report, w.predicate):
             # A terminal state no lag can show, or the reported one again (an
             # operation's own failure state): the read's state and reason
             # decide.
