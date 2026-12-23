@@ -372,6 +372,10 @@ export class Sandbox {
   private wakeGeneration = 0
   /** The version of the latest accepted wake: an observation older than it never changes the wake fields. */
   private wakeVersion?: number
+  /** Counts the wake and stop requests the handle sent, in order. */
+  private submissions = 0
+  /** The `submissions` count when the latest stop was sent: an unversioned wake answer sent before it is a late one. */
+  private stopSubmitted = 0
   /** The version of the latest accepted stop: a wake's answer older than it, or than `wakeVersion`, is a late one and changes nothing. */
   private stopVersion?: number
   /** The version of the observation that showed the pending start the handle carries, when one did. */
@@ -1083,13 +1087,15 @@ export class Sandbox {
    * when the caller passed it, and take what the answer says about the wake.
    * An answer that breaks `expected` throws before the handle takes any of it;
    * one versioned below the latest wake or stop the handle accepted (a late
-   * answer) leaves the handle's wake fields alone.
+   * answer) leaves the handle's wake fields alone, as does an unversioned
+   * one to a wake sent before the handle's latest stop.
    */
   private async postWake(verb: 'start' | 'resume' | 'restart', queueTimeoutSeconds: number | undefined, expected?: ResponseFields): Promise<{ readonly data: unknown; readonly accepted: WakeAccepted }> {
     // SAFETY: the callers checked `this.api`.
     const http = this.api as AxiosInstance
     const id = strictUriEncode(this.id)
     const path = verb === 'start' ? `/sandboxes/${id}/start` : verb === 'resume' ? `/sandboxes/${id}/resume` : `/sandboxes/${id}/restart`
+    const submitted = ++this.submissions
     const r = queueTimeoutSeconds === undefined ? await http.post(path) : await http.post(path, { queue_timeout_seconds: queueTimeoutSeconds })
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     if (expected !== undefined) checkResponse(r.data, expected, verb)
@@ -1102,9 +1108,10 @@ export class Sandbox {
       this.observed.startTimeoutAt = accepted.startTimeoutAt
       this.observed.lastError = undefined
       this.notePendingSeen(accepted.version)
-    } else if (accepted.version === undefined && (accepted.startPending !== undefined || accepted.startTimeoutAt !== undefined)) {
+    } else if (accepted.version === undefined && submitted > this.stopSubmitted && (accepted.startPending !== undefined || accepted.startTimeoutAt !== undefined)) {
       // An unversioned answer that names the wake is still this wake's: its
-      // fields replace the last one's outcome, with no version to fence on.
+      // fields replace the last one's outcome, with no version to fence on,
+      // unless a stop was sent after the wake (the answer is a late one).
       this.wakeGeneration++
       this.observed.startPending = accepted.startPending ?? true
       this.observed.startTimeoutAt = accepted.startPending === false ? undefined : accepted.startTimeoutAt
@@ -1211,6 +1218,7 @@ export class Sandbox {
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     refuseUnreadableId(this.id)
+    this.stopSubmitted = ++this.submissions
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/stop`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // An accepted stop leaves no wake pending, whatever the reads say, and

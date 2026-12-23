@@ -1265,6 +1265,60 @@ describe('a wake accepted without a version', () => {
     expect(get.mock.calls.map(([, config]) => (config as { params?: { wait?: string } }).params?.wait)).toEqual(['running', 'running'])
   })
 
+  /** A wake and a stop whose answers and the stop's read the test releases; the wake's own wait reads fail at once. */
+  function raced() {
+    const api = createHttpClient('http://api.invalid')
+    let answerWake: () => void = () => undefined
+    const wakeAnswered = new Promise<void>((resolve) => { answerWake = resolve })
+    jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
+      if (url.endsWith('/stop')) return { data: { id: 'sbx', status: 'stopping' }, headers: {} }
+      await wakeAnswered
+      return { data: { id: 'sbx', status: 'starting', start_pending: true, start_timeout_at: TIMEOUT_AT }, headers: {} }
+    })
+    let releaseStopRead: () => void = () => undefined
+    const stopRead = new Promise<void>((resolve) => { releaseStopRead = resolve })
+    let stopReading = false
+    jest.spyOn(api, 'get').mockImplementation(async (_url, config) => {
+      if ((config?.params as { wait?: string } | undefined)?.wait !== 'stopped') throw createDaytonaError('gone', 404, 'NOT_FOUND', 'DAYTONA_API')
+      stopReading = true
+      await stopRead
+      // The stop's read still shows the wake pending: the stop's final clear decides.
+      return read('stopped', { start_pending: true, start_timeout_at: TIMEOUT_AT, last_error: 'QUEUE_TIMEOUT' })
+    })
+    const sandbox = createSandbox({ ...detail, status: 'stopped', last_error: 'QUEUE_TIMEOUT' } as never, api)
+    const untilStopReads = async () => { for (let i = 0; i < 100 && !stopReading; i++) await new Promise((r) => setTimeout(r, 5)); expect(stopReading).toBe(true) }
+    return { sandbox, answerWake, releaseStopRead, untilStopReads }
+  }
+  const fields = (sandbox: v2.Sandbox) => [sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]
+
+  it('a late answer to a wake sent before a stop changes nothing', async () => {
+    const { sandbox, answerWake, releaseStopRead, untilStopReads } = raced()
+    const starting = sandbox.start({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    const stopping = sandbox.stop({ timeoutSeconds: 10 })
+    await untilStopReads()
+    answerWake()
+    expect(await starting).toMatchObject({ statusCode: 404 })
+    expect(fields(sandbox)).toEqual([false, undefined, 'QUEUE_TIMEOUT'])
+    releaseStopRead()
+    await stopping
+    // Not counted as a newer wake: the stop's final clear still runs.
+    expect(fields(sandbox)).toEqual([false, undefined, 'QUEUE_TIMEOUT'])
+  })
+
+  it('an answer to a wake sent after the stop applies', async () => {
+    const { sandbox, answerWake, releaseStopRead, untilStopReads } = raced()
+    const stopping = sandbox.stop({ timeoutSeconds: 10 })
+    await untilStopReads()
+    const starting = sandbox.start({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    answerWake()
+    expect(await starting).toMatchObject({ statusCode: 404 })
+    expect(fields(sandbox)).toEqual([true, TIMEOUT_AT, undefined])
+    releaseStopRead()
+    await stopping
+    // A newer wake: the stop leaves its pending start.
+    expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
+  })
+
   it('an answer that names no wake field leaves the handle\'s', async () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'starting' }, headers: {} })
