@@ -1474,6 +1474,90 @@ async def test_without_versions_anywhere_a_read_still_replaces_the_wake_fields()
     assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
 
 
+class _HeldWakeApi(_Api):
+    """Answers a stop at once, without a version, and holds a start's
+    unversioned answer (pending until the deadline) until ``release``."""
+
+    def __init__(self) -> None:
+        super().__init__(None)
+        self.release = asyncio.Event()
+
+    async def send(self, spec: RequestSpec) -> object:
+        if spec.method == "GET":
+            return await super().send(spec)
+        self.specs.append(spec)
+        if spec.path.endswith("/stop"):
+            return {"id": "sbx", "status": "stopping"}
+        await self.release.wait()
+        return {"id": "sbx", "status": "stopped", "start_pending": True, "start_timeout_at": _DEADLINE}
+
+
+async def test_an_unversioned_wake_answer_sent_before_a_stop_does_not_undo_it() -> None:
+    # Given a start sent, then a stop sent and accepted while the start's
+    # answer is still on its way (no versions anywhere).
+    hub = _StopThenWakeHub(WaitOutcome("stopped", "stopped", start_pending=True))
+    api = _HeldWakeApi()
+    sandbox = _sandbox(api, hub)
+    sandbox._update(raw_last_error="QUEUE_TIMEOUT")
+    start = asyncio.create_task(sandbox.start(timeout=30))
+    await asyncio.sleep(0)
+    stop = asyncio.create_task(sandbox.stop(timeout=30))
+    for _ in range(5):
+        await asyncio.sleep(0)
+    assert [spec.path for spec in api.posts()] == ["/sandboxes/sbx/start", "/sandboxes/sbx/stop"]
+
+    # When the start's answer arrives, pending until the deadline.
+    api.release.set()
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    # Then the stop's clear stands, and the start's answer counts as no wake.
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+    assert sandbox.raw_last_error == "QUEUE_TIMEOUT"
+    assert sandbox._wakes == 0
+
+    # And the stop's final clear still runs once its wait ends.
+    hub.release.set()
+    await stop
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (False, None)
+    start.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await start
+
+
+async def test_an_unversioned_wake_answer_sent_after_a_stop_applies() -> None:
+    hub = _StopThenWakeHub(_frame("stopped", 1))
+    hub.release.set()
+    api = _HeldWakeApi()
+    api.release.set()
+    sandbox = _sandbox(api, hub, state="started")
+    await sandbox.stop(timeout=30)
+    sandbox._update(raw_last_error="QUEUE_TIMEOUT")
+
+    start = asyncio.create_task(sandbox.start(timeout=30))
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+    assert (sandbox.raw_last_error, sandbox._wakes) == (None, 1)
+    start.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await start
+
+
+def test_each_attempt_of_a_lifecycle_request_takes_the_next_send_number() -> None:
+    sandbox = _sandbox(_Api(None), None)
+    spec, submitted = sandbox._submitted(RequestSpec("POST", "/sandboxes/sbx/start"))
+    first = submitted()
+    _, other = sandbox._submitted(RequestSpec("POST", "/sandboxes/sbx/stop"))
+
+    assert spec.on_send is not None
+    spec.on_send()
+
+    assert first < other() < submitted()
+
+
 async def test_a_late_answer_to_an_older_wake_keeps_the_newer_wakes_fields() -> None:
     # Given a resume accepted at version 7 whose answer arrived first, then the
     # late answer to a start the server accepted at version 5.

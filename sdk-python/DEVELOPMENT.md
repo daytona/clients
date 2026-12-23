@@ -169,7 +169,12 @@ it, not one that omits the field and leaves the handle's. Without that version, 
 answered without a version (none, or 0) fences nothing and records no
 `_wake_version`, but when it carries `start_pending` the handle still takes
 it, the deadline and a cleared `last_error`, and `_wakes` counts it; one that
-carries neither changes nothing. A delayed answer to a wake older than one the
+carries neither changes nothing. Nor does one whose request went out before a
+stop the handle sent: nothing orders the two answers, and the stop cancelled
+it. The handle numbers its lifecycle requests in send order (`_submitted`:
+one number when the request is built, the next at each attempt the transport
+sends, through `RequestSpec.on_send`), and `_stop_submitted` is the latest
+stop's. A delayed answer to a wake older than one the
 handle already adopted is not adopted either, so `_wake_version` only rises
 and the newer wake's fields stand. A frame or read older than the latest wake or
 stop the handle accepted (the higher of `_wake_version` and `_stop_version`)

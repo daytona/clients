@@ -386,6 +386,11 @@ class AsyncSandbox:
         # The latest version an observation showed a pending start at (a wake
         # another caller sent): a stop accepted before it does not cancel it.
         self._pending_version: Optional[int] = None
+        # The order this handle sent its lifecycle requests in, and where its
+        # latest stop went out: an unversioned wake answer whose request went
+        # out before that stop is one the stop cancelled (``_adopt_wake``).
+        self._submissions = 0
+        self._stop_submitted = 0
         self._bind_sandbox_token_auth()
 
     def _bind_sandbox_token_auth(self) -> None:
@@ -1992,9 +1997,12 @@ class AsyncSandbox:
         """
         timeout = _validate_timeout(timeout)
         refuse_unreadable_id(self.id)
-        accepted = await self._lifecycle_mutation(
-            RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/stop")
-        )
+        spec, submitted = self._submitted(RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/stop"))
+        self._stop_submitted = submitted()
+        try:
+            accepted = await self._lifecycle_mutation(spec)
+        finally:
+            self._stop_submitted = max(self._stop_submitted, submitted())
         # A stop that cancelled a resume still waiting for capacity lands the
         # sandbox back where it rested: `paused`, its memory kept.
         landed: SandboxState = "paused" if _accepted_status(accepted) == "paused" else "stopped"
@@ -2188,16 +2196,17 @@ class AsyncSandbox:
         timeout = _validate_timeout(timeout)
         body = _wake_body(queue_timeout_seconds)
         refuse_unreadable_id(self.id)
-        accepted = await self._lifecycle_mutation(
+        spec, submitted = self._submitted(
             RequestSpec("POST", f"/sandboxes/{quote(self.id, safe='')}/restart", json_body=body)
         )
+        accepted = await self._lifecycle_mutation(spec)
         status = _restart_status(accepted)
         # The budget counts from acceptance, as for the other lifecycle verbs.
         deadline = _wait_deadline(timeout)
         if status == _RESTART_IN_PLACE_STATUS:
             await self._await_rebooted_toolbox(deadline)
             return
-        wake = _wake_accepted(accepted)
+        wake = dataclasses.replace(_wake_accepted(accepted), submitted=submitted())
         fence = wake.version
         self._adopt_wake(wake)
 
@@ -2261,21 +2270,17 @@ class AsyncSandbox:
         call's budget; the acceptance and the budget left for readiness."""
         sandbox = quote(self.id, safe="")
         path = f"/sandboxes/{sandbox}/start" if verb == "start" else f"/sandboxes/{sandbox}/resume"
+        spec, submitted = self._submitted(
+            RequestSpec("POST", path, json_body=body, on_headers=self._learn_endpoint_from_headers)
+        )
         payload, retry_elapsed = await send_with_capacity_retry(
-            self._require_api(),
-            RequestSpec(
-                "POST",
-                path,
-                json_body=body,
-                on_headers=self._learn_endpoint_from_headers,
-            ),
-            timeout if timeout > 0 else float("inf"),
+            self._require_api(), spec, timeout if timeout > 0 else float("inf")
         )
         if timeout > 0:
             timeout -= retry_elapsed
             if timeout <= 0:
                 raise _wait_timed_out()
-        return _wake_accepted(payload), timeout
+        return dataclasses.replace(_wake_accepted(payload), submitted=submitted()), timeout
 
     async def _wait_for_wake(
         self,
@@ -2314,14 +2319,29 @@ class AsyncSandbox:
                 raise
             raise _still_waiting(self.id) from error.__cause__
 
+    def _submitted(self, spec: RequestSpec) -> tuple[RequestSpec, Callable[[], int]]:
+        """``spec`` numbered in this handle's send order, and the number of
+        its latest attempt (each attempt the transport sends takes the next)."""
+        self._submissions += 1
+        latest = self._submissions
+
+        def on_send() -> None:
+            nonlocal latest
+            self._submissions += 1
+            latest = self._submissions
+
+        return dataclasses.replace(spec, on_send=on_send), lambda: latest
+
     def _adopt_wake(self, wake: _WakeAccepted) -> None:
         """The accepted start replaces the last one's outcome on the handle.
 
         An answer without a version (none, or 0) fences nothing and records no
         wake version, but its ``start_pending`` and deadline, when it carries
-        them, are still the handle's; one that carries neither changes nothing."""
+        them, are still the handle's; one that carries neither changes nothing,
+        and so does one whose request went out before a stop this handle sent
+        (the stop cancelled it, and nothing orders the two answers)."""
         if wake.version is None:
-            if wake.start_pending is None:
+            if wake.start_pending is None or wake.submitted < self._stop_submitted:
                 return
             self._wakes += 1
             self._update(
@@ -3952,6 +3972,8 @@ class _WakeAccepted:
     version: Optional[int] = None
     start_timeout_at: Optional[datetime] = None
     start_pending: Optional[bool] = None
+    # Where its request went out in the handle's send order (``_submitted``).
+    submitted: int = 0
 
 
 def _accepted_status(payload: TransportPayload) -> Optional[str]:
