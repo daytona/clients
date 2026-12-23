@@ -107,7 +107,7 @@ func (s *hostedSandboxes) access(ctx context.Context, key hostedSandboxKey, sour
 	if err != nil {
 		return SandboxAccess{}, authUnavailable()
 	}
-	return s.flights.do(ctx, string(encoded), func() (SandboxAccess, error) {
+	return s.flights.do(ctx, string(encoded), func(ctx context.Context) (SandboxAccess, error) {
 		if cached, ok := s.tokens.Get(key); ok {
 			return cached, nil
 		}

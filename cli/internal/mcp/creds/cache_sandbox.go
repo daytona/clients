@@ -61,6 +61,8 @@ type SandboxResolver struct {
 	epoch    uint64
 	// generation is the provider's login generation the caches belong to.
 	generation uint64
+	// waiting, when set, runs once a call waits on a mint (tests).
+	waiting func()
 }
 
 // errLoginChanged ends a call whose provider kept changing login meanwhile.
@@ -143,9 +145,15 @@ func (s *SandboxResolver) Sandbox(ctx context.Context, id string) (SandboxAccess
 			if cached, ok := s.cached(id, generation); ok {
 				return sandboxMintResult{access: cached}, nil
 			}
-			access, err := s.mint(ctx, client, id, epoch)
-			return sandboxMintResult{access: access, callerErr: ctx.Err()}, err
+			// Requests of one connection share this mint; its error is
+			// scrubbed with the initiator's credentials before they see it.
+			mintCtx := WithTokenRedaction(ctx, "")
+			access, err := s.mint(mintCtx, client, id, epoch)
+			return sandboxMintResult{access: access, callerErr: ctx.Err()}, ShareableError(mintCtx, err)
 		})
+		if s.waiting != nil {
+			s.waiting()
+		}
 		select {
 		case <-ctx.Done():
 			return SandboxAccess{}, ctx.Err()
@@ -193,7 +201,7 @@ func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string,
 		}
 		resolved, err := workload.ResolveSandboxID(ctx, home, catalog, id)
 		if err != nil {
-			// CatalogCache memoizes errors too; those must not outlive this call.
+			// A failed resolution drops the catalog; the next call fetches it again.
 			s.catalogs.DeleteIf(org, func(current *workload.CatalogCache) bool { return current == catalog })
 			return SandboxAccess{}, err
 		}

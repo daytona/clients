@@ -11,10 +11,15 @@ import (
 	"github.com/daytona/clients/cli/internal/regions"
 )
 
+// CatalogCache keeps the first region catalog a caller fetches. Only a
+// success is kept: callers that share a cache can hold different credentials,
+// so each failed fetch belongs to the caller that made it, and a caller that
+// finds no catalog fetches it with its own client. Fetches are serialized, so
+// callers arriving together make one request when it succeeds.
 type CatalogCache struct {
-	once sync.Once
+	init sync.Once
+	lock chan struct{}
 	cat  *regions.Catalog
-	err  error
 }
 
 func NewCatalogCache() *CatalogCache {
@@ -22,8 +27,20 @@ func NewCatalogCache() *CatalogCache {
 }
 
 func (c *CatalogCache) Fetch(ctx context.Context, home *api.Client) (*regions.Catalog, error) {
-	c.once.Do(func() {
-		c.cat, c.err = regions.Fetch(ctx, home)
-	})
-	return c.cat, c.err
+	c.init.Do(func() { c.lock = make(chan struct{}, 1) })
+	select {
+	case c.lock <- struct{}{}:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	defer func() { <-c.lock }()
+	if c.cat != nil {
+		return c.cat, nil
+	}
+	cat, err := regions.Fetch(ctx, home)
+	if err != nil {
+		return nil, err
+	}
+	c.cat = cat
+	return cat, nil
 }
