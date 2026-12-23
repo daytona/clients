@@ -1,0 +1,32 @@
+cli/internal/mcp/tools/create_secrets_test.go
+  s_21665dd7f60b77::t_c7f11ebb27764e 300
+  s_21665dd7f60b77::t_9b71ca5d90b369 161,182-185,218,221
+  s_21665dd7f60b77::t_3c25292dac340d 7,10,13,154-160,162-181,186-217,219-220,222-242,244-299,301-350
+  s_21665dd7f60b77::t_db89396379a4a5 243
+cli/internal/mcp/tools/create_secrets.go
+  s_21665dd7f60b77::t_66363b662bd778 57-61,91,94-99,101,103-104
+  s_21665dd7f60b77::t_b48b0ea60c877c 13,39-43,55-56,62-63,92-93,100,102
+cli/internal/mcp/tools/create.go
+  s_21665dd7f60b77::t_dc368e8c176087 9,11,13,101-106,114,121,124-136,144,174-179
+  s_21665dd7f60b77::t_cd2264f1f82cf8 180-181
+changelog.d/mcp-restore-cleanup.fixed.md
+  s_21665dd7f60b77::t_bf990659d9acc3 1-8
+cli/README.md
+  s_21665dd7f60b77::t_001ac19d7fa585 953-956
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "a014ef81f98a9b8ff82f4b48d1bfaeabf42c4d12",
+  "prompts": {},
+  "sessions": {
+    "s_21665dd7f60b77": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f5093ffelRYmi3mC8BjKYO",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
