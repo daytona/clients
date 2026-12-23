@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/daytona/clients/cli/internal/cerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -38,4 +39,16 @@ func TestSandboxNetworkPolicySet_passthroughDomains(t *testing.T) {
 	require.Equal(t, 0, code, stderr)
 	assert.JSONEq(t, `{"allow_domains":["api.example.com"],"passthrough_domains":["api.example.com"]}`, body)
 	assert.Contains(t, stdout, `"passthrough_domains":["api.example.com"]`)
+}
+
+func TestPassthroughDomain_needsAnAllowDomain(t *testing.T) {
+	for _, args := range [][]string{
+		{"sandbox", "create", "--no-wait", "--block-all", "--passthrough-domain", "api.example.com"},
+		{"sandbox", "create", "--no-wait", "--block-all", "--allow-cidr", "10.0.0.0/8", "--passthrough-domain", "api.example.com"},
+		{"sandbox", "network-policy", "set", settingsSandboxID, "--if-match", `"np-1"`, "--block-all", "--passthrough-domain", "api.example.com"},
+	} {
+		_, _, err := runCLI(t, args, nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", args)
+		require.Equal(t, "error: "+passthroughNeedsAllowDomain+"\n", stderrOf(err), "%v", args)
+	}
 }

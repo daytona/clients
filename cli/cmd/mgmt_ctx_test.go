@@ -239,7 +239,7 @@ func TestProjectCommands(t *testing.T) {
 	if code != 0 || mustJSON(t, out)["id"] != "12121212-1212-1212-1212-121212121212" {
 		t.Fatal(out)
 	}
-	out, _, code = run(t, d, nil, "project", "create", "byoc", "--region", " byoc-1 ", "-o", "json")
+	out, _, code = run(t, d, nil, "project", "create", "byoc", "--region", "byoc-1", "-o", "json")
 	if code != 0 || mustJSON(t, out)["id"] != "12121212-1212-1212-1212-121212121212" {
 		t.Fatal(out)
 	}

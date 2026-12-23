@@ -4,6 +4,7 @@
 package cmd
 
 import (
+	"io"
 	"net/http"
 	"os"
 	"unicode/utf8"
@@ -68,6 +69,11 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 	if req.Model != nil && (req.Reservation == nil || *req.Reservation != "new") {
 		return cerr.Usage("--model (model) applies only with --reservation new")
 	}
+	if req.CaCertificates != nil {
+		if err := checkCACertificates(*req.CaCertificates); err != nil {
+			return err
+		}
+	}
 	if req.Volumes == nil {
 		return nil
 	}
@@ -88,25 +94,73 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 
 const caCertificateFlag = "ca-certificate"
 
-// readCACertificates reads each --ca-certificate file as one PEM certificate,
-// held to the contract's bounds (at most 4, each at most 16384 characters);
-// the API parses and checks the PEM itself.
+// The contract's bounds of ca_certificates: at most 4, each at most 16384
+// characters. The API parses and checks the PEM itself.
+const (
+	maxCACertificates      = 4
+	maxCACertificateRunes  = 16384
+	maxCACertificateBytes  = maxCACertificateRunes * utf8.UTFMax
+	caCertificateBoundHint = "at most 4 certificates of at most 16384 characters each"
+)
+
+// checkCACertificates holds the merged body's ca_certificates (flags or
+// --file) to the contract's bounds before the purchase confirmation.
+func checkCACertificates(certificates []string) error {
+	if len(certificates) > maxCACertificates {
+		return cerr.Usage("ca_certificates takes at most %d certificates, got %d", maxCACertificates, len(certificates))
+	}
+	for i, certificate := range certificates {
+		if !utf8.ValidString(certificate) {
+			return cerr.Usage("ca_certificates[%d] is not valid UTF-8", i)
+		}
+		if utf8.RuneCountInString(certificate) > maxCACertificateRunes {
+			return cerr.Usage("ca_certificates[%d] is longer than %d characters", i, maxCACertificateRunes)
+		}
+	}
+	return nil
+}
+
+// readCACertificates reads each --ca-certificate file as one PEM certificate.
+// A file is read only up to the most bytes its longest allowed text can take,
+// so a large file is refused without loading it; checkCACertificates then
+// holds the result to the contract's bounds.
 func readCACertificates(paths []string) ([]string, error) {
-	if len(paths) > 4 {
-		return nil, cerr.Usage("--ca-certificate takes at most 4 certificates, got %d", len(paths))
+	if len(paths) > maxCACertificates {
+		return nil, cerr.Usage("--ca-certificate takes %s, got %d files", caCertificateBoundHint, len(paths))
 	}
 	certificates := make([]string, 0, len(paths))
 	for _, path := range paths {
-		content, err := os.ReadFile(path)
+		content, err := readBounded(path, maxCACertificateBytes)
 		if err != nil {
-			return nil, cerr.Wrap(cerr.ExitUsage, err, "--ca-certificate: read %s: %v", path, err)
+			return nil, err
 		}
-		if utf8.RuneCount(content) > 16384 {
-			return nil, cerr.Usage("--ca-certificate %s is longer than 16384 characters", path)
+		if len(content) > maxCACertificateBytes {
+			return nil, cerr.Usage("--ca-certificate %s is longer than %d characters", path, maxCACertificateRunes)
+		}
+		if !utf8.Valid(content) {
+			return nil, cerr.Usage("--ca-certificate %s is not valid UTF-8 text", path)
+		}
+		if utf8.RuneCount(content) > maxCACertificateRunes {
+			return nil, cerr.Usage("--ca-certificate %s is longer than %d characters", path, maxCACertificateRunes)
 		}
 		certificates = append(certificates, string(content))
 	}
 	return certificates, nil
+}
+
+// readBounded reads at most limit+1 bytes of path, so a caller can tell a file
+// longer than limit without reading the rest of it.
+func readBounded(path string, limit int64) ([]byte, error) {
+	file, err := os.Open(path) //nolint:gosec // The caller names the file to send.
+	if err != nil {
+		return nil, cerr.Wrap(cerr.ExitUsage, err, "--ca-certificate: read %s: %v", path, err)
+	}
+	defer func() { _ = file.Close() }()
+	content, err := io.ReadAll(io.LimitReader(file, limit+1))
+	if err != nil {
+		return nil, cerr.Wrap(cerr.ExitUsage, err, "--ca-certificate: read %s: %v", path, err)
+	}
+	return content, nil
 }
 
 func macosCreateLifecycleFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
@@ -132,4 +186,7 @@ func macosCreateFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
 	flagPlaceholder(f, "reservation", "ID|new")
 	flagPlaceholder(f, "model", "MODEL")
 	flagPlaceholder(f, caCertificateFlag, "FILE")
+	// The placeholder hides the slice type from pflag, which would print an
+	// empty list as "(default [])".
+	f.Lookup(caCertificateFlag).DefValue = ""
 }

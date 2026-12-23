@@ -198,6 +198,8 @@ func bootSourceSet(value any) bool {
 
 const passthroughDomainFlag = "passthrough-domain"
 
+const passthroughNeedsAllowDomain = "--passthrough-domain needs --allow-domain: each passthrough entry must also be an allowed domain"
+
 func passthroughDomainUsage(prefix string) string {
 	return prefix + "an --allow-domain entry whose HTTPS (TCP 443) connections are relayed without TLS termination: no HTTP inspection and no secret substitution on them (repeatable)"
 }
@@ -240,6 +242,11 @@ func setNetworkPolicy(cmd *cobra.Command, body input.Body, flags sandboxCreateFl
 	// reads like an allow list.
 	if changed("allow-cidr") && policy["block_all"] != true && policy["allow_domains"] == nil {
 		return cerr.Usage("--allow-cidr restricts egress only with --block-all or --allow-domain; without them the policy is open")
+	}
+	// Each passthrough entry must be an allowed domain, so it needs a domain
+	// list (judged on the merged policy, as above).
+	if changed(passthroughDomainFlag) && len(flags.passthrough) > 0 && policy["allow_domains"] == nil {
+		return cerr.Usage(passthroughNeedsAllowDomain)
 	}
 	return nil
 }

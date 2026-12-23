@@ -179,8 +179,9 @@ func newProjectCmd() *cobra.Command {
 			}
 			body := gen.CreateProjectRequest{Name: args[0]}
 			if cmd.Flags().Changed("region") {
-				region := strings.TrimSpace(a.Globals.Region)
-				if region == "" {
+				// Sent as given; only a blank one is refused.
+				region := a.Globals.Region
+				if strings.TrimSpace(region) == "" {
 					return cerr.Usage("--region must not be blank")
 				}
 				body.RegionId = &region

@@ -69,17 +69,45 @@ func TestSandboxCreateMacos_caCertificateFiles(t *testing.T) {
 
 	long := filepath.Join(dir, "long.pem")
 	require.NoError(t, os.WriteFile(long, []byte(strings.Repeat("x", 16385)), 0o600))
+	// Far past the bound: refused after reading only the bound's bytes.
+	huge := filepath.Join(dir, "huge.pem")
+	require.NoError(t, os.WriteFile(huge, []byte(strings.Repeat("é", 70000)), 0o600))
+	binary := filepath.Join(dir, "binary.der")
+	require.NoError(t, os.WriteFile(binary, []byte{0x30, 0x82, 0xff, 0xfe}, 0o600))
+	// 16384 two-byte characters are within the bound.
+	wide := filepath.Join(dir, "wide.pem")
+	require.NoError(t, os.WriteFile(wide, []byte(strings.Repeat("é", 16384)), 0o600))
+	_, err = readCACertificates([]string{wide})
+	require.NoError(t, err)
 	for _, tc := range []struct {
 		args    []string
 		message string
 	}{
 		{[]string{"--ca-certificate", filepath.Join(dir, "missing.pem")}, "--ca-certificate: read"},
 		{[]string{"--ca-certificate", long}, "is longer than 16384 characters"},
+		{[]string{"--ca-certificate", huge}, "is longer than 16384 characters"},
+		{[]string{"--ca-certificate", binary}, "is not valid UTF-8 text"},
 		{[]string{"--ca-certificate", first, "--ca-certificate", first, "--ca-certificate", first, "--ca-certificate", first, "--ca-certificate", first}, "takes at most 4 certificates"},
 	} {
 		_, _, err = runCLI(t, append([]string{"sandbox", "create-macos", "--image", "base-macos", "--reservation", "region-a:res-1", "--no-wait"}, tc.args...), nil)
 		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", tc.args)
 		require.ErrorContains(t, err, tc.message)
+	}
+}
+
+// A --file body's ca_certificates is held to the same bounds before the
+// purchase confirmation and any request.
+func TestSandboxCreateMacos_checksFileCACertificates(t *testing.T) {
+	dir := t.TempDir()
+	for body, message := range map[string]string{
+		`{"image":"base-macos","ca_certificates":["a","b","c","d","e"]}`:                  "ca_certificates takes at most 4 certificates, got 5",
+		`{"image":"base-macos","ca_certificates":["` + strings.Repeat("x", 16385) + `"]}`: "ca_certificates[0] is longer than 16384 characters",
+	} {
+		path := filepath.Join(dir, "create.json")
+		require.NoError(t, os.WriteFile(path, []byte(body), 0o600))
+		_, _, err := runCLI(t, []string{"sandbox", "create-macos", "--file", path, "--no-wait"}, nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+		require.Equal(t, "error: "+message+"\n", stderrOf(err))
 	}
 }
 
@@ -136,6 +164,10 @@ func TestSandboxCreateMacos_helpIsPublicAndComplete(t *testing.T) {
 	require.Contains(t, squashSpaces(help), "--model MODEL Mac model slug from mac-model list (default: the region's default model; no upgrade)")
 	require.Contains(t, squashSpaces(help), "--auto-renew renew while a sandbox is active")
 	require.NotContains(t, help, "--reservation new")
+	help, _, err = runCLI(t, []string{"sandbox", "create-macos", "--help"}, nil)
+	require.NoError(t, err)
+	require.Contains(t, squashSpaces(help), "--ca-certificate FILE PEM file")
+	require.NotContains(t, help, "(default [])")
 }
 
 func TestSandboxCreateMacos_diskFullIsAConflict(t *testing.T) {

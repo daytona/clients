@@ -568,8 +568,10 @@ upgraded.
 organization's Mac reservation limit. `reservation create` and
 `reservation renew` send a fresh `Idempotency-Key` per invocation unless
 `--idempotency-key` is given; pass your own to retry safely.
-`reservation create --term-days 1|30` buys one term per Mac (24 hours or 30
-days) instead of `--periods`; `mac-model list --region` shows each model's
+`reservation create --term-days 1` buys a 24-hour term per Mac, and
+`--term-days 30` a 30-day term, instead of `--periods` (any other value, or a
+`--file` body with both `periods` and `term_days`, is refused before the
+confirmation); `mac-model list --region` shows each model's
 term prices (`PRICE_PER_TERM`), automatic renewal adds one term of the same
 length, and `reservation get` shows a reservation's `term_days`.
 
@@ -586,9 +588,12 @@ usage error, and so is a blank `--name` (omit it for a generated name).
 least 4096, `--disk` at least 81920), `--auto-renew` and `--model` (only with
 `--reservation new`; `--model` buys that Mac model instead of the cheapest
 that fits) and its volumes (at most 8, read-write, not with `--persistent`)
-before asking to buy anything. `--ca-certificate FILE` (repeatable, at most 4)
-adds a PEM CA certificate that the sandbox's processes and the egress proxy
-trust for TLS.
+before asking to buy anything. `--ca-certificate FILE` (repeatable, at most 4,
+each at most 16384 characters of UTF-8) adds a PEM CA certificate. Processes
+the sandbox's daemon starts trust it through the CA bundle environment
+variables (`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `NODE_EXTRA_CA_CERTS` and
+others), and so does the platform's egress proxy for the sandbox's upstream
+connections; apps that use the macOS system trust store do not.
 
 `sandbox create-macos` with no `--reservation`, or with `--reservation new`,
 may buy a 24-hour Mac reservation billed to your organization, and so may
@@ -1546,10 +1551,12 @@ never prompts:
   sandbox cannot stop; create a replacement without the proxy.
 - `sandbox create --allow-domain api.example.com --passthrough-domain api.example.com`
   (also on `sandbox create-macos`, `sandbox create-gpu` and
-  `sandbox network-policy set`) relays the HTTPS (TCP 443) connections of an
-  allowed domain without TLS termination. HTTP on those connections is not
-  inspected, and secrets are never substituted on them. Each entry must also
-  be in `--allow-domain`, and the API refuses one that overlaps an attached
+  `sandbox network-policy set`) relays the HTTPS connections of an allowed
+  domain without TLS termination. HTTP on those connections is not inspected,
+  and secrets are never substituted on them. Passthrough routes by the TLS
+  server name alone, so a destination that shares a TLS endpoint with other
+  hosts can be used for domain fronting. Each entry must also be in
+  `--allow-domain` (the CLI refuses `--passthrough-domain` without it), and the API refuses one that overlaps an attached
   secret's `allowed_domains`. `network-policy get` shows them as
   `passthrough_domains`.
 
