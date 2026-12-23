@@ -537,9 +537,12 @@ func TestRestoreRecoveredAfterTheCallsDeadlineKeepsAnAdmissibleSandbox(t *testin
 			Workdirs: creds.NewCache[string, WorkingDirectory](10000)}
 		snapshot := "snap"
 		// When
-		_, _, err := runtime.create(t.Context(), nil, createInput{Snapshot: &snapshot})
-		// Then: the check had time to read the scope, so the sandbox was kept.
+		result, out, err := runtime.create(t.Context(), nil, createInput{Snapshot: &snapshot})
+		// Then: the check had time to read the scope, so the call succeeded
+		// with the sandbox, which was kept.
 		require.NoError(t, err)
+		require.Nil(t, result)
+		require.Equal(t, "s1", out.ID)
 		require.Equal(t, 2, posts)
 		require.Zero(t, deletes)
 	})
@@ -566,4 +569,22 @@ func TestRestoreWhoseRepeatIsAlsoLostIsRepeatedOnceMore(t *testing.T) {
 	require.Equal(t, "s1", out.ID)
 	require.Equal(t, []string{api.posts[0], api.posts[0], api.posts[0]}, api.posts)
 	require.Zero(t, api.deletes)
+}
+
+func TestRestoreAnswerWithoutAnIDReportsTheCleanup(t *testing.T) {
+	// Given: the restore is accepted, but its answer names no sandbox.
+	api := &restoreAPI{restore: func(w http.ResponseWriter, _ int) bool {
+		_, _ = io.WriteString(w, `{"status":"pending"}`)
+		return true
+	}}
+	runtime := testRuntime(t, api.serve(t))
+	snapshot := "snap"
+	// When
+	result, _, err := runtime.create(t.Context(), nil, createInput{Snapshot: &snapshot})
+	// Then: the unchecked restore is called out, naming the snapshot.
+	require.NoError(t, err)
+	require.True(t, result.IsError)
+	require.Equal(t, "SECRET_CLEANUP_FAILED", result.Meta["com.daytona/error_code"])
+	require.Contains(t, sandboxText(result), "snapshot snap")
+	require.Len(t, api.posts, 1)
 }

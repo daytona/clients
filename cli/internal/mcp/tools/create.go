@@ -152,6 +152,12 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		return result, zero, nil
 	}
 	if created.Id == "" {
+		if in.Snapshot != nil && !r.APIWrites {
+			// Without an id the restored secrets cannot be checked.
+			return failure[SandboxSummary](&ToolError{Code: "SECRET_CLEANUP_FAILED", Message: fmt.Sprintf(
+				"a sandbox may have been restored from snapshot %s with secrets that could not be checked: the response omitted its id; call sandbox_list and delete it now",
+				*in.Snapshot)})
+		}
 		result, zero, _ := failure[SandboxSummary](invalid("create response omitted sandbox id"))
 		note(result, "The sandbox may have been created; call sandbox_list before creating another.")
 		return result, zero, nil
