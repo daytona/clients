@@ -2026,7 +2026,7 @@ func TestConfirmRead_aWaitThatJoinsAReadWhoseLastMemberLeftInTheWindowIsAnswered
 		batcher := sandbox.client.confirmBatches()
 		fetch := first.startConfirm()
 		require.True(t, batcher.leave(fetch, first.deadline))
-		batcher.join(fetch, time.Time{})
+		batcher.join(fetch, time.Time{}, false)
 		// When
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
@@ -2075,7 +2075,7 @@ func TestConfirmRead_aJoinerTakesUpAReadWhoseLastMemberLeftInsideTheWindow(t *te
 				require.True(t, batcher.leave(fetch, wait.deadline))
 				// When: another wait joins it before the window closes.
 				time.Sleep(joinAt)
-				batcher.join(fetch, time.Time{})
+				batcher.join(fetch, time.Time{}, false)
 				_, answer, last, readErr := wait.awaitConfirm(t.Context(), fetch)
 				// Then: it takes that one read, made when the window closed.
 				require.Equal(t, answerRead, answer)
@@ -2101,7 +2101,7 @@ func TestConfirmRead_aJoinerTakesUpAReadWhoseLastMemberLeftInsideTheWindow(t *te
 			require.True(t, batcher.leave(fetch, wait.deadline))
 			time.Sleep(confirmWindow)
 			synctest.Wait()
-			batcher.join(fetch, time.Time{})
+			batcher.join(fetch, time.Time{}, false)
 			joined := time.Now()
 			_, answer, _, readErr := wait.awaitConfirm(t.Context(), fetch)
 			require.Equal(t, answerCut, answer)

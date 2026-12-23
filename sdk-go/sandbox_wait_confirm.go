@@ -330,7 +330,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 			return false, nil
 		case stepAwait:
 			r, fetch := s.report, s.report.fetch
-			w.sandbox.client.confirmBatches().join(fetch, w.deadline)
+			w.sandbox.client.confirmBatches().join(fetch, w.deadline, w.wake != nil)
 			book.mu.Unlock()
 			decided, again, err := o.await(ctx, book, r, fetch)
 			if again {

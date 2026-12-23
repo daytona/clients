@@ -193,12 +193,14 @@ func TestParseSandbox_whenTheVersionIsNegative_returnsBadRequest(t *testing.T) {
 	require.ErrorContains(t, err, "response field version must be a non-negative int64")
 }
 
-func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_aSparseBatchedReadConfirmsThem(t *testing.T) {
+func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_eachIsConfirmedByAPlainRead(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		// Given two fenced starts, and batch-wait items shaped as the server
-		// sends them: the report's status at its version, no wake fields.
+		// Given two fenced starts whose rows have moved on to a newer version
+		// than the timeout frames (a batch-wait item there would carry no
+		// wake fields and decide nothing).
 		var mu sync.Mutex
 		batches := 0
+		plain := map[string]int{}
 		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
 			if r.Method == http.MethodPost {
 				id := strings.Split(strings.TrimPrefix(r.URL.Path, "/sandboxes/"), "/")[0]
@@ -209,24 +211,19 @@ func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_aSparseBatchedReadConfirm
 				assert.NoError(t, json.NewEncoder(w).Encode(accepted))
 				return
 			}
-			item := func(id string) map[string]any {
-				detail := sandboxFixture(id)
-				detail["status"], detail["version"] = "stopped", 6
-				return detail
-			}
-			if r.URL.Path != "/sandboxes/batch-wait" {
-				writeJSON(t, w, item(strings.TrimPrefix(r.URL.Path, "/sandboxes/")))
+			mu.Lock()
+			defer mu.Unlock()
+			if r.URL.Path == "/sandboxes/batch-wait" {
+				batches++
+				writeJSON(t, w, map[string]any{"sandboxes": []any{}})
 				return
 			}
-			mu.Lock()
-			batches++
-			mu.Unlock()
-			ids := strings.Split(r.URL.Query().Get("ids"), ",")
-			items := make([]any, 0, len(ids))
-			for _, id := range ids {
-				items = append(items, item(id))
-			}
-			writeJSON(t, w, map[string]any{"sandboxes": items})
+			id := strings.TrimPrefix(r.URL.Path, "/sandboxes/")
+			plain[id]++
+			detail := sandboxFixture(id)
+			detail["status"], detail["version"] = "stopped", 7
+			detail["start_pending"], detail["last_error"] = false, "QUEUE_TIMEOUT"
+			writeJSON(t, w, detail)
 		})
 		source := &idSource{}
 		sandbox.client.stateSource = source
@@ -237,23 +234,28 @@ func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_aSparseBatchedReadConfirm
 			handle, err := sandbox.client.lifecycleSandbox(id)
 			require.NoError(t, err)
 			handles[index] = handle
-			go func() { done <- handle.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+			go func() { done <- handle.Start(t.Context(), &LifecycleWaitOptions{Timeout: WaitForever}) }()
 		}
 		synctest.Wait()
-		// When both time out in the queue.
+		started := time.Now()
+		// When both time out in the queue together.
 		for _, id := range ids {
 			source.send(id, timedOutFrame(6))
 		}
-		// Then each returns the queue timeout, confirmed by one batched read.
+		// Then each returns the queue timeout at once, from one plain read.
 		for range ids {
 			var queued *QueueTimeoutError
 			require.ErrorAs(t, <-done, &queued)
 		}
+		require.Less(t, time.Since(started), time.Second)
+		require.Zero(t, batches)
+		require.Equal(t, map[string]int{"sbx": 1, "sbxtwo": 1}, plain)
 		for _, handle := range handles {
-			require.Equal(t, SandboxLastErrorQueueTimeout, handle.Info().LastError)
-			require.False(t, handle.Info().StartPending)
+			info := handle.Info()
+			require.Equal(t, SandboxLastErrorQueueTimeout, info.LastError)
+			require.False(t, info.StartPending)
+			require.True(t, info.StartTimeoutAt.IsZero())
 		}
-		require.Positive(t, batches)
 	})
 }
 

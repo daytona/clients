@@ -24,6 +24,9 @@ type confirmFetch struct {
 	id string
 	// path is the sandbox's plain read path.
 	path string
+	// fenced: a member waits on a fenced wake, whose confirming read is
+	// always a plain GET (a batch-wait item omits the wake fields).
+	fenced bool
 	// deadline is the latest among the members' (zero: one has none), until
 	// the window closes; members counts the waits still waiting for the read,
 	// and gone is set (under the batcher's lock) when the last one leaves.
@@ -103,7 +106,7 @@ func (w *sandboxWait) startConfirm() *confirmFetch {
 	batcher := client.confirmBatches()
 	fetch := &confirmFetch{
 		id: w.sandbox.id, path: w.path, deadlines: []time.Time{w.deadline}, members: 1,
-		done: make(chan struct{}), factor: 1,
+		done: make(chan struct{}), factor: 1, fenced: w.wake != nil,
 	}
 	endpoint := client.sandboxEndpoint(w.sandbox.id, w.region)
 	batcher.mu.Lock()
@@ -146,10 +149,13 @@ func (b *confirmBatcher) start(client *Client, endpoint string) {
 // its window is still open is taken up again, so the joiner rides that one
 // read; one the window already dropped or whose request was cancelled
 // answers the joiner as cut (no read had), and it reads again.
-func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time) {
+func (b *confirmBatcher) join(fetch *confirmFetch, deadline time.Time, fenced bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	fetch.members++
+	if fenced && fetch.chunk == nil {
+		fetch.fenced = true
+	}
 	if fetch.gone && fetch.chunk == nil && !fetch.dropped {
 		fetch.gone = false
 	}
@@ -295,33 +301,49 @@ func (b *confirmBatcher) flush(client *Client, endpoint string) {
 	// One sandbox can have two reads in a window (a newer report's, while the
 	// older one's still has members), under two spellings: each sandbox is
 	// read once, as Python and TypeScript group a window's ids by identity.
-	groups := groupByIdentity(fetches)
-	if len(groups) == 1 {
+	// A sandbox with a fenced member is read alone with the plain GET: a
+	// batch-wait item carries neither start_pending nor last_error, so it
+	// could not decide the wake.
+	var solo, batched [][]*confirmFetch
+	for _, group := range groupByIdentity(fetches) {
+		if slices.ContainsFunc(group, func(fetch *confirmFetch) bool { return fetch.fenced }) {
+			solo = append(solo, group)
+		} else {
+			batched = append(batched, group)
+		}
+	}
+	if len(batched) == 1 {
 		// A lone sandbox keeps the plain GET, which refreshes every field.
-		ctx := b.bind(client, fetches)
-		b.mu.Unlock()
-		readConfirmSolo(ctx, client, fetches)
-		return
+		solo, batched = append(solo, batched[0]), nil
 	}
 	var chunks [][]*confirmFetch
 	var current []*confirmFetch
 	bytes, sandboxes := 0, 0
-	for _, group := range groups {
+	for _, group := range batched {
 		cost := idCost(group[0].id)
 		if sandboxes >= batchMaxIDs || (sandboxes > 0 && bytes+cost > batchMaxIDBytes) {
 			chunks, current, bytes, sandboxes = append(chunks, current), nil, 0, 0
 		}
 		current, bytes, sandboxes = append(current, group...), bytes+cost, sandboxes+1
 	}
-	chunks = append(chunks, current)
+	if len(current) > 0 {
+		chunks = append(chunks, current)
+	}
 	requests := make([]confirmRequest, 0, len(chunks))
 	for _, chunk := range chunks {
 		requests = append(requests, confirmRequest{ctx: b.bind(client, chunk), fetches: chunk})
+	}
+	soloRequests := make([]confirmRequest, 0, len(solo))
+	for _, group := range solo {
+		soloRequests = append(soloRequests, confirmRequest{ctx: b.bind(client, group), fetches: group})
 	}
 	b.mu.Unlock()
 	var group sync.WaitGroup
 	for _, request := range requests {
 		group.Go(func() { readConfirmChunk(request.ctx, client, endpoint, request.fetches) })
+	}
+	for _, request := range soloRequests {
+		group.Go(func() { readConfirmSolo(request.ctx, client, request.fetches) })
 	}
 	group.Wait()
 }
