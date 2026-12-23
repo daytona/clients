@@ -918,7 +918,7 @@ export class Sandbox {
   }
 
   private noteSeen(version: number | undefined): void {
-    if (typeof version === 'number' && version > this.seenVersion) this.seenVersion = version
+    if (version !== undefined && version > this.seenVersion) this.seenVersion = version
   }
 
   private notePendingSeen(version: number | undefined): void {
