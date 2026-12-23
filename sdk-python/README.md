@@ -2451,7 +2451,9 @@ leaves the wait to time out, with that failure as its cause.
 
 `start()`, `stop()`, `pause()`, `resume()`, `restart()` and `delete()` take `timeout=`
 (seconds) with the same default and unbounded form. They wait for
-completion: `stop()` returns at `stopped`, and `delete()` returns at
+completion: `stop()` returns at `stopped` (at `paused` when it cancels a
+resume still waiting for capacity, which the API answers `paused`: the
+sandbox keeps its memory), and `delete()` returns at
 `destroyed` (a sandbox disappearing during deletion also means completion).
 `start()` cold-boots a stopped or paused sandbox from disk, discarding saved
 memory and processes. Every call submits start immediately, without first
