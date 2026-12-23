@@ -183,14 +183,22 @@ class InterpreterService:
           its context follows the rule for a kernel that stopped (below).
 
         **First run of a language.** The sandbox starts the language's kernel
-        on its first run, which takes a second or two longer and needs no
-        network access: the platform provides ``ipykernel`` and Deno in Linux
-        sandboxes. Python code needs Python in the image, and TypeScript and
-        JavaScript on a musl-based image (such as Alpine) need ``deno`` on the
-        image's ``PATH``. A Python other than CPython 3.9 to 3.14 (3.11 to
-        3.13 on musl) installs ``ipykernel`` from PyPI (``pypi.org``,
+        on its first run. In a Linux sandbox, GPU sandboxes included, that
+        takes about two seconds and needs no network access: the platform
+        provides ``ipykernel`` and Deno. Python code needs Python in the
+        image, and TypeScript and JavaScript on a musl-based image (such as
+        Alpine) need ``deno`` on the image's ``PATH``. A Python the platform's
+        ``ipykernel`` does not cover (other than CPython 3.9 to 3.14, or 3.11
+        to 3.13 on musl; free-threaded builds and images with glibc older than
+        2.26 included) installs ``ipykernel`` from PyPI (``pypi.org``,
         ``files.pythonhosted.org``) on its first run, which a network policy
-        must allow. When the sandbox ends the run before the
+        must allow. A macOS sandbox still installs the kernel, which takes a
+        few seconds longer: Python installs ``ipykernel`` from PyPI unless the
+        image's Python already has it and its ``venv`` module, and TypeScript
+        and JavaScript download Deno from ``dl.deno.land`` unless ``deno`` is
+        on the image's ``PATH``; under a network policy that blocks those
+        hosts, allow those domains or use an image that ships ``ipykernel`` /
+        ``deno``. When the sandbox ends the run before the
         code reaches a kernel (most often a kernel that could not be installed
         or started), this raises
         :class:`~daytona.v2.errors.KernelUnavailableError` (503, source

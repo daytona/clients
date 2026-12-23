@@ -297,13 +297,18 @@ A non-zero `ExitCode` is not an error; `err` means the call itself failed.
 res, err := sandbox.RunCode(ctx, "x = 21\nprint(x * 2)", nil)
 ```
 
-The first run of a language starts its kernel, which adds a second or two and
-needs no network access: the platform provides `ipykernel` and Deno in Linux
-sandboxes. Python code needs Python in the image, and TypeScript and JavaScript
-on a musl-based image (such as Alpine) need `deno` on the image's `PATH`. A
-Python other than CPython 3.9 to 3.14 (3.11 to 3.13 on musl) installs
-`ipykernel` from PyPI (`pypi.org`, `files.pythonhosted.org`) on its first run,
-which a network policy must allow. When the kernel cannot be installed or
+In a Linux sandbox, GPU sandboxes included, the first run of a language starts
+its kernel in about two seconds and needs no network access: the platform
+provides `ipykernel` and Deno. Python code needs Python in the image, and
+TypeScript and JavaScript on a musl-based image (such as Alpine) need `deno` on
+the image's `PATH`. A Python the platform's `ipykernel` does not cover (other
+than CPython 3.9 to 3.14, or 3.11 to 3.13 on musl; free-threaded builds and
+images with glibc older than 2.26 included) installs `ipykernel` from PyPI
+(`pypi.org`, `files.pythonhosted.org`) on its first run, which a network
+policy must allow. A macOS sandbox still installs the kernel on the first run
+of a language unless its image ships it (Python's `ipykernel` from PyPI, Deno
+from `dl.deno.land`), which adds a few seconds and needs those hosts reachable
+under a network policy. When the kernel cannot be installed or
 started, `RunCode` returns `ErrKernelUnavailable` with the sandbox's setup
 diagnostic in the message.
 
