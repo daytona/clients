@@ -1228,6 +1228,19 @@ describe('a batched item\'s wake fields, each on its own', () => {
   })
 })
 
+describe('a full read that ends the pending start', () => {
+  it.each([
+    ['start_pending false', 'stopped', { start_pending: false }, false],
+    ['a started sandbox', 'running', {}, false],
+  ] as const)('drops the deadline it carries: %s', async (_kind, status, fields, pending) => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue(read(status, { ...fields, start_timeout_at: TIMEOUT_AT }))
+    const sandbox = createSandbox({ ...detail, status: 'stopped', start_pending: true, start_timeout_at: TIMEOUT_AT } as never, api)
+    await sandbox.refreshData()
+    expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([pending, undefined])
+  })
+})
+
 describe('the read after an events target (macOS)', () => {
   // A hub that reports the target at once; the read after it then decides.
   const hub = { closed: false, enabled: true, wait: async () => ({ state: 'started', rawState: 'running' }) } as unknown as WaitHub

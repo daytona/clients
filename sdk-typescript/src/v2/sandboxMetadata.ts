@@ -154,7 +154,9 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     sshGatewayPort: (sandbox.ssh_gateway_port ?? 0) > 0 ? sandbox.ssh_gateway_port ?? undefined : undefined,
     startPending: sandbox.start_pending ?? undefined,
     lastError: sandbox.last_error ?? undefined,
-    startTimeoutAt: sandbox.start_timeout_at ?? undefined,
+    // A start no longer pending, or a started sandbox, has no deadline left,
+    // whatever the object carries.
+    startTimeoutAt: sandbox.start_pending === false || sandboxState(sandbox.status) === 'started' ? undefined : sandbox.start_timeout_at ?? undefined,
     version: sandbox.version ?? undefined,
   }
 }
