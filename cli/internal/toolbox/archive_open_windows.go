@@ -6,6 +6,7 @@
 package toolbox
 
 import (
+	"archive/tar"
 	"errors"
 	"fmt"
 	"io"
@@ -115,7 +116,10 @@ func removeNonDirectoryIn(parent *os.Root, name string, target string) error {
 	return nil
 }
 
-func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *os.Root, destBase string, source string, target string, mode os.FileMode) error {
+// copyHardLinkTargetIn writes a copy of the hard link source where the link
+// could not be made. The source is checked on the open handle: it must be a
+// regular file this extraction wrote. The copy is recorded as written.
+func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *os.Root, destBase string, source string, target string, mode os.FileMode, header *tar.Header, written extractedFiles) error {
 	input, err := sourceParent.Open(sourceBase)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", source, err)
@@ -128,9 +132,20 @@ func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("hard link source %s is not a regular file", source)
 	}
+	id, ok, err := openedFileIdentity(input)
+	if err != nil {
+		return fmt.Errorf("identify %s: %w", source, err)
+	}
+	if !written.has(id, ok) {
+		return hardLinkSourceNotExtracted(header)
+	}
 	output, err := openRegularIn(destParent, destBase, target, mode)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", target, err)
+	}
+	if err := written.add(output); err != nil {
+		_ = output.Close()
+		return err
 	}
 	if _, err := io.Copy(output, input); err != nil {
 		_ = output.Close()
@@ -140,6 +155,41 @@ func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *
 		return fmt.Errorf("close %s: %w", target, err)
 	}
 	return nil
+}
+
+// extractedFileIn reports whether name inside parent is a regular file this
+// extraction wrote, by the identity of the file it opens.
+func extractedFileIn(parent *os.Root, name string, written extractedFiles) (bool, error) {
+	file, err := parent.Open(name)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	id, ok, err := openedFileIdentity(file)
+	if err != nil {
+		return false, err
+	}
+	return written.has(id, ok), nil
+}
+
+// openedFileIdentity is the volume serial number and file index of an open
+// file. A volume that reports a zero file index has no identity (ok false).
+func openedFileIdentity(file *os.File) (fileIdentity, bool, error) {
+	var d windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &d); err != nil {
+		return fileIdentity{}, false, &os.PathError{Op: "GetFileInformationByHandle", Path: file.Name(), Err: err}
+	}
+	if d.FileIndexHigh == 0 && d.FileIndexLow == 0 {
+		return fileIdentity{}, false, nil
+	}
+	return fileIdentity{volume: uint64(d.VolumeSerialNumber), index: uint64(d.FileIndexHigh)<<32 | uint64(d.FileIndexLow)}, true, nil
 }
 
 var procReOpenFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReOpenFile")

@@ -6,6 +6,7 @@
 package toolbox
 
 import (
+	"archive/tar"
 	"errors"
 	"fmt"
 	"io"
@@ -135,8 +136,11 @@ func unlinkIfExists(parent *os.File, base string) error {
 	return err
 }
 
-func copyHardLinkTargetAt(sourceParent *os.File, sourceBase string, destParent *os.File, destBase string, source string, target string, mode os.FileMode) error {
-	sourceFD, err := unix.Openat(int(sourceParent.Fd()), sourceBase, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+// copyHardLinkTargetAt writes a copy of the hard link source where the link
+// could not be made. The source is checked on the open descriptor: it must
+// be a regular file this extraction wrote. The copy is recorded as written.
+func copyHardLinkTargetAt(sourceParent *os.File, sourceBase string, destParent *os.File, destBase string, source string, target string, mode os.FileMode, header *tar.Header, written extractedFiles) error {
+	sourceFD, err := unix.Openat(int(sourceParent.Fd()), sourceBase, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", source, err)
 	}
@@ -155,9 +159,20 @@ func copyHardLinkTargetAt(sourceParent *os.File, sourceBase string, destParent *
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("hard link source %s is not a regular file", source)
 	}
+	id, ok, err := openedFileIdentity(input)
+	if err != nil {
+		return fmt.Errorf("identify %s: %w", source, err)
+	}
+	if !written.has(id, ok) {
+		return hardLinkSourceNotExtracted(header)
+	}
 	output, err := openRegularAt(destParent, destBase, target, mode)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", target, err)
+	}
+	if err := written.add(output); err != nil {
+		_ = output.Close()
+		return err
 	}
 	if _, err := io.Copy(output, input); err != nil {
 		_ = output.Close()
@@ -167,4 +182,22 @@ func copyHardLinkTargetAt(sourceParent *os.File, sourceBase string, destParent *
 		return fmt.Errorf("close %s: %w", target, err)
 	}
 	return nil
+}
+
+// identityAt is the identity of name inside parent, not following a link.
+func identityAt(parent *os.File, name string) (fileIdentity, error) {
+	var stat unix.Stat_t
+	if err := unix.Fstatat(int(parent.Fd()), name, &stat, unix.AT_SYMLINK_NOFOLLOW); err != nil {
+		return fileIdentity{}, err
+	}
+	return fileIdentity{volume: uint64(stat.Dev), index: uint64(stat.Ino)}, nil
+}
+
+// openedFileIdentity is the identity of an open file; Unix always has one.
+func openedFileIdentity(file *os.File) (fileIdentity, bool, error) {
+	var stat unix.Stat_t
+	if err := unix.Fstat(int(file.Fd()), &stat); err != nil {
+		return fileIdentity{}, false, err
+	}
+	return fileIdentity{volume: uint64(stat.Dev), index: uint64(stat.Ino)}, true, nil
 }

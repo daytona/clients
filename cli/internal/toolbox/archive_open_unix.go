@@ -19,6 +19,7 @@ type unixArchiveExtractor struct {
 	rootPath string
 	root     *os.File
 	dirs     createdDirectories
+	written  extractedFiles
 }
 
 func newArchiveExtractor(dst string) (archiveExtractor, error) {
@@ -53,7 +54,7 @@ func newArchiveExtractor(dst string) (archiveExtractor, error) {
 		_ = root.Close()
 		return nil, fmt.Errorf("destination %s changed while opening the archive root", dst)
 	}
-	return &unixArchiveExtractor{rootPath: rootPath, root: root, dirs: newCreatedDirectories()}, nil
+	return &unixArchiveExtractor{rootPath: rootPath, root: root, dirs: newCreatedDirectories(), written: extractedFiles{}}, nil
 }
 
 func (e *unixArchiveExtractor) Close() error {
@@ -111,7 +112,15 @@ func (e *unixArchiveExtractor) OpenRegular(relPath string, target string, mode o
 	if archiveAfterParentPinned != nil {
 		archiveAfterParentPinned(target)
 	}
-	return openRegularAt(parent, base, target, mode)
+	file, err := openRegularAt(parent, base, target, mode)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.written.add(file); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
 }
 
 func (e *unixArchiveExtractor) ExtractHardLink(header *tar.Header, relPath string, target string) error {
@@ -133,6 +142,13 @@ func (e *unixArchiveExtractor) ExtractHardLink(header *tar.Header, relPath strin
 		}
 		return fmt.Errorf("tar hard link %s -> %s: %w", header.Name, header.Linkname, err)
 	}
+	sourceID, err := identityAt(sourceParent, sourceBase)
+	if err != nil {
+		return fmt.Errorf("tar hard link %s -> %s: %w", header.Name, header.Linkname, err)
+	}
+	if !e.written.has(sourceID, true) {
+		return hardLinkSourceNotExtracted(header)
+	}
 	destParent, destBase, _, err := e.openParent(relPath, true)
 	if err != nil {
 		return err
@@ -141,10 +157,25 @@ func (e *unixArchiveExtractor) ExtractHardLink(header *tar.Header, relPath strin
 	if err := unlinkIfExists(destParent, destBase); err != nil {
 		return err
 	}
-	if err := unix.Linkat(int(sourceParent.Fd()), sourceBase, int(destParent.Fd()), destBase, 0); err == nil {
-		return nil
+	if archiveBeforeHardLink != nil {
+		archiveBeforeHardLink(source.target)
 	}
-	return copyHardLinkTargetAt(sourceParent, sourceBase, destParent, destBase, source.target, target, archivePermissions(header))
+	if !archiveCopyHardLinks {
+		if err := unix.Linkat(int(sourceParent.Fd()), sourceBase, int(destParent.Fd()), destBase, 0); err == nil {
+			// The source name may have changed since it was checked: the
+			// new name must still be a file this extraction wrote.
+			linked, statErr := identityAt(destParent, destBase)
+			if statErr == nil && e.written.has(linked, true) {
+				return nil
+			}
+			_ = unix.Unlinkat(int(destParent.Fd()), destBase, 0)
+			if statErr != nil {
+				return fmt.Errorf("stat %s: %w", target, statErr)
+			}
+			return hardLinkSourceNotExtracted(header)
+		}
+	}
+	return copyHardLinkTargetAt(sourceParent, sourceBase, destParent, destBase, source.target, target, archivePermissions(header), header, e.written)
 }
 
 func (e *unixArchiveExtractor) ExtractSymlink(header *tar.Header, relPath string, target string) error {

@@ -22,10 +22,13 @@ import (
 // the pinned parent too, but their target containment check is name-based
 // (EvalSymlinks plus within). Hard links (os.Root.Link) re-resolve both
 // relative paths from the pinned destination; os.Root keeps them inside it.
+// A hard link's source must be a file this extraction wrote, by file index,
+// checked before the link and again on the new name.
 type windowsArchiveExtractor struct {
 	rootPath string
 	root     *os.Root
 	dirs     createdDirectories
+	written  extractedFiles
 }
 
 func newArchiveExtractor(dst string) (archiveExtractor, error) {
@@ -37,7 +40,7 @@ func newArchiveExtractor(dst string) (archiveExtractor, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", rootPath, err)
 	}
-	return &windowsArchiveExtractor{rootPath: rootPath, root: root, dirs: newCreatedDirectories()}, nil
+	return &windowsArchiveExtractor{rootPath: rootPath, root: root, dirs: newCreatedDirectories(), written: extractedFiles{}}, nil
 }
 
 func (e *windowsArchiveExtractor) Close() error {
@@ -97,7 +100,15 @@ func (e *windowsArchiveExtractor) OpenRegular(relPath string, target string, mod
 	if archiveAfterParentPinned != nil {
 		archiveAfterParentPinned(target)
 	}
-	return openRegularIn(parent, base, target, mode)
+	file, err := openRegularIn(parent, base, target, mode)
+	if err != nil {
+		return nil, err
+	}
+	if err := e.written.add(file); err != nil {
+		_ = file.Close()
+		return nil, err
+	}
+	return file, nil
 }
 
 func (e *windowsArchiveExtractor) ExtractHardLink(header *tar.Header, relPath string, target string) error {
@@ -122,6 +133,13 @@ func (e *windowsArchiveExtractor) ExtractHardLink(header *tar.Header, relPath st
 		}
 		return fmt.Errorf("tar hard link %s -> %s: %w", header.Name, header.Linkname, err)
 	}
+	extracted, err := extractedFileIn(sourceParent, sourceBase, e.written)
+	if err != nil {
+		return fmt.Errorf("tar hard link %s -> %s: %w", header.Name, header.Linkname, err)
+	}
+	if !extracted {
+		return hardLinkSourceNotExtracted(header)
+	}
 	destParent, destBase, err := e.openParent(relPath, true)
 	if err != nil {
 		return err
@@ -130,10 +148,29 @@ func (e *windowsArchiveExtractor) ExtractHardLink(header *tar.Header, relPath st
 	if err := removeNonDirectoryIn(destParent, destBase, target); err != nil {
 		return err
 	}
-	if err := e.root.Link(source.relPath, relPath); err == nil {
-		return nil
+	if archiveBeforeHardLink != nil {
+		archiveBeforeHardLink(source.target)
 	}
-	return copyHardLinkTargetIn(sourceParent, sourceBase, destParent, destBase, source.target, target, archivePermissions(header))
+	if !archiveCopyHardLinks {
+		if err := e.root.Link(source.relPath, relPath); err == nil {
+			// The source name may have changed since it was checked: the
+			// new name must still be a file this extraction wrote.
+			checkErr := requireRegularIn(destParent, destBase, target)
+			ok := false
+			if checkErr == nil {
+				ok, checkErr = extractedFileIn(destParent, destBase, e.written)
+			}
+			if checkErr == nil && ok {
+				return nil
+			}
+			_ = destParent.Remove(destBase)
+			if checkErr != nil {
+				return fmt.Errorf("stat %s: %w", target, checkErr)
+			}
+			return hardLinkSourceNotExtracted(header)
+		}
+	}
+	return copyHardLinkTargetIn(sourceParent, sourceBase, destParent, destBase, source.target, target, archivePermissions(header), header, e.written)
 }
 
 func (e *windowsArchiveExtractor) ExtractSymlink(header *tar.Header, relPath string, target string) error {
