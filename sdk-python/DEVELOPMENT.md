@@ -367,7 +367,9 @@ Reads in `_wait_for_state`:
   its item's wake fields; an item without them (`_carries_wake`: an older
   server omits `start_pending`, version 0 marks an overlay mismatch), an
   answer that omits its sandbox (under `X-Daytona-Cells-Failed` or not) or a
-  failed batch request (transient or not, a 501 included) moves it
+  batch request that failed with a `DaytonaError` (an HTTP or SDK failure,
+  transient or not, a 501 included; any other exception still fails every
+  waiter of the batch at once) moves it
   to a slot of its own (`_read_plainly`: `plain_reads`, the key's last member, found through
   `_plain_slots`), read at once and from then on with an unheld
   `GET /sandboxes/{id}` on the same pacing, events off included; that
