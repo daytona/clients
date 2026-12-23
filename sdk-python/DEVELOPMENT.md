@@ -314,7 +314,9 @@ Reads in `_wait_for_state`:
   `_BATCH_MAX_IDS` (200) sandboxes and `_BATCH_MAX_ID_BYTES` (11,000)
   URL-encoded id bytes, each id charged 3 more for the `%2C` separator, under
   the API's 12,288-byte query limit, a sandbox charged once whatever the
-  number of its waits: `_slot_cost`). Events off
+  number of its waits: `_slot_cost`). A fenced wake (`wake_version`) gets a
+  slot of its own instead (the key's last member), read with an unheld
+  `GET /sandboxes/{id}` on the same pacing, events off included. Events off
   and a mint refused with 404 or 501 `WORKLOAD_PLANE_ELSEWHERE`
   (`permanent_fallback`) read for as long as the waits last, since no socket
   comes; the other cases read until a socket decides again. A socket that

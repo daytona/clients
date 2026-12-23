@@ -11,6 +11,7 @@ in ``sandbox_wake_test.go``, ``sandbox_wake_events_test.go`` and
 
 from __future__ import annotations
 
+import asyncio
 import copy
 import json
 import pickle
@@ -32,11 +33,12 @@ from daytona.v2 import (
 )
 from daytona.v2._body_limit import DEFAULT_MAX_RESPONSE_BYTES
 from daytona.v2._core import RequestSpec
-from daytona.v2._events import WaitOutcome, _evaluate, _TargetPredicate, _terminal_error
+from daytona.v2._events import WaitHub, WaitOutcome, _evaluate, _TargetPredicate, _terminal_error
 from daytona.v2.daytona import AsyncDaytona as AsyncV2Client
 from daytona.v2.errors import create_error
 from daytona.v2.sandbox import AsyncSandbox
 from daytona.v2.types import DaytonaConfig as V2Config
+from daytona.v2.types import SandboxEventsConfig
 
 pytestmark = pytest.mark.anyio
 
@@ -714,19 +716,51 @@ async def test_a_body_retry_hint_wins_over_the_header() -> None:
     assert raised.value.retry_after_seconds == 30
 
 
-async def test_a_fenced_wake_with_events_off_reads_the_sandbox_plainly() -> None:
-    # Batched reads omit the start's fields: a fenced wake reads plainly instead.
-    class Off(_ScriptedHub):
-        enabled = False
+def _events_off_hub() -> WaitHub:
+    hub = WaitHub("http://api.invalid", "key", config=SandboxEventsConfig(enabled=False))
+    hub._batch_min_interval_s = 0.01
+    return hub
 
-    hub = Off()
+
+def _gets(api: _Api) -> list[RequestSpec]:
+    return [spec for spec in api.specs if spec.method == "GET"]
+
+
+async def test_a_fenced_wake_with_events_off_reads_the_sandbox_plainly() -> None:
+    # Batched reads omit the start's fields: the hub reads a fenced wake plainly instead.
+    hub = _events_off_hub()
     api = _Api(
         {"id": "sbx", "status": "assigned", "version": 11, "start_pending": True},
         reads=[_detail("paused", version=12, start_pending=False, last_error="QUEUE_TIMEOUT")],
     )
+    try:
+        with pytest.raises(QueueTimeoutError):
+            await _sandbox(api, hub, state="paused").resume(timeout=30)
+    finally:
+        await hub._close_hub()
 
-    with pytest.raises(QueueTimeoutError):
-        await _sandbox(api, hub, state="paused").resume(timeout=30)
+    assert [spec.path for spec in _gets(api)] == ["/sandboxes/sbx"]
 
-    assert hub.predicates == []
-    assert all(spec.path == "/sandboxes/sbx" for spec in api.specs if spec.method == "GET")
+
+@pytest.mark.parametrize("verb", ["start", "resume", "restart"])
+async def test_fenced_wakes_with_events_off_never_hold_a_read(verb: str) -> None:
+    # Given the events stream off and many fenced wakes waiting at once.
+    hub = _events_off_hub()
+    accepted = {"id": "sbx", "status": "stopping" if verb == "restart" else "assigned", "version": 11}
+    reads = [
+        _detail("assigned", version=12, start_pending=True),
+        _detail("assigned", version=12, start_pending=True),
+        _detail("running", version=13, start_pending=False),
+    ]
+    apis = [_Api(accepted, reads=list(reads)) for _ in range(5)]
+    state = {"start": "stopped", "resume": "paused", "restart": "started"}[verb]
+    try:
+        await asyncio.gather(*(getattr(_sandbox(api, hub, state=state), verb)(timeout=30) for api in apis))
+    finally:
+        await hub._close_hub()
+
+    # Then every read is a plain, unheld read of its own sandbox, paced by the hub.
+    gets = [spec for api in apis for spec in _gets(api)]
+    assert gets
+    assert all(spec.path == "/sandboxes/sbx" for spec in gets)
+    assert all(not spec.params for spec in gets)

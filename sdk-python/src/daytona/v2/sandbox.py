@@ -1375,7 +1375,6 @@ class AsyncSandbox:
         read_after_target: Callable[[], bool] = lambda: False,
         confirm_held: bool = False,
         wake_version: Optional[int] = None,
-        hold_reads: bool = True,
     ) -> None:
         """Wait until the sandbox reaches one of ``states`` (the engine behind :meth:`wait`).
 
@@ -1429,10 +1428,10 @@ class AsyncSandbox:
         its version) fences the wait: older observations are ignored, a
         resting sandbox with a pending start keeps it going, and one whose
         start is no longer pending ends it, with :class:`QueueTimeoutError`
-        when no runner took it in time. ``hold_reads=False`` reads without
-        asking the server to hold the read for the target (a resume that
-        timed out rests ``paused``, which a held read for ``running`` does not
-        answer).
+        when no runner took it in time. Its reads are never held for the
+        target: a resume that timed out rests ``paused``, which a read held
+        for ``running`` does not answer, and each held read would keep a
+        pooled connection for up to a 30-second slice.
         """
         if not states:
             raise create_error("wait requires at least one target state", 400, "BAD_REQUEST", "SDK")
@@ -1441,20 +1440,18 @@ class AsyncSandbox:
         target_states = frozenset(states)
         terminal_state_set = frozenset(terminal_states)
         # One target is held with `wait=`; `creating` has no single wire status to hold.
-        wait_target = _WAIT_STATES.get(states[0]) if len(target_states) == 1 and hold_reads else None
+        wait_target = (
+            _WAIT_STATES.get(states[0]) if len(target_states) == 1 and wake_version is None else None
+        )
         effective_terminal = terminal_state_set - ({"destroying"} if "destroyed" in target_states else set())
         # What a plain read that follows an events report may raise on its own.
         confirmed_terminal = effective_terminal & _IRREVERSIBLE_STATES
 
         hub = self._events_hub()
-        if (
-            hub is None
-            or getattr(hub, "_closed", False)
-            or (wake_version is not None and not getattr(hub, "enabled", True))
-        ):
+        if hub is None or getattr(hub, "_closed", False):
             # No hub to read through (the client closed): this handle reads
-            # the sandbox itself. So does a fenced wake with the events stream
-            # off: the batched reads' items omit the start's fields.
+            # the sandbox itself. With the events stream off the hub still
+            # reads a fenced wake, with paced unheld plain reads.
             await self._poll_for_state(
                 target_states, effective_terminal, wait_target, deadline, wake_version=wake_version
             )
@@ -2003,9 +2000,6 @@ class AsyncSandbox:
             # Asked when the events report arrives: a handle built from an id
             # alone learns its class only from a read during the wait.
             read_after_target=self._is_macos,
-            # A read held for `running` does not answer a resume that went
-            # back to `paused`: a fenced resume reads without holding.
-            hold_reads=wake.version is None,
         )
 
     async def restart(self, *, timeout: float = 60, queue_timeout_seconds: Optional[int] = None) -> None:
@@ -2188,7 +2182,6 @@ class AsyncSandbox:
         timeout: float,
         read_after_target: Callable[[], bool] = lambda: False,
         confirm_held: bool = False,
-        hold_reads: bool = True,
     ) -> None:
         """The wait after an accepted start or resume (fenced by the version the
         server answered with, when it did)."""
@@ -2202,7 +2195,6 @@ class AsyncSandbox:
                 read_after_target=read_after_target,
                 confirm_held=confirm_held,
                 wake_version=wake.version,
-                hold_reads=hold_reads,
             )
         except SandboxTerminalStateError as error:
             raise _rebuilt(
