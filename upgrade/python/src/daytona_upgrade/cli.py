@@ -8,8 +8,10 @@ from __future__ import annotations
 import argparse
 import difflib
 import json
+import os
 import sys
 import traceback
+from contextvars import Token
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -19,7 +21,7 @@ from . import __version__
 from .models import Item, Mode, TransformOptions, load_mapping
 from .project import ProjectResult, preflight
 from .project_progress import slow_progress
-from .safety import SKIPPED_GIT, GitSafety, git_safety
+from .safety import SKIPPED_GIT, WRITTEN_ROOT, GitSafety, git_safety
 from .safety import _dirty as _dirty
 from .v0_version import Warning, ancestor_declarations, check_v0_version
 from .writes import write_outputs
@@ -182,9 +184,13 @@ def main(argv: list[str] | None = None) -> int:
         nextSteps=[],
     )
     result: ProjectResult | None = None
+    written_root: Token[Path | None] | None = None
     try:
         args = _parser().parse_args(arguments)
         root = Path(args.path).expanduser().resolve()
+        written_root = WRITTEN_ROOT.set(
+            Path(os.path.abspath(Path(args.path).expanduser()))
+        )
         mode: Mode = (
             "suggest-v2"
             if args.suggest_v2
@@ -304,3 +310,6 @@ def main(argv: list[str] | None = None) -> int:
             report["nextSteps"].append(f"daytona-upgrade: {error}")
             _emit(report, None, args)
         return 1
+    finally:
+        if written_root is not None:
+            WRITTEN_ROOT.reset(written_root)

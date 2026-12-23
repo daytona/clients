@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -19,6 +20,9 @@ SKIPPED_GIT: Final = (
     "or venv directory). Put an installed Git on PATH, or run with --force."
 )
 _TOOL_DIRECTORIES: Final = ("node_modules", ".venv", "venv")
+# The project path as the caller wrote it: the CLI resolves its root, and the
+# written form's directories are skipped too, as the TypeScript tool does.
+WRITTEN_ROOT: ContextVar[Path | None] = ContextVar("written_root", default=None)
 _REPOSITORY_ENV: Final = frozenset(
     {
         "GIT_DIR",
@@ -72,6 +76,12 @@ def _skipped_trees(project: Path, cwd: str | None) -> set[str]:
     resolved, and stored in both forms.
     """
     project_keys = _path_keys(project)
+    written = WRITTEN_ROOT.get()
+    if written is not None:
+        real = os.path.normcase(os.path.realpath(project))
+        for alias in (written, written.parent):
+            if os.path.normcase(os.path.realpath(alias)) == real:
+                project_keys |= _path_keys(alias)
     found: list[Path] = [Path(key) for key in project_keys]
     for key in project_keys:
         checkout = _checkout_of(Path(key))
