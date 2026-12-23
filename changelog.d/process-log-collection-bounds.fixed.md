@@ -11,8 +11,10 @@ SDKs raise `PayloadTooLargeError` (Go `ErrPayloadTooLarge`, code
 position to read on from, instead of returning the output as complete. A
 timed-out run still reads at most eight pages. Go runs with writers or
 callbacks and the CLI's log stream give a stream 10 seconds to finish once
-the process has ended, then read the rest by pages with the same limits; the
-CLI no longer resumes a dropped stream after the end. `sandbox cp` keeps no
+the process has ended, then read the rest by pages with the same limits, so
+output a background child writes more than 10 seconds after the process
+ended is no longer waited for; the CLI no longer resumes a dropped stream
+after the end. `sandbox cp` keeps no
 byte limit on the archives it reads. A PTY connection reading the log of a
 process that ended before it opened stops at the same limits with the same
 error.

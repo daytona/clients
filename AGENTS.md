@@ -949,18 +949,23 @@ TypeScript tool).
   with `Reason` unknown, so the partial output is never reported as a
   complete run. A timed-out run's snapshot keeps its eight-page limit. Go's
   streaming runs (`followResuming`, with writers or callbacks) are bounded
-  once the process is known to have ended (a stream state event, or
-  `RunCode`'s wait): the follow, resumes included, gets
+  once the process is known to have ended (a terminal create, a stream state
+  event, or `RunCode`'s wait): the follow, resumes included, gets
   `followAfterEndGrace` (10 s) to reach eof, then the request in progress is
   cancelled and the rest is read by pages from the last cursor with the same
   ceiling; events after the end count toward 4,096,000 events and 256 MiB of
   frame data. A Go stream that never reports the end (`Exec` with writers
   runs no concurrent wait) is a running process and stays bounded only by the
-  run's `Timeout`. The CLI's follow (`followResuming`) does the same after the
-  create or a stream state event reports the end, except that a drop after
-  the end is not resumed at all; its paged read (`finishProcessLogs`) skips
-  the byte ceiling for `StreamProcessOptions.Transfer` (the archive stream of
-  `sandbox cp`), keeping the page ceiling and the repeated-cursor stop.
+  run's `Timeout`.
+  The CLI's follow (`followResuming`) uses the same grace and paged hand-off
+  after the create or a stream state event reports the end, without Go's
+  event and byte count during the grace, and does not resume a drop after the
+  end at all. In both, only the grace's own cancellation (or a drop) hands
+  over to the pages: an error of the caller's writer or callback that lands
+  at the same moment is returned as it is. The CLI's paged read
+  (`finishProcessLogs`) skips the byte ceiling for
+  `StreamProcessOptions.Transfer` (the archive stream of `sandbox cp`),
+  keeping the page ceiling and the repeated-cursor stop.
 - **Blocking runs refuse `stdin="open"`**; `start()` / `session.start()` send
   `keep_logs` `on_exit_ttl` when none is given; an execution timeout of `0` is
   omitted (no deadline); PTYs get `TERM=xterm-256color` unless `env` sets it.
