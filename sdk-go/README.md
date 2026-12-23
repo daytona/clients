@@ -917,11 +917,12 @@ Every duration is a `time.Duration`:
   rest with `StartPending` set, and ends when the server sends it back to
   rest (`*daytona.QueueTimeoutError` for the queue's timeout, else
   `*daytona.SandboxTerminalStateError`). An events frame saying so is
-  provisional: one read of the sandbox confirms it and decides instead. A
-  read that disagrees (the start still pending, started, or another
-  version) leaves the wait pending on the events and reads that follow; a
-  read that fails leaves the frame to decide, and so does a budget spent
-  before the read can be made. The wake fields arrive on reads of
+  provisional: one read of the sandbox confirms it and decides instead. The
+  read decides by what it shows, at whatever version: started ends the wait
+  with success, back at rest with no start pending ends it as above, and
+  the start still pending (or a read from before the wake) leaves the wait
+  going on the events and reads that follow. A read that fails leaves the
+  frame to decide, and so does a budget spent before the read can be made. The wake fields arrive on reads of
   the sandbox and on the events stream, not on batched reads: when no events
   stream decides such a wait, it reads the sandbox on its own with
   `GET /sandboxes/{id}` (spaced 200 ms doubling to 2 s, or, while a read
