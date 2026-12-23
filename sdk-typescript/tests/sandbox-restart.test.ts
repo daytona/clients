@@ -608,6 +608,40 @@ describe('a restart in place', () => {
     }
   })
 
+  it('asks the toolbox again after a read older than the restart\'s answer', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'running', version: 4 } },
+      proxyError(409, 'SANDBOX_NOT_RUNNING'),
+      // A read from before the restart: it decides nothing and is not taken.
+      { status: 200, body: { ...detail('booting'), version: 2 } },
+      VERSION,
+    ])
+    const sandbox = createSandbox({ ...detail('running'), version: 1 } as never, createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' })
+    try {
+      await sandbox.restart({ timeoutSeconds: 30 })
+      expect(api.requests.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version', 'GET /sandboxes/sbx', 'GET /toolbox/version'])
+      expect(sandbox.state).toBe('started')
+    } finally {
+      await api.close()
+    }
+  })
+
+  it('times out with the toolbox\'s answer when every read is older than the restart\'s', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'running', version: 4 } },
+      ...Array.from({ length: 10 }, () => [proxyError(409, 'SANDBOX_NOT_RUNNING'), { status: 200, body: { ...detail('booting'), version: 2 } }]).flat(),
+    ])
+    const sandbox = createSandbox({ ...detail('running'), version: 1 } as never, createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' })
+    try {
+      const error = await sandbox.restart({ timeoutSeconds: 1 }).catch((failure: unknown) => failure)
+      expect(error).toBeInstanceOf(RequestTimeoutError)
+      expect((error as { cause?: unknown }).cause).toBeInstanceOf(SandboxNotRunningError)
+      expect(sandbox.state).toBe('started')
+    } finally {
+      await api.close()
+    }
+  })
+
   it('sends no probe with less than a millisecond of its budget left', async () => {
     // Axios reads a 0 ms timeout as none, and a 1 ms floor would let an answer
     // arrive after the deadline: under a millisecond left, the wait ends.

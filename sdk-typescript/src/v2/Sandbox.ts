@@ -18,7 +18,7 @@ import type { BuildLogFollowOptions, BuildLogFollowResult } from './BuildLogs.js
 import { FileSystemService } from './FileSystem.js'
 import type { SignedFileUrl } from './FileSystem.js'
 import { Image, Snapshot, imageOptionsBody } from './Image.js'
-import { closedSignalOf, randomIdempotencyKey, strictUriEncode } from './http.js'
+import { closedSignalOf, randomIdempotencyKey, sleep, strictUriEncode } from './http.js'
 import { GitService } from './Git.js'
 import { InterpreterService } from './Interpreter.js'
 import { ComputerUseService } from './ComputerUse.js'
@@ -1402,7 +1402,10 @@ export class Sandbox {
    * (`SandboxStartFailedError`, the answer after a reboot that failed) ends
    * the wait with one read of the sandbox: a state other than `started`
    * (`error` after a failed reboot) throws `SandboxTerminalStateError` with
-   * the sandbox's reason, else the toolbox's error is thrown. Any other failure is thrown at once. A handle with no toolbox URL
+   * the sandbox's reason, else the toolbox's error is thrown. A read older
+   * than the restart's answer (below its `version`) decides nothing and is
+   * not taken: the toolbox is asked again within the budget, and the timeout
+   * then carries the toolbox's answer as its `cause`. Any other failure is thrown at once. A handle with no toolbox URL
    * (one built from an id) reads the sandbox once first.
    *
    * For a stop and a start, the wait counts `started` only after it has seen
@@ -1462,7 +1465,7 @@ export class Sandbox {
     // The budget counts from acceptance, as for the other lifecycle verbs.
     const deadline = waitDeadline(timeoutSeconds)
     if (status === RESTART_IN_PLACE_STATUS) {
-      await this.awaitRebootedToolbox(deadline)
+      await this.awaitRebootedToolbox(deadline, accepted.version)
       return
     }
     // Every step judges observations against the answer's version, when it
@@ -1501,24 +1504,37 @@ export class Sandbox {
   /**
    * The wait of a restart in place: until the toolbox answers `GET /version`
    * (the API answered the restart once the old guest went down, so the next
-   * answer is the rebooted guest's).
+   * answer is the rebooted guest's). `fence` is the answer's version: a read
+   * of the sandbox below it predates the restart.
    */
-  private async awaitRebootedToolbox(deadline: number | undefined): Promise<void> {
+  private async awaitRebootedToolbox(deadline: number | undefined, fence: number | undefined): Promise<void> {
     if (!this.toolboxTransport) await this.refreshDataWithin(undefined, undefined, deadline)
     const toolbox = this.requireToolbox()
     const retry = new ReadRetry(closedSignalOf(toolbox.http))
+    // The toolbox's last "not running" answer whose read was too old to decide.
+    let undecided: DaytonaError | undefined
     for (;;) {
       const probeStarted = Date.now()
       // The probe ends by the deadline, so an answer never arrives after it;
       // less than a millisecond left sends none (axios reads 0 as no timeout).
       const timeout = deadline === undefined ? RESTART_PROBE_TIMEOUT_MS : Math.min(RESTART_PROBE_TIMEOUT_MS, Math.floor(deadline - probeStarted))
-      if (timeout < 1) throw waitTimedOut(retry.lastError)
+      if (timeout < 1) throw waitTimedOut(retry.lastError ?? undecided)
       try {
         await toolbox.get('/version', { timeout })
         return
       } catch (error) {
         if (error instanceof SandboxNotRunningError || error instanceof SandboxStartFailedError) {
-          await this.refreshDataWithin(undefined, undefined, deadline)
+          // A read older than the restart's answer (or than one the handle
+          // took) is no answer: the handle keeps its state and the toolbox is
+          // asked again within the budget.
+          const old = await this.refreshDataWithin(undefined, undefined, deadline, false, fence)
+          if (old !== undefined) {
+            undecided = error
+            const next = probeStarted + RESTART_PROBE_INTERVAL_MS
+            const wakeAt = deadline === undefined ? next : Math.min(next, deadline)
+            if (wakeAt > Date.now()) await sleep(wakeAt - Date.now())
+            continue
+          }
           if (this.state !== 'started') {
             throw new SandboxTerminalStateError(this.id, this.state, { rawState: this.rawState || undefined, reason: this.error, operation: 'restart' })
           }
