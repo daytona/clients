@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"sync"
 	"testing"
@@ -351,7 +352,7 @@ func TestRestoreAnsweredWithAServerErrorIsRecoveredAndChecked(t *testing.T) {
 }
 
 func TestRestoreWhoseOutcomeStaysUnknownReportsTheCleanup(t *testing.T) {
-	// Given: neither the restore nor its repeat is answered with an outcome.
+	// Given: neither the restore nor its two repeats is answered with an outcome.
 	api := &restoreAPI{restore: func(w http.ResponseWriter, _ int) bool {
 		w.WriteHeader(http.StatusBadGateway)
 		_, _ = io.WriteString(w, `{"code":"BAD_GATEWAY","message":"upstream failed"}`)
@@ -363,7 +364,7 @@ func TestRestoreWhoseOutcomeStaysUnknownReportsTheCleanup(t *testing.T) {
 	require.True(t, result.IsError)
 	require.Equal(t, "SECRET_CLEANUP_FAILED", result.Meta["com.daytona/error_code"])
 	require.Contains(t, sandboxText(result), "call sandbox_list and delete it")
-	require.Len(t, api.posts, 2)
+	require.Equal(t, []string{api.posts[0], api.posts[0], api.posts[0]}, api.posts)
 }
 
 func TestRestoreWhoseRepeatIsRefusedStillReportsTheCleanup(t *testing.T) {
@@ -385,7 +386,7 @@ func TestRestoreWhoseRepeatIsRefusedStillReportsTheCleanup(t *testing.T) {
 	require.True(t, result.IsError)
 	require.Equal(t, "SECRET_CLEANUP_FAILED", result.Meta["com.daytona/error_code"])
 	require.Contains(t, sandboxText(result), "try later")
-	require.Len(t, api.posts, 2)
+	require.Equal(t, []string{api.posts[0], api.posts[0], api.posts[0]}, api.posts)
 	require.Zero(t, api.deletes)
 }
 
@@ -417,4 +418,152 @@ func TestRestoreRefusalOrAPIWritesSendsTheRestoreOnce(t *testing.T) {
 			require.Len(t, api.posts, 1)
 		})
 	}
+}
+
+func TestRestoreRepeatHeldPastTheCallsDeadlineIsStillCheckedAndCleanedUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the restore's answer is lost at the end of its hold, and the
+		// repeat is held longer than the call has left before it returns the
+		// sandbox, which holds a secret that permits any host.
+		var posts, deletes int
+		var keys []string
+		reply := func(status int, body string) *http.Response {
+			return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(strings.NewReader(body))}
+		}
+		transport := projectRoundTrip(func(req *http.Request) (*http.Response, error) {
+			if err := req.Context().Err(); err != nil {
+				return nil, err
+			}
+			if trace := httptrace.ContextClientTrace(req.Context()); trace != nil && trace.WroteHeaders != nil {
+				trace.WroteHeaders()
+			}
+			hold := func(d time.Duration) error {
+				select {
+				case <-time.After(d):
+					return nil
+				case <-req.Context().Done():
+					return req.Context().Err()
+				}
+			}
+			switch {
+			case req.URL.Path == "/orgs/org/limits":
+				return reply(200, `{"sandbox_timeout":{"max_seconds":86400}}`), nil
+			case req.URL.Path == "/sandboxes/from-snapshot":
+				posts++
+				keys = append(keys, req.Header.Get("Idempotency-Key"))
+				if posts == 1 {
+					if err := hold(30 * time.Second); err != nil {
+						return nil, err
+					}
+					return reply(502, `{"code":"BAD_GATEWAY","message":"upstream failed"}`), nil
+				}
+				if err := hold(20 * time.Second); err != nil {
+					return nil, err
+				}
+				return reply(202, `{"id":"s1","status":"running"}`), nil
+			case req.URL.Path == "/sandboxes/s1" && req.Method == http.MethodDelete:
+				assert.NoError(t, req.Context().Err())
+				deletes++
+				return reply(202, ``), nil
+			case req.URL.Path == "/sandboxes/s1":
+				return reply(200, `{"id":"s1","class":"linux","status":"running"}`), nil
+			case req.URL.Path == "/sandboxes/s1/secrets":
+				return reply(200, `{"bindings":[{"name":"key"}]}`), nil
+			case req.URL.Path == "/secrets/key":
+				return reply(200, `{"name":"key","allowed_domains":["*"]}`), nil
+			}
+			t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+			return reply(500, `{}`), nil
+		})
+		runtime := &Runtime{Credentials: projectCredentials{Credentials: transportCredentials{transport: transport}, project: creds.Project{OrgID: "org"}},
+			Limits: creds.NewCache[string, int64](10000), Catalogs: creds.NewCache[string, *workload.CatalogCache](10000),
+			Workdirs: creds.NewCache[string, WorkingDirectory](10000)}
+		snapshot := "snap"
+		// When
+		result, _, err := runtime.create(t.Context(), nil, createInput{Snapshot: &snapshot})
+		// Then: the repeat ran to its answer under the same key, and the
+		// sandbox it returned was checked and deleted.
+		require.NoError(t, err)
+		require.True(t, result.IsError)
+		require.Equal(t, "FORBIDDEN", result.Meta["com.daytona/error_code"], "%v", sandboxText(result))
+		require.Equal(t, 2, posts)
+		require.Equal(t, keys[0], keys[1])
+		require.Equal(t, 1, deletes)
+	})
+}
+
+func TestRestoreRecoveredAfterTheCallsDeadlineKeepsAnAdmissibleSandbox(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the restore outlasts the call's deadline, and the repeat
+		// returns a sandbox whose secret is scoped.
+		var posts, deletes int
+		reply := func(status int, body string) *http.Response {
+			return &http.Response{StatusCode: status, Header: http.Header{"Content-Type": {"application/json"}},
+				Body: io.NopCloser(strings.NewReader(body))}
+		}
+		transport := projectRoundTrip(func(req *http.Request) (*http.Response, error) {
+			if err := req.Context().Err(); err != nil {
+				return nil, err
+			}
+			if trace := httptrace.ContextClientTrace(req.Context()); trace != nil && trace.WroteHeaders != nil {
+				trace.WroteHeaders()
+			}
+			switch {
+			case req.URL.Path == "/orgs/org/limits":
+				return reply(200, `{"sandbox_timeout":{"max_seconds":86400}}`), nil
+			case req.URL.Path == "/sandboxes/from-snapshot":
+				posts++
+				if posts == 1 {
+					<-req.Context().Done()
+					return nil, req.Context().Err()
+				}
+				return reply(202, `{"id":"s1","status":"running"}`), nil
+			case req.URL.Path == "/sandboxes/s1" && req.Method == http.MethodDelete:
+				deletes++
+				return reply(202, ``), nil
+			case req.URL.Path == "/sandboxes/s1":
+				return reply(200, `{"id":"s1","class":"linux","status":"running"}`), nil
+			case req.URL.Path == "/sandboxes/s1/secrets":
+				return reply(200, `{"bindings":[{"name":"key"}]}`), nil
+			case req.URL.Path == "/secrets/key":
+				return reply(200, `{"name":"key","allowed_domains":["api.example.com"]}`), nil
+			}
+			t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+			return reply(500, `{}`), nil
+		})
+		runtime := &Runtime{Credentials: projectCredentials{Credentials: transportCredentials{transport: transport}, project: creds.Project{OrgID: "org"}},
+			Limits: creds.NewCache[string, int64](10000), Catalogs: creds.NewCache[string, *workload.CatalogCache](10000),
+			Workdirs: creds.NewCache[string, WorkingDirectory](10000)}
+		snapshot := "snap"
+		// When
+		_, _, err := runtime.create(t.Context(), nil, createInput{Snapshot: &snapshot})
+		// Then: the check had time to read the scope, so the sandbox was kept.
+		require.NoError(t, err)
+		require.Equal(t, 2, posts)
+		require.Zero(t, deletes)
+	})
+}
+
+func TestRestoreWhoseRepeatIsAlsoLostIsRepeatedOnceMore(t *testing.T) {
+	// Given: the restore and its first repeat answer 502; the second repeat
+	// returns the sandbox, whose secret is scoped.
+	api := &restoreAPI{scoped: "api.example.com", restore: func(w http.ResponseWriter, attempt int) bool {
+		if attempt <= 2 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, `{"code":"BAD_GATEWAY","message":"upstream failed"}`)
+			return true
+		}
+		return false
+	}}
+	runtime := testRuntime(t, api.serve(t))
+	snapshot := "snap"
+	// When
+	result, out, err := runtime.create(t.Context(), nil, createInput{Snapshot: &snapshot})
+	// Then: all three carried one key, and the sandbox was checked and kept.
+	require.NoError(t, err)
+	require.Nil(t, result)
+	require.Equal(t, "s1", out.ID)
+	require.Equal(t, []string{api.posts[0], api.posts[0], api.posts[0]}, api.posts)
+	require.Zero(t, api.deletes)
 }

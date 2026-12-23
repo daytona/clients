@@ -105,6 +105,16 @@ func detached(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithCancel(base)
 }
 
+// atLeast is ctx without its cancellation, with the later of its deadline
+// and d from now.
+func atLeast(ctx context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+	deadline := time.Now().Add(d)
+	if current, ok := ctx.Deadline(); ok && current.After(deadline) {
+		deadline = current
+	}
+	return context.WithDeadline(context.WithoutCancel(ctx), deadline)
+}
+
 // cleanupContext is ctx without its cancellation or deadline, bounded by
 // restoreCleanupTimeout from now.
 func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {

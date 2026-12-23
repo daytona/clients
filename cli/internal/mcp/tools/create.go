@@ -35,7 +35,7 @@ type createInput struct {
 }
 
 func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createInput) (*mcp.CallToolResult, SandboxSummary, error) {
-	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, createTimeout)
 	defer cancel()
 	if in.Snapshot != nil && (in.Image != nil || in.CPU != nil || in.MemoryMiB != nil || in.DiskMiB != nil || in.Env != nil || in.Secrets != nil) {
 		return failure[SandboxSummary](invalid("snapshot excludes image, cpu, memory_mib, disk_mib, env and secrets"))
@@ -121,6 +121,7 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		err = send(ctx)
 		policyNote = "The organization refused the default lifetime; project lifetime defaults apply."
 	}
+	checkCtx := ctx
 	if err != nil && in.Snapshot != nil && !r.APIWrites && sent.Load() && outcomeUnread(err) && !apiStatus(err, http.StatusServiceUnavailable) {
 		// The restore may have taken effect, and its secrets still need the
 		// check. Sending it again with the same key returns that sandbox.
@@ -128,10 +129,15 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		// key is looked up, so it does not show that nothing was restored.
 		if replayErr := r.replayRestore(ctx, send, wait); replayErr != nil {
 			return failure[SandboxSummary](&ToolError{Code: "SECRET_CLEANUP_FAILED", Message: fmt.Sprintf(
-				"a sandbox may have been restored from snapshot %s with secrets that could not be checked; call sandbox_list and delete it now. Restore: %v. Check: %v",
+				"a sandbox may have been restored from snapshot %s with secrets that could not be checked; call sandbox_list and delete it now. Restore: %v. Repeat: %v",
 				*in.Snapshot, err, replayErr)})
 		}
 		err = nil
+		// The repeat may have used up the call's time; the check of the
+		// sandbox it returned gets a full budget of its own.
+		var cancelCheck context.CancelFunc
+		checkCtx, cancelCheck = atLeast(ctx, createTimeout)
+		defer cancelCheck()
 	}
 	if err != nil {
 		if in.Image != nil && !registryImage && errors.As(err, &ae) && ae.Code == "IMAGE_NOT_FOUND" {
@@ -146,10 +152,12 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		return result, zero, nil
 	}
 	if created.Id == "" {
-		return failure[SandboxSummary](invalid("create response omitted sandbox id"))
+		result, zero, _ := failure[SandboxSummary](invalid("create response omitted sandbox id"))
+		note(result, "The sandbox may have been created; call sandbox_list before creating another.")
+		return result, zero, nil
 	}
 	if in.Snapshot != nil && !r.APIWrites {
-		if err := r.checkRestore(ctx, c, created.Id); err != nil {
+		if err := r.checkRestore(checkCtx, c, created.Id); err != nil {
 			return failure[SandboxSummary](err)
 		}
 	}
@@ -170,17 +178,22 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 	return result, bounded, err
 }
 
-// replayRestore sends a restore again after its first answer was lost. It
-// keeps the call's deadline while the call is live and ignores its
-// cancellation; a call that already ended gives it a bound of its own.
+// createTimeout bounds one sandbox_create call.
+const createTimeout = 45 * time.Second
+
+// replayRestore sends a restore again after its first answer was lost,
+// ignoring the call's cancellation. The server may hold the repeat as long as
+// the first request, so it may run past the call's deadline: until the later
+// of that deadline and the hold plus restoreCleanupTimeout from now. An
+// answer lost again gets one more repeat within the same bound.
 func (*Runtime) replayRestore(ctx context.Context, send func(context.Context) error, wait int64) error {
-	replayCtx, cancel := detached(ctx)
-	if ctx.Err() != nil {
-		cancel()
-		replayCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), time.Duration(wait)*time.Second+restoreCleanupTimeout)
-	}
+	replayCtx, cancel := atLeast(ctx, time.Duration(wait)*time.Second+restoreCleanupTimeout)
 	defer cancel()
-	return send(replayCtx)
+	err := send(replayCtx)
+	if err != nil && outcomeUnread(err) && replayCtx.Err() == nil {
+		err = send(replayCtx)
+	}
+	return err
 }
 
 // outcomeUnread reports whether a create's error leaves its outcome unknown:

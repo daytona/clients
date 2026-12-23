@@ -950,10 +950,14 @@ listing, logs and killing; file read, write, edit and listing; preview,
 upload and download links; and API search and read. Add `?api_writes=1`
 (`--api-writes` for `daytona mcp`) to list `daytona_api_write`. The same
 setting lets `sandbox_create` attach a secret that permits any host, or
-keep one a snapshot restores, which it otherwise refuses by deleting the
-restored sandbox, also when the client cancels the call or the restore's
-answer is lost. Ordinary sandbox writes, including execution and deletion,
-are available either way.
+keep one a snapshot restores. Without it, `sandbox_create` checks a
+restored sandbox's secrets and deletes the sandbox when it cannot admit
+them, also when the client cancels the call or the restore's answer is
+lost. If that check or the delete cannot be completed, the call fails with
+`SECRET_CLEANUP_FAILED` and its message names the sandbox (or the snapshot,
+when the restored sandbox could not be identified): find it with
+`sandbox_list` and delete it. Ordinary sandbox writes, including execution
+and deletion, are available either way.
 
 Add `?api=0` (`--no-api` for `daytona mcp`) to leave out `daytona_api_search`
 and `daytona_api_read`, and the paragraph of the server's instructions about
@@ -1160,10 +1164,12 @@ token in the URL. Tokens minted without a helper must explicitly name
   values or buy a Mac reservation, but a macOS sandbox that runs or is
   paused on a reservation with auto-renew on keeps that reservation
   renewing. `api_writes` is not an authorization boundary.
-- Both MCP servers replace the connection's own credential with
-  `[redacted]` in a tool result's text, structured content and error code,
-  and replace an image (such as a file `sandbox_read_file` returns as an
-  image) that holds it with a note saying it was withheld.
+- Both MCP servers replace the connection's own credential, as written or
+  as JSON escapes it, with `[redacted]` in a tool result's text, structured
+  content and error code. An image (such as a file `sandbox_read_file`
+  returns as an image), audio or embedded binary content that holds it is
+  replaced by a note saying it was withheld. A credential stored in another
+  encoding, such as base64, is not recognized.
 - Do not put secrets in model-visible `env` values; use secret references.
   Execution can still print anything the sandbox's processes can read.
   A file-only token can write code a later process runs: it is not an
