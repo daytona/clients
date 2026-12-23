@@ -126,6 +126,74 @@ func TestReservationCreate_countBuysInBulk(t *testing.T) {
 	require.NotEqual(t, keys[0], keys[1])
 }
 
+// A purchase that billing has not settled is not final: a failed one says so in
+// its status, and create names the key that repeats it.
+func TestReservationCreate_namesTheKeyOfAPendingPayment(t *testing.T) {
+	failed := strings.Replace(macReservationFixture(`"m4-10c-16g"`, m4Capacity), `"status":"active"`, `"status":"failed"`, 1)
+	pending := strings.Replace(failed, `"status":"failed"`, `"status":"failed","charge_pending":true`, 1)
+	settled := strings.Replace(failed, `"status":"failed"`, `"status":"failed","charge_pending":false`, 1)
+	waiting := strings.Replace(pending, `"status":"failed"`, `"status":"pending_charge"`, 1)
+	const warning = "payment is still pending: do not buy again with a new key; repeat this command later with --idempotency-key 'my key'"
+
+	create := []string{"reservation", "create", "--yes", "--region", "region-a", "--idempotency-key", "my key"}
+	for _, tc := range []struct{ response, status, stderr string }{
+		{waiting, "pending_charge", warning + "\n"},
+		{pending, "failed (payment pending)", warning + "\n"},
+		{settled, "failed", ""},
+		{failed, "failed", ""},
+	} {
+		stdout, stderr, err := runCLIWithOutput(t, "table", create, []expectedRequest{{
+			method: http.MethodPost, path: "/reservations", status: 200, bodyJSON: `{"region_id":"region-a"}`, response: tc.response,
+		}})
+		require.NoError(t, err)
+		require.Equal(t, tc.status, objectRows(t, stdout)["status"])
+		require.Equal(t, tc.stderr, stderr)
+	}
+
+	active := macReservationFixture(`"m4-10c-16g"`, m4Capacity)
+	for _, tc := range []struct{ second, stderr string }{
+		{pending, warning + "\n"},
+		{waiting + `,` + settled, warning + ", which also tries the failed purchases again\n"},
+		{settled, ""},
+		{failed, ""},
+	} {
+		stdout, stderr, err := runCLIWithOutput(t, "table", append(create, "--count", "3", "--min-count", "2"), []expectedRequest{{
+			method: http.MethodPost, path: "/reservations/bulk", status: 200, bodyJSON: `{"region_id":"region-a","count":3,"min_count":2}`,
+			response: `{"requested":3,"reserved":3,"reservations":[` + active + `,` + tc.second + `]}`,
+		}})
+		require.NoError(t, err)
+		require.Equal(t, tc.second == pending, strings.Contains(stdout, "failed (payment pending)"), stdout)
+		require.Equal(t, "reserved 3 of 3 Macs\n"+tc.stderr, stderr)
+	}
+}
+
+// An error that leaves the purchase unknown names the key, which the CLI may have
+// generated: a retry under another key would buy again.
+func TestReservationPurchase_namesTheKeyWhenTheAnswerIsUnknown(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		path string
+		body string
+	}{
+		{[]string{"reservation", "create", "--region", "region-a"}, "/reservations", `{"region_id":"region-a"}`},
+		{[]string{"reservation", "create", "--region", "region-a", "--count", "2"}, "/reservations/bulk", `{"region_id":"region-a","count":2}`},
+		{[]string{"reservation", "renew", "region-a:res-1"}, "/reservations/region-a:res-1/renew", ""},
+	} {
+		for status, hinted := range map[int]bool{http.StatusServiceUnavailable: true, http.StatusPaymentRequired: false} {
+			var key string
+			_, _, err := runCLI(t, append(tc.args, "--yes"), []expectedRequest{{
+				method: http.MethodPost, path: tc.path, status: status, bodyJSON: tc.body,
+				response: `{"code":"SOME_CODE","message":"no"}`,
+				check:    func(_ *testing.T, r *http.Request, _ []byte) { key = r.Header.Get("Idempotency-Key") },
+			}})
+			require.Error(t, err)
+			require.NotEmpty(t, key)
+			hint := "the purchase may have gone through; retry with --idempotency-key " + key + " instead of buying again"
+			require.Equal(t, hinted, strings.Contains(stderrOf(err), hint), "%s %d: %s", tc.path, status, stderrOf(err))
+		}
+	}
+}
+
 func TestReservationCreate_refusesBadCounts(t *testing.T) {
 	for _, tc := range []struct {
 		args   []string

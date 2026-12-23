@@ -65,6 +65,16 @@ func printCreatedSandbox(cmd *cobra.Command, a *app.App, home *api.Client, retry
 // withRetryKeyHint names the idempotency key when a create or fork may have
 // reached the server without a definitive answer, so a retry can replay it.
 func withRetryKeyHint(err error, key string) error {
+	return withKeyHint(err, key, "the sandbox may have been created; retry with --idempotency-key %s to get the same sandbox instead of a second one")
+}
+
+// withPurchaseKeyHint is withRetryKeyHint for a reservation or a renewal, which
+// a retry under another key would pay for twice.
+func withPurchaseKeyHint(err error, key string) error {
+	return withKeyHint(err, key, "the purchase may have gone through; retry with --idempotency-key %s instead of buying again")
+}
+
+func withKeyHint(err error, key, hint string) error {
 	code := cerr.ExitCode(err)
 	if key == "" || (code != cerr.ExitFailure && code != cerr.ExitTimeout && code != cerr.ExitInterrupted) {
 		return err
@@ -73,14 +83,9 @@ func withRetryKeyHint(err error, key string) error {
 	if code == cerr.ExitFailure && errors.As(err, &response) && response.Status < 500 {
 		return err
 	}
-	if strings.ContainsFunc(key, func(r rune) bool {
-		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._:/", r))
-	}) {
-		key = "'" + strings.ReplaceAll(key, "'", `'"'"'`) + "'"
-	}
 	out := &cerr.Error{Code: code, Err: err}
 	var ce *cerr.Error
-	out.Hint = fmt.Sprintf("the sandbox may have been created; retry with --idempotency-key %s to get the same sandbox instead of a second one", key)
+	out.Hint = fmt.Sprintf(hint, shellQuote(key))
 	if errors.As(err, &ce) {
 		out.Source = ce.Source
 		if ce.Hint != "" {
@@ -88,6 +93,16 @@ func withRetryKeyHint(err error, key string) error {
 		}
 	}
 	return out
+}
+
+// shellQuote makes a key safe to paste into a shell command.
+func shellQuote(key string) string {
+	if !strings.ContainsFunc(key, func(r rune) bool {
+		return !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-._:/", r))
+	}) {
+		return key
+	}
+	return "'" + strings.ReplaceAll(key, "'", `'"'"'`) + "'"
 }
 
 // createdButUnreadable keeps the exit code and details of err but names the

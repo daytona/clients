@@ -113,7 +113,7 @@ func newReservationRenewCommand() *cobra.Command {
 			var reservation api.Raw[gen.MacReservation]
 			headers := http.Header{"Idempotency-Key": {idempotencyKey}}
 			if err := client.DoWithHeaders(cmd.Context(), http.MethodPost, "/reservations/"+url.PathEscape(args[0])+"/renew", nil, headers, body, &reservation); err != nil {
-				return err
+				return withPurchaseKeyHint(err, idempotencyKey)
 			}
 			return a.Printer().Object(reservation, reservationKV(reservation.V))
 		},
@@ -175,9 +175,22 @@ func reservationTable(items []gen.MacReservation) output.Table {
 	rows := make([][]string, 0, len(items))
 	for _, item := range items {
 		usage := reservationUsage(item)
-		rows = append(rows, []string{item.Id, item.RegionId, usage.model, string(item.Status), usage.coresUsed, usage.coresTotal, usage.memUsed, usage.memTotal, usage.diskUsed, usage.diskTotal, strconv.FormatBool(item.AutoRenew), formatAutoRenewWhenEmpty(item.AutoRenewWhenEmpty), formatTimePtr(item.PeriodEnd)})
+		rows = append(rows, []string{item.Id, item.RegionId, usage.model, reservationStatus(item), usage.coresUsed, usage.coresTotal, usage.memUsed, usage.memTotal, usage.diskUsed, usage.diskTotal, strconv.FormatBool(item.AutoRenew), formatAutoRenewWhenEmpty(item.AutoRenewWhenEmpty), formatTimePtr(item.PeriodEnd)})
 	}
 	return output.Table{Headers: []string{"ID", "REGION", "MODEL", "STATUS", "CORES_USED", "CORES_TOTAL", "MEMORY_MIB_USED", "MEMORY_MIB_TOTAL", "DISK_MIB_USED", "DISK_MIB_TOTAL", "AUTO_RENEW", "AUTO_RENEW_WHEN_EMPTY", "PERIOD_END"}, Rows: rows}
+}
+
+// chargePending reports a purchase that still waits for billing, so it is not
+// final, even when its status is failed.
+func chargePending(reservation gen.MacReservation) bool {
+	return reservation.ChargePending != nil && *reservation.ChargePending
+}
+
+func reservationStatus(reservation gen.MacReservation) string {
+	if reservation.Status == gen.MacReservationStatusFailed && chargePending(reservation) {
+		return string(reservation.Status) + " (payment pending)"
+	}
+	return string(reservation.Status)
 }
 
 func formatAutoRenewWhenEmpty(value *bool) string {
@@ -220,7 +233,7 @@ func reservationKV(reservation gen.MacReservation) [][2]string {
 		{"id", reservation.Id},
 		{"region", reservation.RegionId},
 		{"model", usage.model},
-		{"status", string(reservation.Status)},
+		{"status", reservationStatus(reservation)},
 		{"origin", string(reservation.Origin)},
 		{"cores_used", usage.coresUsed},
 		{"cores_total", usage.coresTotal},

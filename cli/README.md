@@ -567,7 +567,10 @@ upgraded.
 `--min-count M` to accept as few as M when fewer are free or fit under the
 organization's Mac reservation limit. `reservation create` and
 `reservation renew` send a fresh `Idempotency-Key` per invocation unless
-`--idempotency-key` is given; pass your own to retry safely.
+`--idempotency-key` is given; pass your own to retry safely. When one fails
+without an answer, the error's hint names the key to retry with. A reservation shown
+as `failed (payment pending)` is not final: do not buy again with a new key;
+repeat the same command with the same key later.
 
 Every `sandbox create*` sends an `Idempotency-Key` too, as the SDKs do:
 `--idempotency-key` (or the `--file` body's `idempotency_key`), else one

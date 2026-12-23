@@ -103,7 +103,7 @@ func newReservationCreateCommand() *cobra.Command {
 				}
 				var raw json.RawMessage
 				if err := client.DoWithHeaders(cmd.Context(), http.MethodPost, "/reservations/bulk", nil, headers, req, &raw); err != nil {
-					return err
+					return withPurchaseKeyHint(err, idempotencyKey)
 				}
 				batch, err := decodeRaw[gen.MacReservationBatch]("POST /reservations/bulk", raw)
 				if err != nil {
@@ -112,8 +112,10 @@ func newReservationCreateCommand() *cobra.Command {
 				if err := a.Printer().TableOf(raw, reservationTable(batch.Reservations)); err != nil {
 					return err
 				}
-				_, err = fmt.Fprintf(a.Stderr, "reserved %d of %d Macs\n", batch.Reserved, batch.Requested)
-				return err
+				if _, err := fmt.Fprintf(a.Stderr, "reserved %d of %d Macs\n", batch.Reserved, batch.Requested); err != nil {
+					return err
+				}
+				return warnChargePending(a, idempotencyKey, batch.Reservations...)
 			}
 			req, err := workload.DecodeBody[gen.CreateReservationRequest](body)
 			if err != nil {
@@ -121,9 +123,12 @@ func newReservationCreateCommand() *cobra.Command {
 			}
 			var reservation api.Raw[gen.MacReservation]
 			if err := client.DoWithHeaders(cmd.Context(), http.MethodPost, "/reservations", nil, headers, req, &reservation); err != nil {
+				return withPurchaseKeyHint(err, idempotencyKey)
+			}
+			if err := a.Printer().Object(reservation, reservationKV(reservation.V)); err != nil {
 				return err
 			}
-			return a.Printer().Object(reservation, reservationKV(reservation.V))
+			return warnChargePending(a, idempotencyKey, reservation.V)
 		},
 	}
 	f := cmd.Flags()
@@ -143,6 +148,23 @@ func newReservationCreateCommand() *cobra.Command {
 	addRegionFlag(cmd, "region whose Macs to reserve (required unless region_id is in --file)")
 	addFileFlag(cmd, "")
 	return cmd
+}
+
+// warnChargePending tells the buyer on stderr not to replace a purchase whose
+// payment is still pending, and names the key that repeats it, which the CLI may
+// have generated.
+func warnChargePending(a *app.App, key string, reservations ...gen.MacReservation) error {
+	if !slices.ContainsFunc(reservations, chargePending) {
+		return nil
+	}
+	message := "payment is still pending: do not buy again with a new key; repeat this command later with --idempotency-key " + shellQuote(key)
+	if slices.ContainsFunc(reservations, func(r gen.MacReservation) bool {
+		return r.Status == gen.MacReservationStatusFailed && !chargePending(r)
+	}) {
+		message += ", which also tries the failed purchases again"
+	}
+	_, err := fmt.Fprintln(a.Stderr, message)
+	return err
 }
 
 // validateReservationCreateFlags refuses flag values the API would answer
