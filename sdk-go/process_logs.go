@@ -165,7 +165,7 @@ func (h *ProcessHandle) collectLogPages(ctx context.Context, cursor string, maxP
 // of frame data (decoded, for a PTY's base64). Both sit far above what a
 // sandbox keeps of one process's log, so only a log that never ends reaches
 // them; the read then returns ErrPayloadTooLarge instead of returning part of
-// the output. A run that follows its log on a stream counts the frames it
+// the output. A run that follows its log on a stream counts the events it
 // reads after the process ended against logCollectionMaxFrames, the frames of
 // that many pages at the sandbox's default page size. Same values as the
 // Python and TypeScript SDKs' and the CLI's. Variables so tests can lower

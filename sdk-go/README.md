@@ -881,19 +881,21 @@ Every duration is a `time.Duration`:
   that check succeeds and the process already ended, the run reports how it
   ended rather than `timed_out`.
 - Once the process has ended, `Exec`, `ExecArgs`, `Run`, `RunArgs` and
-  `Session.Run` without writers, and `RunCode` without writers or callbacks,
-  read its log a page at a time (the create's inline page counts as the
-  first). That read ends at the log's end or at a position it has already
+  `Session.Run` without writers (whose create's inline page counts as the
+  first), and `RunCode` without writers or callbacks, read its log a page at
+  a time. That read ends at the log's end or at a position it has already
   read, and stops at 4,096 pages or 256 MiB of frame data, far above what a
   sandbox keeps of one process's log: past either it returns
   `ErrPayloadTooLarge` (code `PAYLOAD_TOO_LARGE`, source `SDK`) with the
-  result's `Reason` unknown, rather than return part of the output as
-  complete. A run that timed out reads at most eight pages instead. The runs
-  with writers or callbacks follow a stream; once the stream reports the end
-  (or, for `RunCode`, the wait does), a resume back to a position it already
-  opened from ends the run, and past 4,096 requests, 4,096,000 frames or
-  256 MiB of frame data it returns the same error without writing the frame
-  that passed. Read such a log with `ProcessHandle.LogPage` a page at a time,
+  frames read before the page that crossed the limit and the result's
+  `Reason` unknown, so the partial output is never reported as a complete
+  run. A run that timed out reads at most eight pages instead. The runs with
+  writers or callbacks follow a stream; once the stream reports the end (or,
+  for `RunCode`, the wait does), the stream, resumes included, has 10 seconds
+  to finish, after which it is closed and the rest of the log is read by
+  pages with the same limits. Events the stream delivers after the end count
+  toward 4,096,000 events and 256 MiB of frame data; past either the run
+  returns the same error without writing the event that passed. Read such a log with `ProcessHandle.LogPage` a page at a time,
   or follow it with `StreamLogs`. A `PTYConnection` that reads the log of a
   process that ended before it opened stops after its first page at the same
   limits (4,096 pages, 256 MiB of decoded bytes) with the same error.

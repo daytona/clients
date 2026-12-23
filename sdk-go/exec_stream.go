@@ -7,7 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
-	"sync/atomic"
+	"sync"
 	"time"
 )
 
@@ -138,16 +138,21 @@ const processFollowResumes = 3
 // included, returns at once.
 //
 // Once the process is known to have ended (a state event on the stream, or
-// ended set by the caller) the rest of the follow is bounded as a paged
-// collection is: a resume from a cursor an earlier request opened from ends
-// the follow as complete, and past logCollectionMaxPages requests,
-// logCollectionMaxFrames frames or logCollectionMaxBytes of frame data it
-// returns ErrPayloadTooLarge; the frame that passes the ceiling is not handed
-// on.
+// ended closed by the caller) the follow, resumes included, gets
+// followAfterEndGrace to reach eof. When the grace runs out the request or
+// pause in progress is cancelled and the rest of the log is read by pages
+// from the last event's cursor (collectLogPagesBudget, which ends on a
+// repeated cursor and has the collection ceiling), handed to onEvent as frame
+// events. Events the
+// stream delivers after the end count toward the same ceiling
+// (logCollectionMaxFrames events, logCollectionMaxBytes of frame data); past
+// it the follow returns ErrPayloadTooLarge without handing on the event that
+// passed it.
 func (h *ProcessHandle) followResuming(
-	ctx context.Context, idle time.Duration, ended *atomic.Bool, onEvent func(ProcessLogEvent) error,
+	ctx context.Context, idle time.Duration, ended <-chan struct{}, onEvent func(ProcessLogEvent) error,
 ) error {
-	after := followAfterEnd{processID: h.id, ended: ended}
+	followCtx, after, release := h.newFollowAfterEnd(ctx, ended)
+	defer release()
 	counted := func(event ProcessLogEvent) error {
 		if err := after.count(event); err != nil {
 			return err
@@ -159,11 +164,11 @@ func (h *ProcessHandle) followResuming(
 	var delay time.Duration
 	for {
 		opened := cursor
-		if stop, err := after.open(cursor); stop || err != nil {
-			return err
-		}
-		next, dropped, err := h.followOnce(ctx, cursor, idle, counted)
+		next, dropped, err := h.followOnce(followCtx, cursor, idle, counted)
 		cursor = next
+		if graceEnded(ctx, followCtx) {
+			return h.followRestByPages(ctx, cursor, after, onEvent)
+		}
 		if err != nil || dropped == nil {
 			return err
 		}
@@ -179,68 +184,116 @@ func (h *ProcessHandle) followResuming(
 		}
 		var pause time.Duration
 		delay, pause = readRetryDelay(delay, dropped)
-		if err = processFollowPause(ctx, h.sandbox.client.ctx, pause); err != nil {
+		if err = processFollowPause(followCtx, h.sandbox.client.ctx, pause); err != nil {
+			if graceEnded(ctx, followCtx) {
+				return h.followRestByPages(ctx, cursor, after, onEvent)
+			}
 			return err
 		}
 	}
 }
 
-// followAfterEnd bounds what a follow reads once its process has ended.
+// followAfterEndGrace is how long a follow may stay open once its process is
+// known to have ended before the rest of the log is read by pages. A healthy
+// stream sends its last frames and eof well within it.
+var followAfterEndGrace = 10 * time.Second
+
+// errFollowAfterEndGrace is the cause a follow is cancelled with when the
+// grace after the end runs out.
+var errFollowAfterEndGrace = errors.New("process log follow outlasted its grace after the process ended")
+
+// newFollowAfterEnd returns the context a follow's requests and pauses run
+// under, cancelled when the grace after the end runs out, its tracker, and
+// the function that releases both. A closed ended marks the end.
+func (h *ProcessHandle) newFollowAfterEnd(
+	ctx context.Context, ended <-chan struct{},
+) (context.Context, *followAfterEnd, func()) {
+	followCtx, cancel := context.WithCancelCause(ctx)
+	after := &followAfterEnd{processID: h.id, cancel: cancel}
+	if ended != nil {
+		go func() {
+			select {
+			case <-ended:
+				after.markEnded()
+			case <-followCtx.Done():
+			}
+		}()
+	}
+	return followCtx, after, func() {
+		after.stop()
+		cancel(nil)
+	}
+}
+
+// graceEnded reports whether followCtx was cancelled because the grace after
+// the end ran out, while the caller's ctx is still live.
+func graceEnded(ctx, followCtx context.Context) bool {
+	return ctx.Err() == nil && errors.Is(context.Cause(followCtx), errFollowAfterEndGrace)
+}
+
+// followRestByPages reads the log after cursor by pages and hands each frame
+// to onEvent; past the collection ceiling it hands on the frames read before
+// the page that passed it and returns ErrPayloadTooLarge.
+func (h *ProcessHandle) followRestByPages(
+	ctx context.Context, cursor string, after *followAfterEnd, onEvent func(ProcessLogEvent) error,
+) error {
+	frames, _, readErr := h.collectLogPagesBudget(ctx, cursor, 0, &after.budget)
+	for _, frame := range frames {
+		if err := onEvent(ProcessLogFrameEvent{Cursor: frame.Cursor, Frame: frame}); err != nil {
+			return err
+		}
+	}
+	return readErr
+}
+
+// followAfterEnd tracks a follow once its process has ended.
 type followAfterEnd struct {
 	processID string
-	// ended is the caller's knowledge that the process ended (nil: none);
-	// stateSeen is the stream's own.
-	ended     *atomic.Bool
-	stateSeen bool
-	// opens holds every position a request opened from, last the latest.
-	opens    map[string]bool
-	last     string
-	requests int
-	frames   int
-	budget   logBudget
+	cancel    context.CancelCauseFunc
+	mu        sync.Mutex
+	ended     bool
+	timer     *time.Timer
+	events    int
+	budget    logBudget
+}
+
+// markEnded records the end and arms the grace timer, once.
+func (f *followAfterEnd) markEnded() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.ended {
+		return
+	}
+	f.ended = true
+	f.timer = time.AfterFunc(followAfterEndGrace, func() { f.cancel(errFollowAfterEndGrace) })
 }
 
 func (f *followAfterEnd) isEnded() bool {
-	return f.stateSeen || (f.ended != nil && f.ended.Load())
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.ended
 }
 
-// open records a request about to open from cursor. It reports stop when the
-// process has ended and an earlier request opened from a different position
-// that the stream has now come back to (a cycle), and the ceiling error past
-// logCollectionMaxPages requests after the end. A resume from the position
-// the last request opened from is a retry without progress, which
-// followResuming bounds itself.
-func (f *followAfterEnd) open(cursor string) (bool, error) {
-	if f.opens == nil {
-		f.opens = make(map[string]bool)
+func (f *followAfterEnd) stop() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.timer != nil {
+		f.timer.Stop()
 	}
-	cycle := f.opens[cursor] && cursor != f.last
-	f.opens[cursor], f.last = true, cursor
-	if !f.isEnded() {
-		return false, nil
-	}
-	if cycle {
-		return true, nil
-	}
-	f.requests++
-	if f.requests > logCollectionMaxPages {
-		return false, logTooLong(f.processID)
-	}
-	return false, nil
 }
 
-// count counts an event the follow read. Events after the process ended
-// count toward the ceiling; the state event that reports the end does not.
+// count counts an event the follow read. Every event after the end counts
+// toward the ceiling, state events included; the state event that reports
+// the end does not.
 func (f *followAfterEnd) count(event ProcessLogEvent) error {
-	if _, ok := event.(ProcessLogStateEvent); ok {
-		f.stateSeen = true
-		return nil
-	}
 	if !f.isEnded() {
+		if _, ok := event.(ProcessLogStateEvent); ok {
+			f.markEnded()
+		}
 		return nil
 	}
-	f.frames++
-	if f.frames > logCollectionMaxFrames {
+	f.events++
+	if f.events > logCollectionMaxFrames {
 		return logTooLong(f.processID)
 	}
 	if frame, ok := event.(ProcessLogFrameEvent); ok {

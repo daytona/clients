@@ -280,7 +280,12 @@ var streamingRuns = []struct {
 	}},
 }
 
-func streamingRunRoutes(t *testing.T, follow func(w http.ResponseWriter, cursor string) bool) (http.HandlerFunc, *atomic.Int32) {
+// streamingRunRoutes serves a run whose wait reports it exited at once, its
+// log stream from follow (false: refuse the request), and its log pages from
+// pages (nil: refuse page reads).
+func streamingRunRoutes(
+	t *testing.T, follow func(w http.ResponseWriter, r *http.Request, cursor string) bool, pages *logReads,
+) (http.HandlerFunc, *atomic.Int32) {
 	t.Helper()
 	var follows atomic.Int32
 	mux := http.NewServeMux()
@@ -300,7 +305,11 @@ func streamingRunRoutes(t *testing.T, follow func(w http.ResponseWriter, cursor 
 	})
 	mux.HandleFunc("GET /processes/p/logs", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("follow") != "true" {
-			http.Error(w, "unexpected page read", http.StatusTeapot)
+			if pages == nil {
+				http.Error(w, "unexpected page read", http.StatusTeapot)
+				return
+			}
+			pages.handler(w, r)
 			return
 		}
 		if follows.Add(1) > 1000 {
@@ -309,59 +318,61 @@ func streamingRunRoutes(t *testing.T, follow func(w http.ResponseWriter, cursor 
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
-		if !follow(w, r.URL.Query().Get("cursor")) {
+		if !follow(w, r, r.URL.Query().Get("cursor")) {
 			http.Error(w, "unexpected follow", http.StatusTeapot)
 		}
 	})
 	return mux.ServeHTTP, &follows
 }
 
-func TestStreamingRunLogCollection_whenEveryResumeHasANewCursorAfterTheEnd(t *testing.T) {
-	for _, entry := range streamingRuns {
-		t.Run(entry.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				// Given: a process that ended, whose log stream reports the end
-				// and then sends one frame with a new cursor per request and
-				// drops without eof.
-				setLogCollectionCeiling(t, 5, 256*1024*1024)
-				handler, follows := streamingRunRoutes(t, func(w http.ResponseWriter, cursor string) bool {
-					next := endlessCursors(cursor)
-					_, err := io.WriteString(w, sseTerminalState(t, cursor)+sseLogFrame(next, "x"))
-					return err == nil
-				})
-				sandbox := dockerTimingSandbox(t, waitTestTransport{handler: handler}.RoundTrip)
-				// When
-				err := entry.run(t.Context(), sandbox, io.Discard)
-				// Then: the follow stops at the request ceiling.
-				require.ErrorIs(t, err, ErrPayloadTooLarge)
-				require.LessOrEqual(t, follows.Load(), int32(5+1))
-			})
-		})
+// endedThenDrop is a stream that reports the end, sends one frame with the
+// cursor next names, and drops without eof.
+func endedThenDrop(t *testing.T, next nextCursorFunc) func(http.ResponseWriter, *http.Request, string) bool {
+	return func(w http.ResponseWriter, _ *http.Request, cursor string) bool {
+		_, err := io.WriteString(w, sseTerminalState(t, cursor)+sseLogFrame(next(cursor), "s"))
+		return err == nil
 	}
 }
 
-func TestStreamingRunLogCollection_whenResumesCycleAfterTheEnd(t *testing.T) {
+func TestStreamingRunLogCollection_whenTheStreamKeepsDroppingAfterTheEnd(t *testing.T) {
 	for _, entry := range streamingRuns {
-		t.Run(entry.name, func(t *testing.T) {
-			synctest.Test(t, func(t *testing.T) {
-				// Given: after the end, the stream's cursors cycle c1 -> c2 -> c3 -> c1.
-				next := cursorCycle("c1", "c2", "c3")
-				handler, follows := streamingRunRoutes(t, func(w http.ResponseWriter, cursor string) bool {
-					_, err := io.WriteString(w, sseTerminalState(t, cursor)+sseLogFrame(next(cursor), "x"))
-					return err == nil
+		for _, stream := range []struct {
+			name string
+			next nextCursorFunc
+		}{{"new cursor on every resume", endlessCursors}, {"resumes cycle", cursorCycle("c1", "c2", "c3")}} {
+			t.Run(entry.name+"/"+stream.name+"/pages cycle", func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					// Given: every follow reports the end, sends one frame and
+					// drops; the pages after it cycle.
+					pages := &logReads{t: t, next: cursorCycle("p1", "p2"), data: "p"}
+					handler, follows := streamingRunRoutes(t, endedThenDrop(t, stream.next), pages)
+					sandbox := dockerTimingSandbox(t, waitTestTransport{handler: handler}.RoundTrip)
+					started := time.Now()
+					var output strings.Builder
+					// When
+					err := entry.run(t.Context(), sandbox, &output)
+					// Then: the resumes stop when the grace after the end runs out, and
+					// the rest is read by pages, which end where their cursors repeat.
+					require.NoError(t, err)
+					require.Less(t, follows.Load(), int32(100))
+					require.Len(t, pages.cursors(), 3)
+					require.True(t, strings.HasSuffix(output.String(), "ppp"))
+					require.Less(t, time.Since(started), followAfterEndGrace+time.Second)
 				})
+			})
+		}
+		t.Run(entry.name+"/pages never end", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given: after the grace, every page names a new cursor.
+				setLogCollectionCeiling(t, 5, 256*1024*1024)
+				pages := &logReads{t: t, next: endlessCursors, data: "p"}
+				handler, _ := streamingRunRoutes(t, endedThenDrop(t, endlessCursors), pages)
 				sandbox := dockerTimingSandbox(t, waitTestTransport{handler: handler}.RoundTrip)
-				var output strings.Builder
 				// When
-				err := entry.run(t.Context(), sandbox, &output)
-				// Then: the follow ends when it comes back to a position it opened from.
-				require.NoError(t, err)
-				require.Equal(t, int32(4), follows.Load())
-				want := "xxxx"
-				if entry.name == "RunCode" {
-					want = "xxx" // RunCode delivers a frame cursor once; the fourth frame repeats c1.
-				}
-				require.Equal(t, want, output.String())
+				err := entry.run(t.Context(), sandbox, io.Discard)
+				// Then
+				require.ErrorIs(t, err, ErrPayloadTooLarge)
+				require.Len(t, pages.cursors(), 5)
 			})
 		})
 	}
@@ -369,30 +380,38 @@ func TestStreamingRunLogCollection_whenResumesCycleAfterTheEnd(t *testing.T) {
 
 func TestStreamingRunLogCollection_whenOneStreamNeverEndsAfterTheEnd(t *testing.T) {
 	for _, entry := range streamingRuns {
-		for _, data := range []string{"x", ""} {
-			t.Run(entry.name+"/data="+strconv.Quote(data), func(t *testing.T) {
+		for _, shape := range []string{"frames", "empty frames", "state events"} {
+			t.Run(entry.name+"/"+shape, func(t *testing.T) {
 				synctest.Test(t, func(t *testing.T) {
-					// Given: one stream that reports the end, then keeps sending frames.
+					// Given: one stream that reports the end, then keeps sending events.
 					setLogCollectionCeiling(t, 4096, 5)
-					oldFrames := logCollectionMaxFrames
+					oldEvents := logCollectionMaxFrames
 					logCollectionMaxFrames = 8
-					t.Cleanup(func() { logCollectionMaxFrames = oldFrames })
-					handler, _ := streamingRunRoutes(t, func(w http.ResponseWriter, cursor string) bool {
+					t.Cleanup(func() { logCollectionMaxFrames = oldEvents })
+					handler, _ := streamingRunRoutes(t, func(w http.ResponseWriter, _ *http.Request, _ string) bool {
 						var body strings.Builder
 						body.WriteString(sseTerminalState(t, "c0"))
 						for i := 1; i <= 20; i++ {
-							body.WriteString(sseLogFrame("c"+strconv.Itoa(i), data))
+							cursor := "c" + strconv.Itoa(i)
+							switch shape {
+							case "frames":
+								body.WriteString(sseLogFrame(cursor, "x"))
+							case "empty frames":
+								body.WriteString(sseLogFrame(cursor, ""))
+							default:
+								body.WriteString(sseTerminalState(t, cursor))
+							}
 						}
 						_, err := io.WriteString(w, body.String())
 						return err == nil
-					})
+					}, nil)
 					sandbox := dockerTimingSandbox(t, waitTestTransport{handler: handler}.RoundTrip)
 					var output strings.Builder
 					// When
 					err := entry.run(t.Context(), sandbox, &output)
-					// Then: the frame that passes the ceiling is not delivered.
+					// Then: the event that passes the ceiling is not delivered.
 					require.ErrorIs(t, err, ErrPayloadTooLarge)
-					if data == "x" {
+					if shape == "frames" {
 						require.Equal(t, "xxxxx", output.String())
 					} else {
 						require.Empty(t, output.String())
@@ -400,6 +419,76 @@ func TestStreamingRunLogCollection_whenOneStreamNeverEndsAfterTheEnd(t *testing.
 				})
 			})
 		}
+	}
+}
+
+// openAfterTheEnd is a stream that reports the end (when state is set),
+// sends one frame, and then stays open until the client closes it, sending
+// beat (when not empty) every 20 ms.
+func openAfterTheEnd(t *testing.T, state bool, beat string) func(http.ResponseWriter, *http.Request, string) bool {
+	return func(w http.ResponseWriter, r *http.Request, _ string) bool {
+		head := sseLogFrame("c1", "s")
+		if state {
+			head = sseTerminalState(t, "c0") + head
+		}
+		if _, err := io.WriteString(w, head); err != nil {
+			return false
+		}
+		if err := http.NewResponseController(w).Flush(); err != nil {
+			return false
+		}
+		ticker := time.NewTicker(20 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-r.Context().Done():
+				return true
+			case <-ticker.C:
+			}
+			if beat == "" {
+				continue
+			}
+			if _, err := io.WriteString(w, beat); err != nil {
+				return true
+			}
+			if err := http.NewResponseController(w).Flush(); err != nil {
+				return true
+			}
+		}
+	}
+}
+
+func TestStreamingRunLogCollection_whenTheStreamStaysOpenAfterTheEnd(t *testing.T) {
+	for _, entry := range []struct {
+		name  string
+		run   func(context.Context, *Sandbox, io.Writer) error
+		state bool
+		beat  string
+	}{
+		{"Exec/heartbeats after the state event", streamingRuns[0].run, true, ": heartbeat\n\n"},
+		{"Exec/unknown events after the state event", streamingRuns[0].run, true, "event: ping\ndata: {}\n\n"},
+		{"RunCode/silent after the wait", streamingRuns[1].run, false, ""},
+		{"RunCode/heartbeats after the wait", streamingRuns[1].run, false, ": heartbeat\n\n"},
+	} {
+		t.Run(entry.name, func(t *testing.T) {
+			// Given: the end is known, and the stream neither reaches eof nor drops.
+			oldGrace := followAfterEndGrace
+			followAfterEndGrace = 200 * time.Millisecond
+			t.Cleanup(func() { followAfterEndGrace = oldGrace })
+			pages := &logReads{t: t, next: cursorCycle("c2"), data: "p"}
+			handler, follows := streamingRunRoutes(t, openAfterTheEnd(t, entry.state, entry.beat), pages)
+			sandbox, _ := processTestSandbox(t, map[string]http.HandlerFunc{"/": handler})
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			var output strings.Builder
+			// When
+			err := entry.run(ctx, sandbox, &output)
+			// Then: once the grace runs out the stream is closed and the rest read by pages.
+			require.NoError(t, err)
+			require.Equal(t, int32(1), follows.Load())
+			require.Equal(t, []string{"c1", "c2"}, pages.cursors())
+			require.Equal(t, "spp", output.String())
+		})
 	}
 }
 
@@ -450,15 +539,19 @@ func TestRunCodeStreamingLogCollection_whenTheWaitReportsTheEndAndTheStreamNever
 		// state event, and each request sends one frame with a new cursor and
 		// drops without eof.
 		setLogCollectionCeiling(t, 5, 256*1024*1024)
-		handler, follows := streamingRunRoutes(t, func(w http.ResponseWriter, cursor string) bool {
+		pages := &logReads{t: t, next: endlessCursors, data: "p"}
+		handler, follows := streamingRunRoutes(t, func(w http.ResponseWriter, _ *http.Request, cursor string) bool {
 			_, err := io.WriteString(w, sseLogFrame(endlessCursors(cursor), "x"))
 			return err == nil
-		})
+		}, pages)
 		sandbox := dockerTimingSandbox(t, waitTestTransport{handler: handler}.RoundTrip)
+		started := time.Now()
 		// When
 		_, err := sandbox.RunCode(t.Context(), "print(1)", &RunCodeOptions{Stdout: io.Discard, Timeout: time.Second})
-		// Then: once the wait has answered, the follow stops at the request ceiling.
+		// Then: once the wait has answered, the resumes stop with the grace and the pages stop at the ceiling.
 		require.ErrorIs(t, err, ErrPayloadTooLarge)
-		require.Less(t, follows.Load(), int32(20))
+		require.Less(t, follows.Load(), int32(100))
+		require.Len(t, pages.cursors(), 5)
+		require.Less(t, time.Since(started), followAfterEndGrace+time.Second)
 	})
 }
