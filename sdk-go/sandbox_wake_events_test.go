@@ -4,10 +4,12 @@
 package daytona
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -153,4 +155,88 @@ func TestWakeEvents_whenRestartSeesTheRunningFromBeforeIt_ignoresIt(t *testing.T
 	var queued *QueueTimeoutError
 	require.NotErrorAs(t, err, &queued)
 	require.Equal(t, int32(1), reads.Load())
+}
+
+func TestWakeEvents_whenTheConfirmingReadFails_theTimeoutFrameStillRaises(t *testing.T) {
+	for _, wake := range wakeActions() {
+		for name, budget := range map[string]time.Duration{"budget": time.Minute, "wait forever": WaitForever} {
+			t.Run(wake.action+"/"+name, func(t *testing.T) {
+				// Given a wake accepted at version 5, the queue's timeout
+				// frame, and a confirming read the server refuses with 503.
+				accepted := fencedAccept(wake.rest)
+				if wake.action == "restart" {
+					accepted["status"] = "stopping"
+				}
+				reads := new(atomic.Int32)
+				fake := newFakeServer(t, map[string]http.HandlerFunc{
+					"POST /sandboxes/sbx/" + wake.action: func(w http.ResponseWriter, _ *http.Request) {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusAccepted)
+						assert.NoError(t, json.NewEncoder(w).Encode(accepted))
+					},
+					"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
+						reads.Add(1)
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusServiceUnavailable)
+						_, _ = w.Write([]byte(`{"code":"SERVICE_UNAVAILABLE","message":"busy"}`))
+					},
+				})
+				sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+				require.NoError(t, err)
+				timedOut := timedOutFrame(6)
+				timedOut.State, timedOut.RawState = sandboxState(wake.rest), wake.rest
+				sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{{timedOut}}}
+				ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
+				// When
+				err = wake.call(sandbox, ctx, &LifecycleWaitOptions{Timeout: budget})
+				// Then the frame itself decides, for restart's first step too
+				// (which waits for stopped).
+				var queued *QueueTimeoutError
+				require.ErrorAs(t, err, &queued)
+				require.Equal(t, int32(1), reads.Load())
+				require.Equal(t, SandboxLastErrorQueueTimeout, sandbox.Info().LastError)
+				require.False(t, sandbox.Info().StartPending)
+			})
+		}
+	}
+}
+
+func TestRestart_whenATimeoutFrameQueuesBehindAnotherReport_itIsNotTheLeavingStepsTarget(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a restart's first step (leaving started, whose targets
+		// include stopped) fenced at version 5, whose events report failed at
+		// 6 and, behind it, the queue's timeout at 7; every read fails with
+		// 503, so the failed report's read decides nothing.
+		reads := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			reads++
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_, _ = w.Write([]byte(`{"code":"SERVICE_UNAVAILABLE","message":"busy"}`))
+		})
+		sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{
+			{wakeFrame("failed", 6, nil), timedOutFrame(7)},
+		}}
+		w, err := sandbox.newWait("restart", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		w.states = []SandboxState{
+			SandboxStateStopping, SandboxStateStopped, SandboxStateQueued, SandboxStateCreating,
+			SandboxStateStarting, SandboxStateStarted,
+		}
+		accepted, err := json.Marshal(fencedAccept("stopping"))
+		require.NoError(t, err)
+		w.fenceWake(accepted)
+		w.deadline = time.Now().Add(time.Minute)
+		w.confirmHeld = true
+
+		// When
+		err = w.run(t.Context())
+
+		// Then the settled stopped is the wake's outcome, not the step's
+		// target: the step raises the queue timeout.
+		var queued *QueueTimeoutError
+		require.ErrorAs(t, err, &queued)
+		require.Equal(t, SandboxLastErrorQueueTimeout, sandbox.Info().LastError)
+	})
 }

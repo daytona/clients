@@ -191,6 +191,14 @@ func withReportWake(read, report stateObservation) stateObservation {
 	return read
 }
 
+// wakeTarget reports whether an observation is one of the wait's targets,
+// the wake rule first: a stale observation, or one the rule keeps or settles
+// (a restart's first step waits for stopped, the state a queue timeout rests
+// in), is never a target.
+func (w *sandboxWait) wakeTarget(outcome stateObservation) bool {
+	return w.wakeVerdict(outcome) == wakeOpen && w.target(outcome.State)
+}
+
 // reportError is the error of a wait that ends on its report itself: the
 // wake's when the wake rule settles it, else the terminal state's.
 func (w *sandboxWait) reportError(report stateObservation) error {

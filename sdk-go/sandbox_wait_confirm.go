@@ -515,8 +515,7 @@ func (o *waitObserver) queuedTargetWins(ctx context.Context) (bool, error) {
 		// version (another status).
 		newer := event.Version > o.report.Version ||
 			(event.Version == o.report.Version && event.RawState != o.report.RawState)
-		if !event.NotFound && newer && o.w.target(event.State) && !o.unconfirmedForStep(event) &&
-			o.w.wakeVerdict(event) != wakeStale {
+		if !event.NotFound && newer && o.w.wakeTarget(event) && !o.unconfirmedForStep(event) {
 			return o.decide(ctx, event, true, slices.Contains(o.w.terminal, event.State))
 		}
 		o.queued = append(o.queued, event)
@@ -567,7 +566,7 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 	if decided, err := o.queuedTargetWins(ctx); decided {
 		return true, err
 	}
-	if o.queuedSupersedes() || o.w.target(o.report.State) || o.reportSuperseded(nil) {
+	if o.queuedSupersedes() || o.w.wakeTarget(o.report) || o.reportSuperseded(nil) {
 		// A newer state arrived meanwhile: the report no longer stands (as
 		// Python and TypeScript drop a confirmation when a frame with another
 		// status or a higher version is applied); or the report is this
