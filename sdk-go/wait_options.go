@@ -195,6 +195,10 @@ type sandboxWait struct {
 	// confirming read, as for any wait (sandbox_wait_confirm.go). A frame
 	// received after the wait registered is taken as for any wait.
 	confirmHeld bool
+	// versionedStarted: a fenced restart's first step, which a started ends
+	// only at a known version (at or above the fence): an unversioned one
+	// may be the started before the restart (wakeVerdict).
+	versionedStarted bool
 	// readAfterMacOSTarget follows a target report of started with one read
 	// when the handle's class is macOS as the report arrives (a read during
 	// the wait may have learned it). An event carries the state and the error

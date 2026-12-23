@@ -190,8 +190,9 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 	}
 	if w.wake != nil {
 		// The fence drops the started before the restart, so a started
-		// observation is the restarted sandbox.
+		// observation at a known version is the restarted sandbox.
 		leaving.states = append(leaving.states, SandboxStateStarted)
+		leaving.versionedStarted = true
 	}
 	if err = leaving.run(ctx); err != nil {
 		return err

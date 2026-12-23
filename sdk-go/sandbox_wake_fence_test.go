@@ -214,6 +214,26 @@ func TestWake_whenANewerPendingWakeNamesNoDeadline_clearsThePreviousOne(t *testi
 	require.True(t, sandbox.Info().StartTimeoutAt.IsZero())
 }
 
+func TestRestart_whenFencedAndTheFirstReadsAreUnversionedRunning_waitsForAVersionedOne(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a fenced restart whose first reads show running with no
+		// version (which may be the sandbox before the restart), then
+		// running at a version above the fence.
+		unversioned := sandboxFixture("sbx")
+		unversioned["status"] = "running"
+		delete(unversioned, "version")
+		sandbox, reads := wakeServer(t, fencedAccept("stopped"),
+			unversioned, unversioned, wakeDetail("running", 6, map[string]any{"start_pending": false}),
+		)
+		// When
+		err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+		// Then the unversioned running ended nothing: the versioned one did.
+		require.NoError(t, err)
+		require.Equal(t, 3, *reads)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+	})
+}
+
 func TestParseSandbox_whenTheVersionIsNegative_returnsBadRequest(t *testing.T) {
 	_, err := parseWakeDetail(t, map[string]any{"version": -1})
 	require.ErrorIs(t, err, ErrBadRequest)

@@ -104,6 +104,9 @@ func (w *sandboxWait) wakeVerdict(outcome stateObservation) wakeVerdict {
 	if outcome.Wake.versionKnown && outcome.Wake.version < w.wake.version {
 		return wakeStale
 	}
+	if w.versionedStarted && outcome.State == SandboxStateStarted && !outcome.Wake.versionKnown {
+		return wakeStale
+	}
 	if outcome.RawState != "stopped" && outcome.RawState != "paused" {
 		return wakeOpen
 	}
