@@ -1274,6 +1274,52 @@ describe('a wake accepted without a version', () => {
   })
 })
 
+describe('a started sandbox has no start pending, whatever it says', () => {
+  const pending = { start_pending: true, start_timeout_at: TIMEOUT_AT }
+
+  it('on a full read', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue(read('running', pending))
+    const sandbox = createSandbox({ ...detail, status: 'stopped', ...pending } as never, api)
+    await sandbox.refreshData()
+    expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['started', false, undefined])
+  })
+
+  it('on a listed or created handle', () => {
+    const sandbox = createSandbox({ ...detail, status: 'running', ...pending } as never, createHttpClient('http://api.invalid'))
+    expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
+  })
+
+  it('on a batched item', async () => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue({ data: { sandboxes: [{ ...detail, id, status: 'running', version: 3, ...pending }] }, headers: {} })
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      const sandbox = createSandbox({ ...detail, id, status: 'stopped', ...pending } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      await sandbox.wait({ until: 'started', timeoutSeconds: 10 })
+      expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
+    } finally { await hub.detach() }
+  })
+
+  it('on a frame', async () => {
+    const hub = {
+      closed: false,
+      enabled: true,
+      wait: async (_id: string, _predicate: Predicate, options: { onObserved?: (o: WaitOutcome) => void }) => {
+        const frame: WaitOutcome = { state: 'started', rawState: 'running', startPending: true }
+        options.onObserved?.(frame)
+        return frame
+      },
+    } as unknown as WaitHub
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue(read('running'))
+    const sandbox = createSandbox({ ...detail, status: 'stopped', ...pending } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await sandbox.wait({ until: 'started', timeoutSeconds: 10 })
+    expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
+  })
+})
+
 describe('the read after an events target (macOS)', () => {
   // A hub that reports the target at once; the read after it then decides.
   const hub = { closed: false, enabled: true, wait: async () => ({ state: 'started', rawState: 'running' }) } as unknown as WaitHub

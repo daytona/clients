@@ -1041,8 +1041,9 @@ export class Sandbox {
           // has none, so it clears the handle's.
           this.observed.error = outcome.reason
           if (this.predatesWake(outcome.version)) return
-          // A frame carries the wake fields only when the server sends them.
-          const startPending = outcome.startPending ?? (outcome.state === 'started' ? false : undefined)
+          // A frame carries the wake fields only when the server sends them; a
+          // started sandbox has no start pending, whatever the frame says.
+          const startPending = outcome.state === 'started' ? false : outcome.startPending
           if (startPending !== undefined) this.observed.startPending = startPending
           if (startPending === false) this.observed.startTimeoutAt = undefined
           // A frame's explicit null clears it; a frame without the field keeps it.

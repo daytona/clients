@@ -152,7 +152,8 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     // CLI reads it.
     sshGatewayHost: isBlank(sandbox.ssh_gateway_host ?? '') ? undefined : sandbox.ssh_gateway_host ?? undefined,
     sshGatewayPort: (sandbox.ssh_gateway_port ?? 0) > 0 ? sandbox.ssh_gateway_port ?? undefined : undefined,
-    startPending: sandbox.start_pending ?? undefined,
+    // A started sandbox has no start pending, whatever the object says.
+    startPending: sandboxState(sandbox.status) === 'started' ? false : sandbox.start_pending ?? undefined,
     lastError: sandbox.last_error ?? undefined,
     // A start no longer pending, or a started sandbox, has no deadline left,
     // whatever the object carries.
