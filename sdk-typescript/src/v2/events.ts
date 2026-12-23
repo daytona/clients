@@ -748,14 +748,15 @@ function confirmedWake(predicate: Predicate, read: WaitOutcome, report: WaitOutc
   if (report.startPending !== undefined && !readNames(read, 'startPending', 'start_pending')) {
     outcome = { ...outcome, startPending: report.startPending, detail: withField(outcome.detail, 'start_pending', report.startPending) }
   }
-  if (report.lastError !== undefined && !readNames(read, 'lastError', 'last_error')) {
-    outcome = { ...outcome, lastError: report.lastError, detail: withField(outcome.detail, 'last_error', report.lastError) }
+  // The report's explicit null (no error recorded) carries over too.
+  if ((report.lastError !== undefined || report.lastErrorSent === true) && !readNames(read, 'lastError', 'last_error')) {
+    outcome = { ...outcome, lastError: report.lastError, lastErrorSent: true, detail: withField(outcome.detail, 'last_error', report.lastError ?? null) }
   }
   return outcome
 }
 
 /** The read's sandbox with a wake field the report filled in: a handle takes the read through it. */
-function withField(detail: SandboxDto | undefined, field: 'start_pending' | 'last_error', value: boolean | string): SandboxDto | undefined {
+function withField(detail: SandboxDto | undefined, field: 'start_pending' | 'last_error', value: boolean | string | null): SandboxDto | undefined {
   return detail === undefined ? undefined : { ...detail, [field]: value }
 }
 

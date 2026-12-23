@@ -5478,4 +5478,47 @@ describe('a confirming read that omits the wake fields', () => {
       await h.detach()
     }
   })
+
+  it.each([
+    ['a plain read', 1],
+    ['a batched read', 2],
+  ] as const)("keeps the report's explicit null last_error when %s confirms it", async (_kind, count) => {
+    const ids = ['a1-regiona', 'a2-regiona'].slice(0, count)
+    const api = fakeApi(() => 'stopped')
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (/\/ticket$/.test(url)) {
+        api.mints += 1
+        return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+      }
+      const id = url.split('/')[2] ?? ''
+      return { data: { id, status: 'starting', version: 5, start_pending: true, start_timeout_at: '2026-12-22T10:00:00Z' }, headers: {} }
+    })
+    // Confirming reads that say whether a start is pending but leave last_error out.
+    const rested = (id: string) => ({ ...detail(id, 'stopped'), version: 6, start_pending: false, error: 'not placed in time' })
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
+      if (url === '/sandboxes/batch-wait') {
+        api.batches.push(config?.params ?? {})
+        return { data: { sandboxes: String(config?.params?.['ids']).split(',').map(rested) }, headers: {} }
+      }
+      const id = url.split('/').pop() ?? ''
+      api.singleReads.push(id)
+      return { data: rested(id), headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const sandboxes = ids.map((id) => makeSandbox(detail(id, 'stopped'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h))
+      const starts = sandboxes.map((sandbox) => sandbox.start({ timeoutSeconds: 5 }).catch((e: unknown) => e))
+      await until(() => ws.subscribed().reduce((total, frame) => total + frame.length, 0) >= ids.length)
+      // The queue timed the start out and the report says no error is recorded.
+      for (const id of ids) ws.inject({ type: 'event', id, status: 'stopped', version: 6, start_pending: false, last_error: null, cause: 'start_timed_out', error: 'not placed in time' })
+      for (const error of await Promise.all(starts)) expect(error).toBeInstanceOf(QueueTimeoutError)
+      // A lone report keeps its plain read; two go out as one batch.
+      expect([api.batches.length, api.singleReads.length]).toEqual(count === 1 ? [0, 1] : [1, 0])
+      // The report's explicit none stands: no queue-timeout code is filled in.
+      for (const sandbox of sandboxes) expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, undefined])
+    } finally {
+      await h.detach()
+    }
+  })
 })
