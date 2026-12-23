@@ -30,6 +30,10 @@ func HandleErrorResponse(res *http.Response, requestErr error) error {
 		return requestErr
 	}
 
+	if res.StatusCode >= 300 && res.StatusCode < 400 {
+		return fmt.Errorf("the API answered with a redirect (%s), which is not followed", res.Status)
+	}
+
 	body, err := io.ReadAll(res.Body)
 	if err != nil {
 		return err

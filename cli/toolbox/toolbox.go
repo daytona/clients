@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	apiclient "github.com/daytona/clients/api-client-go"
+	apiclient_cli "github.com/daytona/clients/cli/apiclient"
 	"github.com/daytona/clients/cli/config"
 )
 
@@ -78,6 +79,20 @@ func (c *Client) ExecuteCommand(ctx context.Context, sandbox *apiclient.Sandbox,
 
 // TODO: migrate this manual process client to NewAPIClient in a follow-up PR.
 func (c *Client) executeCommandViaProxy(ctx context.Context, proxyURL, sandboxId string, request ExecuteRequest) (*ExecuteResponse, error) {
+	cfg, err := config.GetConfig()
+	if err != nil {
+		return nil, err
+	}
+
+	activeProfile, err := cfg.GetActiveProfile()
+	if err != nil {
+		return nil, err
+	}
+
+	if !apiSuppliedURLAllowed(proxyURL, activeProfile.Api.Url) {
+		return nil, errRefusedToolboxURL
+	}
+
 	// Build the URL: {proxyUrl}/{sandboxId}/process/execute
 	url := fmt.Sprintf("%s/%s/process/execute", strings.TrimSuffix(proxyURL, "/"), sandboxId)
 
@@ -93,16 +108,6 @@ func (c *Client) executeCommandViaProxy(ctx context.Context, proxyURL, sandboxId
 
 	req.Header.Set("Content-Type", "application/json")
 
-	cfg, err := config.GetConfig()
-	if err != nil {
-		return nil, err
-	}
-
-	activeProfile, err := cfg.GetActiveProfile()
-	if err != nil {
-		return nil, err
-	}
-
 	if activeProfile.Api.Key != nil {
 		req.Header.Set("Authorization", "Bearer "+*activeProfile.Api.Key)
 	} else if activeProfile.Api.Token != nil {
@@ -113,7 +118,9 @@ func (c *Client) executeCommandViaProxy(ctx context.Context, proxyURL, sandboxId
 		req.Header.Set("X-Daytona-Organization-ID", *activeProfile.ActiveOrganizationId)
 	}
 
-	client := &http.Client{}
+	// The request carries the user's credential and the sandbox chooses the
+	// answer, so a redirect is returned as an error, never followed.
+	client := &http.Client{CheckRedirect: apiclient_cli.RefuseRedirects}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute request: %w", err)
