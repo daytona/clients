@@ -1606,6 +1606,8 @@ MAX_BOUNDED_TIMEOUT_SECONDS = 2_147_483.647
 MAX_WIRE_WAIT_SECONDS: int = 2_147_483
 #: The contract's int32 ceiling (MiB sizes, ports).
 INT32_MAX: int = 2_147_483_647
+#: The contract's int64 ceiling (a sandbox's version).
+INT64_MAX: int = 2**63 - 1
 #: The largest integer both SDKs represent exactly (JavaScript's safe
 #: integers): an int64 the API accepts, and the largest millisecond value the
 #: SDKs put on the wire, so both SDKs refuse the same durations.

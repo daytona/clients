@@ -13,6 +13,7 @@ from pydantic import create_model
 from . import _gen
 from ._core import (
     INT32_MAX,
+    INT64_MAX,
     TransportPayload,
     _expect_model_from_dict,
     expect_object,
@@ -660,9 +661,10 @@ def expect_sandbox_detail(value: TransportPayload) -> Sandbox:
                         "SDK",
                     )
         # The wake fence orders observations by version: one below 0 orders
-        # nothing (the generated model refuses a non-integer).
+        # nothing, and one past the contract's int64 the other SDKs cannot
+        # read (the generated model refuses a non-integer).
         version = value.get("version")
-        if isinstance(version, int) and not isinstance(version, bool) and version < 0:
+        if isinstance(version, int) and not isinstance(version, bool) and not 0 <= version <= INT64_MAX:
             raise create_error(
                 "sandbox detail response has a version that is not a non-negative integer",
                 400,

@@ -122,7 +122,7 @@ def test_a_detail_without_its_region_is_a_contract_error(region: str | None) -> 
         expect_sandbox_detail(payload)
 
 
-@pytest.mark.parametrize("version", [-1, True])
+@pytest.mark.parametrize("version", [-1, 2**63, True])
 def test_a_detail_whose_version_is_no_non_negative_integer_is_a_contract_error(version: object) -> None:
     # The wake fence orders reads by version; TypeScript and Go refuse these too.
     from daytona.v2 import BadRequestError
