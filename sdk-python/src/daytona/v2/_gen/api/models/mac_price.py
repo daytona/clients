@@ -18,7 +18,8 @@ import re  # noqa: F401
 import json
 
 from pydantic import BaseModel, ConfigDict, Field, StrictFloat, StrictInt, StrictStr
-from typing import Any, ClassVar, Dict, List, Union
+from typing import Any, ClassVar, Dict, List, Optional, Union
+from daytona.v2._gen.api.models.mac_term_price import MacTermPrice
 from typing import Optional, Set
 from typing_extensions import Self
 
@@ -38,8 +39,9 @@ class MacPrice(BaseModel):
     currency: StrictStr = Field(description="The lowercase ISO 4217 currency code.")
     period_cents: StrictInt = Field(description="Price of one reservation period in cents, rounded up to a whole cent. A purchase or renewal charges for all the periods it buys.")
     period_seconds: StrictInt = Field(description="The reservation period in seconds.")
+    term_prices: Optional[List[MacTermPrice]] = Field(default=None, description="The price of each reservation term on sale for this model. Not set when no term is on sale.")
     additional_properties: Dict[str, Any] = {}
-    __properties: ClassVar[List[str]] = ["cents_per_hour", "currency", "period_cents", "period_seconds"]
+    __properties: ClassVar[List[str]] = ["cents_per_hour", "currency", "period_cents", "period_seconds", "term_prices"]
 
     model_config: ClassVar[ConfigDict] = ConfigDict(
         populate_by_name=True,
@@ -84,10 +86,22 @@ class MacPrice(BaseModel):
             exclude=excluded_fields,
             exclude_none=True,
         )
+        # override the default output from pydantic by calling `to_dict()` of each item in term_prices (list)
+        _items = []
+        if self.term_prices:
+            for _item_term_prices in self.term_prices:
+                if _item_term_prices:
+                    _items.append(_item_term_prices.to_dict())
+            _dict['term_prices'] = _items
         # puts key-value pairs in additional_properties in the top level
         if self.additional_properties is not None:
             for _key, _value in self.additional_properties.items():
                 _dict[_key] = _value
+
+        # set to None if term_prices (nullable) is None
+        # and model_fields_set contains the field
+        if self.term_prices is None and "term_prices" in self.model_fields_set:
+            _dict['term_prices'] = None
 
         return _dict
 
@@ -104,7 +118,8 @@ class MacPrice(BaseModel):
             "cents_per_hour": obj.get("cents_per_hour"),
             "currency": obj.get("currency"),
             "period_cents": obj.get("period_cents"),
-            "period_seconds": obj.get("period_seconds")
+            "period_seconds": obj.get("period_seconds"),
+            **({"term_prices": [MacTermPrice.from_dict(_item) for _item in obj["term_prices"]] if obj["term_prices"] is not None else None} if "term_prices" in obj else {})
         })
         # store additional fields in additional_properties
         for _key in obj.keys():

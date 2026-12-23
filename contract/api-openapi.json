@@ -2117,6 +2117,13 @@
               "null"
             ]
           },
+          "dgx_spark": {
+            "description": "Whether a DGX Spark host is live in this region, so a GPU create with\n`gpu_type` `gb10` can run here. A Spark host builds no images: an\nimage for such a create is imported in another region of the same\nmacro region. If this field is absent, DGX Spark availability is\nunknown.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "id": {
             "description": "Region identifier.",
             "example": "region-a",
@@ -2391,7 +2398,7 @@
             "type": "array"
           },
           "region_id": {
-            "description": "The region to create the sandbox in. Any listed region, including\n`earth` (anywhere). When omitted: the project's default region, then\nthe organization's, then `earth`.",
+            "description": "The region to create the sandbox in. Any listed region, including\n`earth` (anywhere). When omitted: the project's own region if it has\none, else `earth`. Where region-less GPU creates are not placed\nacross regions, an omitted region is the project's default region,\nthen the organization's, then `earth`.",
             "type": [
               "string",
               "null"
@@ -2465,6 +2472,22 @@
           "destination_project_id",
           "region_id",
           "name"
+        ],
+        "type": "object"
+      },
+      "CreateImageDiskSizeRequest": {
+        "additionalProperties": false,
+        "description": "The disk size to prepare a macOS image at.",
+        "properties": {
+          "disk_mib": {
+            "description": "The disk size in MiB: other than the image's `disk_mib`. A larger size\nis at most the largest `sandbox_disk_mib` of the Mac models\n(`GET /mac-models`); a smaller one is at least 81920.",
+            "example": 98304,
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "disk_mib"
         ],
         "type": "object"
       },
@@ -2618,6 +2641,15 @@
               "null"
             ]
           },
+          "ca_certificates": {
+            "description": "CA certificates to trust for TLS in this sandbox, each one PEM-encoded\nX.509 certificate. Processes the sandbox's daemon starts trust them through\n`SSL_CERT_FILE`, `REQUESTS_CA_BUNDLE`, `CURL_CA_BUNDLE`,\n`NODE_EXTRA_CA_CERTS`, `GIT_SSL_CAINFO` and `DENO_CERT`, and the\nplatform's egress proxy trusts them for this sandbox's upstream\nconnections. Apps that use the macOS system trust store do not trust them.\nAt most 4.",
+            "items": {
+              "maxLength": 16384,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "type": "array"
+          },
           "cores": {
             "description": "CPU cores for this sandbox, at least 4. A Mac core is one CPU of the Mac (Apple Silicon has no SMT). Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`).",
             "format": "int32",
@@ -2636,7 +2668,7 @@
             ]
           },
           "disk_mib": {
-            "description": "Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).",
+            "description": "Disk for this sandbox in MiB, macOS included, at least 81920. Omitted or null uses the Mac model's default size (`default_size` in `GET /mac-models`). For a create from a captured image, omitted or null uses the image's `disk_mib`, and a smaller value returns 400 unless image disk sizes are enabled for the organization and the image's `disk_sizes` lists that size `ready`; a smaller size prepared for the image may be unavailable in a region other than the image's, where the 400 names the image's region. When the organization has image disk sizes and the Mac supports them, a create at a size listed `ready` in the image's `disk_sizes` boots without changing the disk; in a region other than the image's, the first boot at a larger size may still expand the disk. The disk and the disk volumes must fit the disk space of the sandbox's Mac (`sandbox_disk_mib` in `GET /mac-models`).",
             "format": "int32",
             "minimum": 81920,
             "type": [
@@ -2681,7 +2713,7 @@
             "type": "array"
           },
           "image": {
-            "description": "The macOS image, by name or `img_\u2026` id: a platform macOS image,\ntypically `base-macos`, or a macOS image of this project in the\nrequest's region, such as an image captured from a macOS sandbox.",
+            "description": "The name or `img_\u2026` ID of a platform macOS image such as `base-macos`,\nor a macOS image in this project. You can also use a named project\nimage from another eligible region when regional sharing is enabled.",
             "example": "base-macos",
             "type": "string"
           },
@@ -2712,6 +2744,13 @@
             "minimum": 4096,
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "model": {
+            "description": "With `reservation: \"new\"`, the ID of the Mac model to buy from `GET /mac-models`. Case and surrounding spaces are ignored. The sandbox starts on the Mac you buy. The API returns `400` if the sandbox cannot fit and `409 NO_MAC_AVAILABLE` if the model is unavailable. Omit `model` or pass null to buy the cheapest available model that fits.",
+            "type": [
+              "string",
               "null"
             ]
           },
@@ -2752,7 +2791,7 @@
             ]
           },
           "reservation": {
-            "description": "Omitted uses any Mac reservation of the organization in the region that fits this size. \"new\" buys a reservation of the cheapest available Mac model that fits this size. A reservation ID uses only that reservation. An accepted create can wait for space on a Mac until `create_timeout_seconds`.",
+            "description": "Pass a reservation ID to use only that Mac. Pass `\"new\"` to buy a new reservation. If omitted, the API uses a reservation that fits or follows the organization's auto-reserve setting. An accepted create can wait for space until `create_timeout_seconds`.",
             "example": "new",
             "type": [
               "string",
@@ -2972,6 +3011,13 @@
             "maxLength": 64,
             "minLength": 1,
             "type": "string"
+          },
+          "region_id": {
+            "description": "The region the project runs in: one of the organization's BYOC (Bring Your Own Cloud) regions. The project then creates only in that region, no other project can use it, and it cannot change later. Absent means the project uses Daytona's regions. Setting it also requires permission to manage the organization's regions.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3058,7 +3104,7 @@
         "description": "POST /reservations body.",
         "properties": {
           "auto_renew": {
-            "description": "Automatically add one period near the reservation's end. Defaults to the organization's auto-reserve setting.",
+            "description": "Automatically add one period, or one term when you set `term_days`, near the reservation's end. Defaults to the organization's auto-reserve setting.",
             "type": [
               "boolean",
               "null"
@@ -3091,6 +3137,15 @@
             "description": "Region slug whose Macs to reserve. Blank or `local` names no region:\nwhen this API serves exactly one region with Macs, the reservation is\nmade there; otherwise the project, organization, then platform default\napplies.",
             "example": "local",
             "type": "string"
+          },
+          "term_days": {
+            "description": "Buy a 24-hour term (1) or a 30-day term (30). Automatic renewal buys another term of the same length. Omit `periods` when you set `term_days`.",
+            "enum": [
+              1,
+              30
+            ],
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
@@ -3103,7 +3158,7 @@
         "description": "POST /reservations/bulk body.",
         "properties": {
           "auto_renew": {
-            "description": "Automatically add one period near each reservation's end. Defaults to the organization's auto-reserve setting.",
+            "description": "Automatically add one period, or one term when you set `term_days`, near each reservation's end. Defaults to the organization's auto-reserve setting.",
             "type": [
               "boolean",
               "null"
@@ -3120,7 +3175,7 @@
             "type": "integer"
           },
           "min_count": {
-            "description": "The fewest Macs to accept, 1 to `count`. Omitted means `count`: all or nothing. With fewer than `count` Macs free, or fewer left under the organization's Mac reservation limit, but at least `min_count`, the request reserves as many as it can.",
+            "description": "The fewest Macs to accept, 1 to `count`. Omitted means `count`: all or nothing. With fewer than `count` Macs free, or fewer left under the organization's or the project's Mac reservation limit, but at least `min_count`, the request reserves as many as it can.",
             "format": "int32",
             "type": [
               "integer",
@@ -3149,6 +3204,15 @@
             "description": "Region slug whose Macs to reserve. Blank or `local` names no region:\nwhen this API serves exactly one region with Macs, the reservations are\nmade there; otherwise the project, organization, then platform default\napplies.",
             "example": "local",
             "type": "string"
+          },
+          "term_days": {
+            "description": "Buy a 24-hour term (1) or a 30-day term (30) for each Mac. Automatic renewal buys another term of the same length. Omit `periods` when you set `term_days`.",
+            "enum": [
+              1,
+              30
+            ],
+            "format": "int32",
+            "type": "integer"
           }
         },
         "required": [
@@ -4111,7 +4175,7 @@
             "type": "string"
           },
           "status": {
-            "description": "On the first acceptance, `pending`. On an idempotent replay, the fork's current status.\nA successful Windows fork goes directly to `running` with\nits own identity; a Windows child left `stopped` does not start automatically.\nOn Linux and macOS, a child of a running source starts or resumes automatically;\na child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.",
+            "description": "On the first acceptance, `pending`. On an idempotent replay, the fork's current status.\nA Windows child of a running source either goes directly to `running` with\nits own identity, or lands `paused` and resumes automatically, depending on the\nsource host; a Windows child of a paused source stays `paused`. A Windows child\nleft `stopped` does not start automatically.\nOn Linux and macOS, a child of a running source starts or resumes automatically;\na child of a paused or stopped source stays `paused` if memory was copied, otherwise `stopped`.",
             "example": "pending",
             "type": "string"
           },
@@ -4154,6 +4218,145 @@
         },
         "type": "object"
       },
+      "GpuCatalog": {
+        "description": "`GET /gpu-catalog` body.",
+        "properties": {
+          "regions": {
+            "description": "The included regions, in the order `GET /regions` lists them.",
+            "items": {
+              "$ref": "#/components/schemas/GpuCatalogRegion"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "regions"
+        ],
+        "type": "object"
+      },
+      "GpuCatalogRegion": {
+        "description": "One region's GPU types.",
+        "properties": {
+          "automatic_placement": {
+            "description": "Whether a create can land here without naming it.",
+            "type": "boolean"
+          },
+          "gpu_status": {
+            "$ref": "#/components/schemas/GpuCatalogStatus",
+            "description": "How recent this region's GPU figures are."
+          },
+          "gpu_types": {
+            "description": "Every GPU type a create may name here, by ID.",
+            "items": {
+              "$ref": "#/components/schemas/GpuCatalogType"
+            },
+            "type": "array"
+          },
+          "id": {
+            "description": "Region ID.",
+            "example": "region-a",
+            "type": "string"
+          },
+          "observed_at": {
+            "description": "When the figures were observed; null when the region has not reported\nthem.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent_region_ids": {
+            "description": "The regions this one is inside, outermost first, as `GET /regions`\nlists them.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "parent_region_ids",
+          "automatic_placement",
+          "gpu_status",
+          "gpu_types"
+        ],
+        "type": "object"
+      },
+      "GpuCatalogStatus": {
+        "description": "How recent a region's GPU figures are.",
+        "enum": [
+          "reported",
+          "stale",
+          "unreported"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
+      "GpuCatalogType": {
+        "description": "One GPU type in one region.",
+        "properties": {
+          "accepted_counts": {
+            "description": "Every `gpu` a create naming only this type is accepted for here.",
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "free_counts": {
+            "description": "Every `gpu` that recently could start with default resources; null\nunless `gpu_status` is `reported`.",
+            "items": {
+              "format": "int32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The `gpu_type` value to send, for example `h100`, or `gb10` for a DGX\nSpark.",
+            "example": "h100",
+            "type": "string"
+          },
+          "max_accepted": {
+            "description": "The largest `gpu` a create naming only this type is accepted for\nhere; 0 when the region has no machine of the type.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_free": {
+            "description": "The largest `gpu` that recently could start with default resources; 0\nwhen none could; null unless `gpu_status` is `reported`.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Display name.",
+            "type": "string"
+          },
+          "vram_mib": {
+            "description": "Per-card memory in MiB, a catalog value.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "max_accepted",
+          "accepted_counts"
+        ],
+        "type": "object"
+      },
       "GpuLimits": {
         "properties": {
           "concurrent": {
@@ -4167,10 +4370,11 @@
         "type": "object"
       },
       "GpuType": {
-        "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host) or `h100` (NVIDIA H100). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
+        "description": "A GPU type the platform offers: `gb10` (an NVIDIA DGX Spark, the whole host), `h100` (NVIDIA H100) or `rtx-pro-6000` (NVIDIA RTX PRO 6000). More types may be added: `gpu_type` also accepts, and a sandbox's `gpu_type` may report, a type that is not listed here.",
         "enum": [
           "gb10",
-          "h100"
+          "h100",
+          "rtx-pro-6000"
         ],
         "type": "string",
         "x-daytona-open-enum": true
@@ -4263,7 +4467,7 @@
             "type": "boolean"
           },
           "base_image": {
-            "description": "The base image reference of the final stage of the Dockerfile, as\nwritten in its `FROM`. Null for an image that was not built from a\nDockerfile, for a Dockerfile image built before this field existed,\nand for a base reference that the API does not store.",
+            "description": "The base image reference of the final stage of the Dockerfile, as\nwritten in its `FROM`, with any global `ARG` default substituted. Null\nfor an image that was not built from a Dockerfile, for a Dockerfile\nimage built before this field existed, and for a base reference that\nthe API does not store.",
             "example": "python:3.12-slim",
             "type": [
               "string",
@@ -4304,10 +4508,20 @@
             "type": "boolean"
           },
           "disk_mib": {
-            "description": "The disk size in MiB that a macOS sandbox created from this image gets\nwhen the create omits `disk_mib`; a create cannot ask for less. Set for\nimages captured from a macOS sandbox; null for other images.",
+            "description": "The disk size in MiB that a macOS sandbox created from this image gets\nwhen the create omits `disk_mib`. A create can ask for less only at a\nsize listed `ready` in `disk_sizes`, when the organization has image\ndisk sizes. Set for images captured from a macOS sandbox; null for\nother images.",
             "format": "int64",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "disk_sizes": {
+            "description": "The disk sizes, larger or smaller than `disk_mib`, prepared for a\nmacOS image with `POST /images/{id}/disk-sizes`, smallest first. When\nthe organization has image disk sizes and the Mac supports them, a\ncreate at a size that is `ready` boots without changing the disk; in a\nregion other than the image's, the first boot at a larger size may\nstill expand the disk, and a smaller size may be unavailable (the\ncreate returns 400). An empty array for a macOS image with none; null\nfor other images, platform images included.",
+            "items": {
+              "$ref": "#/components/schemas/ImageDiskSize"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },
@@ -4676,6 +4890,76 @@
         ],
         "type": "object"
       },
+      "ImageDiskSize": {
+        "description": "One prepared disk size of a macOS image.",
+        "properties": {
+          "disk_mib": {
+            "description": "The disk size in MiB.",
+            "example": 98304,
+            "format": "int32",
+            "type": "integer"
+          },
+          "error": {
+            "description": "Why the preparation failed; null unless `status` is `failed`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImageDiskSizeStatus",
+            "description": "`preparing`, `ready`, or `failed`."
+          }
+        },
+        "required": [
+          "disk_mib",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ImageDiskSizeOperation": {
+        "description": "A disk size of an image being prepared, or already prepared.",
+        "properties": {
+          "disk_mib": {
+            "description": "The disk size in MiB.",
+            "example": 98304,
+            "format": "int32",
+            "type": "integer"
+          },
+          "error": {
+            "description": "Why the preparation failed; null unless `status` is `failed`.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "The image ID.",
+            "example": "img_7fJk2mQpXv9dLc3RtY",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ImageDiskSizeStatus",
+            "description": "`preparing` while a Mac of the organization prepares the size,\n`ready` once the size is available in the image's region, or `failed`."
+          }
+        },
+        "required": [
+          "id",
+          "disk_mib",
+          "status"
+        ],
+        "type": "object"
+      },
+      "ImageDiskSizeStatus": {
+        "description": "The state of one prepared size.",
+        "enum": [
+          "preparing",
+          "ready",
+          "failed"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
       "ImageListItem": {
         "description": "An image with its pagination cursor.",
         "properties": {
@@ -4684,7 +4968,7 @@
             "type": "boolean"
           },
           "base_image": {
-            "description": "The base image reference of the final stage of the Dockerfile, as\nwritten in its `FROM`. Null for an image that was not built from a\nDockerfile, for a Dockerfile image built before this field existed,\nand for a base reference that the API does not store.",
+            "description": "The base image reference of the final stage of the Dockerfile, as\nwritten in its `FROM`, with any global `ARG` default substituted. Null\nfor an image that was not built from a Dockerfile, for a Dockerfile\nimage built before this field existed, and for a base reference that\nthe API does not store.",
             "example": "python:3.12-slim",
             "type": [
               "string",
@@ -4729,10 +5013,20 @@
             "type": "boolean"
           },
           "disk_mib": {
-            "description": "The disk size in MiB that a macOS sandbox created from this image gets\nwhen the create omits `disk_mib`; a create cannot ask for less. Set for\nimages captured from a macOS sandbox; null for other images.",
+            "description": "The disk size in MiB that a macOS sandbox created from this image gets\nwhen the create omits `disk_mib`. A create can ask for less only at a\nsize listed `ready` in `disk_sizes`, when the organization has image\ndisk sizes. Set for images captured from a macOS sandbox; null for\nother images.",
             "format": "int64",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "disk_sizes": {
+            "description": "The disk sizes, larger or smaller than `disk_mib`, prepared for a\nmacOS image with `POST /images/{id}/disk-sizes`, smallest first. When\nthe organization has image disk sizes and the Mac supports them, a\ncreate at a size that is `ready` boots without changing the disk; in a\nregion other than the image's, the first boot at a larger size may\nstill expand the disk, and a smaller size may be unavailable (the\ncreate returns 400). An empty array for a macOS image with none; null\nfor other images, platform images included.",
+            "items": {
+              "$ref": "#/components/schemas/ImageDiskSize"
+            },
+            "type": [
+              "array",
               "null"
             ]
           },
@@ -5726,6 +6020,28 @@
             "example": 86400,
             "format": "int64",
             "type": "integer"
+          },
+          "term_prices": {
+            "description": "The price of each reservation term on sale for this model. Not set when no term is on sale.",
+            "example": [
+              {
+                "cents_per_hour": 134.92,
+                "days": 1,
+                "term_cents": 3239
+              },
+              {
+                "cents_per_hour": 134.92,
+                "days": 30,
+                "term_cents": 97143
+              }
+            ],
+            "items": {
+              "$ref": "#/components/schemas/MacTermPrice"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5748,7 +6064,7 @@
             ]
           },
           "auto_renew": {
-            "description": "The reservation automatically adds one period near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.",
+            "description": "The reservation automatically adds one period, or one term for a reservation bought with `term_days`, near `period_end` if a macOS sandbox is using the Mac or `auto_renew_when_empty` is true.",
             "type": "boolean"
           },
           "auto_renew_when_empty": {
@@ -5845,7 +6161,7 @@
             ]
           },
           "project_id": {
-            "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization; this project's monthly budget gates\nits renewals, manual and automatic, which answer\n`PROJECT_BUDGET_EXCEEDED` while the project is held.",
+            "description": "The project whose key bought the reservation. The reservation serves\nevery project of the organization, unless the organization ties\nreservations to their project; then it serves only this one. This\nproject's monthly budget gates its renewals, manual and automatic,\nwhich answer `PROJECT_BUDGET_EXCEEDED` while the project is held.",
             "format": "uuid",
             "type": "string"
           },
@@ -5877,13 +6193,21 @@
             "description": "The cores, memory and disk space in use on this reservation's Mac.\nPaused sandboxes and sandboxes with status `deleting` count."
           },
           "slots_used": {
-            "description": "macOS sandboxes currently occupying this reservation's Mac.",
+            "description": "macOS sandboxes currently occupying this reservation's Mac, including the preparation of an image at another disk size (`POST /images/{id}/disk-sizes`).",
             "format": "int64",
             "type": "integer"
           },
           "status": {
             "$ref": "#/components/schemas/MacReservationStatus",
             "description": "The reservation status."
+          },
+          "term_days": {
+            "description": "The length of the term the reservation was bought with, in days: 1 or 30. Automatic renewal adds one term of this length. Manual renewals add 24-hour periods. Not set for reservations bought with `periods`.",
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6009,11 +6333,40 @@
         ],
         "type": "object"
       },
+      "MacTermPrice": {
+        "description": "The price of one reservation term, in the price's currency.",
+        "properties": {
+          "cents_per_hour": {
+            "description": "The hourly rate of one Mac in cents for this term, which can be fractional. A term bills 24 hours per day. Multiply the rate by the hours of all the terms you buy and round up once to a whole cent to find the balance required.",
+            "example": 134.92,
+            "format": "double",
+            "type": "number"
+          },
+          "days": {
+            "description": "The term length in days: 1 or 30.",
+            "example": 30,
+            "format": "int32",
+            "type": "integer"
+          },
+          "term_cents": {
+            "description": "Price of one term for one Mac in cents, rounded up to a whole cent.",
+            "example": 97143,
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "days",
+          "cents_per_hour",
+          "term_cents"
+        ],
+        "type": "object"
+      },
       "MacosSettings": {
         "description": "An organization's macOS settings.",
         "properties": {
           "macos_auto_reserve": {
-            "description": "Whether a macOS create or start buys a Mac reservation when the organization has none in the region. On unless an admin turns it off.",
+            "description": "Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not. On unless an admin turns it off.",
             "type": "boolean"
           },
           "macos_auto_reserve_disabled_at": {
@@ -6036,11 +6389,16 @@
             "description": "The most live auto-created reservations the org may hold at once.",
             "format": "int32",
             "type": "integer"
+          },
+          "macos_reservation_project_binding": {
+            "description": "Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project. Off by default: sandboxes of every project in the organization can run on every reservation.",
+            "type": "boolean"
           }
         },
         "required": [
           "macos_auto_reserve",
-          "macos_auto_reserve_max_reservations"
+          "macos_auto_reserve_max_reservations",
+          "macos_reservation_project_binding"
         ],
         "type": "object"
       },
@@ -6436,8 +6794,15 @@
             "$ref": "#/components/schemas/OutboundProxy",
             "description": "The forward proxy the sandbox's egress is sent through, or omitted\nwhen egress is not proxied."
           },
+          "passthrough_domains": {
+            "description": "Allowed domains whose TCP 443 connections are relayed by SNI without\nTLS termination. Empty when every allowed domain is terminated.\nPassthrough does not inspect HTTP, so domain fronting on a shared TLS\nendpoint is possible, and secrets are never substituted on these\nconnections.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "version": {
-            "description": "Policy format version: `4` when `outbound_proxy.identity` is true, `3`\nwhen `outbound_proxy` is set otherwise, else `2`.",
+            "description": "Policy format version: `4` when `outbound_proxy.identity` is true, `3`\nwhen `outbound_proxy` is set otherwise, else `2`; `3` more (`7`, `6`\nor `5`) when `passthrough_domains` is not empty.",
             "format": "int32",
             "type": "integer"
           }
@@ -6991,6 +7356,13 @@
       "OrganizationRegion": {
         "description": "A region an organization created on its own infrastructure.",
         "properties": {
+          "available_for_new_project": {
+            "description": "Whether a new project can be given this region: no project runs in it\nand it is not the default region of the organization or of a project.\nReturned only by the region list.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "created_at": {
             "description": "When the region was created.",
             "format": "date-time",
@@ -8146,6 +8518,13 @@
             "format": "uuid",
             "type": "string"
           },
+          "region_id": {
+            "description": "The region the project runs in, or `null` when it uses Daytona's regions.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "updated_at": {
             "description": "When the project was last updated.",
             "format": "date-time",
@@ -8539,11 +8918,15 @@
         "type": "object"
       },
       "ProjectLimits": {
-        "description": "The project's own limits on sandboxes and image builds, each with the\nproject's current usage against it.",
+        "description": "The project's own limits on sandboxes, image builds and Mac reservations;\nthe sandbox and image-build limits with the project's current usage\nagainst them.",
         "properties": {
           "image_builds": {
             "$ref": "#/components/schemas/ProjectImageBuildLimits",
             "description": "The project's image-build limits."
+          },
+          "mac_reservations": {
+            "$ref": "#/components/schemas/ProjectMacReservationLimits",
+            "description": "The project's Mac reservation limit."
           },
           "sandboxes": {
             "$ref": "#/components/schemas/ProjectSandboxLimits",
@@ -8552,7 +8935,25 @@
         },
         "required": [
           "sandboxes",
-          "image_builds"
+          "image_builds",
+          "mac_reservations"
+        ],
+        "type": "object"
+      },
+      "ProjectMacReservationLimits": {
+        "description": "The project's Mac reservation limit. It is counted on its own in each parent region that sells\nMacs, so this read reports the limit only. GET /reservations lists the organization's\nreservations with each one's project_id and region_id, from which the project's count in each\nregion can be made.",
+        "properties": {
+          "limit": {
+            "description": "The most Mac reservations the project may hold at once in each parent region that sells\nMacs, or null for no project limit.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "limit"
         ],
         "type": "object"
       },
@@ -9355,6 +9756,31 @@
         ],
         "type": "object"
       },
+      "ResizeSandboxRequest": {
+        "additionalProperties": false,
+        "description": "A new size for a sandbox.",
+        "properties": {
+          "cores": {
+            "description": "CPU cores, at least 4 and at most the cores of the largest Mac model. Omitted or null keeps the current cores.",
+            "format": "int32",
+            "minimum": 4,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "memory_mib": {
+            "description": "Memory in MiB, at least 4096 and at most the memory of the largest Mac model. Omitted or null keeps the current memory.",
+            "format": "int32",
+            "minimum": 4096,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "Role": {
         "properties": {
           "description": {
@@ -9472,6 +9898,13 @@
       "Sandbox": {
         "description": "A sandbox and its current configuration.",
         "properties": {
+          "ca_certificate_fingerprints": {
+            "description": "Lowercase hex SHA-256 fingerprints of this macOS sandbox's CA certificates, in request order without duplicates. Omitted when empty.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "class": {
             "$ref": "#/components/schemas/SandboxClass",
             "description": "Sandbox class."
@@ -9789,6 +10222,15 @@
         ],
         "type": "object"
       },
+      "SandboxAccessOperation": {
+        "description": "What a signature authorizes. Each value is one proxy door.",
+        "enum": [
+          "process_attach",
+          "desktop"
+        ],
+        "type": "string",
+        "x-daytona-open-enum": true
+      },
       "SandboxAccessToken": {
         "description": "`POST \u2026/access-token` response.",
         "properties": {
@@ -10098,6 +10540,14 @@
             "format": "int64",
             "maximum": 900,
             "minimum": 60,
+            "type": "integer"
+          },
+          "hop_limit": {
+            "default": 1,
+            "description": "How many routing hops inside the sandbox a session response may\ntravel, 1 to 64, as AWS IMDSv2's hop limit. 1 stops a caller whose\ntraffic the sandbox's kernel forwards, such as a container on a\nDocker bridge; 2 lets it through. A container whose network a\nuserspace process in the sandbox proxies (rootless Docker, Podman) is\nnot stopped.",
+            "format": "int64",
+            "maximum": 64,
+            "minimum": 1,
             "type": "integer"
           }
         },
@@ -11049,6 +11499,13 @@
                 "$ref": "#/components/schemas/OutboundProxySettings"
               }
             ]
+          },
+          "passthrough_domains": {
+            "description": "Domain entries from `allow_domains` whose TCP 443 connections are\nrelayed by SNI without TLS termination. Each entry must also appear in\n`allow_domains`; a `*.` entry matches subdomains only, as it does\nthere. Omitted or empty means every allowed domain is terminated.\nPassthrough does not inspect HTTP, so a destination that\nshares a TLS endpoint with other tenants can be used for domain\nfronting, and secrets are never substituted on these connections. An\nentry that overlaps the `allowed_domains` of a secret attached to the\nsandbox (`[\"*\"]` overlaps every entry) is rejected. When no capacity in the\nregion supports passthrough yet, the request is refused with `503`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           }
         },
         "type": "object"
@@ -11106,6 +11563,20 @@
         },
         "required": [
           "value"
+        ],
+        "type": "object"
+      },
+      "SignSandboxAccessUrlRequest": {
+        "additionalProperties": false,
+        "description": "A request to sign a sandbox access URL.",
+        "properties": {
+          "operation": {
+            "$ref": "#/components/schemas/SandboxAccessOperation",
+            "description": "The connection the signature authorizes."
+          }
+        },
+        "required": [
+          "operation"
         ],
         "type": "object"
       },
@@ -11188,6 +11659,37 @@
         "required": [
           "url",
           "token",
+          "expires_at"
+        ],
+        "type": "object"
+      },
+      "SignedSandboxAccessUrl": {
+        "description": "The signed query of a sandbox access URL.",
+        "properties": {
+          "expires": {
+            "description": "The value of the URL's `expires` query parameter: the expiry as a\nUnix time in seconds.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "expires_at": {
+            "description": "The same expiry (RFC 3339).",
+            "format": "date-time",
+            "type": "string"
+          },
+          "operation": {
+            "$ref": "#/components/schemas/SandboxAccessOperation",
+            "description": "The connection the signature authorizes."
+          },
+          "signature": {
+            "description": "The value of the URL's `signature` query parameter. Pass it back\nunchanged.",
+            "format": "password",
+            "type": "string"
+          }
+        },
+        "required": [
+          "operation",
+          "signature",
+          "expires",
           "expires_at"
         ],
         "type": "object"
@@ -11699,7 +12201,7 @@
         "description": "The macOS settings to change: any non-empty subset of the fields.",
         "properties": {
           "macos_auto_reserve": {
-            "description": "Whether a macOS create or start buys a Mac reservation when the organization has none in the region.",
+            "description": "Whether a macOS create or start buys a Mac reservation when the organization has none in the region. While reservations are tied to their project, a create also buys one when the sandbox's project has none; a start does not.",
             "type": [
               "boolean",
               "null"
@@ -11710,6 +12212,13 @@
             "format": "int32",
             "type": [
               "integer",
+              "null"
+            ]
+          },
+          "macos_reservation_project_binding": {
+            "description": "Whether each Mac reservation runs only sandboxes of the project that bought it. A reservation whose project was deleted runs sandboxes of every project.",
+            "type": [
+              "boolean",
               "null"
             ]
           }
@@ -11937,6 +12446,14 @@
               "null"
             ]
           },
+          "max_mac_reservations": {
+            "description": "The most Mac reservations the project may hold at once in each parent region that sells\nMacs, or null for no project limit. Each such region (for example, US East) counts the\nproject's reservations in the regions under it on its own, so a project may hold up to this\nmany in each. The organization's Mac reservation limit still applies to the total.\nRenewals of reservations the project already holds are not refused.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "max_persistent_vms": {
             "deprecated": true,
             "description": "Cannot be set on a project: projects do not limit their persistent sandbox count. Send null\nor omit it; an integer is refused.",
@@ -11977,7 +12494,7 @@
         "description": "PATCH /reservations/{id} body.",
         "properties": {
           "auto_renew": {
-            "description": "Automatically add one period near the reservation's end. Omit to keep the current setting.",
+            "description": "Automatically add one period, or one term for a reservation bought with `term_days`, near the reservation's end. Omit to keep the current setting.",
             "type": [
               "boolean",
               "null"
@@ -14352,6 +14869,106 @@
         ]
       }
     },
+    "/gpu-catalog": {
+      "get": {
+        "description": "Shows, per region and GPU type, which GPU counts a sandbox is accepted for and which recently could start with default resources. Availability is a recent observation, not a reservation.",
+        "operationId": "get_gpu_catalog",
+        "parameters": [
+          {
+            "description": "Comma-separated region IDs, as GET /regions lists them. A region that\ncontains others stands for the regions inside it that a create naming\nit can land in. Defaults to every listed region.",
+            "in": "query",
+            "name": "region_ids",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GpuCatalog"
+                }
+              }
+            },
+            "description": "The GPU catalog",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The region parameter names an unavailable region, or more than 64 distinct regions (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "GPU sandboxes are not enabled for the organization (`FEATURE_NOT_ENABLED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The region list is temporarily unavailable (`SERVICE_UNAVAILABLE`)",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": []
+          },
+          {
+            "platform_token": []
+          }
+        ],
+        "summary": "Get the GPU catalog",
+        "tags": [
+          "catalog"
+        ]
+      }
+    },
     "/health": {
       "get": {
         "description": "Reports whether this API instance is serving requests. It covers the instance itself, not the availability of every individual operation.",
@@ -14631,7 +15248,7 @@
                 }
               }
             },
-            "description": "Build contexts are not available in the region or are at capacity, or a named source's image is not in the target region yet; retry (`SERVICE_UNAVAILABLE`)",
+            "description": "Build contexts are not available in the region or are at capacity, or a named source's image is not in the target region yet; retry. A named source's image was deleted or replaced during the request (`SERVICE_UNAVAILABLE`)",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -14929,7 +15546,7 @@
     },
     "/images/{id}": {
       "delete": {
-        "description": "Deletion is refused while a sandbox or snapshot depends on the image.",
+        "description": "Deletion is refused while a sandbox or snapshot depends on the image, or while a disk size of the image is being prepared. A macOS sandbox that uses the image directly can block deletion even in another region. A sandbox that has its own disk records keeps working after deletion.",
         "operationId": "delete_image",
         "parameters": [
           {
@@ -14992,7 +15609,7 @@
                 }
               }
             },
-            "description": "Another resource still depends on the image (`CONFLICT`). The only sandboxes that reference it are still being deleted; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`)",
+            "description": "Another resource still depends on the image, or a disk size of the image is being prepared (`CONFLICT`). The only sandboxes that reference it are still being deleted; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`)",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -15514,6 +16131,149 @@
           }
         ],
         "summary": "Change an image format",
+        "tags": [
+          "images"
+        ]
+      }
+    },
+    "/images/{id}/disk-sizes": {
+      "post": {
+        "description": "Prepares a macOS image at another disk size, so that a sandbox created from the image at that size boots without changing its disk: a larger size skips the disk's growth in the image's region (the first boot in another region may still expand the disk), and a smaller size shrinks the image's disk on a Mac, failing with the smallest size that fits when the image's data does not fit with room to spare, and may be unavailable to a sandbox created in a region other than the image's (the create returns 400). The preparation boots the image once on a Mac reservation of the organization, with no additional reservation charge, and its result counts toward the image's storage. Repeating the request is safe: it returns a size in preparation or ready, prepares a failed size again, and the image's `disk_sizes` reports the progress.",
+        "operationId": "create_image_disk_size",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ImageIdOrName"
+          },
+          {
+            "$ref": "#/components/parameters/IdOnly"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateImageDiskSizeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageDiskSizeOperation"
+                }
+              }
+            },
+            "description": "Accepted: the image disk size",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request body is invalid, or the disk size equals the image's disk, is below 81920, or is larger than any Mac's sandbox disk (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The required permission is missing (`FORBIDDEN`). macOS image disk sizes are unavailable (`FEATURE_NOT_ENABLED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Image not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The image is not a ready macOS image of the project, or has too many layers to be prepared (`CONFLICT`). For a smaller size, the image has not been converted to a disk stack yet, or no Mac of the organization's reservations can shrink an image yet (`CONFLICT`). Another request is preparing the image at this disk size; retry (`CONFLICT`). The organization has no Mac reservation in the region a sandbox created from the image would use (`NO_ACTIVE_RESERVATION`). The Macs of the organization have no space for the preparation (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The preparation cannot start now (`SERVICE_UNAVAILABLE`)",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "write:images",
+              "write:sandboxes"
+            ]
+          },
+          {
+            "platform_token": [
+              "write:images",
+              "write:sandboxes"
+            ]
+          }
+        ],
+        "summary": "Create an image disk size",
         "tags": [
           "images"
         ]
@@ -16589,7 +17349,7 @@
                 }
               }
             },
-            "description": "The billing check for deleting the organization is unavailable; try again (`SERVICE_UNAVAILABLE`)",
+            "description": "The billing check for deleting the organization is unavailable; try again (`SERVICE_UNAVAILABLE`). The live resource check for deleting the organization is unavailable; try again (`SERVICE_UNAVAILABLE`)",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -21384,7 +22144,7 @@
     },
     "/orgs/{org_id}/image-copies": {
       "post": {
-        "description": "Creates a one-time copy of a named Linux image in another project in this organization, including its files and environment values. The copy has its own ID and storage charges, and later changes or deletions in either project never affect the other image. An Admin can grant an organization key access to copy between eligible projects including restricted projects, while a user needs permission to read the source and write to the destination.",
+        "description": "Creates a one-time copy of a named Linux or macOS image in another project in this organization, with all of the image's contents. The copy has its own ID and storage charges, and later changes or deletions in either project never affect the other image. An Admin can grant an organization key access to copy between eligible projects including restricted projects, while a user needs permission to read the source and write to the destination.",
         "operationId": "create_image_copy",
         "parameters": [
           {
@@ -21476,7 +22236,7 @@
                 }
               }
             },
-            "description": "The name is taken (`IMAGE_NAME_TAKEN`), the key identifies another request or a deleted copy (`IDEMPOTENCY_KEY_REUSED`), the image exceeds its size limit (`IMAGE_TOO_LARGE`), or the source is unavailable (`CONFLICT`, retry a pending source after Retry-After)",
+            "description": "The name is taken (`IMAGE_NAME_TAKEN`), the key identifies another request or a deleted copy (`IDEMPOTENCY_KEY_REUSED`), the image exceeds its size limit (`IMAGE_TOO_LARGE`), or the source is unavailable (`CONFLICT`: retry a pending source after Retry-After; create a sandbox once from a macOS image in the old storage format before copying it)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -23075,7 +23835,7 @@
                 }
               }
             },
-            "description": "The project name is invalid (`BAD_REQUEST`)",
+            "description": "The project name is invalid, the region is not one of the organization's BYOC regions, or the organization has zero data retention (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -23111,7 +23871,7 @@
                 }
               }
             },
-            "description": "The project name already exists (`CONFLICT`)",
+            "description": "The project name already exists, another project already has the BYOC region, or the region is the default region of the organization or of another project (`CONFLICT`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -23641,7 +24401,7 @@
                 }
               }
             },
-            "description": "Runners or sandboxes remain in the region (`REGION_NOT_EMPTY`).",
+            "description": "Runners or sandboxes remain in the region (`REGION_NOT_EMPTY`). A project is bound to the region (`CONFLICT`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -27085,6 +27845,24 @@
           },
           "429": {
             "$ref": "#/components/responses/TooManyRequests"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The live resource check for deleting the project is unavailable; try again (`SERVICE_UNAVAILABLE`)",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
           }
         },
         "security": [
@@ -28133,7 +28911,7 @@
                 }
               }
             },
-            "description": "An image copy is in progress (`CONFLICT`)",
+            "description": "An image copy is in progress (`CONFLICT`). The project runs in one of the organization's BYOC regions, where zero data retention is not available (`CONFLICT`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -28345,7 +29123,7 @@
     },
     "/projects/{project_id}/limits": {
       "get": {
-        "description": "A null limit means the project has no limit of its own. The organization's limits apply on top: a sandbox is created only when it fits under both.",
+        "description": "A null limit means the project has no limit of its own. The organization's limits apply on top: a sandbox is created, or a Mac reservation bought, only when it fits under both.",
         "operationId": "get_project_limits",
         "parameters": [
           {
@@ -28421,7 +29199,7 @@
         ]
       },
       "patch": {
-        "description": "A missing limit keeps the stored value, null removes the project's limit, and an integer from 0 to 2147483647 sets it. A limit of 0 stops the project creating any sandbox or image build that limit counts; what it already has keeps running, and lowering a limit never stops anything. `max_total_vms` and `max_persistent_vms` cannot be set on a project: send null or omit them.",
+        "description": "A missing limit keeps the stored value, null removes the project's limit, and an integer from 0 to 2147483647 sets it. A limit of 0 stops the project creating any sandbox or image build, or buying any Mac reservation, that limit counts; what it already has keeps running, and lowering a limit never stops anything or ends a reservation. `max_total_vms` and `max_persistent_vms` cannot be set on a project: send null or omit them.",
         "operationId": "update_project_limits",
         "parameters": [
           {
@@ -29577,7 +30355,7 @@
         "operationId": "create_reservation",
         "parameters": [
           {
-            "description": "Unique per organization. A replay checks the original region, model, and number of periods. It does not apply changes to auto-renew settings.",
+            "description": "Unique per organization. A replay checks the original region, model, and number of periods or term. It does not apply changes to auto-renew settings.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -29683,7 +30461,7 @@
                 }
               }
             },
-            "description": "No Mac of the selected model is available (`NO_MAC_AVAILABLE`). The idempotency key already bought a reservation for a different region, model, or number of periods (`IDEMPOTENCY_KEY_REUSED`).",
+            "description": "No Mac of the selected model is available (`NO_MAC_AVAILABLE`). The idempotency key already bought a reservation for a different region, model, number of periods, or term, or for another project while reservations are tied to their project (`IDEMPOTENCY_KEY_REUSED`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -29751,7 +30529,7 @@
         "operationId": "create_reservations_bulk",
         "parameters": [
           {
-            "description": "Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods. It does not apply changes to auto-renew settings.",
+            "description": "Unique per organization. A replay checks the original region, model, Mac count, minimum count, and number of periods or term. It does not apply changes to auto-renew settings.",
             "in": "header",
             "name": "Idempotency-Key",
             "required": true,
@@ -29827,7 +30605,7 @@
                 }
               }
             },
-            "description": "The organization is suspended (`ORG_SUSPENDED`). The project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`). The organization's balance is too low for the requested periods (`INSUFFICIENT_BALANCE`). No reservation's charge succeeded (`CHARGE_FAILED`)",
+            "description": "The organization is suspended (`ORG_SUSPENDED`). The project reached its monthly budget (`PROJECT_BUDGET_EXCEEDED`). The organization's balance is too low (`INSUFFICIENT_BALANCE`). No reservation's charge succeeded (`CHARGE_FAILED`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -29857,7 +30635,7 @@
                 }
               }
             },
-            "description": "Fewer Macs of the model are available than the minimum count (`NO_MAC_AVAILABLE`). The idempotency key already bought reservations with a different region, model, Mac count, minimum count, or number of periods (`IDEMPOTENCY_KEY_REUSED`).",
+            "description": "Fewer Macs of the model are available than the minimum count (`NO_MAC_AVAILABLE`). The idempotency key already bought reservations with a different region, model, Mac count, minimum count, number of periods, or term, or for another project while reservations are tied to their project (`IDEMPOTENCY_KEY_REUSED`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -31033,7 +31811,7 @@
                 }
               }
             },
-            "description": "The request body, size, or region is invalid, or multiple macOS regions are available without a matching project or organization default (`BAD_REQUEST`)",
+            "description": "The request body, size, region or Mac model is invalid (`BAD_REQUEST`). The requested model cannot run this sandbox, or the request needs a region because multiple macOS regions are available without a matching default (`BAD_REQUEST`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -31096,7 +31874,7 @@
                 }
               }
             },
-            "description": "The image or the reservation cannot serve this create (`CONFLICT`). The Macs of the organization have no space for this size (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`), or found no Mac to reserve (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size (`IDEMPOTENCY_KEY_REUSED`).",
+            "description": "The image or the reservation cannot serve this create in the selected region (`CONFLICT`). The Macs of the organization have no space for this size (`NO_FREE_SLOT`), or the Mac with space is low on free disk space (`MAC_DISK_FULL`). The organization has no Mac reservation in the region and auto-reserve is off (`NO_ACTIVE_RESERVATION`). Auto-reserve reached the organization's limit of auto-reserved Macs (`AUTO_RESERVE_LIMIT_REACHED`). No suitable Mac is available for auto-reserve or a new reservation (`NO_MAC_AVAILABLE`). The idempotency key was used for a create of another size, region, image or model (`IDEMPOTENCY_KEY_REUSED`). Two eligible regions own an image by that name; use the image ID (`SOURCE_AMBIGUOUS`). The image is not a macOS image (`IMAGE_CLASS_MISMATCH`). The image is still being saved; retry later (`IMAGE_NOT_READY`).",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -31129,7 +31907,7 @@
                 }
               }
             },
-            "description": "The organization's Mac reservation limit could not be verified (`BAD_GATEWAY`)",
+            "description": "The organization's Mac reservation limit could not be verified, or the image could not be looked up in its region (`BAD_GATEWAY`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -31144,7 +31922,7 @@
                 }
               }
             },
-            "description": "The sandbox cannot be created now (`SERVICE_UNAVAILABLE`)",
+            "description": "The sandbox cannot be created now, or the Mac disk storage did not answer in time (`SERVICE_UNAVAILABLE`)",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -31873,6 +32651,129 @@
         ]
       }
     },
+    "/sandboxes/{sandbox_id}/access/sign": {
+      "post": {
+        "description": "Signs a URL that opens one kind of connection to the sandbox, a browser WebSocket to the process attach stream or to the desktop, for clients that cannot send an Authorization header; put `signature` and `expires` in the URL's query parameters of the same names. The signature opens only that operation on this sandbox, can be used more than once, and expires 30 seconds after signing, or sooner when the signing credential expires first. A connection opened before the expiry stays open after it.",
+        "operationId": "sign_sandbox_access_url",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignSandboxAccessUrlRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedSandboxAccessUrl"
+                }
+              }
+            },
+            "description": "The signed access URL query",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The operation is missing or invalid (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sandbox not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox is in a terminal status (`CONFLICT`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request body is too large (`PAYLOAD_TOO_LARGE`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "write:sandboxes"
+            ]
+          },
+          {
+            "platform_token": [
+              "write:sandboxes"
+            ]
+          }
+        ],
+        "summary": "Sign a sandbox access URL",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
     "/sandboxes/{sandbox_id}/build-logs-url": {
       "get": {
         "operationId": "get_sandbox_build_logs_url",
@@ -32134,7 +33035,7 @@
     },
     "/sandboxes/{sandbox_id}/fork": {
       "post": {
-        "description": "Forks a persistent Linux, Windows or macOS sandbox. A Windows fork requires `windows_machine_state` and `windows_sandboxes` for the organization, a running source with a persistent disk and no attached volumes, and memory fork support on the source host. The Windows child restores on that host and goes directly to `running`, without a separate resume or start from `paused` or `stopped`.",
+        "description": "Forks a persistent Linux, Windows or macOS sandbox. A Windows fork requires `windows_machine_state` and `windows_sandboxes` for the organization, a running or paused source with a persistent disk and no attached volumes, and, for a running source, memory fork support on the source host. A Windows child of a running source either restores on the source host and goes directly to `running`, or lands `paused` and resumes automatically on a compatible host in the region; a Windows child of a paused source stays `paused` until you resume it.",
         "operationId": "fork_sandbox",
         "parameters": [
           {
@@ -32308,7 +33209,7 @@
                 }
               }
             },
-            "description": "The fork is temporarily unavailable, including when there is no capacity for a child where the Windows source runs (`SERVICE_UNAVAILABLE`)",
+            "description": "The fork is temporarily unavailable, including when there is no capacity for a child where the Windows source runs, or no host in the region can take a Windows fork right now (`SERVICE_UNAVAILABLE`)",
             "headers": {
               "Retry-After": {
                 "$ref": "#/components/headers/Retry-After"
@@ -32642,7 +33543,7 @@
                 }
               }
             },
-            "description": "The image name or retention settings are invalid (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`)",
+            "description": "The image name or retention settings are invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`), the idle window is out of range (`IDLE_OUT_OF_RANGE`), or the image name starts with a resource id prefix (`IMAGE_NAME_RESERVED`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -32890,6 +33791,21 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
+          },
+          "402": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The request sets a timeout while the organization is suspended (`ORG_SUSPENDED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
@@ -33146,7 +34062,7 @@
               }
             }
           },
-          "description": "Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. An `outbound_proxy` is rejected while the feature is not enabled (`503 SERVICE_UNAVAILABLE`), and so is `outbound_proxy.identity` while sandbox identity is not enabled. Setting `outbound_proxy.identity` requires permission to read the project's secrets, unless the current policy already sends the identity token to the same proxy `url`. Adding a proxy on macOS also requires macOS proxy support to be enabled (`400 BAD_REQUEST`). On macOS, intercepted web traffic goes through the proxy even when the destination is in `allow_cidrs`. Removing the proxy from a running or paused macOS sandbox can be refused (`409 MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`); stop the sandbox first."
+          "description": "Full replacement. Send a JSON object to set the policy, or `null` to reset the sandbox to open network access. An empty body is rejected. With a non-null `allow_domains`, `block_all` defaults to `true` and setting it to `false` is rejected (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). Optional `passthrough_domains` lists allowed domains whose TCP 443 connections are relayed by SNI without TLS termination; each entry must also appear in `allow_domains`. Passthrough does not inspect HTTP, so domain fronting on a shared TLS endpoint is possible, and secrets are never substituted on those connections: an entry that overlaps the `allowed_domains` of a secret attached to the sandbox is rejected (`400 BAD_REQUEST`), and so is attaching such a secret later. Setting `passthrough_domains` on a sandbox with attached secrets requires permission to read the project's secrets. A policy with `passthrough_domains` is refused while no capacity in the region supports passthrough (`503 SERVICE_UNAVAILABLE`). A non-empty `allow_cidrs` without default deny or a domain gate has no effect and is rejected (`400 BAD_REQUEST`). CIDRs with host bits set are rejected with the canonical network in the message. An `outbound_proxy` is rejected while the feature is not enabled (`503 SERVICE_UNAVAILABLE`), and so is `outbound_proxy.identity` while sandbox identity is not enabled. Setting `outbound_proxy.identity` requires permission to read the project's secrets, unless the current policy already sends the identity token to the same proxy `url`. Adding a proxy on macOS also requires macOS proxy support to be enabled (`400 BAD_REQUEST`). On macOS, intercepted web traffic goes through the proxy even when the destination is in `allow_cidrs`. Removing the proxy from a running or paused macOS sandbox can be refused (`409 MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`); stop the sandbox first."
         },
         "responses": {
           "202": {
@@ -33178,7 +34094,7 @@
                 }
               }
             },
-            "description": "The request is invalid or the sandbox class is unsupported (`BAD_REQUEST`), or domain rules explicitly disable default deny (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`)",
+            "description": "The request is invalid or the sandbox class is unsupported (`BAD_REQUEST`), or domain rules explicitly disable default deny (`NETWORK_POLICY_DOMAINS_REQUIRE_BLOCK_ALL`). On a Windows sandbox, the policy sets an outbound proxy (`BAD_REQUEST`, \"bad request: outbound_proxy is not supported on windows sandboxes\") or lists TLS passthrough domains (`BAD_REQUEST`, \"bad request: passthrough_domains is not supported on windows sandboxes\"); while domain policies are not available on Windows sandboxes, the policy has domain rules (`BAD_REQUEST`, \"bad request: allow_domains is not supported on windows sandboxes\") or the sandbox has secrets (`BAD_REQUEST`, \"bad request: network_policy is not supported on windows sandboxes with secrets\"). A running persistent Windows sandbox takes domain rules, or any policy other than block-all containment while it has secrets, only after it restarts (`BAD_REQUEST`, \"bad request: this sandbox does not support network policies with allow_domains, or any network policy while it has secrets, until it restarts; restart it to use them\"), or after it reports that it supports them (`BAD_REQUEST`, \"bad request: this sandbox has not reported support for network policies with allow_domains, or any network policy while it has secrets; restart it to use them\")",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -33214,7 +34130,7 @@
                 }
               }
             },
-            "description": "A sandbox transition is in progress (`NETWORK_POLICY_TRANSITION_IN_PROGRESS`), or a macOS sandbox must stop before removing the proxy (`MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`)",
+            "description": "A sandbox transition is in progress (`NETWORK_POLICY_TRANSITION_IN_PROGRESS`), or a macOS sandbox must stop before removing the proxy (`MACOS_OUTBOUND_PROXY_REMOVAL_REQUIRES_STOP`). The policy of a paused Windows sandbox cannot change until it resumes (`CONFLICT`, \"conflict: the network policy of a paused windows sandbox cannot change; resume it first\")",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -34089,8 +35005,11 @@
                 }
               }
             },
-            "description": "The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The action has already fired, the sandbox is not running, or it does not support process exit actions yet (`CONFLICT`)",
+            "description": "The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The action has already fired, the sandbox is not running, or it does not support process exit actions yet (`CONFLICT`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`)",
             "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
@@ -34238,8 +35157,11 @@
                 }
               }
             },
-            "description": "The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, or does not support process exit actions yet (`CONFLICT`)",
+            "description": "The sandbox class does not support process exit actions (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, or does not support process exit actions yet (`CONFLICT`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`)",
             "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
@@ -34380,8 +35302,11 @@
                 }
               }
             },
-            "description": "The sandbox class does not support process exit actions, or the action (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, cannot take the action, already has a process exit action, or does not support process exit actions yet (`CONFLICT`)",
+            "description": "The sandbox class does not support process exit actions, or the action (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not running, cannot take the action, already has a process exit action, or does not support process exit actions yet (`CONFLICT`). The sandbox is still starting; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`)",
             "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
               }
@@ -34504,6 +35429,129 @@
           }
         ],
         "summary": "Reset a sandbox idle timer",
+        "tags": [
+          "sandboxes"
+        ]
+      }
+    },
+    "/sandboxes/{sandbox_id}/resize": {
+      "post": {
+        "description": "Changes the CPU and memory of a stopped macOS sandbox, which keeps its ID and\ndisk. Its next start boots at the new size and checks that the size fits a\nMac of the organization.",
+        "operationId": "resize_sandbox",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/SandboxId"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResizeSandboxRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sandbox"
+                }
+              }
+            },
+            "description": "The sandbox",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The body is malformed, has an unknown field or names no size, or the requested size is invalid (`BAD_REQUEST`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The required permission is missing (`FORBIDDEN`). macOS sandboxes are unavailable (`FEATURE_NOT_ENABLED`)",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sandbox not found",
+            "headers": {
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The sandbox is not macOS (`NOT_SUPPORTED_FOR_CLASS`). The sandbox is not stopped, is not persistent, has no size yet, has a start in progress, or has its disk on a legacy Mac (`CONFLICT`). The sandbox is still stopping, or its last stop isn't confirmed yet; retry after the delay in the Retry-After header (`SANDBOX_TRANSITION_IN_PROGRESS`)",
+            "headers": {
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              },
+              "x-daytona-trace-id": {
+                "$ref": "#/components/headers/x-daytona-trace-id"
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/TooManyRequests"
+          }
+        },
+        "security": [
+          {
+            "api_key": [
+              "write:sandboxes"
+            ]
+          },
+          {
+            "platform_token": [
+              "write:sandboxes"
+            ]
+          }
+        ],
+        "summary": "Resize a sandbox",
         "tags": [
           "sandboxes"
         ]
@@ -34908,7 +35956,7 @@
                 }
               }
             },
-            "description": "The request is invalid, names an unknown secret, moves an attached secret to another variable, attaches a secret under the variable of an identity token binding, or the sandbox class is unsupported (`BAD_REQUEST`)",
+            "description": "The request is invalid, names an unknown secret, moves an attached secret to another variable, attaches a secret under the variable of an identity token binding, attaches a secret whose allowed domains overlap a passthrough domain of the sandbox's network policy, or the sandbox class is unsupported (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"
@@ -35202,7 +36250,7 @@
                 }
               }
             },
-            "description": "The snapshot name is invalid (`BAD_REQUEST`)",
+            "description": "The snapshot name is invalid, or the sandbox is in a BYOC region another project of the organization runs in (`BAD_REQUEST`)",
             "headers": {
               "x-daytona-trace-id": {
                 "$ref": "#/components/headers/x-daytona-trace-id"

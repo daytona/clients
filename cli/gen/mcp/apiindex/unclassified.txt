@@ -1,0 +1,4 @@
+operation create_image_disk_size: unclassified write
+operation resize_sandbox: unclassified write
+operation sign_sandbox_access_url: unclassified write
+property Sandbox.ca_certificate_fingerprints

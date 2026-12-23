@@ -34,7 +34,7 @@ class UpdateReservationRequest(BaseModel):
     """
     PATCH /reservations/{id} body.
     """ # noqa: E501
-    auto_renew: Optional[StrictBool] = Field(default=None, description="Automatically add one period near the reservation's end. Omit to keep the current setting.")
+    auto_renew: Optional[StrictBool] = Field(default=None, description="Automatically add one period, or one term for a reservation bought with `term_days`, near the reservation's end. Omit to keep the current setting.")
     auto_renew_when_empty: Optional[StrictBool] = Field(default=None, description="With `auto_renew` on, renew even when no sandbox is using the Mac. Omit to keep the current setting.")
     __properties: ClassVar[List[str]] = ["auto_renew", "auto_renew_when_empty"]
 
