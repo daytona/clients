@@ -215,7 +215,8 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
     other failure returns at once.
   - A waiting call refuses an answer without a `status` string with
     `ErrBadRequest` (source SDK): it does not say which restart was accepted.
-    With `NoWait` the answer is not read.
+    With `NoWait` its status is not checked; the wake fields it reports
+    (`StartPending`, `StartTimeoutAt`) still reach `Info()`.
   - For a stop and a start, it counts started only after it has seen the
     sandbox leave it (stopping, stopped or a start state), so the started
     before the restart never ends it. When the API's answer reports the
