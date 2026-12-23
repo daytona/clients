@@ -1566,12 +1566,16 @@ class AsyncSandbox:
                 self._update(state=outcome.state, raw_state=outcome.raw_state or None, error=outcome.reason)
                 if outcome.version is not None:
                     self._update(version=outcome.version)
+                # A running sandbox has no pending start, whatever the frame says.
+                started = outcome.state == "started"
                 if outcome.start_pending is not None or outcome.last_error is not None:
                     # A frame that carries the start's fields says both: an absent
                     # one is false (pending) or none (last error).
-                    self._update(start_pending=bool(outcome.start_pending), raw_last_error=outcome.last_error)
-                elif outcome.state == "started":
-                    # A running sandbox has no pending start, whether or not the frame says so.
+                    self._update(
+                        start_pending=bool(outcome.start_pending) and not started,
+                        raw_last_error=outcome.last_error,
+                    )
+                elif started:
                     self._update(start_pending=False)
             if self._info.start_pending is False:
                 self._update(start_timeout_at=None)

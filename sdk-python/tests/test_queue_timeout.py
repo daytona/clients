@@ -806,7 +806,12 @@ async def test_a_polled_restart_ignores_the_running_before_it() -> None:
     assert len([spec for spec in api.specs if spec.method == "GET"]) == 5
 
 
-async def test_a_started_frame_without_the_wake_fields_clears_start_pending() -> None:
+@pytest.mark.parametrize(
+    "fields",
+    [{}, {"start_pending": True}, {"start_pending": True, "last_error": "QUEUE_TIMEOUT"}],
+    ids=["no-fields", "pending", "pending-with-error"],
+)
+async def test_a_started_frame_clears_start_pending(fields: dict[str, object]) -> None:
     api = _Api(
         {
             "id": "sbx",
@@ -816,10 +821,11 @@ async def test_a_started_frame_without_the_wake_fields_clears_start_pending() ->
             "start_timeout_at": _DEADLINE,
         }
     )
-    sandbox = _sandbox(api, _ScriptedHub(_frame("running", 12)))
+    sandbox = _sandbox(api, _ScriptedHub(_frame("running", 12, **fields)))
 
     await sandbox.start(timeout=30)
 
+    # A running sandbox has no pending start, whatever the frame says.
     assert sandbox.start_pending is False
     assert sandbox.start_timeout_at is None
 
