@@ -113,7 +113,12 @@ func (h *ProcessHandle) recoverExec(
 // whenever the stream goes idle for execFollowIdle or drops.
 func (o ExecOptions) consume(ctx context.Context, handle *ProcessHandle) ([]LogFrame, error) {
 	logs := make([]LogFrame, 0)
-	err := handle.followResuming(ctx, execFollowIdle, nil, func(event ProcessLogEvent) error {
+	var ended chan struct{}
+	if handle.createdEnded {
+		ended = make(chan struct{})
+		close(ended)
+	}
+	err := handle.followResuming(ctx, execFollowIdle, ended, func(event ProcessLogEvent) error {
 		value, ok := event.(ProcessLogFrameEvent)
 		if !ok {
 			return nil
@@ -166,7 +171,10 @@ func (h *ProcessHandle) followResuming(
 		opened := cursor
 		next, dropped, err := h.followOnce(followCtx, cursor, idle, counted)
 		cursor = next
-		if graceEnded(ctx, followCtx) && (err == nil || errors.Is(err, context.Canceled)) {
+		// Only the grace's own cancellation (its cause travels in the
+		// request's error) or a drop hands over to the pages; an error of
+		// onEvent or of the ceiling is returned as it is.
+		if graceEnded(ctx, followCtx) && (dropped != nil || errors.Is(err, errFollowAfterEndGrace)) {
 			return h.followRestByPages(ctx, cursor, after, onEvent)
 		}
 		if err != nil || dropped == nil {
@@ -185,7 +193,7 @@ func (h *ProcessHandle) followResuming(
 		var pause time.Duration
 		delay, pause = readRetryDelay(delay, dropped)
 		if err = processFollowPause(followCtx, h.sandbox.client.ctx, pause); err != nil {
-			if graceEnded(ctx, followCtx) {
+			if graceEnded(ctx, followCtx) && errors.Is(err, errFollowAfterEndGrace) {
 				return h.followRestByPages(ctx, cursor, after, onEvent)
 			}
 			return err
@@ -237,6 +245,8 @@ func graceEnded(ctx, followCtx context.Context) bool {
 func (h *ProcessHandle) followRestByPages(
 	ctx context.Context, cursor string, after *followAfterEnd, onEvent func(ProcessLogEvent) error,
 ) error {
+	// A page read from a cursor retention has passed fails (CURSOR_EXPIRED)
+	// rather than skip frames, so the pages need no gap signal of their own.
 	frames, _, readErr := h.collectLogPagesBudget(ctx, cursor, 0, &after.budget)
 	for _, frame := range frames {
 		if err := onEvent(ProcessLogFrameEvent{Cursor: frame.Cursor, Frame: frame}); err != nil {

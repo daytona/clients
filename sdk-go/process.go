@@ -61,6 +61,7 @@ func (s *Processes) start(
 	handle := s.startedHandle(info, body)
 	if err == nil {
 		handle.observeExecutionTimeout(info.ExecutionTimeout)
+		handle.createdEnded = info.State == ProcessStateTerminal
 	}
 	return handle, err
 }

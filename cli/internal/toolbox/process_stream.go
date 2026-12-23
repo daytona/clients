@@ -222,13 +222,20 @@ func (c *Client) followResuming(ctx context.Context, processID, cursor, encoding
 	failures := 0
 	pause := processFollowBackoff
 	for {
+		var writeErr error
 		result, next, eof, err := c.followProcessLogs(followCtx, followProcessLogsOptions{
 			processID: processID, cursor: cursor, encoding: encoding, onWarning: c.OnLogWarning,
 			onFrame: func(frame api.Raw[tbgen.LogFrameDto]) error {
-				return WriteLogFrames([]tbgen.LogFrameDto{frame.V}, encoding, stdout, stderr)
+				writeErr = WriteLogFrames([]tbgen.LogFrameDto{frame.V}, encoding, stdout, stderr)
+				return writeErr
 			},
 			onEnd: markEnded,
 		})
+		if writeErr != nil {
+			// A failed write of the output is returned as it is, even when the
+			// grace after the end ran out meanwhile.
+			return result, next, eof, writeErr
+		}
 		known := ending.Load()
 		graceEnded := errors.Is(context.Cause(followCtx), errProcessFollowAfterEndGrace) &&
 			(err == nil || errors.Is(err, context.Canceled) || followDropped(err) || cerr.ExitCode(err) == cerr.ExitInterrupted)

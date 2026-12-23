@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -552,6 +553,55 @@ func TestRunCodeStreamingLogCollection_whenTheWaitReportsTheEndAndTheStreamNever
 		require.ErrorIs(t, err, ErrPayloadTooLarge)
 		require.Less(t, follows.Load(), int32(100))
 		require.Len(t, pages.cursors(), 5)
+		require.Less(t, time.Since(started), followAfterEndGrace+time.Second)
+	})
+}
+
+// cancelledWriter fails its first write, after holding it past the grace
+// after the end, with an error of its own that wraps context.Canceled.
+type cancelledWriter struct{ hold time.Duration }
+
+func (w cancelledWriter) Write([]byte) (int, error) {
+	time.Sleep(w.hold)
+	return 0, fmt.Errorf("writer gave up: %w", context.Canceled)
+}
+
+func TestExecStreaming_returnsTheWritersOwnCancellationWhenTheGraceRunsOutMeanwhile(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: the stream reports the end and sends a frame; writing it
+		// outlasts the grace and fails with an error wrapping context.Canceled.
+		pages := &logReads{t: t, next: cursorCycle("p1"), data: "p"}
+		handler, _ := streamingRunRoutes(t, endedThenDrop(t, cursorCycle("c1")), pages)
+		sandbox := dockerTimingSandbox(t, waitTestTransport{handler: handler}.RoundTrip)
+		// When
+		_, err := sandbox.Exec(t.Context(), "command", &ExecOptions{Stdout: cancelledWriter{hold: followAfterEndGrace + time.Second}})
+		// Then: the writer's error is returned, not replaced by the paged read.
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorContains(t, err, "writer gave up")
+		require.Empty(t, pages.cursors())
+	})
+}
+
+func TestExecStreaming_startsWithTheEndKnownWhenTheCreateReportsIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a terminal create, and a stream that never reports the end
+		// and sends a frame with a new cursor per request before dropping.
+		pages := &logReads{t: t, next: cursorCycle("p1"), data: "p"}
+		handler, follows := streamingRunRoutes(t, func(w http.ResponseWriter, _ *http.Request, cursor string) bool {
+			_, err := io.WriteString(w, sseLogFrame(endlessCursors(cursor), "x"))
+			return err == nil
+		}, pages)
+		mux := http.NewServeMux()
+		mux.HandleFunc("POST /processes", jsonHandler(t, exitedExecFixture()))
+		mux.Handle("/", handler)
+		sandbox := dockerTimingSandbox(t, waitTestTransport{handler: mux.ServeHTTP}.RoundTrip)
+		started := time.Now()
+		// When
+		_, err := sandbox.Exec(t.Context(), "command", &ExecOptions{Stdout: io.Discard})
+		// Then: the resumes stop with the grace and the rest is read by pages.
+		require.NoError(t, err)
+		require.Less(t, follows.Load(), int32(100))
+		require.Equal(t, []string{pages.cursors()[0], "p1"}, pages.cursors())
 		require.Less(t, time.Since(started), followAfterEndGrace+time.Second)
 	})
 }

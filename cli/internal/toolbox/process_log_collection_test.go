@@ -7,6 +7,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -380,4 +381,39 @@ func TestStreamProcess_aTransferHasNoByteCeiling(t *testing.T) {
 			require.Equal(t, "exex", stdout.String())
 		})
 	}
+}
+
+// blockedWriter holds its first write until release is closed, then fails it
+// with an error of its own that wraps context.Canceled.
+type blockedWriter struct{ release <-chan struct{} }
+
+func (w blockedWriter) Write([]byte) (int, error) {
+	<-w.release
+	return 0, fmt.Errorf("writer gave up: %w", context.Canceled)
+}
+
+func TestStreamProcess_returnsTheWritersOwnErrorWhenTheGraceRunsOutMeanwhile(t *testing.T) {
+	// Given: the stream reports the end and sends a frame; writing it lasts
+	// until the grace has closed the stream, then fails.
+	oldGrace := processFollowAfterEndGrace
+	processFollowAfterEndGrace = 50 * time.Millisecond
+	t.Cleanup(func() { processFollowAfterEndGrace = oldGrace })
+	closed := make(chan struct{})
+	var closeOnce sync.Once
+	pages := &pagedLog{t: t, next: cycleCursors("p1"), data: "eQ=="}
+	srv, _ := streamProcessServer(t, func(w http.ResponseWriter, r *http.Request, _ string) {
+		_, _ = w.Write([]byte(sseExited + sseFrame("c1", "eA==")))
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
+		closeOnce.Do(func() { close(closed) })
+	}, pages)
+	// When
+	_, err := newToolboxClient(srv).StreamProcess(t.Context(), StreamProcessOptions{
+		Request: tbgen.CreateProcessRequest{Argv: &[]string{"true"}}, Stdout: blockedWriter{release: closed}, Stderr: &bytes.Buffer{},
+		LogEncoding: "base64",
+	})
+	// Then: the writer's error is returned, not replaced by the paged read.
+	require.ErrorIs(t, err, context.Canceled)
+	require.ErrorContains(t, err, "writer gave up")
+	require.Empty(t, pages.cursors())
 }
