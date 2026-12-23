@@ -401,3 +401,26 @@ func TestWaitForSandbox_fencedWake_endsOnRunningEvenWithStartPending(t *testing.
 		require.Equal(t, int32(1), reads.Load(), operation)
 	}
 }
+
+func TestWaitForSandbox_fencedRestart_keepsWaitingOnRunningUntilItLeftRunning(t *testing.T) {
+	// Given: a restart fenced at 5 whose first read is still running at the
+	// fence, before the restart stopped it.
+	answers := []string{
+		`{"id":"sbx","status":"running","version":5,"start_pending":false}`,
+		`{"id":"sbx","status":"stopping","version":6}`,
+		`{"id":"sbx","status":"running","version":7,"start_pending":false}`,
+	}
+	var reads atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(answers[min(int(reads.Add(1))-1, len(answers)-1)]))
+	}))
+	defer srv.Close()
+	client := api.New(srv.URL, "fixture", "test")
+	// When
+	detail, err := WaitForSandbox(t.Context(), client, SandboxWaitOptions{ID: "sbx", Target: "running", Timeout: 10 * time.Second,
+		Restart: true, Wake: &Wake{Operation: "restart", Fence: 5}})
+	// Then: only the running after the sandbox left running ends the wait.
+	require.NoError(t, err)
+	require.Equal(t, int64(7), *detail.V.Version)
+	require.Equal(t, int32(3), reads.Load())
+}

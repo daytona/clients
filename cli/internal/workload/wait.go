@@ -173,7 +173,8 @@ func wakeObserved(options SandboxWaitOptions, detail gen.Sandbox) (done bool, er
 	pending := detail.StartPending
 	switch detail.Status {
 	case "running":
-		if detail.Version == nil {
+		// A restart begins running: restartObserved decides whether it left.
+		if detail.Version == nil || options.Restart {
 			return false, nil, false
 		}
 		// Running is the start, whatever start_pending says.
@@ -368,6 +369,12 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 		func(raw api.Raw[gen.Sandbox]) (bool, error) {
 			detail := raw.V
 			notePendingResume(detail)
+			if options.Restart && options.Wake != nil && detail.Status != "running" &&
+				detail.Version != nil && *detail.Version >= options.Wake.Fence {
+				// The wake rule may settle this read itself (a stop waiting
+				// for its start in the queue): the restart has left running.
+				leftRunning = true
+			}
 			if options.Wake != nil {
 				if done, err, handled := wakeObserved(options, detail); handled {
 					return done, err
