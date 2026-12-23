@@ -5766,6 +5766,10 @@
               }
             ]
           },
+          "charge_pending": {
+            "description": "Whether this purchase still waits for billing. While `true`, the purchase is not final, even if `status` is `failed`: do not buy again with a new `Idempotency-Key`. Send the same request with the same key later. When `false`, a `failed` purchase has ended without a Mac. If its payment was declined, sending the same request with the same key tries it again. A repeated bulk request does that for every declined purchase in it.",
+            "type": "boolean"
+          },
           "created_at": {
             "description": "When the reservation was created.",
             "format": "date-time",

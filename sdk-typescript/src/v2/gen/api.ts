@@ -6300,6 +6300,8 @@ export interface components {
             auto_renew_when_empty?: boolean;
             /** @description The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox. */
             capacity?: null | components["schemas"]["MacResources"];
+            /** @description Whether this purchase still waits for billing. While `true`, the purchase is not final, even if `status` is `failed`: do not buy again with a new `Idempotency-Key`. Send the same request with the same key later. When `false`, a `failed` purchase has ended without a Mac. If its payment was declined, sending the same request with the same key tries it again. A repeated bulk request does that for every declined purchase in it. */
+            charge_pending?: boolean;
             /**
              * Format: date-time
              * @description When the reservation was created.

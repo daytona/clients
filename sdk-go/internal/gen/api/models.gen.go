@@ -4889,6 +4889,9 @@ type MacReservation struct {
 	// Capacity The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.
 	Capacity *MacResources `json:"capacity,omitempty"`
 
+	// ChargePending Whether this purchase still waits for billing. While `true`, the purchase is not final, even if `status` is `failed`: do not buy again with a new `Idempotency-Key`. Send the same request with the same key later. When `false`, a `failed` purchase has ended without a Mac. If its payment was declined, sending the same request with the same key tries it again. A repeated bulk request does that for every declined purchase in it.
+	ChargePending *bool `json:"charge_pending,omitempty"`
+
 	// CreatedAt When the reservation was created.
 	CreatedAt time.Time `json:"created_at"`
 
@@ -4986,6 +4989,9 @@ type MacReservationListItem struct {
 
 	// Capacity The cores, memory and disk space for sandboxes of this reservation's Mac, set at purchase. Null when unknown; such a reservation accepts no new sandbox.
 	Capacity *MacResources `json:"capacity,omitempty"`
+
+	// ChargePending Whether this purchase still waits for billing. While `true`, the purchase is not final, even if `status` is `failed`: do not buy again with a new `Idempotency-Key`. Send the same request with the same key later. When `false`, a `failed` purchase has ended without a Mac. If its payment was declined, sending the same request with the same key tries it again. A repeated bulk request does that for every declined purchase in it.
+	ChargePending *bool `json:"charge_pending,omitempty"`
 
 	// CreatedAt When the reservation was created.
 	CreatedAt time.Time `json:"created_at"`
