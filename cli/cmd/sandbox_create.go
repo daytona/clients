@@ -54,6 +54,7 @@ type sandboxCreateFlags struct {
 	createTTL      secondsFlag
 	reservation    string
 	autoRenew      bool
+	macModel       string
 	gpuTypes       []string
 	gpuCount       int32
 }

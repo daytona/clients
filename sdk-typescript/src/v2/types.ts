@@ -802,6 +802,14 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
    */
   readonly autoRenew?: boolean
   /**
+   * Only with `reservation: 'new'`: the ID of the Mac model to buy
+   * (`macModels.list()`; case and surrounding spaces are ignored). Omitted
+   * buys the cheapest available model that fits. The API answers `400` when
+   * the sandbox cannot fit it and `ConflictError` `NO_MAC_AVAILABLE` when it is
+   * unavailable. Rejected before posting without `reservation: 'new'`.
+   */
+  readonly model?: string
+  /**
    * Network policy, as on `create`, effective from the sandbox's first boot.
    * Change it later with `sandbox.updateNetworkPolicy`.
    */

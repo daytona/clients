@@ -17,7 +17,7 @@ type Route = 'create' | 'createFromSnapshot' | 'createMacos'
 const OMITTED: Readonly<Record<Route, readonly string[]>> = {
   create: ['name', 'labels', 'ports', 'lifecyclePolicy', 'region', 'createTimeoutSeconds', 'idempotencyKey', 'volumes', 'env', 'resources', 'secrets', 'spot', 'user', 'cpuArch', 'cpuType', 'persistent'],
   createFromSnapshot: ['name', 'labels', 'ports', 'lifecyclePolicy', 'region', 'createTimeoutSeconds', 'idempotencyKey'],
-  createMacos: ['name', 'labels', 'ports', 'lifecyclePolicy', 'region', 'createTimeoutSeconds', 'idempotencyKey', 'volumes', 'env', 'secrets', 'resources', 'persistent', 'reservation', 'autoRenew'],
+  createMacos: ['name', 'labels', 'ports', 'lifecyclePolicy', 'region', 'createTimeoutSeconds', 'idempotencyKey', 'volumes', 'env', 'secrets', 'resources', 'persistent', 'reservation', 'autoRenew', 'model'],
 }
 
 function call(client: Daytona, route: Route, options: Record<string, unknown>): Promise<unknown> {

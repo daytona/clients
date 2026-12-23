@@ -65,6 +65,12 @@ type CreateMacOSOptions struct {
 	Reservation string
 	// AutoRenew applies only when Reservation is "new"; nil uses the account default.
 	AutoRenew *bool
+	// Model is the ID of the Mac model to buy (MacModels().List; case and
+	// surrounding spaces are ignored), only when Reservation is "new". Empty
+	// buys the cheapest available model that fits. The API returns
+	// ErrBadRequest when the sandbox cannot fit it and ErrNoMacAvailable when
+	// it is unavailable.
+	Model string
 	// NetworkPolicy configures egress policy; nil leaves the policy unspecified.
 	NetworkPolicy *NetworkPolicySpec
 	// ClearNetworkPolicy sends explicit null. It cannot accompany NetworkPolicy.

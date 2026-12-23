@@ -106,7 +106,7 @@ func TestCreateMacOS_whenOptionsAreGiven(t *testing.T) {
 	// When
 	sandbox, err := client.CreateMacOS(t.Context(), " base-macos ", &CreateMacOSOptions{
 		Name: "mac", Region: "region-c", Wait: NoWait, CreateTimeout: &provision,
-		Persistent: &persistent, Reservation: "new", AutoRenew: &renew,
+		Persistent: &persistent, Reservation: "new", AutoRenew: &renew, Model: "m4pro-12c-24g",
 		Resources: &MacOSResources{CPU: 6, MemoryMiB: 8704, DiskMiB: 82432},
 		Env:       map[string]string{}, Secrets: []string{}, Volumes: []VolumeMount{},
 		Ports: []PortMapping{{Port: 5900}}, ClearNetworkPolicy: true,
@@ -119,7 +119,7 @@ func TestCreateMacOS_whenOptionsAreGiven(t *testing.T) {
 	require.Equal(t, "res", sandbox.Info().ReservationID)
 	require.JSONEq(t, `{"name":"mac","image":"base-macos","labels":{"name":"mac"},"region_id":"region-c",
 		"wait_seconds":0,"create_timeout_seconds":0,
-		"persistent":true,"reservation":"new","auto_renew":false,"cores":6,"memory_mib":8704,"disk_mib":82432,
+		"persistent":true,"reservation":"new","auto_renew":false,"model":"m4pro-12c-24g","cores":6,"memory_mib":8704,"disk_mib":82432,
 		"env":{},"secrets":[],"volumes":[],"ports":[{"port":5900,"proto":"tcp"}],"network_policy":null,
 		"lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"stop"}}`, string(fake.requests()[0].Body))
 }
@@ -238,4 +238,21 @@ func TestSecretAttachmentsRejectInvalidCreateInputsBeforeRequest(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestCreateMacOS_modelNeedsReservationNew(t *testing.T) {
+	// Given
+	fake := newFakeServer(t, map[string]http.HandlerFunc{})
+	client := newTestClient(t, fake.Server)
+	for _, options := range []*CreateMacOSOptions{
+		{Model: "m4-10c-16g"},
+		{Model: "m4-10c-16g", Reservation: "region-a:res-1"},
+		{Model: "\xff", Reservation: "new"},
+	} {
+		// When
+		_, err := client.CreateMacOS(t.Context(), "base-macos", options)
+		// Then
+		require.ErrorIs(t, err, ErrBadRequest)
+	}
+	require.Empty(t, fake.requests())
 }

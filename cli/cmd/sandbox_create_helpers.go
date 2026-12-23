@@ -55,6 +55,7 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	workload.SetIfChanged(body, cmd.Flags(), "create-ttl", "create_timeout_seconds", flags.createTTL.seconds)
 	workload.SetIfChanged(body, cmd.Flags(), "reservation", "reservation", flags.reservation)
 	workload.SetIfChanged(body, cmd.Flags(), "auto-renew", "auto_renew", flags.autoRenew)
+	workload.SetIfChanged(body, cmd.Flags(), "model", "model", flags.macModel)
 	if err := workload.SetKVMapIfChanged(body, cmd.Flags(), "env", "env", "--env", flags.env); err != nil {
 		return nil, err
 	}

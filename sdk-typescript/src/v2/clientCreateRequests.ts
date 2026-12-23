@@ -132,6 +132,9 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
   if (options.autoRenew !== undefined && options.reservation !== 'new') {
     throw badRequest('macos create takes autoRenew only with reservation: "new"')
   }
+  if (options.model !== undefined && options.reservation !== 'new') {
+    throw badRequest('macos create takes model only with reservation: "new"')
+  }
   const cores = macosCores(options.resources?.cpu)
   warnResourcesDeprecated(options.resources, true)
   const memoryMib = resourceMib(options.resources, 'memory', 4096)
@@ -154,6 +157,7 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     disk_mib: diskMib,
     reservation: options.reservation,
     auto_renew: options.autoRenew,
+    model: options.model,
     lifecycle_policy: lifecyclePolicy,
     wait_seconds: wireWaitSeconds(createWaitSeconds(options.waitSeconds)),
     create_timeout_seconds: createTimeoutSeconds(options.createTimeoutSeconds),

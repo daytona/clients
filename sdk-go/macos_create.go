@@ -33,6 +33,12 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 	if options.AutoRenew != nil && options.Reservation != "new" {
 		return nil, badRequest("AutoRenew requires Reservation new")
 	}
+	if options.Model != "" && options.Reservation != "new" {
+		return nil, badRequest("Model requires Reservation new")
+	}
+	if !utf8.ValidString(options.Model) {
+		return nil, badRequest("Model must be valid UTF-8")
+	}
 	prepared, err := prepareCreateCommon(CreateFromSnapshotOptions{
 		Name: options.Name, Labels: options.Labels, Ports: options.Ports,
 		LifecyclePolicy: options.LifecyclePolicy, Region: options.Region,
@@ -62,5 +68,6 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 	prepared.body.Persistent = clonePointer(options.Persistent)
 	prepared.body.AutoRenew = clonePointer(options.AutoRenew)
 	prepared.body.Reservation = options.Reservation
+	prepared.body.Model = options.Model
 	return c.submitCreate(ctx, prepared)
 }

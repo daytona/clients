@@ -42,6 +42,7 @@ type createBody struct {
 	Desktop     *desktopWire       `json:"desktop,omitempty"`
 	Reservation string             `json:"reservation,omitempty"`
 	AutoRenew   *bool              `json:"auto_renew,omitempty"`
+	Model       string             `json:"model,omitempty"`
 	GPU         *int               `json:"gpu,omitempty"`
 	GPUType     any                `json:"gpu_type,omitempty"`
 }

@@ -637,6 +637,7 @@ class AsyncDaytona:
         wait_seconds: int = 60,
         create_timeout_seconds: Optional[int] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
+        model: Optional[str] = None,
     ) -> AsyncSandbox:
         """Create a macOS sandbox on a reserved Mac from a macOS image name.
 
@@ -659,7 +660,12 @@ class AsyncDaytona:
         lets the organization's auto-reserve buy one), ``"new"`` buys a reservation of
         the cheapest model that fits.
         A reservation ID uses only that reservation. An accepted create can wait for space on a Mac until ``create_timeout_seconds``.
-        ``auto_renew`` is allowed only with ``reservation="new"``. With no reservation
+        ``auto_renew`` is allowed only with ``reservation="new"``, and so is
+        ``model``: the ID of the Mac model to buy (``mac_models.list()``; case
+        and surrounding spaces are ignored), where omitted buys the cheapest
+        available model that fits. The API answers ``400`` when the sandbox
+        cannot fit that model and :class:`ConflictError` ``NO_MAC_AVAILABLE``
+        when it is unavailable. With no reservation
         to use it raises :class:`ConflictError` (``NO_ACTIVE_RESERVATION``,
         ``NO_FREE_SLOT``, ``MAC_DISK_FULL``, ``AUTO_RESERVE_LIMIT_REACHED``,
         ``NO_MAC_AVAILABLE``). ``name``, ``idempotency_key``, ``wait_seconds``
@@ -697,6 +703,10 @@ class AsyncDaytona:
         if auto_renew is not None and reservation != "new":
             raise create_error(
                 'macos create takes auto_renew only with reservation="new"', 400, "BAD_REQUEST", "SDK"
+            )
+        if model is not None and reservation != "new":
+            raise create_error(
+                'macos create takes model only with reservation="new"', 400, "BAD_REQUEST", "SDK"
             )
         if resources is not None and not isinstance(resources, MacosResources):
             raise create_error("create_macos takes resources=MacosResources(...)", 400, "BAD_REQUEST", "SDK")
@@ -737,6 +747,7 @@ class AsyncDaytona:
             lifecycle_policy=lifecycle_policy,
             reservation=reservation,
             auto_renew=auto_renew,
+            model=model,
             target=region if region is not None else self._target,
             wait_seconds=wait_seconds,
             create_timeout_seconds=create_timeout_seconds,
@@ -2355,6 +2366,7 @@ def _create_body(config: CreateConfig) -> CreateBody:
         ("cpu_type", str, "a string"),
         ("reservation", str, "a string"),
         ("auto_renew", bool, "a boolean"),
+        ("model", str, "a string"),
     ):
         _optional_typed(config, key, kind, description)
     assert_lifecycle_class_support(
@@ -2470,6 +2482,9 @@ def _create_body(config: CreateConfig) -> CreateBody:
         auto_renew = config.get("auto_renew")
         if isinstance(auto_renew, bool):
             body["auto_renew"] = auto_renew
+        model = config.get("model")
+        if isinstance(model, str):
+            body["model"] = model
         for axis in ("cores", "memory_mib", "disk_mib"):
             amount = config.get(axis)
             if isinstance(amount, int) and not isinstance(amount, bool):

@@ -10516,6 +10516,7 @@ describe('macOS sandboxes and reservations', () => {
       persistent: true,
       reservation: 'new',
       autoRenew: false,
+      model: 'm4pro-12c-24g',
       ports: [{ port: 8080 }],
       env: { A: 'B' },
       labels: { team: 'sdk' },
@@ -10536,6 +10537,7 @@ describe('macOS sandboxes and reservations', () => {
       region_id: 'mac-region',
       reservation: 'new',
       auto_renew: false,
+      model: 'm4pro-12c-24g',
       wait_seconds: 60,
       create_timeout_seconds: 600,
     })
@@ -10596,6 +10598,9 @@ describe('macOS sandboxes and reservations', () => {
     const post = jest.spyOn(clientInstance(client), 'post')
     await expect(client.createMacos('base-macos', { autoRenew: true })).rejects.toThrow('macos create takes autoRenew only with reservation: "new"')
     await expect(client.createMacos('base-macos', { reservation: 'mac-region:res-1', autoRenew: true })).rejects.toThrow('macos create takes autoRenew only with reservation: "new"')
+    await expect(client.createMacos('base-macos', { model: 'm4-10c-16g' })).rejects.toThrow('macos create takes model only with reservation: "new"')
+    // @ts-expect-error a model that is not a string reaches the runtime check too
+    await expect(client.createMacos('base-macos', { reservation: 'new', model: 7 })).rejects.toThrow('model must be a string')
     expect(post).not.toHaveBeenCalled()
   })
 

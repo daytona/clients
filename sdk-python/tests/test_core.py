@@ -13588,6 +13588,7 @@ async def test_create_macos_posts_the_create_macos_sandbox_request_body():
         persistent=True,
         reservation="new",
         auto_renew=False,
+        model="m4pro-12c-24g",
         ports=[PortMapping(port=8080)],
         env={"A": "B"},
         labels={"team": "sdk"},
@@ -13606,6 +13607,7 @@ async def test_create_macos_posts_the_create_macos_sandbox_request_body():
         "secrets": ["API_KEY"],
         "reservation": "new",
         "auto_renew": False,
+        "model": "m4pro-12c-24g",
         "wait_seconds": 60,
         "create_timeout_seconds": 600,
     }
@@ -13822,6 +13824,14 @@ async def test_create_macos_rejects_invalid_requests_before_posting():
         (
             lambda: client.create_macos("base-macos", reservation="mac-region:res-1", auto_renew=True),
             'macos create takes auto_renew only with reservation="new"',
+        ),
+        (
+            lambda: client.create_macos("base-macos", model="m4-10c-16g"),
+            'macos create takes model only with reservation="new"',
+        ),
+        (
+            lambda: client.create_macos("base-macos", reservation="new", model=7),  # type: ignore[arg-type]
+            "model must be a string",
         ),
         # Unknown lifecycle fields and unsupported actions are rejected.
         (

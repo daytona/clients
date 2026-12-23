@@ -1050,7 +1050,8 @@ with its reservation, or with its Mac when that Mac fails.
 organization in the region with room for its size, or, when none has room and
 your organization's auto-reserve setting is on, the server buys a reservation of the
 cheapest model that fits. `reservation: 'new'` always buys such a reservation for the
-sandbox (`autoRenew` is accepted only here). A reservation ID targets that
+sandbox (`autoRenew` and `model`, the Mac model to buy instead of the
+cheapest that fits, are accepted only here). A reservation ID targets that
 reservation. Acceptance does not guarantee capacity; the sandbox can wait for room
 or time out. Reservations are billed per 24-hour period; without `model`,
 `reservations.create()` reserves the region's default model and never upgrades

@@ -29,14 +29,22 @@ func TestSandboxCreateMacos_sizesReservationAndPersistence(t *testing.T) {
 	require.NotContains(t, stderr, "mac-create-secret")
 
 	// Unsized: every axis stays absent; --auto-renew rides with --reservation new.
-	_, _, err = runCLI(t, []string{"sandbox", "create-macos", "--yes", "--image", "base-macos", "--reservation", "new", "--auto-renew", "--on-lifecycle-timeout", "delete", "--lifecycle-timeout", "1h", "--no-wait"}, []expectedRequest{{
+	_, _, err = runCLI(t, []string{"sandbox", "create-macos", "--yes", "--image", "base-macos", "--reservation", "new", "--auto-renew", "--model", "m4pro-12c-24g", "--on-lifecycle-timeout", "delete", "--lifecycle-timeout", "1h", "--no-wait"}, []expectedRequest{{
 		method:   http.MethodPost,
 		path:     "/sandboxes/macos",
 		status:   202,
-		bodyJSON: `{"image":"base-macos","reservation":"new","auto_renew":true,"lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"delete"}}`,
+		bodyJSON: `{"image":"base-macos","reservation":"new","auto_renew":true,"model":"m4pro-12c-24g","lifecycle_policy":{"timeout_seconds":3600,"on_timeout":"delete"}}`,
 		response: created,
 	}, {method: http.MethodGet, path: "/sandboxes/33333333-3333-3333-3333-333333333333", status: 200, response: sandboxDetailFixture("33333333-3333-3333-3333-333333333333", "macos", "pending")}})
 	require.NoError(t, err)
+}
+
+func TestSandboxCreateMacos_modelNeedsReservationNew(t *testing.T) {
+	for _, args := range [][]string{{"--model", "m4-10c-16g"}, {"--model", "m4-10c-16g", "--reservation", "region-a:res-1"}} {
+		_, _, err := runCLI(t, append([]string{"sandbox", "create-macos", "--yes", "--image", "base-macos", "--no-wait"}, args...), nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", args)
+		require.Equal(t, "error: --model (model) applies only with --reservation new\n", stderrOf(err), "%v", args)
+	}
 }
 
 // macOS registers only the flags its request type has.
@@ -72,6 +80,7 @@ func TestSandboxCreateMacos_helpIsPublicAndComplete(t *testing.T) {
 		"--memory MIB memory in MiB, minimum 4096 (default: the Mac model's default size)",
 		"--reservation ID|new",
 		"--auto-renew renew while a sandbox is active; only with --reservation new",
+		"--model MODEL Mac model to buy, from mac-model list; only with --reservation new (default: the cheapest available model that fits)",
 		"--persistent keep the disk and machine across stop/start on any Mac of the organization, and memory across pause/resume; delete erases the disk. A reservation end or a Mac failure stops a persistent sandbox that has started and never deletes it, though a Mac failure can lose its most recent writes; an ephemeral sandbox ends with its reservation or a failed Mac.",
 		"Each omitted size uses the Mac model's default size (DEFAULT_SIZE in mac-model list); a create from a captured image without --disk gets the image's disk size.",
 		"--on-lifecycle-timeout ACTION action when --lifecycle-timeout elapses: delete, or stop with --persistent",

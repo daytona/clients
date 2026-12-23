@@ -595,6 +595,7 @@ class Daytona:
         wait_seconds: int = 60,
         create_timeout_seconds: Optional[int] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
+        model: Optional[str] = None,
     ) -> Sandbox:
         """Create a macOS sandbox on a reserved Mac from a macOS image name.
 
@@ -617,7 +618,12 @@ class Daytona:
         lets the organization's auto-reserve buy one), ``"new"`` buys a reservation of
         the cheapest model that fits.
         A reservation ID uses only that reservation. An accepted create can wait for space on a Mac until ``create_timeout_seconds``.
-        ``auto_renew`` is allowed only with ``reservation="new"``. With no reservation
+        ``auto_renew`` is allowed only with ``reservation="new"``, and so is
+        ``model``: the ID of the Mac model to buy (``mac_models.list()``; case
+        and surrounding spaces are ignored), where omitted buys the cheapest
+        available model that fits. The API answers ``400`` when the sandbox
+        cannot fit that model and :class:`ConflictError` ``NO_MAC_AVAILABLE``
+        when it is unavailable. With no reservation
         to use it raises :class:`ConflictError` (``NO_ACTIVE_RESERVATION``,
         ``NO_FREE_SLOT``, ``MAC_DISK_FULL``, ``AUTO_RESERVE_LIMIT_REACHED``,
         ``NO_MAC_AVAILABLE``). ``name``, ``idempotency_key``, ``wait_seconds``
@@ -671,6 +677,7 @@ class Daytona:
                     wait_seconds=wait_seconds,
                     create_timeout_seconds=create_timeout_seconds,
                     network_policy=network_policy,
+                    model=model,
                 )
             ),
             self._bridge,
