@@ -93,6 +93,11 @@ type batchMember struct {
 	// takes the member out of its batch (under b.mu), so the batch's next
 	// round never reads it again before its wait looks.
 	once bool
+	// keepOmitted: an answer that omits the sandbox decides nothing for the
+	// member (a fenced wake, which reads the sandbox itself then), so it
+	// stays in its batch: the batch's rounds, and the wait's retry pacing
+	// while it is placed, go on as they were.
+	keepOmitted bool
 }
 
 // slotID is one sandbox a batch reads: the spelling its requests carry and
@@ -200,11 +205,11 @@ func (c *Client) batches() *batchReader {
 // ctx lends its values (not its cancellation) to the batch it starts.
 func (b *batchReader) join(
 	ctx context.Context, id string, query func() batchQuery, deadline time.Time,
-	decides func(sandboxObservation) bool, noRide, once bool,
+	decides func(sandboxObservation) bool, noRide, once, keepOmitted bool,
 ) *batchMember {
 	member := &batchMember{
 		id: id, query: query, deadline: deadline, results: make(chan *batchResult, 1), decides: decides,
-		noRide: noRide, once: once,
+		noRide: noRide, once: once, keepOmitted: keepOmitted,
 	}
 	if err := idTooLong(id); err != nil {
 		// No batch can carry it, and the API refuses the query string: the
@@ -711,7 +716,8 @@ func deliverAnswer(result batchAnswer, members []*batchMember) {
 
 // settle takes the members an answer decides out of their batch at once
 // (under b.mu), before their waits look: a sandbox missing from a complete
-// answer, or one whose state is a target or terminal state of the member's
+// answer (unless that decides nothing for the member: keepOmitted), or one
+// whose state is a target or terminal state of the member's
 // wait. The batch's next round, due at once after a read held longer than
 // the minimum interval, then carries only the members still waiting.
 func (b *batchReader) settle(result batchAnswer, members []*batchMember) {
@@ -727,7 +733,7 @@ func (b *batchReader) settle(result batchAnswer, members []*batchMember) {
 		}
 		observation, ok := result.found[identity]
 		switch {
-		case !ok && result.partial:
+		case !ok && (result.partial || member.keepOmitted):
 			continue
 		case !ok:
 		case member.decides == nil || !member.decides(observation):

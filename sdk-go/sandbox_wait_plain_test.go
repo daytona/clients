@@ -16,11 +16,11 @@ import (
 )
 
 // plainWakeSandbox is a fenced start whose events are off, on a server whose
-// batch-wait items omit start_pending, so each batched answer has the wait
-// read its sandbox itself; the first plain read is answered by refuse, the
-// later ones with the queue's timeout. It records when each plain read
-// arrived.
-func plainWakeSandbox(t *testing.T, refuse func(http.ResponseWriter)) (*Sandbox, *[]time.Time) {
+// batch-wait answers carry items (nil: one without start_pending), so
+// each batched answer has the wait read its sandbox itself; the first plain
+// read is answered by refuse, the later ones with the queue's timeout. It
+// records when each plain read arrived.
+func plainWakeSandbox(t *testing.T, items []any, refuse func(http.ResponseWriter)) (*Sandbox, *[]time.Time) {
 	t.Helper()
 	var mu sync.Mutex
 	var reads []time.Time
@@ -33,7 +33,10 @@ func plainWakeSandbox(t *testing.T, refuse func(http.ResponseWriter)) (*Sandbox,
 		}
 		if r.URL.Path == "/sandboxes/batch-wait" {
 			assert.Empty(t, r.URL.Query().Get("wait"), "a fenced wait's batch-wait round is unheld")
-			writeJSON(t, w, map[string]any{"sandboxes": []any{wakeDetail("stopped", 6, nil)}})
+			if items == nil {
+				items = []any{wakeDetail("stopped", 6, nil)}
+			}
+			writeJSON(t, w, map[string]any{"sandboxes": items})
 			return
 		}
 		assert.Equal(t, "/sandboxes/sbx", r.URL.Path)
@@ -53,7 +56,7 @@ func plainWakeSandbox(t *testing.T, refuse func(http.ResponseWriter)) (*Sandbox,
 func TestWake_whenAPlainReadIsRefusedWithARetryHint_retriesAfterIt(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given a first read refused with a 503 and a three-second hint.
-		sandbox, reads := plainWakeSandbox(t, func(w http.ResponseWriter) {
+		sandbox, reads := plainWakeSandbox(t, nil, func(w http.ResponseWriter) {
 			w.Header().Set("Retry-After", "3")
 			capacityRefusal(t, w, http.StatusServiceUnavailable, CodeServiceUnavailable)
 		})
@@ -61,6 +64,27 @@ func TestWake_whenAPlainReadIsRefusedWithARetryHint_retriesAfterIt(t *testing.T)
 		err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
 		// Then the next plain read came with the first batched answer after
 		// the hint, and saw the queue's timeout.
+		var queued *QueueTimeoutError
+		require.ErrorAs(t, err, &queued)
+		require.Len(t, *reads, 2)
+		gap := (*reads)[1].Sub((*reads)[0])
+		require.GreaterOrEqual(t, gap, 3*time.Second)
+		require.Less(t, gap, 3*time.Second+batchMaxInterval)
+	})
+}
+
+func TestWake_whenTheBatchOmitsTheSandboxAndAPlainReadHasARetryHint_retriesAfterIt(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given batch-wait answers that omit the sandbox, and a first plain
+		// read refused with a 503 and a three-second hint.
+		sandbox, reads := plainWakeSandbox(t, []any{}, func(w http.ResponseWriter) {
+			w.Header().Set("Retry-After", "3")
+			capacityRefusal(t, w, http.StatusServiceUnavailable, CodeServiceUnavailable)
+		})
+		// When
+		err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+		// Then the omissions did not send the plain read again before the
+		// hint passed.
 		var queued *QueueTimeoutError
 		require.ErrorAs(t, err, &queued)
 		require.Len(t, *reads, 2)
@@ -82,7 +106,7 @@ func TestWake_whenAPlainReadFailsForGood_endsTheWaitAtOnce(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				// Given a first read refused for good.
-				sandbox, reads := plainWakeSandbox(t, func(w http.ResponseWriter) {
+				sandbox, reads := plainWakeSandbox(t, nil, func(w http.ResponseWriter) {
 					capacityRefusal(t, w, test.status, test.code)
 				})
 				started := time.Now()

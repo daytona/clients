@@ -219,7 +219,7 @@ func (o *waitObserver) startReading(ctx context.Context, once bool) {
 	// query is unheld (readsHeld), so it shares only unheld rounds.
 	o.member = w.sandbox.client.batches().join(ctx, w.sandbox.id, func() batchQuery {
 		return w.batchQuery(&o.batchRaw, o.unheld.Load())
-	}, w.deadline, w.readDecides, !w.mayRide() || once, once)
+	}, w.deadline, w.readDecides, !w.mayRide() || once, once, w.wake != nil)
 }
 
 // endOnce ends the final check's one read once it is answered: the wait goes
@@ -685,8 +685,9 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 		return o.judgeRead(ctx, result)
 	}
 	// The batched answer cannot decide this fenced wake: the wait reads the
-	// sandbox itself, unheld, and stays in its batch (or joins it again when
-	// the answer, omitting the sandbox, took it out). A failed read's backoff,
+	// sandbox itself, unheld, and stays in its batch (an answer omitting the
+	// sandbox leaves it there: keepOmitted; it joins again when anything else
+	// took it out). A failed read's backoff,
 	// or the server's hint, still spaces those reads while the batch reads
 	// the sandbox: until it passes, the answer decides nothing.
 	member := o.member
@@ -737,8 +738,7 @@ func (o *waitObserver) plainReadJudgingFrames(ctx context.Context) (*batchResult
 }
 
 // keepBatched joins the wait's batch again when a batched answer its own
-// plain read overruled took it out (an answer that omits the sandbox), while
-// member still reads it.
+// plain read overruled took it out, while member still reads it.
 func (o *waitObserver) keepBatched(ctx context.Context, member *batchMember) {
 	if member == nil || o.member != member || o.w.sandbox.client.batches().placed(member) {
 		return
