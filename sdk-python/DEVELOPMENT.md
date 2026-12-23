@@ -256,7 +256,10 @@ Reads in `_wait_for_state`:
   the read's state and reason; so, for a fenced wake, does a read at or
   above the report's version that settles the wake (a resting sandbox
   whose start is no longer pending), before the lag check, whichever
-  resting state it shows (`_lag_free`); any other read (a state the wait goes on
+  resting state it shows (`_lag_free`). A read at the report's version and
+  status that omits the start's fields keeps the report's
+  (`_with_report_wake`), and the wait's handle takes those merged fields
+  too, so a confirmed `QueueTimeoutError` leaves `last_error` set; any other read (a state the wait goes on
   through, or a terminal state a lagging read can still show) refutes the
   report: its
   `(wire status, version)` goes into `refuted`, frames and held states

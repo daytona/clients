@@ -321,6 +321,35 @@ def test_a_versioned_state_counts_only_at_a_known_version_under_the_fence() -> N
     assert _evaluate(unfenced, WaitOutcome("started", "running"), "sbx") == "resolve"
 
 
+@pytest.mark.parametrize("full_read", [False, True], ids=["batch-item", "plain-read"])
+async def test_a_confirmed_queue_timeout_leaves_the_reports_wake_fields_on_the_handle(full_read: bool) -> None:
+    # Given a confirming read at the report's version that omits the start's
+    # fields, which the hub filled in from the report.
+    api = _Api({"id": "sbx", "status": "assigned", "version": 11, "start_pending": True})
+    read = (
+        _detail("stopped", version=12)
+        if full_read
+        else {"id": "sbx", "status": "stopped", "version": 12, "error": None}
+    )
+    merged = WaitOutcome(
+        "stopped",
+        "stopped",
+        version=12,
+        start_pending=False,
+        last_error="QUEUE_TIMEOUT",
+        cause="start_timed_out",
+        detail=read,
+        full_read=full_read,
+    )
+    sandbox = _sandbox(api, _ScriptedHub(merged))
+
+    with pytest.raises(QueueTimeoutError):
+        await sandbox.start(timeout=30)
+
+    assert (sandbox.last_error, sandbox.raw_last_error) == ("QUEUE_TIMEOUT", "QUEUE_TIMEOUT")
+    assert sandbox.start_pending is False
+
+
 async def test_a_restart_whose_start_timed_out_raises_queue_timeout() -> None:
     api = _Api({"id": "sbx", "status": "stopping", "version": 20, "start_pending": True})
     hub = _ScriptedHub(_frame("running", 19), _frame("stopped", 25, cause="start_timed_out", **_TIMED_OUT))
