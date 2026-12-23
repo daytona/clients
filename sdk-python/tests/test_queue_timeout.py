@@ -1117,3 +1117,23 @@ async def test_a_read_older_than_a_superseded_wake_is_taken_whole() -> None:
 
     # Then the wake's fields do not stand against it.
     assert (sandbox.start_pending, sandbox.raw_last_error) == (False, "QUEUE_TIMEOUT")
+
+
+async def test_a_late_answer_to_an_older_wake_keeps_the_newer_wakes_fields() -> None:
+    # Given a resume accepted at version 7 whose answer arrived first, then the
+    # late answer to a start the server accepted at version 5.
+    newer = datetime(2026, 12, 22, 9, tzinfo=timezone.utc)
+    hub = _StopThenWakeHub(create_error("timed out", 408, "REQUEST_TIMEOUT", "SDK"))
+    hub.release.set()
+    sandbox = _sandbox(_StopThenWakeApi(6), hub, state="paused")
+    sandbox._adopt_wake(_WakeAccepted(version=7, start_timeout_at=newer, start_pending=True))
+    sandbox._adopt_wake(_WakeAccepted(version=5, start_timeout_at=datetime(2026, 12, 22, tzinfo=timezone.utc)))
+
+    # Then the newer wake's fields stand, and its count is one.
+    assert (sandbox.start_pending, sandbox.start_timeout_at, sandbox._wake_version) == (True, newer, 7)
+    assert sandbox._wakes == 1
+
+    # And a stop accepted at version 6 does not clear the newer wake.
+    with pytest.raises(RequestTimeoutError):
+        await sandbox.stop(timeout=30)
+    assert (sandbox.start_pending, sandbox.start_timeout_at) == (True, newer)

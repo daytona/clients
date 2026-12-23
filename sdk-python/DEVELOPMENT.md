@@ -162,7 +162,9 @@ ends, the second time only when the handle accepted no wake meanwhile
 version (`_stop_version`), the order against it decides instead: a wake
 accepted at a lower version is cancelled, and a delayed answer to it is not
 adopted; one at a higher version is never cleared, either time. Without that
-version, the count decides. A frame or read older than the latest wake the
+version, the count decides. A delayed answer to a wake older than one the
+handle already adopted is not adopted either, so `_wake_version` only rises
+and the newer wake's fields stand. A frame or read older than the latest wake the
 handle accepted (`_wake_version`) never overwrites its wake fields
 (`_keep_wake_fields`, after `_adopt_read`, `_adopt_batch_item` and the wait's
 frames), whether or not the wait taking it is fenced, unless a stop accepted

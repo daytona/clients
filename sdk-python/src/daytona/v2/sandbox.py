@@ -2267,8 +2267,11 @@ class AsyncSandbox:
         if self._stop_version is not None and wake.version < self._stop_version:
             # A delayed answer to a wake a stop the handle accepted cancelled.
             return
+        if self._wake_version is not None and wake.version < self._wake_version:
+            # A delayed answer to a wake older than one the handle adopted.
+            return
         self._wakes += 1
-        self._wake_version = max(wake.version, self._wake_version or 0)
+        self._wake_version = wake.version
         self._update(
             start_pending=True if wake.start_pending is None else wake.start_pending,
             start_timeout_at=None if wake.start_pending is False else wake.start_timeout_at,
