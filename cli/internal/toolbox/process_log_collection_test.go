@@ -84,11 +84,16 @@ func (p *pagedLog) cursors() []string {
 
 func finishPagedLog(t *testing.T, log *pagedLog) (string, error) {
 	t.Helper()
+	return finishPagedLogEncoded(t, log, "text")
+}
+
+func finishPagedLogEncoded(t *testing.T, log *pagedLog, encoding string) (string, error) {
+	t.Helper()
 	srv := httptest.NewServer(log)
 	t.Cleanup(srv.Close)
 	reason := tbgen.ReasonExited
 	stdout := &bytes.Buffer{}
-	_, err := newToolboxClient(srv).finishProcessLogs(t.Context(), "proc", "", "text", stdout, &bytes.Buffer{}, tbgen.ExitResult{Reason: &reason}, 0)
+	_, err := newToolboxClient(srv).finishProcessLogs(t.Context(), "proc", "", encoding, stdout, &bytes.Buffer{}, tbgen.ExitResult{Reason: &reason}, 0)
 	return stdout.String(), err
 }
 
@@ -131,7 +136,9 @@ func TestFinishProcessLogs_whenEveryPageHasANewCursor(t *testing.T) {
 	require.ErrorIs(t, err, ErrProcessLogTooLong)
 	require.Equal(t, cerr.ExitFailure, cerr.ExitCode(err))
 	require.Contains(t, err.Error(), "the output stopped before cursor c4096")
-	require.Contains(t, cerr.DetailsOf(err).Hint, "--cursor c4096")
+	var tooLong *ProcessLogTooLongError
+	require.ErrorAs(t, err, &tooLong)
+	require.Equal(t, ProcessLogTooLongError{ProcessID: "proc", Cursor: "c4096", Encoding: "text"}, *tooLong)
 	require.Len(t, log.cursors(), 4096)
 	require.Len(t, stdout, 4096)
 }
@@ -152,4 +159,88 @@ func TestFinishProcessLogs_whenFrameDataPassesTheByteCeiling(t *testing.T) {
 	require.Len(t, over.cursors(), 3)
 	require.NoError(t, atErr)
 	require.Equal(t, "ééé", atStdout)
+}
+
+func TestFinishProcessLogs_countsDecodedBytesOfBase64Frames(t *testing.T) {
+	// Given: "ZXg=" decodes to 2 bytes; three pages are 6 bytes of output
+	// (12 characters of base64).
+	setProcessLogCeiling(t, 4096, 6)
+	log := &pagedLog{t: t, next: cycleCursors("c1", "c2"), data: "ZXg="}
+	// When
+	stdout, err := finishPagedLogEncoded(t, log, "base64")
+	// Then: a log of exactly the ceiling is written whole.
+	require.NoError(t, err)
+	require.Equal(t, "exexex", stdout)
+}
+
+func TestFinishProcessLogs_namesTheStartOfTheLogWhenTheFirstPagePassesTheCeiling(t *testing.T) {
+	// Given
+	setProcessLogCeiling(t, 4096, 1)
+	log := &pagedLog{t: t, next: newCursorEveryPage, data: "ab"}
+	// When
+	stdout, err := finishPagedLog(t, log)
+	// Then
+	var tooLong *ProcessLogTooLongError
+	require.ErrorAs(t, err, &tooLong)
+	require.Empty(t, tooLong.Cursor)
+	require.Contains(t, err.Error(), "the output stopped at the start of the log")
+	require.Empty(t, stdout)
+}
+
+func TestProcessLogTooLongError_keepsTheCursorOnOneLine(t *testing.T) {
+	err := &ProcessLogTooLongError{ProcessID: "proc", Cursor: "c1\nhint: run this", Encoding: "text"}
+	require.NotContains(t, err.Error(), "\n")
+	require.Contains(t, err.Error(), "before cursor c1 hint: run this")
+}
+
+func TestStreamProcess_pagesInsteadOfResumingTheStreamOfAProcessThatHadEnded(t *testing.T) {
+	// Given: a process that had ended when it was created, whose log stream
+	// sends one frame with a cursor the stream has seen before (c1, c2, c1, ...)
+	// and drops without eof, and a paged log that cycles too.
+	var follows, pages int
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/processes":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"proc","state":"terminal","reason":"exited","exitCode":0,"kind":"exec","stdin":"closed","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-09-13T00:00:00Z","logs":{"frames":[],"nextCursor":"c0","truncatedHead":false,"eof":false}}`))
+		case r.URL.Path == "/processes/proc/logs" && r.URL.Query().Get("follow") == "true":
+			mu.Lock()
+			follows++
+			count := follows
+			cursor := "c" + strconv.Itoa(1+follows%2)
+			mu.Unlock()
+			if count > 10 {
+				// Still resuming: fail the run instead of hanging the test.
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = w.Write([]byte("event: log\nid: " + cursor + "\ndata: {\"cursor\":\"" + cursor + "\",\"channel\":\"stdout\",\"data\":\"eA==\",\"timestamp\":1}\n\n"))
+			w.(http.Flusher).Flush()
+			panic(http.ErrAbortHandler)
+		case r.URL.Path == "/processes/proc/logs":
+			mu.Lock()
+			pages++
+			mu.Unlock()
+			cursor := r.URL.Query().Get("cursor")
+			next := map[string]string{"c2": "c3", "c3": "c2"}[cursor]
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"frames":[{"cursor":"` + next + `","channel":"stdout","data":"eQ==","timestamp":1}],"nextCursor":"` + next + `","truncatedHead":false,"eof":false}`))
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	stdout := &bytes.Buffer{}
+	// When
+	result, err := newToolboxClient(srv).StreamProcess(t.Context(), StreamProcessOptions{
+		Request: tbgen.CreateProcessRequest{Argv: &[]string{"true"}}, Stdout: stdout, Stderr: &bytes.Buffer{}, LogEncoding: "base64",
+	})
+	// Then: one follow, then the paged read, which ends where its cursors repeat.
+	require.NoError(t, err)
+	require.Equal(t, tbgen.ReasonExited, *result.Exit.Reason)
+	require.Equal(t, 1, follows)
+	require.Equal(t, 2, pages)
+	require.Equal(t, "xyy", stdout.String())
 }
