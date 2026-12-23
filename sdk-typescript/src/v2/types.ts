@@ -442,8 +442,11 @@ export interface NetworkPolicy {
   readonly allowDomains?: readonly string[]
   /** Absent when egress is not proxied. */
   readonly outboundProxy?: OutboundProxy
-  /** Allowed domains relayed without TLS termination; empty when every allowed domain is terminated. */
-  readonly passthroughDomains: readonly string[]
+  /**
+   * Allowed domains relayed without TLS termination; empty when every allowed
+   * domain is terminated. Policies the SDK reads always carry it.
+   */
+  readonly passthroughDomains?: readonly string[]
 }
 
 export interface NetworkPolicyInfo {
