@@ -181,8 +181,10 @@ overrides it, persistent Linux sandboxes pause after a 300-second lifetime.
   and `Stop` waits for paused instead of stopped. Once the handle knows an
   accepted wake's or stop's version, an observation (a frame, a read, a
   batched item or `Refresh`) older than it, or carrying no version, leaves
-  `StartPending`, `StartTimeoutAt` and `LastError` as they are; against a
-  server that sends no versions every observation sets them. Cancelling the context, closing the client or a wait running out
+  `StartPending`, `StartTimeoutAt` and `LastError` as they are. With no
+  such version known (a server that sends none), no observation is fenced
+  off: a read or `Refresh` sets all three, and a frame or batched item
+  replaces the ones it carries and keeps any it omits. Cancelling the context, closing the client or a wait running out
   never cancels anything on the server. See
   [Capacity and queueing](#capacity-and-queueing).
 - `Restart` stops a running persistent Linux or Windows sandbox, keeping its
