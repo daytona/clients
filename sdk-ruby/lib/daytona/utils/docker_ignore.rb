@@ -333,9 +333,20 @@ module Daytona
         return same_identity?(*stats) if stats.all? { |stat| known_file_id?(stat.ino) }
         return false if !follow && stats.any?(&:symlink?)
 
-        File.realpath(first) == File.realpath(second)
+        canonical_path(first) == canonical_path(second)
       rescue SystemCallError
         false
+      end
+
+      # The path with every link resolved. On Windows File.realpath keeps the spelling it is given, so
+      # File.expand_path also gives the last component its long name, without trailing dots or spaces;
+      # both sides of a comparison use the same form.
+      #
+      # @param path [String]
+      # @return [String]
+      def self.canonical_path(path)
+        real = File.realpath(path)
+        Gem.win_platform? ? File.expand_path(real) : real
       end
 
       # Whether the entry `other` may be the one `path` opens, for finding the name a directory lists.

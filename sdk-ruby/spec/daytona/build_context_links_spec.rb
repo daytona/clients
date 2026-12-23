@@ -372,6 +372,43 @@ RSpec.describe 'file identities that name no single file' do
     expect(dockerignore.may_be_same_entry?('/ctx/secrets.', '/ctx/secrets', same_case: false)).to be(false)
   end
 
+  it 'matches a short name on Windows by its long name when file IDs are unusable' do
+    Dir.mktmpdir do |dir|
+      context = File.join(dir, 'ctx')
+      FileUtils.mkdir_p(File.join(context, 'secrets'))
+      File.write(File.join(context, 'secrets/token.txt'), 'token')
+      File.write(File.join(context, '.dockerignore'), "secrets/\n")
+      loaded = dockerignore.load(File.join(context, '.dockerignore'))
+      short = File.join(context, 'SECRE~1')
+      long_name = ->(path) { path.sub(short, File.join(context, 'secrets')) }
+
+      allow(Gem).to receive(:win_platform?).and_return(true)
+      # Windows opens the short name with no usable file ID; File.realpath keeps the short name,
+      # File.expand_path long-names it.
+      %i[stat lstat].each do |method|
+        allow(File).to receive(method).and_wrap_original do |original, path|
+          stat = SimpleDelegator.new(original.call(long_name.call(path)))
+          stat.define_singleton_method(:dev) { 0 }
+          stat.define_singleton_method(:ino) { 0 }
+          stat
+        end
+      end
+      allow(File).to(receive(:exist?).and_wrap_original { |original, path| original.call(long_name.call(path)) })
+      allow(File).to receive(:realpath).and_wrap_original do |original, path|
+        path.include?('SECRE~1') ? (original.call(long_name.call(path)) && path) : original.call(path)
+      end
+      # Like Windows, only the last component is long-named.
+      allow(File).to receive(:expand_path).and_wrap_original do |original, *args|
+        expanded = original.call(*args)
+        expanded == short ? long_name.call(expanded) : expanded
+      end
+
+      relative = loaded.relative(File.join(short, 'token.txt'))
+      expect(relative).to eq('secrets/token.txt')
+      expect(loaded.excludes?(relative)).to be(true)
+    end
+  end
+
   it 'treats 0, and all ones on Windows, as unusable file IDs' do
     expect(dockerignore.known_file_id?(0, windows: false)).to be(false)
     expect(dockerignore.known_file_id?((2**64) - 1, windows: false)).to be(true)
