@@ -216,3 +216,47 @@ func TestStart_whenThe202SaysVersion0_waitsAsForAnUnversionedWake(t *testing.T) 
 	require.Len(t, reads, 1)
 	require.Equal(t, "running", reads[0].Get("wait"))
 }
+
+func TestFenceWake_whenThe202NamesNoVersion_takesItsWakeFieldsWithoutAFence(t *testing.T) {
+	previous := time.Date(2026, 12, 20, 0, 0, 0, 0, time.UTC)
+	for name, test := range map[string]struct {
+		body     map[string]any
+		pending  bool
+		deadline string
+	}{
+		"version 0 with a deadline":    {map[string]any{"version": 0, "start_pending": true, "start_timeout_at": wakeDeadline}, true, wakeDeadline},
+		"no version with a deadline":   {map[string]any{"start_pending": true, "start_timeout_at": wakeDeadline}, true, wakeDeadline},
+		"version 0 without a deadline": {map[string]any{"version": 0, "start_pending": true}, true, ""},
+		"version 0, nothing pending":   {map[string]any{"version": 0, "start_pending": false, "start_timeout_at": wakeDeadline}, false, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a handle whose last wake timed out in the queue.
+			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
+			sandbox.mu.Lock()
+			sandbox.info.LastError, sandbox.info.RawLastError = SandboxLastErrorQueueTimeout, "QUEUE_TIMEOUT"
+			sandbox.info.StartTimeoutAt = previous
+			sandbox.mu.Unlock()
+			w, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			test.body["id"], test.body["status"] = "sbx", "stopped"
+			accepted, err := json.Marshal(test.body)
+			require.NoError(t, err)
+
+			// When a 202 without a usable version accepts the next one.
+			w.fenceWake(accepted)
+
+			// Then no fence is armed, but the handle takes the 202's wake
+			// fields and drops the earlier wake's error.
+			require.Nil(t, w.wake)
+			info := sandbox.Info()
+			require.Equal(t, test.pending, info.StartPending)
+			if test.deadline == "" {
+				require.True(t, info.StartTimeoutAt.IsZero())
+			} else {
+				require.Equal(t, test.deadline, info.StartTimeoutAt.Format(time.RFC3339))
+			}
+			require.Empty(t, info.LastError)
+			require.Empty(t, info.RawLastError)
+		})
+	}
+}
