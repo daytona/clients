@@ -1175,13 +1175,18 @@ class AsyncReservationsService:
         auto_renew: Optional[bool] = None,
         periods: Optional[int] = None,
         auto_renew_when_empty: Optional[bool] = None,
+        term_days: Optional[int] = None,
     ) -> MacReservation:
         """Reserve a Mac of ``model`` in ``region``.
 
         ``model``: Mac model slug from GET /mac-models. Omitted uses the region's default model. An unavailable model is never upgraded.
         ``periods`` buys 1 to 30 periods (default 1), up to the region's limit
-        in the Mac catalog. With ``auto_renew`` on, ``auto_renew_when_empty``
-        also renews when no sandbox is using the Mac (default false).
+        in the Mac catalog. ``term_days`` buys one term instead: 1 (24 hours)
+        or 30 (30 days), the terms the catalog prices (``MacPrice.term_prices``);
+        automatic renewal then adds one term of the same length. Leave
+        ``periods`` out with ``term_days``; the API refuses both. With
+        ``auto_renew`` on, ``auto_renew_when_empty`` also renews when no
+        sandbox is using the Mac (default false).
 
         The request always carries an ``Idempotency-Key``: ``idempotency_key``
         when given, otherwise a random UUID the SDK generates for this call.
@@ -1196,6 +1201,7 @@ class AsyncReservationsService:
         _check_reservation_options(region=region, model=model, auto_renew=auto_renew)
         _check_reservation_periods(periods)
         _check_reservation_bool("auto_renew_when_empty", auto_renew_when_empty)
+        _check_reservation_term_days(term_days)
         headers = _idempotency_headers(idempotency_key)
         body: CreateReservationRequest = {"region_id": region}
         if model is not None:
@@ -1206,6 +1212,8 @@ class AsyncReservationsService:
             body["periods"] = periods
         if auto_renew_when_empty is not None:
             body["auto_renew_when_empty"] = auto_renew_when_empty
+        if term_days is not None:
+            body["term_days"] = term_days
         response = await self._transport.send(
             RequestSpec("POST", "/reservations", json_body=json_object_from_mapping(body), headers=headers)
         )
@@ -1222,19 +1230,21 @@ class AsyncReservationsService:
         idempotency_key: Optional[str] = None,
         periods: Optional[int] = None,
         auto_renew_when_empty: Optional[bool] = None,
+        term_days: Optional[int] = None,
     ) -> MacReservationBatch:
         """Reserve count Macs of one model in region in one request.
 
         min_count (default count) is the fewest to accept: with fewer Macs free or fewer left under the organization's Mac reservation limit, the request reserves as many as are free and fit, or none, failing with LimitExceededError (a RateLimitError) limit == "max_mac_reservations" when fewer than min_count fit under the limit (checked first), or with ConflictError code == "NO_MAC_AVAILABLE" when fewer than min_count are free. The request always carries an Idempotency-Key: idempotency_key when given, otherwise a random key the SDK generates for this call. Pass your own key if you may retry, so a retry after a lost response returns the same reservations instead of reserving more Macs.
 
-        ``periods`` and ``auto_renew_when_empty`` apply to every Mac, as in
-        :meth:`create`.
+        ``periods``, ``term_days`` and ``auto_renew_when_empty`` apply to every
+        Mac, as in :meth:`create`.
         """
         _check_reservation_options(
             region=region, model=model, auto_renew=auto_renew, count=count, min_count=min_count
         )
         _check_reservation_periods(periods)
         _check_reservation_bool("auto_renew_when_empty", auto_renew_when_empty)
+        _check_reservation_term_days(term_days)
         headers = _idempotency_headers(idempotency_key)
         body: CreateReservationsBulkRequest = {"region_id": region, "count": count}
         if min_count is not None:
@@ -1247,6 +1257,8 @@ class AsyncReservationsService:
             body["periods"] = periods
         if auto_renew_when_empty is not None:
             body["auto_renew_when_empty"] = auto_renew_when_empty
+        if term_days is not None:
+            body["term_days"] = term_days
         response = await self._transport.send(
             RequestSpec(
                 "POST", "/reservations/bulk", json_body=json_object_from_mapping(body), headers=headers
@@ -1382,6 +1394,13 @@ def _check_reservation_bool(name: str, value: object) -> None:
         raise create_error(f"{name} must be a boolean", 400, "BAD_REQUEST", "SDK")
 
 
+def _check_reservation_term_days(term_days: object) -> None:
+    # The API owns the terms on sale (1 and 30 days today) and refuses a
+    # term_days sent with periods; the SDK checks only the type.
+    if term_days is not None and (not isinstance(term_days, int) or isinstance(term_days, bool) or term_days < 1):
+        raise create_error("term_days must be a positive integer", 400, "BAD_REQUEST", "SDK")
+
+
 def _check_reservation_periods(periods: object) -> None:
     if periods is not None and (not isinstance(periods, int) or isinstance(periods, bool) or not 1 <= periods <= 30):
         raise create_error("periods must be an integer from 1 to 30", 400, "BAD_REQUEST", "SDK")
@@ -1415,6 +1434,7 @@ def _reservation_from_wire(value: MacReservationWire | MacReservationListItem) -
         renewal_pending=value.renewal_pending,
         auto_renew=value.auto_renew,
         auto_renew_when_empty=value.auto_renew_when_empty,
+        term_days=value.term_days,
         origin=_mac_reservation_origin(raw_origin),
         raw_origin=raw_origin,
         resources_used=mac_resources_from_wire(value.resources_used),

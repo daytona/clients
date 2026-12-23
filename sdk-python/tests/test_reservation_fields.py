@@ -40,6 +40,7 @@ WIRE: Final = {
     "end_reason": "expired",
     "renewal_pending": True,
     "renewal_error": "budget held",
+    "term_days": 30,
 }
 
 LIST_ROW: Final = {**WIRE, "cursor": "row-cursor"}
@@ -121,6 +122,7 @@ async def test_optional_reservation_fields_when_null_or_omitted(omit: bool) -> N
         "period_started_at",
         "reissued_at",
         "renewal_error",
+        "term_days",
     )
     payload = {key: value for key, value in WIRE.items() if key not in optional_fields}
     if not omit:

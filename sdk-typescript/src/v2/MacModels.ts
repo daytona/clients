@@ -18,7 +18,11 @@ import type { ResponseFields } from './responseFields.js'
 
 const MAC_CATALOG_KEYS = optionKeys<MacCatalogOptions>()({ region: true })
 
-const MAC_PRICE: ResponseFields = { cents_per_hour: 'number', period_cents: 'integer', currency: 'string', period_seconds: 'integer' }
+const MAC_TERM_PRICE: ResponseFields = { days: 'integer', cents_per_hour: 'number', term_cents: 'integer' }
+const MAC_PRICE: ResponseFields = {
+  cents_per_hour: 'number', period_cents: 'integer', currency: 'string', period_seconds: 'integer',
+  term_prices: arrayOf(nested(MAC_TERM_PRICE), true),
+}
 const MAC_CATALOG: ResponseFields = {
   regions: arrayOf(nested({
     id: 'string', default_model: 'string', max_reservation_periods: 'integer?',
@@ -82,6 +86,11 @@ export class MacModelsService {
             periodCents: entry.price.period_cents,
             periodSeconds: entry.price.period_seconds,
             currency: entry.price.currency,
+            termPrices: entry.price.term_prices?.map((term) => ({
+              days: term.days,
+              centsPerHour: term.cents_per_hour,
+              termCents: term.term_cents,
+            })),
           },
         })),
       })),

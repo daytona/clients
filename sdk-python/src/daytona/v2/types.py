@@ -924,6 +924,20 @@ class MacModel:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class MacTermPrice:
+    """What one reservation term of a Mac model costs, in its price's currency.
+
+    ``days`` is the term length (1 or 30); ``term_cents`` the price of one term
+    for one Mac, rounded up to a whole cent; ``cents_per_hour`` the term's
+    hourly rate (a term bills 24 hours per day).
+    """
+
+    days: int
+    cents_per_hour: float
+    term_cents: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class MacPrice:
     """What one reservation of a Mac model costs: ``period_cents`` per ``period_seconds``."""
 
@@ -932,6 +946,9 @@ class MacPrice:
     period_seconds: int
     #: Lowercase ISO 4217 code.
     currency: str
+    #: The price of each term on sale for the model (``term_days`` on a
+    #: reservation create); ``None`` when no term is on sale.
+    term_prices: Optional[tuple[MacTermPrice, ...]] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -992,6 +1009,10 @@ class MacReservation:
     renewal_error: Optional[str] = None
     #: Whether automatic renewal also applies when no sandbox uses the Mac.
     auto_renew_when_empty: Optional[bool] = None
+    #: The term length in days (1 or 30) the reservation was bought with;
+    #: automatic renewal adds one term of this length. ``None`` for a
+    #: reservation bought with periods.
+    term_days: Optional[int] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -1963,6 +1984,7 @@ class CreateReservationRequest(TypedDict):
     auto_renew: NotRequired[Optional[bool]]
     auto_renew_when_empty: NotRequired[bool]
     periods: NotRequired[Optional[int]]
+    term_days: NotRequired[int]
 
 
 class CreateReservationsBulkRequest(TypedDict):
@@ -1975,6 +1997,7 @@ class CreateReservationsBulkRequest(TypedDict):
     auto_renew: NotRequired[Optional[bool]]
     auto_renew_when_empty: NotRequired[bool]
     periods: NotRequired[Optional[int]]
+    term_days: NotRequired[int]
 
 
 class CreateReservationRenewalRequest(TypedDict):

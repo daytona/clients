@@ -22,7 +22,7 @@ import { assertKnownOptions, assertOptionsObject, badRequest, idempotencyKeyText
 import { arrayOf, checkResponse, MAC_RESERVATION, nested } from './responseFields.js'
 import { iterPages } from './pages.js'
 
-const CREATE_RESERVATION_KEYS = optionKeys<CreateReservationOptions>()({ region: true, model: true, autoRenew: true, autoRenewWhenEmpty: true, periods: true, idempotencyKey: true })
+const CREATE_RESERVATION_KEYS = optionKeys<CreateReservationOptions>()({ region: true, model: true, autoRenew: true, autoRenewWhenEmpty: true, periods: true, termDays: true, idempotencyKey: true })
 const CREATE_RESERVATIONS_BULK_KEYS = optionKeys<CreateReservationsBulkOptions>()({ ...CREATE_RESERVATION_KEYS, count: true, minCount: true })
 const LIST_RESERVATIONS_KEYS = optionKeys<ListReservationsOptions>()({ cursor: true, limit: true })
 const RENEW_RESERVATION_KEYS = optionKeys<RenewReservationOptions>()({ idempotencyKey: true, periods: true })
@@ -30,7 +30,7 @@ const UPDATE_RESERVATION_KEYS = optionKeys<UpdateReservationOptions>()({ autoRen
 
 function setReservationPurchaseFields(
   body: api.CreateReservationRequest,
-  { model, autoRenew, autoRenewWhenEmpty, periods }: CreateReservationOptions,
+  { model, autoRenew, autoRenewWhenEmpty, periods, termDays }: CreateReservationOptions,
 ): void {
   // A blank region names no region; a blank model uses the region's default.
   if (typeof body.region_id !== 'string') throw badRequest('region must be a string')
@@ -38,14 +38,27 @@ function setReservationPurchaseFields(
   checkReservationBool('autoRenew', autoRenew)
   checkReservationBool('autoRenewWhenEmpty', autoRenewWhenEmpty)
   checkReservationPeriods(periods)
+  checkReservationTermDays(termDays)
   if (model !== undefined) body.model = model
   if (autoRenew !== undefined) body.auto_renew = autoRenew
   if (autoRenewWhenEmpty !== undefined) body.auto_renew_when_empty = autoRenewWhenEmpty
   if (periods !== undefined) body.periods = periods
+  if (termDays !== undefined) {
+    // SAFETY: a positive integer (checked above); the API owns the terms on sale and refuses others.
+    body.term_days = termDays as NonNullable<api.CreateReservationRequest['term_days']>
+  }
 }
 
 function checkReservationBool(name: string, value: boolean | undefined): void {
   if (value !== undefined && typeof value !== 'boolean') throw badRequest(`${name} must be a boolean`)
+}
+
+// The API owns the terms on sale (1 and 30 days today) and refuses termDays
+// sent with periods; the SDK checks only the type.
+function checkReservationTermDays(termDays: number | undefined): void {
+  if (termDays !== undefined && (!Number.isInteger(termDays) || termDays < 1)) {
+    throw badRequest('termDays must be a positive integer')
+  }
 }
 
 function checkReservationPeriods(periods: number | undefined): void {
@@ -84,6 +97,7 @@ function reservation(wire: api.MacReservation): MacReservation {
     rawEndReason: value.end_reason ?? undefined,
     origin: knownOrUnknown(value.origin, ORIGINS),
     rawOrigin: value.origin,
+    termDays: value.term_days ?? undefined,
   })
 }
 

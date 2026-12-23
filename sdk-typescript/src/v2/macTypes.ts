@@ -28,12 +28,26 @@ export interface MacModel {
   readonly defaultSize?: MacResources
 }
 
+/**
+ * The price of one reservation term of a Mac model, in its price's currency:
+ * `days` is the term length (1 or 30), `termCents` the price of one term for
+ * one Mac rounded up to a whole cent, and `centsPerHour` the term's hourly
+ * rate (a term bills 24 hours per day).
+ */
+export interface MacTermPrice {
+  readonly days: number
+  readonly centsPerHour: number
+  readonly termCents: number
+}
+
 /** The price of reserving one Mac for a period. */
 export interface MacPrice {
   readonly centsPerHour: number
   readonly periodCents: number
   readonly periodSeconds: number
   readonly currency: string
+  /** The price of each term on sale for the model (`termDays` on a reservation create); absent when no term is on sale. */
+  readonly termPrices?: readonly MacTermPrice[]
 }
 
 export interface MacCatalogModel {
@@ -95,6 +109,12 @@ export interface MacReservation {
   readonly rawEndReason?: string
   readonly origin: MacReservationOrigin
   readonly rawOrigin: string
+  /**
+   * The term length in days (1 or 30) the reservation was bought with;
+   * automatic renewal adds one term of this length. Absent for a reservation
+   * bought with periods.
+   */
+  readonly termDays?: number
 }
 
 /** Reservations created by one bulk purchase. */
@@ -120,6 +140,12 @@ export interface CreateReservationOptions {
   readonly autoRenew?: boolean
   /** How many 24-hour periods to buy per Mac, 1 to 30 (default 1). */
   readonly periods?: number
+  /**
+   * Buy one term per Mac instead of periods: 1 (24 hours) or 30 (30 days), the
+   * terms the catalog prices (`MacPrice.termPrices`). Automatic renewal then
+   * adds one term of the same length. Leave `periods` out; the API refuses both.
+   */
+  readonly termDays?: number
   /** With auto-renew on, also renew when no sandbox uses the Mac (default false). */
   readonly autoRenewWhenEmpty?: boolean
 }

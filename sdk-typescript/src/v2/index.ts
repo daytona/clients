@@ -351,6 +351,7 @@ export type {
   MacModel,
   MacResources,
   MacPrice,
+  MacTermPrice,
   MacCatalogModel,
   MacCatalogRegion,
   MacReservation,

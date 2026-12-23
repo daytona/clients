@@ -180,6 +180,14 @@ func reservationTable(items []gen.MacReservation) output.Table {
 	return output.Table{Headers: []string{"ID", "REGION", "MODEL", "STATUS", "CORES_USED", "CORES_TOTAL", "MEMORY_MIB_USED", "MEMORY_MIB_TOTAL", "DISK_MIB_USED", "DISK_MIB_TOTAL", "AUTO_RENEW", "AUTO_RENEW_WHEN_EMPTY", "PERIOD_END"}, Rows: rows}
 }
 
+// formatTermDays is a reservation's term length; `-` for one bought with periods.
+func formatTermDays(value *int32) string {
+	if value == nil {
+		return "-"
+	}
+	return strconv.Itoa(int(*value))
+}
+
 func formatAutoRenewWhenEmpty(value *bool) string {
 	if value == nil {
 		return "-"
@@ -231,6 +239,7 @@ func reservationKV(reservation gen.MacReservation) [][2]string {
 		{"slots_used", strconv.FormatInt(reservation.SlotsUsed, 10)},
 		{"auto_renew", strconv.FormatBool(reservation.AutoRenew)},
 		{"auto_renew_when_empty", formatAutoRenewWhenEmpty(reservation.AutoRenewWhenEmpty)},
+		{"term_days", formatTermDays(reservation.TermDays)},
 		{"period_end", formatTimePtr(reservation.PeriodEnd)},
 		{"renewal_error", formatPtr(reservation.RenewalError)},
 	}

@@ -145,6 +145,62 @@ func TestReservationCreate_refusesBadCounts(t *testing.T) {
 	}
 }
 
+// --term-days buys one term per Mac instead of periods, on both the single and
+// the bulk purchase, and the reservation's term_days is printed.
+func TestReservationCreate_termDays(t *testing.T) {
+	termed := strings.TrimSuffix(macReservationFixture(`"m4-10c-16g"`, m4Capacity), "}") + `,"term_days":30}`
+	stdout, _, err := runCLIWithOutput(t, "table", []string{"reservation", "create", "--yes", "--region", "region-a", "--term-days", "30"}, []expectedRequest{{
+		method: http.MethodPost, path: "/reservations", status: 201, bodyJSON: `{"region_id":"region-a","term_days":30}`, response: termed,
+	}})
+	require.NoError(t, err)
+	require.Equal(t, "30", objectRows(t, stdout)["term_days"])
+
+	batch := `{"requested":2,"reserved":2,"reservations":[` + termed + `,` + termed + `]}`
+	_, _, err = runCLI(t, []string{"reservation", "create", "--yes", "--region", "region-a", "--count", "2", "--term-days", "1"}, []expectedRequest{{
+		method: http.MethodPost, path: "/reservations/bulk", status: 201, bodyJSON: `{"region_id":"region-a","count":2,"term_days":1}`, response: batch,
+	}})
+	require.NoError(t, err)
+
+	// A reservation bought with periods has no term.
+	stdout, _, err = runCLIWithOutput(t, "table", []string{"reservation", "create", "--yes", "--region", "region-a"}, []expectedRequest{{
+		method: http.MethodPost, path: "/reservations", status: 201, bodyJSON: `{"region_id":"region-a"}`, response: macReservationFixture(`"m4-10c-16g"`, m4Capacity),
+	}})
+	require.NoError(t, err)
+	require.Equal(t, "-", objectRows(t, stdout)["term_days"])
+
+	for _, args := range [][]string{{"--term-days", "0"}, {"--term-days", "-1"}} {
+		_, _, err = runCLI(t, append([]string{"reservation", "create", "--yes", "--region", "region-a"}, args...), nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", args)
+		require.Equal(t, "error: term_days must be a positive integer, such as 1 or 30\n", stderrOf(err), "%v", args)
+	}
+	_, _, err = runCLI(t, []string{"reservation", "create", "--yes", "--region", "region-a", "--term-days", "30", "--periods", "2"}, nil)
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "[periods term-days] were all set")
+}
+
+// --dry-run --term-days prices the purchase from the model's term price.
+func TestReservationCreate_dryRunPricesATerm(t *testing.T) {
+	routing := expectedRequest{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()}
+	catalog := expectedRequest{method: http.MethodGet, path: "/mac-catalog", query: "region_ids=region-b", status: 200, response: macCatalogFixture()}
+
+	stdout, _, err := runCLIWithOutput(t, "table", []string{"reservation", "create", "--region", "region-b", "--term-days", "30", "--dry-run"}, []expectedRequest{routing, catalog})
+	require.NoError(t, err)
+	require.Equal(t, "would reserve 1 x m4-10c-16g in region-b: $971.36 per Mac per 30-day term, $971.36 in total; 4 available now\n", stdout)
+
+	// Two Macs: the rate times every Mac-hour, rounded up once (134.91 x 1440 h).
+	stdout, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--count", "2", "--term-days", "30", "--dry-run"}, []expectedRequest{routing, catalog})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"region":"region-b","model":"m4-10c-16g","count":2,"available":4,"term_days":30,"term_cents":97136,"period_cents":null,"total_cents":194271}`, stdout)
+
+	stdout, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--model", "m4pro-12c-24g", "--term-days", "1", "--dry-run"}, []expectedRequest{routing, catalog})
+	require.NoError(t, err)
+	require.JSONEq(t, `{"region":"region-b","model":"m4pro-12c-24g","count":1,"available":0,"term_days":1,"period_cents":null,"total_cents":null}`, stdout)
+
+	_, _, err = runCLI(t, []string{"reservation", "create", "--region", "region-b", "--term-days", "7", "--dry-run"}, []expectedRequest{routing, catalog})
+	require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err))
+	require.Equal(t, "error: Mac model m4-10c-16g in region region-b has no 7-day term on sale (see `daytona mac-model list --region region-b`)\n", stderrOf(err))
+}
+
 // --dry-run reads the region's GET /mac-catalog and buys nothing: the model
 // defaults to the region's default model.
 func TestReservationCreate_dryRunPricesFromTheCatalog(t *testing.T) {

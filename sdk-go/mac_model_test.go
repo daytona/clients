@@ -30,6 +30,13 @@ func macCatalogFixture() map[string]any {
 		map[string]any{"id": "region-a", "default_model": "m4-10c-16g", "max_reservation_periods": 30, "models": []any{
 			map[string]any{"model": macModelFixture(), "available": 3, "price": macPriceFixture()},
 			map[string]any{"model": macModelFixture(), "available": 0, "price": nil},
+			map[string]any{"model": macModelFixture(), "available": 1, "price": map[string]any{
+				"cents_per_hour": 12.5, "period_cents": 300, "period_seconds": 86400, "currency": "USD",
+				"term_prices": []any{
+					map[string]any{"days": 1, "cents_per_hour": 12.5, "term_cents": 300},
+					map[string]any{"days": 30, "cents_per_hour": 10, "term_cents": 7200, "future_field": true},
+				},
+			}},
 		}},
 	}}
 }
@@ -74,6 +81,13 @@ func TestMacModelsCatalog(t *testing.T) {
 						CentsPerHour: 12.5, PeriodCents: 300, Period: 24 * time.Hour, Currency: "USD",
 					}},
 					{Model: expectedMacModel(), Available: 0},
+					{Model: expectedMacModel(), Available: 1, Price: &MacPrice{
+						CentsPerHour: 12.5, PeriodCents: 300, Period: 24 * time.Hour, Currency: "USD",
+						TermPrices: []MacTermPrice{
+							{Days: 1, CentsPerHour: 12.5, TermCents: 300},
+							{Days: 30, CentsPerHour: 10, TermCents: 7200},
+						},
+					}},
 				},
 			}}}, catalog)
 			requests := fake.requests()

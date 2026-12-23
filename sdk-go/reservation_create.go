@@ -16,6 +16,7 @@ type reservationPurchase struct {
 	AutoRenew          *bool  `json:"auto_renew,omitempty"`
 	AutoRenewWhenEmpty *bool  `json:"auto_renew_when_empty,omitempty"`
 	Periods            int    `json:"periods,omitempty"`
+	TermDays           int    `json:"term_days,omitempty"`
 	Count              int    `json:"count,omitempty"`
 	MinCount           int    `json:"min_count,omitempty"`
 }
@@ -35,6 +36,7 @@ func (s *Reservations) Create(
 	body := reservationPurchase{
 		Region: region, Model: options.Model, AutoRenew: options.AutoRenew,
 		AutoRenewWhenEmpty: options.AutoRenewWhenEmpty, Periods: options.Periods,
+		TermDays: options.TermDays,
 	}
 	if err := checkReservationPurchase(body); err != nil {
 		return nil, err
@@ -62,7 +64,7 @@ func (s *Reservations) CreateBulk(
 	body := reservationPurchase{
 		Region: region, Model: options.Model, AutoRenew: options.AutoRenew,
 		AutoRenewWhenEmpty: options.AutoRenewWhenEmpty, Periods: options.Periods,
-		Count: count, MinCount: options.MinCount,
+		TermDays: options.TermDays, Count: count, MinCount: options.MinCount,
 	}
 	if err := checkReservationPurchase(body); err != nil {
 		return nil, err
@@ -89,6 +91,9 @@ func (s *Reservations) CreateBulk(
 func checkReservationPurchase(body reservationPurchase) error {
 	if !utf8.ValidString(body.Region) || !utf8.ValidString(body.Model) {
 		return badRequest("region and Model must be valid UTF-8")
+	}
+	if body.TermDays < 0 || body.TermDays > math.MaxInt32 {
+		return badRequest("TermDays must be 0 (omitted) or a positive integer")
 	}
 	return checkReservationPeriods(body.Periods)
 }

@@ -210,6 +210,7 @@ ROOT_EXPORTS = [
     "SandboxLifecycleJSON",
     "MacResources",
     "MacPrice",
+    "MacTermPrice",
     "MacCatalogModel",
     "MacCatalogRegion",
     "ProjectApiKeyContext",

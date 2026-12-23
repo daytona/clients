@@ -6,6 +6,7 @@ package cmd
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"math/big"
 	"net/http"
 	"os"
@@ -27,7 +28,7 @@ import (
 func newReservationCreateCommand() *cobra.Command {
 	var model, idempotencyKey string
 	var count, minCount int
-	var periods int32
+	var periods, termDays int32
 	var autoRenew, autoRenewWhenEmpty, dryRun bool
 	cmd := &cobra.Command{
 		Use:   "create",
@@ -36,6 +37,7 @@ func newReservationCreateCommand() *cobra.Command {
 			"Find regions with daytona region list (GET /regions), and models and prices with daytona mac-model list --region '<region>'.\n" +
 			"With --count, reserve several Macs of one model in one request (POST /reservations/bulk). The SDK twin is reservations.createBulk(…).\n" +
 			"Without --model the region's default model is reserved; an unavailable model is never upgraded to another one.\n" +
+			"--term-days buys one term per Mac instead of periods, 1 (24 hours) or 30 (30 days), as priced by mac-model list --region; automatic renewal then adds one term of the same length.\n" +
 			"Without --idempotency-key the CLI sends a fresh key; pass your own to retry without buying a second Mac.\n" +
 			"Purchases require confirmation; use --yes to consent without a prompt. --dry-run reserves nothing and needs no confirmation.\n" +
 			"Examples:\n" +
@@ -63,7 +65,12 @@ func newReservationCreateCommand() *cobra.Command {
 			workload.SetIfChanged(body, flags, "auto-renew", "auto_renew", autoRenew)
 			workload.SetIfChanged(body, flags, "auto-renew-when-empty", "auto_renew_when_empty", autoRenewWhenEmpty)
 			workload.SetIfChanged(body, flags, "periods", "periods", periods)
+			workload.SetIfChanged(body, flags, "term-days", "term_days", termDays)
 			requestedPeriods, err := reservationPurchasePeriods(body["periods"])
+			if err != nil {
+				return err
+			}
+			requestedTerm, err := reservationPurchaseTerm(body["term_days"])
 			if err != nil {
 				return err
 			}
@@ -76,6 +83,9 @@ func newReservationCreateCommand() *cobra.Command {
 				if requestedPeriods != 1 {
 					description = fmt.Sprintf("%d Mac reservation(s) in %s for %d periods each, billed to the organization", quantity, region, requestedPeriods)
 				}
+				if requestedTerm != 0 {
+					description = fmt.Sprintf("%d Mac reservation(s) in %s for a %d-day term each, billed to the organization", quantity, region, requestedTerm)
+				}
 				if err := a.Confirm("buy", description); err != nil {
 					return err
 				}
@@ -87,6 +97,9 @@ func newReservationCreateCommand() *cobra.Command {
 			if dryRun {
 				if !flags.Changed("count") {
 					count = 1
+				}
+				if requestedTerm != 0 {
+					return reservationTermDryRun(cmd, a, client, body, region, count, requestedTerm)
 				}
 				return reservationDryRun(cmd, a, client, body, region, count, requestedPeriods)
 			}
@@ -133,12 +146,15 @@ func newReservationCreateCommand() *cobra.Command {
 	f.BoolVar(&autoRenew, "auto-renew", false, autoRenewUsage)
 	f.BoolVar(&autoRenewWhenEmpty, "auto-renew-when-empty", false, autoRenewWhenEmptyUsage)
 	f.Int32Var(&periods, "periods", 1, "how many periods to buy per Mac, up to the region's limit (default: one)")
+	f.Int32Var(&termDays, "term-days", 0, "buy one term per Mac instead of periods: 1 (24 hours) or 30 (30 days)")
 	f.StringVar(&idempotencyKey, "idempotency-key", "", "a retry with the same key returns the first reservation instead of buying another (default: a fresh key per invocation)")
 	f.BoolVar(&dryRun, "dry-run", false, "print the price and the free Macs from GET /mac-catalog and reserve nothing")
 	flagPlaceholder(f, "model", "MODEL")
 	flagPlaceholder(f, "count", "N")
 	flagPlaceholder(f, "min-count", "M")
 	flagPlaceholder(f, "periods", "N")
+	flagPlaceholder(f, "term-days", "DAYS")
+	cmd.MarkFlagsMutuallyExclusive("periods", "term-days")
 	flagPlaceholder(f, "idempotency-key", "KEY")
 	addRegionFlag(cmd, "region whose Macs to reserve (required unless region_id is in --file)")
 	addFileFlag(cmd, "")
@@ -178,14 +194,36 @@ func reservationPurchasePeriods(raw any) (int64, error) {
 	return periods, nil
 }
 
+// reservationPurchaseTerm is the term the purchase buys, from --term-days or
+// the --file body: zero when it buys periods. The API owns which terms are on
+// sale; a value that is not a positive integer is refused here.
+func reservationPurchaseTerm(raw any) (int64, error) {
+	var term int64
+	switch value := raw.(type) {
+	case nil:
+		return 0, nil
+	case int32:
+		term = int64(value)
+	case json.Number:
+		term, _ = value.Int64()
+	}
+	if term < 1 || term > math.MaxInt32 {
+		return 0, cerr.Usage("term_days must be a positive integer, such as 1 or 30")
+	}
+	return term, nil
+}
+
 // reservationDryRunResult is `reservation create --dry-run`'s JSON: what the
 // purchase would buy and cost, from the region's GET /mac-catalog. The price
-// fields are null when pricing is unavailable.
+// fields are null when pricing is unavailable. A term purchase reports its
+// term_days and the price of one term (term_cents) instead of period_cents.
 type reservationDryRunResult struct {
 	Region      string `json:"region"`
 	Model       string `json:"model"`
 	Count       int    `json:"count"`
 	Available   int64  `json:"available"`
+	TermDays    *int64 `json:"term_days,omitempty"`
+	TermCents   *int64 `json:"term_cents,omitempty"`
 	PeriodCents *int64 `json:"period_cents"`
 	TotalCents  *int64 `json:"total_cents"`
 }
@@ -205,15 +243,11 @@ func reservationDryRun(cmd *cobra.Command, a *app.App, home *api.Client, body in
 	if periods > limit {
 		return cerr.Usage("region %s supports at most %d reservation period(s) per request", slug, limit)
 	}
-	modelID := regionCatalog.DefaultModel
-	if requested, ok := body["model"].(string); ok && strings.TrimSpace(requested) != "" {
-		modelID = strings.TrimSpace(requested)
+	entry, err := reservationModelEntry(body, slug, regionCatalog)
+	if err != nil {
+		return err
 	}
-	at := slices.IndexFunc(regionCatalog.Models, func(m gen.MacCatalogModel) bool { return m.Model.Id == modelID })
-	if at < 0 {
-		return cerr.Usage("unknown Mac model %q in region %s (see `daytona mac-model list --region %s`)", modelID, slug, slug)
-	}
-	entry := regionCatalog.Models[at]
+	modelID := entry.Model.Id
 	result := reservationDryRunResult{Region: slug, Model: modelID, Count: count, Available: int64(entry.Available)}
 	text := fmt.Sprintf("would reserve %d x %s in %s: no price in this region; %d available now", count, modelID, slug, result.Available)
 	if entry.Price != nil {
@@ -234,6 +268,38 @@ func reservationDryRun(cmd *cobra.Command, a *app.App, home *api.Client, body in
 	return a.Printer().Raw(text, result)
 }
 
+// reservationTermDryRun answers `--dry-run --term-days`: the price of the
+// model's term of that length from the region's GET /mac-catalog.
+func reservationTermDryRun(cmd *cobra.Command, a *app.App, home *api.Client, body input.Body, region string, count int, term int64) error {
+	slug, entry, err := reservationCatalogEntry(cmd, home, body, region)
+	if err != nil {
+		return err
+	}
+	modelID := entry.Model.Id
+	result := reservationDryRunResult{Region: slug, Model: modelID, Count: count, Available: int64(entry.Available), TermDays: &term}
+	text := fmt.Sprintf("would reserve %d x %s in %s for a %d-day term: no price in this region; %d available now", count, modelID, slug, term, result.Available)
+	if entry.Price != nil {
+		var prices []gen.MacTermPrice
+		if entry.Price.TermPrices != nil {
+			prices = *entry.Price.TermPrices
+		}
+		at := slices.IndexFunc(prices, func(p gen.MacTermPrice) bool { return int64(p.Days) == term })
+		if at < 0 {
+			return cerr.Usage("Mac model %s in region %s has no %d-day term on sale (see `daytona mac-model list --region %s`)", modelID, slug, term, slug)
+		}
+		price := prices[at]
+		termCents := price.TermCents
+		total := termCents
+		if count > 1 {
+			total = macTimeCents(price.CentsPerHour, int64(count)*term*86400)
+		}
+		result.TermCents, result.TotalCents = &termCents, &total
+		text = fmt.Sprintf("would reserve %d x %s in %s: %s per Mac per %d-day term, %s in total; %d available now",
+			count, modelID, slug, formatCents(termCents), term, formatCents(total), result.Available)
+	}
+	return a.Printer().Raw(text, result)
+}
+
 // macTimeCents is the balance that macSeconds of Mac time needs, as
 // MacPrice.cents_per_hour in contract/api-openapi.json defines it: the rate
 // times the total Mac-hours, rounded up once to a whole cent. It multiplies
@@ -247,6 +313,30 @@ func macTimeCents(centsPerHour float64, macSeconds int64) int64 {
 		cents.Add(cents, big.NewInt(1))
 	}
 	return cents.Int64()
+}
+
+// reservationCatalogEntry reads the region's GET /mac-catalog and returns the
+// entry of the model the purchase names, or of the region's default model.
+func reservationCatalogEntry(cmd *cobra.Command, home *api.Client, body input.Body, region string) (string, gen.MacCatalogModel, error) {
+	slug := strings.ToLower(region)
+	_, regionCatalog, err := fetchMacCatalog(cmd.Context(), home, slug)
+	if err != nil {
+		return slug, gen.MacCatalogModel{}, err
+	}
+	entry, err := reservationModelEntry(body, slug, regionCatalog)
+	return slug, entry, err
+}
+
+func reservationModelEntry(body input.Body, slug string, regionCatalog gen.MacCatalogRegion) (gen.MacCatalogModel, error) {
+	modelID := regionCatalog.DefaultModel
+	if requested, ok := body["model"].(string); ok && strings.TrimSpace(requested) != "" {
+		modelID = strings.TrimSpace(requested)
+	}
+	at := slices.IndexFunc(regionCatalog.Models, func(m gen.MacCatalogModel) bool { return m.Model.Id == modelID })
+	if at < 0 {
+		return gen.MacCatalogModel{}, cerr.Usage("unknown Mac model %q in region %s (see `daytona mac-model list --region %s`)", modelID, slug, slug)
+	}
+	return regionCatalog.Models[at], nil
 }
 
 // reservationRegion resolves the purchase region: the --region flag, then the

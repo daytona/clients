@@ -32,6 +32,9 @@ describe('Mac model registry', () => {
         regions: [{ id: 'region-a', default_model: 'm4', future_region_field: true, models: [
           { model, available: 3, price: { cents_per_hour: 135.12, period_cents: 3243, period_seconds: 86400, currency: 'usd', future_price_field: true } },
           { model: { ...model, default_size: null }, available: 0, price: null },
+          { model, available: 1, price: { cents_per_hour: 130, period_cents: 3120, period_seconds: 86400, currency: 'usd', term_prices: [
+            { days: 1, cents_per_hour: 135.12, term_cents: 3243 }, { days: 30, cents_per_hour: 130, term_cents: 93600, future_term_field: true },
+          ] } },
         ] }],
       } }
     } })
@@ -42,6 +45,18 @@ describe('Mac model registry', () => {
     expect(result).toEqual({ regions: [{ id: 'region-a', defaultModel: 'm4', models: [
       { model: expected, available: 3, price: { centsPerHour: 135.12, periodCents: 3243, periodSeconds: 86400, currency: 'usd' } },
       { model: { ...expected, defaultSize: undefined }, available: 0, price: undefined },
+      { model: expected, available: 1, price: { centsPerHour: 130, periodCents: 3120, periodSeconds: 86400, currency: 'usd', termPrices: [
+        { days: 1, centsPerHour: 135.12, termCents: 3243 }, { days: 30, centsPerHour: 130, termCents: 93600 },
+      ] } },
     ] }] })
+  })
+
+  it('refuses a term price without its term_cents as a malformed response', async () => {
+    const http = axios.create({ adapter: async (config) => ({ config, status: 200, statusText: 'OK', headers: {}, data: {
+      regions: [{ id: 'region-a', default_model: 'm4', models: [
+        { model, available: 1, price: { cents_per_hour: 130, period_cents: 3120, period_seconds: 86400, currency: 'usd', term_prices: [{ days: 30, cents_per_hour: 130 }] } },
+      ] }],
+    } }) })
+    await expect(new MacModelsService(INTERNAL, http).catalog()).rejects.toThrow('term_cents')
   })
 })

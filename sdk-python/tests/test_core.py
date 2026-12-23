@@ -179,6 +179,7 @@ from daytona.v2.types import (
     MacCatalog,
     MacosResources,
     MacReservationBatch,
+    MacTermPrice,
     PortMapping,
     PreviewLink,
     ProcessReason,
@@ -13365,9 +13366,23 @@ async def test_mac_models_catalog_reads_free_macs_and_prices():
                             "period_cents": 3243,
                             "currency": "usd",
                             "period_seconds": 86400,
+                            "term_prices": [
+                                {"days": 1, "cents_per_hour": 135.12, "term_cents": 3243},
+                                {"days": 30, "cents_per_hour": 130, "term_cents": 93600},
+                            ],
                         },
                     },
                     {"model": _MAC_MODELS[1], "available": 0, "price": None},
+                    {
+                        "model": _MAC_MODELS[2],
+                        "available": 1,
+                        "price": {
+                            "cents_per_hour": 50,
+                            "period_cents": 1200,
+                            "currency": "usd",
+                            "period_seconds": 86400,
+                        },
+                    },
                 ],
             }
         ]
@@ -13384,7 +13399,7 @@ async def test_mac_models_catalog_reads_free_macs_and_prices():
     region = read.regions[0]
     assert (region.id, region.default_model) == ("mac-region", "m4-10c-16g")
     assert region.max_reservation_periods == 30
-    priced, unpriced = region.models
+    priced, unpriced, untermed = region.models
     assert (priced.model.id, priced.available) == ("m4-10c-16g", 3)
     assert priced.price is not None
     assert (priced.price.cents_per_hour, priced.price.period_cents, priced.price.period_seconds) == (
@@ -13392,7 +13407,14 @@ async def test_mac_models_catalog_reads_free_macs_and_prices():
         3243,
         86400,
     )
+    assert priced.price.term_prices == (
+        MacTermPrice(days=1, cents_per_hour=135.12, term_cents=3243),
+        MacTermPrice(days=30, cents_per_hour=130.0, term_cents=93600),
+    )
+    assert type(priced.price.term_prices[1].cents_per_hour) is float
     assert (unpriced.available, unpriced.price) == (0, None)
+    # A price with no term on sale has no term prices.
+    assert untermed.price is not None and untermed.price.term_prices is None
 
 
 @pytest.mark.anyio
@@ -13495,6 +13517,36 @@ async def test_reservations_update_patches_auto_renew_and_parses_the_reservation
     ]
     assert (updated.id, updated.origin, updated.auto_renew) == ("mac-region:res 1", "auto", False)
     assert changed.auto_renew_when_empty is True
+
+
+@pytest.mark.anyio
+async def test_reservation_purchases_send_term_days_and_read_it_back():
+    bought = _mac_reservation_payload(term_days=30)
+    batch = {"requested": 2, "reserved": 2, "reservations": [bought, bought]}
+    api = RecordingTransport([bought, batch])
+    service = AsyncReservationsService(api)
+    created = await service.create(region="mac-region", term_days=30, auto_renew=True)
+    bulk = await service.create_bulk(region="mac-region", count=2, term_days=1)
+    assert [spec.json_body for spec in api.specs] == [
+        {"region_id": "mac-region", "auto_renew": True, "term_days": 30},
+        {"region_id": "mac-region", "count": 2, "term_days": 1},
+    ]
+    assert created.term_days == 30
+    assert [item.term_days for item in bulk.reservations] == [30, 30]
+    # A reservation bought with periods reports no term.
+    assert (await AsyncReservationsService(RecordingTransport([_mac_reservation_payload()])).get("r")).term_days is None
+
+
+@pytest.mark.parametrize("term_days", [0, -1, True, 1.5, "30"])
+@pytest.mark.anyio
+async def test_reservation_term_days_is_validated_before_purchase(term_days):
+    api = RecordingTransport([])
+    service = AsyncReservationsService(api)
+    with pytest.raises(BadRequestError, match="term_days must be a positive integer"):
+        await service.create(region="mac-region", term_days=term_days)
+    with pytest.raises(BadRequestError, match="term_days must be a positive integer"):
+        await service.create_bulk(region="mac-region", count=2, term_days=term_days)
+    assert api.specs == []
 
 
 @pytest.mark.parametrize("periods", [0, -1, 31, True, 1.5])

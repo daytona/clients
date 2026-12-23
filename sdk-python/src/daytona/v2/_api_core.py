@@ -55,6 +55,7 @@ from .types import (
     MacModel,
     MacPrice,
     MacResources,
+    MacTermPrice,
     MemberLimits,
     OrganizationLimits,
     ProjectApiKey,
@@ -260,6 +261,16 @@ def expect_mac_catalog(value: TransportPayload) -> MacCatalog:
                             period_cents=entry.price.period_cents,
                             period_seconds=entry.price.period_seconds,
                             currency=entry.price.currency,
+                            term_prices=tuple(
+                                MacTermPrice(
+                                    days=term.days,
+                                    cents_per_hour=float(term.cents_per_hour),
+                                    term_cents=term.term_cents,
+                                )
+                                for term in entry.price.term_prices
+                            )
+                            if entry.price.term_prices is not None
+                            else None,
                         )
                         if entry.price is not None
                         else None,

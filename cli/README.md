@@ -568,6 +568,10 @@ upgraded.
 organization's Mac reservation limit. `reservation create` and
 `reservation renew` send a fresh `Idempotency-Key` per invocation unless
 `--idempotency-key` is given; pass your own to retry safely.
+`reservation create --term-days 1|30` buys one term per Mac (24 hours or 30
+days) instead of `--periods`; `mac-model list --region` shows each model's
+term prices (`PRICE_PER_TERM`), automatic renewal adds one term of the same
+length, and `reservation get` shows a reservation's `term_days`.
 
 Every `sandbox create*` sends an `Idempotency-Key` too, as the SDKs do:
 `--idempotency-key` (or the `--file` body's `idempotency_key`), else one

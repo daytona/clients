@@ -1871,7 +1871,7 @@ export type VolumeState = (typeof API_VOLUME_STATUSES)[number] | 'unknown'
 export type VolumeType = (typeof API_VOLUME_TYPES)[number] | 'unknown'
 
 export type {
-  MacResources, MacModel, MacPrice, MacCatalogModel, MacCatalogRegion, MacCatalog,
+  MacResources, MacModel, MacPrice, MacTermPrice, MacCatalogModel, MacCatalogRegion, MacCatalog,
   MacReservation, MacReservationStatus, MacReservationEndReason, MacReservationOrigin,
   MacReservationBatch, ListReservationsOptions, CreateReservationOptions,
   CreateReservationsBulkOptions, RenewReservationOptions, UpdateReservationOptions,

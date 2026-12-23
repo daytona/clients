@@ -35,6 +35,17 @@ type MacModel struct {
 	DefaultSize *MacResources
 }
 
+// MacTermPrice is the price of one reservation term, in its price's currency.
+type MacTermPrice struct {
+	// Days is the term length in days: 1 or 30.
+	Days int64
+	// CentsPerHour is the term's hourly rate in currency cents; a term bills
+	// 24 hours per day.
+	CentsPerHour float64
+	// TermCents is the price of one term for one Mac, rounded up to a whole cent.
+	TermCents int64
+}
+
 // MacPrice is the price of reserving one Mac for one billing period.
 type MacPrice struct {
 	// CentsPerHour is the hourly price in currency cents.
@@ -45,6 +56,9 @@ type MacPrice struct {
 	Period time.Duration
 	// Currency is the price's currency code.
 	Currency string
+	// TermPrices is the price of each term on sale for the model
+	// (CreateReservationOptions.TermDays); nil when no term is on sale.
+	TermPrices []MacTermPrice
 }
 
 // MacCatalogModel combines a registered model, availability and optional price.
