@@ -2121,6 +2121,38 @@ describe('protocol fixture parity', () => {
       await hub.detach()
     })
 
+    test('a newer read that ends the wake at the other resting state decides, not lag', async () => {
+      const fc = makeFakeConnector()
+      const api = apiReading({ status: 'paused', version: 13, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: 'timed out' })
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      await drain()
+      ws.inject(frame({ version: 12 }))
+      const error: unknown = await wait.catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ state: 'paused', rawState: 'paused', reason: 'timed out' })
+      expect(api.get).toHaveBeenCalledTimes(1)
+      await hub.detach()
+    })
+
+    test('an older read at the other resting state is still lag', async () => {
+      const fc = makeFakeConnector()
+      const api = apiReading({ status: 'paused', version: 11, start_pending: false, last_error: 'QUEUE_TIMEOUT' })
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      let settled = false
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      void wait.then(() => { settled = true }, () => { settled = true })
+      await drain()
+      ws.inject(frame({ version: 12 }))
+      for (let i = 0; i < 100 && (api.get as jest.Mock).mock.calls.length === 0; i++) await new Promise((r) => setTimeout(r, 10))
+      await drain()
+      expect(api.get).toHaveBeenCalled()
+      expect(settled).toBe(false)
+      await hub.detach()
+    })
+
     test("the frame's cause decides when the confirming read carries no last_error", async () => {
       const fc = makeFakeConnector()
       const hub = makeHub(fc, { api: apiReading({ version: 12, start_pending: false }) })

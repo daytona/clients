@@ -672,10 +672,15 @@ const IRREVERSIBLE: ReadonlySet<SandboxState> = new Set<SandboxState>(['destroyi
 /**
  * Whether a confirming read's terminal state decides a wait: one no lag can
  * show, or the reported state itself, shown again (an operation's own failure
- * state). Another terminal state may be the read lagging behind.
+ * state). Another terminal state may be the read lagging behind, except, for
+ * a fenced wait, a read at or above the report's version that shows the wake
+ * ended at rest (either resting state): it is no older than the report.
  */
-function lagFree(read: WaitOutcome, report: WaitOutcome): boolean {
-  return IRREVERSIBLE.has(read.state) || read.state === report.state
+function lagFree(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, reportVersion: number): boolean {
+  if (IRREVERSIBLE.has(read.state) || read.state === report.state) return true
+  if (predicate.wake === undefined || !AT_REST.has(read.state)) return false
+  const fields = wakeFields(read)
+  return fields.startPending === false && fields.version !== undefined && fields.version >= reportVersion
 }
 /**
  * The confirming read `read` of `report`, as a wait judges it. A read shows
@@ -3817,7 +3822,7 @@ export class WaitHub {
           // refuted report), any other read refutes it for this wait too: the
           // re-reads go on, so a commit with no new frame is still seen.
           const verdict = evaluate(w.predicate, outcome)
-          if (verdict === 'resolve' || (verdict === 'reject' && lagFree(outcome, report))) this.settle(w, outcome, verdict)
+          if (verdict === 'resolve' || (verdict === 'reject' && lagFree(w.predicate, outcome, report, confirm.version))) this.settle(w, outcome, verdict)
           else if (reported === 'resolve') refuted = true
           continue
         }
@@ -3838,9 +3843,10 @@ export class WaitHub {
       this.settle(w, outcome, verdict)
       return false
     }
-    if (verdict === 'reject' && lagFree(outcome, report)) {
-      // A terminal state no lag can show, or the reported one again (an
-      // operation's own failure state): the read's state and reason decide.
+    if (verdict === 'reject' && lagFree(w.predicate, outcome, report, reportVersion)) {
+      // A terminal state no lag can show, the reported one again (an
+      // operation's own failure state), or a fenced wake that a read no
+      // older than the report shows ended: the read's state and reason decide.
       this.settle(w, outcome, verdict)
       return false
     }
