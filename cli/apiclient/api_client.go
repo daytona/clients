@@ -200,6 +200,7 @@ func GetApiClient(profile *config.Profile, defaultHeaders map[string]string) (*a
 	newApiClient = apiclient.NewAPIClient(clientConfig)
 
 	newApiClient.GetConfig().HTTPClient = &http.Client{
+		CheckRedirect: RefuseRedirects,
 		Transport: &versionCheckTransport{
 			transport: http.DefaultTransport,
 		},

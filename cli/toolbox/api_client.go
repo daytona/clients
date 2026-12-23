@@ -63,27 +63,30 @@ func NewAPIClientWithProfileProvider(ctx context.Context, apiClient *apiclient.A
 		return nil, err
 	}
 
+	activeProfile, err := profiles.ActiveProfile()
+	if err != nil {
+		return nil, err
+	}
+
+	if !apiSuppliedURLAllowed(proxyURL, activeProfile.Api.Url) {
+		return nil, errRefusedToolboxURL
+	}
+
 	toolboxURL := fmt.Sprintf("%s/%s", strings.TrimRight(proxyURL, "/"), sandbox.Id)
 	parsedToolboxURL, err := url.Parse(toolboxURL)
 	if err != nil {
-		return nil, fmt.Errorf("invalid toolbox URL %q: %w", toolboxURL, err)
-	}
-	if parsedToolboxURL.Scheme == "" || parsedToolboxURL.Host == "" {
-		return nil, fmt.Errorf("invalid toolbox URL %q: must include scheme and host", toolboxURL)
+		return nil, fmt.Errorf("invalid toolbox URL for sandbox %s", sandbox.Id)
 	}
 
 	cfg := toolboxclient.NewConfiguration()
 	cfg.Host = parsedToolboxURL.Host
 	cfg.Scheme = parsedToolboxURL.Scheme
-	cfg.HTTPClient = &http.Client{}
+	// Every toolbox request carries the user's credential and the sandbox
+	// chooses the answer, so a redirect is returned as an error, never followed.
+	cfg.HTTPClient = &http.Client{CheckRedirect: apiclient_cli.RefuseRedirects}
 
 	cfg.Servers = toolboxclient.ServerConfigurations{
 		{URL: fmt.Sprintf("%s://%s%s", cfg.Scheme, cfg.Host, parsedToolboxURL.Path)},
-	}
-
-	activeProfile, err := profiles.ActiveProfile()
-	if err != nil {
-		return nil, err
 	}
 
 	token := ""
