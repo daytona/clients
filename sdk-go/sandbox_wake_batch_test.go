@@ -4,6 +4,7 @@
 package daytona
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -16,6 +17,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"go.daytona.com/sdk/v2/internal/events"
 )
 
 func TestWake_whenFiveFencedStartsWaitWithEventsOff_theyShareUnheldBatchWaitRounds(t *testing.T) {
@@ -247,4 +250,56 @@ func TestWakeEvents_whenAFencedWaitHasNoBudgetForItsOwnRead_theDeadlineRuleDecid
 			})
 		})
 	}
+}
+
+// readingFramesSource is a source whose one watch reads in batches while it
+// still delivers the frames sent on frames.
+type readingFramesSource struct {
+	frames chan stateObservation
+}
+
+func (s readingFramesSource) watch(context.Context, string, string) (<-chan stateObservation, func(), events.WatchLiveness) {
+	return s.frames, func() {}, events.WatchLiveness{
+		Jitter:  func(d time.Duration) time.Duration { return d },
+		Reading: func() (bool, <-chan struct{}) { return true, make(chan struct{}) },
+	}
+}
+
+func TestWake_whenATargetFrameArrivesDuringAFencedWaitsOwnRead_endsOnTheFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a fenced start read in batches whose item cannot decide it
+		// (no start_pending), and a plain read of its own that hangs; while
+		// that read is out, the socket delivers running at version 6.
+		source := readingFramesSource{frames: make(chan stateObservation, 4)}
+		release := make(chan struct{})
+		defer close(release)
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
+				return
+			}
+			if r.URL.Path == "/sandboxes/batch-wait" {
+				writeJSON(t, w, map[string]any{"sandboxes": []any{wakeDetail("stopped", 5, nil)}})
+				return
+			}
+			notPending := false
+			source.frames <- wakeFrame("running", 6, &notPending)
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
+		})
+		sandbox.client.stateSource = source
+		started := time.Now()
+
+		// When
+		err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+
+		// Then the frame ended the wait at once; the read was abandoned.
+		require.NoError(t, err)
+		require.Equal(t, SandboxStateStarted, sandbox.State())
+		require.Less(t, time.Since(started), 10*time.Second)
+	})
 }

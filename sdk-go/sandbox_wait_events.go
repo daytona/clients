@@ -693,15 +693,47 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 	if o.retry.remaining() > 0 && member != nil && w.sandbox.client.batches().placed(member) {
 		return false, nil
 	}
-	plain := w.plainRead(ctx)
+	plain, decided, err := o.plainReadJudgingFrames(ctx)
+	if decided {
+		return true, err
+	}
 	if stopped := w.ended(ctx); stopped != nil {
 		return true, stopped
 	}
-	decided, err := o.judgeRead(ctx, plain)
+	decided, err = o.judgeRead(ctx, plain)
 	if !decided {
 		o.keepBatched(ctx, member)
 	}
 	return decided, err
+}
+
+// plainReadJudgingFrames makes the wait's own plain read while it goes on
+// judging the frames the watch delivers, through the frame path (onEvent), as
+// judgeDelivered judges those delivered before an answer: a frame that
+// decides the wait ends it at once (decided), and the read is abandoned. The
+// watch's end is left for the next step (takeQueued).
+func (o *waitObserver) plainReadJudgingFrames(ctx context.Context) (*batchResult, bool, error) {
+	readCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	done := make(chan *batchResult, 1)
+	go func() { done <- o.w.plainRead(readCtx) }()
+	for {
+		select {
+		case result := <-done:
+			return result, false, nil
+		case event, ok := <-o.watch.events:
+			o.watch.took(ok)
+			if !ok {
+				o.watch.events, o.watchEnded = nil, true
+				continue
+			}
+			if decided, err := o.onEvent(ctx, event); decided {
+				cancel()
+				<-done
+				return nil, true, err
+			}
+		}
+	}
 }
 
 // keepBatched joins the wait's batch again when a batched answer its own
