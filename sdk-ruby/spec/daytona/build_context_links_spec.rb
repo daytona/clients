@@ -357,6 +357,21 @@ RSpec.describe 'file identities that name no single file' do
     end
   end
 
+  it 'takes a name with trailing dots or spaces as its stripped form on Windows when file IDs are unusable' do
+    stat = instance_double(File::Stat, dev: 0, ino: 0, symlink?: false)
+    allow(dockerignore).to receive(:lstat_or_nil).and_return(stat)
+    allow(dockerignore).to receive(:stat_or_nil).and_return(stat)
+    allow(File).to receive(:realpath) { |path| path }
+
+    allow(Gem).to receive(:win_platform?).and_return(true)
+    expect(dockerignore.may_be_same_entry?('/ctx/secrets.', '/ctx/secrets', same_case: false)).to be(true)
+    expect(dockerignore.may_be_same_entry?('/ctx/Secrets .', '/ctx/secrets', same_case: false)).to be(true)
+    expect(dockerignore.may_be_same_entry?('/ctx/secrets.', '/ctx/other', same_case: false)).to be(false)
+
+    allow(Gem).to receive(:win_platform?).and_return(false)
+    expect(dockerignore.may_be_same_entry?('/ctx/secrets.', '/ctx/secrets', same_case: false)).to be(false)
+  end
+
   it 'treats 0, and all ones on Windows, as unusable file IDs' do
     expect(dockerignore.known_file_id?(0, windows: false)).to be(false)
     expect(dockerignore.known_file_id?((2**64) - 1, windows: false)).to be(true)

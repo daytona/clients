@@ -424,3 +424,91 @@ describe('file IDs', () => {
     expect(isKnownFileId(42n, true)).toBe(true)
   })
 })
+
+// A file system that reports no usable file IDs (ino 0), as some Windows volumes do. Each entry is
+// keyed by its canonical path; `aliases` maps other spellings that open it. `realpathSync` keeps the
+// spelling it is given, as Node's JavaScript realpath does on Windows; `realpathSync.native` gives the
+// canonical spelling when `native` is set.
+const aliasFs = (aliases: Record<string, string>, native: boolean) => {
+  const files: Record<string, 'dir' | 'file'> = {
+    '/ctx': 'dir',
+    '/ctx/.dockerignore': 'file',
+    '/ctx/secrets': 'dir',
+    '/ctx/secrets/token.txt': 'file',
+    '/ctx/app.py': 'file',
+  }
+  const canonical = (path: string) => {
+    let result = path
+    for (const [alias, target] of Object.entries(aliases)) {
+      if (result === alias || result.startsWith(`${alias}/`)) result = target + result.slice(alias.length)
+    }
+    return result
+  }
+  const stat = (path: string) => {
+    const kind = files[canonical(path)]
+    if (!kind) throw Object.assign(new Error(`ENOENT: ${path}`), { code: 'ENOENT' })
+    return {
+      dev: 0n,
+      ino: 0n,
+      size: 0n,
+      isDirectory: () => kind === 'dir',
+      isFile: () => kind === 'file',
+      isSymbolicLink: () => false,
+    }
+  }
+  const realpathSync = Object.assign(
+    (path: string) => {
+      stat(path)
+      return path
+    },
+    native ? { native: (path: string) => (stat(path), canonical(path)) } : {},
+  )
+  return {
+    existsSync: (path: string) => files[canonical(path)] !== undefined,
+    statSync: stat,
+    lstatSync: stat,
+    readFileSync: () => 'secrets/\n',
+    readdirSync: (path: string) =>
+      Object.keys(files)
+        .filter((file) => pathe.dirname(file) === canonical(path) && file !== canonical(path))
+        .map((file) => pathe.basename(file)),
+    readlinkSync: () => '',
+    realpathSync,
+  } as unknown as typeof fs
+}
+
+describe('on-disk names without usable file IDs', () => {
+  const platform = process.platform
+  afterEach(() => Object.defineProperty(process, 'platform', { value: platform }))
+
+  const relativeOf = async (stub: typeof fs, written: string) => {
+    const { DockerIgnore } = await import('../utils/DockerIgnore')
+    const dockerignore = DockerIgnore.load(stub, '/ctx/.dockerignore')
+    return dockerignore?.relative(written, stub)
+  }
+
+  it('finds a short name through the native realpath', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    const stub = aliasFs({ '/ctx/SECRE~1': '/ctx/secrets' }, true)
+
+    expect(await relativeOf(stub, '/ctx/SECRE~1/token.txt')).toBe('secrets/token.txt')
+    expect(await relativeOf(stub, '/ctx/SECRE~1')).toBe('secrets')
+  })
+
+  it('finds a name with a trailing dot or space on Windows even when the realpath keeps it', async () => {
+    Object.defineProperty(process, 'platform', { value: 'win32' })
+    const stub = aliasFs({ '/ctx/secrets.': '/ctx/secrets', '/ctx/Secrets .': '/ctx/secrets' }, false)
+
+    expect(await relativeOf(stub, '/ctx/secrets./token.txt')).toBe('secrets/token.txt')
+    expect(await relativeOf(stub, '/ctx/Secrets .')).toBe('secrets')
+  })
+
+  it('keeps distinct directories distinct when the realpath keeps its input', async () => {
+    const { isWithinBySameFile } = await import('../utils/DockerIgnore')
+    for (const native of [false, true]) {
+      const stub = aliasFs({}, native)
+      expect(isWithinBySameFile(stub, '/ctx/secrets/token.txt', '/ctx/app.py')).toBe(false)
+      expect(isWithinBySameFile(stub, '/ctx/secrets/token.txt', '/ctx')).toBe(true)
+    }
+  })
+})

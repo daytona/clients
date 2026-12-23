@@ -352,7 +352,22 @@ module Daytona
         return false if stats.include?(nil)
         return same_identity?(*stats) if stats.all? { |stat| known_file_id?(stat.ino) }
 
-        same_case || same_file?(path, other, follow: false)
+        same_case || trailing_dot_alias?(path, other) || same_file?(path, other, follow: false)
+      end
+
+      # Whether `path` names `other` once Windows drops the trailing dots and spaces it ignores when it
+      # opens a name. File.realpath keeps the spelling it is given on Windows, so without usable file
+      # IDs such a pair is taken as the same rather than left unmatched.
+      #
+      # @param path [String]
+      # @param other [String]
+      # @return [Boolean]
+      def self.trailing_dot_alias?(path, other)
+        return false unless Gem.win_platform?
+
+        name = File.basename(path)
+        stripped = name.sub(/[. ]+\z/, '')
+        stripped != name && stripped.casecmp?(File.basename(other))
       end
 
       def self.same_identity?(first, second)

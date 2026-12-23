@@ -624,10 +624,25 @@ function sameFile(fs: ListingFs, first: string, second: string, follow = true): 
   if (isKnownFileId(a.ino) && isKnownFileId(b.ino)) return a.dev === b.dev && a.ino === b.ino
   if (!follow && (a.isSymbolicLink() || b.isSymbolicLink())) return false
   try {
-    return pathe.normalize(fs.realpathSync(first)) === pathe.normalize(fs.realpathSync(second))
+    return canonicalPath(fs, first) === canonicalPath(fs, second)
   } catch {
     return false
   }
+}
+
+/**
+ * The path with every link resolved, spelled as the file system names it where the platform can say:
+ * the native realpath gives the long name, its case and no trailing dot or space on Windows, which the
+ * JavaScript one keeps as given. Both sides of a comparison use the same one.
+ */
+function canonicalPath(fs: Pick<DockerIgnoreFs, 'realpathSync'>, path: string): string {
+  const native = (fs.realpathSync as { native?: (path: string) => string }).native
+  return pathe.normalize(typeof native === 'function' ? native(path) : fs.realpathSync(path))
+}
+
+/** A name as Windows opens it: without trailing dots and spaces. */
+function withoutTrailingDotsAndSpaces(name: string): string {
+  return name.replace(/[. ]+$/, '')
 }
 
 /**
@@ -646,7 +661,13 @@ function mayBeSameEntry(fs: ListingFs, path: string, other: string, sameCase: bo
   }
   if (!a || !b) return false
   if (isKnownFileId(a.ino) && isKnownFileId(b.ino)) return a.dev === b.dev && a.ino === b.ino
-  return sameCase || sameFile(fs, path, other, false)
+  if (sameCase) return true
+  // Windows drops trailing dots and spaces when it opens a name; when unsure, take them as the same
+  const name = pathe.basename(path)
+  if (process.platform === 'win32' && withoutTrailingDotsAndSpaces(name) !== name) {
+    if (withoutTrailingDotsAndSpaces(name).toLowerCase() === pathe.basename(other).toLowerCase()) return true
+  }
+  return sameFile(fs, path, other, false)
 }
 
 /**
