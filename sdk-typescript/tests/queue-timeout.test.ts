@@ -1319,6 +1319,28 @@ describe('a wake accepted without a version', () => {
     expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
   })
 
+  it.each([
+    ['409', 409, 'SANDBOX_TRANSITION_IN_PROGRESS'],
+    ['403', 403, 'FORBIDDEN'],
+  ] as const)('an answer to a wake sent before a refused stop (%s) applies', async (_kind, status, code) => {
+    const api = createHttpClient('http://api.invalid')
+    let answerWake: () => void = () => undefined
+    const wakeAnswered = new Promise<void>((resolve) => { answerWake = resolve })
+    jest.spyOn(api, 'post').mockImplementation(async (url: string) => {
+      if (url.endsWith('/stop')) throw createDaytonaError('refused', status, code, 'DAYTONA_API')
+      await wakeAnswered
+      return { data: { id: 'sbx', status: 'starting', start_pending: true, start_timeout_at: TIMEOUT_AT }, headers: {} }
+    })
+    jest.spyOn(api, 'get').mockRejectedValue(createDaytonaError('gone', 404, 'NOT_FOUND', 'DAYTONA_API'))
+    const sandbox = createSandbox({ ...detail, status: 'stopped', last_error: 'QUEUE_TIMEOUT' } as never, api)
+    const starting = sandbox.start({ timeoutSeconds: 10 }).catch((e: unknown) => e)
+    await expect(sandbox.stop({ timeoutSeconds: 10 })).rejects.toMatchObject({ statusCode: status })
+    answerWake()
+    expect(await starting).toMatchObject({ statusCode: 404 })
+    // The refused stop cancelled nothing: the wake's answer is its own.
+    expect(fields(sandbox)).toEqual([true, TIMEOUT_AT, undefined])
+  })
+
   it('an answer that names no wake field leaves the handle\'s', async () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'starting' }, headers: {} })

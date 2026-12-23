@@ -374,7 +374,7 @@ export class Sandbox {
   private wakeVersion?: number
   /** Counts the wake and stop requests the handle sent, in order. */
   private submissions = 0
-  /** The `submissions` count when the latest stop was sent: an unversioned wake answer sent before it is a late one. */
+  /** The `submissions` count when the latest accepted stop was sent: an unversioned wake answer sent before it is a late one. */
   private stopSubmitted = 0
   /** The version of the latest accepted stop: a wake's answer older than it, or than `wakeVersion`, is a late one and changes nothing. */
   private stopVersion?: number
@@ -1088,7 +1088,7 @@ export class Sandbox {
    * An answer that breaks `expected` throws before the handle takes any of it;
    * one versioned below the latest wake or stop the handle accepted (a late
    * answer) leaves the handle's wake fields alone, as does an unversioned
-   * one to a wake sent before the handle's latest stop.
+   * one to a wake sent before the handle's latest accepted stop.
    */
   private async postWake(verb: 'start' | 'resume' | 'restart', queueTimeoutSeconds: number | undefined, expected?: ResponseFields): Promise<{ readonly data: unknown; readonly accepted: WakeAccepted }> {
     // SAFETY: the callers checked `this.api`.
@@ -1218,8 +1218,11 @@ export class Sandbox {
     const timeoutSeconds = optionalSeconds('timeoutSeconds', options.timeoutSeconds) ?? 60
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
     refuseUnreadableId(this.id)
-    this.stopSubmitted = ++this.submissions
+    // Numbered when sent, but a refused stop cancels nothing: only an
+    // accepted one makes the answer to a wake sent before it a late one.
+    const sent = ++this.submissions
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/stop`)
+    this.stopSubmitted = Math.max(this.stopSubmitted, sent)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // An accepted stop leaves no wake pending, whatever the reads say, and
     // however its wait ends, unless a newer wake is accepted: its fields stay.
