@@ -638,6 +638,7 @@ class AsyncDaytona:
         create_timeout_seconds: Optional[int] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
         model: Optional[str] = None,
+        ca_certificates: Optional[Sequence[str]] = None,
     ) -> AsyncSandbox:
         """Create a macOS sandbox on a reserved Mac from a macOS image name.
 
@@ -692,6 +693,14 @@ class AsyncDaytona:
         :meth:`create`: it applies from the sandbox's first boot. If the policy
         cannot be enforced, the API answers ``503``. Change it later with
         :meth:`AsyncSandbox.update_network_policy`.
+
+        ``ca_certificates`` lists CA certificates to trust for TLS in the
+        sandbox, each one PEM-encoded X.509 certificate, at most 4. Processes
+        the sandbox's daemon starts trust them through the usual CA bundle
+        environment variables (``SSL_CERT_FILE``, ``REQUESTS_CA_BUNDLE``,
+        ``NODE_EXTRA_CA_CERTS`` and others), and the platform's egress proxy
+        trusts them for this sandbox's upstream connections; apps that use the
+        macOS system trust store do not. The API validates the certificates.
 
         Find regions and their regional API endpoints with ``daytona region list`` (the CLI);
         discover Mac models and prices with ``mac_models.catalog(region="<region>")``.
@@ -748,6 +757,7 @@ class AsyncDaytona:
             reservation=reservation,
             auto_renew=auto_renew,
             model=model,
+            ca_certificates=_ca_certificates(ca_certificates),
             target=region if region is not None else self._target,
             wait_seconds=wait_seconds,
             create_timeout_seconds=create_timeout_seconds,
@@ -2485,6 +2495,9 @@ def _create_body(config: CreateConfig) -> CreateBody:
         model = config.get("model")
         if isinstance(model, str):
             body["model"] = model
+        certificates = config.get("ca_certificates")
+        if isinstance(certificates, list):
+            body["ca_certificates"] = certificates
         for axis in ("cores", "memory_mib", "disk_mib"):
             amount = config.get(axis)
             if isinstance(amount, int) and not isinstance(amount, bool):
@@ -2723,6 +2736,23 @@ def _volume_mounts(value: CreateConfigValue | None) -> Sequence[VolumeMount] | N
 def _port_requests(value: CreateConfigValue | None) -> Sequence[PortMapping] | None:
     items = _list_items(value, _is_port_mapping, "ports must be a list of PortMapping(port=...)")
     return None if items is None else [item for item in items if isinstance(item, PortMapping)]
+
+
+def _ca_certificates(value: object) -> Optional[list[str]]:
+    # The contract bounds the list (at most 4) and each certificate (at most
+    # 16384 characters); the API parses and checks the PEM itself.
+    if value is None:
+        return None
+    if not isinstance(value, Sequence) or isinstance(value, (str, bytes, bytearray)):
+        raise _bad_create_value("ca_certificates must be a list of PEM strings")
+    certificates = list(value)
+    if not all(isinstance(item, str) for item in certificates):
+        raise _bad_create_value("ca_certificates must be a list of PEM strings")
+    if len(certificates) > 4:
+        raise _bad_create_value("ca_certificates takes at most 4 certificates")
+    if any(len(item) > 16384 for item in certificates):
+        raise _bad_create_value("each of ca_certificates must be at most 16384 characters")
+    return certificates
 
 
 def _optional_typed(config: CreateConfig, key: str, kind: type, description: str) -> None:

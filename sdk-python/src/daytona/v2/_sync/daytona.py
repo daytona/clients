@@ -596,6 +596,7 @@ class Daytona:
         create_timeout_seconds: Optional[int] = None,
         network_policy: Optional[NetworkPolicyInput] = _UNSET_NETWORK_POLICY,
         model: Optional[str] = None,
+        ca_certificates: Optional[Sequence[str]] = None,
     ) -> Sandbox:
         """Create a macOS sandbox on a reserved Mac from a macOS image name.
 
@@ -651,6 +652,14 @@ class Daytona:
         cannot be enforced, the API answers ``503``. Change it later with
         :meth:`Sandbox.update_network_policy`.
 
+        ``ca_certificates`` lists CA certificates to trust for TLS in the
+        sandbox, each one PEM-encoded X.509 certificate, at most 4. Processes
+        the sandbox's daemon starts trust them through the usual CA bundle
+        environment variables (``SSL_CERT_FILE``, ``REQUESTS_CA_BUNDLE``,
+        ``NODE_EXTRA_CA_CERTS`` and others), and the platform's egress proxy
+        trusts them for this sandbox's upstream connections; apps that use the
+        macOS system trust store do not. The API validates the certificates.
+
         Find regions and their regional API endpoints with ``daytona region list`` (the CLI);
         discover Mac models and prices with ``mac_models.catalog(region="<region>")``.
         To select a regional API endpoint, set ``DAYTONA_V2_API_URL`` before
@@ -678,6 +687,7 @@ class Daytona:
                     create_timeout_seconds=create_timeout_seconds,
                     network_policy=network_policy,
                     model=model,
+                    ca_certificates=ca_certificates,
                 )
             ),
             self._bridge,

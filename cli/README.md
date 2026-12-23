@@ -583,9 +583,12 @@ A named create also stamps the name as the label `name`, which the SDKs'
 `find_by_name` matches; a `--label name=…` that disagrees with `--name` is a
 usage error, and so is a blank `--name` (omit it for a generated name).
 `sandbox create-macos` checks its sizes (`--cores` at least 4, `--memory` at
-least 4096, `--disk` at least 81920), `--auto-renew` (only with `--reservation
-new`) and its volumes (at most 8, read-write, not with `--persistent`) before
-asking to buy anything.
+least 4096, `--disk` at least 81920), `--auto-renew` and `--model` (only with
+`--reservation new`; `--model` buys that Mac model instead of the cheapest
+that fits) and its volumes (at most 8, read-write, not with `--persistent`)
+before asking to buy anything. `--ca-certificate FILE` (repeatable, at most 4)
+adds a PEM CA certificate that the sandbox's processes and the egress proxy
+trust for TLS.
 
 `sandbox create-macos` with no `--reservation`, or with `--reservation new`,
 may buy a 24-hour Mac reservation billed to your organization, and so may
@@ -1782,7 +1785,7 @@ too. The bodies use the API's request fields:
 |---|---|
 | `sandbox create` | `image`, `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `cpu_arch`, `cpu_type`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `persistent`, `spot`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-from-snapshot` | `snapshot` (the positional argument wins), `name`, `labels`, `ports`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
-| `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `persistent`, `reservation`, `auto_renew`, `model`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
+| `sandbox create-macos` | `image`, `name`, `cores`, `memory_mib`, `disk_mib`, `persistent`, `reservation`, `auto_renew`, `model`, `ca_certificates`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox create-gpu` | `image` (the positional argument wins), `gpu` (default 1, not `null`; `--gpu-count` wins), `gpu_type` (a type name or an array of names; `null` is the platform's default type), `name`, `cpu`, `memory_mib`, `disk_mib`, `cores_max`, `memory_max_mib`, `disk_max_mib`, `user`, `env`, `labels`, `ports`, `volumes`, `secrets`, `network_policy`, `lifecycle_policy`, `region_id`, `wait_seconds`, `create_timeout_seconds`, `idempotency_key` |
 | `sandbox update` | `{"labels": {...}, "lifecycle_policy": {...}}` only: `labels` replaces the label set except the label `name`, which is kept unless the new set names it (then it must equal the sandbox name; `--clear-labels` keeps it too), `lifecycle_policy` takes `timeout_seconds`, `on_timeout`, `idle_expiry_seconds` (`-1` clears), `on_idle_timeout`, `wake_on_request` (boolean). The CLI sends them as two requests (labels first) |
 | `snapshot create` | `name` |

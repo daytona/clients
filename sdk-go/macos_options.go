@@ -71,6 +71,15 @@ type CreateMacOSOptions struct {
 	// ErrBadRequest when the sandbox cannot fit it and ErrNoMacAvailable when
 	// it is unavailable.
 	Model string
+	// CACertificates lists CA certificates to trust for TLS in the sandbox,
+	// each one PEM-encoded X.509 certificate, at most 4. Processes the
+	// sandbox's daemon starts trust them through the usual CA bundle
+	// environment variables (SSL_CERT_FILE, REQUESTS_CA_BUNDLE,
+	// NODE_EXTRA_CA_CERTS and others), and the platform's egress proxy trusts
+	// them for this sandbox's upstream connections; apps that use the macOS
+	// system trust store do not. Nil omits it and an empty slice sends [].
+	// The API validates the certificates.
+	CACertificates []string
 	// NetworkPolicy configures egress policy; nil leaves the policy unspecified.
 	NetworkPolicy *NetworkPolicySpec
 	// ClearNetworkPolicy sends explicit null. It cannot accompany NetworkPolicy.

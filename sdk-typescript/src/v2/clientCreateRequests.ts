@@ -158,6 +158,7 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     reservation: options.reservation,
     auto_renew: options.autoRenew,
     model: options.model,
+    ca_certificates: caCertificates(options.caCertificates),
     lifecycle_policy: lifecyclePolicy,
     wait_seconds: wireWaitSeconds(createWaitSeconds(options.waitSeconds)),
     create_timeout_seconds: createTimeoutSeconds(options.createTimeoutSeconds),
@@ -166,6 +167,17 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
     network_policy: createNetworkPolicyCreateField(options),
   }
   return { path: '/sandboxes/macos', body, metadata: { autoDelete: options.autoDelete ?? false, waitSeconds: createWaitSeconds(options.waitSeconds), image: source, sandboxClass: 'macos', persistent: options.persistent, ...deprecatedResourcesInput(options.resources) } }
+}
+
+// The contract bounds the list (at most 4) and each certificate (at most 16384
+// characters); the API parses and checks the PEM itself.
+function caCertificates(value: readonly string[] | undefined): string[] | undefined {
+  if (value === undefined) return undefined
+  if (!Array.isArray(value) || value.some((item) => typeof item !== 'string')) throw badRequest('caCertificates must be an array of PEM strings')
+  if (value.length > 4) throw badRequest('caCertificates takes at most 4 certificates')
+  // Characters are code points, as the contract's maxLength counts them.
+  if (value.some((item: string) => [...item].length > 16384)) throw badRequest('each of caCertificates must be at most 16384 characters')
+  return [...value]
 }
 
 /** The Linux CPU checks, shared by `create` and `createGpu`. */

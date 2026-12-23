@@ -25,7 +25,7 @@ export const CREATE_KEYS = optionKeys<CreateSandboxOptions>()({
 export const SNAPSHOT_CREATE_KEYS = optionKeys<CreateSandboxFromSnapshotOptions>()(BASE_KEYS)
 export const MACOS_CREATE_KEYS = optionKeys<CreateMacosSandboxOptions>()({
   ...BASE_KEYS, volumes: true, env: true, secrets: true, resources: true, persistent: true,
-  reservation: true, autoRenew: true, model: true, networkPolicy: true,
+  reservation: true, autoRenew: true, model: true, caCertificates: true, networkPolicy: true,
 })
 export const GPU_CREATE_KEYS = optionKeys<CreateGpuSandboxOptions>()({
   ...BASE_KEYS, gpuType: true, gpuCount: true, volumes: true, env: true, resources: true,
@@ -62,7 +62,7 @@ export const LIFECYCLE_POLICY_KEYS = optionKeys<LifecyclePolicyOptions>()({ time
 export const NULL_MEANS_OMITTED: ReadonlySet<string> = new Set([
   'name', 'labels', 'ports', 'lifecyclePolicy', 'region', 'createTimeoutSeconds', 'idempotencyKey',
   'volumes', 'env', 'resources', 'secrets', 'spot', 'user', 'cpuArch', 'cpuType', 'persistent', 'kvm',
-  'reservation', 'autoRenew', 'model', 'idleExpirySeconds', 'buildTimeoutSeconds', 'memory', 'gpuType',
+  'reservation', 'autoRenew', 'model', 'caCertificates', 'idleExpirySeconds', 'buildTimeoutSeconds', 'memory', 'gpuType',
 ])
 
 /**

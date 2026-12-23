@@ -56,6 +56,13 @@ func buildSandboxCreateBody(cmd *cobra.Command, a *app.App, flags sandboxCreateF
 	workload.SetIfChanged(body, cmd.Flags(), "reservation", "reservation", flags.reservation)
 	workload.SetIfChanged(body, cmd.Flags(), "auto-renew", "auto_renew", flags.autoRenew)
 	workload.SetIfChanged(body, cmd.Flags(), "model", "model", flags.macModel)
+	if cmd.Flags().Changed(caCertificateFlag) {
+		certificates, err := readCACertificates(flags.caCertFiles)
+		if err != nil {
+			return nil, err
+		}
+		body.Set("ca_certificates", certificates)
+	}
 	if err := workload.SetKVMapIfChanged(body, cmd.Flags(), "env", "env", "--env", flags.env); err != nil {
 		return nil, err
 	}

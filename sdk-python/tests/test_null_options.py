@@ -40,6 +40,7 @@ _OMITTED = {
     "create_macos": [
         "name", "labels", "ports", "lifecycle_policy", "region", "create_timeout_seconds", "idempotency_key",
         "volumes", "env", "secrets", "resources", "persistent", "reservation", "auto_renew", "model",
+        "ca_certificates",
     ],
 }  # fmt: skip
 

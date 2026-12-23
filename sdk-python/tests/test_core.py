@@ -13589,6 +13589,7 @@ async def test_create_macos_posts_the_create_macos_sandbox_request_body():
         reservation="new",
         auto_renew=False,
         model="m4pro-12c-24g",
+        ca_certificates=("-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n",),
         ports=[PortMapping(port=8080)],
         env={"A": "B"},
         labels={"team": "sdk"},
@@ -13608,6 +13609,7 @@ async def test_create_macos_posts_the_create_macos_sandbox_request_body():
         "reservation": "new",
         "auto_renew": False,
         "model": "m4pro-12c-24g",
+        "ca_certificates": ["-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"],
         "wait_seconds": 60,
         "create_timeout_seconds": 600,
     }
@@ -13832,6 +13834,22 @@ async def test_create_macos_rejects_invalid_requests_before_posting():
         (
             lambda: client.create_macos("base-macos", reservation="new", model=7),  # type: ignore[arg-type]
             "model must be a string",
+        ),
+        (
+            lambda: client.create_macos("base-macos", ca_certificates="-----BEGIN CERTIFICATE-----"),
+            "ca_certificates must be a list of PEM strings",
+        ),
+        (
+            lambda: client.create_macos("base-macos", ca_certificates=[b"pem"]),  # type: ignore[list-item]
+            "ca_certificates must be a list of PEM strings",
+        ),
+        (
+            lambda: client.create_macos("base-macos", ca_certificates=["pem"] * 5),
+            "ca_certificates takes at most 4 certificates",
+        ),
+        (
+            lambda: client.create_macos("base-macos", ca_certificates=["x" * 16385]),
+            "each of ca_certificates must be at most 16384 characters",
         ),
         # Unknown lifecycle fields and unsupported actions are rejected.
         (

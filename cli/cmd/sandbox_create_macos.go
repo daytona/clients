@@ -5,6 +5,8 @@ package cmd
 
 import (
 	"net/http"
+	"os"
+	"unicode/utf8"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/app"
@@ -84,6 +86,29 @@ func checkMacosCreate(req gen.CreateMacosSandboxRequest) error {
 	return nil
 }
 
+const caCertificateFlag = "ca-certificate"
+
+// readCACertificates reads each --ca-certificate file as one PEM certificate,
+// held to the contract's bounds (at most 4, each at most 16384 characters);
+// the API parses and checks the PEM itself.
+func readCACertificates(paths []string) ([]string, error) {
+	if len(paths) > 4 {
+		return nil, cerr.Usage("--ca-certificate takes at most 4 certificates, got %d", len(paths))
+	}
+	certificates := make([]string, 0, len(paths))
+	for _, path := range paths {
+		content, err := os.ReadFile(path)
+		if err != nil {
+			return nil, cerr.Wrap(cerr.ExitUsage, err, "--ca-certificate: read %s: %v", path, err)
+		}
+		if utf8.RuneCount(content) > 16384 {
+			return nil, cerr.Usage("--ca-certificate %s is longer than 16384 characters", path)
+		}
+		certificates = append(certificates, string(content))
+	}
+	return certificates, nil
+}
+
 func macosCreateLifecycleFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
 	f.StringVar(&flags.onLifecycleTTL, "on-lifecycle-timeout", "", "action when --lifecycle-timeout elapses: delete, or stop with --persistent")
 	f.StringVar(&flags.onIdleTimeout, "on-idle-timeout", "", "action when --idle-timeout elapses: delete, or stop with --persistent")
@@ -99,10 +124,12 @@ func macosCreateFlags(f *pflag.FlagSet, flags *sandboxCreateFlags) {
 	f.BoolVar(&flags.persistent, "persistent", false, "keep the disk and machine across stop/start on any Mac of the organization, and memory across pause/resume; delete erases the disk. A reservation end or a Mac failure stops a persistent sandbox that has started and never deletes it, though a Mac failure can lose its most recent writes; an ephemeral sandbox ends with its reservation or a failed Mac.")
 	f.StringVar(&flags.reservation, "reservation", "", "target an existing reservation by ID; new buys the cheapest fitting model; omitted may buy if none fits (confirmation required unless --yes)")
 	f.BoolVar(&flags.autoRenew, "auto-renew", false, autoRenewUsage+"; only with --reservation new")
+	f.StringArrayVar(&flags.caCertFiles, caCertificateFlag, nil, "PEM file of a CA certificate the sandbox's processes and egress proxy trust for TLS (repeatable, at most 4; apps that use the macOS system trust store do not trust it)")
 	f.StringVar(&flags.macModel, "model", "", "Mac model to buy, from mac-model list; only with --reservation new (default: the cheapest available model that fits)")
 	flagPlaceholder(f, "cores", "N")
 	flagPlaceholder(f, "memory", "MIB")
 	flagPlaceholder(f, "disk", "MIB")
 	flagPlaceholder(f, "reservation", "ID|new")
 	flagPlaceholder(f, "model", "MODEL")
+	flagPlaceholder(f, caCertificateFlag, "FILE")
 }

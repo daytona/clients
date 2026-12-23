@@ -5,6 +5,9 @@ package cmd
 
 import (
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/daytona/clients/cli/internal/cerr"
@@ -44,6 +47,39 @@ func TestSandboxCreateMacos_modelNeedsReservationNew(t *testing.T) {
 		_, _, err := runCLI(t, append([]string{"sandbox", "create-macos", "--yes", "--image", "base-macos", "--no-wait"}, args...), nil)
 		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", args)
 		require.Equal(t, "error: --model (model) applies only with --reservation new\n", stderrOf(err), "%v", args)
+	}
+}
+
+func TestSandboxCreateMacos_caCertificateFiles(t *testing.T) {
+	dir := t.TempDir()
+	pem := "-----BEGIN CERTIFICATE-----\nAA==\n-----END CERTIFICATE-----\n"
+	first, second := filepath.Join(dir, "a.pem"), filepath.Join(dir, "b.pem")
+	require.NoError(t, os.WriteFile(first, []byte(pem), 0o600))
+	require.NoError(t, os.WriteFile(second, []byte(pem), 0o600))
+	_, _, err := runCLI(t, []string{"sandbox", "create-macos", "--image", "base-macos", "--reservation", "region-a:res-1", "--no-wait",
+		"--ca-certificate", first, "--ca-certificate", second}, []expectedRequest{{
+		method: http.MethodPost, path: "/sandboxes/macos", status: 202,
+		bodyJSON: `{"image":"base-macos","reservation":"region-a:res-1","ca_certificates":["` + strings.ReplaceAll(pem, "\n", `\n`) + `","` + strings.ReplaceAll(pem, "\n", `\n`) + `"]}`,
+		response: proxyCreateResponse,
+	}, {
+		method: http.MethodGet, path: "/sandboxes/11111111-1111-1111-1111-111111111111", status: 200,
+		response: sandboxDetailFixture("11111111-1111-1111-1111-111111111111", "macos", "pending"),
+	}})
+	require.NoError(t, err)
+
+	long := filepath.Join(dir, "long.pem")
+	require.NoError(t, os.WriteFile(long, []byte(strings.Repeat("x", 16385)), 0o600))
+	for _, tc := range []struct {
+		args    []string
+		message string
+	}{
+		{[]string{"--ca-certificate", filepath.Join(dir, "missing.pem")}, "--ca-certificate: read"},
+		{[]string{"--ca-certificate", long}, "is longer than 16384 characters"},
+		{[]string{"--ca-certificate", first, "--ca-certificate", first, "--ca-certificate", first, "--ca-certificate", first, "--ca-certificate", first}, "takes at most 4 certificates"},
+	} {
+		_, _, err = runCLI(t, append([]string{"sandbox", "create-macos", "--image", "base-macos", "--reservation", "region-a:res-1", "--no-wait"}, tc.args...), nil)
+		require.Equal(t, cerr.ExitUsage, cerr.ExitCode(err), "%v", tc.args)
+		require.ErrorContains(t, err, tc.message)
 	}
 }
 

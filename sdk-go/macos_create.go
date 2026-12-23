@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"context"
+	"slices"
 	"unicode/utf8"
 )
 
@@ -39,6 +40,9 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 	if !utf8.ValidString(options.Model) {
 		return nil, badRequest("Model must be valid UTF-8")
 	}
+	if err := checkCACertificates(options.CACertificates); err != nil {
+		return nil, err
+	}
 	prepared, err := prepareCreateCommon(CreateFromSnapshotOptions{
 		Name: options.Name, Labels: options.Labels, Ports: options.Ports,
 		LifecyclePolicy: options.LifecyclePolicy, Region: options.Region,
@@ -69,5 +73,26 @@ func (c *Client) CreateMacOS(ctx context.Context, image string, opts *CreateMacO
 	prepared.body.AutoRenew = clonePointer(options.AutoRenew)
 	prepared.body.Reservation = options.Reservation
 	prepared.body.Model = options.Model
+	if options.CACertificates != nil {
+		certificates := slices.Clone(options.CACertificates)
+		prepared.body.CACertificates = &certificates
+	}
 	return c.submitCreate(ctx, prepared)
+}
+
+// checkCACertificates holds the list to the contract's bounds (at most 4
+// certificates of at most 16384 characters); the API parses the PEM itself.
+func checkCACertificates(certificates []string) error {
+	if len(certificates) > 4 {
+		return badRequest("CACertificates takes at most 4 certificates")
+	}
+	for _, certificate := range certificates {
+		if !utf8.ValidString(certificate) {
+			return badRequest("CACertificates must be valid UTF-8")
+		}
+		if utf8.RuneCountInString(certificate) > 16384 {
+			return badRequest("each of CACertificates must be at most 16384 characters")
+		}
+	}
+	return nil
 }
