@@ -5,12 +5,15 @@ package toolbox
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
 	"github.com/daytona/clients/cli/internal/cerr"
@@ -93,7 +96,7 @@ func finishPagedLogEncoded(t *testing.T, log *pagedLog, encoding string) (string
 	t.Cleanup(srv.Close)
 	reason := tbgen.ReasonExited
 	stdout := &bytes.Buffer{}
-	_, err := newToolboxClient(srv).finishProcessLogs(t.Context(), "proc", "", encoding, stdout, &bytes.Buffer{}, tbgen.ExitResult{Reason: &reason}, 0)
+	_, err := newToolboxClient(srv).finishProcessLogs(t.Context(), "proc", "", encoding, stdout, &bytes.Buffer{}, tbgen.ExitResult{Reason: &reason}, 0, true)
 	return stdout.String(), err
 }
 
@@ -243,4 +246,138 @@ func TestStreamProcess_pagesInsteadOfResumingTheStreamOfAProcessThatHadEnded(t *
 	require.Equal(t, 1, follows)
 	require.Equal(t, 2, pages)
 	require.Equal(t, "xyy", stdout.String())
+}
+
+// streamProcessServer answers the create with a process still running, every
+// follow with follow, and page reads with pages, and counts the follows.
+func streamProcessServer(t *testing.T, follow func(w http.ResponseWriter, r *http.Request, cursor string), pages *pagedLog) (*httptest.Server, *atomic.Int32) {
+	t.Helper()
+	var follows atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/processes":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"id":"proc","state":"running","kind":"exec","stdin":"closed","cwd":"/","keepLogs":"on_exit_ttl","truncatedHead":false,"createdAt":"2026-09-13T00:00:00Z","logs":{"frames":[],"nextCursor":"c0","truncatedHead":false,"eof":false}}`))
+		case r.URL.Path == "/processes/proc/logs" && r.URL.Query().Get("follow") == "true":
+			if follows.Add(1) > 50 {
+				// Still resuming: fail the run instead of hanging the test.
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.Header().Set("Content-Type", "text/event-stream")
+			follow(w, r, r.URL.Query().Get("cursor"))
+		case r.URL.Path == "/processes/proc/logs":
+			pages.ServeHTTP(w, r)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &follows
+}
+
+const sseExited = "event: state\ndata: {\"cursor\":\"s\",\"state\":\"terminal\",\"reason\":\"exited\",\"exitCode\":0}\n\n"
+
+func sseFrame(cursor, base64Data string) string {
+	return "event: log\nid: " + cursor + "\ndata: {\"cursor\":\"" + cursor + "\",\"channel\":\"stdout\",\"data\":\"" + base64Data + "\",\"timestamp\":1}\n\n"
+}
+
+func TestStreamProcess_pagesInsteadOfResumingAStreamThatReportedTheEnd(t *testing.T) {
+	for _, entry := range []struct {
+		name string
+		next func(string) string
+	}{{"new cursor on every resume", newCursorEveryPage}, {"resumes cycle", cycleCursors("c1", "c2")}} {
+		t.Run(entry.name, func(t *testing.T) {
+			// Given: a process still running at create; its stream reports the
+			// end, sends one frame and drops without eof; the pages after it cycle.
+			pages := &pagedLog{t: t, next: cycleCursors("p1", "p2"), data: "eQ=="}
+			srv, follows := streamProcessServer(t, func(w http.ResponseWriter, _ *http.Request, cursor string) {
+				_, _ = w.Write([]byte(sseExited + sseFrame(entry.next(cursor), "eA==")))
+				w.(http.Flusher).Flush()
+				panic(http.ErrAbortHandler)
+			}, pages)
+			stdout := &bytes.Buffer{}
+			// When
+			result, err := newToolboxClient(srv).StreamProcess(t.Context(), StreamProcessOptions{
+				Request: tbgen.CreateProcessRequest{Argv: &[]string{"true"}}, Stdout: stdout, Stderr: &bytes.Buffer{}, LogEncoding: "base64",
+			})
+			// Then: one follow, then the paged read, which ends where its cursors repeat.
+			require.NoError(t, err)
+			require.Equal(t, tbgen.ReasonExited, *result.Exit.Reason)
+			require.Equal(t, int32(1), follows.Load())
+			require.Len(t, pages.cursors(), 3)
+			require.Equal(t, "xyyy", stdout.String())
+		})
+	}
+}
+
+func TestStreamProcess_closesAStreamStillOpenAfterTheEnd(t *testing.T) {
+	for name, beat := range map[string]string{"heartbeats": ": heartbeat\n\n", "frames": sseFrame("c9", "eg==")} {
+		t.Run(name, func(t *testing.T) {
+			// Given: a stream that reports the end and stays open, sending beat
+			// every 10 ms, and a grace of 100 ms.
+			oldGrace := processFollowAfterEndGrace
+			processFollowAfterEndGrace = 100 * time.Millisecond
+			t.Cleanup(func() { processFollowAfterEndGrace = oldGrace })
+			pages := &pagedLog{t: t, next: cycleCursors("p1"), data: "eQ=="}
+			srv, follows := streamProcessServer(t, func(w http.ResponseWriter, r *http.Request, _ string) {
+				_, _ = w.Write([]byte(sseExited + sseFrame("c1", "eA==")))
+				w.(http.Flusher).Flush()
+				ticker := time.NewTicker(10 * time.Millisecond)
+				defer ticker.Stop()
+				for {
+					select {
+					case <-r.Context().Done():
+						return
+					case <-ticker.C:
+					}
+					if _, err := w.Write([]byte(beat)); err != nil {
+						return
+					}
+					w.(http.Flusher).Flush()
+				}
+			}, pages)
+			ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+			defer cancel()
+			// When
+			result, err := newToolboxClient(srv).StreamProcess(ctx, StreamProcessOptions{
+				Request: tbgen.CreateProcessRequest{Argv: &[]string{"true"}}, Stdout: &bytes.Buffer{}, Stderr: &bytes.Buffer{}, LogEncoding: "base64",
+			})
+			// Then: the stream is closed after the grace and the rest is read by pages.
+			require.NoError(t, err)
+			require.Equal(t, tbgen.ReasonExited, *result.Exit.Reason)
+			require.Equal(t, int32(1), follows.Load())
+			require.NotEmpty(t, pages.cursors())
+		})
+	}
+}
+
+func TestStreamProcess_aTransferHasNoByteCeiling(t *testing.T) {
+	for _, transfer := range []bool{true, false} {
+		t.Run("transfer="+strconv.FormatBool(transfer), func(t *testing.T) {
+			// Given: a 4-byte ceiling; the stream reports the end and drops; the
+			// pages after it carry 2 decoded bytes each, 6 in all.
+			setProcessLogCeiling(t, 4096, 4)
+			pages := &pagedLog{t: t, next: cycleCursors("p1", "p2"), data: "ZXg="}
+			srv, _ := streamProcessServer(t, func(w http.ResponseWriter, _ *http.Request, _ string) {
+				_, _ = w.Write([]byte(sseExited))
+				w.(http.Flusher).Flush()
+				panic(http.ErrAbortHandler)
+			}, pages)
+			stdout := &bytes.Buffer{}
+			// When
+			_, err := newToolboxClient(srv).StreamProcess(t.Context(), StreamProcessOptions{
+				Request: tbgen.CreateProcessRequest{Argv: &[]string{"tar", "-cf", "-", "."}}, Stdout: stdout, Stderr: &bytes.Buffer{},
+				LogEncoding: "base64", Transfer: transfer,
+			})
+			// Then: a transfer is written whole; a log stops at the ceiling.
+			if transfer {
+				require.NoError(t, err)
+				require.Equal(t, "exexex", stdout.String())
+				return
+			}
+			require.ErrorIs(t, err, ErrProcessLogTooLong)
+			require.Equal(t, "exex", stdout.String())
+		})
+	}
 }

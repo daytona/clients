@@ -307,7 +307,7 @@ func TestWithProcessHint_whenTheLogPassedItsCeiling(t *testing.T) {
 		{
 			"a cursor that is not one plain word",
 			&toolboxclient.ProcessLogTooLongError{ProcessID: "proc", Cursor: "c1\nhint: it's $(x)", Encoding: "text"},
-			"read the rest a page at a time with `daytona sandbox process logs sbx proc --cursor 'c1 hint: it'\\''s $(x)'`",
+			"read the rest a page at a time with `daytona sandbox process logs sbx proc --cursor 'c1 hint: it'\\''s $(x)'` (values quoted for a POSIX shell)",
 		},
 	} {
 		t.Run(entry.name, func(t *testing.T) {

@@ -13,6 +13,8 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	tbgen "github.com/daytona/clients/cli/gen/toolbox"
@@ -32,6 +34,10 @@ type StreamProcessOptions struct {
 	Stderr      io.Writer
 	Stdin       io.Reader
 	LogEncoding string
+	// Transfer marks output that is a byte stream, such as an archive, not a
+	// log: the paged read after the stream drops has no byte ceiling (its
+	// page ceiling and its stop on a repeated cursor stay).
+	Transfer bool
 }
 
 type ProcessResult struct {
@@ -105,7 +111,7 @@ func (c *Client) StreamProcess(ctx context.Context, opts StreamProcessOptions) (
 		}
 	}
 	if result.Reason == nil || !eof {
-		pagedResult, err := c.finishProcessLogs(ctx, process.Id, cursor, encoding, opts.Stdout, opts.Stderr, result, opts.Timeout)
+		pagedResult, err := c.finishProcessLogs(ctx, process.Id, cursor, encoding, opts.Stdout, opts.Stderr, result, opts.Timeout, !opts.Transfer)
 		if err != nil {
 			return created, err
 		}
@@ -184,19 +190,51 @@ var (
 
 // followResuming follows the process log until eof, resuming from the last
 // cursor when the stream drops (followDropped) after a backoff (or the
-// server's retry hint when longer), at most
-// processFollowResumes times in a row without progress. When the process
-// had already ended (ended) a drop is not resumed: it is returned, and the
-// caller reads the rest by pages, a walk that ends on a repeated cursor and
-// has a ceiling. (A stream that ends after the terminal state event without
-// eof returns no error, and the caller pages from there too.) Every other
-// error, a failed write of the output included, returns at once.
+// server's retry hint when longer), at most processFollowResumes times in a
+// row without progress. Every other error, a failed write of the output
+// included, returns at once.
+//
+// Once the process is known to have ended (ended: the create said so; or a
+// state event on the stream) a drop is not resumed, and a stream still open
+// processFollowAfterEndGrace later is closed: either returns the result known
+// so far with eof false and no error, so the caller reads the rest by pages,
+// a walk that ends on a repeated cursor and has a ceiling.
 func (c *Client) followResuming(ctx context.Context, processID, cursor, encoding string, ended bool, stdout, stderr io.Writer) (tbgen.ExitResult, string, bool, error) {
+	followCtx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	var ending atomic.Pointer[tbgen.ExitResult]
+	var grace *time.Timer
+	var graceOnce sync.Once
+	markEnded := func(result tbgen.ExitResult) {
+		ending.CompareAndSwap(nil, &result)
+		graceOnce.Do(func() {
+			grace = time.AfterFunc(processFollowAfterEndGrace, func() { cancel(errProcessFollowAfterEndGrace) })
+		})
+	}
+	defer func() {
+		if grace != nil {
+			grace.Stop()
+		}
+	}()
+	if ended {
+		markEnded(tbgen.ExitResult{})
+	}
 	failures := 0
 	pause := processFollowBackoff
 	for {
-		result, next, eof, err := c.FollowProcessLogs(ctx, processID, cursor, encoding, 0, stdout, stderr)
-		if err == nil || ctx.Err() != nil || !followDropped(err) || ended {
+		result, next, eof, err := c.followProcessLogs(followCtx, followProcessLogsOptions{
+			processID: processID, cursor: cursor, encoding: encoding, onWarning: c.OnLogWarning,
+			onFrame: func(frame api.Raw[tbgen.LogFrameDto]) error {
+				return WriteLogFrames([]tbgen.LogFrameDto{frame.V}, encoding, stdout, stderr)
+			},
+			onEnd: markEnded,
+		})
+		known := ending.Load()
+		if ctx.Err() == nil && known != nil && (errors.Is(context.Cause(followCtx), errProcessFollowAfterEndGrace) ||
+			(err != nil && followDropped(err))) {
+			return *known, next, false, nil
+		}
+		if err == nil || ctx.Err() != nil || !followDropped(err) {
 			return result, next, eof, err
 		}
 		if next != cursor {
@@ -222,6 +260,13 @@ func (c *Client) followResuming(ctx context.Context, processID, cursor, encoding
 		pause = min(pause*2, processFollowMaxBackoff)
 	}
 }
+
+// processFollowAfterEndGrace is how long a follow may stay open once the
+// process is known to have ended; a healthy stream sends its last frames and
+// eof well within it. A variable so tests can shorten it.
+var processFollowAfterEndGrace = 10 * time.Second
+
+var errProcessFollowAfterEndGrace = errors.New("process log follow outlasted its grace after the process ended")
 
 // followDropped reports whether a follow stream failed in transit rather
 // than with an answer: no response, a body cut or reset before eof, HTTP 429
@@ -286,8 +331,10 @@ func frameDataBytes(data, encoding string) int {
 }
 
 // finishProcessLogs writes the log after cursor a page at a time. It ends at
-// the log's end, an empty page, or a next cursor it already read from.
-func (c *Client) finishProcessLogs(ctx context.Context, processID, cursor, encoding string, stdout, stderr io.Writer, result tbgen.ExitResult, timeout time.Duration) (tbgen.ExitResult, error) {
+// the log's end, an empty page, or a next cursor it already read from, and
+// stops at processLogMaxPages pages and (with byteCeiling) processLogMaxBytes
+// of output.
+func (c *Client) finishProcessLogs(ctx context.Context, processID, cursor, encoding string, stdout, stderr io.Writer, result tbgen.ExitResult, timeout time.Duration, byteCeiling bool) (tbgen.ExitResult, error) {
 	if result.Reason == nil {
 		waitResult, err := c.WaitProcess(ctx, processID, timeout)
 		if err != nil {
@@ -313,7 +360,7 @@ func (c *Client) finishProcessLogs(ctx context.Context, processID, cursor, encod
 		for _, frame := range page.V.Frames {
 			dataBytes += frameDataBytes(frame.Data, encoding)
 		}
-		if dataBytes > processLogMaxBytes {
+		if byteCeiling && dataBytes > processLogMaxBytes {
 			return tbgen.ExitResult{}, &ProcessLogTooLongError{ProcessID: processID, Cursor: cursor, Encoding: encoding}
 		}
 		if err := WriteLogFrames(page.V.Frames, encoding, stdout, stderr); err != nil {

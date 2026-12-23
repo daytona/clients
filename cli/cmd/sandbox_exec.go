@@ -224,33 +224,45 @@ func withProcessHint(err error, sandboxID, processID string) error {
 }
 
 // processLogResumeHint is the command that reads a log on from where a
-// paged read stopped at its ceiling.
+// paged read stopped at its ceiling. A value that is not one plain word is
+// single-quoted for a POSIX shell, and the hint says so.
 func processLogResumeHint(sandboxID string, tooLong *toolboxclient.ProcessLogTooLongError) string {
-	command := "daytona sandbox process logs " + hintWord(sandboxID) + " " + hintWord(tooLong.ProcessID)
+	quoted := false
+	word := func(value string) string {
+		w, q := hintWord(value)
+		quoted = quoted || q
+		return w
+	}
+	command := "daytona sandbox process logs " + word(sandboxID) + " " + word(tooLong.ProcessID)
 	if tooLong.Cursor != "" {
-		command += " --cursor " + hintWord(tooLong.Cursor)
+		command += " --cursor " + word(tooLong.Cursor)
 	}
 	if tooLong.Encoding != "" && tooLong.Encoding != "text" {
-		command += " --encoding " + hintWord(tooLong.Encoding)
+		command += " --encoding " + word(tooLong.Encoding)
 	}
-	return "read the rest a page at a time with `" + command + "`"
+	hint := "read the rest a page at a time with `" + command + "`"
+	if quoted {
+		hint += " (values quoted for a POSIX shell)"
+	}
+	return hint
 }
 
-// hintWord is a value as one shell word on one line: single-quoted unless it
-// holds only characters no shell treats specially.
-func hintWord(value string) string {
+// hintWord is a value as one shell word on one line, and whether it needed
+// quoting: it is single-quoted (POSIX) unless it holds only characters that
+// POSIX shells, cmd.exe and PowerShell all take literally inside a word.
+func hintWord(value string) (string, bool) {
 	value = output.SanitizeLine(value)
 	safe := value != ""
 	for _, r := range value {
-		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_.=+/:@%", r)) {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("-_.=/:", r)) {
 			safe = false
 			break
 		}
 	}
 	if safe {
-		return value
+		return value, false
 	}
-	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'"
+	return "'" + strings.ReplaceAll(value, "'", `'\''`) + "'", true
 }
 
 func timeoutForDeadline(ctx context.Context, timeout time.Duration, err error) error {
