@@ -1825,7 +1825,7 @@ TypeScript tool).
   another caller started meanwhile ends the wait at its target); a confirming read at
   the report's status and exact version that omits the start's fields keeps
   the report's. Batch-wait items carry `version`, `start_pending`,
-  `start_timeout_at` and `last_error` (rlp#8363; version 0 on an overlay
+  `start_timeout_at` and `last_error` (version 0 on an overlay
   mismatch), so a fenced waiter is batched like any other (events off, a
   refused or failing socket, the final check, confirming reads), in rounds
   that are never held (a `wait=running` hold need not answer the sandbox's
