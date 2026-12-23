@@ -3948,9 +3948,10 @@ def _still_waiting(sandbox_id: str) -> DaytonaError:
 
 def _accepted_version(payload: TransportPayload) -> Optional[int]:
     """The sandbox's version an accepted lifecycle request answered with
-    (``None`` when absent or not a version)."""
+    (``None`` when absent or not a version). Version 0 is unversioned, as on
+    a batch-wait item: it orders nothing, so the wake is not fenced."""
     version = payload.get("version") if isinstance(payload, dict) else None
-    return version if isinstance(version, int) and not isinstance(version, bool) and version >= 0 else None
+    return version if isinstance(version, int) and not isinstance(version, bool) and version > 0 else None
 
 
 def _wake_accepted(payload: TransportPayload) -> _WakeAccepted:

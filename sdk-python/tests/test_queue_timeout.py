@@ -383,6 +383,31 @@ def test_a_confirming_read_marks_the_fields_it_took_from_the_report() -> None:
     assert later.wake_from_report is False
 
 
+@pytest.mark.parametrize("verb", ["start", "resume"])
+async def test_a_wake_answered_at_version_0_is_not_fenced(verb: str) -> None:
+    # Version 0 orders nothing (as on a batch-wait item): the wait is the
+    # unfenced one, and the handle records no wake version.
+    api = _Api({"id": "sbx", "status": "assigned", "version": 0, "start_pending": True})
+    hub = _ScriptedHub(_frame("running", 3))
+    sandbox = _sandbox(api, hub, state="paused" if verb == "resume" else "stopped")
+
+    await getattr(sandbox, verb)(timeout=30)
+
+    assert sandbox.state == "started"
+    assert hub.predicates[0].wake_version is None
+    assert (sandbox._wake_version, sandbox._wakes) == (None, 0)
+
+
+async def test_a_stop_answered_at_version_0_orders_nothing() -> None:
+    hub = _StopThenWakeHub(_frame("stopped", 1))
+    hub.release.set()
+    sandbox = _sandbox(_StopThenWakeApi(0), hub, state="started")
+
+    await sandbox.stop(timeout=30)
+
+    assert sandbox._stop_version is None
+
+
 async def test_a_restart_whose_start_timed_out_raises_queue_timeout() -> None:
     api = _Api({"id": "sbx", "status": "stopping", "version": 20, "start_pending": True})
     hub = _ScriptedHub(_frame("running", 19), _frame("stopped", 25, cause="start_timed_out", **_TIMED_OUT))
