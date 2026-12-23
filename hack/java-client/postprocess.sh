@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Sets custom User-Agent in generated Java API clients using the project version.
+# Sets custom User-Agent in generated Java API clients using the project version,
+# and turns redirects off in the OkHttp client they build (no-redirects.sh).
 # Usage: postprocess.sh <project-root> <client-name>
 
 if [ $# -lt 2 ]; then
@@ -20,5 +21,7 @@ fi
 
 VERSION=$(grep "^version" "$PROJECT_ROOT/build.gradle" | sed "s/version = '//" | sed "s/'//")
 sed -i "s|setUserAgent(\"OpenAPI-Generator/[^\"]*\")|setUserAgent(\"${CLIENT_NAME}/${VERSION}\")|" "$API_CLIENT"
+
+bash "$(dirname "${BASH_SOURCE[0]}")/no-redirects.sh" "$API_CLIENT"
 
 echo "Postprocessed Java client at $PROJECT_ROOT (User-Agent: ${CLIENT_NAME}/${VERSION})"

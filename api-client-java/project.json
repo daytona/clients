@@ -8,7 +8,7 @@
     "generate:api-client": {
       "executor": "nx:run-commands",
       "cache": true,
-      "inputs": ["apiClient", "{workspaceRoot}/hack/java-client/postprocess.sh"],
+      "inputs": ["apiClient", "{workspaceRoot}/hack/java-client/postprocess.sh", "{workspaceRoot}/hack/java-client/no-redirects.sh"],
       "outputs": ["{projectRoot}/src"],
       "options": {
         "commands": [
