@@ -682,7 +682,8 @@ export interface CreateRequestBaseOptions {
   /**
    * How long, in seconds, the platform keeps trying to place and boot the
    * sandbox before it fails the create: `-1` for the deployment's maximum.
-   * Omitted, the server's default applies: one day (86400). An accepted
+   * Omitted, the server's default applies: the organization's default queue
+   * timeout when one is set, otherwise one day (86400). An accepted
    * create may wait queued for capacity (a `queued` status is normal); there
    * is no queue position or estimate. A short value (for example 10 to 30) is
    * the fail-fast choice for a caller that tries another region next.

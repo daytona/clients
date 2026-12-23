@@ -262,7 +262,8 @@ export class Daytona {
    *
    * An accepted create may wait queued for capacity (a `queued` status is
    * normal; no queue position or estimate is exposed) for up to
-   * `createTimeoutSeconds` (server default one day). A create never placed in
+   * `createTimeoutSeconds` (server default: the organization's default queue
+   * timeout when one is set, otherwise one day). A create never placed in
    * time throws `QueueTimeoutError` (a `SandboxTerminalStateError` with
    * `reason: 'queue_timed_out'`), also with `waitSeconds: 0` once the response
    * or an idempotent replay reports it; one placed but not booted in time

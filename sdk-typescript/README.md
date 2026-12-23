@@ -2535,7 +2535,8 @@ capacity until its queue deadline and was not placed; `timeoutAt` is that
 deadline (RFC 3339) when known, and `operation` names the call:
 
 - `create` (any `create*()`): the create was never placed before its
-  `createTimeoutSeconds` (server default one day). The sandbox stays readable
+  `createTimeoutSeconds` (server default: the organization's default queue
+  timeout when one is set, otherwise one day). The sandbox stays readable
   as `error` (`rawState` `failed`, `reason` `queue_timed_out`) until you
   delete it. A retry with the same idempotency key within one hour returns
   the same failed sandbox and throws again: retry with a new key (in another
