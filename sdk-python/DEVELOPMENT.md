@@ -316,7 +316,8 @@ Reads in `_wait_for_state`:
   the API's 12,288-byte query limit, a sandbox charged once whatever the
   number of its waits: `_slot_cost`). A fenced wake (`wake_version`) gets a
   slot of its own instead (the key's last member), read with an unheld
-  `GET /sandboxes/{id}` on the same pacing, events off included. Events off
+  `GET /sandboxes/{id}` on the same pacing, events off included; its
+  answer is a full read (`full_read`), which the handle takes whole. Events off
   and a mint refused with 404 or 501 `WORKLOAD_PLANE_ELSEWHERE`
   (`permanent_fallback`) read for as long as the waits last, since no socket
   comes; the other cases read until a socket decides again. A socket that
@@ -366,7 +367,8 @@ Reads in `_wait_for_state`:
   `read_after_target=self._is_macos`, checked when the report arrives, for
   the boot mode and the reservation. It happens while budget remains and
   only for `started` (not for a fork that ends `paused` or `stopped`, nor
-  `destroyed`). A failed read is suppressed and the observed
+  `destroyed`), and not when a plain read (`full_read`) resolved the wait,
+  since it already carries them. A failed read is suppressed and the observed
   success stands, unless the client was closed or the call cancelled; a successful one decides (a target returns, `destroyed` /
   `error` raise, `destroying` raises unless the wait targets `destroyed`, any
   other state polls on under the same deadline).

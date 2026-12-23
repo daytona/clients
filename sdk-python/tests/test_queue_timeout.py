@@ -764,3 +764,58 @@ async def test_fenced_wakes_with_events_off_never_hold_a_read(verb: str) -> None
     assert gets
     assert all(spec.path == "/sandboxes/sbx" for spec in gets)
     assert all(not spec.params for spec in gets)
+
+
+async def test_a_plain_read_that_ends_a_fenced_wake_clears_its_deadline() -> None:
+    # Given a start that waited in the queue with a deadline.
+    hub = _events_off_hub()
+    api = _Api(
+        {"id": "sbx", "status": "assigned", "version": 11, "start_pending": True, "start_timeout_at": _DEADLINE},
+        reads=[_detail("running", version=12, start_pending=False)],
+    )
+    sandbox = _sandbox(api, hub)
+    try:
+        await sandbox.start(timeout=30)
+    finally:
+        await hub._close_hub()
+
+    # Then the plain read that ended it is the whole sandbox: nothing is pending.
+    assert (sandbox.state, sandbox.start_pending, sandbox.start_timeout_at) == ("started", False, None)
+
+
+async def test_a_plain_read_that_times_a_fenced_wake_out_clears_its_deadline() -> None:
+    hub = _events_off_hub()
+    api = _Api(
+        {"id": "sbx", "status": "assigned", "version": 11, "start_pending": True, "start_timeout_at": _DEADLINE},
+        reads=[_detail("stopped", version=12, start_pending=False, last_error="QUEUE_TIMEOUT")],
+    )
+    sandbox = _sandbox(api, hub)
+    try:
+        with pytest.raises(QueueTimeoutError):
+            await sandbox.start(timeout=30)
+    finally:
+        await hub._close_hub()
+
+    assert (sandbox.start_pending, sandbox.start_timeout_at, sandbox.raw_last_error) == (
+        False,
+        None,
+        "QUEUE_TIMEOUT",
+    )
+
+
+async def test_a_macos_start_a_plain_read_ended_reads_it_only_once() -> None:
+    # The plain read that resolved the wait already carries the boot mode and reservation.
+    hub = _events_off_hub()
+    api = _Api(
+        {"id": "sbx", "status": "stopped", "version": 11, "start_pending": True},
+        reads=[_detail("running", version=12, start_pending=False, **{"class": "macos"})],
+    )
+    sandbox = _sandbox(api, hub)
+    sandbox._update(sandbox_class="macos")
+    try:
+        await sandbox.start(timeout=30)
+    finally:
+        await hub._close_hub()
+
+    assert sandbox.state == "started"
+    assert len(_gets(api)) == 1

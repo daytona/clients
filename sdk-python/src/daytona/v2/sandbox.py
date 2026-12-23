@@ -1483,20 +1483,20 @@ class AsyncSandbox:
                 else:
                     full_read = self._adopt_batch_item(outcome.detail) or full_read
                 last_read = (self.state, self.raw_state or "", self.error)
-                return
-            # A frame without a status leaves the wire status unknown (None,
-            # never ""). Its error message is taken verbatim: none means the
-            # sandbox has none, so it clears the handle's.
-            self._update(state=outcome.state, raw_state=outcome.raw_state or None, error=outcome.reason)
-            if outcome.version is not None:
-                self._update(version=outcome.version)
-            if outcome.start_pending is not None or outcome.last_error is not None:
-                # A frame that carries the start's fields says both: an absent
-                # one is false (pending) or none (last error).
-                self._update(start_pending=bool(outcome.start_pending), raw_last_error=outcome.last_error)
-            elif outcome.state == "started":
-                # A running sandbox has no pending start, whether or not the frame says so.
-                self._update(start_pending=False)
+            else:
+                # A frame without a status leaves the wire status unknown (None,
+                # never ""). Its error message is taken verbatim: none means the
+                # sandbox has none, so it clears the handle's.
+                self._update(state=outcome.state, raw_state=outcome.raw_state or None, error=outcome.reason)
+                if outcome.version is not None:
+                    self._update(version=outcome.version)
+                if outcome.start_pending is not None or outcome.last_error is not None:
+                    # A frame that carries the start's fields says both: an absent
+                    # one is false (pending) or none (last error).
+                    self._update(start_pending=bool(outcome.start_pending), raw_last_error=outcome.last_error)
+                elif outcome.state == "started":
+                    # A running sandbox has no pending start, whether or not the frame says so.
+                    self._update(start_pending=False)
             if self._info.start_pending is False:
                 self._update(start_timeout_at=None)
 
@@ -1557,10 +1557,11 @@ class AsyncSandbox:
         # changes the boot mode and the reservation, which neither carries:
         # those waits fill them in with one read within the same budget, only
         # when they end ``started`` (a fork that ends ``paused`` or
-        # ``stopped``, or a ``destroyed`` sandbox, has nothing new to fill in). The
-        # target was observed, so neither a spent budget nor a failed read
+        # ``stopped``, or a ``destroyed`` sandbox, has nothing new to fill in). A
+        # plain read that resolved the wait (``full_read``) already carries them.
+        # The target was observed, so neither a spent budget nor a failed read
         # turns that success into an error.
-        if resolved.state != "started" or not read_after_target():
+        if resolved.state != "started" or resolved.full_read or not read_after_target():
             return
         remaining = None if deadline is None else deadline - _clock.monotonic()
         if remaining is not None and remaining <= 0:

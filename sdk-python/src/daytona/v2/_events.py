@@ -625,7 +625,8 @@ class WaitOutcome:
     reason: Optional[str] = None
     # The sandbox as a read returned it (unlike a frame, which carries only
     # the state and the error message): a batched read's item, or with
-    # ``full_read`` the plain read that confirmed a terminal report.
+    # ``full_read`` a plain read (one that confirmed a terminal report, or a
+    # fenced wake's read).
     detail: Optional[Dict[str, JsonValue]] = None
     full_read: bool = False
     # What a fenced wake judges besides the state (:func:`_evaluate`): the
@@ -2267,7 +2268,8 @@ class WaitHub:
                 if slot.statuses.get(waiter.sandbox_id) != raw:
                     changed = True
                 slot.statuses[waiter.sandbox_id] = raw
-                self._observe_read(waiter, detail)
+                # A plain read is the whole sandbox, as a handle takes it.
+                self._observe_read(waiter, detail, full_read=slot.key[3])
             slot.interval = (
                 self._batch_min_interval_s if changed else min(slot.interval * 2, self._batch_max_interval_s)
             )
@@ -2459,8 +2461,8 @@ class WaitHub:
                 continue
         return found, partial, refused
 
-    def _observe_read(self, waiter: _Waiter, detail: JsonObject) -> None:
-        outcome = _read_outcome(detail)
+    def _observe_read(self, waiter: _Waiter, detail: JsonObject, *, full_read: bool = False) -> None:
+        outcome = _read_outcome(detail, full_read=full_read)
         raw = outcome.raw_state
         waiter.last_raw = raw
         if not self._observe(waiter, outcome):
