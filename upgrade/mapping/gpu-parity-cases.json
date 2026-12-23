@@ -8,6 +8,12 @@
       "expect": [{ "create": "gpu", "type": "h100", "count": "2", "notes": [] }]
     },
     {
+      "name": "a hyphenated type both versions name, as a member and as an uppercase name",
+      "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=[GpuType.RTX_PRO_6000, \"RTX-PRO-6000\"])))",
+      "ts": "await client.create({ image: 'img', resources: { gpuType: [GpuType.RTX_PRO_6000, 'RTX-PRO-6000'] } });",
+      "expect": [{ "create": "gpu", "type": ["rtx-pro-6000", "rtx-pro-6000"], "notes": [] }]
+    },
+    {
       "name": "a list of types v2 does and does not name",
       "py": "client.create(CreateSandboxFromImageParams(image=\"img\", resources=Resources(gpu_type=[sdk.GpuType.B200, \"RTX-4090\", \"h100\"])))",
       "ts": "await client.create({ image: 'img', resources: { gpuType: [sdk.GpuType.B200, 'RTX-4090', 'h100'] } });",

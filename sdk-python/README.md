@@ -1406,8 +1406,8 @@ source, use `fork.wait(until="stopped")`.
 `d.v2.create_gpu(image, ...)` (`POST /sandboxes/gpu`) creates a sandbox with
 GPUs passed through, from a registered image name or `img_…` id. `gpu_type`
 picks the type: a `GpuType` (`from daytona.v2 import GpuType`;
-`GpuType.GB10`, `GpuType.H100`), any other type name as a string (sent
-unchanged), or a list of them in order of preference; omitted, the platform's
+`GpuType.GB10`, `GpuType.H100`, `GpuType.RTX_PRO_6000`), any other type name
+as a string (sent unchanged), or a list of them in order of preference; omitted, the platform's
 default type is used. `gpu_count` is the number of GPUs (default 1). The API
 checks types and counts and answers `BadRequestError` naming the valid
 values. `resources`, `env`, `labels`, `ports`, `volumes`, `secrets`, `user`,
