@@ -2199,8 +2199,7 @@ class AsyncSandbox:
             return
         wake = _wake_accepted(accepted)
         fence = wake.version
-        if fence is not None:
-            self._adopt_wake(wake)
+        self._adopt_wake(wake)
 
         def remaining() -> float:
             if deadline is None:
@@ -2291,8 +2290,7 @@ class AsyncSandbox:
     ) -> None:
         """The wait after an accepted start or resume (fenced by the version the
         server answered with, when it did)."""
-        if wake.version is not None:
-            self._adopt_wake(wake)
+        self._adopt_wake(wake)
         try:
             await self._wait_for_state(
                 states,
@@ -2317,8 +2315,21 @@ class AsyncSandbox:
             raise _still_waiting(self.id) from error.__cause__
 
     def _adopt_wake(self, wake: _WakeAccepted) -> None:
-        """The accepted start replaces the last one's outcome on the handle."""
-        assert wake.version is not None
+        """The accepted start replaces the last one's outcome on the handle.
+
+        An answer without a version (none, or 0) fences nothing and records no
+        wake version, but its ``start_pending`` and deadline, when it carries
+        them, are still the handle's; one that carries neither changes nothing."""
+        if wake.version is None:
+            if wake.start_pending is None:
+                return
+            self._wakes += 1
+            self._update(
+                start_pending=wake.start_pending,
+                start_timeout_at=None if wake.start_pending is False else wake.start_timeout_at,
+                raw_last_error=None,
+            )
+            return
         if self._stop_version is not None and wake.version < self._stop_version:
             # A delayed answer to a wake a stop the handle accepted cancelled.
             return

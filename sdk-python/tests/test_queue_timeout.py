@@ -395,7 +395,51 @@ async def test_a_wake_answered_at_version_0_is_not_fenced(verb: str) -> None:
 
     assert sandbox.state == "started"
     assert hub.predicates[0].wake_version is None
-    assert (sandbox._wake_version, sandbox._wakes) == (None, 0)
+    assert (sandbox._wake_version, sandbox._wakes) == (None, 1)
+
+
+@pytest.mark.parametrize("version", [{"version": 0}, {}], ids=["version-0", "no-version"])
+async def test_an_unversioned_wake_answer_still_gives_the_handle_its_wake_fields(
+    version: dict[str, object],
+) -> None:
+    # Given a start accepted without a version (0, or an older server that
+    # omits it) that says it waits for capacity until the deadline.
+    api = _Api({"id": "sbx", "status": "stopped", "start_pending": True, "start_timeout_at": _DEADLINE, **version})
+    hub = _ScriptedHub(_frame("stopped", 1))
+    sandbox = _sandbox(api, hub)
+    sandbox._update(raw_last_error="QUEUE_TIMEOUT")
+
+    # When its wait runs out.
+    with pytest.raises(RequestTimeoutError):
+        await sandbox.start(timeout=30)
+
+    # Then the handle shows the pending start and its deadline, unfenced.
+    assert hub.predicates[0].wake_version is None
+    assert sandbox._wake_version is None
+    assert (sandbox.start_pending, sandbox.raw_last_error) == (True, None)
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+
+
+async def test_a_wake_answer_without_the_wake_fields_leaves_the_handles() -> None:
+    api = _Api({"id": "sbx", "status": "stopped"})
+    sandbox = _sandbox(api, _ScriptedHub(_frame("stopped", 1)))
+    sandbox._update(raw_last_error="QUEUE_TIMEOUT")
+
+    with pytest.raises(RequestTimeoutError):
+        await sandbox.start(timeout=30)
+
+    assert (sandbox.start_timeout_at, sandbox.raw_last_error, sandbox._wakes) == (None, "QUEUE_TIMEOUT", 0)
+
+
+async def test_an_unversioned_restart_answer_gives_the_handle_its_wake_fields() -> None:
+    api = _Api({"id": "sbx", "status": "stopping", "start_pending": True, "start_timeout_at": _DEADLINE})
+    sandbox = _sandbox(api, _ScriptedHub(_frame("stopping", 1)), state="started")
+
+    with pytest.raises(RequestTimeoutError):
+        await sandbox.restart(timeout=30)
+
+    assert sandbox.start_pending is True
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
 
 
 async def test_a_stop_answered_at_version_0_orders_nothing() -> None:

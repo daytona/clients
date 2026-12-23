@@ -165,7 +165,11 @@ adopted; one at a higher version is never cleared, either time. So is a
 pending start an observation showed at a higher version (`_pending_version`,
 recorded by `_keep_wake_fields`: another caller's wake a refresh read during
 the stop); only an observation that itself says `start_pending: true` records
-it, not one that omits the field and leaves the handle's. Without that version, the count decides. A delayed answer to a wake older than one the
+it, not one that omits the field and leaves the handle's. Without that version, the count decides. A wake
+answered without a version (none, or 0) fences nothing and records no
+`_wake_version`, but when it carries `start_pending` the handle still takes
+it, the deadline and a cleared `last_error`, and `_wakes` counts it; one that
+carries neither changes nothing. A delayed answer to a wake older than one the
 handle already adopted is not adopted either, so `_wake_version` only rises
 and the newer wake's fields stand. A frame or read older than the latest wake or
 stop the handle accepted (the higher of `_wake_version` and `_stop_version`)
