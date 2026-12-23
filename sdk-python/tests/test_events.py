@@ -3565,11 +3565,11 @@ class TestWakeFence:
                 held.append(hub._held_outcome(sock, "abc-region-a"))
             task.cancel()
             await asyncio.gather(task, return_exceptions=True)
-        # Then, live and held, the first says it sent last_error (null), the
-        # second does not.
-        expected = [(6, None, True), (7, None, False)]
-        assert [(o.version, o.last_error, o.last_error_sent) for o in observed] == expected
-        assert [(o.version, o.last_error, o.last_error_sent) for o in held] == expected
+        # Then, live and held, the first says it sent last_error (null) and
+        # nothing about start_pending; the second, the other way round.
+        expected = [(6, None, None, True), (7, True, None, False)]
+        assert [(o.version, o.start_pending, o.last_error, o.last_error_sent) for o in observed] == expected
+        assert [(o.version, o.start_pending, o.last_error, o.last_error_sent) for o in held] == expected
 
     async def test_a_newer_read_that_settles_the_wake_at_the_other_resting_state_decides(self) -> None:
         # Given a timeout reported `stopped` at version 12, and a read that
