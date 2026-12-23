@@ -114,7 +114,8 @@ func transientReadBackoff(failures int) time.Duration {
 // RetryRead runs read, a read-only lookup, again after each transient failure
 // (api.TransientRead), paced as a wait's reads are, until it succeeds, fails
 // otherwise, or the next attempt would start after deadline. It returns the
-// time it paused between attempts and the last failure.
+// time it paused between attempts and the last failure, or, when ctx ended,
+// the interruption or timeout it ended with (cerr.FromContext).
 func RetryRead(ctx context.Context, deadline time.Time, read func(context.Context) error) (time.Duration, error) {
 	var paused time.Duration
 	for failures := 1; ; failures++ {
@@ -122,18 +123,36 @@ func RetryRead(ctx context.Context, deadline time.Time, read func(context.Contex
 		if err == nil {
 			return paused, nil
 		}
+		if ctxErr := cerr.FromContext(ctx); ctxErr != nil {
+			return paused, ctxErr
+		}
 		delay, transient := api.TransientRead(err, transientReadBackoff(failures))
-		if !transient || ctx.Err() != nil || time.Until(deadline) <= delay {
+		if !transient || time.Until(deadline) <= delay {
 			return paused, err
 		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return paused, err
-		case <-timer.C:
-			paused += delay
+		began := time.Now()
+		woke := readRetryPause(ctx, delay)
+		paused += time.Since(began)
+		if !woke {
+			return paused, cerr.FromContext(ctx)
 		}
+		// A timer may wake late: no attempt starts after the deadline.
+		if !time.Now().Before(deadline) {
+			return paused, err
+		}
+	}
+}
+
+// readRetryPause waits d for RetryRead, and reports false when ctx ends
+// first. Tests replace it to wake late.
+var readRetryPause = func(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
 	}
 }
 

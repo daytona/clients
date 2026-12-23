@@ -199,3 +199,48 @@ func TestRetryRead_retriesTransientFailuresWithinTheDeadline(t *testing.T) {
 		})
 	}
 }
+
+func TestRetryRead_startsNoAttemptAfterALateWake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a pause that wakes 2 s late, past the 1.5 s deadline.
+		pause := readRetryPause
+		t.Cleanup(func() { readRetryPause = pause })
+		readRetryPause = func(ctx context.Context, d time.Duration) bool {
+			time.Sleep(d + 2*time.Second)
+			return true
+		}
+		unavailable := &api.APIError{Status: http.StatusServiceUnavailable, Code: "SERVICE_UNAVAILABLE"}
+		reads := 0
+		began := time.Now()
+		// When
+		paused, err := RetryRead(t.Context(), began.Add(1500*time.Millisecond), func(context.Context) error {
+			reads++
+			return unavailable
+		})
+		// Then the late wake ends it with the last failure.
+		require.Equal(t, 1, reads)
+		require.Equal(t, unavailable, err)
+		require.Equal(t, 3*time.Second, paused)
+	})
+}
+
+func TestRetryRead_whenCancelledDuringAPause_isInterrupted(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a read that fails transiently, and a caller that cancels
+		// during the pause after it.
+		ctx, cancel := context.WithCancel(t.Context())
+		reads := 0
+		// When
+		_, err := RetryRead(ctx, time.Now().Add(time.Minute), func(context.Context) error {
+			reads++
+			time.AfterFunc(500*time.Millisecond, cancel)
+			return &api.APIError{Status: http.StatusServiceUnavailable, Code: "SERVICE_UNAVAILABLE"}
+		})
+		// Then the command reports the interruption, not the stale 503.
+		require.Equal(t, 1, reads)
+		require.Equal(t, cerr.ExitInterrupted, cerr.ExitCode(err))
+		require.ErrorIs(t, err, context.Canceled)
+		var refusal *api.APIError
+		require.NotErrorAs(t, err, &refusal)
+	})
+}
