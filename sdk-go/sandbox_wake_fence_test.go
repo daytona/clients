@@ -743,6 +743,36 @@ func TestFenceWake_whenAnOlderWakes202ArrivesLate_keepsTheNewerWake(t *testing.T
 	}
 }
 
+func TestStopAccepted_whenAnOlderStops202ArrivesLate_keepsTheNewerWake(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a wake accepted at 7, deadline in an hour, that the handle
+		// adopted before the 202 of a stop the server accepted at 6.
+		sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
+		newer := time.Now().Add(time.Hour).UTC().Truncate(time.Second)
+		accepted, err := json.Marshal(map[string]any{
+			"id": "sbx", "status": "stopped", "version": 7, "start_pending": true,
+			"start_timeout_at": newer.Format(time.RFC3339),
+		})
+		require.NoError(t, err)
+		start, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		start.fenceWake(accepted)
+		stopped, err := json.Marshal(map[string]any{"id": "sbx", "status": "stopping", "version": 6})
+		require.NoError(t, err)
+
+		// When the stop's 202 arrives, and then its wait ends.
+		_, mark := sandbox.stopAccepted(stopped)
+		afterAccept := sandbox.Info()
+		sandbox.clearPendingStart(mark)
+
+		// Then neither clears the newer wake.
+		for _, info := range []SandboxInfo{afterAccept, sandbox.Info()} {
+			require.True(t, info.StartPending)
+			require.True(t, newer.Equal(info.StartTimeoutAt))
+		}
+	})
+}
+
 func TestWakeEvents_whenAFencedWaitReachesAFailedBatchRead_itReadsTheSandboxItself(t *testing.T) {
 	failures := map[string]func(t *testing.T, w http.ResponseWriter){
 		"503": func(t *testing.T, w http.ResponseWriter) {

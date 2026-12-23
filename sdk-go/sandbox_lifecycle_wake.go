@@ -55,28 +55,36 @@ func (s *Sandbox) submitWake(
 }
 
 // stopMark is the handle at an accepted stop, for clearPendingStart: its
-// wake counts, and the version the stop's 202 reported (when it did).
+// wake counts, the version the stop's 202 reported (when it did), and
+// whether that version predates a wake or stop the handle had already
+// adopted (stale), so the stop cancelled nothing the handle records.
 type stopMark struct {
 	wakes, unversionedWakes uint64
 	version                 int64
 	versionKnown            bool
+	stale                   bool
 }
 
 // stopAccepted records an accepted stop, which cancels any pending start,
 // and reports whether its answer says the sandbox is paused: a stop that
 // cancelled a resume no runner took leaves it there, so the stop waits for
-// paused instead of stopped.
+// paused instead of stopped. A stop whose 202 arrives after the handle
+// adopted a newer wake (concurrent responses arrive in any order) leaves
+// that wake's fields.
 func (s *Sandbox) stopAccepted(body []byte) (paused bool, mark stopMark) {
 	accepted := parseWakeAccepted(body)
 	paused = accepted.status == "paused"
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
-	s.observations++
 	mark = stopMark{wakes: s.wakes, unversionedWakes: s.unversionedWakes}
 	if accepted.hasFence {
 		mark.version, mark.versionKnown = accepted.fence.version, true
+		mark.stale = s.olderThanWake(wakeObservation{version: accepted.fence.version, versionKnown: true})
 		s.stopVersion, s.stopVersionKnown = max(s.stopVersion, accepted.fence.version), true
+	}
+	if !mark.stale {
+		s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
+		s.observations++
 	}
 	return paused, mark
 }
@@ -87,10 +95,14 @@ func (s *Sandbox) stopAccepted(body []byte) (paused bool, mark stopMark) {
 // accepted after the stop stands: with the versions of the stop and of every
 // wake adopted since, one newer than the stop; without them, any wake the
 // handle adopted since (the 202 of a start sent before the stop may arrive
-// during its wait, so the count alone cannot tell).
+// during its wait, so the count alone cannot tell). A stale stop clears
+// nothing.
 func (s *Sandbox) clearPendingStart(mark stopMark) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if mark.stale {
+		return
+	}
 	if s.wakes != mark.wakes {
 		if !mark.versionKnown || s.unversionedWakes != mark.unversionedWakes {
 			return
