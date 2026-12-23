@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"iter"
 	"net/url"
 	"strconv"
@@ -155,15 +156,41 @@ func (h *ProcessHandle) collectLogPages(ctx context.Context, cursor string, maxP
 	return logs, err
 }
 
+// The most of a log the SDK reads after its process ended: pages, and bytes
+// of frame data held at once. Both sit far above what a sandbox keeps of one
+// process's log, so only a log that never ends reaches them; the read then
+// returns ErrPayloadTooLarge instead of returning part of the output. Same
+// values as the Python and TypeScript SDKs' and the CLI's. Variables so tests
+// can lower them.
+var (
+	logCollectionMaxPages = 4096
+	logCollectionMaxBytes = 256 * 1024 * 1024
+)
+
+// logTooLong is the error of a log read past the collection ceiling.
+func logTooLong(processID string) *Error {
+	return newSDKError(CodePayloadTooLarge, 413, fmt.Sprintf(
+		"process %s log is longer than the SDK reads after the process ends (%d pages or %d MiB); "+
+			"read it a page at a time with LogPage or follow it with StreamLogs",
+		processID, logCollectionMaxPages, logCollectionMaxBytes/(1024*1024)))
+}
+
 // collectLogPagesHead is collectLogPages that also reports whether the first
-// page read says retention removed the log's head.
+// page read says retention removed the log's head. It ends at the log's end,
+// an empty page, or a next cursor it already read from; maxPages > 0 stops it
+// after that many pages, and past the collection ceiling it returns
+// ErrPayloadTooLarge with the frames read so far.
 func (h *ProcessHandle) collectLogPagesHead(
 	ctx context.Context, cursor string, maxPages int,
 ) ([]LogFrame, bool, error) {
 	logs := make([]LogFrame, 0)
 	truncatedHead := false
+	dataBytes := 0
 	seen := map[string]bool{cursor: true}
 	for pages := 0; maxPages == 0 || pages < maxPages; pages++ {
+		if pages >= logCollectionMaxPages {
+			return logs, truncatedHead, logTooLong(h.id)
+		}
 		page, err := h.LogPage(ctx, &ProcessLogsOptions{Cursor: cursor})
 		if err != nil {
 			return logs, truncatedHead, err
@@ -172,6 +199,12 @@ func (h *ProcessHandle) collectLogPagesHead(
 			truncatedHead = page.TruncatedHead
 		}
 		logs = append(logs, page.Items...)
+		for _, frame := range page.Items {
+			dataBytes += len(frame.Data)
+		}
+		if dataBytes > logCollectionMaxBytes {
+			return logs, truncatedHead, logTooLong(h.id)
+		}
 		if page.EOF || page.NextCursor == "" || len(page.Items) == 0 || seen[page.NextCursor] {
 			return logs, truncatedHead, nil
 		}

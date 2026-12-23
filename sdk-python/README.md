@@ -1476,6 +1476,16 @@ back from the process log, so its `keep_logs=` takes `"on_exit_ttl"` (default)
 or `"until_cleanup"`, not `"none"`. It returns no handle to write to, so it
 refuses `stdin="open"`: use `start()` for a process that reads stdin.
 
+Once the process has ended, `run()`, `session.run()` and `interpreter.run()` /
+`sandbox.run_code()` read its log a page at a time. That read ends at the
+log's end or at a position it has already read, and stops at 4,096 pages or
+256 MiB of output, far above what a sandbox keeps of one process's log: past
+either it raises `PayloadTooLargeError` (413, `PAYLOAD_TOO_LARGE`, source
+`SDK`) rather than return part of the output. Read such a log with
+`ProcessHandle.logs()` a page at a time, or follow it with `stream_logs()`. A
+PTY connection that reads the log of a process that ended before it opened
+stops at the same 4,096 pages with the same error.
+
 `run()`, `session.run()` and `ProcessHandle.wait()` wait in rounds: the
 sandbox holds each request for at most 30 seconds (its read is bounded at 35
 seconds), however long the `timeout=` (or with none), so a network path that

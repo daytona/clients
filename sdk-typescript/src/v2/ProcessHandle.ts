@@ -24,6 +24,7 @@ import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
 import { queryText } from './pageParams.js'
 import { abortAware, callSignal, throwIfAborted } from './abort.js'
+import { LOG_COLLECTION_MAX_PAGES, logTooLong } from './logCollection.js'
 import { identityText, inspectAsString } from '../diagnostics.js'
 
 const LOGS_OPTION_KEYS = optionKeys<LogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
@@ -361,7 +362,7 @@ export class ProcessHandle {
       // A socket that closes before it opens must not leave attach() pending.
       socket.addEventListener('close', () => refuse(new ConnectionError('WebSocket closed before the attach completed')))
     })
-    return terminalConnection(socket, initial, cursor, (from) => this.logTailPage(from))
+    return terminalConnection(socket, initial, cursor, (from) => this.logTailPage(from), this.id)
   }
 
   /**
@@ -437,6 +438,7 @@ function closeError(code: number | undefined, reason: string | undefined): Conne
 function terminalConnection(
   socket: WebSocketLike, initial: readonly Uint8Array[], cursor: string | undefined,
   readTailPage: (cursor: string) => Promise<TailPage>,
+  processId: string,
 ): PtyDuplex {
   const queue: Uint8Array[] = initial.filter((chunk) => chunk.byteLength > 0)
   const waiters: Array<{ resolve: (value: IteratorResult<Uint8Array>) => void; reject: (error: unknown) => void }> = []
@@ -449,6 +451,7 @@ function terminalConnection(
   let reading = false
   // Cursors the tail has read from: a repeated one ends it, as in every cursor walk.
   const seen = new Set<string>()
+  let tailPages = 0
   const deliver = (bytes: Uint8Array): void => {
     const waiter = waiters.shift()
     if (waiter) waiter.resolve({ value: bytes, done: false })
@@ -467,7 +470,9 @@ function terminalConnection(
   }
   const readTail = (): void => {
     if (reading || tail === undefined || waiters.length === 0) return
+    if (tailPages >= LOG_COLLECTION_MAX_PAGES) return end(logTooLong(processId))
     reading = true
+    tailPages++
     seen.add(tail)
     readTailPage(tail).then((page) => {
       reading = false

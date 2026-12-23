@@ -880,6 +880,16 @@ Every duration is a `time.Duration`:
   timeout), then checks the process with one read bounded at 5 seconds; if
   that check succeeds and the process already ended, the run reports how it
   ended rather than `timed_out`.
+- Once the process has ended, `Exec`, `ExecArgs`, `Run`, `RunArgs`,
+  `Session.Run` without writers and `RunCode` read its log a page at a time.
+  That read ends at the log's end or at a position it has already read, and
+  stops at 4,096 pages or 256 MiB of output, far above what a sandbox keeps of
+  one process's log: past either it returns `ErrPayloadTooLarge` (code
+  `PAYLOAD_TOO_LARGE`, source `SDK`) with the result's `Reason` unknown,
+  rather than return part of the output as complete. Read such a log with
+  `ProcessHandle.LogPage` a page at a time, or follow it with `StreamLogs`. A
+  `PTYConnection` that reads the log of a process that ended before it opened
+  stops at the same 4,096 pages with the same error.
 - Ordinary requests time out after 60 seconds by default
   (`daytona.WithRequestTimeout`); transfers use that as an idle timeout.
   `FileSystem.Move` takes `&daytona.MoveOptions{Timeout: ...}` to replace it

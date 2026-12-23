@@ -934,6 +934,16 @@ TypeScript tool).
   showed no execution timeout: then `timed_out` can only be the expired hold;
   a record the SDK could not parse shows nothing. The create request is never
   retried.
+- **Log reads after a process ended are bounded.** The page walks that
+  collect a finished process's log (Python `_all_log_pages`, TS
+  `collectLogPages`, Go `collectLogPagesHead`, the CLI's `finishProcessLogs`)
+  and the PTY tails (Python `_read_tail_page`, TS `terminalConnection`, Go
+  `readTailPage`) end at a next cursor they already read from, and stop at
+  4,096 pages (the walks also at 256 MiB of frame data) with
+  `PayloadTooLargeError` / `ErrPayloadTooLarge` (413, `PAYLOAD_TOO_LARGE`,
+  `SDK`; the CLI exit 1 naming the cursor to resume from), never returning
+  part of the output as complete. A timed-out run's snapshot keeps its
+  eight-page limit.
 - **Blocking runs refuse `stdin="open"`**; `start()` / `session.start()` send
   `keep_logs` `on_exit_ttl` when none is given; an execution timeout of `0` is
   omitted (no deadline); PTYs get `TERM=xterm-256color` unless `env` sets it.

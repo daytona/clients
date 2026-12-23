@@ -13,6 +13,7 @@ import {
   BadRequestError, ConnectionError, ProcessNotFoundError, ProcessService, PtyService, UnsupportedOperationError,
 } from '../src/v2/index'
 import type { PtyDuplex } from '../src/v2/index'
+import { LOG_COLLECTION_MAX_PAGES } from '../src/v2/logCollection'
 
 type Listener = (event?: unknown) => void
 
@@ -260,6 +261,44 @@ describe('PTY attach', () => {
     // Then
     await expect(readAll(connection)).resolves.toBe('ab')
     expect(get).toHaveBeenCalledTimes(3)
+  })
+
+  it('ends the log tail on a three-cursor cycle', async () => {
+    // Given: pages whose cursors cycle c1 -> c2 -> c3 -> c1 with no end of log.
+    get.mockResolvedValueOnce(page('c1', false))
+      .mockResolvedValueOnce(page('c2', false, 'a'))
+      .mockResolvedValueOnce(page('c3', false, 'b'))
+      .mockResolvedValueOnce(page('c1', false, 'c'))
+      .mockResolvedValue(page('c2', false, 'again'))
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    // When
+    socket.serverClose(1005)
+    // Then
+    await expect(readAll(connection)).resolves.toBe('abc')
+    expect(get).toHaveBeenCalledTimes(4)
+  })
+
+  it.each([['output on every page', ['x']], ['empty pages', []]])('ends the log tail with PayloadTooLargeError at the page ceiling when every page has a new cursor (%s)', async (_name, chunks) => {
+    // Given: after the first page, every page names a cursor the tail has not read.
+    let next = 0
+    get.mockResolvedValueOnce(page('c0', false))
+      .mockImplementation(async () => {
+        next++
+        if (next > LOG_COLLECTION_MAX_PAGES + 1) throw new Error('the tail did not stop')
+        return page(`c${next}`, false, ...chunks)
+      })
+    const pending = pty().attach()
+    const socket = await nextSocket()
+    socket.accept()
+    const { connection } = await pending
+    // When
+    socket.serverClose(1005)
+    // Then
+    await expect(readAll(connection)).rejects.toMatchObject({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', source: 'SDK' })
+    expect(get).toHaveBeenCalledTimes(1 + LOG_COLLECTION_MAX_PAGES)
   })
 
   it('reads no log for a replaying connection that delivered output', async () => {

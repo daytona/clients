@@ -17,6 +17,7 @@ import { INTERNAL } from './internal.js'
 import { logPageFromWire } from './toolboxModels.js'
 import { deepFrozen } from './frozen.js'
 import { abortAware, callSignal, throwIfAborted } from './abort.js'
+import { LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_PAGES, logTooLong, utf8Length } from './logCollection.js'
 
 /** Bound toolbox identity shared by ordinary commands and shell-session commands. */
 export interface ProcessBinding {
@@ -27,19 +28,37 @@ export interface ProcessBinding {
 /** Bound snapshots prevent a live process from out-writing the log paginator. */
 export const TIMED_OUT_LOG_PAGE_LIMIT = 8
 
-export async function collectAllLogs(handle: ProcessHandle, options: { maxPages?: number; signal?: AbortSignal } = {}): Promise<LogFrame[]> {
+export { LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_PAGES, utf8Length } from './logCollection.js'
+
+export async function collectAllLogs(handle: ProcessHandle, options: { maxPages?: number; signal?: AbortSignal; maxBytes?: number } = {}): Promise<LogFrame[]> {
   return (await collectLogPages(handle, options)).flatMap((page) => page.items)
 }
 
-/** The log's pages from its retained head (a page's `truncatedHead` marks frames removed before it). */
-export async function collectLogPages(handle: ProcessHandle, options: { maxPages?: number; signal?: AbortSignal } = {}): Promise<LogPage[]> {
+/**
+ * The log's pages from its retained head (a page's `truncatedHead` marks frames removed before it).
+ *
+ * Ends at the log's end, an empty page, or a next cursor this walk already read
+ * from. Past `LOG_COLLECTION_MAX_PAGES` pages or `LOG_COLLECTION_MAX_BYTES` bytes
+ * of frame data it throws `PayloadTooLargeError` (413, `PAYLOAD_TOO_LARGE`, source `SDK`).
+ */
+export async function collectLogPages(
+  handle: ProcessHandle,
+  options: { maxPages?: number; signal?: AbortSignal; maxBytes?: number } = {},
+): Promise<LogPage[]> {
+  const maxBytes = options.maxBytes ?? LOG_COLLECTION_MAX_BYTES
   const pages: LogPage[] = []
+  const seen = new Set<string>()
   let cursor: string | undefined
+  let dataBytes = 0
   for (;;) {
     if (options.maxPages !== undefined && pages.length >= options.maxPages) return pages
+    if (pages.length >= LOG_COLLECTION_MAX_PAGES) throw logTooLong(handle.id)
     const page = await handle.logs({ cursor, signal: options.signal })
     pages.push(page)
-    if (page.eof || !page.nextCursor || page.nextCursor === cursor || page.items.length === 0) return pages
+    for (const frame of page.items) dataBytes += utf8Length(frame.data)
+    if (dataBytes > maxBytes) throw logTooLong(handle.id)
+    if (cursor !== undefined) seen.add(cursor)
+    if (page.eof || !page.nextCursor || seen.has(page.nextCursor) || page.items.length === 0) return pages
     cursor = page.nextCursor
   }
 }
