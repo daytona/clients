@@ -2617,7 +2617,7 @@ attempts each), process waits (a long poll cut by a connection
 failure or a client timeout), page walks (`iter()`, below), and the build-log followers and sandbox events
 stream (they reconnect). An error's `retry_after_seconds` comes from the
 `retry_after_seconds` field of the error body; when the body gives no hint
-(neither `retry_after_seconds` nor `retry_after_ms`), a `Retry-After` response
+(neither `retry_after_seconds` nor `retryAfterMs`), a `Retry-After` response
 header sets it, in whole seconds rounded up. A client-side timeout ends the SDK's wait, not the
 work it started in the sandbox or on the platform.
 
