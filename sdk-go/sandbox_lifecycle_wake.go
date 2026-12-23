@@ -68,6 +68,7 @@ func (s *Sandbox) stopAccepted(body []byte) (paused bool, wakes uint64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
+	s.observations++
 	return paused, s.wakes
 }
 
@@ -83,6 +84,7 @@ func (s *Sandbox) clearPendingStart(wakes uint64) {
 		return
 	}
 	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
+	s.observations++
 }
 
 // fenceWake arms the wake rule when the 202 reported its version, and
@@ -97,6 +99,7 @@ func (w *sandboxWait) fenceWake(body []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.wakes++
+	s.observations++
 	if accepted.startPending != nil {
 		s.info.StartPending = *accepted.startPending
 	}

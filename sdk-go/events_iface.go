@@ -28,6 +28,9 @@ type stateObservation struct {
 	// Wake is what the frame or read says about a pending start, resume or
 	// restart: judged only by a wait that has a wake fence (sandbox_wake.go).
 	Wake wakeObservation
+	// takenAt is the handle's observation count once it took this read
+	// (Sandbox.observations); zero for one it did not take.
+	takenAt uint64
 }
 
 // watch's release is idempotent. A nil channel means no event source is

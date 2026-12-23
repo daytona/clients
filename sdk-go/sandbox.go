@@ -26,7 +26,11 @@ type Sandbox struct {
 	// wakes counts the wakes (start, resume, restart) accepted on the
 	// handle, protected by mu: a stop's wait leaves a newer one's pending
 	// start alone.
-	wakes              uint64
+	wakes uint64
+	// observations counts the updates of the handle's state and wake
+	// fields, protected by mu: fields merged into a read later apply only
+	// while the handle still holds that read (observeWake).
+	observations       uint64
 	toolboxURL         string
 	explicitToolboxURL bool
 	// toolboxScoped records whether the toolbox URL is scoped to this
@@ -155,6 +159,7 @@ func (s *Sandbox) replaceInfo(info SandboxInfo) {
 		info.ForkedFrom = s.info.ForkedFrom
 	}
 	s.info = info
+	s.observations++
 }
 
 func (s *Sandbox) toolbox() *toolboxClient { return s.toolboxClient }

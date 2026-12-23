@@ -403,6 +403,59 @@ func fencedWaitReachesABatchRead(t *testing.T, answered bool) {
 	})
 }
 
+func TestConfirmingRead_appliesTheReportsWakeFieldsOnlyWhileTheHandleHoldsIt(t *testing.T) {
+	for name, meanwhile := range map[string]func(sandbox *Sandbox){
+		"nothing":     nil,
+		"a new frame": func(sandbox *Sandbox) { sandbox.observeWait(wakeFrame("running", 9, nil)) },
+		"an accepted wake": func(sandbox *Sandbox) {
+			w, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			accepted, err := json.Marshal(map[string]any{
+				"id": "sbx", "status": "stopped", "version": 9, "start_pending": true, "start_timeout_at": wakeDeadline,
+			})
+			require.NoError(t, err)
+			w.fenceWake(accepted)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			// Given a fenced wait's own confirming read of a timeout report,
+			// at its status and version but without the wake fields, taken
+			// by the handle.
+			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
+			w, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+			require.NoError(t, err)
+			accepted, err := json.Marshal(fencedAccept("stopped"))
+			require.NoError(t, err)
+			w.fenceWake(accepted)
+			detail := sandboxFixture("sbx")
+			detail["status"], detail["version"] = "stopped", 7
+			raw, err := json.Marshal(detail)
+			require.NoError(t, err)
+			item, err := parseSandbox(raw)
+			require.NoError(t, err)
+			fresh, err := w.accept(waitReadResult{detail: item})
+			require.NoError(t, err)
+			o := &waitObserver{w: w, report: timedOutFrame(7)}
+			// When the handle moves on before the read is judged.
+			if meanwhile != nil {
+				meanwhile(sandbox)
+			}
+			before := sandbox.Info()
+			merged := o.withReportWake(fresh, true)
+			// Then the merged fields decide the read, and reach the handle
+			// only while it still holds the read.
+			require.False(t, *merged.Wake.startPending)
+			info := sandbox.Info()
+			if meanwhile == nil {
+				require.Equal(t, SandboxLastErrorQueueTimeout, info.LastError)
+				require.False(t, info.StartPending)
+				return
+			}
+			require.Equal(t, before, info)
+		})
+	}
+}
+
 func TestWithReportWake_keepsTheReportsFieldsOnlyAtItsStatusAndVersion(t *testing.T) {
 	report := timedOutFrame(12)
 	sparse := func(raw string, version int64, known bool) stateObservation {

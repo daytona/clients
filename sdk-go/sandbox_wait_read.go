@@ -119,7 +119,9 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 	if !s.explicitToolboxURL && endpoint != "" {
 		s.toolboxURL = endpoint
 	}
-	return s.observed(result.detail.wake), nil
+	outcome := s.observed(result.detail.wake)
+	outcome.takenAt = s.observations
+	return outcome, nil
 }
 
 // acceptBatchItem takes a batched read's item: its state, wire status and
@@ -141,11 +143,14 @@ func (w *sandboxWait) acceptBatchItem(item sandboxObservation) (stateObservation
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.info = mergeBatchItem(s.info, item)
+	s.observations++
 	s.reasonFromRead = true
 	if !s.explicitToolboxURL && endpoint != "" {
 		s.toolboxURL = endpoint
 	}
-	return s.observed(item.wake), nil
+	outcome := s.observed(item.wake)
+	outcome.takenAt = s.observations
+	return outcome, nil
 }
 
 // mergeBatchItem is current with the item's state and wire status, its error
@@ -283,6 +288,7 @@ func (s *Sandbox) observeGone() stateObservation {
 	}
 	s.info.State, s.info.RawState = gone.State, gone.RawState
 	s.info.Error = ""
+	s.observations++
 	s.reasonFromRead = false
 	return gone
 }
