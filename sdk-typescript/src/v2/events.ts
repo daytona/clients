@@ -745,9 +745,18 @@ function confirmedWake(predicate: Predicate, read: WaitOutcome, report: WaitOutc
   if (predicate.wake !== undefined && fields.version !== reportVersion) return read
   let outcome = report.cause !== undefined && read.cause === undefined ? { ...read, cause: report.cause } : read
   if (predicate.wake === undefined) return outcome
-  if (report.startPending !== undefined && !readNames(read, 'startPending', 'start_pending')) outcome = { ...outcome, startPending: report.startPending }
-  if (report.lastError !== undefined && !readNames(read, 'lastError', 'last_error')) outcome = { ...outcome, lastError: report.lastError }
+  if (report.startPending !== undefined && !readNames(read, 'startPending', 'start_pending')) {
+    outcome = { ...outcome, startPending: report.startPending, detail: withField(outcome.detail, 'start_pending', report.startPending) }
+  }
+  if (report.lastError !== undefined && !readNames(read, 'lastError', 'last_error')) {
+    outcome = { ...outcome, lastError: report.lastError, detail: withField(outcome.detail, 'last_error', report.lastError) }
+  }
   return outcome
+}
+
+/** The read's sandbox with a wake field the report filled in: a handle takes the read through it. */
+function withField(detail: SandboxDto | undefined, field: 'start_pending' | 'last_error', value: boolean | string): SandboxDto | undefined {
+  return detail === undefined ? undefined : { ...detail, [field]: value }
 }
 
 /** Whether a read names a wake field: `last_error` null included, `start_pending` only as a boolean. */
@@ -3967,7 +3976,10 @@ export class WaitHub {
       }
       confirm.judged.add(w)
       try {
-        if (!staleForWake(w.predicate, outcome)) w.observe?.(outcome)
+        // The handle takes the read as the wait judges it: with the report's
+        // wake fields where it confirms the report and leaves them out.
+        const confirmed = confirmedWake(w.predicate, outcome, report, confirm.version)
+        if (!staleForWake(w.predicate, confirmed)) w.observe?.(confirmed)
         const reported = evaluate(w.predicate, report, confirm.version)
         if (reported !== 'reject') {
           // The report was no terminal state for this wait; the read still

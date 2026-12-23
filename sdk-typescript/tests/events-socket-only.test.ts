@@ -5441,3 +5441,41 @@ describe('a fenced wake the socket cannot decide', () => {
     }
   })
 })
+
+describe('a confirming read that omits the wake fields', () => {
+  it("keeps the report's last_error on the handle", async () => {
+    const id = 'abc-regiona'
+    const api = fakeApi(() => 'stopped')
+    ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
+      if (/\/ticket$/.test(url)) {
+        api.mints += 1
+        return { data: { ticket: 't', subprotocol: 'daytona.events.v1' }, headers: {} }
+      }
+      return { data: { id, status: 'starting', version: 5, start_pending: true, start_timeout_at: '2026-12-22T10:00:00Z' }, headers: {} }
+    })
+    // Every read, batched or plain, shows the reported state and version with no wake fields.
+    const rested = { ...detail(id, 'stopped'), version: 6, error: 'the start failed' }
+    ;(api.instance.get as jest.Mock).mockImplementation(async (url: string) => {
+      if (url === '/sandboxes/batch-wait') return { data: { sandboxes: [rested] }, headers: {} }
+      api.singleReads.push(id)
+      return { data: rested, headers: {} }
+    })
+    const ws = new FakeWebSocket()
+    const h = hub(api, [ws])
+    try {
+      const sandbox = makeSandbox(detail(id, 'stopped'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
+      const starting = sandbox.start({ timeoutSeconds: 5 }).catch((e: unknown) => e)
+      await until(() => ws.subscribed().length === 1)
+      ws.inject({ type: 'snapshot', id, status: 'starting', version: 5, start_pending: true })
+      ws.inject({ type: 'event', id, status: 'stopped', version: 6, start_pending: false, last_error: 'NEW_CODE', error: 'the start failed' })
+      const error = await starting
+      expect(error).toBeInstanceOf(SandboxTerminalStateError)
+      expect(error).not.toBeInstanceOf(QueueTimeoutError)
+      expect(error).toMatchObject({ state: 'stopped', reason: 'the start failed' })
+      expect(api.singleReads.length + api.batches.length).toBeGreaterThan(0)
+      expect([sandbox.startPending, sandbox.rawLastError]).toEqual([false, 'NEW_CODE'])
+    } finally {
+      await h.detach()
+    }
+  })
+})
