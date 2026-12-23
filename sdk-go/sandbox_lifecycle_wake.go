@@ -54,6 +54,35 @@ func (s *Sandbox) submitWake(
 	return body, retryTime, nil
 }
 
+// noteSubmission numbers a wake or stop POST about to be sent.
+func (s *Sandbox) noteSubmission(stop bool) uint64 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.submissions++
+	if stop {
+		s.stopSubmitted = s.submissions
+	}
+	return s.submissions
+}
+
+// submitTransition sends a transition's request, numbering a resume's or a
+// stop's (noteSubmission); a resume retries capacity refusals (submitWake).
+func (s *Sandbox) submitTransition(
+	ctx context.Context, w *sandboxWait, action string, request apiRequest, queueTimeout *int64, budget time.Duration,
+) ([]byte, time.Duration, error) {
+	if action == "resume" {
+		w.submitted = s.noteSubmission(false)
+		return s.submitWake(ctx, request, queueTimeout, budget)
+	}
+	if action == "stop" {
+		s.noteSubmission(true)
+	}
+	var accepted []byte
+	request.ResponseBody = &accepted
+	err := s.client.api().do(ctx, request)
+	return accepted, 0, err
+}
+
 // stopMark is the handle at an accepted stop, for clearPendingStart: its
 // wake counts, the version the stop's 202 reported (when it did), and
 // whether that version predates a wake or stop the handle had already
@@ -130,6 +159,13 @@ func (w *sandboxWait) fenceWake(body []byte) {
 	s := w.sandbox
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if !accepted.hasFence && s.stopSubmitted > w.submitted {
+		// The late 202 of a wake sent before a stop: without a version it
+		// cannot be placed after the stop, which cancelled it. Info keeps
+		// the stop's fields, and the stop's clear does not count it as a
+		// newer wake.
+		return
+	}
 	s.wakes++
 	if !accepted.hasFence {
 		s.unversionedWakes++
@@ -142,6 +178,15 @@ func (w *sandboxWait) fenceWake(body []byte) {
 		return
 	}
 	s.observations++
+	s.takeAcceptedWake(accepted)
+	if accepted.hasFence {
+		s.wakeVersion, s.wakeVersionKnown = max(s.wakeVersion, accepted.fence.version), true
+	}
+}
+
+// takeAcceptedWake records the wake fields an accepted wake's 202 reports
+// (requires s.mu).
+func (s *Sandbox) takeAcceptedWake(accepted wakeAccepted) {
 	if accepted.startPending != nil {
 		s.info.StartPending = *accepted.startPending
 	}
@@ -160,9 +205,6 @@ func (w *sandboxWait) fenceWake(body []byte) {
 		// unversioned 202 says it is one only by carrying start_pending (an
 		// older server's bare {id, status} leaves the handle's).
 		s.info.LastError, s.info.RawLastError = "", ""
-	}
-	if accepted.hasFence {
-		s.wakeVersion, s.wakeVersionKnown = max(s.wakeVersion, accepted.fence.version), true
 	}
 }
 

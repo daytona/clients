@@ -29,6 +29,11 @@ type Sandbox struct {
 	// version.
 	wakes            uint64
 	unversionedWakes uint64
+	// submissions numbers the wake and stop POSTs the handle sends, and
+	// stopSubmitted is the latest stop's number, protected by mu: the 202 of
+	// a wake sent before a stop and without a version was cancelled by it.
+	submissions   uint64
+	stopSubmitted uint64
 	// wakeVersion is the version of the latest wake the handle accepted with
 	// one (zero with wakeVersionKnown unset: none), and stopVersion the
 	// latest stop's, protected by mu: an observation older than both does

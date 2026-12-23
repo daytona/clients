@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
-	"time"
 )
 
 // Stop stops the sandbox and waits for stopped. The default wait is 60 seconds;
@@ -162,6 +161,7 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 	if queueTimeout != nil {
 		request.Body = wakeRequest{QueueTimeout: *queueTimeout}
 	}
+	w.submitted = s.noteSubmission(false)
 	if err = s.client.api().do(ctx, request); err != nil {
 		return err
 	}
@@ -273,14 +273,7 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 		request.Method, request.Path = http.MethodDelete, w.path
 		w.missingIsDestroyed = true
 	}
-	var accepted []byte
-	var retryTime time.Duration
-	if transition.action == "resume" {
-		accepted, retryTime, err = s.submitWake(ctx, request, queueTimeout, budget)
-	} else {
-		request.ResponseBody = &accepted
-		err = s.client.api().do(ctx, request)
-	}
+	accepted, retryTime, err := s.submitTransition(ctx, w, transition.action, request, queueTimeout, budget)
 	if err != nil {
 		return err
 	}

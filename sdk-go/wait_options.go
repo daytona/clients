@@ -219,6 +219,9 @@ type sandboxWait struct {
 	// (wakeVerdict). Nil keeps every other wait, and a wake an older server
 	// accepted, as they were.
 	wake *wakeFence
+	// submitted is the handle's submission sequence number when a start,
+	// resume or restart sent its POST (Sandbox.noteSubmission).
+	submitted uint64
 }
 
 func (w *sandboxWait) target(state SandboxState) bool { return slices.Contains(w.states, state) }
