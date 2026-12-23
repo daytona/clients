@@ -5,10 +5,18 @@
 
 package dockerignore
 
-import "golang.org/x/sys/windows"
+import (
+	"path/filepath"
+
+	"golang.org/x/sys/windows"
+)
 
 func readFileIdentity(path string, follow bool) (fileIdentity, bool) {
-	name, err := windows.UTF16PtrFromString(path)
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return fileIdentity{}, false
+	}
+	name, err := windows.UTF16PtrFromString(toExtendedLengthPath(absolute))
 	if err != nil {
 		return fileIdentity{}, false
 	}

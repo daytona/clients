@@ -3,7 +3,10 @@
 
 package dockerignore
 
-import "os"
+import (
+	"os"
+	"strings"
+)
 
 // fileIdentity names one file on the machine: its device and inode on Unix, its volume serial
 // number and file ID on Windows (128 bits where the volume reports them, else the 64-bit file
@@ -35,6 +38,40 @@ func windowsFileIdentity(volume, high, low uint64) (fileIdentity, bool) {
 // identityOf reads the identity of the file at path, following a final link when follow is set.
 // A test seam.
 var identityOf = readFileIdentity
+
+// mayBeSameEntry reports whether the entry other may be the one path opens, for finding the name a
+// directory lists. Links are compared, not followed. Without usable identities on both, two entries
+// whose names differ only in case (sameCase) count as the same: a name that opens an entry but is
+// not listed can only be such an alias. Any other pair is compared as sameFile does.
+func mayBeSameEntry(path, other string, sameCase bool) bool {
+	if _, err := os.Lstat(path); err != nil {
+		return false
+	}
+	if _, err := os.Lstat(other); err != nil {
+		return false
+	}
+	pathID, pathKnown := identityOf(path, false)
+	otherID, otherKnown := identityOf(other, false)
+	if pathKnown && otherKnown {
+		return pathID == otherID
+	}
+	return sameCase || sameFile(path, other, false)
+}
+
+// toExtendedLengthPath turns a clean absolute Windows path into its extended-length form
+// (`\\?\C:\x`, `\\?\UNC\server\share\x`), which Win32 file functions accept at any length. Any
+// other path is returned as it is.
+func toExtendedLengthPath(path string) string {
+	switch {
+	case strings.HasPrefix(path, `\\?\`), strings.HasPrefix(path, `\\.\`):
+		return path
+	case strings.HasPrefix(path, `\\`):
+		return `\\?\UNC\` + path[2:]
+	case len(path) >= 3 && path[1] == ':' && path[2] == '\\':
+		return `\\?\` + path
+	}
+	return path
+}
 
 // sameFile reports whether two paths are the same file. Their identities decide when both name a
 // single file; otherwise the paths are compared with every link resolved, and two entries of which

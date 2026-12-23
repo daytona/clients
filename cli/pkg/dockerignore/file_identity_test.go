@@ -64,3 +64,45 @@ func TestUnusableFileIdentitiesNeverMakeTwoDirectoriesTheSame(t *testing.T) {
 	}
 	identityOf = readFileIdentity
 }
+
+func TestOnDiskSpellingIsFoundWhenFileIdentitiesAreUnusable(t *testing.T) {
+	dir := t.TempDir()
+	if base := os.Getenv("CASE_INSENSITIVE_TEST_DIR"); base != "" {
+		scratch, err := os.MkdirTemp(base, "id-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(scratch) })
+		dir = scratch
+	}
+	writeFile(t, filepath.Join(dir, "Secrets", "token.txt"), "token")
+	if _, err := os.Stat(filepath.Join(dir, "SECRETS", "TOKEN.TXT")); err != nil {
+		t.Skip("no case-insensitive directory available")
+	}
+	rules := loadRules(t, dir, "Secrets\n")
+	identityOf = func(string, bool) (fileIdentity, bool) { return unixFileIdentity(0, 0) }
+	t.Cleanup(func() { identityOf = readFileIdentity })
+
+	got, inside := rules.Relative(filepath.Join(dir, "SECRETS", "TOKEN.TXT"))
+	if !inside || got != "Secrets/token.txt" {
+		t.Errorf("Relative = %q, %v; want Secrets/token.txt", got, inside)
+	}
+	if source, _ := rules.Source(filepath.Join(dir, "SECRETS")); !source.Excludes(".") {
+		t.Error("SECRETS was not excluded")
+	}
+}
+
+func TestToExtendedLengthPath(t *testing.T) {
+	for path, want := range map[string]string{
+		`C:\a\b`:           `\\?\C:\a\b`,
+		`\\server\share\x`: `\\?\UNC\server\share\x`,
+		`\\?\C:\a`:         `\\?\C:\a`,
+		`\\.\pipe\p`:       `\\.\pipe\p`,
+		`relative\x`:       `relative\x`,
+		`/unix/path`:       `/unix/path`,
+	} {
+		if got := toExtendedLengthPath(path); got != want {
+			t.Errorf("toExtendedLengthPath(%q) = %q, want %q", path, got, want)
+		}
+	}
+}

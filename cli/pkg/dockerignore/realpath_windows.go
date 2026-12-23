@@ -16,7 +16,11 @@ import (
 // junctions (mount points) in place, while opening a path through one reads its target, so the
 // path the system opens is asked for instead.
 func RealPath(path string) (string, error) {
-	name, err := windows.UTF16PtrFromString(path)
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	name, err := windows.UTF16PtrFromString(toExtendedLengthPath(absolute))
 	if err != nil {
 		return "", err
 	}
