@@ -1,0 +1,69 @@
+sdk-go/create_wire.go
+  s_48bd12deab9042::t_5ee19b37078e7b 46-49
+sdk-typescript/src/v2/clientCreateRequests.ts
+  s_48bd12deab9042::t_9cad14ec6f7ecb 174
+  s_48bd12deab9042::t_e228719cea2091 161,172-173,175-177,180
+  s_48bd12deab9042::t_3348fd1e06a9d6 178-179
+  s_48bd12deab9042::t_db5f93dc759f2f 181-182
+cli/cmd/sandbox_create_helpers.go
+  s_48bd12deab9042::t_70e48abf77f2f6 59-65
+sdk-python/tests/test_core.py
+  s_48bd12deab9042::t_e156c9843397f9 13592,13612,13838-13853
+cli/README.md
+  s_48bd12deab9042::t_ba4e0653b4219f 586-591
+  s_48bd12deab9042::t_0836daec8828c8 1788
+sdk-python/README.md
+  s_48bd12deab9042::t_0836daec8828c8 1328-1330
+sdk-go/macos_create.go
+  s_48bd12deab9042::t_5ee19b37078e7b 8,43-45,76-79,82-97
+  s_48bd12deab9042::t_12e1bf9511d7c7 98
+sdk-go/macos_options.go
+  s_48bd12deab9042::t_5ee19b37078e7b 74-82
+sdk-typescript/tests/unit.test.ts
+  s_48bd12deab9042::t_e228719cea2091 10520,10542,10606-10609
+sdk-typescript/src/v2/types.ts
+  s_48bd12deab9042::t_e228719cea2091 813-821
+  s_48bd12deab9042::t_d7a6e23d154cd3 812
+sdk-python/src/daytona/v2/_sync/daytona.py
+  s_48bd12deab9042::t_4fe1d595b07851 599,655-662,690
+sdk-typescript/tests/null-options.test.ts
+  s_48bd12deab9042::t_e228719cea2091 20
+sdk-go/create_wire_test.go
+  s_48bd12deab9042::t_51fe140407c261 10,265-280
+  s_48bd12deab9042::t_3348fd1e06a9d6 111,124-125,254-256
+  s_48bd12deab9042::t_ce908ffcfba0e0 281
+sdk-typescript/README.md
+  s_48bd12deab9042::t_0836daec8828c8 1054-1056
+cli/cmd/sandbox_create.go
+  s_48bd12deab9042::t_70e48abf77f2f6 58
+cli/cmd/sandbox_create_macos.go
+  s_48bd12deab9042::t_70e48abf77f2f6 8-9,89-111,127,134
+cli/cmd/sandbox_create_macos_test.go
+  s_48bd12deab9042::t_d451296184a562 53-85
+  s_48bd12deab9042::t_92d7cb18640feb 8-10
+sdk-python/tests/test_null_options.py
+  s_48bd12deab9042::t_e156c9843397f9 43
+sdk-python/src/daytona/v2/daytona.py
+  s_48bd12deab9042::t_82d9e3e151a7f2 641,697-704,760,2498-2500,2741-2755
+  s_48bd12deab9042::t_f6d6331fa5450c 2756-2757
+sdk-typescript/src/v2/clientOptionKeys.ts
+  s_48bd12deab9042::t_e228719cea2091 28,65
+changelog.d/macos-create-ca-certificates.added.md
+  s_48bd12deab9042::t_76deebd676a303 1-5
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "2fbe699ec5c83cba380868f6075a7f662e5183b3",
+  "prompts": {},
+  "sessions": {
+    "s_48bd12deab9042": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c3977e4ffeggn82prCBCS8yX",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
