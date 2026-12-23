@@ -852,14 +852,16 @@ export class Sandbox {
     // omitted it keeps the handle's.
     if ('error' in sandbox) merged['error'] = fresh.error
     else merged['error'] = this.observed.error
-    // The wake fields describe one start together: an item that carries
-    // `start_pending` replaces all three, its nulls clearing the handle's.
-    if (sandbox.start_pending !== undefined) {
-      merged['startPending'] = fresh.startPending
-      merged['lastError'] = fresh.lastError
-      merged['startTimeoutAt'] = fresh.startTimeoutAt
-    }
-    // A started sandbox has no wake pending, whether or not the item says so.
+    // Each wake field the item carries replaces the handle's (a null clears
+    // it); one it omits keeps the handle's. A start no longer pending, or a
+    // started sandbox, has no deadline left.
+    merged['startPending'] = this.observed.startPending
+    merged['lastError'] = this.observed.lastError
+    merged['startTimeoutAt'] = this.observed.startTimeoutAt
+    if (typeof sandbox.start_pending === 'boolean') merged['startPending'] = fresh.startPending
+    if (sandbox.last_error !== undefined) merged['lastError'] = fresh.lastError
+    if (sandbox.start_timeout_at !== undefined) merged['startTimeoutAt'] = fresh.startTimeoutAt
+    if (sandbox.start_pending === false) merged['startTimeoutAt'] = undefined
     if (fresh.state === 'started') {
       merged['startPending'] = false
       merged['startTimeoutAt'] = undefined

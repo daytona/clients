@@ -1192,6 +1192,28 @@ describe('an observation without a version, once the handle knows one', () => {
   })
 })
 
+describe('a batched item\'s wake fields, each on its own', () => {
+  const LATER = '2026-12-22T11:00:00Z'
+  it.each([
+    ['omitted fields keep the handle\'s', 'stopped', { start_pending: true }, [true, TIMEOUT_AT, 'QUEUE_TIMEOUT']],
+    ['a null last_error clears it', 'stopped', { last_error: null }, [true, TIMEOUT_AT, undefined]],
+    ['a null start_timeout_at clears the deadline', 'stopped', { start_timeout_at: null }, [true, undefined, 'QUEUE_TIMEOUT']],
+    ['a carried deadline replaces it', 'stopped', { start_timeout_at: LATER }, [true, LATER, 'QUEUE_TIMEOUT']],
+    ['start_pending false clears the deadline', 'stopped', { start_pending: false }, [false, undefined, 'QUEUE_TIMEOUT']],
+    ['a started item clears the pending start and the deadline', 'running', {}, [false, undefined, 'QUEUE_TIMEOUT']],
+  ] as const)('%s', async (_kind, status, fields, expected) => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue({ data: { sandboxes: [{ ...detail, id, status, version: 3, ...fields }] }, headers: {} })
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      const sandbox = createSandbox({ ...detail, id, status: 'stopped', start_pending: true, start_timeout_at: TIMEOUT_AT, last_error: 'QUEUE_TIMEOUT' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      await sandbox.wait({ until: status === 'running' ? 'started' : 'stopped', timeoutSeconds: 10 })
+      expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual(expected)
+    } finally { await hub.detach() }
+  })
+})
+
 describe('the read after an events target (macOS)', () => {
   // A hub that reports the target at once; the read after it then decides.
   const hub = { closed: false, enabled: true, wait: async () => ({ state: 'started', rawState: 'running' }) } as unknown as WaitHub
