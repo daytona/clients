@@ -335,11 +335,30 @@ export function evaluate(predicate: Predicate, outcome: WaitOutcome, version?: n
   return 'keep'
 }
 
-const observationVersions = new WeakMap<Error, number>()
+interface Observation {
+  readonly version?: number
+  /** The `last_error` it named (`null` when it named none), or `undefined` when it left the field out. */
+  readonly lastError?: string | null
+}
+
+const observations = new WeakMap<Error, Observation>()
 
 /** The version of the observation a wait's terminal error was built from, when it had one. */
 export function observationVersion(error: Error): number | undefined {
-  return observationVersions.get(error)
+  return observations.get(error)?.version
+}
+
+/** The `last_error` the observation a wait's terminal error was built from named: `null` for an explicit none, `undefined` when it left it out. */
+export function observedLastError(error: Error): string | null | undefined {
+  return observations.get(error)?.lastError
+}
+
+function namedLastError(outcome: WaitOutcome): string | null | undefined {
+  if (outcome.lastError !== undefined) return outcome.lastError
+  if (outcome.lastErrorSent === true) return null
+  const detail = outcome.detail as Record<string, unknown> | undefined
+  const named = detail?.['last_error']
+  return typeof named === 'string' || named === null ? named : undefined
 }
 
 /**
@@ -350,8 +369,7 @@ export function observationVersion(error: Error): number | undefined {
 export function terminalError(sandboxId: string, predicate: Predicate, outcome: WaitOutcome): SandboxTerminalStateError {
   const error = buildTerminalError(sandboxId, predicate, outcome)
   // A frame carries its version on the outcome, a read in its detail.
-  const version = wakeFields(outcome).version
-  if (version !== undefined) observationVersions.set(error, version)
+  observations.set(error, { version: wakeFields(outcome).version, lastError: namedLastError(outcome) })
   return error
 }
 
@@ -716,9 +734,10 @@ function awaitsPlainRead(w: Waiter, confirm: Confirm): boolean {
  * no frame's `cause`: the report's carries over to the state it confirms.
  * For a fenced wait, only a read at the reported status and the report's
  * very version takes the report's wake fields (its `cause`, and each of
- * `start_pending` and `last_error` the read leaves out; one it names, null
- * included, stands): a read at another version may follow a newer wake the
- * report says nothing of.
+ * `start_pending` and `last_error` the read leaves out; a `last_error` it
+ * names, null included, stands, and a `start_pending` that is not a boolean
+ * counts as left out): a read at another version may follow a newer wake
+ * the report says nothing of.
  */
 function confirmedWake(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, reportVersion: number): WaitOutcome {
   if (read.rawState !== report.rawState) return read
@@ -731,11 +750,12 @@ function confirmedWake(predicate: Predicate, read: WaitOutcome, report: WaitOutc
   return outcome
 }
 
-/** Whether a read names a wake field, null included. */
+/** Whether a read names a wake field: `last_error` null included, `start_pending` only as a boolean. */
 function readNames(read: WaitOutcome, field: 'startPending' | 'lastError', wireField: 'start_pending' | 'last_error'): boolean {
   if (read[field] !== undefined || (field === 'lastError' && read.lastErrorSent === true)) return true
   const detail = read.detail as Record<string, unknown> | undefined
-  return detail !== undefined && detail[wireField] !== undefined
+  const named = detail?.[wireField]
+  return field === 'startPending' ? typeof named === 'boolean' : named !== undefined
 }
 
 /**

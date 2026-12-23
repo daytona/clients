@@ -2205,6 +2205,19 @@ describe('protocol fixture parity', () => {
       await hub.detach()
     })
 
+    test('a read whose start_pending is null takes the report\'s, so one read decides', async () => {
+      const fc = makeFakeConnector()
+      const api = apiReading({ version: 12, start_pending: null })
+      const hub = makeHub(fc, { api })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      await drain()
+      ws.inject(frame({ version: 12, cause: '' }))
+      await expect(wait).rejects.toBeInstanceOf(QueueTimeoutError)
+      expect(api.get).toHaveBeenCalledTimes(1)
+      await hub.detach()
+    })
+
     test("the frame's cause decides when the confirming read carries no last_error", async () => {
       const fc = makeFakeConnector()
       const hub = makeHub(fc, { api: apiReading({ version: 12, start_pending: false }) })

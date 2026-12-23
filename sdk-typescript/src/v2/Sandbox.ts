@@ -49,7 +49,7 @@ import {
   parseSandboxLifecycle,
 } from './http.js'
 import { BadRequestError, ClientClosedError, ClientTimeoutError, DaytonaError, QueueTimeoutError, RequestTimeoutError, SandboxNotRunningError, SandboxStartFailedError, SandboxTerminalStateError, TransferCancelledError, UnsupportedOperationError, createDaytonaError, nonOptionsDescription } from './errors/DaytonaError.js'
-import { eventDestinationFromHeaders, observationVersion, refuseUnreadableId } from './events.js'
+import { eventDestinationFromHeaders, observationVersion, observedLastError, refuseUnreadableId } from './events.js'
 import type { WaitHub } from './events.js'
 import { assertIfMatchOptions, assertKnownOptions, assertLabelKeys, assertOptionsObject, badRequest, envKey, envValue, idempotencyKeyText, isPlainStringRecord, optionKeys, optionalSeconds, RENAMED_OPTIONS, waitDeadline } from './options.js'
 import type { IfMatchOptions } from './options.js'
@@ -1053,7 +1053,11 @@ export class Sandbox {
         if (!this.predatesWake(observationVersion(error) ?? options.wake?.fence)) {
           this.observed.startPending = false
           this.observed.startTimeoutAt = undefined
-          this.observed.lastError ??= 'QUEUE_TIMEOUT'
+          // The observation's own last_error, an explicit none included;
+          // one that left it out leaves the queue timeout's code.
+          const named = observedLastError(error)
+          if (named !== undefined) this.observed.lastError = named ?? undefined
+          else this.observed.lastError ??= 'QUEUE_TIMEOUT'
         }
         throw new QueueTimeoutError(this.id, error.state, { rawState: error.rawState, reason: error.reason, operation: error.operation ?? operation, timeoutAt: error.timeoutAt ?? startTimeoutAt })
       }

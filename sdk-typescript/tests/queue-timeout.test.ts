@@ -439,6 +439,25 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['started', true, TIMEOUT_AT])
   })
 
+  it.each([
+    ['an explicit null', { lastErrorSent: true }, undefined],
+    ['a code', { lastError: 'QUEUE_TIMEOUT', lastErrorSent: true }, 'QUEUE_TIMEOUT'],
+    ['no last_error at all', {}, 'QUEUE_TIMEOUT'],
+  ] as const)('a queue timeout leaves the handle the last_error its observation named: %s', async (_kind, fields, expected) => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const hub = {
+      closed: false,
+      enabled: true,
+      wait: async (_id: string, predicate: Predicate) => {
+        throw terminalError('sbx', predicate, { state: 'stopped', rawState: 'stopped', version: 11, startPending: false, cause: 'start_timed_out', ...fields })
+      },
+    } as unknown as WaitHub
+    const sandbox = createSandbox({ ...detail, status: 'stopped', last_error: 'NO_CAPACITY' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(QueueTimeoutError)
+    expect([sandbox.startPending, sandbox.lastError]).toEqual([false, expected])
+  })
+
   it('a fenced macOS start reads unheld, after the events report too', async () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
