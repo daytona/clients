@@ -218,7 +218,7 @@ func responseETag(headers http.Header, method, path string) (string, error) {
 }
 
 func addIfMatchFlag(cmd *cobra.Command, target *string, what string) {
-	cmd.Flags().StringVar(target, "if-match", "", "the etag of the "+what+" you read (from `get`): the update is refused with 412 if it changed since; omitted, the current etag is read just before the write, so the command replaces whatever is current")
+	cmd.Flags().StringVar(target, "if-match", "", "the etag of the "+what+" you read (from 'get'): the update is refused with 412 if it changed since; omitted, the current etag is read just before the write, so the command replaces whatever is current")
 }
 
 func checkIfMatch(cmd *cobra.Command, ifMatch string) error {

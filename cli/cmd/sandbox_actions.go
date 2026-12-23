@@ -36,7 +36,7 @@ func newSandboxWakeCommand(verb string) *cobra.Command {
 	})
 	addSecondsFlag(cmd.Flags(), queueTimeout, "queue-timeout", "",
 		"how long the "+verb+" may wait in the queue for capacity (Go duration; max = the deployment's maximum); server default one day, capped by the deployment. "+
-			"When it passes the sandbox returns to "+map[bool]string{true: "paused", false: "stopped"}[verb == "resume"]+" with its data (exit code 8); `daytona sandbox stop` cancels a pending "+verb)
+			"When it passes the sandbox returns to "+map[bool]string{true: "paused", false: "stopped"}[verb == "resume"]+" with its data (exit code 8); 'daytona sandbox stop' cancels a pending "+verb)
 	return cmd
 }
 
