@@ -89,6 +89,12 @@ func TestMergeBatchItem_takesOnlyTheWakeFieldsTheItemCarries(t *testing.T) {
 		"last error moves": {map[string]any{"status": "stopped", "last_error": "LATER"}, true, true, "LATER"},
 		"deadline null":    {map[string]any{"status": "stopped", "start_timeout_at": nil}, true, false, "QUEUE_TIMEOUT"},
 		"deadline moves":   {map[string]any{"status": "stopped", "start_timeout_at": "2026-12-24T00:00:00Z"}, true, true, "QUEUE_TIMEOUT"},
+		"pending false with a deadline": {
+			map[string]any{"status": "stopped", "start_pending": false, "start_timeout_at": "2026-12-24T00:00:00Z"}, false, false, "QUEUE_TIMEOUT",
+		},
+		"started with a deadline": {
+			map[string]any{"status": "running", "version": 9, "start_timeout_at": "2026-12-24T00:00:00Z"}, false, false, "QUEUE_TIMEOUT",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			item, err := parseWakeDetail(t, test.fields)
@@ -131,4 +137,20 @@ func TestObserveWakeFrame_updatesTheHandle(t *testing.T) {
 	observeWakeFrame(&info, stateObservation{Wake: wakeObservation{startPending: &settled}})
 	require.False(t, info.StartPending)
 	require.True(t, info.StartTimeoutAt.IsZero())
+}
+
+func TestParseSandbox_aReadWithNoWakePendingHasNoDeadline(t *testing.T) {
+	for name, fields := range map[string]map[string]any{
+		"start_pending false": {"status": "stopped", "start_pending": false, "start_timeout_at": "2026-12-24T00:00:00Z"},
+		"started":             {"status": "running", "start_timeout_at": "2026-12-24T00:00:00Z"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			observation, err := parseWakeDetail(t, fields)
+			require.NoError(t, err)
+			require.True(t, observation.info.StartTimeoutAt.IsZero())
+		})
+	}
+	pending, err := parseWakeDetail(t, map[string]any{"status": "stopped", "start_pending": true, "start_timeout_at": "2026-12-24T00:00:00Z"})
+	require.NoError(t, err)
+	require.False(t, pending.info.StartTimeoutAt.IsZero())
 }
