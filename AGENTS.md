@@ -1831,11 +1831,13 @@ TypeScript tool).
   that are never held (a `wait=running` hold need not answer the sandbox's
   return to rest; a batch carrying a fenced waiter is unheld). The one rule,
   identical in all three SDKs: a batch-wait item (in flight, stored, polled
-  or confirming) serves a fenced waiter iff it carries `start_pending` (the
-  key present) and `version > 0`; the waiter then judges it by the item's own
-  wake fields, merged into the handle only where the item omits one
-  (`last_error` only when sent) and never when older than
-  max(wake, stop) version. Otherwise (no `start_pending`, an older server;
+  or confirming) serves a fenced waiter iff it carries `start_pending` (a
+  boolean) and `version > 0`; the waiter then judges it by the item's own
+  wake fields. Those replace the handle's where the item carries them
+  (`last_error` sent as an explicit `null` clears the handle's, and
+  `start_pending: false` or a `started` item clears the deadline), an omitted
+  one keeps the handle's, and none is taken when the item is older than the
+  max(wake, stop) version. Otherwise (no boolean `start_pending`, an older server;
   version 0 or none; a failed batch; an omitted id) the waiter makes its own
   unheld `GET /sandboxes/{id}`, which decides instead, under the ordinary
   read retry policy. A spent budget raises the "still waiting to start; … call
