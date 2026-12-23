@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -110,4 +111,40 @@ func TestSandboxWait_runningStillConflictsOnASandboxAtRest(t *testing.T) {
 	// Then
 	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
 	require.ErrorContains(t, err, "reached stopped, not running")
+}
+
+const regionalSandboxID = "sbx_37EWfWxhwVEGTT5BcjfE2L-region-b"
+
+func TestSandboxWait_retriesARegionLookupThatFailedOnce(t *testing.T) {
+	// Given a region catalog answered 503 once.
+	path := "/sandboxes/" + regionalSandboxID
+	running := sandboxDetailFixture(regionalSandboxID, "linux", "running")
+	// When
+	stdout, _, err := runCLI(t, []string{"sandbox", "wait", regionalSandboxID, "--for", "running", "--timeout", "1.2s"}, []expectedRequest{
+		{method: http.MethodGet, path: "/regions", status: http.StatusServiceUnavailable, response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`},
+		{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()},
+		{method: http.MethodGet, path: path, status: 200, response: running},
+		{method: http.MethodGet, path: path, status: 200, response: running},
+	})
+	// Then the retry looked the catalog up again instead of keeping the failure.
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
+func TestSandboxWait_boundsARegionLookupByItsTimeout(t *testing.T) {
+	// Given a region catalog that does not answer.
+	hang := func(_ *testing.T, r *http.Request, _ []byte) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
+	started := time.Now()
+	// When
+	_, _, err := runCLI(t, []string{"sandbox", "wait", regionalSandboxID, "--for", "running", "--timeout", "300ms"}, []expectedRequest{
+		{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture(), check: hang},
+	})
+	// Then the lookup ended at --timeout, as a timeout.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.Less(t, time.Since(started), 2*time.Second)
 }
