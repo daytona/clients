@@ -50,15 +50,18 @@ func TestWaitForSandbox_whileAFencedStartIsPending_readsASecondOrTwoApart(t *tes
 	client, arrivals := answerReads(t, func(_ int32, w http.ResponseWriter) {
 		_, _ = w.Write([]byte(pendingStopped))
 	})
-	// When the wait runs for a few seconds.
-	_, err := WaitForSandbox(t.Context(), client, fencedStart(3500*time.Millisecond))
+	// When the wait runs for four seconds: reads at 0, 1 s and 3 s, with a
+	// second of margin either side of the third and of the timeout.
+	_, err := WaitForSandbox(t.Context(), client, fencedStart(4*time.Second))
 	// Then it times out still waiting, having read a second, then two apart,
-	// not every 200 ms.
+	// not every 200 ms. The spacing runs from when each read was sent, and
+	// arrivals carry the request's own latency, hence the tolerance.
+	const tolerance = 50 * time.Millisecond
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 	require.ErrorContains(t, err, "is still waiting to start")
 	require.Len(t, *arrivals, 3)
-	require.GreaterOrEqual(t, (*arrivals)[1].Sub((*arrivals)[0]), PendingPollIntervals[0])
-	require.GreaterOrEqual(t, (*arrivals)[2].Sub((*arrivals)[1]), PendingPollIntervals[1])
+	require.GreaterOrEqual(t, (*arrivals)[1].Sub((*arrivals)[0]), PendingPollIntervals[0]-tolerance)
+	require.GreaterOrEqual(t, (*arrivals)[2].Sub((*arrivals)[1]), PendingPollIntervals[1]-tolerance)
 }
 
 func TestWaitForSandbox_whenAReadFailsTransiently_readsAgainWithinTheTimeout(t *testing.T) {
