@@ -922,11 +922,12 @@ command's help, `--yes` also tells `npx` not to ask before installing the
 tool, and `--dry` also prints each command on stderr. It needs `npx` or `uvx`
 on `PATH` (exit 2 when missing),
 reads no CLI configuration or credential and sends no request to the Daytona
-API. `npx` runs in the current directory: it downloads the tool from the
-registry npm is configured to use, which includes a registry set in the
-project's `.npmrc`, or runs a matching `@daytona/upgrade` that is already in
-the project's `node_modules`; `uvx` downloads the tool from PyPI. Run the
-command only in a project you trust. The CLI's global flags are refused (exit 2, naming the flag, never its
+API. `npx` runs in the current directory, so the project there decides where
+the tool comes from: `npx` downloads it from the registry npm is configured to
+use, which includes a registry set in that project's `.npmrc`, or runs a
+matching `@daytona/upgrade` that is already in its `node_modules`; `uvx`
+downloads the tool from the package index uv is configured to use (PyPI by
+default). Run the command only in a project you trust. The CLI's global flags are refused (exit 2, naming the flag, never its
 value), except `-y` / `--yes`, which is also the tool's option.
 
 `daytona completion bash|zsh|fish|powershell` prints a completion script.
