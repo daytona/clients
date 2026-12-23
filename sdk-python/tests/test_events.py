@@ -3532,13 +3532,14 @@ class TestWakeFence:
         from daytona.v2._events import _lag_free
 
         report = WaitOutcome("stopped", "stopped", version=12, start_pending=False)
-        settled = dict(start_pending=False, last_error="QUEUE_TIMEOUT")
-        assert _lag_free(WaitOutcome("paused", "paused", version=12, **settled), report, _wake_predicate(11))
-        assert not _lag_free(WaitOutcome("paused", "paused", version=11, **settled), report, _wake_predicate(11))
-        assert not _lag_free(
-            WaitOutcome("paused", "paused", version=13, start_pending=True), report, _wake_predicate(11)
-        )
-        assert not _lag_free(WaitOutcome("paused", "paused", version=13, **settled), report, _started_predicate())
+
+        def paused(version: int, *, pending: bool = False) -> WaitOutcome:
+            return WaitOutcome("paused", "paused", version=version, start_pending=pending, last_error="QUEUE_TIMEOUT")
+
+        assert _lag_free(paused(12), report, _wake_predicate(11))
+        assert not _lag_free(paused(11), report, _wake_predicate(11))
+        assert not _lag_free(paused(13, pending=True), report, _wake_predicate(11))
+        assert not _lag_free(paused(13), report, _started_predicate())
 
     async def test_a_snapshot_from_before_the_start_is_ignored(self) -> None:
         # Given a start accepted at version 11 and a snapshot of the previous
