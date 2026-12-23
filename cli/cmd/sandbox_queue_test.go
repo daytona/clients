@@ -584,3 +584,25 @@ func imageFixtureWith(status, reason string) string {
 	}
 	return image
 }
+
+func TestSandboxResume_whenThe202SaysVersion0_waitsAsForAnUnversionedWake(t *testing.T) {
+	// Given a resume accepted at version 0, which names no fence.
+	ack := `{"status":"pending","id":"` + queueID + `","version":0,"start_pending":true}`
+	read := expectedRequest{method: http.MethodGet, path: "/sandboxes/" + queueID, status: 200,
+		response: sandboxDetailFixture(queueID, "linux", "running"),
+		check: func(t *testing.T, r *http.Request, _ []byte) {
+			// Then the read is held for the whole budget, as for an older
+			// server's 202, not for a fenced resume's few seconds.
+			ms, err := strconv.Atoi(r.URL.Query().Get("timeout_ms"))
+			assert.NoError(t, err)
+			assert.Greater(t, ms, 5000)
+		}}
+	// When
+	stdout, _, err := runCLI(t, []string{"sandbox", "resume", queueID, "--timeout", "10s"}, []expectedRequest{
+		{method: http.MethodGet, path: "/sandboxes/" + queueID, status: 200, response: sandboxDetailFixture(queueID, "linux", "paused")},
+		{method: http.MethodPost, path: "/sandboxes/" + queueID + "/resume", status: 202, response: ack},
+		read,
+	})
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}

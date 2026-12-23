@@ -73,15 +73,16 @@ var ErrWakeTimedOut = errors.New("wake timed out in the queue")
 var ErrImageQueueTimedOut = errors.New("image build timed out in the queue")
 
 // ParseWake reads the version fence from a wake's 202 body. A body without a
-// non-negative integer version (a server from before the fence) gives nil;
-// malformed optional fields are ignored, never an error.
+// positive integer version (a server from before the fence; version 0 counts
+// as none, as in the SDKs) gives nil; malformed optional fields are ignored,
+// never an error.
 func ParseWake(operation string, body []byte) *Wake {
 	var fields map[string]json.RawMessage
 	if json.Unmarshal(body, &fields) != nil {
 		return nil
 	}
 	var version *int64
-	if json.Unmarshal(fields["version"], &version) != nil || version == nil || *version < 0 {
+	if json.Unmarshal(fields["version"], &version) != nil || version == nil || *version <= 0 {
 		return nil
 	}
 	wake := &Wake{Operation: operation, Fence: *version}
