@@ -158,23 +158,26 @@ func (s *Sandbox) Refresh(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	return s.takeRead(observation, true)
+	_, err = s.takeRead(observation, nil)
+	return err
 }
 
 // takeRead records a read of the sandbox on the handle: its toolbox URL,
-// and, with state, everything else it shows.
-func (s *Sandbox) takeRead(observation sandboxObservation, state bool) error {
+// and everything else it shows unless stale (nil: never) reports it stale.
+// stale runs under s.mu, so no read the handle takes meanwhile can slip
+// between that decision and the update.
+func (s *Sandbox) takeRead(observation sandboxObservation, stale func() bool) (bool, error) {
 	endpoint, err := scopedToolboxURL(observation.toolboxURL, s.id, "")
 	if err != nil {
-		return err
+		return false, err
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !state {
+	if stale != nil && stale() {
 		if !s.explicitToolboxURL && endpoint != "" {
 			s.toolboxURL = endpoint
 		}
-		return nil
+		return true, nil
 	}
 	before := s.info
 	s.replaceInfo(observation.info)
@@ -188,7 +191,7 @@ func (s *Sandbox) takeRead(observation sandboxObservation, state bool) error {
 	if !s.explicitToolboxURL && endpoint != "" {
 		s.toolboxURL = endpoint
 	}
-	return nil
+	return false, nil
 }
 
 // replaceInfo requires s.mu. An observation that omits persistence, kvm or the

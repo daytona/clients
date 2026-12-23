@@ -144,18 +144,17 @@ func (s *Sandbox) refreshWithin(ctx context.Context, w *sandboxWait) (stale bool
 		}
 		return false, err
 	}
-	stale = observation.wake.versionKnown && s.olderThanTaken(observation.wake.version, w)
-	return stale, s.takeRead(observation, !stale)
+	return s.takeRead(observation, func() bool {
+		return observation.wake.versionKnown && s.olderThanTaken(observation.wake.version, w)
+	})
 }
 
 // olderThanTaken reports whether a read at version predates the restart's
-// fence or a version whose wake fields the handle took.
+// fence or a version whose wake fields the handle took (requires s.mu).
 func (s *Sandbox) olderThanTaken(version int64, w *sandboxWait) bool {
 	if w.wake != nil && version < w.wake.version {
 		return true
 	}
-	s.mu.RLock()
-	defer s.mu.RUnlock()
 	return s.observedVersionKnown && version < s.observedVersion
 }
 
