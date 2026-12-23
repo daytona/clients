@@ -148,3 +148,19 @@ func TestSandboxWait_boundsARegionLookupByItsTimeout(t *testing.T) {
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 	require.Less(t, time.Since(started), 2*time.Second)
 }
+
+func TestSandboxWait_keepsTheRegionCatalogWhenItsSandboxReadIsRetried(t *testing.T) {
+	// Given a region catalog that answered, and a sandbox read answered 503 once.
+	path := "/sandboxes/" + regionalSandboxID
+	running := sandboxDetailFixture(regionalSandboxID, "linux", "running")
+	// When
+	stdout, _, err := runCLIWithOptions(t, runCLIOptions{contextTimeout: 10 * time.Second}, []string{"sandbox", "wait", regionalSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+		{method: http.MethodGet, path: "/regions", status: 200, response: regionsFixture()},
+		{method: http.MethodGet, path: path, status: http.StatusServiceUnavailable, response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`},
+		{method: http.MethodGet, path: path, status: 200, response: running},
+		{method: http.MethodGet, path: path, status: 200, response: running},
+	})
+	// Then the retry read the sandbox again without looking the catalog up again.
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}

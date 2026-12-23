@@ -110,14 +110,17 @@ func newSandboxWaitCommand() *cobra.Command {
 			}
 			var resolved workload.ResolvedSandbox
 			// Retry pauses spend --timeout; the lookup itself does not, as
-			// before it retried, but none runs past it. Each attempt gets its
-			// own catalog cache: the cache keeps a failed region lookup.
+			// before it retried, but none runs past it. A retry keeps the
+			// region catalog an attempt fetched and looks a failed one up
+			// again.
 			deadline := time.Now().Add(timeout)
+			cache := workload.NewCatalogCache()
 			paused, err := workload.RetryRead(cmd.Context(), deadline, func(ctx context.Context) error {
 				attempt, cancel := context.WithDeadline(ctx, deadline)
 				defer cancel()
+				cache = cache.ForRetry()
 				var resolveErr error
-				resolved, resolveErr = workload.ResolveSandbox(attempt, home, workload.NewCatalogCache(), args[0])
+				resolved, resolveErr = workload.ResolveSandbox(attempt, home, cache, args[0])
 				if resolveErr != nil && ctx.Err() == nil {
 					if expired := cerr.FromContext(attempt); expired != nil {
 						return expired
