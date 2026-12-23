@@ -184,7 +184,7 @@ func TestRedactResultScrubsTheErrorCodeOfASuccessfulResult(t *testing.T) {
 
 func TestBinaryContentHoldingTheCredentialIsReplacedByANote(t *testing.T) {
 	// Given: binary blocks that hold the credential, beside blocks that do not,
-	// in a slice another result also holds.
+	// in a slice and blocks another result also holds.
 	ctx := creds.WithTokenRedaction(t.Context(), "secret-token")
 	clean := &mcp.ImageContent{Data: []byte("GIF89a clean"), MIMEType: "image/gif"}
 	shared := []mcp.Content{
@@ -196,13 +196,17 @@ func TestBinaryContentHoldingTheCredentialIsReplacedByANote(t *testing.T) {
 		&mcp.EmbeddedResource{Resource: &mcp.ResourceContents{URI: "file:///b", Text: "saw secret-token"}},
 		&mcp.ResourceLink{URI: "file:///c", Name: "secret-token", Description: "saw secret-token"},
 		clean,
+		&mcp.TextContent{Text: "note secret-token"},
 	}
 	call := &mcp.CallToolResult{Content: shared}
-	original := slices.Clone(shared)
+	pointers := slices.Clone(shared)
+	before, err := json.Marshal(shared)
+	require.NoError(t, err)
 	// When
 	RedactResult(ctx, call)
 	// Then: every block that held it is a note, text fields are scrubbed, the
-	// clean image is kept, and the other result's slice is unchanged.
+	// clean image is kept, and the other result's slice and every block it
+	// points to, nested resources included, are unchanged.
 	require.Len(t, call.Content, len(shared))
 	for _, i := range []int{1, 2, 3, 4} {
 		note, ok := call.Content[i].(*mcp.TextContent)
@@ -214,7 +218,12 @@ func TestBinaryContentHoldingTheCredentialIsReplacedByANote(t *testing.T) {
 	require.Equal(t, "[redacted]", link.Name)
 	require.Equal(t, "saw [redacted]", link.Description)
 	require.Same(t, clean, call.Content[7])
-	require.Equal(t, original, shared)
+	require.Equal(t, "note [redacted]", call.Content[8].(*mcp.TextContent).Text)
+	require.Equal(t, pointers, shared)
+	after, err := json.Marshal(shared)
+	require.NoError(t, err)
+	require.JSONEq(t, string(before), string(after))
+	require.Contains(t, string(after), "saw secret-token")
 	raw, err := json.Marshal(call)
 	require.NoError(t, err)
 	require.NotContains(t, string(raw), base64.StdEncoding.EncodeToString([]byte("secret-token")))

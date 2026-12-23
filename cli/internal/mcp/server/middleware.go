@@ -186,39 +186,13 @@ func redactContent(ctx context.Context, call *mcp.CallToolResult) {
 			}
 		}
 	}
+	// Blocks are never edited: the slice and the blocks it points to may be
+	// shared with another result. A changed block is a copy, and a binary
+	// block that holds a credential is replaced, since its bytes cannot be
+	// scrubbed without corrupting them.
 	var kept []mcp.Content
 	for i, content := range call.Content {
-		replacement := content
-		switch block := content.(type) {
-		case *mcp.TextContent:
-			if scrubbedJSON != nil && block.Text == string(original) {
-				block.Text = string(scrubbedJSON)
-				break
-			}
-			block.Text = creds.RedactTokens(ctx, block.Text)
-		case *mcp.ImageContent:
-			if creds.HoldsToken(ctx, block.Data) {
-				replacement = withheldContent("image")
-			}
-		case *mcp.AudioContent:
-			if creds.HoldsToken(ctx, block.Data) {
-				replacement = withheldContent("audio")
-			}
-		case *mcp.EmbeddedResource:
-			if resource := block.Resource; resource != nil {
-				if creds.HoldsToken(ctx, resource.Blob) || creds.RedactTokens(ctx, resource.URI) != resource.URI {
-					replacement = withheldContent("resource")
-					break
-				}
-				resource.Text = creds.RedactTokens(ctx, resource.Text)
-			}
-		case *mcp.ResourceLink:
-			for _, field := range []*string{&block.URI, &block.Name, &block.Title, &block.Description} {
-				*field = creds.RedactTokens(ctx, *field)
-			}
-		}
-		// The binary blocks are replaced, never edited: their bytes cannot be
-		// scrubbed without corrupting them, and the slice may be shared.
+		replacement := redactBlock(ctx, content, original, scrubbedJSON)
 		if replacement != content && kept == nil {
 			kept = slices.Clone(call.Content[:i])
 		}
@@ -229,6 +203,58 @@ func redactContent(ctx context.Context, call *mcp.CallToolResult) {
 	if kept != nil {
 		call.Content = kept
 	}
+}
+
+// redactBlock returns content itself when it holds no credential of the
+// request, else a scrubbed copy or a note that stands in for it.
+func redactBlock(ctx context.Context, content mcp.Content, original, scrubbedJSON []byte) mcp.Content {
+	switch block := content.(type) {
+	case *mcp.TextContent:
+		text := creds.RedactTokens(ctx, block.Text)
+		if scrubbedJSON != nil && block.Text == string(original) {
+			text = string(scrubbedJSON)
+		}
+		if text != block.Text {
+			scrubbed := *block
+			scrubbed.Text = text
+			return &scrubbed
+		}
+	case *mcp.ImageContent:
+		if creds.HoldsToken(ctx, block.Data) {
+			return withheldContent("image")
+		}
+	case *mcp.AudioContent:
+		if creds.HoldsToken(ctx, block.Data) {
+			return withheldContent("audio")
+		}
+	case *mcp.EmbeddedResource:
+		resource := block.Resource
+		if resource == nil {
+			break
+		}
+		if creds.HoldsToken(ctx, resource.Blob) || creds.RedactTokens(ctx, resource.URI) != resource.URI {
+			return withheldContent("resource")
+		}
+		if text := creds.RedactTokens(ctx, resource.Text); text != resource.Text {
+			scrubbedResource := *resource
+			scrubbedResource.Text = text
+			scrubbed := *block
+			scrubbed.Resource = &scrubbedResource
+			return &scrubbed
+		}
+	case *mcp.ResourceLink:
+		scrubbed := *block
+		changed := false
+		for _, field := range []*string{&scrubbed.URI, &scrubbed.Name, &scrubbed.Title, &scrubbed.Description} {
+			if redacted := creds.RedactTokens(ctx, *field); redacted != *field {
+				*field, changed = redacted, true
+			}
+		}
+		if changed {
+			return &scrubbed
+		}
+	}
+	return content
 }
 
 // withheldContent stands in for a binary content block that holds a
