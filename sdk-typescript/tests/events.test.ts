@@ -27,6 +27,7 @@ import {
   ClientClosedError,
   ForbiddenError,
   DaytonaError,
+  createDaytonaError,
   NotFoundError,
   QueueTimeoutError,
   RateLimitError,
@@ -2241,12 +2242,15 @@ describe('protocol fixture parity', () => {
     test.each([
       // The batch answers while the fenced wait has joined: the resumes take it.
       ['answered in flight', true, 'stopped'],
+      // The batch fails while the fenced wait has joined: the resumes take
+      // the report, the fenced wait reads plainly and sees the start run.
+      ['failed in flight', true, 'fail'],
       // The batch answered before the fenced wait joined, refuting the report
       // for the resumes, whose re-reads go on: the answer is stored.
       ['stored', false, 'starting'],
     ] as const)('a fenced wait that joins a report a batch-wait confirms (%s) gets its own plain read', async (_kind, inFlight, batch) => {
       // Batch-wait items carry no wake fields: a fenced start that joins the
-      // report takes none of that answer. The re-reads are pushed
+      // report takes none of that answer (or failure). The re-reads are pushed
       // out past the start's budget and the final check is off, so only an
       // immediate plain read can decide the start.
       const other = 'def-regiona'
@@ -2257,10 +2261,13 @@ describe('protocol fixture parity', () => {
       ;(api.get as jest.Mock).mockImplementation(async (url: string) => {
         if (url === '/sandboxes/batch-wait') {
           await batchAnswered
+          if (batch === 'fail') throw createDaytonaError('batch refused', 409, 'CONFLICT', 'DAYTONA_API')
           return { data: { sandboxes: [SANDBOX_ID, other].map((id) => ({ ...sandboxDetail(id, batch), version: 8, error: reportError })) }, headers: {} }
         }
         const id = decodeURIComponent(url.split('/').pop() ?? '')
-        return { data: { ...sandboxDetail(id, 'stopped'), version: 9, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: reportError }, headers: {} }
+        return batch === 'fail'
+          ? { data: { ...sandboxDetail(id, 'running'), version: 9, start_pending: false }, headers: {} }
+          : { data: { ...sandboxDetail(id, 'stopped'), version: 9, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: reportError }, headers: {} }
       })
       const calls = (): string[] => (api.get as jest.Mock).mock.calls.map(([url]) => String(url))
       const fc = makeFakeConnector()
@@ -2281,7 +2288,8 @@ describe('protocol fixture parity', () => {
       await drain()
       answerBatch()
       const result = await start
-      expect(result).toBeInstanceOf(QueueTimeoutError)
+      if (batch === 'fail') expect(result).toMatchObject({ state: 'started' })
+      else expect(result).toBeInstanceOf(QueueTimeoutError)
       expect(calls()).toEqual(['/sandboxes/batch-wait', `/sandboxes/${SANDBOX_ID}`])
       await hub.detach()
       await Promise.all(resumes)

@@ -682,9 +682,11 @@ function lagFree(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, r
   const fields = wakeFields(read)
   return fields.startPending === false && fields.version !== undefined && fields.version >= reportVersion
 }
-/** Whether a wait takes no part of a confirming read: a fenced wait never takes a batch-wait item, which lacks the wake fields it decides on. */
-function awaitsPlainRead(w: Waiter, read: WaitOutcome): boolean {
-  return w.predicate.wake !== undefined && read.fullRead !== true
+/** Whether a wait takes no part of a confirmation's latest read, answered or failed: a fenced wait never takes a batch-wait's, whose items lack the wake fields it decides on. */
+function awaitsPlainRead(w: Waiter, confirm: Confirm): boolean {
+  if (w.predicate.wake === undefined) return false
+  if (confirm.read !== undefined) return confirm.read.fullRead !== true
+  return confirm.failed !== undefined && confirm.failedBatched === true
 }
 
 /**
@@ -742,6 +744,10 @@ interface Confirm {
   read?: WaitOutcome
   /** When the latest read failed, its error: a wait registering later is handed it the same way. */
   failed?: unknown
+  /** The read under way (or the latest) went out as a batch-wait. */
+  readBatched?: boolean
+  /** The failed latest read was a batch-wait. */
+  failedBatched?: boolean
   /** Set once the reads have stopped (a read decided, every wait left, or every client read through refused it). */
   done: boolean
   /** The back-off lengthening (1.0-1.2) for the next re-read, taken from the window that read the report (ConfirmWindow.factor). */
@@ -3446,6 +3452,7 @@ export class WaitHub {
         // The latest read failed: that failed read is the outcome for the
         // waits since, too.
         this.applyFailure(current, this.unjudged(current))
+        this.readForFenced(sock, sandboxId, current)
         return
       }
       if (current.read !== undefined) {
@@ -3613,8 +3620,11 @@ export class WaitHub {
       // joins later (reportTerminal).
       confirm.read = undefined
       confirm.failed = error
+      confirm.failedBatched = confirm.readBatched === true
       confirm.judged = new Set()
       this.applyFailure(confirm, this.unjudged(confirm))
+      // A fenced wait that joined after a batch-wait went out is read at once, plainly.
+      if (this.fencedUnread(confirm)) return 'retry'
       // A failed read decides nothing for a wait whose target is the
       // (refuted) report: its re-reads go on.
       return this.awaitsReport(confirm) ? 'refuted' : 'done'
@@ -3737,6 +3747,9 @@ export class WaitHub {
     const plain = [...spellings.values()].filter(fenced)
     const batched = [...spellings.values()].filter((members) => !fenced(members))
     if (batched.length === 1) plain.push(batched.pop()!)
+    for (const [members, isBatched] of [...plain.map((m) => [m, false] as const), ...batched.map((m) => [m, true] as const)]) {
+      for (const id of members) window.entries.get(id)!.confirm.readBatched = isBatched
+    }
     const chunks: string[][][] = [[]]
     let idBytes = 0
     for (const group of batched) {
@@ -3799,10 +3812,9 @@ export class WaitHub {
     return this.confirmWaiters(confirm).filter((w) => !confirm.judged.has(w))
   }
 
-  /** Whether a fenced wait on `confirm` waits for a plain read: its latest read came from a batch-wait the wait joined after. */
+  /** Whether a fenced wait on `confirm` waits for a plain read: its latest read, answered or failed, was a batch-wait the wait joined after. */
   private fencedUnread(confirm: Confirm): boolean {
-    const read = confirm.read
-    return read !== undefined && this.confirmWaiters(confirm).some((w) => awaitsPlainRead(w, read))
+    return this.confirmWaiters(confirm).some((w) => awaitsPlainRead(w, confirm))
   }
 
   /** Read at once for a fenced wait that joined a report whose latest read was a batch-wait (a read under way handles it when it answers). */
@@ -3817,8 +3829,14 @@ export class WaitHub {
     const error = confirm.failed
     const report = confirm.report
     for (const w of waiters) {
-      confirm.judged.add(w)
       const verdict = evaluate(w.predicate, report, confirm.version)
+      if (awaitsPlainRead(w, confirm)) {
+        // A batch-wait's failure is no read of its own: it reads plainly
+        // (readForFenced); until then the report stays pending for it.
+        if (verdict === 'reject') w.pendingReport = report
+        continue
+      }
+      confirm.judged.add(w)
       if (error instanceof BadRequestError && error.source === 'SDK') {
         // A response that breaks the contract is that error for every wait
         // sharing the read, as for any other response.
@@ -3847,7 +3865,7 @@ export class WaitHub {
     const report = confirm.report
     let refuted = false
     for (const w of waiters) {
-      if (awaitsPlainRead(w, outcome)) {
+      if (awaitsPlainRead(w, confirm)) {
         // It is judged by its own plain read (readForFenced); until then the
         // report stays pending for it.
         if (evaluate(w.predicate, report, confirm.version) === 'reject') w.pendingReport = report
