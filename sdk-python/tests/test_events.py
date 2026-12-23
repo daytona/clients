@@ -3922,6 +3922,20 @@ class TestWakeFenceSparseConfirmingReads:
             "start_timed_out",
         )
 
+    async def test_a_same_version_read_keeps_the_last_error_it_sent(self) -> None:
+        from daytona.v2._events import _read_outcome, _with_report_wake
+
+        report = WaitOutcome(
+            "stopped", "stopped", version=12, start_pending=False, last_error="QUEUE_TIMEOUT", cause="start_timed_out"
+        )
+        detail = {**_sandbox_detail_payload("abc-region-a", "stopped"), "version": 12}
+        # An explicit `last_error: null` is the read's own: no error.
+        merged = _with_report_wake(_read_outcome({**detail, "last_error": None}), report)
+        assert (merged.start_pending, merged.last_error) == (False, None)
+        # An omitted one is the report's; start_pending is merged on its own.
+        merged = _with_report_wake(_read_outcome({**detail, "start_pending": True}), report)
+        assert (merged.start_pending, merged.last_error) == (True, "QUEUE_TIMEOUT")
+
 
 @pytest.mark.anyio
 class TestWakeFencePlainReads:

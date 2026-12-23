@@ -556,11 +556,14 @@ def _with_report_wake(read: WaitOutcome, report: WaitOutcome) -> WaitOutcome:
         and report.version is not None
         and read.version == report.version
     ):
-        # Each field the read omits is the report's; one it carries is its own.
+        # Each field the read omits is the report's; one it carries is its own,
+        # each on its own. A ``last_error`` the read sent, ``null`` included,
+        # stands: it says the start has no error.
+        last_error_sent = read.detail is not None and "last_error" in read.detail
         return dataclasses.replace(
             read,
             start_pending=report.start_pending if read.start_pending is None else read.start_pending,
-            last_error=report.last_error if read.last_error is None else read.last_error,
+            last_error=read.last_error if last_error_sent else report.last_error,
             cause=report.cause if read.cause is None else read.cause,
         )
     return read
