@@ -1,0 +1,59 @@
+upgrade/typescript/tests/git-environment-case.test.ts
+  s_29ece71e4d1d68::t_a5410c98c0bee3 37,39,47-48
+upgrade/python/tests/test_git_target_isolation.py
+  s_29ece71e4d1d68::t_a1f784b0a77418 47-49,57,71-73,76
+upgrade/typescript/src/safety.ts
+  s_29ece71e4d1d68::t_9e3e1eb0acfe42 52-53
+  s_29ece71e4d1d68::t_742f99038028bd 7-8,14,21-51,54-73,76-77,79,81
+upgrade/typescript/tests/git-environment-isolation.test.ts
+  s_29ece71e4d1d68::t_a5410c98c0bee3 33,35-37,51-55
+upgrade/typescript/tests/localized-git-repository-detection.test.ts
+  s_29ece71e4d1d68::t_a5410c98c0bee3 16-19
+upgrade/typescript/tests/git-program.test.ts
+  s_29ece71e4d1d68::t_41d40ab9ce2741 7,26-30,37,48-49,98-100
+  s_29ece71e4d1d68::t_7375362272647d 128
+  s_29ece71e4d1d68::t_73e003132e5541 1-6,8-25,31-36,38-47,50-97,101-127,129-138
+upgrade/typescript/src/scans.ts
+  s_29ece71e4d1d68::t_69d54100385bcb 114-115
+  s_29ece71e4d1d68::t_bb9f2765862aba 7
+upgrade/python/tests/test_git_locale.py
+  s_29ece71e4d1d68::t_a1f784b0a77418 20-22,27
+upgrade/python/tests/test_manifests_cli.py
+  s_29ece71e4d1d68::t_a1f784b0a77418 96-98,101
+upgrade/python/tests/test_git_program.py
+  s_29ece71e4d1d68::t_ae5af43fad3d3e 178-180
+  s_29ece71e4d1d68::t_b1ed03b42cfbed 1-30,39-47,49-65,68-126,130-177,181-183
+  s_29ece71e4d1d68::t_41d40ab9ce2741 31-38,48,66-67,127-129
+changelog.d/upgrade-installed-git.fixed.md
+  s_29ece71e4d1d68::t_b0de5127b9266f 1-8
+upgrade/python/README.md
+  s_29ece71e4d1d68::t_b0de5127b9266f 110-115
+upgrade/typescript/src/discovery.ts
+  s_29ece71e4d1d68::t_69d54100385bcb 16,39-40,42
+upgrade/typescript/README.md
+  s_29ece71e4d1d68::t_b0de5127b9266f 134-138
+upgrade/python/src/daytona_upgrade/project_paths.py
+  s_29ece71e4d1d68::t_515eee42375e53 21,36-38,44
+upgrade/typescript/tests/missing-and-unexecutable-git.test.ts
+  s_29ece71e4d1d68::t_a5410c98c0bee3 32-33,36
+upgrade/python/src/daytona_upgrade/safety.py
+  s_29ece71e4d1d68::t_ae5af43fad3d3e 57-59,66-68,75-79
+  s_29ece71e4d1d68::t_9e3e1eb0acfe42 49-53,86
+  s_29ece71e4d1d68::t_515eee42375e53 15,29-48,54-56,60-65,69-74,80-85,87-93,109-111,114,121,128
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "d775de8e147af7752871f74a8c46377fcd130e26",
+  "prompts": {},
+  "sessions": {
+    "s_29ece71e4d1d68": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5d1f2534ffeS5XvjEjCGd8M83",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
