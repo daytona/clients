@@ -1494,7 +1494,11 @@ never prompts:
   row (`-` when the limit is unset), never added to the concurrent count.
 - `sandbox wait --for` takes a settled status: `running`, `stopped`, `paused`
   or `deleted`, or the SDK state names `started` and `destroyed`; anything else
-  is a usage error (exit 2) before any request. `sandbox start` always submits
+  is a usage error (exit 2) before any request. `sandbox wait --for running`
+  keeps waiting while the sandbox shows `start_pending: true` (reading it with
+  1 s initial spacing, then every 2 s), exits 8 when it shows
+  `last_error: QUEUE_TIMEOUT`, and exits 6 on a `stopped` or `paused` sandbox
+  with no start pending. `sandbox start` always submits
   the start request after resolution and any Mac purchase confirmation; API
   errors, including running or transitional conflicts, are returned unchanged
   (409 exits with code 6). On a stopped or paused sandbox it cold boots from disk,

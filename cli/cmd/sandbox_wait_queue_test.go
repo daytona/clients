@@ -1,0 +1,82 @@
+// Copyright Daytona Platforms Inc.
+// SPDX-License-Identifier: AGPL-3.0
+
+package cmd
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/daytona/clients/cli/internal/cerr"
+	"github.com/daytona/clients/cli/internal/workload"
+)
+
+const queuedSandboxID = "22222222-2222-2222-2222-222222222222"
+
+// queuedDetail is a sandbox detail at status and version with the wake
+// fields in extra.
+func queuedDetail(t *testing.T, status string, version int, extra map[string]any) string {
+	t.Helper()
+	var detail map[string]any
+	require.NoError(t, json.Unmarshal([]byte(sandboxDetailFixture(queuedSandboxID, "linux", status)), &detail))
+	detail["version"] = version
+	for key, value := range extra {
+		detail[key] = value
+	}
+	body, err := json.Marshal(detail)
+	require.NoError(t, err)
+	return string(body)
+}
+
+func TestSandboxWait_runningWaitsForAStartPendingInTheQueue(t *testing.T) {
+	// Given a start accepted elsewhere (`sandbox start --no-wait`) that waits
+	// in the queue, then runs.
+	pending := queuedDetail(t, "stopped", 5, map[string]any{"start_pending": true})
+	path := "/sandboxes/" + queuedSandboxID
+	// When
+	stdout, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+		{method: http.MethodGet, path: path, status: 200, response: pending},
+		{method: http.MethodGet, path: path, status: 200, response: pending},
+		{method: http.MethodGet, path: path, status: 200, response: queuedDetail(t, "running", 6, map[string]any{"start_pending": false})},
+	})
+	// Then
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}
+
+func TestSandboxWait_runningEndsOnAQueueTimeoutWithExitCode8(t *testing.T) {
+	for status, operation := range map[string]string{"stopped": "start", "paused": "resume"} {
+		t.Run(status, func(t *testing.T) {
+			// Given a wake the queue timed out.
+			timedOut := queuedDetail(t, status, 7, map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"})
+			path := "/sandboxes/" + queuedSandboxID
+			// When
+			_, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+				{method: http.MethodGet, path: path, status: 200, response: timedOut},
+				{method: http.MethodGet, path: path, status: 200, response: timedOut},
+			})
+			// Then
+			require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+			require.True(t, errors.Is(err, workload.ErrWakeTimedOut))
+			require.ErrorContains(t, err, operation+" of sandbox "+queuedSandboxID+" timed out in the queue; the sandbox is "+status)
+		})
+	}
+}
+
+func TestSandboxWait_runningStillConflictsOnASandboxAtRest(t *testing.T) {
+	// Given a stopped sandbox no start is pending for.
+	stopped := queuedDetail(t, "stopped", 7, map[string]any{"start_pending": false})
+	path := "/sandboxes/" + queuedSandboxID
+	// When
+	_, _, err := runCLI(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "10s"}, []expectedRequest{
+		{method: http.MethodGet, path: path, status: 200, response: stopped},
+		{method: http.MethodGet, path: path, status: 200, response: stopped},
+	})
+	// Then
+	require.Equal(t, cerr.ExitConflict, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "reached stopped, not running")
+}

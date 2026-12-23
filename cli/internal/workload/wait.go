@@ -130,20 +130,49 @@ func wakeObserved(options SandboxWaitOptions, detail gen.Sandbox) (done bool, er
 			return false, nil, true
 		}
 		if detail.LastError != nil && *detail.LastError == gen.QUEUETIMEOUT {
-			hint := fmt.Sprintf("the sandbox kept its data; start it again later with `daytona sandbox start %s`", options.ID)
-			if wake.Operation == "resume" {
-				hint = fmt.Sprintf("the sandbox kept its memory and data; resume it again later with `daytona sandbox resume %s` (a start would discard the memory)", options.ID)
-			}
-			if wake.Operation != "restart" {
-				hint += ", or pass a longer --queue-timeout"
-			}
-			return false, cerr.Wrap(cerr.ExitTimeout, ErrWakeTimedOut, "%s of sandbox %s timed out in the queue; the sandbox is %s", wake.Operation, options.ID, detail.Status).
-				WithHint("%s", hint), true
+			return false, wakeTimedOut(wake.Operation, options.ID, detail.Status), true
 		}
 		if detail.Error != nil && *detail.Error != "" {
 			return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running: %s", options.ID, detail.Status, *detail.Error), true
 		}
 		return false, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running", options.ID, detail.Status), true
+	}
+	return false, nil, false
+}
+
+// wakeTimedOut is the exit-8 error of a start, resume or restart the server
+// ended because no capacity freed up before its queue timeout.
+func wakeTimedOut(operation, id, status string) error {
+	hint := fmt.Sprintf("the sandbox kept its data; start it again later with `daytona sandbox start %s`", id)
+	if operation == "resume" {
+		hint = fmt.Sprintf("the sandbox kept its memory and data; resume it again later with `daytona sandbox resume %s` (a start would discard the memory)", id)
+	}
+	if operation != "restart" {
+		hint += ", or pass a longer --queue-timeout"
+	}
+	return cerr.Wrap(cerr.ExitTimeout, ErrWakeTimedOut, "%s of sandbox %s timed out in the queue; the sandbox is %s", operation, id, status).
+		WithHint("%s", hint)
+}
+
+// queuedWakeObserved applies the queue's fields to a wait for running that
+// no wake of this command fenced (`sandbox wait`, or a wake an older server
+// accepted without a version): a stopped or paused sandbox whose start or
+// resume is still pending in the queue is waited for, and one whose wake the
+// queue timed out ends with exit code 8. handled is false for anything
+// else, which the wait's own rules judge.
+func queuedWakeObserved(options SandboxWaitOptions, detail gen.Sandbox) (done bool, err error, handled bool) {
+	if options.Wake != nil || options.Target != "running" || (detail.Status != "stopped" && detail.Status != "paused") {
+		return false, nil, false
+	}
+	if detail.StartPending != nil && *detail.StartPending {
+		return false, nil, true
+	}
+	if detail.LastError != nil && *detail.LastError == gen.QUEUETIMEOUT {
+		operation := "start"
+		if detail.Status == "paused" {
+			operation = "resume"
+		}
+		return false, wakeTimedOut(operation, options.ID, detail.Status), true
 	}
 	return false, nil, false
 }
@@ -209,7 +238,7 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 	var heldLast bool
 	pendingReads := 0
 	pace := func(raw api.Raw[gen.Sandbox]) time.Duration {
-		if options.Wake == nil || !WakePending(raw.V, options.Wake) {
+		if !WakePending(raw.V, options.Wake) {
 			return interval
 		}
 		cadence := PendingPollIntervals[min(pendingReads, len(PendingPollIntervals)-1)]
@@ -268,6 +297,9 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 			}
 			if options.Restart {
 				return restartObserved(options, detail, &leftRunning, &restartStarting)
+			}
+			if done, err, handled := queuedWakeObserved(options, detail); handled {
+				return done, err
 			}
 			if detail.Status == options.Target {
 				return true, nil
