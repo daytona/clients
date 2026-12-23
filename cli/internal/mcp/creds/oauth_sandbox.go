@@ -138,7 +138,6 @@ func (s *hostedSandboxes) access(ctx context.Context, key hostedSandboxKey, sour
 		}
 		access, err := resolver.Sandbox(ctx, key.sandbox)
 		if err != nil {
-			s.catalogs.DeleteIf(org, func(current *workload.CatalogCache) bool { return current == catalog })
 			return SandboxAccess{}, err
 		}
 		now := s.auth.options.Now()

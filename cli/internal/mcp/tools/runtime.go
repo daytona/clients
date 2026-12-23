@@ -56,12 +56,8 @@ func (r *Runtime) Resolve(ctx context.Context, id string) (workload.ResolvedSand
 	}
 	var resolved workload.ResolvedSandbox
 	err := creds.Do(ctx, r.Credentials, func(c *api.Client) error {
-		cache := r.catalog()
 		var err error
-		resolved, err = workload.ResolveSandboxID(ctx, c, cache, id)
-		if err != nil {
-			r.forgetCatalog(cache)
-		}
+		resolved, err = workload.ResolveSandboxID(ctx, c, r.catalog(), id)
 		return err
 	})
 	return resolved, err
@@ -82,19 +78,11 @@ func (r *Runtime) regionClient(ctx context.Context, region string) (*api.Client,
 	return c, nil
 }
 
+// fetchCatalog returns the organization's region catalog. The cache keeps
+// only a successful fetch, so a failure is never dropped from it: dropping it
+// could discard a catalog another caller stored meanwhile.
 func (r *Runtime) fetchCatalog(ctx context.Context, home *api.Client) (*regions.Catalog, error) {
-	cache := r.catalog()
-	catalog, err := cache.Fetch(ctx, home)
-	if err != nil {
-		r.forgetCatalog(cache)
-	}
-	return catalog, err
-}
-
-func (r *Runtime) forgetCatalog(rejected *workload.CatalogCache) {
-	r.Catalogs.DeleteIf(r.Credentials.Project().OrgID, func(current *workload.CatalogCache) bool {
-		return current == rejected
-	})
+	return r.catalog().Fetch(ctx, home)
 }
 
 func (r *Runtime) LifetimeMaximum(ctx context.Context) (int64, error) {

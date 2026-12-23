@@ -201,8 +201,8 @@ func (s *SandboxResolver) mint(ctx context.Context, home *api.Client, id string,
 		}
 		resolved, err := workload.ResolveSandboxID(ctx, home, catalog, id)
 		if err != nil {
-			// A failed resolution drops the catalog; the next call fetches it again.
-			s.catalogs.DeleteIf(org, func(current *workload.CatalogCache) bool { return current == catalog })
+			// The catalog cache keeps only a success, so nothing is dropped
+			// here: that could discard a catalog another call stored meanwhile.
 			return SandboxAccess{}, err
 		}
 		target, err := clitoolbox.TargetFromDetail(resolved.Detail, resolved.Client.ConfiguredURL)
