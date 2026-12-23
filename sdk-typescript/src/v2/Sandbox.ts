@@ -890,9 +890,14 @@ export class Sandbox {
     this.refreshToolbox(sandbox)
   }
 
-  /** Whether an observation at `version` is older than the latest wake the handle accepted: it says nothing of that wake. */
+  /**
+   * Whether an observation at `version` is older than the latest wake or
+   * stop the handle accepted: it says nothing of whether a wake is pending.
+   */
   private predatesWake(version: number | undefined): boolean {
-    return version !== undefined && this.wakeVersion !== undefined && version < this.wakeVersion
+    if (version === undefined) return false
+    const latest = Math.max(this.wakeVersion ?? -1, this.stopVersion ?? -1)
+    return latest >= 0 && version < latest
   }
 
   private refreshToolbox(sandbox: SandboxDto): void {
@@ -1169,24 +1174,25 @@ export class Sandbox {
     const r = await this.api.post(`/sandboxes/${strictUriEncode(this.id)}/stop`)
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     // An accepted stop leaves no wake pending, whatever the reads say, and
-    // however its wait ends.
+    // however its wait ends, unless a newer wake is accepted: its fields stay.
+    // With both versions known, a wake versioned above the stop's is newer,
+    // whether the handle took it before the stop's answer arrived or while
+    // the stop waited (a late 202 to a wake sent before the stop is not);
+    // otherwise any wake the handle took while the stop waited is.
+    const generation = this.wakeGeneration
+    const stopVersion = wakeAccepted(r.data).version
+    const newerWake = (): boolean => stopVersion !== undefined && this.wakeVersion !== undefined && this.wakeVersion > stopVersion
+    const wakeAcceptedSince = (): boolean => {
+      if (newerWake()) return true
+      if (this.wakeGeneration === generation) return false
+      return stopVersion === undefined || this.wakeVersion === undefined
+    }
     const clearPending = (): void => {
       this.observed.startPending = false
       this.observed.startTimeoutAt = undefined
     }
-    clearPending()
-    // A wake accepted after the stop is newer: its fields stay. With both
-    // versions known, only a wake versioned above the stop's is (a late 202
-    // to a wake sent before the stop is not); otherwise any wake the handle
-    // took while the stop waited is.
-    const generation = this.wakeGeneration
-    const stopVersion = wakeAccepted(r.data).version
+    if (!newerWake()) clearPending()
     if (stopVersion !== undefined) this.stopVersion = Math.max(this.stopVersion ?? -1, stopVersion)
-    const wakeAcceptedSince = (): boolean => {
-      if (this.wakeGeneration === generation) return false
-      if (stopVersion === undefined || this.wakeVersion === undefined) return true
-      return this.wakeVersion > stopVersion
-    }
     try {
       // A 202 with `paused`: the stop cancelled a resume no runner had taken,
       // and the sandbox rests paused.
