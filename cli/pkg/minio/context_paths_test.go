@@ -208,20 +208,27 @@ func TestProcessContextPathsKeepsSkippingDirectoriesEarlierVersionsSkipped(t *te
 		source string
 	}{
 		{"root file with a wildcard exception", map[string]string{
-			".dockerignore":              "node_modules\n!*.md\n",
-			"src/node_modules/m/main.js": "EXCLUDED module",
-			"README.md":                  "kept readme",
+			".dockerignore":                "node_modules\n!*.md\n",
+			"src/node_modules/m/main.js":   "EXCLUDED module",
+			"src/node_modules/m/README.md": "EXCLUDED module readme",
+			"src/node_modules/NOTES.md":    "EXCLUDED module notes",
+			"README.md":                    "kept readme",
 		}, "."},
 		{"root file with an any-depth exception", map[string]string{
-			".dockerignore":              "build\nnode_modules\n!**/README.md\n",
-			"src/build/out.o":            "EXCLUDED object",
-			"src/node_modules/m/main.js": "EXCLUDED module",
-			"README.md":                  "kept readme",
+			".dockerignore":                "build\nnode_modules\n!**/README.md\n",
+			"src/build/out.o":              "EXCLUDED object",
+			"src/build/README.md":          "EXCLUDED build readme",
+			"src/node_modules/m/main.js":   "EXCLUDED module",
+			"src/node_modules/m/README.md": "EXCLUDED module readme",
+			"src/README.md":                "kept nested readme",
+			"README.md":                    "kept readme",
 		}, "."},
 		{"own file with a wildcard exception", map[string]string{
-			"src/.dockerignore":              "node_modules\n!*.md\n",
-			"src/lib/node_modules/m/main.js": "EXCLUDED module",
-			"src/README.md":                  "kept readme",
+			"src/.dockerignore":                 "node_modules\n!*.md\n!**/README.md\n",
+			"src/lib/node_modules/m/main.js":    "EXCLUDED module",
+			"src/lib/node_modules/m/README.md":  "EXCLUDED module readme",
+			"src/lib/node_modules/CHANGELOG.md": "EXCLUDED module changelog",
+			"src/README.md":                     "kept readme",
 		}, "src"},
 	}
 	for _, tc := range cases {
@@ -238,6 +245,26 @@ func TestProcessContextPathsKeepsSkippingDirectoriesEarlierVersionsSkipped(t *te
 	}
 }
 
+// A "!" rule that re-includes what the same file's own rule excludes, as Docker reads it, still
+// works where earlier versions skipped the directory.
+func TestProcessContextPathsHonoursExceptionsToTheSameFilesExclusions(t *testing.T) {
+	dir := t.TempDir()
+	writeTree(t, dir, map[string]string{
+		"Dockerfile":                   "FROM alpine\n",
+		".dockerignore":                "node_modules\n!node_modules/README.md\n",
+		"node_modules/README.md":       "kept module readme",
+		"node_modules/m/index.js":      "EXCLUDED module",
+		"src/node_modules/m/README.md": "EXCLUDED nested readme",
+	})
+	t.Chdir(t.TempDir())
+
+	entries := uploadContext(t, dir, []string{dir})
+	assertNothingExcluded(t, entries)
+	assertKept(t, entries, "kept module readme")
+}
+
+// filepath.Walk lists a directory before it calls the walk function for it, so the listing error
+// reaches the call that decides whether the directory is excluded.
 func TestProcessContextPathsSkipsAnExcludedDirectoryThatCannotBeListed(t *testing.T) {
 	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
 		t.Skip("directory permissions are not enforced")

@@ -18,6 +18,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -346,6 +347,14 @@ func isOutside(relative string) bool {
 	return relative == ".." || strings.HasPrefix(relative, "../")
 }
 
+// WithinBySameFile reports whether root, or a directory that is the same file, is path or one of
+// its parents. On a case-insensitive file system the two can spell the same directory in different
+// cases.
+func WithinBySameFile(path, root string) bool {
+	_, within := relativeBySameFile(path, root)
+	return within
+}
+
 // relativeBySameFile finds root among absolute and its parent directories by file identity, and
 // returns absolute relative to it. absolute itself is not followed if it is a link.
 func relativeBySameFile(absolute, root string) (string, bool) {
@@ -583,23 +592,27 @@ func legacyLines(content string) []string {
 // legacyExcludes reports whether earlier CLI versions left out an entry, given relative to the
 // directory the ignore file sits in. Those versions skipped a directory they matched together with
 // everything below it, so an entry below such a directory is left out too. They read a "!" rule as
-// a plain name, so an entry that a "!" rule of the same file names, itself or through a parent
-// directory, and that Docker's rules keep, is not counted: the file asks for it explicitly.
+// a plain name; the one exception kept here is an entry that Docker's rules exclude and a "!" rule
+// of the same file then re-includes, which the file asks for explicitly. A "!" rule that only
+// matches an entry Docker never excluded does not bring back what those versions left out.
 func (r *Rules) legacyExcludes(relative string) bool {
 	if r == nil || relative == "." || !legacyMatchesPathOrParent(relative, r.legacy) {
 		return false
 	}
-	if r.Excludes(relative) {
-		return true
-	}
+	return r.Excludes(relative) || !r.excludesWithoutExceptions(relative)
+}
+
+// excludesWithoutExceptions reports whether a rule other than a "!" rule matches the entry or one of
+// its parent directories, that is whether Docker would exclude it if the file had no "!" rules.
+func (r *Rules) excludesWithoutExceptions(relative string) bool {
 	for path := relative; path != "."; path = parentOf(path) {
 		for _, p := range r.patterns {
-			if p.exclusion && p.match(path) {
-				return false
+			if !p.exclusion && p.match(path) {
+				return true
 			}
 		}
 	}
-	return true
+	return false
 }
 
 func legacyMatchesPathOrParent(relative string, patterns []string) bool {
@@ -725,6 +738,10 @@ func listedName(dir, name string) string {
 // another Unicode form can stand for; an ASCII name whose other case is not the same entry is the
 // listed name.
 func mayBeAlias(dir, name string, info os.FileInfo) bool {
+	if runtime.GOOS == "windows" && (strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ")) {
+		// Windows drops a trailing dot or space when it opens a name.
+		return true
+	}
 	for _, r := range name {
 		if r >= utf8.RuneSelf || r == '~' {
 			return true

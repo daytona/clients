@@ -331,3 +331,38 @@ func TestReadDockerfileAcceptsADockerfileInsideItsDirectory(t *testing.T) {
 		}
 	}
 }
+
+func TestParseDockerfileAcceptsLinksThatSpellTheContextInAnotherCase(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("creating symlinks requires elevated privileges on Windows")
+	}
+	base := t.TempDir()
+	if dir := os.Getenv("CASE_INSENSITIVE_TEST_DIR"); dir != "" {
+		scratch, err := os.MkdirTemp(dir, "build-")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.RemoveAll(scratch) })
+		base = scratch
+	}
+	contextDir := filepath.Join(base, "Proj")
+	if err := os.MkdirAll(filepath.Join(contextDir, "secrets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(contextDir, "secrets", "token.txt"), []byte("token"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(base, "PROJ")); err != nil {
+		t.Skip("no case-insensitive directory available")
+	}
+	if err := os.Symlink("../PROJ/secrets", filepath.Join(contextDir, "rel_upper")); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, written := range []string{"Proj", "proj"} {
+		sources, err := parseDockerfileForSources("FROM alpine\nCOPY rel_upper/token.txt /app/\n", filepath.Join(base, written))
+		if err != nil || len(sources) != 1 {
+			t.Errorf("context %s: sources %v, error %v", written, sources, err)
+		}
+	}
+}

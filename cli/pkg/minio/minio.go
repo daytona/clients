@@ -236,7 +236,9 @@ func (c *Client) ProcessDirectory(ctx context.Context, dirPath, orgID string, ex
 			return nil
 		}
 		if walkErr != nil {
-			// An excluded directory that cannot be listed is left out like any other.
+			// filepath.Walk lists a directory before it calls this function for it, and passes the
+			// listing error to that call: an excluded directory that cannot be listed is left out
+			// like any other.
 			if fi != nil && fi.IsDir() && ignore.Excludes(relPath) && !ignore.MayIncludeBelow(relPath) {
 				fmt.Printf("Excluding directory: %s\n", relPath)
 				return filepath.SkipDir

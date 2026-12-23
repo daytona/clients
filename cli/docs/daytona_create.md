@@ -12,7 +12,7 @@ daytona create [flags]
       --auto-archive int32          Auto-archive interval in minutes (0 means the maximum interval will be used) (default 10080)
       --auto-delete int32           Auto-delete interval in minutes (negative value means disabled, 0 means delete immediately upon stopping) (default -1)
       --auto-stop int32             Auto-stop interval in minutes (0 means disabled) (default 15)
-  -c, --context stringArray         Files or directories to include in the build context (can be specified multiple times). Files excluded by <Dockerfile>.dockerignore, or when it does not exist by the .dockerignore next to the Dockerfile, are not uploaded. A directory's own .dockerignore also applies to it, except the context root's when <Dockerfile>.dockerignore replaces it
+  -c, --context stringArray         Files or directories to include in the build context (can be specified multiple times). Files and directories inside the Dockerfile's directory are filtered by <Dockerfile>.dockerignore, or when it does not exist by the .dockerignore next to the Dockerfile. A directory is also filtered by its own .dockerignore, except the Dockerfile's directory when <Dockerfile>.dockerignore exists. A directory outside the Dockerfile's directory is filtered by its own .dockerignore only, and a file outside it is not filtered
       --cpu int32                   CPU cores allocated to the sandbox
       --disk int32                  Disk space allocated to the sandbox in GB
   -f, --dockerfile string           Path to Dockerfile for Sandbox snapshot

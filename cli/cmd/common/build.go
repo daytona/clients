@@ -104,7 +104,9 @@ func ensureWithinBuildContext(dockerfileDir, resolvedPath, originalPath string) 
 	}
 
 	rel, err := filepath.Rel(contextRoot, candidate)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+	outside := err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator))
+	// A case-insensitive file system may spell the context in another case in the two paths.
+	if outside && !dockerignore.WithinBySameFile(candidate, contextRoot) {
 		return fmt.Errorf("forbidden path outside the build context: %s", originalPath)
 	}
 	return nil
