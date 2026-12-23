@@ -68,6 +68,10 @@ function handleOver(next: NextCursor, data?: string) {
 }
 
 describe('process log collection', () => {
+  afterEach(() => {
+    logCollectionLimits.maxBytes = LOG_COLLECTION_MAX_BYTES
+  })
+
   it.each([
     ['a self-loop', ['c1'], [undefined, 'c1']],
     ['a two-cursor cycle', ['c1', 'c2'], [undefined, 'c1', 'c2']],
@@ -100,17 +104,13 @@ describe('process log collection', () => {
     // Given: "é" is two bytes of UTF-8, so three pages are six bytes.
     const over = handleOver(endless, 'é')
     const at = handleOver(cycle('c1', 'c2'), 'é')
-    try {
-      // When / Then
-      logCollectionLimits.maxBytes = 5
-      await expect(collectLogPages(over.handle)).rejects.toBeInstanceOf(PayloadTooLargeError)
-      expect(over.reads).toHaveLength(3)
-      logCollectionLimits.maxBytes = 6
-      const pages = await collectLogPages(at.handle)
-      expect(pages.flatMap((page) => page.items.map((frame) => frame.data))).toEqual(['é', 'é', 'é'])
-    } finally {
-      logCollectionLimits.maxBytes = LOG_COLLECTION_MAX_BYTES
-    }
+    // When / Then
+    logCollectionLimits.maxBytes = 5
+    await expect(collectLogPages(over.handle)).rejects.toBeInstanceOf(PayloadTooLargeError)
+    expect(over.reads).toHaveLength(3)
+    logCollectionLimits.maxBytes = 6
+    const pages = await collectLogPages(at.handle)
+    expect(pages.flatMap((page) => page.items.map((frame) => frame.data))).toEqual(['é', 'é', 'é'])
   })
 
   it('keeps the timed-out snapshot limit below the ceiling', async () => {

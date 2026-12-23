@@ -440,7 +440,8 @@ class AsyncInterpreterService:
         context and what to rerun. Once the run has ended, a log that does
         not end after 4,096 pages or 256 MiB of frame data raises
         :class:`~daytona.v2.errors.PayloadTooLargeError` rather than return
-        part of it.
+        part of it; a result that timed out reads at most eight log pages
+        instead.
 
         **Timeout.** ``timeout`` is the caller wait budget in seconds; ``0``
         waits unbounded. It is enforced client-side and covers the whole run:

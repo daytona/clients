@@ -134,9 +134,9 @@ export class ProcessService {
    * calls. The start request itself is never retried: a failed start may
    * still have started the process.
    * Output is bounded by per-process retention; a timed-out result collects
-   * only the first few log pages rather than chasing a live writer. A log
-   * that does not end after 4,096 pages or 256 MiB of frame data throws
-   * `PayloadTooLargeError` rather than return part of it.
+   * only the first few log pages rather than chasing a live writer. Once the
+   * process has ended, a log that does not end after 4,096 pages or 256 MiB
+   * of frame data throws `PayloadTooLargeError` rather than return part of it.
    *
    * Strings (or `{ cmd }`) use the sandbox shell (`bash`, else `sh`; override
    * with `shell`). Quote globs and brackets (`pip install -e '.[test]'`).

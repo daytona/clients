@@ -139,6 +139,7 @@ describe('PTY attach', () => {
   })
 
   afterEach(() => {
+    logCollectionLimits.maxBytes = LOG_COLLECTION_MAX_BYTES
     if (originalWebSocket === undefined) Reflect.deleteProperty(globalThis, 'WebSocket')
     else Reflect.set(globalThis, 'WebSocket', originalWebSocket)
     jest.restoreAllMocks()
@@ -322,13 +323,9 @@ describe('PTY attach', () => {
       for await (const chunk of connection.readable) received += decoder.decode(chunk)
     })()
     // Then
-    try {
-      await expect(reading).rejects.toMatchObject({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', source: 'SDK' })
-      expect(received).toBe('abab')
-      expect(get).toHaveBeenCalledTimes(1 + 3)
-    } finally {
-      logCollectionLimits.maxBytes = LOG_COLLECTION_MAX_BYTES
-    }
+    await expect(reading).rejects.toMatchObject({ statusCode: 413, code: 'PAYLOAD_TOO_LARGE', source: 'SDK' })
+    expect(received).toBe('abab')
+    expect(get).toHaveBeenCalledTimes(1 + 3)
   })
 
   it('reads no log for a replaying connection that delivered output', async () => {
