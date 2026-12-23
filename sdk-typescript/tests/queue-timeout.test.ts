@@ -808,10 +808,13 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     })
 
     it.each([
-      ['an observation older than the newer wake', 6, [true, TIMEOUT_AT, undefined]],
-      ['an unversioned observation, bounded by the older fence', undefined, [true, TIMEOUT_AT, undefined]],
-      ['an observation newer than the newer wake', 8, [false, undefined, 'QUEUE_TIMEOUT']],
-    ] as const)('an older wake\'s queue timeout leaves a newer wake\'s fields: %s', async (_kind, seenAt, expected) => {
+      ['an observation older than the newer wake', 6, false, [true, TIMEOUT_AT, undefined]],
+      ['an unversioned observation, bounded by the older fence', undefined, false, [true, TIMEOUT_AT, undefined]],
+      ['an observation newer than the newer wake', 8, false, [false, undefined, 'QUEUE_TIMEOUT']],
+      // A plain confirming read carries its version only in its detail.
+      ['a plain read older than the newer wake', 6, true, [true, TIMEOUT_AT, undefined]],
+      ['a plain read newer than the newer wake', 8, true, [false, undefined, 'QUEUE_TIMEOUT']],
+    ] as const)('an older wake\'s queue timeout leaves a newer wake\'s fields: %s', async (_kind, seenAt, plainRead, expected) => {
       const api = createHttpClient('http://api.invalid')
       jest.spyOn(api, 'post').mockImplementation(async (url: string) => ({
         data: url.endsWith('/start')
@@ -829,7 +832,10 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
           if (predicate.wake?.fence !== 5) throw new RequestTimeoutError('budget spent', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
           startWaiting = true
           await gate
-          throw terminalError('sbx', predicate, { state: 'stopped', rawState: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT', ...(seenAt === undefined ? {} : { version: seenAt }) })
+          const outcome: WaitOutcome = plainRead
+            ? { state: 'stopped', rawState: 'stopped', fullRead: true, detail: { ...detail, status: 'stopped', version: seenAt, start_pending: false, last_error: 'QUEUE_TIMEOUT' } as never }
+            : { state: 'stopped', rawState: 'stopped', startPending: false, lastError: 'QUEUE_TIMEOUT', ...(seenAt === undefined ? {} : { version: seenAt }) }
+          throw terminalError('sbx', predicate, outcome)
         },
       } as unknown as WaitHub
       const sandbox = createSandbox('sbx', api, undefined, undefined, undefined, {}, undefined, undefined, hub)

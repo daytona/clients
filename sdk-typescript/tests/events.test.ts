@@ -2157,6 +2157,19 @@ describe('protocol fixture parity', () => {
       await hub.detach()
     })
 
+    test('a QueueTimeoutError from a confirming read carries the read\'s version', async () => {
+      const fc = makeFakeConnector()
+      const hub = makeHub(fc, { api: apiReading({ version: 13, start_pending: false, last_error: 'QUEUE_TIMEOUT' }) })
+      const ws = fc.prepare()
+      const wait = hub.wait(SANDBOX_ID, fenced(10), { timeout: 5000 })
+      await drain()
+      ws.inject(frame({ version: 12 }))
+      const error: unknown = await wait.catch((e: unknown) => e)
+      expect(error).toBeInstanceOf(QueueTimeoutError)
+      expect(observationVersion(error as Error)).toBe(13)
+      await hub.detach()
+    })
+
     test('a QueueTimeoutError from the held state carries its version', async () => {
       const fc = makeFakeConnector()
       // The confirming read fails: the held state is the outcome.

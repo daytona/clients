@@ -342,7 +342,9 @@ export function observationVersion(error: Error): number | undefined {
  */
 export function terminalError(sandboxId: string, predicate: Predicate, outcome: WaitOutcome): SandboxTerminalStateError {
   const error = buildTerminalError(sandboxId, predicate, outcome)
-  if (outcome.version !== undefined) observationVersions.set(error, outcome.version)
+  // A frame carries its version on the outcome, a read in its detail.
+  const version = wakeFields(outcome).version
+  if (version !== undefined) observationVersions.set(error, version)
   return error
 }
 
