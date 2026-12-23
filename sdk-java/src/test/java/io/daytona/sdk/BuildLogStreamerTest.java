@@ -25,7 +25,7 @@ class BuildLogStreamerTest {
             List<String> lines = new ArrayList<String>();
             AtomicInteger counter = new AtomicInteger();
 
-            new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret")
+            new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret", "https://api.example/api")
                     .streamLogs(server.url("/logs?name=snapshot").toString(), lines::add, () -> counter.incrementAndGet() >= 2);
 
             okhttp3.mockwebserver.RecordedRequest request = server.takeRequest();
@@ -37,7 +37,7 @@ class BuildLogStreamerTest {
 
     @Test
     void streamLogsThrowsWhenRequestFailsBeforeTerminalState() {
-        assertThatThrownBy(() -> new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret")
+        assertThatThrownBy(() -> new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret", "https://api.example/api")
                 .streamLogs("http://127.0.0.1:1/logs", line -> { }, () -> false))
                 .isInstanceOf(DaytonaException.class)
                 .hasMessageContaining("Failed to stream build logs");
@@ -48,7 +48,7 @@ class BuildLogStreamerTest {
         try (MockWebServer server = new MockWebServer()) {
             server.enqueue(new MockResponse().setBody("line-1\n"));
 
-            new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret")
+            new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret", "https://api.example/api")
                     .streamLogs(server.url("/logs").toString(), line -> { }, () -> false);
 
             assertThat(server.takeRequest().getPath()).isEqualTo("/logs?follow=true");
@@ -61,7 +61,7 @@ class BuildLogStreamerTest {
             server.enqueue(new MockResponse().setResponseCode(204));
             List<String> lines = new ArrayList<String>();
 
-            new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret")
+            new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret", "https://api.example/api")
                     .streamLogs(server.url("/logs").toString(), lines::add, () -> false);
 
             assertThat(lines).isEmpty();
@@ -70,7 +70,7 @@ class BuildLogStreamerTest {
 
     @Test
     void streamLogsSuppressesFailuresAfterTerminalState() {
-        new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret")
+        new BuildLogStreamer(new okhttp3.OkHttpClient(), "secret", "https://api.example/api")
                 .streamLogs("http://127.0.0.1:1/logs", line -> { }, () -> true);
     }
 }

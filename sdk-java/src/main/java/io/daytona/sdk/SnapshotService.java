@@ -63,6 +63,12 @@ public class SnapshotService {
         this.defaultRegionId = defaultRegionId;
     }
 
+    /** The API URL the snapshots API sends to, or null when it has none. */
+    private String apiUrl() {
+        io.daytona.api.client.ApiClient client = snapshotsApi.getApiClient();
+        return client == null ? null : client.getBasePath();
+    }
+
     private void applyRegion(CreateSnapshot req, String regionId) {
         String region = regionId != null && !regionId.isEmpty() ? regionId : defaultRegionId;
         if (region != null && !region.isEmpty()) {
@@ -220,7 +226,7 @@ public class SnapshotService {
                 logStreamStarted = true;
                 io.daytona.api.client.model.Url logsUrl = ExceptionMapper.callMain(
                         () -> snapshotsApi.getSnapshotBuildLogsUrl(snapshotId, null));
-                new BuildLogStreamer(httpClient, apiKey).streamLogs(
+                new BuildLogStreamer(httpClient, apiKey, apiUrl()).streamLogs(
                         logsUrl.getUrl(), onLogs,
                         () -> terminalStates.contains(stateString(ref[0])));
             }
