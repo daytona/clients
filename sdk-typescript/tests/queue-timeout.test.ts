@@ -1249,15 +1249,20 @@ describe('a wake accepted without a version', () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: { id: 'sbx', status: 'starting', start_pending: true, start_timeout_at: TIMEOUT_AT, ...version }, headers: {} })
     const sandbox = createSandbox({ ...detail, status: 'stopped', last_error: 'QUEUE_TIMEOUT' } as never, api)
-    let atRead: unknown[] = []
+    let atRead: unknown[] | undefined
+    // First a resting read at version 0 that says no start is pending: a wait
+    // fenced at 0 would take it as the wake's end and throw; unfenced, the
+    // wait goes on to the running one.
     const get = jest.spyOn(api, 'get').mockImplementation(async () => {
+      if (atRead !== undefined) return read('running')
       atRead = [sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]
-      return read('running')
+      return read('stopped', { version: 0, start_pending: false })
     })
     await sandbox.start({ timeoutSeconds: 10 })
     expect(atRead).toEqual([true, TIMEOUT_AT, undefined])
-    // Unfenced: the read waits on the server for the target's wire status.
-    expect(get).toHaveBeenLastCalledWith('/sandboxes/sbx', expect.objectContaining({ params: expect.objectContaining({ wait: 'running' }) }))
+    expect(sandbox.state).toBe('started')
+    // Unfenced: the reads wait on the server for the target's wire status.
+    expect(get.mock.calls.map(([, config]) => (config as { params?: { wait?: string } }).params?.wait)).toEqual(['running', 'running'])
   })
 
   it('an answer that names no wake field leaves the handle\'s', async () => {
