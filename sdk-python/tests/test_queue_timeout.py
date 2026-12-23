@@ -134,8 +134,10 @@ def _frame(raw: str, version: int, **fields: object) -> WaitOutcome:
     return WaitOutcome(public, raw, version=version, **fields)  # type: ignore[arg-type]
 
 
-def _sandbox(api: _Api, hub: Optional[_ScriptedHub], state: str = "stopped") -> AsyncSandbox:
-    sandbox = lazy_sandbox(AsyncV2Client(V2Config(api_key="key")), "sbx")
+def _sandbox(
+    api: _Api, hub: Optional[_ScriptedHub], state: str = "stopped", *, sandbox_id: str = "sbx"
+) -> AsyncSandbox:
+    sandbox = lazy_sandbox(AsyncV2Client(V2Config(api_key="key")), sandbox_id)
     sandbox._update(sandbox_class="linux", state=state, raw_state=state)  # type: ignore[arg-type]
     sandbox._api = api  # type: ignore[attr-defined]
     sandbox._hub = hub  # type: ignore[assignment]
@@ -757,28 +759,53 @@ async def test_a_fenced_wake_with_events_off_reads_the_sandbox_plainly() -> None
     assert [spec.path for spec in _gets(api)] == ["/sandboxes/sbx"]
 
 
+class _SharedApi(_Api):
+    """One reader for many sandboxes: each GET of a sandbox answers that
+    sandbox's next scripted read (the last one repeats)."""
+
+    def __init__(self, accepted: dict[str, object], reads: dict[str, list[dict[str, object]]]) -> None:
+        super().__init__(accepted)
+        self.by_id = reads
+
+    async def send(self, spec: RequestSpec) -> object:
+        self.specs.append(spec)
+        sandbox_id = spec.path.split("/")[2]
+        if spec.method != "GET":
+            return {**self.accepted, "id": sandbox_id}
+        reads = self.by_id[sandbox_id]
+        return reads.pop(0) if len(reads) > 1 else reads[0]
+
+
 @pytest.mark.parametrize("verb", ["start", "resume", "restart"])
 async def test_fenced_wakes_with_events_off_never_hold_a_read(verb: str) -> None:
-    # Given the events stream off and many fenced wakes waiting at once.
+    # Given the events stream off and fenced wakes of many sandboxes waiting
+    # at once through one client (one reader, so one hub slot table).
     hub = _events_off_hub()
-    accepted = {"id": "sbx", "status": "stopping" if verb == "restart" else "assigned", "version": 11}
-    reads = [
-        _detail("assigned", version=12, start_pending=True),
-        _detail("assigned", version=12, start_pending=True),
-        _detail("running", version=13, start_pending=False),
-    ]
-    apis = [_Api(accepted, reads=list(reads)) for _ in range(5)]
+    ids = [f"sbx{i}" for i in range(5)]
+    api = _SharedApi(
+        {"status": "stopping" if verb == "restart" else "assigned", "version": 11},
+        {
+            sandbox_id: [
+                _detail("assigned", id=sandbox_id, version=12, start_pending=True),
+                _detail("assigned", id=sandbox_id, version=12, start_pending=True),
+                _detail("running", id=sandbox_id, version=13, start_pending=False),
+            ]
+            for sandbox_id in ids
+        },
+    )
     state = {"start": "stopped", "resume": "paused", "restart": "started"}[verb]
     try:
-        await asyncio.gather(*(getattr(_sandbox(api, hub, state=state), verb)(timeout=30) for api in apis))
+        await asyncio.gather(
+            *(getattr(_sandbox(api, hub, state=state, sandbox_id=i), verb)(timeout=30) for i in ids)
+        )
     finally:
         await hub._close_hub()
 
-    # Then every read is a plain, unheld read of its own sandbox, paced by the hub.
-    gets = [spec for api in apis for spec in _gets(api)]
-    assert gets
-    assert all(spec.path == "/sandboxes/sbx" for spec in gets)
+    # Then no sandbox shares a batch-wait with another: each is read on its
+    # own, unheld, once per hub round until it is up.
+    gets = _gets(api)
     assert all(not spec.params for spec in gets)
+    assert sorted(spec.path for spec in gets) == sorted(f"/sandboxes/{i}" for i in ids for _ in range(3))
 
 
 async def test_a_plain_read_that_ends_a_fenced_wake_clears_its_deadline() -> None:
