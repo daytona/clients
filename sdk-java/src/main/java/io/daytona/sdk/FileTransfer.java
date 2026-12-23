@@ -268,6 +268,9 @@ final class FileTransfer {
     }
 
     private static io.daytona.sdk.exception.DaytonaException parseDownloadError(byte[] body, int fallbackStatusCode) {
+        if (fallbackStatusCode >= 300 && fallbackStatusCode < 400) {
+            return ApiSuppliedUrl.redirectNotFollowed(fallbackStatusCode);
+        }
         String responseBody = body == null ? "" : new String(body, StandardCharsets.UTF_8).trim();
         int statusCode = fallbackStatusCode;
 

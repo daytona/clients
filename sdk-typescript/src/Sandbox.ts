@@ -64,6 +64,7 @@ import { EventSubscriptionManager } from './utils/EventSubscriptionManager'
 import { SUBSCRIPTION_REJECTED_EVENT } from './utils/EventDispatcher'
 import { buildSignedFileUrl } from './utils/fileUrlSigning'
 import {
+  REFUSED_ANALYTICS_URL_MESSAGE,
   REFUSED_TOOLBOX_URL_MESSAGE,
   apiSuppliedUrlAllowed,
   apiUrlOf,
@@ -603,6 +604,9 @@ export class Sandbox {
 
     const analyticsApiUrl = await this.getAnalyticsApiUrl()
     if (analyticsApiUrl) {
+      if (!apiSuppliedUrlAllowed(analyticsApiUrl, apiUrlOf(this.sandboxApi))) {
+        throw new DaytonaError(REFUSED_ANALYTICS_URL_MESSAGE)
+      }
       const response = await this.buildAnalyticsTelemetryApi(
         analyticsApiUrl,
       ).organizationOrganizationIdSandboxSandboxIdTelemetryMetricsGet(

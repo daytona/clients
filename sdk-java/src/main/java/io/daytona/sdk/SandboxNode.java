@@ -36,7 +36,7 @@ public final class SandboxNode {
         this.rank = data.getRank();
         this.id = data.getId();
         this.sandboxApi = parent.nodeSandboxApi();
-        this.toolboxClient = new io.daytona.toolbox.client.ApiClient();
+        this.toolboxClient = new ApiSuppliedUrl.ToolboxApiClient(parent::getToolboxProxyUrl, parent.getApiUrl());
         toolboxClient.setHttpClient(parent.getToolboxApiClient().getHttpClient());
         toolboxClient.addDefaultHeader("Authorization", "Bearer " + parent.getApiKey());
         toolboxClient.addDefaultHeader("X-Daytona-Source", "sdk-java");

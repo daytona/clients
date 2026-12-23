@@ -7,7 +7,8 @@ require 'uri'
 
 module Daytona
   # Rules for URLs the API returns that the SDK then sends the caller's credential to (a toolbox
-  # proxy URL, a build logs URL). The TypeScript, Python and Go SDKs apply the same rules.
+  # proxy URL, a build logs URL, the analytics API URL). The TypeScript, Python, Go and Java SDKs
+  # apply the same rules.
   module ApiSuppliedUrl
     # Hosts a plain http URL from the API may name whatever the API URL is (as written, case aside).
     LOOPBACK_HOSTS = %w[localhost 127.0.0.1 [::1]].freeze
@@ -17,6 +18,8 @@ module Daytona
                                   'uses http'
     REFUSED_BUILD_LOGS_URL_MESSAGE = 'The build logs URL the API returned is not a usable https URL; plain http is ' \
                                      'accepted only for a loopback host or when the client\'s API URL uses http'
+    REFUSED_ANALYTICS_URL_MESSAGE = 'The analytics API URL the API returned is not a usable https URL; plain http ' \
+                                    'is accepted only for a loopback host or when the client\'s API URL uses http'
     REDIRECT_NOT_FOLLOWED_MESSAGE = 'The server answered with a redirect, which the SDK does not follow'
 
     # Whether the SDK may send a credential to url, checked exactly as given: no ASCII control
@@ -94,6 +97,14 @@ module Daytona
     # @raise [Daytona::Sdk::Error] If the toolbox URL may not be used; the error names no URL
     def self.ensure_toolbox_url_allowed!(url, api_url)
       raise Sdk::Error, REFUSED_TOOLBOX_URL_MESSAGE unless allowed?(url, api_url)
+    end
+
+    # @param url [String, nil]
+    # @param api_url [String, nil]
+    # @return [void]
+    # @raise [Daytona::Sdk::Error] If the analytics API URL may not be used; the error names no URL
+    def self.ensure_analytics_url_allowed!(url, api_url)
+      raise Sdk::Error, REFUSED_ANALYTICS_URL_MESSAGE unless allowed?(url, api_url)
     end
 
     # Toolbox client configuration that fails every request, before it is sent, while the toolbox

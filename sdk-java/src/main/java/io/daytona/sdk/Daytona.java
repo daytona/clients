@@ -687,6 +687,7 @@ public class Daytona implements AutoCloseable {
 
     private io.daytona.api.client.ApiClient createMainApiClient(DaytonaConfig cfg) {
         io.daytona.api.client.ApiClient client = new io.daytona.api.client.ApiClient();
+        client.setHttpClient(ApiSuppliedUrl.noRedirects(client.getHttpClient()));
         client.setBasePath(trimTrailingSlash(cfg.getApiUrl()));
         client.setBearerToken(cfg.getApiKey());
         String sdkVersion = Daytona.class.getPackage().getImplementationVersion();
@@ -792,8 +793,8 @@ public class Daytona implements AutoCloseable {
 
     private void streamSandboxBuildLogs(String sandboxId, java.util.function.Consumer<String> onLog, long timeoutSeconds, long startTime) {
         io.daytona.api.client.model.Url logsUrl = ExceptionMapper.callMain(() -> sandboxApi.getBuildLogsUrl(sandboxId, null));
-        BuildLogStreamer streamer = new BuildLogStreamer(apiClient.getHttpClient(), config.getApiKey());
-        streamer.streamLogs(logsUrl.getUrl(), onLog, () -> {
+        BuildLogStreamer streamer = new BuildLogStreamer(apiClient.getHttpClient(), config.getApiKey(), config.getApiUrl());
+        streamer.streamLogs(logsUrl.getUrl(), sandboxId, onLog, () -> {
             io.daytona.api.client.model.Sandbox s = ExceptionMapper.callMain(() -> sandboxApi.getSandbox(sandboxId, null, null));
             String state = s.getState() != null ? s.getState().getValue() : "";
             return "started".equals(state) || "starting".equals(state) || "error".equals(state)

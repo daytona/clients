@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from daytona._utils.api_supplied_url import REFUSED_ANALYTICS_URL_MESSAGE
 from daytona.common.errors import (
     DaytonaAuthenticationError,
     DaytonaBadRequestError,
@@ -649,6 +650,69 @@ class TestAsyncSandboxGetMetricsErrors:
         assert request.method == "GET"
         assert request.path.startswith("/organization/test-org-id/sandbox/test-sandbox-id/telemetry/metrics?")
         assert request.headers["authorization"] == "Bearer test-key"
+
+    @staticmethod
+    def _metrics_sandbox(mock_async_toolbox_api_client, mock_async_sandbox_api, analytics_api_url: str, api_url: str):
+        from daytona._async.sandbox import AsyncSandbox
+
+        mock_async_sandbox_api.api_client = MagicMock()
+        mock_async_sandbox_api.api_client.default_headers = {"Authorization": "Bearer test-key"}
+        mock_async_sandbox_api.api_client.configuration.host = api_url
+
+        async def provider() -> str:
+            return analytics_api_url
+
+        return AsyncSandbox(
+            make_sandbox_dto(),
+            mock_async_toolbox_api_client,
+            mock_async_sandbox_api,
+            "python",
+            subscription_manager=_polling_only_manager(),
+            analytics_api_url_provider=provider,
+        )
+
+    @pytest.mark.asyncio
+    async def test_plain_http_analytics_url_is_refused_before_any_request(
+        self, mock_async_toolbox_api_client, mock_async_sandbox_api, recording_http_server
+    ):
+        # 127.0.0.2 is not a loopback host as written, and nothing listens there on this port, so a
+        # request that was sent fails at once instead of waiting on an unreachable address.
+        url = recording_http_server.url.replace("127.0.0.1", "127.0.0.2")
+        sandbox = self._metrics_sandbox(
+            mock_async_toolbox_api_client, mock_async_sandbox_api, url, "https://api.example/api"
+        )
+
+        with pytest.raises(DaytonaError) as exc_info:
+            await sandbox.get_metrics()
+
+        assert REFUSED_ANALYTICS_URL_MESSAGE in str(exc_info.value)
+        assert "127.0.0.2" not in str(exc_info.value)
+        assert "test-key" not in str(exc_info.value)
+        mock_async_sandbox_api.get_sandbox_metrics.assert_not_called()
+
+    @pytest.mark.asyncio
+    async def test_plain_http_analytics_url_is_accepted_only_under_an_http_api_url(
+        self, mock_async_toolbox_api_client, mock_async_sandbox_api, monkeypatch
+    ):
+        from daytona_analytics_api_client_async import TelemetryApi
+
+        metrics_get = AsyncMock(return_value=[])
+        monkeypatch.setattr(
+            TelemetryApi, "organization_organization_id_sandbox_sandbox_id_telemetry_metrics_get", metrics_get
+        )
+        url = "http://192.0.2.1/analytics"
+
+        with pytest.raises(DaytonaError, match="analytics API URL"):
+            await self._metrics_sandbox(
+                mock_async_toolbox_api_client, mock_async_sandbox_api, url, "https://api.example/api"
+            ).get_metrics()
+        metrics_get.assert_not_called()
+
+        sandbox = self._metrics_sandbox(
+            mock_async_toolbox_api_client, mock_async_sandbox_api, url, "http://api.internal/api"
+        )
+        assert await sandbox.get_metrics() == []
+        metrics_get.assert_called_once()
 
 
 class TestAsyncSandboxWaitForStart:

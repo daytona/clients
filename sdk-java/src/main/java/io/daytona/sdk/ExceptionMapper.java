@@ -123,6 +123,9 @@ final class ExceptionMapper {
                 && cause != null && cause.getCause() != null) {
             return mapTransportFailure(cause);
         }
+        if (statusCode >= 300 && statusCode < 400) {
+            return ApiSuppliedUrl.redirectNotFollowed(statusCode);
+        }
         ErrorDetails errorDetails = extractErrorDetails(responseBody, statusCode);
         String message = errorDetails.message();
         if (statusCode == 0 && (responseBody == null || responseBody.isEmpty())

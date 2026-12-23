@@ -1105,6 +1105,7 @@ module Daytona
     end
 
     def analytics_telemetry_api(analytics_api_url) # rubocop:disable Metrics/AbcSize
+      ApiSuppliedUrl.ensure_analytics_url_allowed!(analytics_api_url, @config&.api_url)
       uri = URI(analytics_api_url)
       config = DaytonaAnalyticsApiClient::Configuration.new
       config.scheme = uri.scheme

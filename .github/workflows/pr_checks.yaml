@@ -261,6 +261,7 @@ jobs:
         run: |
           bash hack/ruby-client/no-redirects.test.sh
           bash hack/python-client/no-redirects.test.sh
+          bash hack/java-client/no-redirects.test.sh
 
   license-check:
     name: License headers

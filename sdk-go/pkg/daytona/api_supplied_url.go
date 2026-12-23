@@ -17,6 +17,11 @@ import (
 const refusedToolboxURL = "The toolbox URL the API returned for this sandbox is not a usable https URL; " +
 	"plain http is accepted only for a loopback host or when the client's API URL uses http"
 
+// refusedAnalyticsURL is the message of an analytics API URL from the API that
+// the client refuses; it names neither the URL nor a credential.
+const refusedAnalyticsURL = "The analytics API URL the API returned is not a usable https URL; " +
+	"plain http is accepted only for a loopback host or when the client's API URL uses http"
+
 // writtenLoopbackHost reports whether the host of raw, as written after
 // scheme:// and any userinfo (case aside), is localhost, 127.0.0.1 or [::1].
 // net/url accepts the same text, so the two readings agree.
@@ -44,11 +49,12 @@ func writtenLoopbackHost(raw string) bool {
 }
 
 // apiSuppliedURLAllowed reports whether the client may send its credential to
-// raw, a URL the API returned (a toolbox proxy URL), checked exactly as given:
-// no ASCII control character, no backslash, no leading or trailing space, a
-// host, and https, or plain http to a loopback host (localhost, 127.0.0.1,
-// [::1], as written, case aside) or when the client's own API URL apiURL is
-// plain http. The TypeScript, Python and Ruby SDKs apply the same rule.
+// raw, a URL the API returned (a toolbox proxy URL, the analytics API URL),
+// checked exactly as given: no ASCII control character, no backslash, no
+// leading or trailing space, a host, and https, or plain http to a loopback
+// host (localhost, 127.0.0.1, [::1], as written, case aside) or when the
+// client's own API URL apiURL is plain http. The TypeScript, Python, Ruby and
+// Java SDKs apply the same rule.
 func apiSuppliedURLAllowed(raw, apiURL string) bool {
 	// A backslash makes URL parsers disagree on the host, so it is refused anywhere.
 	if strings.HasPrefix(raw, " ") || strings.HasSuffix(raw, " ") || strings.Contains(raw, `\`) ||

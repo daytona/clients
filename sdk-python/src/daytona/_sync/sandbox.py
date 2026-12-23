@@ -67,7 +67,7 @@ from daytona_toolbox_api_client import (
     UpdateEnvRequest,
 )
 
-from .._utils.api_supplied_url import api_url_of, ensure_toolbox_url_allowed
+from .._utils.api_supplied_url import api_url_of, ensure_analytics_url_allowed, ensure_toolbox_url_allowed
 from .._utils.errors import intercept_errors, is_validation_error
 from .._utils.file_url_signing import SIGNING_KEY_CACHE_TTL_SECONDS, build_signed_file_url
 from .._utils.otel_decorator import with_instrumentation
@@ -811,6 +811,7 @@ class Sandbox(SandboxDto):
         return ConfigApi(self._sandbox_api.api_client).config_controller_get_config().analytics_api_url
 
     def _build_analytics_telemetry_api(self, analytics_api_url: str) -> TelemetryApi:
+        ensure_analytics_url_allowed(analytics_api_url, api_url_of(self._sandbox_api))
         client = AnalyticsApiClient(AnalyticsConfiguration(host=analytics_api_url))
         client.default_headers["Authorization"] = self._sandbox_api.api_client.default_headers["Authorization"]
         return TelemetryApi(client)

@@ -44,6 +44,34 @@ class EventDispatcherTest {
     }
 
     @Test
+    void aRedirectedHandshakeIsNotFollowed() throws Exception {
+        try (okhttp3.mockwebserver.MockWebServer redirecting = new okhttp3.mockwebserver.MockWebServer()) {
+            String target = gateway.apiUrl().replaceAll("/api$", "") + "/api/socket.io/";
+            redirecting.setDispatcher(new okhttp3.mockwebserver.Dispatcher() {
+                @Override
+                public okhttp3.mockwebserver.MockResponse dispatch(RecordedRequest request) {
+                    return new okhttp3.mockwebserver.MockResponse().setResponseCode(302)
+                            .setHeader("Location", target + "?" + request.getRequestUrl().encodedQuery());
+                }
+            });
+            redirecting.start();
+            EventDispatcher redirected = new EventDispatcher(redirecting.url("/api").toString(), "test-token");
+            try {
+                redirected.subscribe("sb-1", NOOP, STATE_EVENTS);
+
+                // The client retries only after its first attempt has ended, so by the second
+                // handshake a followed redirect would have reached the gateway.
+                assertThat(redirecting.takeRequest(WAIT_MILLIS, TimeUnit.MILLISECONDS)).isNotNull();
+                assertThat(redirecting.takeRequest(WAIT_MILLIS, TimeUnit.MILLISECONDS)).isNotNull();
+                assertThat(gateway.requestCount()).isZero();
+                assertThat(redirected.isConnected()).isFalse();
+            } finally {
+                redirected.shutdown();
+            }
+        }
+    }
+
+    @Test
     void constructionOpensNoConnection() throws Exception {
         Thread.sleep(QUIET_MILLIS);
 

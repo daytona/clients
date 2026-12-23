@@ -11,6 +11,7 @@ import io.socket.client.Socket;
 import io.socket.client.SocketOptionBuilder;
 import io.socket.engineio.client.transports.WebSocket;
 import io.socket.thread.EventThread;
+import okhttp3.OkHttpClient;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -102,6 +103,14 @@ public class EventDispatcher {
     private boolean acksSilent;
     // Whether this connection's acknowledgement timer has run; for tests.
     private boolean ackProbeDone;
+
+    // The library's default client, except that the handshake follows no redirect: the auth token
+    // is sent over the connection the handshake opens.
+    private static final OkHttpClient EVENT_HTTP_CLIENT = new OkHttpClient.Builder()
+            .readTimeout(1, TimeUnit.MINUTES)
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .build();
 
     private volatile boolean connected;
     private volatile boolean connecting;
@@ -208,7 +217,10 @@ public class EventDispatcher {
             }
             builder.setQuery(String.join("&", queryParts));
 
-            Socket sock = IO.socket(baseUri, builder.build());
+            IO.Options options = builder.build();
+            options.callFactory = EVENT_HTTP_CLIENT;
+            options.webSocketFactory = EVENT_HTTP_CLIENT;
+            Socket sock = IO.socket(baseUri, options);
 
             synchronized (lock) {
                 if (closed) {
