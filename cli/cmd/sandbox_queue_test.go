@@ -624,3 +624,17 @@ func TestSandboxStart_whenThe202SaysVersion0_stillWaitsOutThePendingStart(t *tes
 	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
 	require.EqualError(t, err, "start of sandbox "+queueID+" timed out in the queue; the sandbox is stopped")
 }
+
+func TestSandboxRestart_fencedEndsOnRunningPastTheFenceWithoutSeeingItStop(t *testing.T) {
+	// Given: a restart fenced at 5 whose first read is refused, and which
+	// has finished by the next.
+	requests := append(wakeStart("restart"),
+		expectedRequest{method: http.MethodGet, path: "/sandboxes/" + queueID, status: http.StatusServiceUnavailable, response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`},
+		wakeRead("running", 7, `,"start_pending":false`),
+	)
+	// When
+	stdout, _, err := runCLI(t, []string{"sandbox", "restart", queueID, "--timeout", "10s"}, requests)
+	// Then: running past the fence is the restarted sandbox.
+	require.NoError(t, err)
+	require.Equal(t, "running", requireJSONStdout(t, stdout)["status"])
+}

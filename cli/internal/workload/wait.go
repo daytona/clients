@@ -173,8 +173,13 @@ func wakeObserved(options SandboxWaitOptions, detail gen.Sandbox) (done bool, er
 	pending := detail.StartPending
 	switch detail.Status {
 	case "running":
-		// A restart begins running: restartObserved decides whether it left.
-		if detail.Version == nil || options.Restart {
+		if detail.Version == nil {
+			return false, nil, false
+		}
+		// The restart's 202 wrote stopping at the fence, so running past it
+		// is the restarted sandbox; running at the fence is the one it
+		// began in, and restartObserved waits for it to leave.
+		if options.Restart && *detail.Version == wake.Fence {
 			return false, nil, false
 		}
 		// Running is the start, whatever start_pending says.

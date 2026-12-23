@@ -295,7 +295,9 @@ no `version`), the wait keeps the rules below.
 `sandbox restart` stops a running persistent Linux or Windows sandbox, keeping
 its disk (not its running processes or memory), and starts it again. It waits
 up to `--timeout` (default 10m) until the sandbox is `running` after it was
-seen leaving `running`; `--no-wait` returns once the restart is accepted.
+seen leaving `running`, or, when the acceptance carries a `version`, until a
+read shows it `running` at a later version (the restarted sandbox, even when
+no read caught it stopped); `--no-wait` returns once the restart is accepted.
 `failed`, `lost`, `deleting` or `deleted`, and a return to `stopped` or
 `paused` once a start state was seen, exit with code 6; a start refused or
 failed before a start state was seen, which leaves the sandbox `stopped`, runs
