@@ -1,0 +1,30 @@
+sdk-go/macos_create.go
+  s_48bd12deab9042::t_a9f7bc4aa5ca7d 34,74-86
+  s_48bd12deab9042::t_1d53970f2597ec 87-88
+sdk-go/network_policy_parse.go
+  s_48bd12deab9042::t_a9f7bc4aa5ca7d 61-62
+sdk-go/create_wire_test.go
+  s_48bd12deab9042::t_24955ac47438a3 112-113
+sdk-typescript/tests/ca-certificate-fingerprints.test.ts
+  s_48bd12deab9042::t_c9dc8e238a73e2 9,34
+sdk-go/reservation_parse.go
+  s_48bd12deab9042::t_a9f7bc4aa5ca7d 55-66,123
+sdk-go/sandbox_wait_read.go
+  s_48bd12deab9042::t_a9f7bc4aa5ca7d 172-174
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "c5466513eb683b9e8c047c62eba185b5ae20e512",
+  "prompts": {},
+  "sessions": {
+    "s_48bd12deab9042": {
+      "agent_id": {
+        "tool": "opencode",
+        "id": "ses_d5c3977e4ffeggn82prCBCS8yX",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "MDzaja <mirkodzaja0@gmail.com>"
+    }
+  }
+}
