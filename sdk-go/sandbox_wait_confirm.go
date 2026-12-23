@@ -616,12 +616,18 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	target := w.target(fresh.State)
 	lagFree := irreversibleState(fresh.State) || fresh.State == o.report.State
 	terminal := slices.Contains(w.terminal, fresh.State) && lagFree
+	if w.wake != nil {
+		// The handle takes the report's wake fields the read confirms, so
+		// Info agrees with the outcome.
+		merged := withReportWake(fresh, o.report)
+		if own && merged.Wake != fresh.Wake && w.wakeVerdict(merged) != wakeStale {
+			w.sandbox.observeWake(merged)
+		}
+		fresh = merged
+	}
 	if !own {
 		// Another wait's read: the handle takes it too, whatever it decides.
 		w.observeWait(fresh)
-	}
-	if w.wake != nil {
-		fresh = withReportWake(fresh, o.report)
 	}
 	switch w.wakeVerdict(fresh) {
 	case wakeStale, wakePending:

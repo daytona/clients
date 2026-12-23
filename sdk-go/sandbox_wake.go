@@ -238,6 +238,14 @@ func (s *Sandbox) observeWait(outcome stateObservation) {
 	s.reasonFromRead = false
 }
 
+// observeWake records the wake fields of an observation whose state the
+// handle already took.
+func (s *Sandbox) observeWake(outcome stateObservation) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	observeWakeFrame(&s.info, outcome)
+}
+
 // observed is the handle's current state as an observation carrying wake.
 func (s *Sandbox) observed(wake wakeObservation) stateObservation {
 	return stateObservation{State: s.info.State, RawState: s.info.RawState, Reason: s.info.Error, Wake: wake}

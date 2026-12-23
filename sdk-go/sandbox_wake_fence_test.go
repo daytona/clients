@@ -259,6 +259,39 @@ func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_eachIsConfirmedByAPlainRe
 	})
 }
 
+func TestWakeEvents_whenTheConfirmingReadOmitsTheWakeFields_InfoTakesTheReports(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a fenced start whose timeout arrives as a held frame (the
+		// handle does not take it before its read), and a read at the same
+		// status and version that leaves start_pending and last_error out.
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
+				return
+			}
+			detail := sandboxFixture("sbx")
+			detail["status"], detail["version"] = "stopped", 7
+			writeJSON(t, w, detail)
+		})
+		held := timedOutFrame(7)
+		held.Held = true
+		sandbox.client.stateSource = &heldStateSource{watches: [][]stateObservation{{held}}}
+
+		// When
+		err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+
+		// Then the read confirms the report, and Info shows the wake as ended.
+		var queued *QueueTimeoutError
+		require.ErrorAs(t, err, &queued)
+		info := sandbox.Info()
+		require.Equal(t, SandboxLastErrorQueueTimeout, info.LastError)
+		require.False(t, info.StartPending)
+		require.True(t, info.StartTimeoutAt.IsZero())
+	})
+}
+
 func TestWithReportWake_keepsTheReportsFieldsOnlyAtItsStatusAndVersion(t *testing.T) {
 	report := timedOutFrame(12)
 	sparse := func(raw string, version int64, known bool) stateObservation {
