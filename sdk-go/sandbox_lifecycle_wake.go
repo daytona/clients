@@ -155,9 +155,12 @@ func (w *sandboxWait) fenceWake(body []byte) {
 		// names none.
 		s.info.StartTimeoutAt = accepted.fence.timeoutAt
 	}
-	// The accepting update clears the previous wake's last error, with or
-	// without a version to fence on.
-	s.info.LastError, s.info.RawLastError = "", ""
+	if accepted.hasFence || accepted.startPending != nil {
+		// The accepting update clears the previous wake's last error; an
+		// unversioned 202 says it is one only by carrying start_pending (an
+		// older server's bare {id, status} leaves the handle's).
+		s.info.LastError, s.info.RawLastError = "", ""
+	}
 	if accepted.hasFence {
 		s.wakeVersion, s.wakeVersionKnown = max(s.wakeVersion, accepted.fence.version), true
 	}
