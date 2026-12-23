@@ -378,8 +378,8 @@ class AsyncDaytona:
         A retry that cannot fit raises the last refusal unchanged.
         Connection failures and client timeouts are never retried.
         ``create_timeout_seconds`` is the server's own budget for reaching
-        ``started`` (``-1`` the maximum; omitted, the server's default of one
-        day). The platform accepts a create even when no runner has room now
+        ``started`` (``-1`` the maximum; omitted, the organization's default
+        queue timeout when one is set, otherwise one day). The platform accepts a create even when no runner has room now
         (a ``202`` with status ``queued`` is normal) and the sandbox waits for
         one; a short ``create_timeout_seconds`` (10 to 30 seconds, say) is the
         way to fail fast, for example to try another region. A sandbox never

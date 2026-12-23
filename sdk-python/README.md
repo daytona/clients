@@ -335,11 +335,13 @@ room right now, and wait for one, on servers that queue them. A server that
 refuses instead answers 503: `create*()`, `start()` and `resume()` retry it as
 described below, while `restart()` raises it. A limit can still refuse a
 request (see the end of this section). A create's answer with status `queued` is
-normal. Each kind of request has a server-side budget for that wait, one day
-by default: `create_timeout_seconds` on every `create*()` (and on
-`images.build()`, for the build's wait for a builder) and `queue_timeout_seconds`
-on `start()`, `resume()` and `restart()`, sent only when you pass them (`-1`
-asks for the maximum). When the budget runs out:
+normal. Each kind of request has a server-side budget for that wait:
+`create_timeout_seconds` on every `create*()` (by default the organization's
+default queue timeout when one is set, otherwise one day, 86400 s) and on
+`images.build()` (the build's wait for a builder, one day by default), and
+`queue_timeout_seconds` on `start()`, `resume()` and `restart()` (one day by
+default), sent only when you pass them (`-1` asks for the maximum). When the
+budget runs out:
 
 - a create that was never placed raises `QueueTimeoutError` (a
   `SandboxTerminalStateError`; the sandbox reads `error` with reason
@@ -1182,7 +1184,8 @@ carry the idempotency key because a sandbox may exist). Caller cancellation
 and unexpected non-SDK errors during the wait still propagate. Retry
 those two with their `idempotency_key`; a cancelled create may already have
 created a sandbox. `create_timeout_seconds` is the server-side
-queue/boot budget in whole seconds (one day when omitted): `-1` asks the server
+queue/boot budget in whole seconds (when omitted, the organization's default
+queue timeout when one is set, otherwise one day): `-1` asks the server
 to apply its maximum, and any other value must be from 1 to that maximum, which
 the deployment sets (a day by default); the API refuses `0`, and values above
 that maximum, with 400. See [Waiting for capacity](#waiting-for-capacity).
