@@ -101,11 +101,11 @@ export interface SandboxStateWaitOptions {
    * The accepted start, resume or restart the wait follows, when the server
    * answered it with a version: older observations decide nothing, a
    * sandbox back at rest with no start pending ends the wait, and one at
-   * rest with a start pending keeps it waiting (`evaluate`).
+   * rest with a start pending keeps it waiting (`evaluate`). Its reads are
+   * unheld: a hold for the target is not released by every state that can
+   * end a wake (the return to `paused` of a resume no runner took).
    */
   readonly wake?: WakeFence
-  /** Read without holding for the target (`wait=`): the server releases a hold only on the target or a terminal state it knows. */
-  readonly unheldReads?: boolean
 }
 
 export function waitTimedOut(cause?: unknown): RequestTimeoutError {
@@ -164,7 +164,7 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
   const confirmedTerminal = effectiveTerminal.filter((s) => IRREVERSIBLE_STATES.has(s))
   // One target is held with `wait=`; `creating` has no single wire status to hold.
   const single = new Set(states).size === 1 ? states[0] : undefined
-  const waitTarget = single === 'creating' || options.unheldReads === true ? undefined : single
+  const waitTarget = single === 'creating' || options.wake !== undefined ? undefined : single
   // A wait for `destroyed` alone holds its long polls with `wait_exact=deleted`,
   // and a wait for `stopped` alone with `wait_exact=stopped` once the sandbox
   // was seen `stopping` (waitQueryKey).

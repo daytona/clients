@@ -408,6 +408,28 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     expect(sandbox.state).toBe('started')
   })
 
+  it('a fenced macOS start reads unheld, after the events report too', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })
+    const get = jest.spyOn(api, 'get')
+      // The read after the reported target lags; the next shows it running.
+      .mockResolvedValueOnce(read('stopped', { class: 'macos', version: 10, start_pending: true }))
+      .mockResolvedValueOnce(read('running', { class: 'macos', version: 11, start_pending: false }))
+    const frame: WaitOutcome = { state: 'started', rawState: 'running', version: 11 }
+    const hub = {
+      closed: false,
+      enabled: true,
+      wait: async (_id: string, _predicate: unknown, options: { onObserved?: (o: WaitOutcome) => void }) => {
+        options.onObserved?.(frame)
+        return frame
+      },
+    } as unknown as WaitHub
+    const sandbox = createSandbox({ ...detail, class: 'macos', status: 'stopped' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await sandbox.start({ timeoutSeconds: 10 })
+    expect(get).toHaveBeenCalledTimes(2)
+    expect(get.mock.calls.map((call) => (call[1] as { params?: unknown } | undefined)?.params)).toEqual([undefined, undefined])
+  })
+
   it('a fenced resume reads unheld: a hold for running would miss the return to paused', async () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })

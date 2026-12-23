@@ -1265,10 +1265,9 @@ export class Sandbox {
       terminalStates: RESUME_TERMINAL_STATES,
       readAfterTarget: () => this.sandboxClass === 'macos',
       operation: 'resume',
+      // Fenced, its reads are unheld: a hold for `running` is not released by
+      // the return to `paused` that ends a resume no runner took.
       wake: accepted.version === undefined ? undefined : { fence: accepted.version },
-      // A read held for `running` is not released by the return to `paused`
-      // that ends a resume no runner took: a fenced resume reads unheld.
-      unheldReads: accepted.version !== undefined,
     }, accepted.startTimeoutAt)
   }
 
