@@ -509,7 +509,7 @@ func TestWakeEvents_whenAFencedWaitReadsItself_aWaitThatJudgedTheBatchReadTakesI
 		stopped := stateObservation{State: SandboxStateStopped, RawState: "stopped", Version: 7}
 		r := &confirmReport{
 			key: reportKey(report), version: 7, has: true, refuted: true, reads: 1,
-			lastAt: time.Now(), fresh: stopped, read: &confirmFetch{},
+			lastAt: time.Now(), fresh: stopped, read: &confirmFetch{batched: true},
 		}
 		book.ids[sandboxIdentity("sbx")].report = r
 		observer := func(w *sandboxWait) *waitObserver {
@@ -744,16 +744,16 @@ func TestFenceWake_whenAnOlderWakes202ArrivesLate_keepsTheNewerWake(t *testing.T
 }
 
 func TestWakeEvents_whenAFencedWaitReachesAFailedBatchRead_itReadsTheSandboxItself(t *testing.T) {
-	failures := map[string]func(w http.ResponseWriter){
-		"503": func(w http.ResponseWriter) {
+	failures := map[string]func(t *testing.T, w http.ResponseWriter){
+		"503": func(t *testing.T, w http.ResponseWriter) {
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"code":"SERVICE_UNAVAILABLE","message":"busy"}`))
+			writeJSON(t, w, map[string]string{"code": "SERVICE_UNAVAILABLE", "message": "busy"})
 		},
-		"403": func(w http.ResponseWriter) {
+		"403": func(t *testing.T, w http.ResponseWriter) {
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte(`{"code":"FORBIDDEN","message":"no"}`))
+			writeJSON(t, w, map[string]string{"code": "FORBIDDEN", "message": "no"})
 		},
-		"empty 200": func(w http.ResponseWriter) { _, _ = w.Write([]byte(`{"sandboxes":[]}`)) },
+		"empty 200": func(t *testing.T, w http.ResponseWriter) { writeJSON(t, w, map[string]any{"sandboxes": []any{}}) },
 	}
 	for name, fail := range failures {
 		for budgetName, budget := range map[string]time.Duration{"budget": time.Minute, "wait forever": WaitForever} {
@@ -766,7 +766,7 @@ func TestWakeEvents_whenAFencedWaitReachesAFailedBatchRead_itReadsTheSandboxItse
 
 // fencedWaitReachesAFailedBatchRead has a fenced start's report reach the
 // stored failure of a batch-wait read of the same report.
-func fencedWaitReachesAFailedBatchRead(t *testing.T, fail func(http.ResponseWriter), budget time.Duration) {
+func fencedWaitReachesAFailedBatchRead(t *testing.T, fail func(*testing.T, http.ResponseWriter), budget time.Duration) {
 	// Given two unfenced resumes whose stopped reports went out together in
 	// one batch-wait that failed, and a fenced start of the first sandbox,
 	// which a plain read finds running at 8.
@@ -790,7 +790,7 @@ func fencedWaitReachesAFailedBatchRead(t *testing.T, fail func(http.ResponseWrit
 			mu.Lock()
 			batches++
 			mu.Unlock()
-			fail(w)
+			fail(t, w)
 			return
 		}
 		id := strings.TrimPrefix(r.URL.Path, "/sandboxes/")
@@ -801,10 +801,11 @@ func fencedWaitReachesAFailedBatchRead(t *testing.T, fail func(http.ResponseWrit
 	})
 	source := &idSource{}
 	sandbox.client.stateSource = source
+	resumes := make(chan error, 2)
 	for _, id := range []string{"sbx", "sbxtwo"} {
 		handle, err := sandbox.client.lifecycleSandbox(id)
 		require.NoError(t, err)
-		go func() { _ = handle.Resume(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+		go func() { resumes <- handle.Resume(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
 	}
 	synctest.Wait()
 	starting, err := sandbox.client.lifecycleSandbox("sbx")
