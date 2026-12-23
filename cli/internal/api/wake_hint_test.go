@@ -34,3 +34,22 @@ func TestHintFor_wakeCapacityRefusal_showsTheServersRetryHint(t *testing.T) {
 	// Other routes keep their own hints.
 	require.NotContains(t, hintFor(&APIError{Status: http.StatusServiceUnavailable, Method: http.MethodPost, Path: "/sandboxes/s1/restart", RetryAfter: "30"}), "no capacity")
 }
+
+func TestHintFor_tooManyRequests_showsTheServersRetryHint(t *testing.T) {
+	for _, tc := range []struct {
+		name, code, retryAfter, want string
+		body                         map[string]any
+	}{
+		{"header", "RATE_LIMITED", "30", "rate limited — retry in 30s", nil},
+		{"body milliseconds", "RATE_LIMITED", "30", "rate limited — retry in 2s", map[string]any{"retryAfterMs": float64(1500)}},
+		{"body seconds", "OVERLOADED", "", "the service is busy — retry in 9s", map[string]any{"retry_after_seconds": float64(9)}},
+		{"overloaded header", "OVERLOADED", "4", "the service is busy — retry in 4s", nil},
+		{"no code", "", "5", "rate limited — retry in 5s", nil},
+		{"none", "RATE_LIMITED", "", "rate limited — retry shortly", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ae := &APIError{Status: http.StatusTooManyRequests, Code: tc.code, RetryAfter: tc.retryAfter, Body: tc.body}
+			require.Equal(t, tc.want, hintFor(ae))
+		})
+	}
+}

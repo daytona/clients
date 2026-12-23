@@ -133,18 +133,17 @@ func hintFor(ae *APIError) string {
 			return hint
 		}
 		return "an organization limit is reached — `daytona org limits` shows the current usage"
-	case ae.Status == http.StatusTooManyRequests && ae.Code == CodeOverloaded:
-		if retryAfter, ok := intExtra(ae.Body, "retry_after_seconds"); ok {
-			return fmt.Sprintf("the service is busy — retry in %ds", retryAfter)
-		}
-		return "the service is busy — retry shortly"
-	case ae.Status == http.StatusTooManyRequests && ae.Code == CodeRateLimited:
-		if retryAfter, ok := intExtra(ae.Body, "retry_after_seconds"); ok {
-			return fmt.Sprintf("rate limited — retry in %ds", retryAfter)
-		}
-		return "rate limited — retry shortly"
 	case ae.Status == http.StatusTooManyRequests:
-		return "rate limited — retry shortly"
+		// Not LIMIT_EXCEEDED (above): the same delay a retry would wait, from
+		// the body's retryAfterMs or retry_after_seconds, else Retry-After.
+		busy := "rate limited"
+		if ae.Code == CodeOverloaded {
+			busy = "the service is busy"
+		}
+		if wait, ok := retryAfterHint(ae); ok {
+			return fmt.Sprintf("%s — retry in %s", busy, wait)
+		}
+		return busy + " — retry shortly"
 	}
 	if ae.TraceID != "" {
 		return "trace id " + ae.TraceID + " (quote it in support requests)"
