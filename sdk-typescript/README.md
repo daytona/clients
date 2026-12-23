@@ -2088,8 +2088,9 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   11,000 bytes of URL-encoded ids per request, each id counted with its
   3-byte `%2C` separator, under the API's 12,288-byte query limit (so fewer
   long ids share one);
-  a lone one stays a plain `GET /sandboxes/{id}`, and so does every read of
-  a sandbox a wake-fenced wait follows (below). A batched answer
+  a lone one stays a plain `GET /sandboxes/{id}`, and so does the next read
+  of a sandbox whose batched item could not decide a wake-fenced wait on it
+  (below). A batched answer
   decides each sandbox as its plain read would. A sandbox it omits is
   missing only when the answer covered every region and carried no item the
   client could not match (the same rule as the batched reads below: an item
@@ -2248,12 +2249,15 @@ Every sandbox wait (`wait()`, the lifecycle methods, and the waits of
   <id> is still waiting to start; it will start when capacity frees up, or
   call stop() to cancel`: the start goes on server-side. Against an API that
   answers without a `version`, these waits behave as the rest of this list
-  describes. A wait that follows such a version reads its sandbox with plain,
-  unheld `GET /sandboxes/{id}` wherever it would otherwise share a
-  `GET /sandboxes/batch-wait` (events off, no working stream, the final
-  check, confirming reads): a batched item carries no `start_pending` or
-  `last_error`. A confirming read that carries neither takes the stream
-  report's only at the reported status and version.
+  describes. A wait that follows such a version never holds its reads: it
+  shares unheld `GET /sandboxes/batch-wait` rounds (events off, no working
+  stream, the final check, confirming reads) and is decided by its item's
+  own `version`, `start_pending` and `last_error`. An item that carries no
+  `start_pending` (an older API) or reports `version` 0, a failed batched
+  read and a batched answer that omits the sandbox send the wait to a
+  plain, unheld `GET /sandboxes/{id}` instead (from then on for its polled
+  reads). A confirming read that leaves out `start_pending` or `last_error`
+  takes the stream report's only at the reported status and version.
 - **`create*()`** throws `SandboxTerminalStateError` when its response or wait
   reports a terminal state, including when `waitSeconds` is 0 or the server
   spent the wait budget. A create never placed before its

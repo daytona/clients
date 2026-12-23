@@ -5339,14 +5339,15 @@ it.each([
 
 describe('a fenced wake the socket cannot decide', () => {
   const fencedStarted = () => targetPredicate(new Set<SandboxState>(['started']), new Set<SandboxState>(['destroying', 'destroyed', 'error']), { fence: 10 })
-  /** Plain reads answer the sandbox back at rest with its queue timeout; a batch-wait item would carry neither wake field. */
-  function timedOutApi(status: string): Api {
+  /** Reads answer the sandbox back at rest with its queue timeout: plain reads always, batch-wait items only with `itemWake` (an older server's omit the wake fields). */
+  function timedOutApi(status: string, itemWake = false): Api {
     const api = fakeApi(() => status)
     ;(api.instance.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: Record<string, unknown> }) => {
       if (url === '/sandboxes/batch-wait') {
         api.batches.push(config?.params ?? {})
         const ids = String(config?.params?.['ids']).split(',')
-        return { data: { sandboxes: ids.map((id) => ({ ...detail(id, status), version: 11 })) }, headers: {} }
+        const wake = itemWake ? { start_pending: false, last_error: 'QUEUE_TIMEOUT', error: 'not placed in time' } : {}
+        return { data: { sandboxes: ids.map((id) => ({ ...detail(id, status), version: 11, ...wake })) }, headers: {} }
       }
       const id = url.split('/').pop() ?? ''
       api.singleReads.push(id)
@@ -5355,8 +5356,13 @@ describe('a fenced wake the socket cannot decide', () => {
     return api
   }
 
-  it.each(['stopped', 'paused'])('reads a %s sandbox plainly when the mint answers 404, and ends with QueueTimeoutError', async (status) => {
-    const api = timedOutApi(status)
+  it.each([
+    ['stopped', false],
+    ['paused', false],
+    ['stopped', true],
+    ['paused', true],
+  ] as const)('reads a %s sandbox unheld when the mint answers 404 (items carry the wake fields: %s), and ends with QueueTimeoutError', async (status, itemWake) => {
+    const api = timedOutApi(status, itemWake)
     ;(api.instance.post as jest.Mock).mockImplementation(async () => {
       api.mints += 1
       throw new NotFoundError('no events here', { statusCode: 404, code: 'NOT_FOUND', source: 'DAYTONA_API' })
@@ -5367,14 +5373,15 @@ describe('a fenced wake the socket cannot decide', () => {
       expect(error).toBeInstanceOf(QueueTimeoutError)
       expect(error).toMatchObject({ state: status, rawState: status })
       expect(api.mints).toBe(1)
-      expect(api.batches).toEqual([])
-      expect(api.singleReads).toEqual(['abc-regiona'])
+      expect(api.batches).toEqual([{ ids: 'abc-regiona' }])
+      // An item without the wake fields sends the wait to its plain read.
+      expect(api.singleReads).toEqual(itemWake ? [] : ['abc-regiona'])
     } finally {
       await h.detach()
     }
   })
 
-  it('reads a resumed sandbox plainly and unheld when the mint answers 404', async () => {
+  it('reads a resumed sandbox unheld, then plainly after an item without the wake fields, when the mint answers 404', async () => {
     const api = timedOutApi('paused')
     ;(api.instance.post as jest.Mock).mockImplementation(async (url: string) => {
       if (/\/ticket$/.test(url)) {
@@ -5387,16 +5394,16 @@ describe('a fenced wake the socket cannot decide', () => {
     try {
       const sandbox = makeSandbox(detail('abc-regiona', 'paused'), api.instance, undefined, 'key', undefined, {}, undefined, undefined, h)
       await expect(sandbox.resume({ timeoutSeconds: 5 })).rejects.toBeInstanceOf(QueueTimeoutError)
-      expect(api.batches).toEqual([])
+      expect(api.batches).toEqual([{ ids: 'abc-regiona' }])
       const reads = (api.instance.get as jest.Mock).mock.calls
-      expect(reads.map(([url]) => url)).toEqual(['/sandboxes/abc-regiona'])
-      expect((reads[0]?.[1] as { params?: unknown }).params).toBeUndefined()
+      expect(reads.map(([url]) => url)).toEqual(['/sandboxes/batch-wait', '/sandboxes/abc-regiona'])
+      expect((reads[1]?.[1] as { params?: unknown }).params).toBeUndefined()
     } finally {
       await h.detach()
     }
   })
 
-  it("reads plainly at a silent socket's final check", async () => {
+  it("reads plainly at a silent socket's final check after an item without the wake fields", async () => {
     useVirtualTime()
     jest.spyOn(Math, 'random').mockReturnValue(0.5)
     const api = timedOutApi('stopped')
@@ -5410,7 +5417,7 @@ describe('a fenced wake the socket cannot decide', () => {
       // The re-subscribe goes unanswered: the final check reads once.
       await jest.advanceTimersByTimeAsync(2_000)
       expect(await outcome).toBeInstanceOf(QueueTimeoutError)
-      expect(api.batches).toEqual([])
+      expect(api.batches).toEqual([{ ids: 'abc-regiona' }])
       expect(api.singleReads).toEqual(['abc-regiona'])
     } finally {
       await h.detach()

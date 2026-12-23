@@ -722,10 +722,10 @@ function lagFree(predicate: Predicate, read: WaitOutcome, report: WaitOutcome, r
   const fields = wakeFields(read)
   return fields.startPending === false && fields.version !== undefined && fields.version >= reportVersion
 }
-/** Whether a wait takes no part of a confirmation's latest read, answered or failed: a fenced wait never takes a batch-wait's, whose items lack the wake fields it decides on. */
+/** Whether a wait takes no part of a confirmation's latest read, answered or failed: a fenced wait takes no batch-wait item that cannot serve it (`servesWake`), and no failed batch-wait (an omitted id included). */
 function awaitsPlainRead(w: Waiter, confirm: Confirm): boolean {
   if (w.predicate.wake === undefined) return false
-  if (confirm.read !== undefined) return confirm.read.fullRead !== true
+  if (confirm.read !== undefined) return !servesWake(confirm.read)
   return confirm.failed !== undefined && confirm.failedBatched === true
 }
 
@@ -1006,7 +1006,7 @@ export interface WaitOutcome {
   readonly rawState: string
   /** The sandbox's error message as of this observation; absent when it has none. */
   readonly reason?: string
-  /** The sandbox as a read returned it (unlike a frame, which carries only the state and the error message): a batched read's item, or with `fullRead` a plain read (one that confirmed a terminal report, or a wake-fenced wait's read). */
+  /** The sandbox as a read returned it (unlike a frame, which carries only the state and the error message): a batched read's item, or with `fullRead` a plain read (one that confirmed a terminal report, or a wake-fenced wait's read of a sandbox whose batch-wait item could not serve it). */
   readonly detail?: SandboxDto
   readonly fullRead?: boolean
   /** A frame's `start_pending`, when it carried one (a read's is on `detail`). */
@@ -1072,6 +1072,8 @@ interface Waiter {
   stopSubscribeWatch: (() => void) | undefined
   /** The batch the waiter is read in, when it is. */
   slot: BatchSlot | undefined
+  /** A fenced wait a batch-wait item could not serve (`servesWake`): it reads its sandbox plainly from then on. */
+  plainReads?: boolean
   readOnce: boolean
   /** The last failed batched read: the cause of the wait's timeout. */
   lastError: DaytonaError | undefined
@@ -1131,8 +1133,24 @@ interface BatchSlot {
   readonly gather: boolean
   readonly createdAt: number
   joinedAt: number
-  /** Reads its one sandbox with plain `GET /sandboxes/{id}`: a wake-fenced wait needs `start_pending` and `last_error`, which a batch-wait item lacks. */
+  /** Reads its one sandbox with plain `GET /sandboxes/{id}`: for a wake-fenced wait whose batch-wait item could not serve it (`servesWake`). */
   readonly plain: boolean
+}
+
+/**
+ * Whether a batch-wait item can decide a wake-fenced wait: it carries
+ * `start_pending` and a positive `version` (an older server omits the wake
+ * fields; version 0 marks an item the server could not version). A plain
+ * read always can.
+ */
+function servesWake(outcome: WaitOutcome): boolean {
+  if (outcome.fullRead === true) return true
+  return itemServesWake(outcome.detail)
+}
+
+function itemServesWake(detail: SandboxDto | undefined): boolean {
+  const item = detail as (SandboxDto & { version?: unknown; start_pending?: unknown }) | undefined
+  return typeof item?.start_pending === 'boolean' && typeof item.version === 'number' && item.version > 0
 }
 
 /** The id bytes `waiter` adds to `slot` (`0` when it already reads the sandbox), or `undefined` when it does not fit. */
@@ -2277,8 +2295,8 @@ export class WaitHub {
   }
 
   private place(waiter: Waiter, query: ReadQuery): void {
-    // A fenced wake's plain reads are never held: a held read answers no
-    // resting state, which can end the wake.
+    // A fenced wake's reads are never held: a held read answers no resting
+    // state, which can end the wake. It shares unheld batch-wait rounds.
     if (waiter.predicate.wake !== undefined) query = undefined
     const cost = idCost(waiter.sandboxId)
     if (cost > BATCH_MAX_ID_BYTES) {
@@ -2289,7 +2307,7 @@ export class WaitHub {
     }
     // One request never holds sandboxes of two socket endpoints.
     const [endpoint] = this.socketKeyFor(waiter.sandboxId, waiter.regionHint)
-    const plain = waiter.predicate.wake !== undefined
+    const plain = waiter.predicate.wake !== undefined && waiter.plainReads === true
     const identity = sandboxIdentity(waiter.sandboxId)
     // A plain read carries one sandbox: its slot is keyed by it, so finding
     // it costs nothing however many fenced waits read other sandboxes.
@@ -2535,6 +2553,10 @@ export class WaitHub {
             continue
           }
           const failure: DaytonaError = error
+          // A fenced wait reads its sandbox plainly instead of a failed batch-wait.
+          if (!slot.plain) {
+            for (const waiter of members) if (waiter.predicate.wake !== undefined) this.readPlainly(waiter, failure)
+          }
           // Annotated, so the check does not narrow `failure` in the branch after it.
           // Every 429 from batch-wait is transient (contract fallback.rule;
           // the route never answers LIMIT_EXCEEDED); a plain read's
@@ -2542,6 +2564,7 @@ export class WaitHub {
           const retryable: boolean = (!slot.plain && error.statusCode === 429) || isRetryableReadError(failure)
           if (retryable) {
             for (const waiter of members) {
+              if (waiter.slot !== slot) continue
               waiter.lastError = failure
               // The final check's one read is not retried.
               if (waiter.readOnce) this.endReadOnce(waiter)
@@ -2562,7 +2585,7 @@ export class WaitHub {
           // the final check's included, never as a not-found (a delete must
           // not report `destroyed`).
           batchRequestFailures.add(failure)
-          for (const waiter of members) this.failWaiter(waiter, failure)
+          for (const waiter of members) if (waiter.slot === slot) this.failWaiter(waiter, failure)
           continue
         }
         slot.sentAt = undefined
@@ -2586,6 +2609,12 @@ export class WaitHub {
             continue
           }
           const detail = found.get(identity)
+          if (!slot.plain && waiter.predicate.wake !== undefined && !itemServesWake(detail)) {
+            // An item without the wake fields (or none at all) cannot decide
+            // the fence: the wait reads its sandbox plainly.
+            this.readPlainly(waiter)
+            continue
+          }
           if (detail === undefined && partial) {
             // Some endpoints went unread: the id is unknown, read again next
             // round (the final check's one read ends here). A read that was
@@ -2632,6 +2661,17 @@ export class WaitHub {
         void this.runBatch(slot)
       }
     }
+  }
+
+  /** Move a fenced wait out of its batch-wait to plain reads of its sandbox (its next read at once). */
+  private readPlainly(waiter: Waiter, cause?: DaytonaError): void {
+    if (waiter.settled) return
+    const readOnce = waiter.readOnce
+    this.stopReading(waiter)
+    waiter.plainReads = true
+    if (cause !== undefined) waiter.lastError = cause
+    waiter.readOnce = readOnce
+    this.place(waiter, undefined)
   }
 
   /**
@@ -3677,7 +3717,7 @@ export class WaitHub {
       confirm.failedBatched = confirm.readBatched === true
       confirm.judged = new Set()
       this.applyFailure(confirm, this.unjudged(confirm))
-      // A fenced wait that joined after a batch-wait went out is read at once, plainly.
+      // A fenced wait a batch-wait could not serve is read at once, plainly.
       if (this.fencedUnread(confirm)) return 'retry'
       // A failed read decides nothing for a wait whose target is the
       // (refuted) report: its re-reads go on.
@@ -3692,13 +3732,13 @@ export class WaitHub {
     const refuted = this.applyRead(confirm, this.confirmWaiters(confirm))
     const identity = sandboxIdentity(sandboxId)
     if (refuted && sock.confirms.get(identity) === confirm) sock.refuted.set(identity, confirm.key)
-    // A fenced wait that joined after a batch-wait went out is read at once, plainly.
+    // A fenced wait a batch-wait could not serve is read at once, plainly.
     if (this.fencedUnread(confirm)) return 'retry'
     return refuted ? 'refuted' : 'done'
   }
 
   /**
-   * One confirming read of `sandboxId`: the sandbox and whether a plain read gave it. Reads that fall due within one collection window for the ids of one socket, through one transport, go out together as one unheld batch-wait request (a lone id, or one a wake-fenced wait follows, keeps its plain read), first reads and back-off re-reads alike.
+   * One confirming read of `sandboxId`: the sandbox and whether a plain read gave it. Reads that fall due within one collection window for the ids of one socket, through one transport, go out together as one unheld batch-wait request (a lone id, or one whose latest batch-wait could not serve a wake-fenced wait on it, keeps its plain read), first reads and back-off re-reads alike.
    */
   private confirmFetch(sock: SocketState, sandboxId: string, reader: AxiosInstance, confirm: Confirm): Promise<readonly [SandboxDto, boolean]> {
     let byReader = this.confirmWindows.get(reader)
@@ -3794,10 +3834,10 @@ export class WaitHub {
         for (const entry of group) entry.reject(error)
       }
     }
-    // A sandbox a wake-fenced wait follows is read on its own: a batch-wait
-    // item lacks the `start_pending` and `last_error` the fence decides on.
+    // A sandbox whose latest batch-wait item (or failed batch-wait) could not
+    // serve a wake-fenced wait on it is read on its own.
     const fenced = (members: readonly string[]): boolean =>
-      members.some((id) => this.confirmWaiters(window.entries.get(id)!.confirm).some((w) => w.predicate.wake !== undefined))
+      members.some((id) => this.fencedUnread(window.entries.get(id)!.confirm))
     const plain = [...spellings.values()].filter(fenced)
     const batched = [...spellings.values()].filter((members) => !fenced(members))
     if (batched.length === 1) plain.push(batched.pop()!)
@@ -3866,12 +3906,12 @@ export class WaitHub {
     return this.confirmWaiters(confirm).filter((w) => !confirm.judged.has(w))
   }
 
-  /** Whether a fenced wait on `confirm` waits for a plain read: its latest read, answered or failed, was a batch-wait the wait joined after. */
+  /** Whether a fenced wait on `confirm` waits for a plain read: its latest read, answered or failed, was a batch-wait that cannot serve it (`awaitsPlainRead`). */
   private fencedUnread(confirm: Confirm): boolean {
     return this.confirmWaiters(confirm).some((w) => awaitsPlainRead(w, confirm))
   }
 
-  /** Read at once for a fenced wait that joined a report whose latest read was a batch-wait (a read under way handles it when it answers). */
+  /** Read at once for a fenced wait on a report whose latest read was a batch-wait that cannot serve it (a read under way handles it when it answers). */
   private readForFenced(sock: SocketState, sandboxId: string, confirm: Confirm): void {
     if (confirm.cancelled || !this.fencedUnread(confirm)) return
     if (confirm.readNow !== undefined) confirm.readNow()

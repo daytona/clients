@@ -2278,16 +2278,24 @@ describe('protocol fixture parity', () => {
       await hub.detach()
     })
 
-    test('the confirming reads of fenced waits on several sandboxes are plain reads, never batch-wait', async () => {
-      // A batch-wait item carries no start_pending or last_error; each plain
-      // read does, and confirms the timeout report.
+    test.each([
+      // Items with the wake fields decide the fenced waits: one request.
+      ['with the wake fields: one batch-wait', { start_pending: false, last_error: 'QUEUE_TIMEOUT' }, false],
+      // An older server's items omit start_pending: each sandbox is read plainly.
+      ['without start_pending: then plain reads', {}, true],
+      // Version 0: the server could not version the items.
+      ['at version 0: then plain reads', { version: 0, start_pending: false, last_error: 'QUEUE_TIMEOUT' }, true],
+    ] as const)('the confirming reads of fenced waits on several sandboxes, batch-wait items %s', async (_kind, itemFields, plainAfter) => {
       const ids = [SANDBOX_ID, 'def-regiona', 'ghi-regiona']
       const reportError = String(frame()['error'])
       const api = mockAxios()
-      ;(api.get as jest.Mock).mockImplementation(async (url: string) => {
-        if (url === '/sandboxes/batch-wait') throw new Error('a fenced wait read batch-wait')
-        const id = decodeURIComponent(url.split('/').pop() ?? '')
-        return { data: { ...sandboxDetail(id, 'stopped'), version: 12, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: reportError }, headers: {} }
+      const full = (id: string) => ({ ...sandboxDetail(id, 'stopped'), version: 12, start_pending: false, last_error: 'QUEUE_TIMEOUT', error: reportError })
+      ;(api.get as jest.Mock).mockImplementation(async (url: string, config?: { params?: { ids?: string } }) => {
+        if (url === '/sandboxes/batch-wait') {
+          const asked = String(config?.params?.ids ?? '').split(',')
+          return { data: { sandboxes: asked.map((id) => ({ ...sandboxDetail(id, 'stopped'), version: 12, error: reportError, ...itemFields })) }, headers: {} }
+        }
+        return { data: full(decodeURIComponent(url.split('/').pop() ?? '')), headers: {} }
       })
       const fc = makeFakeConnector()
       const hub = makeHub(fc, { api })
@@ -2297,7 +2305,9 @@ describe('protocol fixture parity', () => {
       for (const id of ids) ws.inject(frame({ id }))
       const errors = await Promise.all(waits)
       for (const error of errors) expect(error).toBeInstanceOf(QueueTimeoutError)
-      expect((api.get as jest.Mock).mock.calls.map(([url]) => url).sort()).toEqual(ids.map((id) => `/sandboxes/${id}`).sort())
+      const urls = (api.get as jest.Mock).mock.calls.map(([url]) => url)
+      expect(urls[0]).toBe('/sandboxes/batch-wait')
+      expect(urls.slice(1).sort()).toEqual(plainAfter ? ids.map((id) => `/sandboxes/${id}`).sort() : [])
       await hub.detach()
     })
 
@@ -2311,8 +2321,9 @@ describe('protocol fixture parity', () => {
       // for the resumes, whose re-reads go on: the answer is stored.
       ['stored', false, 'starting'],
     ] as const)('a fenced wait that joins a report a batch-wait confirms (%s) gets its own plain read', async (_kind, inFlight, batch) => {
-      // Batch-wait items carry no wake fields: a fenced start that joins the
-      // report takes none of that answer (or failure). The re-reads are pushed
+      // These batch-wait items carry no wake fields (an older server): a
+      // fenced start that joins the report takes none of that answer (or
+      // failure). The re-reads are pushed
       // out past the start's budget and the final check is off, so only an
       // immediate plain read can decide the start.
       const other = 'def-regiona'

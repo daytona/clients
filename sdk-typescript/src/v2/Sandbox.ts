@@ -864,7 +864,9 @@ export class Sandbox {
       merged['startPending'] = false
       merged['startTimeoutAt'] = undefined
     }
-    const predates = this.predatesWake(fresh.version)
+    // Version 0: the server could not version the item, so its wake fields
+    // say nothing either.
+    const predates = this.predatesWake(fresh.version) || fresh.version === 0
     if (predates) {
       merged['startPending'] = this.observed.startPending
       merged['startTimeoutAt'] = this.observed.startTimeoutAt
