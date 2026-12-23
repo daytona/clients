@@ -428,15 +428,17 @@ a mode only sets or clears the read-only attribute.
 A hard link entry is extracted only when its target is a file the same
 download wrote (checked by device and inode, on Windows by volume and file
 index); one that names a file the destination already held fails the copy
-with `the target is not a file extracted from this archive`. A Windows volume
-that reports no file index gives no identity to check, so there every hard
-link entry fails the copy.
+with `the target is not a file extracted from this archive`. A file system
+that reports no file identity for a file (a zero inode or file ID, or a
+Windows file ID marked as not unique) gives nothing to check, so there every
+hard link entry fails the copy.
 
 When a `sandbox cp` download (with or without `-r`) lands in a local
 directory under the sandbox file or directory name, that name must be one
 plain local file name: not `.` or `..`, and on Windows without `\` or `:`
-(which Windows reads as separators, drive or UNC forms, or file streams) and
-not only dots and spaces. Otherwise the copy is refused before anything is
+(which Windows reads as separators, drive or UNC forms, or file streams) or
+`* ? " < > |`, not only dots and spaces, and not a reserved device name
+(`CON`, `NUL`, `COM1`, ..., with or without an extension). Otherwise the copy is refused before anything is
 written; name the local file or directory in the destination instead.
 
 `daytona image logs <id-or-name>` accepts an image name or id. Without
@@ -1189,14 +1191,14 @@ token in the URL. Tokens minted without a helper must explicitly name
   the organization refuses is an error. A running process may not count as
   activity on every deployment; set lifetime and idle limits deliberately.
 - `sandbox_upload_url` and `sandbox_download_url` return a `curl` command
-  only when the sandbox file name is one plain local file name on every
-  client (not `.` or `..`, no `\` or `:`, not only dots and spaces) and the name
-  and link hold no single quote or control character; otherwise `command` is
-  an empty string, the `note` says why, and you use `url` with a local file
-  name of your choice.
-  The command is one statement in POSIX shells and in PowerShell (run it
-  there as `curl.exe`). Windows PowerShell 5.1 passes an upload's file name
-  that holds a space to `curl.exe` in two parts; use the link there.
+  for a POSIX shell or PowerShell (run it there as `curl.exe`, Windows
+  PowerShell 5.1 included; it is not written for `cmd.exe`) only when the
+  sandbox file name is a plain local file name on every client made only of
+  ASCII letters, digits and `.`, `_`, `+`, `-` (not `.` or `..`, not only
+  dots, not a Windows device name such as `CON`), and the link holds only
+  URL characters. Otherwise `command` is an empty string, the `note` says
+  why, and you download `url` to a local file name of your choice, or upload
+  by sending your file to `url` as the multipart form field `file`.
 - Signed file links last 15 minutes by default, at most one hour for an
   upload and one day for a download. Signed preview links last one hour by
   default, at most one day. Treat links as credentials: a link remains
