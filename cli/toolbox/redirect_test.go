@@ -144,8 +144,10 @@ func TestPlainHTTPToolboxURLIsRefused(t *testing.T) {
 		apiServer := newAPIServer(t, &pathRecorder{}, publicHTTPToolbox)
 		sandbox := &apiclient.Sandbox{Id: "sbx123", Target: "us"}
 
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
 		_, err := NewClient(newTestAPIClient(apiServer.URL)).
-			ExecuteCommand(context.Background(), sandbox, ExecuteRequest{Command: "id"})
+			ExecuteCommand(ctx, sandbox, ExecuteRequest{Command: "id"})
 		assertRefused(t, err)
 	})
 }
