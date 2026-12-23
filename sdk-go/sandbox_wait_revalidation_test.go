@@ -362,7 +362,10 @@ func TestLifecycle_whenTheHubReportsThePreOperationState_aReadDecides(t *testing
 					"GET /sandboxes/sbx": func(w http.ResponseWriter, r *http.Request) {
 						read(w, r)
 						if !confirmed && int(readCount.Add(1)) == len(test.before)+1 {
-							// The socket reports the target only after the read.
+							// The socket reports the target once the confirming read
+							// is out: the read decides nothing (it shows the operation
+							// going on), so the frame ends the wait whether it arrives
+							// before the answer or after it.
 							source.events <- test.frame
 						}
 					},

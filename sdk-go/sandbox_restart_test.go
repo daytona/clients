@@ -294,7 +294,7 @@ func TestRestart_whenAHeldStopped(t *testing.T) {
 				"POST /sandboxes/sbx/restart": jsonHandler(t, map[string]string{"id": "sbx", "status": "stopping"}),
 				"GET /sandboxes/sbx": func(w http.ResponseWriter, r *http.Request) {
 					read(w, r)
-					// The socket reports what follows only after the read.
+					// The socket reports what follows once the read is out.
 					source.deliver(test.after...)
 				},
 			})

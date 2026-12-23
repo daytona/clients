@@ -33,7 +33,8 @@ func TestWait_whenEventTerminal_isConfirmedByOneRead(t *testing.T) {
 			fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
 				reads.Add(1)
 				if status == "booting" {
-					// The socket reports running only after the read.
+					// The socket reports running once the read is out; booting
+					// decides nothing, so either order ends on the frame.
 					defer func() { source.events <- stateObservation{State: SandboxStateStarted, RawState: "running"} }()
 				}
 				switch status {
