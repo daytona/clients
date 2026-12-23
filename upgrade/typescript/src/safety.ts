@@ -12,6 +12,7 @@ import { UpgradeError } from './model.js';
 const repositoryVariables = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES']);
 const missingGit = 'Git is not installed; review the changes and keep a backup.';
+const skippedGit = 'Git was found only inside the project, its Git checkout or the current directory, which the tool does not run. Put an installed Git on PATH, or run with --force.';
 
 /** Windows environment names are case-insensitive; preserve unrelated keys verbatim. */
 export function gitEnvironment(): NodeJS.ProcessEnv {
@@ -49,6 +50,33 @@ function executable(path: string): boolean {
   try { accessSync(path, constants.X_OK); return true; } catch { return false; }
 }
 
+function gitLookup(project: string): { readonly program: string | undefined; readonly skipped: boolean } {
+  const windows = process.platform === 'win32';
+  const trees = projectTrees(project);
+  let cwd: string | undefined;
+  try { cwd = directoryKey(process.cwd()); } catch { /* a removed working directory holds no program */ }
+  const entries = (process.env['PATH'] ?? (windows ? '' : '/usr/bin:/bin')).split(windows ? ';' : ':')
+    .map(entry => windows ? entry.replaceAll('"', '') : entry);
+  const extensions = windows ? (() => {
+    const listed = [...new Set((process.env['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD').split(';').map(extension => extension.trim().toLowerCase()))]
+      .filter(extension => extension === '.com' || extension === '.exe');
+    return listed.length ? listed : ['.com', '.exe'];
+  })() : [''];
+  let fallback: string | undefined;
+  let skipped = false;
+  for (const entry of entries) {
+    const allowed = absoluteEntry(entry) && (key => key !== cwd && !trees.some(tree => within(key, tree)))(directoryKey(entry));
+    for (const extension of extensions) {
+      const candidate = join(entry, `git${extension}`);
+      if (!regularFile(candidate)) continue;
+      if (!allowed) skipped = true;
+      else if (executable(candidate)) return { program: candidate, skipped };
+      else fallback ??= candidate;
+    }
+  }
+  return { program: fallback, skipped };
+}
+
 /**
  * The installed Git as an absolute path, or `undefined` when PATH has none.
  *
@@ -60,38 +88,13 @@ function executable(path: string): boolean {
  * executable is returned only when no executable one exists, so starting it reports why it cannot run.
  */
 export function gitProgram(project: string): string | undefined {
-  const windows = process.platform === 'win32';
-  const trees = projectTrees(project);
-  let cwd: string | undefined;
-  try { cwd = directoryKey(process.cwd()); } catch { /* a removed working directory holds no program */ }
-  const entries = (process.env['PATH'] ?? (windows ? '' : '/usr/bin:/bin')).split(windows ? ';' : ':')
-    .map(entry => windows ? entry.replaceAll('"', '') : entry)
-    .filter(entry => {
-      if (!absoluteEntry(entry)) return false;
-      const key = directoryKey(entry);
-      return key !== cwd && !trees.some(tree => within(key, tree));
-    });
-  const extensions = windows ? (() => {
-    const listed = [...new Set((process.env['PATHEXT'] ?? '.COM;.EXE;.BAT;.CMD').split(';').map(extension => extension.trim().toLowerCase()))]
-      .filter(extension => extension === '.com' || extension === '.exe');
-    return listed.length ? listed : ['.com', '.exe'];
-  })() : [''];
-  let fallback: string | undefined;
-  for (const entry of entries) {
-    for (const extension of extensions) {
-      const candidate = join(entry, `git${extension}`);
-      if (!regularFile(candidate)) continue;
-      if (executable(candidate)) return candidate;
-      fallback ??= candidate;
-    }
-  }
-  return fallback;
+  return gitLookup(project).program;
 }
 
 export function gitSafety(root: string, force: boolean): { readonly refusal?: Refusal; readonly note?: string } {
   if (force) return {};
-  const git = gitProgram(root);
-  if (!git) return { note: missingGit };
+  const { program: git, skipped } = gitLookup(root);
+  if (!git) return skipped ? { refusal: { reason: 'git-in-project', message: skippedGit } } : { note: missingGit };
   const env = gitEnvironment();
   const status = spawnSync(git, ['-C', root, 'status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8', env: { ...env, LC_ALL: 'C', LANG: 'C' } });
   const unavailable = { note: 'Not a Git repository; review the changes and keep a backup.' };

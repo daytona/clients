@@ -13,6 +13,11 @@ from typing import Final
 
 NON_REPOSITORY: Final = "Not a Git repository; review the changes and keep a backup."
 _MISSING_GIT: Final = "Git is not installed; review the changes and keep a backup."
+SKIPPED_GIT: Final = (
+    "Git was found only inside the project, its Git checkout or the current "
+    "directory, which the tool does not run. Put an installed Git on PATH, or "
+    "run with --force."
+)
 _REPOSITORY_ENV: Final = frozenset(
     {
         "GIT_DIR",
@@ -55,18 +60,8 @@ def _skipped(key: str, cwd: str | None, trees: set[str]) -> bool:
     return key == cwd or any(_within(key, tree) for tree in trees)
 
 
-def git_program(project: Path) -> str | None:
-    """Return the installed Git as an absolute path, or ``None`` when PATH has none.
-
-    Git is never started by its bare name: Windows looks a bare name up in the
-    working directory before PATH, so a ``git.exe`` shipped in the project would
-    run instead. Only absolute PATH entries are searched (on Windows with the
-    PATHEXT extensions a program can be started with directly, ``.com`` and
-    ``.exe``). Entries naming the working directory are skipped, and so are
-    entries inside the project or the Git checkout that holds it, such as an
-    activated virtual environment. A regular file that is not executable is returned only when no
-    executable one exists, so starting it reports why it cannot run.
-    """
+def _git_lookup(project: Path) -> tuple[str | None, bool]:
+    """Return the installed Git and whether a skipped PATH entry holds a ``git``."""
     windows = os.name == "nt"
     trees = _project_trees(project)
     try:
@@ -92,14 +87,14 @@ def git_program(project: Path) -> str | None:
     else:
         extensions = [""]
     fallback: str | None = None
+    skipped_git = False
     for entry in entries:
         directory = Path(entry)
-        if (
-            not entry
-            or not directory.is_absolute()
-            or _skipped(_directory_key(directory), cwd, trees)
-        ):
-            continue
+        allowed = (
+            bool(entry)
+            and directory.is_absolute()
+            and not _skipped(_directory_key(directory), cwd, trees)
+        )
         for extension in extensions:
             candidate = directory / f"git{extension}"
             try:
@@ -107,18 +102,41 @@ def git_program(project: Path) -> str | None:
                     continue
             except (OSError, ValueError):
                 continue
-            if windows or os.access(candidate, os.X_OK):
-                return str(candidate)
-            fallback = fallback or str(candidate)
-    return fallback
+            if not allowed:
+                skipped_git = True
+            elif windows or os.access(candidate, os.X_OK):
+                return str(candidate), skipped_git
+            else:
+                fallback = fallback or str(candidate)
+    return fallback, skipped_git
+
+
+def git_program(project: Path) -> str | None:
+    """Return the installed Git as an absolute path, or ``None`` when PATH has none.
+
+    Git is never started by its bare name: Windows looks a bare name up in the
+    working directory before PATH, so a ``git.exe`` shipped in the project would
+    run instead. Only absolute PATH entries are searched (on Windows with the
+    PATHEXT extensions a program can be started with directly, ``.com`` and
+    ``.exe``). Entries naming the working directory are skipped, and so are
+    entries inside the project or the Git checkout that holds it, such as an
+    activated virtual environment. A regular file that is not executable is
+    returned only when no executable one exists, so starting it reports why it
+    cannot run.
+    """
+    return _git_lookup(project)[0]
 
 
 @dataclass(frozen=True)
 class GitSafety:
-    """A dirty tree refuses writes; an unavailable repository requires a note."""
+    """A dirty tree or a Git found only where it is not run refuses writes.
+
+    An unavailable repository requires a note.
+    """
 
     dirty: bool = False
     note: str = ""
+    skipped_git: bool = False
 
 
 def git_safety(root: Path) -> GitSafety:
@@ -128,9 +146,11 @@ def git_safety(root: Path) -> GitSafety:
         key: value for key, value in os.environ.items() if key not in _REPOSITORY_ENV
     }
     env.update(LC_ALL="C", LANG="C")
-    git = git_program(directory)
+    git, skipped_git = _git_lookup(directory)
     if git is None:
-        return GitSafety(note=_MISSING_GIT)
+        return (
+            GitSafety(skipped_git=True) if skipped_git else GitSafety(note=_MISSING_GIT)
+        )
     try:
         check = subprocess.run(
             [git, "-C", str(directory), "rev-parse", "--is-inside-work-tree"],

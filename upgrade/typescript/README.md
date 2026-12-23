@@ -135,8 +135,9 @@ Git is the first `git` found in an absolute `PATH` entry (on Windows `git.com`
 or `git.exe`, in `PATHEXT` order). Relative entries, the current directory and
 entries inside the project or the Git checkout that holds it (such as
 `node_modules/.bin` or an activated virtual environment) are skipped, so a
-program in the project never runs as Git. When no such entry has Git, the tool proceeds with a note that Git is not
-installed.
+program in the project never runs as Git. When no PATH entry has Git, a writing run proceeds with a note that Git
+is not installed; when Git is found only in skipped entries, a writing run is
+refused (`git-in-project`, exit 2) unless you pass `--force`.
 
 Each file uses an including TypeScript/JavaScript config: `tsconfig.json`, `jsconfig.json`, their `tsconfig.*.json` / `jsconfig.*.json` variants and recursive references, including unreferenced app configs. References are deduplicated.
 Configs mapping more of the file's imports through `paths` take precedence over auxiliary configs without those mappings. Then an explicit `files` entry wins, followed by the most specific matching `include` (longest literal prefix, then fewest wildcards), then the nearest config directory. Remaining ties favor `tsconfig.spec.json` / `jsconfig.spec.json` for `*.spec.*` / `*.test.*` files and `tsconfig.app.json` / `jsconfig.app.json` for other files, then named configs over generic configs.

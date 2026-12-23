@@ -9,7 +9,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { gitProgram, gitSafety } from '../src/safety.js';
-import { temporaryProject } from './helpers.js';
+import { contents, temporaryProject } from './helpers.js';
 
 const cli = fileURLToPath(new URL('../dist/cli.js', import.meta.url));
 const windows = process.platform === 'win32';
@@ -65,7 +65,7 @@ describe('gitProgram', () => {
     expect(git).toBe(join(installed, program));
   });
 
-  it('finds nothing when only the project directory and relative entries hold Git', () => {
+  it('refuses a write when only the project directory and relative entries hold Git', () => {
     // Given
     const root = temporaryProject();
     plantGit(root, join(root, 'marker'));
@@ -74,7 +74,17 @@ describe('gitProgram', () => {
     const git = gitProgram(root);
     // Then
     expect(git).toBeUndefined();
-    expect(gitSafety(root, false)).toEqual({ note: 'Git is not installed; review the changes and keep a backup.' });
+    expect(gitSafety(root, false).refusal?.reason).toBe('git-in-project');
+  });
+
+  it('keeps the missing-Git note when no PATH entry holds Git', () => {
+    // Given
+    const root = temporaryProject();
+    vi.stubEnv('PATH', [root, '.', '', temporaryProject()].join(delimiter));
+    // When
+    const safety = gitSafety(root, false);
+    // Then
+    expect(safety).toEqual({ note: 'Git is not installed; review the changes and keep a backup.' });
   });
 
   it.each(['project', 'subdirectory'] as const)('skips absolute entries inside the %s and its Git checkout', target => {
@@ -120,6 +130,33 @@ describe('gitProgram', () => {
     const git = gitProgram(root);
     // Then
     expect(git?.toLowerCase()).toBe(join(installed, 'git.exe').toLowerCase());
+  });
+});
+
+describe('a Git found only where it is not run', () => {
+  it.each([false, true])('refuses a write without changing files, force %s', force => {
+    // Given Git only in the project's node_modules/.bin, listed by absolute path.
+    const root = temporaryProject({
+      'package.json': '{"dependencies":{"@daytona/sdk":"^0.224.0"}}',
+      'index.ts': "import { Daytona } from '@daytona/sdk'; new Daytona().create();",
+    });
+    const scratch = temporaryProject();
+    const marker = join(scratch, 'marker');
+    plantGit(join(root, 'node_modules', '.bin'), marker);
+    const before = contents(root);
+    // When
+    const result = spawnSync(process.execPath, [cli, root, '--json', '--yes', ...(force ? ['--force'] : [])],
+      { cwd: scratch, encoding: 'utf8', env: withPath(join(root, 'node_modules', '.bin'), markerOptions(marker, scratch)) });
+    // Then
+    expect(existsSync(marker)).toBe(false);
+    if (force) {
+      expect(result.status, result.stderr).toBe(0);
+      expect(contents(root)['index.ts']).toContain('new Daytona().v0.create()');
+    } else {
+      expect(result.status, result.stderr).toBe(2);
+      expect(JSON.parse(result.stdout).refused).toMatchObject({ reason: 'git-in-project' });
+      expect(contents(root)).toEqual(before);
+    }
   });
 });
 

@@ -19,13 +19,14 @@ from . import __version__
 from .models import Item, Mode, TransformOptions, load_mapping
 from .project import ProjectResult, preflight
 from .project_progress import slow_progress
-from .safety import GitSafety, git_safety
+from .safety import SKIPPED_GIT, GitSafety, git_safety
 from .safety import _dirty as _dirty
 from .v0_version import Warning, ancestor_declarations, check_v0_version
 from .writes import write_outputs
 
 Reason = Literal[
     "dirty-tree",
+    "git-in-project",
     "custom-api-url",
     "no-daytona",
     "bad-arguments",
@@ -196,6 +197,8 @@ def main(argv: list[str] | None = None) -> int:
         if not root.exists():
             raise Refused("bad-arguments", f"Path does not exist: {root}")
         safety = GitSafety() if readonly or args.force else git_safety(root)
+        if safety.skipped_git:
+            raise Refused("git-in-project", SKIPPED_GIT)
         if safety.note:
             report["nextSteps"].append(safety.note)
         if safety.dirty and not args.force:

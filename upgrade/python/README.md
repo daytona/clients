@@ -111,8 +111,9 @@ Git is the first `git` found in an absolute `PATH` entry (on Windows `git.com`
 or `git.exe`, in `PATHEXT` order). Relative entries, the current directory and
 entries inside the project or the Git checkout that holds it (such as
 `node_modules/.bin` or an activated virtual environment) are skipped, so a
-program in the project never runs as Git. When no such entry has Git, a writing run proceeds with a note that Git is
-not installed.
+program in the project never runs as Git. When no PATH entry has Git, a writing run proceeds with a note that Git
+is not installed; when Git is found only in skipped entries, a writing run is
+refused (`git-in-project`, exit 2) unless you pass `--force`.
 
 Exit codes: **0** completed (manual items may remain), **1** internal/input
 processing error or strict-mode manual items, **2** refused (dirty tree, custom

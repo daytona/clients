@@ -14,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from daytona_upgrade.safety import git_program, git_safety
+from daytona_upgrade.safety import GitSafety, git_program, git_safety
 
 WINDOWS = os.name == "nt"
 PROGRAM = "git.exe" if WINDOWS else "git"
@@ -117,9 +117,59 @@ def test_git_program_skips_working_directory(
     monkeypatch.setenv("PATH", str(elsewhere))
     # When resolving Git for a project in another directory.
     safety = git_safety(project)
-    # Then Git counts as not installed.
+    # Then it is not run, and a write is refused rather than noted as missing Git.
     assert git_program(project) is None
-    assert safety.note == MISSING
+    assert safety.skipped_git
+    assert not safety.note
+
+
+def test_git_safety_keeps_missing_note_when_no_entry_holds_git(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given PATH entries, skipped or not, none of which holds Git.
+    project, empty = tmp_path / "project", tmp_path / "empty"
+    project.mkdir()
+    empty.mkdir()
+    monkeypatch.chdir(project)
+    monkeypatch.setenv("PATH", os.pathsep.join([str(project), ".", "", str(empty)]))
+    # When inspecting the project.
+    safety = git_safety(project)
+    # Then the existing note applies.
+    assert safety == GitSafety(note=MISSING)
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_cli_refuses_write_when_git_is_only_inside_project(
+    tmp_path: Path, force: bool
+) -> None:
+    # Given Git only in the project's .venv/bin, listed by absolute path.
+    project, marker = tmp_path / "project", tmp_path / "marker"
+    project.mkdir()
+    (project / "requirements.txt").write_text("daytona==0.224.0\n")
+    app = project / "app.py"
+    app.write_text("from daytona import Daytona\nDaytona().create()\n")
+    tools = project / ".venv" / "bin"
+    plant_git(tools, marker)
+    env = {**os.environ, "PATH": str(tools), **marker_environment(marker, tmp_path)}
+    # When running a writing migration.
+    result = subprocess.run(
+        [sys.executable, "-m", "daytona_upgrade", str(project), "--json", "--yes"]
+        + (["--force"] if force else []),
+        cwd=tmp_path,
+        env=env,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    # Then it never runs; without --force the write is refused and nothing changes.
+    assert not marker.exists()
+    if force:
+        assert result.returncode == 0, result.stderr
+        assert "Daytona().v0.create()" in app.read_text()
+    else:
+        assert result.returncode == 2, result.stderr
+        assert json.loads(result.stdout)["refused"]["reason"] == "git-in-project"
+        assert app.read_text() == "from daytona import Daytona\nDaytona().create()\n"
 
 
 @pytest.mark.skipif(WINDOWS, reason="POSIX execute permission")
