@@ -659,10 +659,19 @@ func TestWakeEvents_whenAFencedWaitReadsItself_aWaitThatJudgedTheBatchReadTakesI
 	})
 }
 
-func TestUnfencedWait_whenAnObservationPredatesTheAcceptedWake_itKeepsTheWakeFields(t *testing.T) {
+// noVersion asks timedOutObservers for an observation that carries no version.
+const noVersion = -1
+
+// timedOutObservers has the handle observe a queue timeout at a version (or
+// none, noVersion) through each path that takes the wake fields: a frame, a
+// read, a batch item and a refresh (which reads served).
+func timedOutObservers() map[string]func(t *testing.T, sandbox *Sandbox, served *map[string]any, version int) {
 	timedOut := func(version int) map[string]any {
 		fields := sandboxFixture("sbx")
 		fields["status"], fields["version"] = "stopped", version
+		if version == noVersion {
+			delete(fields, "version")
+		}
 		fields["start_pending"], fields["last_error"] = false, "QUEUE_TIMEOUT"
 		return fields
 	}
@@ -673,15 +682,18 @@ func TestUnfencedWait_whenAnObservationPredatesTheAcceptedWake_itKeepsTheWakeFie
 		require.NoError(t, err)
 		return observation
 	}
-	type observer func(t *testing.T, sandbox *Sandbox, served *map[string]any, version int)
 	stopWait := func(t *testing.T, sandbox *Sandbox) *sandboxWait {
 		stop, err := sandbox.newWait("stop", []SandboxState{SandboxStateStopped})
 		require.NoError(t, err)
 		return stop
 	}
-	for name, observe := range map[string]observer{
+	return map[string]func(t *testing.T, sandbox *Sandbox, served *map[string]any, version int){
 		"a frame": func(t *testing.T, sandbox *Sandbox, _ *map[string]any, version int) {
-			stopWait(t, sandbox).observeWait(timedOutFrame(int64(version)))
+			frame := timedOutFrame(int64(version))
+			if version == noVersion {
+				frame.Version, frame.Wake.version, frame.Wake.versionKnown = 0, 0, false
+			}
+			stopWait(t, sandbox).observeWait(frame)
 		},
 		"a read": func(t *testing.T, sandbox *Sandbox, _ *map[string]any, version int) {
 			_, err := stopWait(t, sandbox).accept(waitReadResult{detail: detail(t, version)})
@@ -695,17 +707,68 @@ func TestUnfencedWait_whenAnObservationPredatesTheAcceptedWake_itKeepsTheWakeFie
 			*served = timedOut(version)
 			require.NoError(t, sandbox.Refresh(t.Context()))
 		},
-	} {
+	}
+}
+
+// acceptedStartSandbox is a handle whose start was accepted with body (a
+// fenced one at version 5, or an older server's without a version), and
+// whose refresh reads served.
+func acceptedStartSandbox(t *testing.T, body map[string]any) (*Sandbox, *map[string]any) {
+	t.Helper()
+	served := &map[string]any{}
+	sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(t, w, *served) })
+	start, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	accepted, err := json.Marshal(body)
+	require.NoError(t, err)
+	start.fenceWake(accepted)
+	return sandbox, served
+}
+
+func TestWake_whenAnObservationCarriesNoVersionAfterAVersionedWake_itKeepsTheWakeFields(t *testing.T) {
+	for name, observe := range timedOutObservers() {
+		t.Run(name, func(t *testing.T) {
+			// Given a handle whose start was accepted at version 5, still pending.
+			sandbox, served := acceptedStartSandbox(t, fencedAccept("stopped"))
+
+			// When it observes a queue timeout that carries no version.
+			observe(t, sandbox, served, noVersion)
+
+			// Then the accepted wake's fields stand: the observation cannot be
+			// placed after it.
+			info := sandbox.Info()
+			require.True(t, info.StartPending)
+			require.False(t, info.StartTimeoutAt.IsZero())
+			require.Empty(t, info.LastError)
+			require.Equal(t, SandboxStateStopped, info.State)
+		})
+	}
+}
+
+func TestWake_whenTheServerSendsNoVersions_anObservationTakesTheWakeFields(t *testing.T) {
+	for name, observe := range timedOutObservers() {
+		t.Run(name, func(t *testing.T) {
+			// Given an older server's accepted start: no version.
+			sandbox, served := acceptedStartSandbox(t, map[string]any{"id": "sbx", "status": "stopped", "start_pending": true})
+			require.True(t, sandbox.Info().StartPending)
+
+			// When it observes a queue timeout that carries no version either.
+			observe(t, sandbox, served, noVersion)
+
+			// Then the observation's fields are taken, as before versions.
+			info := sandbox.Info()
+			require.False(t, info.StartPending)
+			require.Equal(t, SandboxLastErrorQueueTimeout, info.LastError)
+		})
+	}
+}
+
+func TestUnfencedWait_whenAnObservationPredatesTheAcceptedWake_itKeepsTheWakeFields(t *testing.T) {
+	for name, observe := range timedOutObservers() {
 		t.Run(name, func(t *testing.T) {
 			// Given a handle whose start was accepted at version 5, still
 			// pending, and a stop's wait, which has no fence.
-			served := &map[string]any{}
-			sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(t, w, *served) })
-			start, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
-			require.NoError(t, err)
-			accepted, err := json.Marshal(fencedAccept("stopped"))
-			require.NoError(t, err)
-			start.fenceWake(accepted)
+			sandbox, served := acceptedStartSandbox(t, fencedAccept("stopped"))
 
 			// When the handle observes the previous wake's queue timeout at
 			// version 4.

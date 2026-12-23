@@ -172,14 +172,15 @@ func (s *Sandbox) notePendingStart(wake wakeObservation) {
 // olderThanWake reports whether an observation at wake predates the latest
 // wake or stop the handle accepted, so its wake fields describe an earlier
 // wake (or none) and are not taken (requires s.mu): the handle's are that
-// wake's, or, after a newer stop, the stop's, which cancelled it. Without
-// versions on both sides it is not older.
+// wake's, or, after a newer stop, the stop's, which cancelled it. Once a wake
+// or stop version is known, an observation without a version cannot be
+// placed after it and counts as older; with none known nothing is older.
 func (s *Sandbox) olderThanWake(wake wakeObservation) bool {
 	latest, known := s.wakeVersion, s.wakeVersionKnown
 	if s.stopVersionKnown && (!known || s.stopVersion > latest) {
 		latest, known = s.stopVersion, true
 	}
-	return wake.versionKnown && known && wake.version < latest
+	return known && (!wake.versionKnown || wake.version < latest)
 }
 
 // keepWakeFields puts the wake fields of before back into info.
