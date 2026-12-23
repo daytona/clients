@@ -1403,8 +1403,9 @@ export class Sandbox {
    * the wait with one read of the sandbox: a state other than `started`
    * (`error` after a failed reboot) throws `SandboxTerminalStateError` with
    * the sandbox's reason, else the toolbox's error is thrown. A read older
-   * than the restart's answer (below its `version`) decides nothing and is
-   * not taken: the toolbox is asked again within the budget, and the timeout
+   * than the restart's answer (below its `version`) or than one the handle
+   * already took (below the highest version it has seen) decides nothing and
+   * is not taken: the toolbox is asked again within the budget, and the timeout
    * then carries the toolbox's answer as its `cause`. Any other failure is thrown at once. A handle with no toolbox URL
    * (one built from an id) reads the sandbox once first.
    *
@@ -1505,7 +1506,8 @@ export class Sandbox {
    * The wait of a restart in place: until the toolbox answers `GET /version`
    * (the API answered the restart once the old guest went down, so the next
    * answer is the rebooted guest's). `fence` is the answer's version: a read
-   * of the sandbox below it predates the restart.
+   * of the sandbox below it, or below the highest version the handle has
+   * seen, predates what the handle knows.
    */
   private async awaitRebootedToolbox(deadline: number | undefined, fence: number | undefined): Promise<void> {
     if (!this.toolboxTransport) await this.refreshDataWithin(undefined, undefined, deadline)
@@ -1524,10 +1526,11 @@ export class Sandbox {
         return
       } catch (error) {
         if (error instanceof SandboxNotRunningError || error instanceof SandboxStartFailedError) {
-          // A read older than the restart's answer (or than one the handle
-          // took) is no answer: the handle keeps its state and the toolbox is
-          // asked again within the budget.
-          const old = await this.refreshDataWithin(undefined, undefined, deadline, false, fence)
+          // A read older than the restart's answer, or than one the handle
+          // took, is no answer: the handle takes none of it and the toolbox
+          // is asked again within the budget.
+          const fencedAt = Math.max(fence ?? 0, this.seenVersion)
+          const old = await this.refreshDataWithin(undefined, undefined, deadline, false, fencedAt > 0 ? fencedAt : undefined)
           if (old !== undefined) {
             undecided = error
             const next = probeStarted + RESTART_PROBE_INTERVAL_MS

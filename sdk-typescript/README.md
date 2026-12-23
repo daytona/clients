@@ -1979,8 +1979,9 @@ How the wait ends:
   checked with one read of the sandbox: a state other than `started` (a
   reboot that failed leaves it `error`) throws `SandboxTerminalStateError`
   with the sandbox's reason, else the toolbox's error is thrown. A read
-  older than the restart's answer (below its `version`) decides nothing and
-  is not taken: the toolbox is asked again within the budget, and the
+  older than the restart's answer (below its `version`) or than one the
+  handle already took (below the highest version it has seen) decides
+  nothing and is not taken: the toolbox is asked again within the budget, and the
   timeout then carries the toolbox's answer as its `cause`. Any other
   failure is thrown at once.
 - An answer without a `status` string throws `BadRequestError` (source `SDK`) before

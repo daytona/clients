@@ -642,6 +642,24 @@ describe('a restart in place', () => {
     }
   })
 
+  it('takes no read older than one the handle took, with an unversioned answer', async () => {
+    const api = await startFakeApi([
+      { status: 202, body: { id: 'sbx', status: 'running' } },
+      proxyError(409, 'SANDBOX_NOT_RUNNING'),
+      // Below the version 3 the handle already took: no answer.
+      { status: 200, body: { ...detail('booting'), version: 2 } },
+      VERSION,
+    ])
+    const sandbox = createSandbox({ ...detail('running'), version: 3 } as never, createHttpClient(api.url, 'key'), undefined, 'key', undefined, { toolboxUrl: `${api.url}/toolbox`, accessToken: 'tok' })
+    try {
+      await sandbox.restart({ timeoutSeconds: 30 })
+      expect(api.requests.map((request) => `${request.method} ${request.path}`)).toEqual(['POST /sandboxes/sbx/restart', 'GET /toolbox/version', 'GET /sandboxes/sbx', 'GET /toolbox/version'])
+      expect([sandbox.state, sandbox.rawState]).toEqual(['started', 'running'])
+    } finally {
+      await api.close()
+    }
+  })
+
   it('ends at once when the client closes while it waits to ask the toolbox again', async () => {
     const api = await startFakeApi([
       { status: 202, body: { id: 'sbx', status: 'running', version: 4 } },
