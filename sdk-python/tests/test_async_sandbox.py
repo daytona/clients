@@ -673,20 +673,20 @@ class TestAsyncSandboxGetMetricsErrors:
 
     @pytest.mark.asyncio
     async def test_plain_http_analytics_url_is_refused_before_any_request(
-        self, mock_async_toolbox_api_client, mock_async_sandbox_api
+        self, mock_async_toolbox_api_client, mock_async_sandbox_api, recording_http_server
     ):
+        # 127.0.0.2 is not a loopback host as written, and nothing listens there on this port, so a
+        # request that was sent fails at once instead of waiting on an unreachable address.
+        url = recording_http_server.url.replace("127.0.0.1", "127.0.0.2")
         sandbox = self._metrics_sandbox(
-            mock_async_toolbox_api_client,
-            mock_async_sandbox_api,
-            "http://192.0.2.1/analytics",
-            "https://api.example/api",
+            mock_async_toolbox_api_client, mock_async_sandbox_api, url, "https://api.example/api"
         )
 
         with pytest.raises(DaytonaError) as exc_info:
             await sandbox.get_metrics()
 
         assert REFUSED_ANALYTICS_URL_MESSAGE in str(exc_info.value)
-        assert "192.0.2.1" not in str(exc_info.value)
+        assert "127.0.0.2" not in str(exc_info.value)
         assert "test-key" not in str(exc_info.value)
         mock_async_sandbox_api.get_sandbox_metrics.assert_not_called()
 
