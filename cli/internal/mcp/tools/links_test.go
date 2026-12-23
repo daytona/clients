@@ -26,7 +26,7 @@ func TestReadyCommandKeepsUntrustedValuesLiteral(t *testing.T) {
 			dir := t.TempDir()
 			curl := filepath.Join(dir, "curl")
 			require.NoError(t, os.WriteFile(curl, []byte("#!/bin/sh\nprintf '%s\\000' \"$@\"\n"), 0700))
-			url := "https://proxy.example/a$(printf injected)`printf bad`;#?q=x"
+			url := "https://proxy.example/a$(printf extra)`printf more`;#?q=x"
 			name := "/remote/a\";file,with $(x) `y` #.txt"
 			command := FileCommand(method, name, url)
 			sh := exec.CommandContext(t.Context(), "sh", "-c", command)

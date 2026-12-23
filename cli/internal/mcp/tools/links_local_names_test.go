@@ -25,8 +25,8 @@ var unsafeCommandNames = []string{
 	`C:\Users\Public\x.txt`,
 	`C:x.txt`,
 	`x.txt:stream`,
-	`x';Write-Output INJ;#.txt`,
-	"x\u2019;Write-Output INJ;#.txt",
+	`x';Write-Output EXTRA;#.txt`,
+	"x\u2019;Write-Output EXTRA;#.txt",
 	"..",
 	". .",
 }
@@ -112,7 +112,7 @@ func TestFileCommandIsOnePowerShellStatement(t *testing.T) {
 		t.Skip("pwsh not installed")
 	}
 	for _, method := range []string{http.MethodGet, http.MethodPost} {
-		for _, name := range []string{`x;Write-Output INJ;#.txt`, "x\";$(Write-Output INJ)`;#.txt", "-x & y | z.txt"} {
+		for _, name := range []string{`x;Write-Output EXTRA;#.txt`, "x\";$(Write-Output EXTRA)`;#.txt", "-x & y | z.txt"} {
 			command := FileCommand(method, "/remote/"+name, "https://download.example/signed?a=1&b=$(x);c")
 			require.NotEmpty(t, command, name)
 			// When: PowerShell parses the command.
