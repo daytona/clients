@@ -122,8 +122,8 @@ Git, a writing run proceeds with a note that Git is not installed. When Git is
 found only in skipped entries, a writing run is refused (`git-in-project`,
 exit 2) unless you pass `--force`; this refusal also wins over a `git` in an
 allowed entry that cannot be executed, which is then not started. Other `PATH`
-entries you add yourself (a subdirectory of the current directory, or a parent
-repository of a nested one) are searched as usual.
+entries you add yourself are searched as usual when they lie outside the
+skipped trees above.
 
 Exit codes: **0** completed (manual items may remain), **1** internal/input
 processing error or strict-mode manual items, **2** refused (dirty tree, Git

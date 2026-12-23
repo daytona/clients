@@ -146,8 +146,8 @@ Git, a writing run proceeds with a note that Git is not installed. When Git is
 found only in skipped entries, a writing run is refused (`git-in-project`,
 exit 2) unless you pass `--force`; this refusal also wins over a `git` in an
 allowed entry that cannot be executed, which is then not started. Other `PATH`
-entries you add yourself (a subdirectory of the current directory, or a parent
-repository of a nested one) are searched as usual.
+entries you add yourself are searched as usual when they lie outside the
+skipped trees above.
 
 Each file uses an including TypeScript/JavaScript config: `tsconfig.json`, `jsconfig.json`, their `tsconfig.*.json` / `jsconfig.*.json` variants and recursive references, including unreferenced app configs. References are deduplicated.
 Configs mapping more of the file's imports through `paths` take precedence over auxiliary configs without those mappings. Then an explicit `files` entry wins, followed by the most specific matching `include` (longest literal prefix, then fewest wildcards), then the nearest config directory. Remaining ties favor `tsconfig.spec.json` / `jsconfig.spec.json` for `*.spec.*` / `*.test.*` files and `tsconfig.app.json` / `jsconfig.app.json` for other files, then named configs over generic configs.
