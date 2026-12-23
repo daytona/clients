@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -168,6 +169,7 @@ func TestParseWakeAccepted(t *testing.T) {
 		"null version":  {`{"version":null}`, wakeAccepted{}},
 		"fraction":      {`{"version":1.5}`, wakeAccepted{}},
 		"negative":      {`{"version":-1}`, wakeAccepted{}},
+		"version 0":     {`{"version":0,"start_pending":true}`, wakeAccepted{startPending: &pending}},
 		"too large":     {`{"version":1e300}`, wakeAccepted{}},
 		"string fields": {`{"version":"5","start_pending":"yes","start_timeout_at":"soon"}`, wakeAccepted{}},
 		"complete": {
@@ -182,4 +184,35 @@ func TestParseWakeAccepted(t *testing.T) {
 			require.Equal(t, test.want, parseWakeAccepted([]byte(test.body)))
 		})
 	}
+}
+
+func TestStart_whenThe202SaysVersion0_waitsAsForAnUnversionedWake(t *testing.T) {
+	// Given a start accepted at version 0, then a sandbox that runs.
+	running := sandboxFixture("sbx")
+	running["status"], running["version"] = "running", 3
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/start": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			writeJSON(t, w, map[string]any{"id": "sbx", "status": "stopped", "version": 0, "start_pending": true})
+		},
+		"GET /sandboxes/sbx": jsonHandler(t, running),
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+
+	// When
+	err = sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+
+	// Then no fence was armed: the read is held for running, as for an
+	// older server's 202.
+	require.NoError(t, err)
+	var reads []url.Values
+	for _, request := range fake.requests() {
+		if request.Method == http.MethodGet {
+			reads = append(reads, request.Query)
+		}
+	}
+	require.Len(t, reads, 1)
+	require.Equal(t, "running", reads[0].Get("wait"))
 }

@@ -945,7 +945,7 @@ Every duration is a `time.Duration`:
   only when its item carries those fields, else it reads the sandbox
   itself, and with no budget left for that read the frame decides (or, if
   the wait's own read already refuted it, the wait times out). Without that version (an older
-  server), an accepted `Start` with a finite wait budget that stays stopped
+  server, or an answer at version 0), an accepted `Start` with a finite wait budget that stays stopped
   or paused runs out that budget, counted from acceptance less refused
   attempts and retry pauses, instead of
   reporting either as a terminal failure. A failed `Pause` (the sandbox returns to

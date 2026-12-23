@@ -26,7 +26,8 @@ type wakeFence struct {
 // wakeAccepted is the tolerant parse of a wake's 202 body: version,
 // start_pending and start_timeout_at may each be absent (an older server
 // answers {id, status}) or malformed, which counts as absent. hasFence is
-// false without a usable version.
+// false without a usable version; version 0 counts as none, as on a
+// batch-wait item.
 type wakeAccepted struct {
 	status       string
 	fence        wakeFence
@@ -50,7 +51,7 @@ func parseWakeAccepted(body []byte) wakeAccepted {
 	}
 	var version float64
 	if json.Unmarshal(fields.Version, &version) == nil && string(fields.Version) != "null" &&
-		version == math.Trunc(version) && version >= 0 && version <= 1<<53 {
+		version == math.Trunc(version) && version > 0 && version <= 1<<53 {
 		accepted.fence.version, accepted.hasFence = int64(version), true
 	}
 	var pending bool
