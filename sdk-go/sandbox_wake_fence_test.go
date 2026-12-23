@@ -622,3 +622,75 @@ func TestUnfencedWait_whenAnObservationPredatesTheAcceptedWake_itKeepsTheWakeFie
 		})
 	}
 }
+
+func TestStop_whenAWakes202ArrivesDuringItsWait_clearsThePendingStartOnlyForAnOlderWake(t *testing.T) {
+	for name, test := range map[string]struct {
+		stop, wake map[string]any
+		pending    bool
+	}{
+		"a wake accepted before the stop": {
+			stop: map[string]any{"id": "sbx", "status": "stopping", "version": 6}, wake: fencedAccept("stopped"),
+		},
+		"a wake accepted after the stop": {
+			stop: map[string]any{"id": "sbx", "status": "stopping", "version": 6},
+			wake: map[string]any{
+				"id": "sbx", "status": "stopped", "version": 7, "start_pending": true, "start_timeout_at": wakeDeadline,
+			},
+			pending: true,
+		},
+		"a stop without a version": {
+			stop: map[string]any{"id": "sbx", "status": "stopping"}, wake: fencedAccept("stopped"), pending: true,
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a stop whose wait first adopts a start's 202 (as when
+				// it arrives while the stop waits), then reads the sandbox
+				// stopped at 8 with start_pending still true.
+				var start *sandboxWait
+				var once sync.Once
+				accepted, err := json.Marshal(test.wake)
+				require.NoError(t, err)
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusAccepted)
+						assert.NoError(t, json.NewEncoder(w).Encode(test.stop))
+						return
+					}
+					once.Do(func() { start.fenceWake(accepted) })
+					writeJSON(t, w, wakeDetail("stopped", 8, map[string]any{"start_pending": true, "start_timeout_at": wakeDeadline}))
+				})
+				start, err = sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+				require.NoError(t, err)
+				// When
+				err = sandbox.Stop(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+				// Then a wake the stop cancelled is cleared, and one accepted
+				// after it (or one the versions cannot place) stands.
+				require.NoError(t, err)
+				require.Equal(t, test.pending, sandbox.Info().StartPending)
+				require.Equal(t, !test.pending, sandbox.Info().StartTimeoutAt.IsZero())
+			})
+		})
+	}
+}
+
+func TestOlderObservation_afterAStopNewerThanTheWake_keepsTheStopsClear(t *testing.T) {
+	// Given a handle whose start was accepted at 5, then stopped at 6.
+	sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
+	start, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	accepted, err := json.Marshal(fencedAccept("stopped"))
+	require.NoError(t, err)
+	start.fenceWake(accepted)
+	stop, err := json.Marshal(map[string]any{"id": "sbx", "status": "stopping", "version": 6})
+	require.NoError(t, err)
+	sandbox.stopAccepted(stop)
+	pending := true
+	// When a frame of the cancelled start, at 5, still says pending.
+	sandbox.observeWait(wakeFrame("stopped", 5, &pending))
+	// Then the stop's clear stands; a newer frame is taken.
+	require.False(t, sandbox.Info().StartPending)
+	sandbox.observeWait(wakeFrame("stopped", 7, &pending))
+	require.True(t, sandbox.Info().StartPending)
+}

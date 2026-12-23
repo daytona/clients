@@ -5,7 +5,6 @@ package daytona
 
 import (
 	"context"
-	"encoding/json"
 	"time"
 )
 
@@ -55,33 +54,50 @@ func (s *Sandbox) submitWake(
 	return body, retryTime, nil
 }
 
+// stopMark is the handle at an accepted stop, for clearPendingStart: its
+// wake counts, and the version the stop's 202 reported (when it did).
+type stopMark struct {
+	wakes, unversionedWakes uint64
+	version                 int64
+	versionKnown            bool
+}
+
 // stopAccepted records an accepted stop, which cancels any pending start,
 // and reports whether its answer says the sandbox is paused: a stop that
 // cancelled a resume no runner took leaves it there, so the stop waits for
-// paused instead of stopped. wakes is the handle's wake count at the stop,
-// for clearPendingStart.
-func (s *Sandbox) stopAccepted(body []byte) (paused bool, wakes uint64) {
-	var accepted struct {
-		Status string `json:"status"`
-	}
-	paused = json.Unmarshal(body, &accepted) == nil && accepted.Status == "paused"
+// paused instead of stopped.
+func (s *Sandbox) stopAccepted(body []byte) (paused bool, mark stopMark) {
+	accepted := parseWakeAccepted(body)
+	paused = accepted.status == "paused"
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
 	s.observations++
-	return paused, s.wakes
+	mark = stopMark{wakes: s.wakes, unversionedWakes: s.unversionedWakes}
+	if accepted.hasFence {
+		mark.version, mark.versionKnown = accepted.fence.version, true
+		s.stopVersion, s.stopVersionKnown = max(s.stopVersion, accepted.fence.version), true
+	}
+	return paused, mark
 }
 
 // clearPendingStart records again, after the stop's wait, that the stop
 // cancelled the pending start: the cancelled start's own stopped observation
 // (held, live or a lagging read) still says start_pending true. A wake
-// accepted on the handle since the stop (wakes moved on) is newer than the
-// stop, and stands.
-func (s *Sandbox) clearPendingStart(wakes uint64) {
+// accepted after the stop stands: with the versions of the stop and of every
+// wake adopted since, one newer than the stop; without them, any wake the
+// handle adopted since (the 202 of a start sent before the stop may arrive
+// during its wait, so the count alone cannot tell).
+func (s *Sandbox) clearPendingStart(mark stopMark) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.wakes != wakes {
-		return
+	if s.wakes != mark.wakes {
+		if !mark.versionKnown || s.unversionedWakes != mark.unversionedWakes {
+			return
+		}
+		if s.wakeVersionKnown && s.wakeVersion > mark.version {
+			return
+		}
 	}
 	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
 	s.observations++
@@ -99,6 +115,15 @@ func (w *sandboxWait) fenceWake(body []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.wakes++
+	if !accepted.hasFence {
+		s.unversionedWakes++
+	}
+	if accepted.hasFence && s.stopVersionKnown && accepted.fence.version < s.stopVersion {
+		// The 202 of a wake the server accepted before a stop the handle
+		// has already taken: the stop cancelled it, and Info keeps the stop's.
+		s.wakeVersion, s.wakeVersionKnown = max(s.wakeVersion, accepted.fence.version), true
+		return
+	}
 	s.observations++
 	if accepted.startPending != nil {
 		s.info.StartPending = *accepted.startPending
@@ -118,11 +143,16 @@ func (w *sandboxWait) fenceWake(body []byte) {
 }
 
 // olderThanWake reports whether an observation at wake predates the latest
-// wake the handle accepted, so its wake fields describe an earlier one (or
-// none) and are not taken (requires s.mu). Without versions on both sides
-// it is not older.
+// wake or stop the handle accepted, so its wake fields describe an earlier
+// wake (or none) and are not taken (requires s.mu): the handle's are that
+// wake's, or, after a newer stop, the stop's, which cancelled it. Without
+// versions on both sides it is not older.
 func (s *Sandbox) olderThanWake(wake wakeObservation) bool {
-	return wake.versionKnown && s.wakeVersionKnown && wake.version < s.wakeVersion
+	latest, known := s.wakeVersion, s.wakeVersionKnown
+	if s.stopVersionKnown && (!known || s.stopVersion > latest) {
+		latest, known = s.stopVersion, true
+	}
+	return wake.versionKnown && known && wake.version < latest
 }
 
 // keepWakeFields puts the wake fields of before back into info.

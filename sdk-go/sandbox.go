@@ -25,13 +25,19 @@ type Sandbox struct {
 	reasonFromRead bool
 	// wakes counts the wakes (start, resume, restart) accepted on the
 	// handle, protected by mu: a stop's wait leaves a newer one's pending
-	// start alone.
-	wakes uint64
+	// start alone. unversionedWakes counts those whose 202 carried no
+	// version.
+	wakes            uint64
+	unversionedWakes uint64
 	// wakeVersion is the version of the latest wake the handle accepted with
-	// one (zero with wakeVersionKnown unset: none), protected by mu: an
-	// observation older than it does not touch the wake fields.
+	// one (zero with wakeVersionKnown unset: none), and stopVersion the
+	// latest stop's, protected by mu: an observation older than both does
+	// not touch the wake fields, and a wake older than the stop was
+	// cancelled by it.
 	wakeVersion      int64
 	wakeVersionKnown bool
+	stopVersion      int64
+	stopVersionKnown bool
 	// observations counts the updates of the handle's state and wake
 	// fields, protected by mu: fields merged into a read later apply only
 	// while the handle still holds that read (observeWake).

@@ -283,10 +283,10 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	if err != nil {
 		return err
 	}
-	var wakes uint64
+	var stop stopMark
 	if transition.action == "stop" {
 		var paused bool
-		if paused, wakes = s.stopAccepted(accepted); paused {
+		if paused, stop = s.stopAccepted(accepted); paused {
 			w.states = []SandboxState{SandboxStatePaused}
 		}
 	}
@@ -302,7 +302,7 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	w.deadline, w.contextDeadline = waitDeadline(ctx, budget)
 	err = w.run(ctx)
 	if transition.action == "stop" {
-		s.clearPendingStart(wakes)
+		s.clearPendingStart(stop)
 	}
 	return err
 }
