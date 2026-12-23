@@ -170,6 +170,12 @@ func (w *sandboxWait) fenceWake(body []byte) {
 		// newer wake.
 		return
 	}
+	if accepted.hasFence && s.observedVersionKnown && accepted.fence.version < s.observedVersion {
+		// A late 202 of a wake the handle has already seen past: an
+		// observation at a newer version describes what became of it, and
+		// keeps its fields. The fence above still holds the wait.
+		return
+	}
 	s.wakes++
 	if !accepted.hasFence {
 		s.unversionedWakes++
@@ -212,10 +218,15 @@ func (s *Sandbox) takeAcceptedWake(accepted wakeAccepted) {
 	}
 }
 
-// notePendingStart records the version of an observation the handle took
-// that shows a start pending (requires s.mu).
-func (s *Sandbox) notePendingStart(wake wakeObservation) {
-	if wake.startPending != nil && *wake.startPending && wake.versionKnown {
+// noteObservedWake records the version of an observation whose wake fields
+// the handle took, and that version again when it shows a start pending
+// (requires s.mu).
+func (s *Sandbox) noteObservedWake(wake wakeObservation) {
+	if !wake.versionKnown {
+		return
+	}
+	s.observedVersion, s.observedVersionKnown = max(s.observedVersion, wake.version), true
+	if wake.startPending != nil && *wake.startPending {
 		s.pendingVersion, s.pendingVersionKnown = max(s.pendingVersion, wake.version), true
 	}
 }

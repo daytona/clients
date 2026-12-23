@@ -118,7 +118,7 @@ func (w *sandboxWait) accept(result waitReadResult) (stateObservation, error) {
 	if s.olderThanWake(result.detail.wake) {
 		keepWakeFields(&s.info, before)
 	} else {
-		s.notePendingStart(result.detail.wake)
+		s.noteObservedWake(result.detail.wake)
 	}
 	s.reasonFromRead = true
 	s.info.ID = s.id
@@ -153,7 +153,7 @@ func (w *sandboxWait) acceptBatchItem(item sandboxObservation) (stateObservation
 	if s.olderThanWake(item.wake) {
 		keepWakeFields(&s.info, before)
 	} else {
-		s.notePendingStart(item.wake)
+		s.noteObservedWake(item.wake)
 	}
 	s.observations++
 	s.reasonFromRead = true

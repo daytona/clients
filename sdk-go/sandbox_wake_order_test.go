@@ -213,3 +213,27 @@ func TestStart_whenAStopIsAcceptedBetweenCapacityRetries_theRetrysUnversioned202
 	require.True(t, info.StartPending)
 	require.Equal(t, wakeDeadline, info.StartTimeoutAt.Format(time.RFC3339))
 }
+
+func TestFenceWake_whenItsVersionIsBelowAnObservedOne_armsTheFenceButLeavesTheFields(t *testing.T) {
+	// Given a start sent, then an unversioned stop accepted, whose wait read
+	// the sandbox at rest at version 6 with nothing pending.
+	served := sandboxFixture("sbx")
+	served["status"], served["version"], served["start_pending"] = "stopped", 6, false
+	sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) { writeJSON(t, w, served) })
+	start, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+	start.submitted = sandbox.noteSubmission()
+	sandbox.stopAccepted([]byte(`{"id":"sbx","status":"stopped"}`), sandbox.noteSubmission())
+	require.NoError(t, sandbox.Refresh(t.Context()))
+
+	// When the start's 202, accepted at version 5, arrives late.
+	start.fenceWake([]byte(`{"id":"sbx","status":"stopped","version":5,"start_pending":true,"start_timeout_at":"` + wakeDeadline + `"}`))
+
+	// Then the start's own wait is fenced at its version, and the handle
+	// keeps what version 6 showed.
+	require.NotNil(t, start.wake)
+	require.Equal(t, int64(5), start.wake.version)
+	info := sandbox.Info()
+	require.False(t, info.StartPending)
+	require.True(t, info.StartTimeoutAt.IsZero())
+}
