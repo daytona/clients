@@ -2261,14 +2261,16 @@ export class WaitHub {
     // One request never holds sandboxes of two socket endpoints.
     const [endpoint] = this.socketKeyFor(waiter.sandboxId, waiter.regionHint)
     const plain = waiter.predicate.wake !== undefined
-    const key = `${readerId(waiter.reader)}:${JSON.stringify(endpoint)}:${JSON.stringify(query ?? null)}${plain ? ':plain' : ''}`
+    const identity = sandboxIdentity(waiter.sandboxId)
+    // A plain read carries one sandbox: its slot is keyed by it, so finding
+    // it costs nothing however many fenced waits read other sandboxes.
+    const key = `${readerId(waiter.reader)}:${JSON.stringify(endpoint)}:${JSON.stringify(query ?? null)}${plain ? `:plain:${identity}` : ''}`
     const slots = this.slots.get(key) ?? []
     this.slots.set(key, slots)
     // A batch on the wire takes newcomers too: they join its next round,
     // which re-issues the read with them (runBatch), so waits that register at
     // different times still share one request per query.
     // A wait on a sandbox a batch already reads joins that batch at no cost.
-    const identity = sandboxIdentity(waiter.sandboxId)
     let slot = slots.find((each) => each.ids.has(identity)) ?? slots.find((each) => slotCost(each, waiter) !== undefined)
     if (slot === undefined) {
       const now = Date.now()
@@ -2610,6 +2612,8 @@ export class WaitHub {
    * interval ago stays where it is.
    */
   private absorbSiblings(slot: BatchSlot): void {
+    // A plain read takes no other sandbox, and its key is its own sandbox's.
+    if (slot.plain) return
     const now = Date.now()
     for (const sibling of [...(this.slots.get(slot.key) ?? [])]) {
       if (sibling === slot || sibling.inFlight) continue

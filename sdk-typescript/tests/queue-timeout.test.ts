@@ -10,7 +10,7 @@ import * as root from '../src/index'
 import * as v2 from '../src/v2/index'
 import { ClientClosedError, ImageBuilder, ImageBuildTimeoutError, QueueTimeoutError, RequestTimeoutError, SandboxTerminalStateError } from '../src/v2/index'
 import { createHttpClient } from '../src/v2/http'
-import { WaitHub, terminalError } from '../src/v2/events'
+import { WaitHub, targetPredicate, terminalError } from '../src/v2/events'
 import type { Predicate, WaitOutcome } from '../src/v2/events'
 import { createDaytonaError } from '../src/v2/errors/DaytonaError'
 import { RESUME_TERMINAL_STATES, waitForSandboxState } from '../src/v2/sandboxWait'
@@ -458,6 +458,30 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
       expect(error).toMatchObject({ operation: 'resume', state: 'paused', reason: QUEUE_TIMED_OUT, timeoutAt: TIMEOUT_AT })
       expect(get.mock.calls.map((call) => call[0])).toEqual([`/sandboxes/${id}`])
       expect((get.mock.calls[0]?.[1] as { params?: unknown } | undefined)?.params).toBeUndefined()
+    } finally { await hub.detach() }
+  })
+
+  it('many fenced waits on one endpoint each get a slot of their own, found by their sandbox', async () => {
+    const api = createHttpClient('http://api.invalid')
+    const get = jest.spyOn(api, 'get').mockImplementation((_url, config) => new Promise((_resolve, reject) => {
+      (config?.signal as AbortSignal | undefined)?.addEventListener('abort', () => { reject(new Error('aborted')) })
+    }))
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    const count = 800
+    const predicate = targetPredicate(new Set(['started']), new Set(['destroyed']), { fence: 1 })
+    try {
+      const waits = Array.from({ length: count }, (_, i) => hub.wait(`sbx${i}-regiona`, predicate, { timeout: 60_000 }).catch(() => undefined))
+      for (let i = 0; i < 200 && get.mock.calls.length < count; i++) await new Promise((r) => setTimeout(r, 5))
+      expect(get).toHaveBeenCalledTimes(count)
+      const slots = (hub as unknown as { slots: Map<string, unknown[]> }).slots
+      expect(slots.size).toBe(count)
+      for (const each of slots.values()) expect(each).toHaveLength(1)
+      // A second wait on a sandbox already read joins its slot.
+      const again = hub.wait('sbx7-regiona', predicate, { timeout: 60_000 }).catch(() => undefined)
+      await new Promise((r) => setTimeout(r, 20))
+      expect(slots.size).toBe(count)
+      await hub.detach()
+      await Promise.all([...waits, again])
     } finally { await hub.detach() }
   })
 
