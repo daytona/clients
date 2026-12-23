@@ -486,3 +486,68 @@ func TestWithReportWake_keepsTheReportsFieldsOnlyAtItsStatusAndVersion(t *testin
 	cleared.Wake.lastErrorSent = true
 	require.Empty(t, withReportWake(cleared, report).Wake.lastError)
 }
+
+func TestWakeEvents_whenAFencedWaitReadsItself_aWaitThatJudgedTheBatchReadTakesItsAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a timeout report whose stored batch-wait read (stopped at 7)
+		// refuted it for a plain wait for started, and a fenced start on the
+		// same report; the sandbox now reads running at 9.
+		gets := 0
+		sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, _ *http.Request) {
+			gets++
+			detail := sandboxFixture("sbx")
+			detail["status"], detail["version"] = "running", 9
+			writeJSON(t, w, detail)
+		})
+		book := sandbox.client.confirmations()
+		book.acquire(sandbox.id)
+		t.Cleanup(func() { book.release(sandbox.id) })
+		report := timedOutFrame(7)
+		stopped := stateObservation{State: SandboxStateStopped, RawState: "stopped", Version: 7}
+		r := &confirmReport{
+			key: reportKey(report), version: 7, has: true, refuted: true, reads: 1,
+			lastAt: time.Now(), fresh: stopped, read: &confirmFetch{},
+		}
+		book.ids[sandboxIdentity("sbx")].report = r
+		observer := func(w *sandboxWait) *waitObserver {
+			w.deadline = time.Now().Add(time.Minute)
+			source := newTrickleSource()
+			ch, release, live := source.watch(t.Context(), sandbox.id, "")
+			t.Cleanup(release)
+			o := &waitObserver{
+				w: w, retry: &waitReadRetry{}, report: report, reportKey: reportKey(report),
+				watch: sandboxWatch{events: ch, activity: live},
+			}
+			t.Cleanup(o.stopReading)
+			return o
+		}
+		plain, err := sandbox.newWait("wait", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		judged := observer(plain)
+		judged.judged, judged.judgedReads = r, 1
+		judged.rereadAt = time.Now().Add(2 * time.Second)
+		start, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+		require.NoError(t, err)
+		accepted, err := json.Marshal(fencedAccept("stopped"))
+		require.NoError(t, err)
+		start.fenceWake(accepted)
+		fenced := observer(start)
+
+		// When the fenced start reads the sandbox itself.
+		decided, err := fenced.confirmRead(t.Context(), false)
+		require.NoError(t, err)
+		require.True(t, decided)
+		require.Equal(t, 1, gets)
+
+		// Then the plain wait judges that answer without another read.
+		book.mu.Lock()
+		step := judged.next(book.ids[sandboxIdentity("sbx")], false)
+		book.mu.Unlock()
+		require.Equal(t, stepShared, step)
+		decided, err = judged.confirmRead(t.Context(), false)
+		require.NoError(t, err)
+		require.True(t, decided)
+		require.Equal(t, 1, gets)
+		require.Equal(t, 2, r.reads)
+	})
+}

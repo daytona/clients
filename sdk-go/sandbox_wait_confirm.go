@@ -484,12 +484,16 @@ func (o *waitObserver) await(
 		// request read falls due at the same instant, whenever its waits take
 		// the result. A fenced wait's own plain read (plainRead) is recorded
 		// too, so its re-reads keep the back-off, and leaves the batch-wait
-		// read on the wire to its members.
+		// read on the wire to its members; it counts as a read of the report,
+		// so the waits that judged the previous one take its answer instead
+		// of reading again.
 		r.has, r.fresh, r.err, r.factor = true, fresh, readErr, fetch.factor
 		r.lastAt = cmp.Or(fetch.answeredAt, time.Now())
 		r.read = fetch
 		if r.fetch == fetch {
 			r.fetch = nil
+		} else {
+			r.reads++
 		}
 	}
 	o.plainRead = nil
