@@ -177,7 +177,8 @@ sends, through `RequestSpec.on_send`), and `_stop_submitted` is the latest
 accepted stop's, set once its answer arrives: a refused stop cancels nothing. A delayed answer to a wake older than one the
 handle already adopted is not adopted either, so `_wake_version` only rises
 and the newer wake's fields stand; nor is one at a version below the
-handle's latest observed one (a read or frame showed the sandbox past it,
+highest one the handle observed (`_seen_version`, which a lagging read never
+lowers: a read or frame showed the sandbox past it,
 its start perhaps already ended), though that wake's wait is still fenced
 at its version. A frame or read older than the latest wake or
 stop the handle accepted (the higher of `_wake_version` and `_stop_version`)

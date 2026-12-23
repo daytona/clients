@@ -1615,9 +1615,11 @@ async def test_an_unversioned_wake_answer_sent_after_a_stop_applies() -> None:
         await start
 
 
-async def test_a_late_versioned_wake_answer_older_than_an_observed_end_is_not_adopted() -> None:
+@pytest.mark.parametrize("lagging_refresh", [False, True], ids=["no-refresh", "lagging-refresh"])
+async def test_a_late_versioned_wake_answer_older_than_an_observed_end_is_not_adopted(lagging_refresh: bool) -> None:
     # Given a start whose answer (version 5) is delayed, and the same handle's
-    # unversioned stop that ends on stopped at version 6, no start pending.
+    # unversioned stop that ends on stopped at version 6, no start pending
+    # (and perhaps a lagging refresh that reads version 4 after it).
     class HeldVersionedWakeApi(_HeldWakeApi):
         async def send(self, spec: RequestSpec) -> object:
             answer = await super().send(spec)
@@ -1638,6 +1640,10 @@ async def test_a_late_versioned_wake_answer_older_than_an_observed_end_is_not_ad
     await asyncio.sleep(0)
     await sandbox.stop(timeout=30)
     assert (sandbox.start_pending, sandbox._info.version) == (False, 6)
+    if lagging_refresh:
+        api.reads = [_detail("stopped", version=4, start_pending=False)]
+        await sandbox.refresh_data()
+        assert sandbox._info.version == 4
 
     # When the start's answer arrives, pending until the deadline.
     api.release.set()

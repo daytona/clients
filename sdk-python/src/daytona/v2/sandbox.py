@@ -386,6 +386,9 @@ class AsyncSandbox:
         # The latest version an observation showed a pending start at (a wake
         # another caller sent): a stop accepted before it does not cancel it.
         self._pending_version: Optional[int] = None
+        # The highest version any observation showed: a lagging read lowers
+        # ``_info.version`` but never this (``_adopt_wake``).
+        self._seen_version: Optional[int] = self._info.version
         # The order this handle sent its lifecycle requests in, and where its
         # latest stop went out: an unversioned wake answer whose request went
         # out before that stop is one the stop cancelled (``_adopt_wake``).
@@ -463,7 +466,10 @@ class AsyncSandbox:
         versions accepts none, and nothing is undone). One it keeps that itself
         says a start is pending (``says_pending``, not a pending start the
         handle kept because the observation omitted the field) records its
-        version (``_pending_version``)."""
+        version (``_pending_version``). Every versioned observation raises
+        ``_seen_version``."""
+        if version is not None:
+            self._seen_version = max(version, self._seen_version or 0)
         accepted = [v for v in (self._wake_version, self._stop_version) if v is not None]
         if accepted and (version is None or version < max(accepted)):
             self._info = dataclasses.replace(
@@ -2342,7 +2348,7 @@ class AsyncSandbox:
         them, are still the handle's; one that carries neither changes nothing,
         and so does one whose request went out before a stop this handle sent
         (the stop cancelled it, and nothing orders the two answers). Nor
-        does one at a version below the handle's latest observed one."""
+        does one at a version below the highest the handle observed (``_seen_version``)."""
         if wake.version is None:
             if wake.start_pending is None or wake.submitted < self._stop_submitted:
                 return
@@ -2359,7 +2365,7 @@ class AsyncSandbox:
         if self._wake_version is not None and wake.version < self._wake_version:
             # A delayed answer to a wake older than one the handle adopted.
             return
-        if self._info.version is not None and wake.version < self._info.version:
+        if self._seen_version is not None and wake.version < self._seen_version:
             # A delayed answer to a wake whose end the handle already observed.
             return
         self._wakes += 1
