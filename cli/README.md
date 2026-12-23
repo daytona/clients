@@ -950,8 +950,10 @@ listing, logs and killing; file read, write, edit and listing; preview,
 upload and download links; and API search and read. Add `?api_writes=1`
 (`--api-writes` for `daytona mcp`) to list `daytona_api_write`. The same
 setting lets `sandbox_create` attach a secret that permits any host, or
-keep one a snapshot restores, which it otherwise refuses. Ordinary sandbox
-writes, including execution and deletion, are available either way.
+keep one a snapshot restores, which it otherwise refuses by deleting the
+restored sandbox, also when the client cancels the call or the restore's
+answer is lost. Ordinary sandbox writes, including execution and deletion,
+are available either way.
 
 Add `?api=0` (`--no-api` for `daytona mcp`) to leave out `daytona_api_search`
 and `daytona_api_read`, and the paragraph of the server's instructions about

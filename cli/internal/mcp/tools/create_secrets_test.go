@@ -4,10 +4,13 @@
 package tools
 
 import (
+	"context"
 	"io"
 	"net/http"
+	"sync"
 	"testing"
 
+	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -145,6 +148,203 @@ func TestCreateChecksNamedSecretsBeforeImport(t *testing.T) {
 			result := callProject(t, client, definitions["sandbox_create"], map[string]any{"image": "python:3.12", "secrets": []string{"key"}})
 			// Then.
 			require.True(t, result.IsError)
+		})
+	}
+}
+
+// restoreAPI answers a restore of snapshot "snap" as sandbox s1 holding a
+// secret that permits any host. hold, when it returns true for a request,
+// makes the stub cancel the call and answer only once that request ends.
+type restoreAPI struct {
+	mu      sync.Mutex
+	cancel  context.CancelFunc
+	done    chan struct{}
+	hold    func(*http.Request, int) bool
+	posts   []string
+	deletes int
+	restore func(w http.ResponseWriter, attempt int) bool
+}
+
+func (a *restoreAPI) serve(t *testing.T) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		a.mu.Lock()
+		if req.URL.Path == "/sandboxes/from-snapshot" {
+			a.posts = append(a.posts, req.Header.Get("Idempotency-Key"))
+		}
+		if req.Method == http.MethodDelete {
+			a.deletes++
+		}
+		attempt := len(a.posts)
+		held := a.hold != nil && a.hold(req, attempt)
+		a.mu.Unlock()
+		if held {
+			a.cancel()
+			select {
+			case <-req.Context().Done():
+			case <-a.done:
+			}
+			return
+		}
+		switch req.URL.Path {
+		case "/orgs/org/limits":
+			_, _ = io.WriteString(w, `{"sandbox_timeout":{"max_seconds":86400}}`)
+		case "/sandboxes/from-snapshot":
+			if a.restore != nil && a.restore(w, attempt) {
+				return
+			}
+			_, _ = io.WriteString(w, `{"id":"s1","status":"running"}`)
+		case "/sandboxes/s1":
+			if req.Method == http.MethodDelete {
+				w.WriteHeader(http.StatusAccepted)
+				return
+			}
+			_, _ = io.WriteString(w, `{"id":"s1","class":"linux","status":"running"}`)
+		case "/sandboxes/s1/secrets":
+			_, _ = io.WriteString(w, `{"bindings":[{"name":"key"}]}`)
+		case "/secrets/key":
+			_, _ = io.WriteString(w, `{"name":"key","allowed_domains":["*"]}`)
+		default:
+			t.Errorf("unexpected %s %s", req.Method, req.URL.Path)
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}
+}
+
+func (a *restoreAPI) create(t *testing.T) (*mcp.CallToolResult, *Runtime) {
+	t.Helper()
+	runtime := testRuntime(t, a.serve(t))
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	a.cancel, a.done = cancel, make(chan struct{})
+	snapshot := "snap"
+	result, _, err := runtime.create(ctx, nil, createInput{Snapshot: &snapshot})
+	close(a.done)
+	require.NoError(t, err)
+	return result, runtime
+}
+
+func TestRestoreCleanupFinishesAfterTheCallIsCancelledDuringTheScopeCheck(t *testing.T) {
+	for _, path := range []string{"/sandboxes/s1/secrets", "/secrets/key"} {
+		t.Run(path, func(t *testing.T) {
+			// Given: the client cancels the call while the restored secrets are read.
+			api := &restoreAPI{hold: func(req *http.Request, _ int) bool { return req.URL.Path == path }}
+			// When
+			result, _ := api.create(t)
+			// Then: the restored sandbox is still deleted.
+			require.True(t, result.IsError)
+			require.Equal(t, "FORBIDDEN", result.Meta["com.daytona/error_code"])
+			require.Equal(t, 1, api.deletes)
+		})
+	}
+}
+
+func TestRestoreCleanupFinishesAfterTheCallIsCancelledDuringTheRegionLookup(t *testing.T) {
+	// Given: the client cancels the call while the restored sandbox is looked up.
+	api := &restoreAPI{}
+	lookups := 0
+	api.hold = func(req *http.Request, _ int) bool {
+		if req.Method != http.MethodGet || req.URL.Path != "/sandboxes/s1" {
+			return false
+		}
+		lookups++
+		return lookups == 1
+	}
+	// When
+	result, _ := api.create(t)
+	// Then: the cleanup looked the sandbox up again and deleted it.
+	require.True(t, result.IsError)
+	require.Equal(t, "FORBIDDEN", result.Meta["com.daytona/error_code"])
+	require.Equal(t, 1, api.deletes)
+}
+
+func TestRestoreWhoseOutcomeWasNotReadIsCheckedAndCleanedUp(t *testing.T) {
+	// Given: the client cancels the call while the restore request is in
+	// flight, so its outcome is never read.
+	api := &restoreAPI{hold: func(req *http.Request, attempt int) bool {
+		return req.URL.Path == "/sandboxes/from-snapshot" && attempt == 1
+	}}
+	// When
+	result, _ := api.create(t)
+	// Then: the restore was sent again with the same key, which returns the
+	// sandbox, and the sandbox was deleted.
+	require.True(t, result.IsError)
+	require.Equal(t, "FORBIDDEN", result.Meta["com.daytona/error_code"])
+	require.Len(t, api.posts, 2)
+	require.Equal(t, api.posts[0], api.posts[1])
+	require.Equal(t, 1, api.deletes)
+}
+
+func TestRestoreAnsweredWithAServerErrorIsRecoveredAndChecked(t *testing.T) {
+	// Given: the first restore answer is a server error, which leaves its
+	// outcome unknown, and the restored secret is scoped.
+	api := &restoreAPI{restore: func(w http.ResponseWriter, attempt int) bool {
+		if attempt == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			_, _ = io.WriteString(w, `{"code":"BAD_GATEWAY","message":"upstream failed"}`)
+			return true
+		}
+		return false
+	}}
+	runtime := testRuntime(t, func(w http.ResponseWriter, req *http.Request) {
+		if req.URL.Path == "/secrets/key" {
+			_, _ = io.WriteString(w, `{"name":"key","allowed_domains":["api.example.com"]}`)
+			return
+		}
+		api.serve(t)(w, req)
+	})
+	snapshot := "snap"
+	// When
+	result, out, err := runtime.create(t.Context(), nil, createInput{Snapshot: &snapshot})
+	// Then: the call returns the sandbox the same key restored, after its check.
+	require.NoError(t, err)
+	require.Nil(t, result)
+	require.Equal(t, "s1", out.ID)
+	require.Len(t, api.posts, 2)
+	require.Equal(t, api.posts[0], api.posts[1])
+	require.Zero(t, api.deletes)
+}
+
+func TestRestoreWhoseOutcomeStaysUnknownReportsTheCleanup(t *testing.T) {
+	// Given: neither the restore nor its repeat is answered with an outcome.
+	api := &restoreAPI{restore: func(w http.ResponseWriter, _ int) bool {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = io.WriteString(w, `{"code":"BAD_GATEWAY","message":"upstream failed"}`)
+		return true
+	}}
+	// When
+	result, _ := api.create(t)
+	// Then
+	require.True(t, result.IsError)
+	require.Equal(t, "SECRET_CLEANUP_FAILED", result.Meta["com.daytona/error_code"])
+	require.Contains(t, sandboxText(result), "call sandbox_list and delete it")
+	require.Len(t, api.posts, 2)
+}
+
+func TestRestoreRefusalOrAPIWritesSendsTheRestoreOnce(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		status int
+		writes bool
+	}{
+		{"refused", http.StatusConflict, false},
+		{"api writes", http.StatusBadGateway, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			// Given
+			api := &restoreAPI{restore: func(w http.ResponseWriter, _ int) bool {
+				w.WriteHeader(test.status)
+				_, _ = io.WriteString(w, `{"code":"CONFLICT","message":"no"}`)
+				return true
+			}}
+			runtime := testRuntime(t, api.serve(t))
+			runtime.APIWrites = test.writes
+			snapshot := "snap"
+			// When
+			result, _, err := runtime.create(t.Context(), nil, createInput{Snapshot: &snapshot})
+			// Then: a refusal created nothing, and with API writes no check is due.
+			require.NoError(t, err)
+			require.True(t, result.IsError)
+			require.Len(t, api.posts, 1)
 		})
 	}
 }

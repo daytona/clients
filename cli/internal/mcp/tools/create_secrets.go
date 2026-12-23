@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
 	"github.com/daytona/clients/cli/internal/api"
@@ -35,6 +36,11 @@ func checkSecrets(ctx context.Context, c *api.Client, names []string) error {
 	return nil
 }
 
+// restoreCleanupTimeout bounds the cleanup of a restored sandbox whose
+// secrets could not be admitted. The cleanup runs on a context detached from
+// the call, so a client that disconnects or cancels does not stop it.
+const restoreCleanupTimeout = 30 * time.Second
+
 func (r *Runtime) checkRestore(ctx context.Context, _ *api.Client, id string) error {
 	checkCtx, cancel := workContext(ctx)
 	defer cancel()
@@ -46,6 +52,15 @@ func (r *Runtime) checkRestore(ctx context.Context, _ *api.Client, id string) er
 		}
 	}
 	resolved, resolveErr := r.Resolve(checkCtx, id)
+	if resolveErr != nil && checkCtx.Err() != nil {
+		// The call ended during the lookup; the cleanup still needs the region.
+		lookupCtx, cancelLookup := cleanupContext(ctx)
+		region, err := r.Resolve(lookupCtx, id)
+		cancelLookup()
+		if err == nil {
+			return r.deleteRestored(ctx, region.Client, id, checkCtx.Err())
+		}
+	}
 	if resolveErr != nil {
 		return &ToolError{Code: "SECRET_CLEANUP_FAILED", Message: fmt.Sprintf("sandbox %s may hold restored secrets; its region could not be verified, so cleanup could not be completed. Delete it now. Scope check: %v", id, resolveErr)}
 	}
@@ -73,6 +88,20 @@ func (r *Runtime) checkRestore(ctx context.Context, _ *api.Client, id string) er
 	if readErr == nil {
 		return nil
 	}
+	return r.deleteRestored(ctx, c, id, readErr)
+}
+
+// cleanupContext is ctx without its cancellation or deadline, bounded by
+// restoreCleanupTimeout from now.
+func cleanupContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(ctx), restoreCleanupTimeout)
+}
+
+// deleteRestored deletes a restored sandbox whose secrets could not be
+// admitted, readErr saying why, within restoreCleanupTimeout of starting.
+func (*Runtime) deleteRestored(ctx context.Context, c *api.Client, id string, readErr error) error {
+	ctx, cancel := cleanupContext(ctx)
+	defer cancel()
 	// A restored sandbox may contain an unrestricted secret. Cleanup is part of
 	// this call, not deferred work; at most two deletion attempts are made.
 	err := c.Do(ctx, http.MethodDelete, sandboxPath(id), nil, nil, nil)

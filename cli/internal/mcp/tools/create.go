@@ -6,8 +6,11 @@ package tools
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	gen "github.com/daytona/clients/cli/gen/api"
@@ -95,7 +98,12 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 	// key is never derived from the name, so a later call never hands back an
 	// earlier sandbox.
 	headers := http.Header{"Idempotency-Key": {uuid.NewString()}}
-	send := func() error {
+	// sent: the last request's headers reached the connection, so the API may
+	// have acted on it.
+	var sent atomic.Bool
+	send := func(ctx context.Context) error {
+		sent.Store(false)
+		ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { sent.Store(true) }})
 		if in.Snapshot != nil {
 			restore := gen.CreateSandboxFromSnapshotRequest{Snapshot: *in.Snapshot, Name: in.Name,
 				Labels: &labels, LifecyclePolicy: policy, RegionId: in.Region, WaitSeconds: &wait}
@@ -103,15 +111,28 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		}
 		return c.DoWithHeaders(ctx, http.MethodPost, "/sandboxes", nil, headers, body, &created)
 	}
-	err = send()
+	err = send(ctx)
 	policyNote := ""
 	var ae *api.APIError
 	if in.LifetimeSeconds == nil && errors.As(err, &ae) && ae.Status == 400 && strings.Contains(ae.Message, "timeout_seconds") {
 		policy.TimeoutSeconds, policy.OnTimeout = nil, nil
 		// A key belongs to one request body; the refused one created nothing.
 		headers.Set("Idempotency-Key", uuid.NewString())
-		err = send()
+		err = send(ctx)
 		policyNote = "The organization refused the default lifetime; project lifetime defaults apply."
+	}
+	if err != nil && in.Snapshot != nil && !r.APIWrites && sent.Load() && outcomeUnread(err) {
+		// The restore may have taken effect, and its secrets still need the
+		// check. Sending it again with the same key returns that sandbox.
+		replayCtx, cancelReplay := context.WithTimeout(context.WithoutCancel(ctx), time.Duration(wait)*time.Second+restoreCleanupTimeout)
+		replayErr := send(replayCtx)
+		cancelReplay()
+		if replayErr != nil {
+			return failure[SandboxSummary](&ToolError{Code: "SECRET_CLEANUP_FAILED", Message: fmt.Sprintf(
+				"a sandbox may have been restored from snapshot %s with secrets that could not be checked; call sandbox_list and delete it now. Restore: %v. Check: %v",
+				*in.Snapshot, err, replayErr)})
+		}
+		err = nil
 	}
 	if err != nil {
 		if in.Image != nil && !registryImage && errors.As(err, &ae) && ae.Code == "IMAGE_NOT_FOUND" {
@@ -120,9 +141,7 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 			return failure[SandboxSummary](&copy)
 		}
 		result, zero, _ := failure[SandboxSummary](err)
-		if !errors.As(err, &ae) || ae.Status < 400 || ae.Status >= 500 || ae.Status == http.StatusRequestTimeout {
-			// Only a refusal is known not to have created anything; a 408
-			// may come after the request was accepted.
+		if outcomeUnread(err) {
 			note(result, "The sandbox may have been created; call sandbox_list before creating another.")
 		}
 		return result, zero, nil
@@ -150,6 +169,14 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 		return failure[SandboxSummary](&ToolError{Code: "RESULT_TOO_LARGE", Message: message})
 	}
 	return result, bounded, err
+}
+
+// outcomeUnread reports whether a create's error leaves its outcome unknown:
+// only a refusal is known not to have created anything, and a 408 may come
+// after the request was accepted.
+func outcomeUnread(err error) bool {
+	var ae *api.APIError
+	return !errors.As(err, &ae) || ae.Status < 400 || ae.Status >= 500 || ae.Status == http.StatusRequestTimeout
 }
 
 func (r *Runtime) createPolicy(ctx context.Context, in createInput) (*gen.UpdateSandboxLifecyclePolicyRequest, error) {
