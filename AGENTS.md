@@ -1819,7 +1819,10 @@ TypeScript tool).
   `start_pending` decides by it (`true` keeps waiting, a macOS cold start
   included; `false` ends the wait with `QueueTimeoutError` when `last_error`
   is `QUEUE_TIMEOUT` or the event's `cause` is `start_timed_out`, else
-  `SandboxTerminalStateError` with the sandbox's error); a confirming read at
+  `SandboxTerminalStateError` with the sandbox's error). An events frame that
+  would end the wake that way, held or live, is first confirmed by one unheld
+  read of the sandbox, which decides instead (in all three SDKs; a sandbox
+  another caller started meanwhile ends the wait at its target); a confirming read at
   the report's status and exact version that omits the start's fields keeps
   the report's. Batch-wait items omit `start_pending` and `last_error`, so a
   fenced waiter is never batched: wherever the hub would batch it (events

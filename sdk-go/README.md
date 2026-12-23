@@ -916,7 +916,8 @@ Every duration is a `time.Duration`:
   the wait ignores older observations, keeps going while the sandbox is at
   rest with `StartPending` set, and ends when the server sends it back to
   rest (`*daytona.QueueTimeoutError` for the queue's timeout, else
-  `*daytona.SandboxTerminalStateError`). The wake fields arrive on reads of
+  `*daytona.SandboxTerminalStateError`); an events frame saying so is first
+  confirmed by one read of the sandbox, which decides instead. The wake fields arrive on reads of
   the sandbox and on the events stream, not on batched reads: when no events
   stream decides such a wait, it reads the sandbox on its own with
   `GET /sandboxes/{id}` (spaced 200 ms doubling to 2 s, and never held, since

@@ -583,7 +583,7 @@ func (o *waitObserver) reportDecides(ctx context.Context) (bool, error) {
 		}
 		return false, nil
 	}
-	return true, o.w.terminalError(o.w.observeEvent(o.report, false))
+	return true, o.w.reportError(o.w.observeEvent(o.report, false))
 }
 
 // queuedSupersedes reports whether a frame the watch delivered while this
@@ -620,6 +620,9 @@ func (o *waitObserver) judge(ctx context.Context, fresh stateObservation, err er
 	if !own {
 		// Another wait's read: the handle takes it too, whatever it decides.
 		w.observeWait(fresh)
+	}
+	if w.wake != nil {
+		fresh = withReportWake(fresh, o.report)
 	}
 	switch w.wakeVerdict(fresh) {
 	case wakeStale, wakePending:

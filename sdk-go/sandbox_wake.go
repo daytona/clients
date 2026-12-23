@@ -144,7 +144,8 @@ func (w *sandboxWait) wakeRead(outcome stateObservation) (decided, ruled bool, e
 
 // firstRuling decides an events frame before its state is judged: a sandbox
 // not found, then the wake rule (a stale frame is ignored, a pending one is
-// recorded and the wait goes on, a settled one ends it). ruled is false when
+// recorded and the wait goes on, a settled one is confirmed by a read that
+// decides). ruled is false when
 // neither applies.
 func (o *waitObserver) firstRuling(ctx context.Context, event stateObservation) (ruled, decided bool, err error) {
 	if event.NotFound {
@@ -158,19 +159,45 @@ func (o *waitObserver) firstRuling(ctx context.Context, event stateObservation) 
 		decided, err = o.decide(ctx, event, false, false)
 		return true, decided, err
 	case wakeSettled:
-		if o.unconfirmedForStep(event) {
-			// Held, or a snapshot from before the step: it may predate the
-			// step, so a fresh snapshot decides, as for a held target.
-			if event.Held {
-				o.confirm()
-			}
-			return true, false, nil
-		}
-		decided, err = o.settleWake(event)
+		// Held or live, the frame is confirmed by one unheld read before it
+		// ends the wake, as any terminal report is: another caller may have
+		// started the sandbox since (judge).
+		decided, err = o.confirmTerminal(ctx, event)
 		return true, decided, err
 	case wakeOpen:
 	}
 	return false, false, nil
+}
+
+// withReportWake is a confirming read of a fenced wake, judged with the wake
+// fields of the report it confirms when it shows the report's status at its
+// exact version but omits them (a batch-wait item carries none): it confirms
+// the report rather than refuting it. A read at another version may be
+// another start, so it keeps only what it carries.
+func withReportWake(read, report stateObservation) stateObservation {
+	if read.RawState != report.RawState || !read.Wake.versionKnown || !report.Wake.versionKnown ||
+		read.Wake.version != report.Wake.version {
+		return read
+	}
+	if read.Wake.startPending == nil {
+		read.Wake.startPending = report.Wake.startPending
+	}
+	if read.Wake.lastError == "" {
+		read.Wake.lastError, read.Wake.lastErrorSent = report.Wake.lastError, report.Wake.lastErrorSent
+	}
+	if read.Wake.cause == "" {
+		read.Wake.cause = report.Wake.cause
+	}
+	return read
+}
+
+// reportError is the error of a wait that ends on its report itself: the
+// wake's when the wake rule settles it, else the terminal state's.
+func (w *sandboxWait) reportError(report stateObservation) error {
+	if w.wakeVerdict(report) == wakeSettled {
+		return w.wakeError(report)
+	}
+	return w.terminalError(report)
 }
 
 // observeWait records a wait observation on the handle, except one the fence
@@ -236,9 +263,9 @@ func (o *waitObserver) wakeAtDeadline(
 	return false, nil
 }
 
-// settleWake ends the wait on a frame the wake rule settles: the server
-// reports it with start_pending false, after the wake, so no confirming read
-// is needed. The handle takes the frame.
+// settleWake ends the wait on a frame the wake rule settles once the budget
+// is spent, with no time left for its confirming read (as reportDecides
+// ends on a report). The handle takes the frame.
 func (o *waitObserver) settleWake(event stateObservation) (bool, error) {
 	o.dropShared(event)
 	o.dropReport(event)

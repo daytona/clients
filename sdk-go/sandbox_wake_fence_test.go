@@ -36,21 +36,20 @@ func requireWakeStillPending(t *testing.T, sandbox *Sandbox, err error) {
 	require.Empty(t, info.RawLastError)
 }
 
-func TestWakeEvents_whenAHeldFrameShowsTheWakeSettled_confirmsItFirst(t *testing.T) {
-	running := wakeFrame("running", 7, new(bool))
+func TestWakeEvents_whenAHeldFrameShowsTheWakeSettled_aReadConfirmsItFirst(t *testing.T) {
 	for name, test := range map[string]struct {
-		answer stateObservation
-		check  func(t *testing.T, sandbox *Sandbox, err error)
+		read  map[string]any
+		check func(t *testing.T, sandbox *Sandbox, err error)
 	}{
-		"contradicted, waits on": {
-			answer: running,
+		"contradicted, succeeds": {
+			read: wakeDetail("running", 7, map[string]any{"start_pending": false}),
 			check: func(t *testing.T, sandbox *Sandbox, err error) {
 				require.NoError(t, err)
 				require.Equal(t, SandboxStateStarted, sandbox.State())
 			},
 		},
 		"confirmed, raises it": {
-			answer: timedOutFrame(7),
+			read: wakeDetail("stopped", 7, map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}),
 			check: func(t *testing.T, _ *Sandbox, err error) {
 				var queued *QueueTimeoutError
 				require.ErrorAs(t, err, &queued)
@@ -59,35 +58,34 @@ func TestWakeEvents_whenAHeldFrameShowsTheWakeSettled_confirmsItFirst(t *testing
 	} {
 		t.Run(name, func(t *testing.T) {
 			// Given a start whose events source holds a queue timeout at or
-			// above the fence, which a re-subscribe answers.
+			// above the fence.
 			held := timedOutFrame(6)
 			held.Held = true
-			sandbox, reads := wakeEventsSandbox(t, "start", fencedAccept("stopped"), held)
+			sandbox, reads := wakeEventsSandboxReading(t, "start", fencedAccept("stopped"), test.read, held)
 			source, ok := sandbox.client.stateSource.(*heldStateSource)
 			require.True(t, ok)
-			source.answers = [][]stateObservation{{test.answer}}
 			// When
 			err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
-			// Then the held frame decided nothing; the fresh answer did.
+			// Then the held frame decided nothing; one read did.
 			test.check(t, sandbox, err)
-			require.Equal(t, 1, source.resubscribes)
-			require.Zero(t, reads.Load())
+			require.Equal(t, int32(1), reads.Load())
+			require.Zero(t, source.resubscribes)
 		})
 	}
 }
 
-func TestWakeEvents_whenAHeldSettledFrameIsNeverConfirmed_timesOutStillWaiting(t *testing.T) {
-	// Given a held queue timeout whose re-subscribe is never answered, and
-	// reads that find the start pending.
+func TestWakeEvents_whenAReadRefutesAHeldSettledFrame_timesOutStillWaiting(t *testing.T) {
+	// Given a held queue timeout, and reads that find the start pending.
 	held := timedOutFrame(6)
 	held.Held = true
-	sandbox, _ := wakeEventsSandbox(t, "start", fencedAccept("stopped"), held)
+	sandbox, reads := wakeEventsSandbox(t, "start", fencedAccept("stopped"), held)
 	// When
 	err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: 50 * time.Millisecond})
 	// Then the held frame never settled the start.
 	var queued *QueueTimeoutError
 	require.NotErrorAs(t, err, &queued)
 	requireWakeStillPending(t, sandbox, err)
+	require.Positive(t, reads.Load())
 }
 
 func TestWake_whenAStaleReadPrecedesTheTimeout_theHandleKeepsTheWake(t *testing.T) {
@@ -195,10 +193,10 @@ func TestParseSandbox_whenTheVersionIsNegative_returnsBadRequest(t *testing.T) {
 	require.ErrorContains(t, err, "response field version must be a non-negative int64")
 }
 
-func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_noBatchedReadRefutesThem(t *testing.T) {
+func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_aSparseBatchedReadConfirmsThem(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given two fenced starts, and batch-wait items shaped as the server
-		// sends them: the report's status and a newer version, no wake fields.
+		// sends them: the report's status at its version, no wake fields.
 		var mu sync.Mutex
 		batches := 0
 		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
@@ -213,7 +211,7 @@ func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_noBatchedReadRefutesThem(
 			}
 			item := func(id string) map[string]any {
 				detail := sandboxFixture(id)
-				detail["status"], detail["version"] = "stopped", 8
+				detail["status"], detail["version"] = "stopped", 6
 				return detail
 			}
 			if r.URL.Path != "/sandboxes/batch-wait" {
@@ -246,7 +244,7 @@ func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_noBatchedReadRefutesThem(
 		for _, id := range ids {
 			source.send(id, timedOutFrame(6))
 		}
-		// Then each returns the queue timeout, and no read was needed.
+		// Then each returns the queue timeout, confirmed by one batched read.
 		for range ids {
 			var queued *QueueTimeoutError
 			require.ErrorAs(t, <-done, &queued)
@@ -255,6 +253,34 @@ func TestWakeEvents_whenTwoFencedStartsTimeOutTogether_noBatchedReadRefutesThem(
 			require.Equal(t, SandboxLastErrorQueueTimeout, handle.Info().LastError)
 			require.False(t, handle.Info().StartPending)
 		}
-		require.Zero(t, batches)
+		require.Positive(t, batches)
 	})
+}
+
+func TestWithReportWake_keepsTheReportsFieldsOnlyAtItsStatusAndVersion(t *testing.T) {
+	report := timedOutFrame(12)
+	sparse := func(raw string, version int64, known bool) stateObservation {
+		return stateObservation{
+			State: sandboxState(raw), RawState: raw, Wake: wakeObservation{version: version, versionKnown: known},
+		}
+	}
+	for name, read := range map[string]stateObservation{
+		"another status":   sparse("assigned", 12, true),
+		"an older version": sparse("stopped", 11, true),
+		"a later version":  sparse("stopped", 13, true),
+		"no version":       sparse("stopped", 0, false),
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Nil(t, withReportWake(read, report).Wake.startPending)
+		})
+	}
+	merged := withReportWake(sparse("stopped", 12, true), report)
+	require.NotNil(t, merged.Wake.startPending)
+	require.False(t, *merged.Wake.startPending)
+	require.Equal(t, "QUEUE_TIMEOUT", merged.Wake.lastError)
+	require.Equal(t, "start_timed_out", merged.Wake.cause)
+	pending := true
+	own := sparse("stopped", 12, true)
+	own.Wake.startPending = &pending
+	require.True(t, *withReportWake(own, report).Wake.startPending)
 }

@@ -29,6 +29,15 @@ func wakeEventsSandbox(
 	t *testing.T, action string, accepted map[string]any, frames ...stateObservation,
 ) (*Sandbox, *atomic.Int32) {
 	t.Helper()
+	return wakeEventsSandboxReading(t, action, accepted,
+		wakeDetail("stopped", 5, map[string]any{"start_pending": true}), frames...)
+}
+
+// wakeEventsSandboxReading is wakeEventsSandbox whose reads answer read.
+func wakeEventsSandboxReading(
+	t *testing.T, action string, accepted, read map[string]any, frames ...stateObservation,
+) (*Sandbox, *atomic.Int32) {
+	t.Helper()
 	reads := new(atomic.Int32)
 	fake := newFakeServer(t, map[string]http.HandlerFunc{
 		"POST /sandboxes/sbx/" + action: func(w http.ResponseWriter, _ *http.Request) {
@@ -38,7 +47,7 @@ func wakeEventsSandbox(
 		},
 		"GET /sandboxes/sbx": func(w http.ResponseWriter, _ *http.Request) {
 			reads.Add(1)
-			writeJSON(t, w, wakeDetail("stopped", 5, map[string]any{"start_pending": true}))
+			writeJSON(t, w, read)
 		},
 	})
 	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
@@ -52,13 +61,14 @@ func TestWakeEvents_whenAStartTimedOutFrameArrives_returnsQueueTimeoutError(t *t
 	for _, wake := range wakeActions() {
 		t.Run(wake.action, func(t *testing.T) {
 			// Given a stale snapshot with the previous attempt's queue timeout,
-			// a pending frame, then the timeout event.
+			// a pending frame, then the timeout event, which a read confirms.
 			stale := wakeFrame(wake.rest, 4, &settled)
 			stale.Wake.lastError, stale.Wake.lastErrorSent = "QUEUE_TIMEOUT", true
 			timedOut := wakeFrame(wake.rest, 6, &settled)
 			timedOut.Wake.cause = "start_timed_out"
 			timedOut.Wake.lastError, timedOut.Wake.lastErrorSent = "QUEUE_TIMEOUT", true
-			sandbox, reads := wakeEventsSandbox(t, wake.action, fencedAccept(wake.rest),
+			sandbox, reads := wakeEventsSandboxReading(t, wake.action, fencedAccept(wake.rest),
+				wakeDetail(wake.rest, 6, map[string]any{"start_pending": false, "last_error": "QUEUE_TIMEOUT"}),
 				stale, wakeFrame(wake.rest, 5, &pending), timedOut)
 			// When
 			err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
@@ -68,7 +78,29 @@ func TestWakeEvents_whenAStartTimedOutFrameArrives_returnsQueueTimeoutError(t *t
 			require.Equal(t, wake.action, queued.Operation)
 			require.Equal(t, SandboxLastErrorQueueTimeout, sandbox.Info().LastError)
 			require.False(t, sandbox.Info().StartPending)
-			require.Zero(t, reads.Load())
+			require.Equal(t, int32(1), reads.Load())
+		})
+	}
+}
+
+func TestWakeEvents_whenAnotherCallerStartsTheSandboxAfterTheTimeoutFrame_succeeds(t *testing.T) {
+	settled := false
+	for _, wake := range wakeActions() {
+		t.Run(wake.action, func(t *testing.T) {
+			// Given the queue's timeout frame, and a confirming read that finds
+			// the sandbox running: another caller started it meanwhile.
+			timedOut := wakeFrame(wake.rest, 6, &settled)
+			timedOut.Wake.cause = "start_timed_out"
+			timedOut.Wake.lastError, timedOut.Wake.lastErrorSent = "QUEUE_TIMEOUT", true
+			sandbox, reads := wakeEventsSandboxReading(t, wake.action, fencedAccept(wake.rest),
+				wakeDetail("running", 8, map[string]any{"start_pending": false}), timedOut)
+			// When
+			err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+			// Then the read, not the frame, decided.
+			require.NoError(t, err)
+			require.Equal(t, int32(1), reads.Load())
+			require.Equal(t, SandboxStateStarted, sandbox.State())
+			require.False(t, sandbox.Info().StartPending)
 		})
 	}
 }
@@ -106,10 +138,11 @@ func TestWakeEvents_whenAPendingFrameArrives_recordsItOnTheHandle(t *testing.T) 
 func TestWakeEvents_whenRestartSeesTheRunningFromBeforeIt_ignoresIt(t *testing.T) {
 	settled := false
 	// Given a restart whose events source still holds the running from
-	// before it, then reports the start failed.
+	// before it, then reports the start failed, which a read confirms.
 	failed := wakeFrame("stopped", 6, &settled)
 	failed.Reason = "boot failed"
-	sandbox, reads := wakeEventsSandbox(t, "restart", fencedAccept("stopping"),
+	sandbox, reads := wakeEventsSandboxReading(t, "restart", fencedAccept("stopping"),
+		wakeDetail("stopped", 6, map[string]any{"start_pending": false, "error": "boot failed"}),
 		wakeFrame("running", 4, &settled), failed)
 	// When
 	err := sandbox.Restart(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
@@ -119,5 +152,5 @@ func TestWakeEvents_whenRestartSeesTheRunningFromBeforeIt_ignoresIt(t *testing.T
 	require.Equal(t, "boot failed", terminal.Reason)
 	var queued *QueueTimeoutError
 	require.NotErrorAs(t, err, &queued)
-	require.Zero(t, reads.Load())
+	require.Equal(t, int32(1), reads.Load())
 }

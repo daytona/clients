@@ -38,7 +38,8 @@ import (
 // observations older than that version are ignored, a stopped sandbox with
 // StartPending set keeps the wait going, and one the server sent back to rest
 // ends it (*QueueTimeoutError for the queue's timeout, else
-// *SandboxTerminalStateError). Without that version (an older server), a
+// *SandboxTerminalStateError); an events frame saying so is first confirmed by
+// one read of the sandbox, which decides instead. Without that version (an older server), a
 // started state the events stream already
 // held before the request may predate it, so it ends the wait only once the
 // snapshot of a fresh subscribe (or a live event) shows it; a fresh target
