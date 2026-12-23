@@ -1193,8 +1193,9 @@ token in the URL. Tokens minted without a helper must explicitly name
   client (not `.` or `..`, no `\` or `:`, not only dots and spaces) and the name
   and link hold no single quote or control character; otherwise they return
   only the link, with a note, and the local file name is yours to choose.
-  The command is quoted for POSIX shells and PowerShell (run it there as
-  `curl.exe`).
+  The command is one statement in POSIX shells and in PowerShell (run it
+  there as `curl.exe`). Windows PowerShell 5.1 passes an upload's file name
+  that holds a space to `curl.exe` in two parts; use the link there.
 - Signed file links last 15 minutes by default, at most one hour for an
   upload and one day for a download. Signed preview links last one hour by
   default, at most one day. Treat links as credentials: a link remains
