@@ -1307,6 +1307,9 @@ func (s *Sandbox) GetMetrics(ctx context.Context, start, end *time.Time) ([]Sand
 		}
 
 		if analyticsURL != "" {
+			if !apiSuppliedURLAllowed(analyticsURL, s.client.apiURL) {
+				return nil, errors.NewDaytonaError(refusedAnalyticsURL, 0, nil)
+			}
 			points, httpResp, err := s.getAnalyticsMetrics(ctx, analyticsURL, from, to)
 			if err != nil {
 				return nil, errors.ConvertAnalyticsError(err, httpResp)

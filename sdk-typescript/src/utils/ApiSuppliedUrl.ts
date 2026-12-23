@@ -35,11 +35,11 @@ function writtenHostname(raw: string): string | undefined {
 
 /**
  * Whether the SDK may send the caller's credential to `url`, a URL the API
- * returned (a toolbox proxy URL, a build logs URL), checked exactly as given:
+ * returned (a toolbox proxy URL, a build logs URL, the analytics API URL), checked exactly as given:
  * no ASCII control character, no backslash, no leading or trailing space, a host, and
  * `https:`, or plain `http:` to a loopback host (`localhost`, `127.0.0.1`,
  * `[::1]`, as written, case aside) or when the client's own API URL `apiUrl`
- * is plain `http:`. The Python, Ruby and Go SDKs apply the same rule.
+ * is plain `http:`. The Python, Ruby, Go and Java SDKs apply the same rule.
  *
  * @internal
  */
@@ -72,6 +72,10 @@ export const REFUSED_TOOLBOX_URL_MESSAGE =
 /** The message of a build logs URL from the API that the SDK refuses; it names neither the URL nor a credential. */
 export const REFUSED_BUILD_LOGS_URL_MESSAGE =
   "The build logs URL the API returned is not a usable https URL; plain http is accepted only for a loopback host or when the client's API URL uses http"
+
+/** The message of an analytics API URL from the API that the SDK refuses; it names neither the URL nor a credential. */
+export const REFUSED_ANALYTICS_URL_MESSAGE =
+  "The analytics API URL the API returned is not a usable https URL; plain http is accepted only for a loopback host or when the client's API URL uses http"
 
 /** The message of a credentialed request answered with a redirect. */
 export const REDIRECT_NOT_FOLLOWED_MESSAGE = 'The server answered with a redirect, which the SDK does not follow'

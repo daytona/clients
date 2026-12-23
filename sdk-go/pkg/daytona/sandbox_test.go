@@ -1815,3 +1815,42 @@ func TestSandboxGetMetricsAnalyticsAPIErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestSandboxGetMetricsAnalyticsURLRules(t *testing.T) {
+	var requests atomic.Int32
+	analytics := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		assert.Equal(t, "Bearer test-api-key", r.Header.Get("Authorization"))
+		writeJSONResponse(t, w, http.StatusOK, []any{})
+	}))
+	defer analytics.Close()
+	api := httptest.NewServer(http.NotFoundHandler())
+	defer api.Close()
+
+	metricsFrom := func(apiURL string) ([]SandboxMetrics, error) {
+		client := createTestClientWithServer(t, api)
+		client.apiURL = apiURL
+		// Every connection goes to the local analytics server, whatever host the URL names.
+		transport := client.httpClient.Transport.(*http.Transport)
+		transport.DialContext = func(ctx context.Context, network, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, network, analytics.Listener.Addr().String())
+		}
+		client.analyticsAPIURL = "http://192.0.2.1/analytics"
+		client.analyticsAPIURLFetched = true
+		sandbox := newSandboxForTest(client, "test-id", "test", apiclient.SANDBOXSTATE_STARTED, "us-east-1", 60, -1, false, nil)
+		sandbox.OrganizationId = "org-1"
+		return sandbox.GetMetrics(context.Background(), nil, nil)
+	}
+
+	_, err := metricsFrom("https://app.daytona.example/api")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), refusedAnalyticsURL)
+	assert.NotContains(t, err.Error(), "192.0.2.1")
+	assert.NotContains(t, err.Error(), "test-api-key")
+	assert.Equal(t, int32(0), requests.Load())
+
+	metrics, err := metricsFrom("http://api.internal/api")
+	require.NoError(t, err)
+	assert.Empty(t, metrics)
+	assert.Equal(t, int32(1), requests.Load())
+}

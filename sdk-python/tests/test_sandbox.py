@@ -11,6 +11,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from daytona._utils.api_supplied_url import REFUSED_ANALYTICS_URL_MESSAGE
 from daytona.common.errors import (
     DaytonaAuthenticationError,
     DaytonaBadRequestError,
@@ -638,6 +639,53 @@ class TestSandboxGetMetricsErrors:
             assert request.method == "GET"
             assert request.path.startswith("/organization/test-org-id/sandbox/test-sandbox-id/telemetry/metrics?")
             assert request.headers["authorization"] == "Bearer test-key"
+
+    @staticmethod
+    def _metrics_sandbox(mock_toolbox_api_client, mock_sandbox_api, analytics_api_url: str, api_url: str):
+        from daytona._sync.sandbox import Sandbox
+
+        mock_sandbox_api.api_client.default_headers = {"Authorization": "Bearer test-key"}
+        mock_sandbox_api.api_client.configuration.host = api_url
+        return Sandbox(
+            make_sandbox_dto(),
+            mock_toolbox_api_client,
+            mock_sandbox_api,
+            "python",
+            subscription_manager=_polling_only_manager(),
+            http_client=MagicMock(),
+            analytics_api_url_provider=lambda: analytics_api_url,
+        )
+
+    def test_plain_http_analytics_url_is_refused_before_any_request(self, mock_toolbox_api_client, mock_sandbox_api):
+        sandbox = self._metrics_sandbox(
+            mock_toolbox_api_client, mock_sandbox_api, "http://192.0.2.1/analytics", "https://api.example/api"
+        )
+
+        with pytest.raises(DaytonaError) as exc_info:
+            sandbox.get_metrics()
+
+        assert REFUSED_ANALYTICS_URL_MESSAGE in str(exc_info.value)
+        assert "192.0.2.1" not in str(exc_info.value)
+        assert "test-key" not in str(exc_info.value)
+        mock_sandbox_api.get_sandbox_metrics.assert_not_called()
+
+    def test_plain_http_analytics_url_is_accepted_only_under_an_http_api_url(
+        self, mock_toolbox_api_client, mock_sandbox_api, recording_http_server
+    ):
+        recording_http_server.response_body = b"[]"
+        # 127.1 reaches 127.0.0.1 but is not a loopback host as written.
+        url = recording_http_server.url.replace("127.0.0.1", "127.1")
+
+        with pytest.raises(DaytonaError, match="analytics API URL"):
+            self._metrics_sandbox(
+                mock_toolbox_api_client, mock_sandbox_api, url, "https://api.example/api"
+            ).get_metrics()
+        assert not recording_http_server.requests
+
+        sandbox = self._metrics_sandbox(mock_toolbox_api_client, mock_sandbox_api, url, "http://api.internal/api")
+        assert sandbox.get_metrics() == []
+        [request] = recording_http_server.requests
+        assert request.headers["authorization"] == "Bearer test-key"
 
 
 class TestSandboxWaitForStart:

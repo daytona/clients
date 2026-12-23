@@ -14,6 +14,7 @@ import {
   DaytonaRateLimitError,
   type DaytonaError,
 } from '../errors/DaytonaError'
+import { REFUSED_ANALYTICS_URL_MESSAGE } from '../utils/ApiSuppliedUrl'
 import type { EventSubscriptionManager } from '../utils/EventSubscriptionManager'
 
 type RecordedRequest = { method?: string; url?: string; authorization?: string }
@@ -42,7 +43,7 @@ function startAnalyticsServer(
   })
 }
 
-const sandboxFor = (analyticsApiUrl: string): Sandbox => {
+const sandboxFor = (analyticsApiUrl: string, apiUrl = 'https://api.example/api'): Sandbox => {
   const dto = {
     nodes: [{ rank: 0, id: 'sb-1', state: 'started', incarnation: 1, cpu: 1, gpu: 0, memory: 1, disk: 1 }],
     topologyGeneration: 1,
@@ -72,7 +73,7 @@ const sandboxFor = (analyticsApiUrl: string): Sandbox => {
       baseOptions: { headers: { Authorization: 'Bearer test-key' } },
     }),
     Daytona.createAxiosInstance(),
-    {} as SandboxApi,
+    { configuration: { basePath: apiUrl } } as unknown as SandboxApi,
     async () => analyticsApiUrl,
     {} as EventSubscriptionManager,
   )
@@ -104,6 +105,62 @@ describe('Sandbox.getMetrics Analytics API errors', () => {
       expect(request.authorization).toBe('Bearer test-key')
     } finally {
       await server.close()
+    }
+  })
+})
+
+describe('Sandbox.getMetrics analytics API URL', () => {
+  it('refuses a plain http URL before any request, naming neither the URL nor the credential', async () => {
+    const error = (await sandboxFor('http://192.0.2.1/analytics')
+      .getMetrics()
+      .then(() => undefined)
+      .catch((e: unknown) => e)) as DaytonaError
+
+    expect(error.message).toBe(REFUSED_ANALYTICS_URL_MESSAGE)
+    expect(error.message).not.toContain('192.0.2.1')
+    expect(error.message).not.toContain('test-key')
+  })
+
+  it('accepts a plain http URL when the client API URL is plain http', async () => {
+    const server = await startAnalyticsServer(200, [], {})
+    try {
+      // 127.1 reaches 127.0.0.1 but is not a loopback host as written, so only the http API URL admits it.
+      const url = server.url.replace('127.0.0.1', '127.1')
+      const refused = await sandboxFor(url)
+        .getMetrics()
+        .then(() => undefined)
+        .catch((e: unknown) => e)
+      expect((refused as DaytonaError).message).toBe(REFUSED_ANALYTICS_URL_MESSAGE)
+
+      expect(await sandboxFor(url, 'http://api.internal/api').getMetrics()).toEqual([])
+      expect(server.requests).toHaveLength(1)
+    } finally {
+      await server.close()
+    }
+  })
+
+  it.each([302, 307])('does not follow a %i from the analytics API', async (status) => {
+    const target = await startAnalyticsServer(200, [], {})
+    const requests: RecordedRequest[] = []
+    const redirecting = http.createServer((req, res) => {
+      requests.push({ method: req.method, url: req.url })
+      res.writeHead(status, { Location: `${target.url}/elsewhere` })
+      res.end()
+    })
+    await new Promise<void>((done) => redirecting.listen(0, '127.0.0.1', () => done()))
+    try {
+      const { port } = redirecting.address() as AddressInfo
+      const error = await sandboxFor(`http://127.0.0.1:${port}`)
+        .getMetrics()
+        .then(() => undefined)
+        .catch((e: unknown) => e)
+
+      expect(error).toBeDefined()
+      expect(requests).toHaveLength(1)
+      expect(target.requests).toHaveLength(0)
+    } finally {
+      await new Promise((done) => redirecting.close(() => done(undefined)))
+      await target.close()
     }
   })
 })

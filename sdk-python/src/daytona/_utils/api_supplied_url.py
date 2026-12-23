@@ -27,6 +27,10 @@ REFUSED_BUILD_LOGS_URL_MESSAGE: Final = (
     "The build logs URL the API returned is not a usable https URL; plain http is accepted "
     + "only for a loopback host or when the client's API URL uses http"
 )
+REFUSED_ANALYTICS_URL_MESSAGE: Final = (
+    "The analytics API URL the API returned is not a usable https URL; plain http is accepted "
+    + "only for a loopback host or when the client's API URL uses http"
+)
 REDIRECT_NOT_FOLLOWED_MESSAGE: Final = "The server answered with a redirect, which the SDK does not follow"
 
 
@@ -84,6 +88,12 @@ def ensure_toolbox_url_allowed(url: str, api_url: str | None) -> None:
     """Raise :class:`DaytonaError` unless the toolbox URL may be used; the error names no URL."""
     if not api_supplied_url_allowed(url, api_url):
         raise DaytonaError(REFUSED_TOOLBOX_URL_MESSAGE)
+
+
+def ensure_analytics_url_allowed(url: str, api_url: str | None) -> None:
+    """Raise :class:`DaytonaError` unless the analytics API URL may be used; the error names no URL."""
+    if not api_supplied_url_allowed(url, api_url):
+        raise DaytonaError(REFUSED_ANALYTICS_URL_MESSAGE)
 
 
 def build_logs_follow_url(url: str, api_url: str | None, sandbox_id: str | None = None) -> str:
