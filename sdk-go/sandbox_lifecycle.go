@@ -161,7 +161,7 @@ func (s *Sandbox) Restart(ctx context.Context, opts *LifecycleWaitOptions) error
 	if queueTimeout != nil {
 		request.Body = wakeRequest{QueueTimeout: *queueTimeout}
 	}
-	w.submitted = s.noteSubmission(false)
+	w.submitted = s.noteSubmission()
 	if err = s.client.api().do(ctx, request); err != nil {
 		return err
 	}
@@ -280,7 +280,7 @@ func (s *Sandbox) transition(ctx context.Context, transition lifecycleTransition
 	var stop stopMark
 	if transition.action == "stop" {
 		var paused bool
-		if paused, stop = s.stopAccepted(accepted); paused {
+		if paused, stop = s.stopAccepted(accepted, w.submitted); paused {
 			w.states = []SandboxState{SandboxStatePaused}
 		}
 	}

@@ -853,7 +853,7 @@ func TestOlderObservation_afterAStopNewerThanTheWake_keepsTheStopsClear(t *testi
 	start.fenceWake(accepted)
 	stop, err := json.Marshal(map[string]any{"id": "sbx", "status": "stopping", "version": 6})
 	require.NoError(t, err)
-	sandbox.stopAccepted(stop)
+	sandbox.stopAccepted(stop, sandbox.noteSubmission())
 	pending := true
 	// When a frame of the cancelled start, at 5, still says pending.
 	sandbox.observeWait(wakeFrame("stopped", 5, &pending))
@@ -882,7 +882,7 @@ func TestFenceWake_whenAnOlderWakes202ArrivesLate_keepsTheNewerWake(t *testing.T
 				if stopVersion != 0 {
 					body, err := json.Marshal(map[string]any{"id": "sbx", "status": "stopping", "version": stopVersion})
 					require.NoError(t, err)
-					_, stop = sandbox.stopAccepted(body)
+					_, stop = sandbox.stopAccepted(body, sandbox.noteSubmission())
 				}
 				adopt(map[string]any{
 					"id": "sbx", "status": "stopped", "version": 7, "start_pending": true,
@@ -929,7 +929,7 @@ func TestStopAccepted_whenAnOlderStops202ArrivesLate_keepsTheNewerWake(t *testin
 		require.NoError(t, err)
 
 		// When the stop's 202 arrives, and then its wait ends.
-		_, mark := sandbox.stopAccepted(stopped)
+		_, mark := sandbox.stopAccepted(stopped, sandbox.noteSubmission())
 		afterAccept := sandbox.Info()
 		sandbox.clearPendingStart(mark)
 

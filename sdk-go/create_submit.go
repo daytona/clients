@@ -27,7 +27,7 @@ func (c *Client) submitCreate(ctx context.Context, prepared preparedCreate) (*Sa
 		Method: http.MethodPost, Path: prepared.path, Body: prepared.body, Result: &raw,
 		Headers: headers, IdempotencyKey: prepared.body.Key,
 		Timeout: createHoldTimeout(c.config.timeout, prepared.wait),
-	}, prepared.wait)
+	}, prepared.wait, func() {})
 	if err != nil {
 		return nil, uncertainCreateError(ctx, err, prepared.body.Key)
 	}

@@ -5,6 +5,7 @@ package daytona
 
 import (
 	"net/http"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,14 +111,15 @@ func TestClearPendingStart_countsOnlyWakesSentAfterTheStop(t *testing.T) {
 			sandbox := virtualWaitSandbox(t, func(http.ResponseWriter, *http.Request) {})
 			w, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
 			require.NoError(t, err)
+			var stopSubmitted uint64
 			if test.wakeFirst {
-				w.submitted = sandbox.noteSubmission(false)
-				sandbox.noteSubmission(true)
+				w.submitted = sandbox.noteSubmission()
+				stopSubmitted = sandbox.noteSubmission()
 			} else {
-				sandbox.noteSubmission(true)
-				w.submitted = sandbox.noteSubmission(false)
+				stopSubmitted = sandbox.noteSubmission()
+				w.submitted = sandbox.noteSubmission()
 			}
-			_, mark := sandbox.stopAccepted([]byte(`{"id":"sbx","status":"stopped"}`))
+			_, mark := sandbox.stopAccepted([]byte(`{"id":"sbx","status":"stopped"}`), stopSubmitted)
 
 			// When the wake's unversioned 202 arrives during the stop's
 			// wait, whose end clears the pending start.
@@ -128,4 +130,86 @@ func TestClearPendingStart_countsOnlyWakesSentAfterTheStop(t *testing.T) {
 			require.Equal(t, test.pending, sandbox.Info().StartPending)
 		})
 	}
+}
+
+func TestStart_whenAStopSentLaterIsRefused_itsUnversioned202Applies(t *testing.T) {
+	// Given a start whose 202 is held back until a stop sent after it has
+	// been refused.
+	arrived, release := make(chan struct{}), make(chan struct{})
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/start": func(w http.ResponseWriter, _ *http.Request) {
+			close(arrived)
+			<-release
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_, err := w.Write([]byte(lateWakeBody))
+			assert.NoError(t, err)
+		},
+		"POST /sandboxes/sbx/stop": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusConflict)
+			_, err := w.Write([]byte(`{"code":"CONFLICT","message":"sandbox is transitioning"}`))
+			assert.NoError(t, err)
+		},
+	})
+	sandbox, err := newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	started := make(chan error, 1)
+	go func() { started <- sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: NoWait}) }()
+	<-arrived
+	require.ErrorIs(t, sandbox.Stop(t.Context(), &LifecycleWaitOptions{Timeout: NoWait}), ErrConflict)
+
+	// When the start's 202 arrives.
+	close(release)
+	require.NoError(t, <-started)
+
+	// Then the refused stop cancelled nothing: the start is pending.
+	info := sandbox.Info()
+	require.True(t, info.StartPending)
+	require.Equal(t, wakeDeadline, info.StartTimeoutAt.Format(time.RFC3339))
+}
+
+func TestStart_whenAStopIsAcceptedBetweenCapacityRetries_theRetrysUnversioned202Applies(t *testing.T) {
+	// Given a start refused for capacity once, a stop accepted while that
+	// refusal is answered, and the start's retry accepted without a version.
+	var sandbox *Sandbox
+	var attempts atomic.Int32
+	fake := newFakeServer(t, map[string]http.HandlerFunc{
+		"POST /sandboxes/sbx/start": func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			if attempts.Add(1) == 1 {
+				assert.NoError(t, sandbox.Stop(r.Context(), &LifecycleWaitOptions{Timeout: NoWait}))
+				w.Header().Set("Retry-After", "0")
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, err := w.Write([]byte(`{"code":"NO_CAPACITY","message":"no capacity"}`))
+				assert.NoError(t, err)
+				return
+			}
+			w.WriteHeader(http.StatusAccepted)
+			_, err := w.Write([]byte(`{"id":"sbx","status":"stopped","version":0,"start_pending":true,"start_timeout_at":"` + wakeDeadline + `"}`))
+			assert.NoError(t, err)
+		},
+		"POST /sandboxes/sbx/stop": func(w http.ResponseWriter, _ *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusAccepted)
+			_, err := w.Write([]byte(`{"id":"sbx","status":"stopped"}`))
+			assert.NoError(t, err)
+		},
+	})
+	var err error
+	sandbox, err = newTestClient(t, fake.Server).lifecycleSandbox("sbx")
+	require.NoError(t, err)
+	w, err := sandbox.newWait("start", []SandboxState{SandboxStateStarted})
+	require.NoError(t, err)
+
+	// When the start is submitted, as Start submits it.
+	accepted, _, err := sandbox.submitWake(t.Context(), w, apiRequest{Method: http.MethodPost, Path: w.path + "/start"}, nil, time.Minute)
+	require.NoError(t, err)
+	w.fenceWake(accepted)
+
+	// Then the retry was sent after the stop, which did not cancel it.
+	require.Equal(t, int32(2), attempts.Load())
+	info := sandbox.Info()
+	require.True(t, info.StartPending)
+	require.Equal(t, wakeDeadline, info.StartTimeoutAt.Format(time.RFC3339))
 }

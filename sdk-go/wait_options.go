@@ -220,7 +220,8 @@ type sandboxWait struct {
 	// accepted, as they were.
 	wake *wakeFence
 	// submitted is the handle's submission sequence number when a start,
-	// resume or restart sent its POST (Sandbox.noteSubmission).
+	// resume, restart or stop sent its POST, the accepted attempt's for a
+	// capacity retry (Sandbox.noteSubmission).
 	submitted uint64
 }
 

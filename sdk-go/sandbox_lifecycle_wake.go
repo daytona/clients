@@ -37,17 +37,22 @@ func noQueueTimeout(action string, opts *LifecycleWaitOptions) error {
 
 // submitWake posts a start or resume, with a body only when queueTimeout is
 // set, retrying capacity refusals within budget as retrySandboxCapacity does
-// (every attempt sends the same body). It returns the accepted attempt's raw
-// 202 body and the time the retries took.
+// (every attempt sends the same body). Each attempt is numbered
+// (noteSubmission) as it is sent, so w.submitted is the accepted attempt's:
+// a stop accepted between a refused attempt and its retry precedes the
+// retry. It returns the accepted attempt's raw 202 body and the time the
+// retries took.
 func (s *Sandbox) submitWake(
-	ctx context.Context, request apiRequest, queueTimeout *int64, budget time.Duration,
+	ctx context.Context, w *sandboxWait, request apiRequest, queueTimeout *int64, budget time.Duration,
 ) ([]byte, time.Duration, error) {
 	var body []byte
 	request.ResponseBody = &body
 	if queueTimeout != nil {
 		request.Body = wakeRequest{QueueTimeout: *queueTimeout}
 	}
-	retryTime, err := s.client.retrySandboxCapacity(ctx, request, budget)
+	retryTime, err := s.client.retrySandboxCapacity(ctx, request, budget, func() {
+		w.submitted = s.noteSubmission()
+	})
 	if err != nil {
 		return nil, retryTime, err
 	}
@@ -55,27 +60,24 @@ func (s *Sandbox) submitWake(
 }
 
 // noteSubmission numbers a wake or stop POST about to be sent.
-func (s *Sandbox) noteSubmission(stop bool) uint64 {
+func (s *Sandbox) noteSubmission() uint64 {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.submissions++
-	if stop {
-		s.stopSubmitted = s.submissions
-	}
 	return s.submissions
 }
 
 // submitTransition sends a transition's request, numbering a resume's or a
 // stop's (noteSubmission); a resume retries capacity refusals (submitWake).
+// A stop's number counts once the stop is accepted (stopAccepted).
 func (s *Sandbox) submitTransition(
 	ctx context.Context, w *sandboxWait, action string, request apiRequest, queueTimeout *int64, budget time.Duration,
 ) ([]byte, time.Duration, error) {
 	if action == "resume" {
-		w.submitted = s.noteSubmission(false)
-		return s.submitWake(ctx, request, queueTimeout, budget)
+		return s.submitWake(ctx, w, request, queueTimeout, budget)
 	}
 	if action == "stop" {
-		s.noteSubmission(true)
+		w.submitted = s.noteSubmission()
 	}
 	var accepted []byte
 	request.ResponseBody = &accepted
@@ -99,12 +101,14 @@ type stopMark struct {
 // cancelled a resume no runner took leaves it there, so the stop waits for
 // paused instead of stopped. A stop whose 202 arrives after the handle
 // adopted a newer wake (concurrent responses arrive in any order) leaves
-// that wake's fields.
-func (s *Sandbox) stopAccepted(body []byte) (paused bool, mark stopMark) {
+// that wake's fields. submitted is the stop's number (noteSubmission): from
+// now on an unversioned 202 of a wake sent before it was cancelled by it.
+func (s *Sandbox) stopAccepted(body []byte, submitted uint64) (paused bool, mark stopMark) {
 	accepted := parseWakeAccepted(body)
 	paused = accepted.status == "paused"
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	s.stopSubmitted = max(s.stopSubmitted, submitted)
 	mark = stopMark{wakes: s.wakes, unversionedWakes: s.unversionedWakes}
 	if accepted.hasFence {
 		mark.version, mark.versionKnown = accepted.fence.version, true
@@ -160,7 +164,7 @@ func (w *sandboxWait) fenceWake(body []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if !accepted.hasFence && s.stopSubmitted > w.submitted {
-		// The late 202 of a wake sent before a stop: without a version it
+		// The late 202 of a wake sent before an accepted stop: without a version it
 		// cannot be placed after the stop, which cancelled it. Info keeps
 		// the stop's fields, and the stop's clear does not count it as a
 		// newer wake.

@@ -69,8 +69,7 @@ func (s *Sandbox) Start(ctx context.Context, opts *LifecycleWaitOptions) error {
 		return err
 	}
 	request := apiRequest{Method: http.MethodPost, Path: w.path + "/start"}
-	w.submitted = s.noteSubmission(false)
-	accepted, retryTime, err := s.submitWake(ctx, request, queueTimeout, budget)
+	accepted, retryTime, err := s.submitWake(ctx, w, request, queueTimeout, budget)
 	if err != nil {
 		return err
 	}
