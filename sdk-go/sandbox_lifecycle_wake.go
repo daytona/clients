@@ -64,11 +64,11 @@ func (s *Sandbox) stopLeftPaused(body []byte) bool {
 		Status string `json:"status"`
 	}
 	paused := json.Unmarshal(body, &accepted) == nil && accepted.Status == "paused"
-	s.clearPendingStart()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.info.StartPending, s.info.StartTimeoutAt = false, time.Time{}
 	if paused {
-		s.mu.Lock()
 		s.info.State, s.info.RawState = sandboxState("paused"), "paused"
-		s.mu.Unlock()
 	}
 	return paused
 }
