@@ -800,6 +800,90 @@ async def test_an_in_place_restart_raises_other_toolbox_refusals_at_once(api_url
 
 
 @pytest.mark.anyio
+async def test_an_in_place_restart_adopts_its_answer_so_an_older_read_keeps_its_fields(api_url: str) -> None:
+    # Given a handle whose last start timed out in the queue, restarted in
+    # place at version 20.
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    sandbox._update(start_pending=False, raw_last_error="QUEUE_TIMEOUT")
+    lagging = {
+        **_sandbox_detail_payload("sbx", "stopped"),
+        "version": 18,
+        "start_pending": False,
+        "last_error": "QUEUE_TIMEOUT",
+    }
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json={**_IN_PLACE, "version": 20})
+            )
+            respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=httpx.Response(200, json={"version": "1"}))
+            respx.get(f"{api_url}/sandboxes/sbx").mock(return_value=httpx.Response(200, json=lagging))
+
+            await sandbox.restart(timeout=30)
+            assert (sandbox._wake_version, sandbox.start_pending, sandbox.raw_last_error) == (20, False, None)
+
+            # When a read from before the restart lands.
+            await sandbox.refresh_data()
+
+        # Then the restart's outcome stands.
+        assert (sandbox.start_pending, sandbox.raw_last_error) == (False, None)
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_takes_no_read_from_before_it(api_url: str) -> None:
+    # Given a restart in place accepted at version 4, a toolbox that answers
+    # SANDBOX_NOT_RUNNING once, and a read from before the restart (version 2).
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json={**_IN_PLACE, "version": 4})
+            )
+            read = respx.get(f"{api_url}/sandboxes/sbx").mock(
+                return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 2})
+            )
+            version = respx.get(f"{_TOOLBOX_URL}/version").mock(
+                side_effect=[_proxy_error(409, "SANDBOX_NOT_RUNNING"), httpx.Response(200, json={"version": "1"})]
+            )
+
+            # Then the stale read answers nothing: the probe runs again and
+            # the restart completes.
+            await sandbox.restart(timeout=30)
+
+        assert (read.call_count, version.call_count) == (1, 2)
+        assert sandbox.raw_state != "booting"
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
+async def test_an_in_place_restart_whose_reads_stay_stale_runs_out_with_the_probes_error(api_url: str) -> None:
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    sandbox = lazy_sandbox(client, "sbx", toolbox_url=_TOOLBOX_URL, access_token="tok")
+    try:
+        with respx.mock:
+            respx.post(f"{api_url}/sandboxes/sbx/restart").mock(
+                return_value=httpx.Response(202, json={**_IN_PLACE, "version": 4})
+            )
+            respx.get(f"{api_url}/sandboxes/sbx").mock(
+                return_value=httpx.Response(200, json={**_sandbox_detail_payload("sbx", "booting"), "version": 2})
+            )
+            respx.get(f"{_TOOLBOX_URL}/version").mock(return_value=_proxy_error(409, "SANDBOX_NOT_RUNNING"))
+
+            with pytest.raises(RequestTimeoutError) as exc:
+                await sandbox.restart(timeout=1.2)
+
+        assert isinstance(exc.value.__cause__, SandboxNotRunningError)
+        assert sandbox.raw_state != "booting"
+    finally:
+        await client.close()
+
+
+@pytest.mark.anyio
 async def test_an_in_place_restart_by_id_reads_the_toolbox_url_first(api_url: str) -> None:
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     detail = _sandbox_detail_payload("sbx", "running", toolbox_proxy_url="https://proxy.test/toolbox")

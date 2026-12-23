@@ -1233,8 +1233,13 @@ How the wait ends:
   start (`SandboxStartFailedError`, the answer after a reboot that failed) is
   checked with one read of the sandbox: a state other than `started` (a
   reboot that failed leaves it `error`) raises `SandboxTerminalStateError`
-  with the sandbox's reason, else the toolbox's error is raised. Any other
-  failure is raised at once.
+  with the sandbox's reason, else the toolbox's error is raised. A read
+  older than the restart (below the version the API answered it with)
+  decides nothing and is not taken: the toolbox is asked again, and a
+  timeout then carries the toolbox's error as its cause. Any other
+  failure is raised at once. The restart's answer is the handle's, as a
+  start's is: a read from before it does not bring back an earlier
+  `last_error`.
 - An answer without a `status` string raises `BadRequestError` (source `SDK`) before
   any wait: it does not say which restart was accepted.
 - The start after the stop waits for capacity as `start()` does

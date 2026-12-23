@@ -2214,11 +2214,13 @@ class AsyncSandbox:
         status = _restart_status(accepted)
         # The budget counts from acceptance, as for the other lifecycle verbs.
         deadline = _wait_deadline(timeout)
-        if status == _RESTART_IN_PLACE_STATUS:
-            await self._await_rebooted_toolbox(deadline)
-            return
         wake = dataclasses.replace(_wake_accepted(accepted), submitted=submitted())
         fence = wake.version
+        if status == _RESTART_IN_PLACE_STATUS:
+            # Running when accepted: no start waits for capacity.
+            self._adopt_wake(dataclasses.replace(wake, start_pending=False))
+            await self._await_rebooted_toolbox(deadline, fence)
+            return
         self._adopt_wake(wake)
 
         def remaining() -> float:
@@ -2380,10 +2382,13 @@ class AsyncSandbox:
             version=max(wake.version, self._info.version or 0),
         )
 
-    async def _await_rebooted_toolbox(self, deadline: Optional[float]) -> None:
+    async def _await_rebooted_toolbox(self, deadline: Optional[float], fence: Optional[int] = None) -> None:
         """The wait of a restart in place: until the toolbox answers ``GET
         /version`` (the API answered the restart once the old guest went down,
-        so the next answer is the rebooted guest's)."""
+        so the next answer is the rebooted guest's). A detail read older than
+        ``fence`` (the restart's version) answers nothing: the probe runs
+        again within the deadline."""
+        stale: Optional[DaytonaError] = None
         if self._toolbox is None:
             await self._refresh_data_within(deadline=deadline)
         toolbox = self._require_toolbox()
@@ -2391,7 +2396,7 @@ class AsyncSandbox:
         while True:
             probe_started = _clock.monotonic()
             if deadline is not None and probe_started >= deadline:
-                raise _wait_timed_out() from retry.last_error
+                raise _wait_timed_out() from (retry.last_error or stale)
             probe_timeout = (
                 _RESTART_PROBE_TIMEOUT_S
                 if deadline is None
@@ -2401,7 +2406,14 @@ class AsyncSandbox:
                 await toolbox.send(RequestSpec("GET", "/version", timeout=probe_timeout))
                 return
             except (SandboxNotRunningError, SandboxStartFailedError) as error:
-                await self._refresh_data_within(deadline=deadline)
+                if not await self._refresh_data_within(deadline=deadline, fence=fence):
+                    stale = error
+                    pause = probe_started + _RESTART_PROBE_INTERVAL_S - _clock.monotonic()
+                    if deadline is not None:
+                        pause = min(pause, deadline - _clock.monotonic())
+                    if pause > 0:
+                        await asyncio.sleep(pause)
+                    continue
                 if self.state != "started":
                     raise SandboxTerminalStateError(
                         self.id,
