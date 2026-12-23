@@ -659,6 +659,16 @@ def expect_sandbox_detail(value: TransportPayload) -> Sandbox:
                         "BAD_REQUEST",
                         "SDK",
                     )
+        # The wake fence orders observations by version: one below 0 orders
+        # nothing (the generated model refuses a non-integer).
+        version = value.get("version")
+        if isinstance(version, int) and not isinstance(version, bool) and version < 0:
+            raise create_error(
+                "sandbox detail response has a version that is not a non-negative integer",
+                400,
+                "BAD_REQUEST",
+                "SDK",
+            )
         gpu_count = value.get("gpu_count")
         if (
             isinstance(gpu_count, int)

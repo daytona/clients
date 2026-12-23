@@ -3664,6 +3664,30 @@ class TestWakeFence:
 
 
 @pytest.mark.anyio
+async def test_a_frame_whose_version_is_a_boolean_is_dropped() -> None:
+    # ``True`` is no version 1 (TypeScript and Go drop such a frame too).
+    fc = FakeConnector()
+    hub = make_hub(fc)
+    with respx.mock:
+        ticket_mock("region-a")
+        ws = fc.prepare()
+        task = asyncio.create_task(
+            hub.wait(
+                "abc-region-a",
+                _TargetPredicate(states=frozenset({"stopped"}), terminal_states=frozenset()),
+                timeout=5,
+            )
+        )
+        await drain()
+        ws.inject({"type": "event", "id": "abc-region-a", "status": "stopped", "version": True})
+        await drain()
+        assert not task.done()
+        ws.inject({"type": "event", "id": "abc-region-a", "status": "stopped", "version": 2})
+        outcome = await asyncio.wait_for(task, timeout=1)
+    assert outcome.version == 2
+
+
+@pytest.mark.anyio
 class TestWakeFenceSparseConfirmingReads:
     """A confirming read that omits the start's fields (the API's batched
     items carry the version but not ``start_pending``/``last_error``)

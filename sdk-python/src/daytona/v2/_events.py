@@ -2868,7 +2868,8 @@ class WaitHub:
             if ftype in ("snapshot", "event"):
                 sid = frame.get("id")
                 version = frame.get("version")
-                if not isinstance(sid, str) or not isinstance(version, int):
+                # A boolean is no version (``True`` is not version 1).
+                if not isinstance(sid, str) or not isinstance(version, int) or isinstance(version, bool):
                     continue
                 self._remember_known(sid)
                 answered = self._answered_subscribe(sock, sid) if ftype == "snapshot" else None
