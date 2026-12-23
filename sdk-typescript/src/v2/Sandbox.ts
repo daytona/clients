@@ -368,6 +368,8 @@ export class Sandbox {
   private wakeGeneration = 0
   /** The version of the latest accepted wake: an observation older than it never changes the wake fields. */
   private wakeVersion?: number
+  /** The version of the latest accepted stop: a wake's answer older than it, or than `wakeVersion`, is a late one and changes nothing. */
+  private stopVersion?: number
   private toolboxProxyUrlValue?: string
   private readonly auth: SandboxAuth
   /** @internal */
@@ -1043,7 +1045,9 @@ export class Sandbox {
   /**
    * POST a start, resume or restart, with `{ queue_timeout_seconds }` only
    * when the caller passed it, and take what the answer says about the wake.
-   * An answer that breaks `expected` throws before the handle takes any of it.
+   * An answer that breaks `expected` throws before the handle takes any of it;
+   * one versioned below the latest wake or stop the handle accepted (a late
+   * answer) leaves the handle's wake fields alone.
    */
   private async postWake(verb: 'start' | 'resume' | 'restart', queueTimeoutSeconds: number | undefined, expected?: ResponseFields): Promise<{ readonly data: unknown; readonly accepted: WakeAccepted }> {
     // SAFETY: the callers checked `this.api`.
@@ -1054,7 +1058,7 @@ export class Sandbox {
     this.learnEventDestination(eventDestinationFromHeaders(r.headers))
     if (expected !== undefined) checkResponse(r.data, expected, verb)
     const accepted = wakeAccepted(r.data)
-    if (accepted.version !== undefined) {
+    if (accepted.version !== undefined && accepted.version >= Math.max(this.wakeVersion ?? -1, this.stopVersion ?? -1)) {
       // A wake the server versioned clears the last one's outcome.
       this.wakeGeneration++
       this.wakeVersion = accepted.version
@@ -1177,6 +1181,7 @@ export class Sandbox {
     // took while the stop waited is.
     const generation = this.wakeGeneration
     const stopVersion = wakeAccepted(r.data).version
+    if (stopVersion !== undefined) this.stopVersion = Math.max(this.stopVersion ?? -1, stopVersion)
     const wakeAcceptedSince = (): boolean => {
       if (this.wakeGeneration === generation) return false
       if (stopVersion === undefined || this.wakeVersion === undefined) return true
