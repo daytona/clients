@@ -4625,13 +4625,14 @@ func TestResume_aMacOSTargetAConfirmingReadShowsIsFollowedByTheReadAfterTheTarge
 				for range handles {
 					require.NoError(t, <-results)
 				}
-				// Then: each Resume makes its read after the target.
+				// Then: each Resume the batch item decided makes its read after
+				// the target; a plain confirming read already carried both.
 				if count == 2 {
 					require.Equal(t, int32(1), batches.Load())
 					require.Equal(t, int32(2), plain.Load())
 				} else {
 					require.Zero(t, batches.Load())
-					require.Equal(t, int32(2), plain.Load()) // the confirming read, then the read after the target
+					require.Equal(t, int32(1), plain.Load())
 				}
 				for _, sandbox := range handles {
 					require.Equal(t, MacBootMode("warm"), sandbox.Info().MacBootMode)
