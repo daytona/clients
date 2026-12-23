@@ -791,6 +791,8 @@ export class Sandbox {
    * Read the sandbox and take the read, unless `fence` is set and the read
    * shows an older version: that read predates the wake a wait follows, so
    * the handle keeps what it knew and the read is returned for judging only.
+   * A read older than an observation the handle took is returned for
+   * judging too, once the handle has taken all but its wake fields.
    */
   private async refreshDataWithin(timeout?: number, wait?: SandboxWaitState, requestDeadline?: number, exact = false, fence?: number): Promise<SandboxMetadata | undefined> {
     if (!this.api) throw createDaytonaError('API is not available for this sandbox', 400, 'UNSUPPORTED_OPERATION', 'SDK')
@@ -820,8 +822,11 @@ export class Sandbox {
         this.noteSeen(sandbox.version)
         return metadataFromSandbox(sandbox)
       }
+      // A read older than an observation the handle took is judged as read:
+      // the handle keeps the newer wake fields, the wait does not borrow them.
+      const stale = this.belowSeen(sandbox.version)
       this.adoptRead(sandbox)
-      return undefined
+      return stale ? metadataFromSandbox(sandbox) : undefined
     } catch (error) {
       // An earlier slice/transport timer and an API HTTP 408 remain request
       // failures; only expiry of this wait's own cap is a wait timeout.
@@ -845,6 +850,7 @@ export class Sandbox {
    */
   private adoptBatchItem(sandbox: SandboxDto): void {
     const fresh = metadataFromSandbox(sandbox)
+    const stale = this.belowSeen(fresh.version)
     this.noteSeen(fresh.version)
     const merged: Record<string, unknown> = { ...this.observed }
     for (const [key, value] of Object.entries(fresh)) {
@@ -883,7 +889,7 @@ export class Sandbox {
     }
     // Version 0: the server could not version the item, so its wake fields
     // say nothing either.
-    const predates = this.predatesWake(fresh.version) || fresh.version === 0
+    const predates = stale || this.predatesWake(fresh.version) || fresh.version === 0
     if (predates) {
       merged['startPending'] = this.observed.startPending
       merged['startTimeoutAt'] = this.observed.startTimeoutAt
@@ -899,8 +905,8 @@ export class Sandbox {
   /** Take a validated full read's fields (a refresh). */
   private adoptRead(sandbox: SandboxDto): void {
     const observed = metadataFromSandbox(sandbox)
+    const predates = this.belowSeen(observed.version) || this.predatesWake(observed.version)
     this.noteSeen(observed.version)
-    const predates = this.predatesWake(observed.version)
     const wake = predates
       ? { startPending: this.observed.startPending, startTimeoutAt: this.observed.startTimeoutAt, lastError: this.observed.lastError }
       : {}
@@ -915,6 +921,11 @@ export class Sandbox {
     }
     if (!predates) this.notePendingSeen(observed.version)
     this.refreshToolbox(sandbox)
+  }
+
+  /** Whether an observation is older than one the handle has already seen: its wake fields are out of date. */
+  private belowSeen(version: number | undefined): boolean {
+    return version !== undefined && version < this.seenVersion
   }
 
   private noteSeen(version: number | undefined): void {
@@ -1056,8 +1067,9 @@ export class Sandbox {
           // The observation's error message, verbatim: none means the sandbox
           // has none, so it clears the handle's.
           this.observed.error = outcome.reason
+          const stale = this.belowSeen(outcome.version)
           this.noteSeen(outcome.version)
-          if (this.predatesWake(outcome.version)) return
+          if (stale || this.predatesWake(outcome.version)) return
           // A frame carries the wake fields only when the server sends them; a
           // started sandbox has no start pending, whatever the frame says.
           const startPending = outcome.state === 'started' ? false : outcome.startPending

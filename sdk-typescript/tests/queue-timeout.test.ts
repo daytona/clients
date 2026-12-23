@@ -1264,6 +1264,80 @@ describe('a batched item\'s wake fields, each on its own', () => {
   })
 })
 
+describe('an observation older than one the handle has seen', () => {
+  it('a batch item read before an accepted stop does not bring the cancelled resume back', async () => {
+    const id = 'abc-regiona'
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockImplementation(async (url: string) => url.endsWith('/stop')
+      ? { data: { id, status: 'paused' }, headers: {} }
+      : { data: { id, status: 'resuming', version: 5, start_pending: true, start_timeout_at: TIMEOUT_AT }, headers: {} })
+    let answerFirst: () => void = () => undefined
+    const firstAnswered = new Promise<void>((resolve) => { answerFirst = resolve })
+    let batches = 0
+    let answered = false
+    const get = jest.spyOn(api, 'get').mockImplementation(async (url: string, config) => {
+      const ids = String((config?.params as { ids?: string } | undefined)?.ids ?? id).split(',')
+      if (answered) {
+        // Later rounds of the resume's wait never answer: only the late item decides.
+        return new Promise<never>(() => undefined)
+      }
+      if (url === '/sandboxes/batch-wait' && ++batches === 1) {
+        // The resume's round, still in flight while the stop completes.
+        await firstAnswered
+        return { data: { sandboxes: ids.map((i) => ({ ...detail, id: i, status: 'paused', version: 5, start_pending: true, start_timeout_at: TIMEOUT_AT })) }, headers: {} }
+      }
+      const rested = { ...detail, status: 'paused', version: 6, start_pending: false }
+      return url === '/sandboxes/batch-wait'
+        ? { data: { sandboxes: ids.map((i) => ({ ...rested, id: i })) }, headers: {} }
+        : { data: { ...rested, id }, headers: {} }
+    })
+    const hub = new WaitHub('http://api.invalid', 'key', { enabled: false, reconcileIntervalMs: 0 }, (() => { throw new Error('no socket') }) as never, api)
+    try {
+      const sandbox = createSandbox({ ...detail, id, status: 'paused' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+      const resuming = sandbox.resume({ timeoutSeconds: 2 }).catch((e: unknown) => e)
+      for (let i = 0; i < 100 && batches === 0; i++) await new Promise((r) => setTimeout(r, 5))
+      expect(batches).toBe(1)
+      await sandbox.stop({ timeoutSeconds: 10 })
+      expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([false, undefined])
+      answered = true
+      answerFirst()
+      expect(await resuming).toBeInstanceOf(RequestTimeoutError)
+      // The resume's round and the stop's own held one.
+      expect(get.mock.calls.map(([, config]) => (config as { params?: { wait?: string } }).params?.wait)).toEqual([undefined, 'paused'])
+      expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['paused', false, undefined])
+    } finally { await hub.detach() }
+  })
+
+  it('a full read that lands after a newer one keeps the newer wake fields', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get')
+      .mockResolvedValueOnce(read('paused', { version: 6, start_pending: false, last_error: null }))
+      .mockResolvedValueOnce(read('paused', { version: 5, start_pending: true, start_timeout_at: TIMEOUT_AT, last_error: 'QUEUE_TIMEOUT' }))
+    const sandbox = createSandbox({ ...detail, status: 'paused' } as never, api)
+    await sandbox.refreshData()
+    await sandbox.refreshData()
+    expect([sandbox.startPending, sandbox.startTimeoutAt, sandbox.lastError]).toEqual([false, undefined, undefined])
+  })
+
+  it('a frame older than a read the handle took keeps the newer wake fields', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'get').mockResolvedValue(read('paused', { version: 6, start_pending: false, last_error: null }))
+    const frame: WaitOutcome = { state: 'paused', rawState: 'paused', version: 5, startPending: true, lastError: 'QUEUE_TIMEOUT' }
+    const hub = {
+      closed: false,
+      enabled: true,
+      wait: async (_id: string, _predicate: unknown, options: { onObserved?: (o: WaitOutcome) => void }) => {
+        options.onObserved?.(frame)
+        return frame
+      },
+    } as unknown as WaitHub
+    const sandbox = createSandbox({ ...detail, status: 'paused' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await sandbox.refreshData()
+    await sandbox.wait({ until: 'paused', timeoutSeconds: 10 })
+    expect([sandbox.startPending, sandbox.lastError]).toEqual([false, undefined])
+  })
+})
+
 describe('a full read that ends the pending start', () => {
   it.each([
     ['start_pending false', 'stopped', { start_pending: false }, false],
