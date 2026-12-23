@@ -990,6 +990,11 @@ class MacReservation:
     renewal_error: Optional[str] = None
     #: Whether automatic renewal also applies when no sandbox uses the Mac.
     auto_renew_when_empty: Optional[bool] = None
+    #: Whether this purchase still waits for billing. While true, the purchase is
+    #: not final, even if ``status`` is ``failed``: do not buy again with a new
+    #: ``idempotency_key``; send the same request with the same key later, or wait
+    #: until this is false. None when the API does not report it.
+    charge_pending: Optional[bool] = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

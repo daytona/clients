@@ -63,6 +63,7 @@ function reservation(wire: api.MacReservation): MacReservation {
     projectId: value.project_id,
     autoRenew: value.auto_renew,
     autoRenewWhenEmpty: value.auto_renew_when_empty ?? undefined,
+    chargePending: value.charge_pending ?? undefined,
     slotsUsed: value.slots_used,
     model: value.model ?? undefined,
     capacity: value.capacity == null ? undefined : mapMacResources(value.capacity),

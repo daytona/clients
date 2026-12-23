@@ -74,6 +74,12 @@ export interface MacReservation {
   readonly autoRenew: boolean
   /** Whether automatic renewal also applies when no sandbox uses the Mac. */
   readonly autoRenewWhenEmpty?: boolean
+  /**
+   * Whether this purchase still waits for billing. While true, the purchase is not final, even if `status` is `failed`:
+   * do not buy again with a new `idempotencyKey`; send the same request with the same key later, or wait until this is
+   * false. Undefined when the API does not report it.
+   */
+  readonly chargePending?: boolean
   readonly slotsUsed: number
   readonly model?: string
   readonly capacity?: MacResources

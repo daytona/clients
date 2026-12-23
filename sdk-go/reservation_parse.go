@@ -29,6 +29,9 @@ func parseReservation(raw JSONValue) (*MacReservation, error) {
 	if parseErr := parseReservationScalars(object, reservation); parseErr != nil {
 		return nil, parseErr
 	}
+	if parseErr := parseReservationTimes(object, reservation); parseErr != nil {
+		return nil, parseErr
+	}
 	reservation.Period, err = macPeriod(object)
 	if err != nil {
 		return nil, err
@@ -108,10 +111,21 @@ func parseReservationScalars(object jsonObject, reservation *MacReservation) err
 			return err
 		}
 	}
-	reservation.AutoRenewWhenEmpty, err = field[*bool](object, "auto_renew_when_empty", false)
-	if err != nil {
-		return err
+	for _, entry := range []struct {
+		name   string
+		target **bool
+	}{
+		{"auto_renew_when_empty", &reservation.AutoRenewWhenEmpty}, {"charge_pending", &reservation.ChargePending},
+	} {
+		*entry.target, err = field[*bool](object, entry.name, false)
+		if err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+func parseReservationTimes(object jsonObject, reservation *MacReservation) error {
 	if !present(object["created_at"]) {
 		return badRequest("response field created_at is required")
 	}
@@ -127,10 +141,11 @@ func parseReservationScalars(object jsonObject, reservation *MacReservation) err
 		{"reissued_at", &reservation.ReissuedAt},
 		{"ended_at", &reservation.EndedAt},
 	} {
-		*entry.target, err = timestampField(object, entry.name)
+		value, err := timestampField(object, entry.name)
 		if err != nil {
 			return err
 		}
+		*entry.target = value
 	}
 	return nil
 }

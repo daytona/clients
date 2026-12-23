@@ -1370,9 +1370,12 @@ fail as a create that buys one does. This includes `LimitExceededError` with
 reservation in the region instead raises `NO_ACTIVE_RESERVATION`. A start, `fork()` or
 `capture_image()` answers `ConflictError` with `code == "DISK_NOT_READY"` while
 the sandbox's disk is not ready yet; retry later. Reservations report `model`,
-`capacity`, `resources_used`, `origin` (`explicit` or `auto`), `auto_renew`
-and `renewal_error`; `reservations.update(id, auto_renew=...)` changes renewal
-on a live reservation.
+`capacity`, `resources_used`, `origin` (`explicit` or `auto`), `auto_renew`,
+`charge_pending` and `renewal_error`; `reservations.update(id, auto_renew=...)`
+changes renewal on a live reservation. While `charge_pending` is true, billing has
+not settled the purchase, even if its status is `failed`: do not buy again with a
+new `idempotency_key`; send the same request with the same key later, or wait
+until it is false.
 An organization over its Mac reservation limit, after a plan downgrade for
 example, keeps every Mac until the end of the period it paid for, but the
 reservations above the limit do not renew: their `auto_renew` turns off and they

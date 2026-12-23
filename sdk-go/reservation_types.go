@@ -21,6 +21,11 @@ type MacReservation struct {
 	// AutoRenewWhenEmpty reports whether auto-renew also applies when no sandbox
 	// uses the Mac. Nil means the API did not report the setting.
 	AutoRenewWhenEmpty *bool
+	// ChargePending reports whether this purchase still waits for billing. While
+	// true, the purchase is not final, even if Status is failed: do not buy again
+	// with a new idempotency key; send the same request with the same key later, or
+	// wait until this is false. Nil means the API did not report it.
+	ChargePending *bool
 	// SlotsUsed counts occupied sandbox slots.
 	SlotsUsed int64
 	// Model is the model slug, or empty when unreported.
