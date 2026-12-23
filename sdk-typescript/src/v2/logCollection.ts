@@ -15,6 +15,12 @@ import { createDaytonaError } from './errors/DaytonaError.js'
 export const LOG_COLLECTION_MAX_PAGES = 4096
 export const LOG_COLLECTION_MAX_BYTES = 256 * 1024 * 1024
 
+/**
+ * The ceiling the walks apply: the constants above. Tests lower it to reach
+ * the byte ceiling with small pages; nothing in the SDK raises it.
+ */
+export const logCollectionLimits: { maxBytes: number } = { maxBytes: LOG_COLLECTION_MAX_BYTES }
+
 /** The UTF-8 length of `text`; a lone surrogate counts as the 3 bytes it encodes to. */
 export function utf8Length(text: string): number {
   let bytes = 0

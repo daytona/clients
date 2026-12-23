@@ -13,17 +13,8 @@ import {
   BadRequestError, ConnectionError, ProcessNotFoundError, ProcessService, PtyService, UnsupportedOperationError,
 } from '../src/v2/index'
 import type { PtyDuplex } from '../src/v2/index'
-import { LOG_COLLECTION_MAX_PAGES } from '../src/v2/logCollection'
+import { LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_PAGES, logCollectionLimits } from '../src/v2/logCollection'
 
-// The byte ceiling, lowered by one test.
-const mockByteCeiling: { value?: number } = {}
-jest.mock('../src/v2/logCollection', () => {
-  const actual = jest.requireActual<typeof import('../src/v2/logCollection')>('../src/v2/logCollection')
-  return {
-    ...actual,
-    get LOG_COLLECTION_MAX_BYTES(): number { return mockByteCeiling.value ?? actual.LOG_COLLECTION_MAX_BYTES },
-  }
-})
 
 type Listener = (event?: unknown) => void
 
@@ -313,7 +304,7 @@ describe('PTY attach', () => {
 
   it('ends the log tail with PayloadTooLargeError past the byte ceiling', async () => {
     // Given: tail pages of 2 decoded bytes each, past a ceiling of 5 bytes.
-    mockByteCeiling.value = 5
+    logCollectionLimits.maxBytes = 5
     let next = 0
     get.mockResolvedValueOnce(page('c0', false))
       .mockImplementation(async () => {
@@ -336,7 +327,7 @@ describe('PTY attach', () => {
       expect(received).toBe('abab')
       expect(get).toHaveBeenCalledTimes(1 + 3)
     } finally {
-      mockByteCeiling.value = undefined
+      logCollectionLimits.maxBytes = LOG_COLLECTION_MAX_BYTES
     }
   })
 

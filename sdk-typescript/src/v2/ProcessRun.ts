@@ -17,7 +17,7 @@ import { INTERNAL } from './internal.js'
 import { logPageFromWire } from './toolboxModels.js'
 import { deepFrozen } from './frozen.js'
 import { abortAware, callSignal, throwIfAborted } from './abort.js'
-import { LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_PAGES, logTooLong, utf8Length } from './logCollection.js'
+import { LOG_COLLECTION_MAX_PAGES, logCollectionLimits, logTooLong, utf8Length } from './logCollection.js'
 
 /** Bound toolbox identity shared by ordinary commands and shell-session commands. */
 export interface ProcessBinding {
@@ -30,7 +30,7 @@ export const TIMED_OUT_LOG_PAGE_LIMIT = 8
 
 export { LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_PAGES, utf8Length } from './logCollection.js'
 
-export async function collectAllLogs(handle: ProcessHandle, options: { maxPages?: number; signal?: AbortSignal; maxBytes?: number } = {}): Promise<LogFrame[]> {
+export async function collectAllLogs(handle: ProcessHandle, options: { maxPages?: number; signal?: AbortSignal } = {}): Promise<LogFrame[]> {
   return (await collectLogPages(handle, options)).flatMap((page) => page.items)
 }
 
@@ -43,9 +43,8 @@ export async function collectAllLogs(handle: ProcessHandle, options: { maxPages?
  */
 export async function collectLogPages(
   handle: ProcessHandle,
-  options: { maxPages?: number; signal?: AbortSignal; maxBytes?: number } = {},
+  options: { maxPages?: number; signal?: AbortSignal } = {},
 ): Promise<LogPage[]> {
-  const maxBytes = Math.min(options.maxBytes ?? LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_BYTES)
   const pages: LogPage[] = []
   const seen = new Set<string>()
   let cursor: string | undefined
@@ -56,7 +55,7 @@ export async function collectLogPages(
     const page = await handle.logs({ cursor, signal: options.signal })
     pages.push(page)
     for (const frame of page.items) dataBytes += utf8Length(frame.data)
-    if (dataBytes > maxBytes) throw logTooLong(handle.id)
+    if (dataBytes > logCollectionLimits.maxBytes) throw logTooLong(handle.id)
     if (cursor !== undefined) seen.add(cursor)
     if (page.eof || !page.nextCursor || seen.has(page.nextCursor) || page.items.length === 0) return pages
     cursor = page.nextCursor

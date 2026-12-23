@@ -24,7 +24,7 @@ import { deepFrozen } from './frozen.js'
 import { pathSegment } from './pathSegment.js'
 import { queryText } from './pageParams.js'
 import { abortAware, callSignal, throwIfAborted } from './abort.js'
-import { LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_PAGES, logTooLong } from './logCollection.js'
+import { LOG_COLLECTION_MAX_PAGES, logCollectionLimits, logTooLong } from './logCollection.js'
 import { identityText, inspectAsString } from '../diagnostics.js'
 
 const LOGS_OPTION_KEYS = optionKeys<LogsOptions>()({ cursor: true, limit: true, encoding: true, signal: true })
@@ -480,7 +480,7 @@ function terminalConnection(
       reading = false
       if (tail === undefined) return
       for (const chunk of page.chunks) tailBytes += chunk.byteLength
-      if (tailBytes > LOG_COLLECTION_MAX_BYTES) return end(logTooLong(processId))
+      if (tailBytes > logCollectionLimits.maxBytes) return end(logTooLong(processId))
       for (const chunk of page.chunks) if (chunk.byteLength > 0) deliver(chunk)
       if (page.next === undefined || seen.has(page.next)) end()
       else {

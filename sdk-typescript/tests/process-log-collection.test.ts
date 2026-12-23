@@ -18,16 +18,8 @@ import {
   LOG_COLLECTION_MAX_BYTES, LOG_COLLECTION_MAX_PAGES, TIMED_OUT_LOG_PAGE_LIMIT, collectLogPages, utf8Length,
 } from '../src/v2/ProcessRun'
 import { PayloadTooLargeError } from '../src/v2/index'
+import { logCollectionLimits } from '../src/v2/logCollection'
 
-// The byte ceiling, lowered by one test.
-const mockByteCeiling: { value?: number } = {}
-jest.mock('../src/v2/logCollection', () => {
-  const actual = jest.requireActual<typeof import('../src/v2/logCollection')>('../src/v2/logCollection')
-  return {
-    ...actual,
-    get LOG_COLLECTION_MAX_BYTES(): number { return mockByteCeiling.value ?? actual.LOG_COLLECTION_MAX_BYTES },
-  }
-})
 
 type NextCursor = (cursor: string | undefined) => string
 
@@ -108,23 +100,16 @@ describe('process log collection', () => {
     // Given: "é" is two bytes of UTF-8, so three pages are six bytes.
     const over = handleOver(endless, 'é')
     const at = handleOver(cycle('c1', 'c2'), 'é')
-    // When / Then
-    await expect(collectLogPages(over.handle, { maxBytes: 5 })).rejects.toBeInstanceOf(PayloadTooLargeError)
-    expect(over.reads).toHaveLength(3)
-    const pages = await collectLogPages(at.handle, { maxBytes: 6 })
-    expect(pages.flatMap((page) => page.items.map((frame) => frame.data))).toEqual(['é', 'é', 'é'])
-  })
-
-  it('does not let maxBytes raise the byte ceiling', async () => {
-    // Given: a ceiling of 5 bytes and three pages of 2 bytes.
-    mockByteCeiling.value = 5
-    const { handle, reads } = handleOver(endless, 'é')
-    // When / Then
     try {
-      await expect(collectLogPages(handle, { maxBytes: Number.MAX_SAFE_INTEGER })).rejects.toBeInstanceOf(PayloadTooLargeError)
-      expect(reads).toHaveLength(3)
+      // When / Then
+      logCollectionLimits.maxBytes = 5
+      await expect(collectLogPages(over.handle)).rejects.toBeInstanceOf(PayloadTooLargeError)
+      expect(over.reads).toHaveLength(3)
+      logCollectionLimits.maxBytes = 6
+      const pages = await collectLogPages(at.handle)
+      expect(pages.flatMap((page) => page.items.map((frame) => frame.data))).toEqual(['é', 'é', 'é'])
     } finally {
-      mockByteCeiling.value = undefined
+      logCollectionLimits.maxBytes = LOG_COLLECTION_MAX_BYTES
     }
   })
 
