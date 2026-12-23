@@ -572,6 +572,7 @@ def _with_report_wake(read: WaitOutcome, report: WaitOutcome) -> WaitOutcome:
             start_pending=report.start_pending if read.start_pending is None else read.start_pending,
             last_error=read.last_error if last_error_sent else report.last_error,
             cause=report.cause if read.cause is None else read.cause,
+            wake_from_report=True,
         )
     return read
 
@@ -646,6 +647,10 @@ class WaitOutcome:
     start_pending: Optional[bool] = None
     last_error: Optional[str] = None
     cause: Optional[str] = None
+    # A confirming read whose omitted start fields were filled in from the
+    # report (:func:`_with_report_wake`): its ``last_error``, ``None``
+    # included, is the report's.
+    wake_from_report: bool = False
 
 
 #: What a wait's batched read holds for: the query key (``wait`` or
