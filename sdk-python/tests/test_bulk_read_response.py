@@ -280,6 +280,7 @@ def test_the_sync_client_checks_the_response_too() -> None:
             sandbox.fs.read_many(["/a", "/b"])
 
 
+@pytest.mark.timing
 def test_a_header_folded_over_many_lines_is_read_in_linear_time() -> None:
     # Joining each continuation line onto the value so far copies it every time;
     # at this size that took about 15 seconds, collecting the pieces takes well under one.
@@ -298,6 +299,7 @@ def test_a_header_folded_over_many_lines_is_read_in_linear_time() -> None:
     assert time.monotonic() - started < 5
 
 
+@pytest.mark.timing
 def test_a_content_disposition_with_many_parameters_is_read_in_linear_time() -> None:
     # Slicing the rest of the header for every parameter took about 9 seconds at
     # this size; walking it by index takes well under one.
