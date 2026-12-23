@@ -374,7 +374,7 @@ func (o *waitObserver) confirmRead(ctx context.Context, reread bool) (bool, erro
 // wake fields.
 func (o *waitObserver) readsItself(r *confirmReport) bool {
 	w := o.w
-	return w.wake != nil && r.err == nil && r.read != nil && !r.read.full && waitRemaining(w.deadline) > 0
+	return w.wake != nil && r.err == nil && r.read != nil && !r.read.full && waitRemaining(w.deadline) != 0
 }
 
 // sharedRead is a stored confirming read of a report: what it showed (or

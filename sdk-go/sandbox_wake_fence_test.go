@@ -294,13 +294,16 @@ func TestWakeEvents_whenTheConfirmingReadOmitsTheWakeFields_InfoTakesTheReports(
 
 func TestWakeEvents_whenAFencedWaitReachesABatchRead_itReadsTheSandboxItself(t *testing.T) {
 	for name, answered := range map[string]bool{"on the wire": false, "answered": true} {
-		t.Run(name, func(t *testing.T) { fencedWaitReachesABatchRead(t, answered) })
+		for budgetName, budget := range map[string]time.Duration{"budget": time.Minute, "wait forever": WaitForever} {
+			t.Run(name+"/"+budgetName, func(t *testing.T) { fencedWaitReachesABatchRead(t, answered, budget) })
+		}
 	}
 }
 
 // fencedWaitReachesABatchRead has a fenced start's report reach a batch-wait
-// read of the same report, on the wire or already answered.
-func fencedWaitReachesABatchRead(t *testing.T, answered bool) {
+// read of the same report, on the wire or already answered, with a budget
+// or none.
+func fencedWaitReachesABatchRead(t *testing.T, answered bool, budget time.Duration) {
 	synctest.Test(t, func(t *testing.T) {
 		// Given two unfenced resumes (an older server's answers) whose
 		// stopped reports went out together in one batch-wait the server is
@@ -361,7 +364,7 @@ func fencedWaitReachesABatchRead(t *testing.T, answered bool) {
 		starting, err := sandbox.client.lifecycleSandbox("sbx")
 		require.NoError(t, err)
 		started := make(chan error, 1)
-		go func() { started <- starting.Start(t.Context(), &LifecycleWaitOptions{Timeout: time.Minute}) }()
+		go func() { started <- starting.Start(t.Context(), &LifecycleWaitOptions{Timeout: budget}) }()
 		synctest.Wait()
 		source.mu.Lock()
 		watches := source.watches["sbx"]
