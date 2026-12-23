@@ -927,8 +927,8 @@ the tool comes from: `npx` downloads it from the registry npm is configured to
 use, which includes a registry set in that project's `.npmrc`, or runs a
 matching `@daytona/upgrade` that is already in its `node_modules`; `uvx`
 downloads the tool from the package index uv is configured to use (PyPI by
-default). Run the command only in a project you trust. The CLI's global flags are refused (exit 2, naming the flag, never its
-value), except `-y` / `--yes`, which is also the tool's option.
+default). Run the command only in a project you trust. The CLI's global flags
+are refused (exit 2, naming the flag, never its value), except `-y` / `--yes`, which is also the tool's option.
 
 `daytona completion bash|zsh|fish|powershell` prints a completion script.
 Completion is local: it offers the values of flags and arguments with a
