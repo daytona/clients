@@ -761,6 +761,48 @@ async def test_a_wake_accepted_while_a_stop_waits_stays_pending(stop_end: Union[
     assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
 
 
+async def test_a_frame_from_before_the_latest_wake_keeps_its_fields() -> None:
+    # Given a resume accepted at version 7, and the stop's wait (no fence)
+    # ending on a frame from version 6 that says no start is pending.
+    hub = _StopThenWakeHub(_frame("stopped", 6, start_pending=False, last_error="QUEUE_TIMEOUT"))
+    sandbox = _sandbox(_StopThenWakeApi(None), hub, state="paused")
+    stop = asyncio.create_task(sandbox.stop(timeout=30))
+    await asyncio.sleep(0)
+    resume = asyncio.create_task(sandbox.resume(timeout=30))
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    hub.release.set()
+    await stop
+    resume.cancel()
+    with contextlib.suppress(asyncio.CancelledError):
+        await resume
+
+    # Then the frame's state is taken, but not its wake fields.
+    assert sandbox.state == "stopped"
+    assert (sandbox.start_pending, sandbox.raw_last_error) == (True, None)
+    assert sandbox.start_timeout_at == datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc)
+    assert sandbox._info.version == 7
+
+
+async def test_a_read_from_before_the_latest_wake_keeps_its_fields() -> None:
+    api = _Api({}, reads=[_detail("stopped", version=6, start_pending=False, last_error="QUEUE_TIMEOUT")])
+    sandbox = _sandbox(api, None)
+    sandbox._wake_version = 7
+    sandbox._update(start_pending=True, start_timeout_at=datetime(2026, 12, 22, 8, 56, tzinfo=timezone.utc), version=7)
+
+    await sandbox.refresh_data()
+    sandbox._adopt_batch_item({k: v for k, v in _detail("stopped", version=6, start_pending=False).items()})
+
+    assert (sandbox.state, sandbox.start_pending, sandbox.raw_last_error) == ("stopped", True, None)
+    assert sandbox.start_timeout_at is not None
+
+    # A read at the wake's version or newer is taken whole.
+    api.reads = [_detail("stopped", version=8, start_pending=False, last_error="QUEUE_TIMEOUT")]
+    await sandbox.refresh_data()
+    assert (sandbox.start_pending, sandbox.start_timeout_at, sandbox.raw_last_error) == (False, None, "QUEUE_TIMEOUT")
+
+
 async def test_a_macos_read_after_the_target_is_fenced() -> None:
     # The read that follows a started event is from before the start: ignored.
     api = _Api(

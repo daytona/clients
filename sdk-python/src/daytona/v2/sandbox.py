@@ -375,8 +375,11 @@ class AsyncSandbox:
         self._docker: Optional[AsyncDockerService] = None
         self._ports: Optional[AsyncPortsService] = None
         self._volumes: Optional[AsyncSandboxVolumesService] = None
-        # The wakes (start, resume, restart) accepted on this handle.
+        # The wakes (start, resume, restart) accepted on this handle, and the
+        # latest version one was accepted at: an observation older than it
+        # never overwrites the handle's wake fields (``_keep_wake_fields``).
         self._wakes = 0
+        self._wake_version: Optional[int] = None
         self._bind_sandbox_token_auth()
 
     def _bind_sandbox_token_auth(self) -> None:
@@ -439,6 +442,20 @@ class AsyncSandbox:
         if isinstance(persistent, bool):
             info = dataclasses.replace(info, persistent=persistent)
         self._info = info
+
+    def _keep_wake_fields(self, before: _SandboxInfo, version: Optional[int]) -> None:
+        """Undo what an observation at ``version`` did to the wake fields when
+        it is older than the latest wake the handle accepted (a frame or read
+        from before it): the newer wake's fields stand."""
+        if self._wake_version is None or version is None or version >= self._wake_version:
+            return
+        self._info = dataclasses.replace(
+            self._info,
+            start_pending=before.start_pending,
+            start_timeout_at=before.start_timeout_at,
+            raw_last_error=before.raw_last_error,
+            version=max(before.version or 0, version),
+        )
 
     def _is_macos(self) -> bool:
         return self.sandbox_class == "macos"
@@ -1316,12 +1333,14 @@ class AsyncSandbox:
         )
         # A read that omits persistence, kvm or the fork origin keeps the value
         # the handle already knows; one that names a value replaces it.
+        before = self._info
         self._info = dataclasses.replace(
             fresh._info,
             persistent=fresh.persistent if fresh.persistent is not None else self.persistent,
             kvm=fresh.kvm if fresh.kvm is not None else self.kvm,
             forked_from=fresh.forked_from or self.forked_from,
         )
+        self._keep_wake_fields(before, fresh._info.version)
         return fresh
 
     def _adopt_batch_item(self, detail: JsonObject) -> Optional[AsyncSandbox]:
@@ -1351,6 +1370,7 @@ class AsyncSandbox:
         # Timestamps the item carries replace the handle's; a null one keeps it.
         updates["wire_timestamps"] = {**info.wire_timestamps, **fresh.wire_timestamps}
         self._info = dataclasses.replace(info, **updates)  # type: ignore[arg-type]
+        self._keep_wake_fields(info, fresh.version)
         # Batch items carry no toolbox proxy URL today; one that does is
         # validated and adopted as a full read's is (the caller rebinds the
         # handle to it, ``_adopt_toolbox_endpoint``).
@@ -1480,6 +1500,7 @@ class AsyncSandbox:
         def _on_observed(outcome: WaitOutcome) -> None:
             nonlocal last_read, full_read, observed
             observed = outcome
+            before = self._info
             if wake_version is not None and outcome.version is not None and outcome.version < wake_version:
                 # From before the start was accepted: the handle keeps the newer state.
                 return
@@ -1505,6 +1526,7 @@ class AsyncSandbox:
                     self._update(start_pending=False)
             if self._info.start_pending is False:
                 self._update(start_timeout_at=None)
+            self._keep_wake_fields(before, outcome.version)
 
         def _read_query() -> Optional[tuple[str, str]]:
             if wait_target is None:
@@ -2226,6 +2248,7 @@ class AsyncSandbox:
         """The accepted start replaces the last one's outcome on the handle."""
         assert wake.version is not None
         self._wakes += 1
+        self._wake_version = max(wake.version, self._wake_version or 0)
         self._update(
             start_pending=True if wake.start_pending is None else wake.start_pending,
             start_timeout_at=None if wake.start_pending is False else wake.start_timeout_at,
