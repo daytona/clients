@@ -129,25 +129,30 @@ func parseProcessFrame(raw json.RawMessage, encoding LogEncoding) (LogFrame, err
 }
 
 func (h *ProcessHandle) collectLogs(ctx context.Context, maxPages int, initial *ProcessLogPage) ([]LogFrame, error) {
-	logs := make([]LogFrame, 0)
-	cursor := ""
+	if initial == nil {
+		logs, _, err := h.collectLogPagesBudget(ctx, "", maxPages, &logBudget{})
+		return logs, err
+	}
+	// The create's inline page is the walk's first page: it counts toward the
+	// collection ceiling.
+	budget := &logBudget{pages: 1}
+	if err := budget.frames(h.id, initial.Items); err != nil {
+		return make([]LogFrame, 0), err
+	}
+	logs := append(make([]LogFrame, 0, len(initial.Items)), initial.Items...)
+	if initial.EOF {
+		return logs, nil
+	}
+	// The create snapshot predates waiting; even an empty snapshot can have
+	// output after it by the time replay begins.
 	remaining := maxPages
-	if initial != nil {
-		logs = append(logs, initial.Items...)
-		if initial.EOF {
+	if maxPages > 0 {
+		remaining--
+		if remaining == 0 {
 			return logs, nil
 		}
-		// The create snapshot predates waiting; even an empty snapshot can
-		// have output after it by the time replay begins.
-		cursor = initial.NextCursor
-		if maxPages > 0 {
-			remaining--
-			if remaining == 0 {
-				return logs, nil
-			}
-		}
 	}
-	tail, err := h.collectLogPages(ctx, cursor, remaining)
+	tail, _, err := h.collectLogPagesBudget(ctx, initial.NextCursor, remaining, budget)
 	return append(logs, tail...), err
 }
 
@@ -157,14 +162,18 @@ func (h *ProcessHandle) collectLogPages(ctx context.Context, cursor string, maxP
 }
 
 // The most of a log the SDK reads after its process ended: pages, and bytes
-// of frame data held at once. Both sit far above what a sandbox keeps of one
-// process's log, so only a log that never ends reaches them; the read then
-// returns ErrPayloadTooLarge instead of returning part of the output. Same
-// values as the Python and TypeScript SDKs' and the CLI's. Variables so tests
-// can lower them.
+// of frame data (decoded, for a PTY's base64). Both sit far above what a
+// sandbox keeps of one process's log, so only a log that never ends reaches
+// them; the read then returns ErrPayloadTooLarge instead of returning part of
+// the output. A run that follows its log on a stream counts the frames it
+// reads after the process ended against logCollectionMaxFrames, the frames of
+// that many pages at the sandbox's default page size. Same values as the
+// Python and TypeScript SDKs' and the CLI's. Variables so tests can lower
+// them.
 var (
-	logCollectionMaxPages = 4096
-	logCollectionMaxBytes = 256 * 1024 * 1024
+	logCollectionMaxPages  = 4096
+	logCollectionMaxBytes  = 256 * 1024 * 1024
+	logCollectionMaxFrames = 4096 * 1000
 )
 
 // logTooLong is the error of a log read past the collection ceiling.
@@ -175,21 +184,60 @@ func logTooLong(processID string) *Error {
 		processID, logCollectionMaxPages, logCollectionMaxBytes/(1024*1024)))
 }
 
+// logBudget counts a log read against the collection ceiling.
+type logBudget struct {
+	pages int
+	bytes int
+}
+
+// page admits one more page read, or returns the ceiling error.
+func (b *logBudget) page(processID string) error {
+	if b.pages >= logCollectionMaxPages {
+		return logTooLong(processID)
+	}
+	b.pages++
+	return nil
+}
+
+// frames counts the frame data of a page read, and returns the ceiling error
+// once it passes logCollectionMaxBytes.
+func (b *logBudget) frames(processID string, frames []LogFrame) error {
+	for _, frame := range frames {
+		b.bytes += len(frame.Data)
+	}
+	return b.data(processID, 0)
+}
+
+// data counts n more bytes of output, and returns the ceiling error once the
+// total passes logCollectionMaxBytes.
+func (b *logBudget) data(processID string, n int) error {
+	b.bytes += n
+	if b.bytes > logCollectionMaxBytes {
+		return logTooLong(processID)
+	}
+	return nil
+}
+
 // collectLogPagesHead is collectLogPages that also reports whether the first
 // page read says retention removed the log's head. It ends at the log's end,
 // an empty page, or a next cursor it already read from; maxPages > 0 stops it
 // after that many pages, and past the collection ceiling it returns
-// ErrPayloadTooLarge with the frames read so far.
+// ErrPayloadTooLarge with the frames read before the page that passed it.
 func (h *ProcessHandle) collectLogPagesHead(
 	ctx context.Context, cursor string, maxPages int,
 ) ([]LogFrame, bool, error) {
+	return h.collectLogPagesBudget(ctx, cursor, maxPages, &logBudget{})
+}
+
+func (h *ProcessHandle) collectLogPagesBudget(
+	ctx context.Context, cursor string, maxPages int, budget *logBudget,
+) ([]LogFrame, bool, error) {
 	logs := make([]LogFrame, 0)
 	truncatedHead := false
-	dataBytes := 0
 	seen := map[string]bool{cursor: true}
 	for pages := 0; maxPages == 0 || pages < maxPages; pages++ {
-		if pages >= logCollectionMaxPages {
-			return logs, truncatedHead, logTooLong(h.id)
+		if err := budget.page(h.id); err != nil {
+			return logs, truncatedHead, err
 		}
 		page, err := h.LogPage(ctx, &ProcessLogsOptions{Cursor: cursor})
 		if err != nil {
@@ -198,13 +246,10 @@ func (h *ProcessHandle) collectLogPagesHead(
 		if pages == 0 {
 			truncatedHead = page.TruncatedHead
 		}
+		if err = budget.frames(h.id, page.Items); err != nil {
+			return logs, truncatedHead, err
+		}
 		logs = append(logs, page.Items...)
-		for _, frame := range page.Items {
-			dataBytes += len(frame.Data)
-		}
-		if dataBytes > logCollectionMaxBytes {
-			return logs, truncatedHead, logTooLong(h.id)
-		}
 		if page.EOF || page.NextCursor == "" || len(page.Items) == 0 || seen[page.NextCursor] {
 			return logs, truncatedHead, nil
 		}

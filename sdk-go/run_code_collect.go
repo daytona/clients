@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 )
 
 func (s *Interpreter) collectCode(
@@ -65,15 +66,20 @@ func (s *Interpreter) streamCode(
 	streamCtx, cancelStream := context.WithCancel(ctx)
 	defer cancelStream()
 	done := make(chan runCodeWait, 1)
+	// Set once the wait reports the run ended: the rest of the stream is
+	// then bounded as a paged collection is.
+	var ended atomic.Bool
 	go func() {
 		result, err := s.waitCode(waitCtx, handle, execution.budget)
 		if err != nil || result.Reason == ProcessReasonTimedOut {
 			cancelStream()
+		} else {
+			ended.Store(true)
 		}
 		done <- runCodeWait{result: result, err: err}
 	}()
 	output := newRunCodeOutput(execution.options, handle.ID(), s.logger())
-	deliveryFailed, streamErr := output.stream(streamCtx, handle)
+	deliveryFailed, streamErr := output.stream(streamCtx, handle, &ended)
 	if streamErr != nil {
 		cancelWait()
 	}
@@ -117,8 +123,8 @@ func (s *Interpreter) streamCode(
 
 // stream follows the output, resuming from the last event's cursor when the
 // stream drops, so a reset connection does not lose the run's result.
-func (o *runCodeOutput) stream(ctx context.Context, handle *ProcessHandle) (bool, error) {
-	err := handle.followResuming(ctx, 0, func(event ProcessLogEvent) error {
+func (o *runCodeOutput) stream(ctx context.Context, handle *ProcessHandle, ended *atomic.Bool) (bool, error) {
+	err := handle.followResuming(ctx, 0, ended, func(event ProcessLogEvent) error {
 		switch value := event.(type) {
 		case ProcessLogFrameEvent:
 			return o.append(value.Frame)

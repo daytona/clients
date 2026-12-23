@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"sync/atomic"
 	"time"
 )
 
@@ -112,7 +113,7 @@ func (h *ProcessHandle) recoverExec(
 // whenever the stream goes idle for execFollowIdle or drops.
 func (o ExecOptions) consume(ctx context.Context, handle *ProcessHandle) ([]LogFrame, error) {
 	logs := make([]LogFrame, 0)
-	err := handle.followResuming(ctx, execFollowIdle, func(event ProcessLogEvent) error {
+	err := handle.followResuming(ctx, execFollowIdle, nil, func(event ProcessLogEvent) error {
 		value, ok := event.(ProcessLogFrameEvent)
 		if !ok {
 			return nil
@@ -135,15 +136,33 @@ const processFollowResumes = 3
 // stream does not lose the run's result; a request counts as progress only
 // when it moved the cursor. Every other error, an error from onEvent
 // included, returns at once.
+//
+// Once the process is known to have ended (a state event on the stream, or
+// ended set by the caller) the rest of the follow is bounded as a paged
+// collection is: a resume from a cursor an earlier request opened from ends
+// the follow as complete, and past logCollectionMaxPages requests,
+// logCollectionMaxFrames frames or logCollectionMaxBytes of frame data it
+// returns ErrPayloadTooLarge; the frame that passes the ceiling is not handed
+// on.
 func (h *ProcessHandle) followResuming(
-	ctx context.Context, idle time.Duration, onEvent func(ProcessLogEvent) error,
+	ctx context.Context, idle time.Duration, ended *atomic.Bool, onEvent func(ProcessLogEvent) error,
 ) error {
+	after := followAfterEnd{processID: h.id, ended: ended}
+	counted := func(event ProcessLogEvent) error {
+		if err := after.count(event); err != nil {
+			return err
+		}
+		return onEvent(event)
+	}
 	cursor := ""
 	failures := 0
 	var delay time.Duration
 	for {
 		opened := cursor
-		next, dropped, err := h.followOnce(ctx, cursor, idle, onEvent)
+		if stop, err := after.open(cursor); stop || err != nil {
+			return err
+		}
+		next, dropped, err := h.followOnce(ctx, cursor, idle, counted)
 		cursor = next
 		if err != nil || dropped == nil {
 			return err
@@ -164,6 +183,70 @@ func (h *ProcessHandle) followResuming(
 			return err
 		}
 	}
+}
+
+// followAfterEnd bounds what a follow reads once its process has ended.
+type followAfterEnd struct {
+	processID string
+	// ended is the caller's knowledge that the process ended (nil: none);
+	// stateSeen is the stream's own.
+	ended     *atomic.Bool
+	stateSeen bool
+	// opens holds every position a request opened from, last the latest.
+	opens    map[string]bool
+	last     string
+	requests int
+	frames   int
+	budget   logBudget
+}
+
+func (f *followAfterEnd) isEnded() bool {
+	return f.stateSeen || (f.ended != nil && f.ended.Load())
+}
+
+// open records a request about to open from cursor. It reports stop when the
+// process has ended and an earlier request opened from a different position
+// that the stream has now come back to (a cycle), and the ceiling error past
+// logCollectionMaxPages requests after the end. A resume from the position
+// the last request opened from is a retry without progress, which
+// followResuming bounds itself.
+func (f *followAfterEnd) open(cursor string) (bool, error) {
+	if f.opens == nil {
+		f.opens = make(map[string]bool)
+	}
+	cycle := f.opens[cursor] && cursor != f.last
+	f.opens[cursor], f.last = true, cursor
+	if !f.isEnded() {
+		return false, nil
+	}
+	if cycle {
+		return true, nil
+	}
+	f.requests++
+	if f.requests > logCollectionMaxPages {
+		return false, logTooLong(f.processID)
+	}
+	return false, nil
+}
+
+// count counts an event the follow read. Events after the process ended
+// count toward the ceiling; the state event that reports the end does not.
+func (f *followAfterEnd) count(event ProcessLogEvent) error {
+	if _, ok := event.(ProcessLogStateEvent); ok {
+		f.stateSeen = true
+		return nil
+	}
+	if !f.isEnded() {
+		return nil
+	}
+	f.frames++
+	if f.frames > logCollectionMaxFrames {
+		return logTooLong(f.processID)
+	}
+	if frame, ok := event.(ProcessLogFrameEvent); ok {
+		return f.budget.data(f.processID, len(frame.Frame.Data))
+	}
+	return nil
 }
 
 // followOnce follows one log request from cursor. It returns the last
