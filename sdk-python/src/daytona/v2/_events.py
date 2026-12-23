@@ -963,6 +963,14 @@ _CONFIRM_REREAD_S: Final = (2.0, 4.0, 8.0, 16.0)
 _CONFIRM_REREAD_MAX_S: Final = 30.0
 
 
+def _needs_plain_read(waiter: _Waiter, read: WaitOutcome) -> bool:
+    """Whether a confirming read cannot decide ``waiter``: a batch-wait item
+    carries no ``start_pending`` or ``last_error``, which a fenced wake
+    decides on, so such a wait never takes one, in flight or stored, and is
+    read with its own plain read instead."""
+    return waiter.predicate.wake_version is not None and not read.full_read
+
+
 def _lag_free(read: WaitOutcome, report: WaitOutcome, predicate: _Predicate) -> bool:
     """Whether a confirming read's terminal state decides a wait: one no lag
     can show, or the reported state itself, shown again (an operation's own
@@ -1006,6 +1014,8 @@ class _Confirm:
     # handed the same way.
     read: Optional[WaitOutcome] = None
     failed: Optional[BaseException] = None
+    # Whether a read of the report is on the wire now (not a back-off pause).
+    reading: bool = False
     # The back-off's lengthening (1.0-1.2) for the next re-read: drawn once per
     # collection window (``_ConfirmWindow.factor``) and taken by every report
     # its requests answered, so ids read together fall due together and the
@@ -3122,7 +3132,11 @@ class WaitHub:
                 self._apply_read(current, self._unjudged(current))
             else:
                 self._apply_failure(current, self._unjudged(current))
-            if self._concerns_a_wait(current) and (current.task is None or current.task.done()):
+            if (
+                not self._read_for_fenced(sock, sandbox_id, current)
+                and self._concerns_a_wait(current)
+                and (current.task is None or current.task.done())
+            ):
                 # A wait the refuted report would end or fail depends on its
                 # re-reads (a commit sends no new frame): they go on (on the
                 # back-off) if they had stopped.
@@ -3176,8 +3190,12 @@ class WaitHub:
                 # later is refuted from now on, and that wait depends on its
                 # re-reads (a commit sends no new frame): they start if none
                 # are under way.
-                if self._apply_read(current, self._unjudged(current)):
+                refuted = self._apply_read(current, self._unjudged(current))
+                if refuted:
                     sock.refuted[identity] = key
+                if self._read_for_fenced(sock, sandbox_id, current):
+                    return
+                if refuted:
                     if current.task is None or current.task.done():
                         current.task = asyncio.get_running_loop().create_task(
                             self._confirm_reads(sock, sandbox_id, current)
@@ -3213,7 +3231,9 @@ class WaitHub:
         """The waits still waiting on a confirmation, every spelling's."""
         return [w for sid in confirm.ids for w in self._waiters.get(sid, []) if not w.future.done()]
 
-    async def _confirm_reads(self, sock: _SocketState, sandbox_id: str, confirm: _Confirm) -> None:
+    async def _confirm_reads(
+        self, sock: _SocketState, sandbox_id: str, confirm: _Confirm, *, at_once: bool = False
+    ) -> None:
         """The confirming reads of one report: one at once and, while each
         read refutes the report and the stream keeps repeating it, more on a
         back-off (2 s, 4 s, 8 s, 16 s, then every 30 s, each lengthened by a
@@ -3221,8 +3241,10 @@ class WaitHub:
         once per collection window, ``_Confirm.factor``): the platform may
         commit the report after a read refuted it, and that commit sends no
         new frame. They stop when the report changes (``_drop_confirm``), a
-        read decides, or the last wait the report concerns leaves."""
-        retry_at_once = False
+        read decides, or the last wait the report concerns leaves. With
+        ``at_once`` the first read goes out at once (a fenced wait that a
+        stored batch-wait read could not decide)."""
+        retry_at_once = at_once
         began = _clock.monotonic()
         while True:
             if confirm.reads > 0 and not retry_at_once:
@@ -3251,7 +3273,11 @@ class WaitHub:
                 return
             if not retry_at_once:
                 confirm.reads += 1
-            verdict = await self._confirm_read(sock, sandbox_id, confirm, waiters)
+            confirm.reading = True
+            try:
+                verdict = await self._confirm_read(sock, sandbox_id, confirm, waiters)
+            finally:
+                confirm.reading = False
             if verdict == "done":
                 return
             # "retry": the read's own client refused it (another wait's reads),
@@ -3298,7 +3324,39 @@ class WaitHub:
         identity = sandbox_identity(sandbox_id)
         if refuted and sock.confirms.get(identity) is confirm:
             sock.refuted[identity] = confirm.key
+        if self._needs_own_read(confirm):
+            # A fenced wait that joined after a batch-wait went out: it gets
+            # its own plain read now (the flush sees it and reads plainly).
+            return "retry"
         return "refuted" if refuted else "done"
+
+    def _needs_own_read(self, confirm: _Confirm) -> bool:
+        """Whether a wait on the report is left that its latest read, a
+        batch-wait item, cannot decide (:func:`_needs_plain_read`)."""
+        read = confirm.read
+        return read is not None and any(_needs_plain_read(w, read) for w in self._unjudged(confirm))
+
+    def _read_for_fenced(self, sock: _SocketState, sandbox_id: str, confirm: _Confirm) -> bool:
+        """Read the report again at once for a fenced wait a stored
+        batch-wait read could not decide; whether it is read (or a read on
+        the wire will be followed by one)."""
+        if not self._needs_own_read(confirm):
+            return False
+        read = confirm.read
+        assert read is not None
+        for w in self._unjudged(confirm):
+            if _needs_plain_read(w, read) and _evaluate(w.predicate, confirm.report, w.sandbox_id) == "reject":
+                # Its budget running out before its read decides raises the report.
+                w.pending_report = confirm.report
+        if confirm.task is not None and not confirm.task.done():
+            if confirm.reading:
+                # The read on the wire is followed by the plain one (``_confirm_read``).
+                return True
+            confirm.task.cancel()
+        confirm.task = asyncio.get_running_loop().create_task(
+            self._confirm_reads(sock, sandbox_id, confirm, at_once=True)
+        )
+        return True
 
     async def _confirm_fetch(
         self, sock: _SocketState, sandbox_id: str, reader: _Reader, reading: Optional[_Confirm] = None
@@ -3572,6 +3630,9 @@ class WaitHub:
         outcome = _with_report_wake(outcome, report)
         refuted = False
         for w in waiters:
+            if _needs_plain_read(w, outcome):
+                # Left unjudged: it is read on its own (``_needs_own_read``).
+                continue
             confirm.judged.add(w)
             if not self._observe(w, outcome):
                 continue

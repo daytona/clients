@@ -227,7 +227,11 @@ Reads in `_wait_for_state`:
   the window flushes by the latest budget among the waits on its ids then
   (`_confirm_bound`); one cut short by that bound while a wait that joined
   after it went out still waits is no read for that wait (`_CutShort`), and
-  the report is read again.
+  the report is read again. A fenced wait never takes a batch-wait answer
+  of its report, in flight or stored (`_needs_plain_read`): it stays
+  unjudged and the report is read again at once (`_confirm_read`'s
+  `retry`, or `_read_for_fenced` for a stored read), which the flush then
+  sends as a plain read.
   A read that shows the waiter's target resolves it, and one that shows a
   terminal state no lag can show (or the reported state again) raises with
   the read's state and reason; so, for a fenced wake, does a read at or

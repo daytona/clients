@@ -3732,6 +3732,81 @@ class TestWakeFenceSparseConfirmingReads:
         assert batched.call_count == 0
         assert (fenced.call_count, other.call_count) == (1, 1)
 
+    @staticmethod
+    def _resume_predicate() -> _TargetPredicate:
+        return _TargetPredicate(
+            states=frozenset({"started"}),
+            terminal_states=frozenset({"destroying", "destroyed", "error", "stopped"}),
+        )
+
+    async def _fenced_start_beside_a_batch(self, *, stored: bool) -> Tuple[respx.Route, respx.Route]:
+        """Two ordinary resumes (sandboxes A and B) confirm their `stopped@7`
+        timeout reports with one batch-wait, whose items come back `stopped@8`
+        without the start's fields; a fenced start on A (fence 5, budget
+        500 ms) gets the report while that batch is on the wire, or once it
+        answered (``stored``). The start must raise the queue timeout."""
+        fc = FakeConnector()
+        hub = make_hub(fc)
+        ids = ["abc-region-a", "def-region-a"]
+        release = asyncio.Event()
+        sent: List[str] = []
+
+        async def batch(request: httpx.Request) -> httpx.Response:
+            sent.append(request.url.params["ids"])
+            await release.wait()
+            asked = request.url.params["ids"].split(",")
+            items = [{**_sandbox_detail_payload(i, "stopped"), "version": 8, "error": "no runner"} for i in asked]
+            return httpx.Response(200, json={"sandboxes": items})
+
+        ticket_mock("region-a")
+        batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(side_effect=batch)
+        plain = _timed_out_detail("abc-region-a", version=8)
+        ws = fc.prepare()
+        # Keeps A's subscription (and its stored read) after the resumes end;
+        # a `stopped` report is no terminal state of it.
+        keeper = asyncio.create_task(
+            hub.wait(
+                "abc-region-a",
+                _TargetPredicate(states=frozenset({"started"}), terminal_states=frozenset({"destroyed"})),
+                timeout=10,
+            )
+        )
+        resumes = [asyncio.create_task(hub.wait(i, self._resume_predicate(), timeout=10)) for i in ids]
+        await drain()
+        for sandbox_id in ids:
+            ws.inject({**_start_timed_out_frame(), "id": sandbox_id, "version": 7})
+        await asyncio.wait_for(_wait_for(lambda: len(sent) == 1), timeout=2)
+        if stored:
+            release.set()
+            for task in resumes:
+                with pytest.raises(SandboxTerminalStateError):
+                    await asyncio.wait_for(task, timeout=1)
+        start = asyncio.create_task(hub.wait("abc-region-a", _wake_predicate(5), timeout=0.5))
+        await drain()
+        release.set()
+        with pytest.raises(QueueTimeoutError):
+            await asyncio.wait_for(start, timeout=1)
+        if not stored:
+            for task in resumes:
+                with pytest.raises(SandboxTerminalStateError):
+                    await asyncio.wait_for(task, timeout=1)
+        keeper.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await keeper
+        return batched, plain
+
+    async def test_a_fenced_wait_joining_an_in_flight_batch_read_reads_itself(self) -> None:
+        with respx.mock:
+            batched, plain = await self._fenced_start_beside_a_batch(stored=False)
+        assert batched.call_count == 1
+        assert plain.call_count == 1
+
+    async def test_a_fenced_wait_joining_a_stored_batch_read_reads_itself(self) -> None:
+        with respx.mock:
+            batched, plain = await self._fenced_start_beside_a_batch(stored=True)
+        assert batched.call_count == 1
+        assert plain.call_count == 1
+
     async def test_a_sparse_read_of_another_status_still_refutes(self) -> None:
         from daytona.v2._events import _with_report_wake
 
