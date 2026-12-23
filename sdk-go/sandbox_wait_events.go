@@ -701,11 +701,10 @@ func (o *waitObserver) onRead(ctx context.Context, result *batchResult) (bool, e
 	if stopped := w.ended(ctx); stopped != nil {
 		return true, stopped
 	}
-	decided, err = o.judgeRead(ctx, plain)
-	if !decided {
-		o.keepBatched(ctx, member)
+	if decided, err = o.judgeRead(ctx, plain); decided {
+		return true, err
 	}
-	return decided, err
+	return o.keepBatched(ctx, member)
 }
 
 // plainReadJudgingFrames makes the wait's own plain read while it goes on
@@ -738,15 +737,28 @@ func (o *waitObserver) plainReadJudgingFrames(ctx context.Context) (*batchResult
 }
 
 // keepBatched joins the wait's batch again when a batched answer its own
-// plain read overruled took it out, while member still reads it.
-func (o *waitObserver) keepBatched(ctx context.Context, member *batchMember) {
+// plain read overruled took it out, while member still reads it. An answer
+// the batch delivered while the plain read was in flight (one that decided
+// the member and so took it out) is judged first: leaving the batch would
+// drop it unread.
+func (o *waitObserver) keepBatched(ctx context.Context, member *batchMember) (bool, error) {
 	if member == nil || o.member != member || o.w.sandbox.client.batches().placed(member) {
-		return
+		return false, nil
+	}
+	select {
+	case result := <-member.results:
+		member.next()
+		if decided, err := o.onRead(ctx, result); decided {
+			return true, err
+		}
+		return o.keepBatched(ctx, member)
+	default:
 	}
 	o.stopReading()
 	if o.socketCannotDecide() {
 		o.startReading(ctx, false)
 	}
+	return false, nil
 }
 
 // judgeRead judges a read's answer: a batched one, or a fenced wait's own

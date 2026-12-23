@@ -123,3 +123,46 @@ func TestWake_whenAPlainReadFailsForGood_endsTheWaitAtOnce(t *testing.T) {
 		})
 	}
 }
+
+func TestWake_whenTheBatchDecidesDuringASlowPlainRead_takesThatAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a fenced start whose batch-wait rounds fail, except one that
+		// shows it running while the wait's own slow plain read is in
+		// flight, and whose plain read still shows the start pending.
+		var mu sync.Mutex
+		rounds := 0
+		sandbox := virtualBatchSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusAccepted)
+				assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept("stopped")))
+				return
+			}
+			if r.URL.Path == "/sandboxes/batch-wait" {
+				mu.Lock()
+				rounds++
+				round := rounds
+				mu.Unlock()
+				if round == 2 {
+					writeJSON(t, w, map[string]any{"sandboxes": []any{wakeDetail("running", 7, map[string]any{"start_pending": false})}})
+					return
+				}
+				capacityRefusal(t, w, http.StatusServiceUnavailable, CodeServiceUnavailable)
+				return
+			}
+			select {
+			case <-time.After(2 * time.Second):
+			case <-r.Context().Done():
+				return
+			}
+			writeJSON(t, w, wakeDetail("stopped", 5, map[string]any{"start_pending": true}))
+		})
+		started := time.Now()
+		// When
+		err := sandbox.Start(t.Context(), &LifecycleWaitOptions{Timeout: 2500 * time.Millisecond})
+		// Then the batch's running answer, delivered during the plain read,
+		// ends the wait when that read returns.
+		require.NoError(t, err)
+		require.Less(t, time.Since(started), 2500*time.Millisecond)
+	})
+}
