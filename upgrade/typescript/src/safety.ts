@@ -12,28 +12,46 @@ import { UpgradeError } from './model.js';
 const repositoryVariables = new Set(['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY',
   'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_CEILING_DIRECTORIES']);
 const missingGit = 'Git is not installed; review the changes and keep a backup.';
-const skippedGit = 'Git was found only inside the project, its Git checkout or the current directory, which the tool does not run. Put an installed Git on PATH, or run with --force.';
+const skippedGit = 'Git was found only in PATH entries the tool does not run Git from (the project, its Git checkout, the current directory, or a node_modules or .venv directory). Put an installed Git on PATH, or run with --force.';
 
 /** Windows environment names are case-insensitive; preserve unrelated keys verbatim. */
 export function gitEnvironment(): NodeJS.ProcessEnv {
   return Object.fromEntries(Object.entries(process.env).filter(([key]) => !repositoryVariables.has(key.toUpperCase())));
 }
 
-function directoryKey(directory: string): string {
-  let path: string;
-  try { path = realpathSync.native(directory); } catch { path = resolve(directory); }
-  return process.platform === 'win32' ? path.toLowerCase() : path;
+const caseless = process.platform === 'win32';
+
+/** A path as written (made absolute) and with its links resolved, in the platform's case rules. */
+function pathKeys(path: string): readonly string[] {
+  const lexical = resolve(path);
+  let real = lexical;
+  try { real = realpathSync.native(lexical); } catch { /* a missing path keeps its written form */ }
+  return [...new Set([lexical, real].map(key => caseless ? key.toLowerCase() : key))];
 }
 
 function within(key: string, tree: string): boolean {
   return key === tree || key.startsWith(tree.endsWith(sep) ? tree : tree + sep);
 }
 
-/** The project and the Git checkout that holds it: the closest directory at or above the project with a `.git`. */
-function projectTrees(project: string): readonly string[] {
-  let directory = resolve(project);
-  while (!existsSync(join(directory, '.git')) && dirname(directory) !== directory) directory = dirname(directory);
-  return [...new Set([project, ...(existsSync(join(directory, '.git')) ? [directory] : [])].map(directoryKey))];
+function ancestors(path: string): readonly string[] {
+  const chain = [path];
+  while (dirname(chain[chain.length - 1]!) !== chain[chain.length - 1]) chain.push(dirname(chain[chain.length - 1]!));
+  return chain;
+}
+
+/**
+ * The directories whose programs never run as Git: the project, the Git checkout that holds it (the closest
+ * directory at or above the project with a `.git`), and the `node_modules` and `.venv` directories of the project, the
+ * working directory and every directory above them, which npx adds to PATH as `node_modules/.bin` and a Python
+ * virtual environment as `.venv/bin` or `.venv\Scripts`.
+ */
+function skippedTrees(project: string, cwd: string | undefined): readonly string[] {
+  let checkout = resolve(project);
+  while (!existsSync(join(checkout, '.git')) && dirname(checkout) !== checkout) checkout = dirname(checkout);
+  const roots = [project, ...(existsSync(join(checkout, '.git')) ? [checkout] : [])];
+  const tools = [project, ...(cwd === undefined ? [] : [cwd])].flatMap(start => pathKeys(start))
+    .flatMap(ancestors).flatMap(directory => [join(directory, 'node_modules'), join(directory, '.venv')]);
+  return [...new Set([...roots.flatMap(pathKeys), ...tools.map(key => caseless ? key.toLowerCase() : key)])];
 }
 
 /** A PATH entry that names one directory whatever the working directory is (on Windows: a drive or UNC root). */
@@ -52,9 +70,13 @@ function executable(path: string): boolean {
 
 function gitLookup(project: string): { readonly program: string | undefined; readonly skipped: boolean } {
   const windows = process.platform === 'win32';
-  const trees = projectTrees(project);
   let cwd: string | undefined;
-  try { cwd = directoryKey(process.cwd()); } catch { /* a removed working directory holds no program */ }
+  try { cwd = process.cwd(); } catch { /* a removed working directory holds no program */ }
+  const cwdKeys = cwd === undefined ? [] : pathKeys(cwd);
+  const trees = skippedTrees(project, cwd);
+  // Both the written and the resolved form must be outside: a link in the project can point anywhere, and a link
+  // elsewhere can point into the project.
+  const outside = (keys: readonly string[]) => keys.every(key => !cwdKeys.includes(key) && !trees.some(tree => within(key, tree)));
   const entries = (process.env['PATH'] ?? (windows ? '' : '/usr/bin:/bin')).split(windows ? ';' : ':')
     .map(entry => windows ? entry.replaceAll('"', '') : entry);
   const extensions = windows ? (() => {
@@ -65,16 +87,17 @@ function gitLookup(project: string): { readonly program: string | undefined; rea
   let fallback: string | undefined;
   let skipped = false;
   for (const entry of entries) {
-    const allowed = absoluteEntry(entry) && (key => key !== cwd && !trees.some(tree => within(key, tree)))(directoryKey(entry));
+    const allowed = absoluteEntry(entry) && outside(pathKeys(entry));
     for (const extension of extensions) {
       const candidate = join(entry, `git${extension}`);
       if (!regularFile(candidate)) continue;
-      if (!allowed) skipped = true;
+      if (!allowed || !outside(pathKeys(candidate).map(dirname))) skipped = true;
       else if (executable(candidate)) return { program: candidate, skipped };
       else fallback ??= candidate;
     }
   }
-  return { program: fallback, skipped };
+  // A Git that only a skipped entry holds wins over one that cannot be executed, so the caller refuses the write.
+  return { program: skipped ? undefined : fallback, skipped };
 }
 
 /**
@@ -82,10 +105,9 @@ function gitLookup(project: string): { readonly program: string | undefined; rea
  *
  * Git is never started by its bare name: Windows looks a bare name up in the working directory before PATH, so a
  * `git.exe` shipped in the project would run instead. Only absolute PATH entries are searched (on Windows with the
- * PATHEXT extensions a program can be started with directly, `.com` and `.exe`). Entries naming the working directory
- * are skipped, and so are entries inside the project or the Git checkout that holds it, such as the
- * `node_modules/.bin` directories npx adds to PATH or an activated virtual environment. A regular file that is not
- * executable is returned only when no executable one exists, so starting it reports why it cannot run.
+ * PATHEXT extensions a program can be started with directly, `.com` and `.exe`), and entries in `skippedTrees` or
+ * naming the working directory are skipped, by their written and their resolved path. A regular file that is not
+ * executable is returned only when no executable or skipped one exists, so starting it reports why it cannot run.
  */
 export function gitProgram(project: string): string | undefined {
   return gitLookup(project).program;

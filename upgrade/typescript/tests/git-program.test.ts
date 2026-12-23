@@ -4,7 +4,7 @@
  */
 
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -90,6 +90,36 @@ describe('gitProgram', () => {
     expect(git).toBe(join(installed, program));
   });
 
+  it.skipIf(windows)('skips an entry or a Git that a link places in the project', () => {
+    // Given a PATH entry that links into the project, and an entry outside it whose git links into the project.
+    const root = temporaryProject();
+    const scratch = temporaryProject();
+    const installed = join(scratch, 'installed');
+    plantGit(join(root, 'tools'), join(scratch, 'marker'));
+    plantGit(installed, join(scratch, 'marker'));
+    symlinkSync(join(root, 'tools'), join(scratch, 'linked'));
+    mkdirSync(join(scratch, 'shims'));
+    symlinkSync(join(root, 'tools', 'git'), join(scratch, 'shims', 'git'));
+    vi.stubEnv('PATH', [join(scratch, 'linked'), join(scratch, 'shims'), installed].join(delimiter));
+    // When
+    const git = gitProgram(root);
+    // Then
+    expect(git).toBe(join(installed, program));
+  });
+
+  it.skipIf(windows)('refuses rather than starting an unexecutable Git when a skipped entry holds one', () => {
+    // Given an allowed entry whose git cannot be executed, and Git in the project's node_modules/.bin.
+    const root = temporaryProject();
+    const blocked = temporaryProject({ git: '#!/bin/sh\nexit 0\n' });
+    plantGit(join(root, 'node_modules', '.bin'), join(blocked, 'marker'));
+    vi.stubEnv('PATH', [blocked, join(root, 'node_modules', '.bin')].join(delimiter));
+    // When
+    const safety = gitSafety(root, false);
+    // Then
+    expect(gitProgram(root)).toBeUndefined();
+    expect(safety.refusal?.reason).toBe('git-in-project');
+  });
+
   it.skipIf(windows)('prefers a later executable Git over an earlier file that cannot be executed', () => {
     // Given
     const blocked = temporaryProject({ git: '#!/bin/sh\nexit 0\n' });
@@ -143,6 +173,36 @@ describe('a Git found only where it is not run', () => {
       expect(contents(root)).toEqual(before);
     }
   });
+});
+
+describe('a project outside any Git checkout', () => {
+  it.each(['inside the project', 'from the repository root'] as const)(
+    'never runs Git from node_modules/.bin or .venv above the project, started %s', start => {
+      // Given a copy of a repository without .git, Git in its root node_modules/.bin and .venv, and PATH as npx (and an
+      // activated environment) build it: the node_modules/.bin of the working directory and every directory above it.
+      const scratch = temporaryProject();
+      const repository = realpathSync.native(scratch);
+      const marker = join(repository, 'marker');
+      const root = join(repository, 'packages', 'app');
+      mkdirSync(root, { recursive: true });
+      writeFileSync(join(root, 'package.json'), '{"dependencies":{"@daytona/sdk":"^0.224.0"}}');
+      writeFileSync(join(root, 'index.ts'), "import { Daytona } from '@daytona/sdk'; new Daytona().create();");
+      for (const directory of [join(repository, 'node_modules', '.bin'), join(repository, '.venv', 'bin')]) plantGit(directory, marker);
+      const cwd = start === 'inside the project' ? root : repository;
+      let npx: string[] = [];
+      for (let directory = cwd; ; directory = join(directory, '..')) {
+        npx.push(join(directory, 'node_modules', '.bin'));
+        if (directory === repository) break;
+      }
+      npx = [...npx, join(repository, '.venv', 'bin')];
+      // When
+      const result = spawnSync(process.execPath, [cli, start === 'inside the project' ? '.' : root, '--json', '--yes'],
+        { cwd, encoding: 'utf8', env: withPath([...npx, originalPath].join(delimiter)) });
+      // Then the installed Git answered that this is no repository, and the write went ahead with that note.
+      expect(existsSync(marker), 'a program from node_modules/.bin or .venv ran as Git').toBe(false);
+      expect(result.status, result.stderr).toBe(0);
+      expect(JSON.parse(result.stdout).nextSteps).toContain('Not a Git repository; review the changes and keep a backup.');
+    });
 });
 
 describe('Git calls never start a program from the project or the working directory', () => {

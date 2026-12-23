@@ -132,12 +132,18 @@ Commit or back up your project first; dirty Git trees are refused
 unless you pass `--force`. Read-only modes (`--dry`, `--print`, `--suggest-v2 --json`) skip the Git check and
 write nothing. Outside a Git repository it proceeds with a note.
 Git is the first `git` found in an absolute `PATH` entry (on Windows `git.com`
-or `git.exe`, in `PATHEXT` order). Relative entries, the current directory and
-entries inside the project or the Git checkout that holds it (such as
-`node_modules/.bin` or an activated virtual environment) are skipped, so a
-program in the project never runs as Git. When no PATH entry has Git, a writing run proceeds with a note that Git
-is not installed; when Git is found only in skipped entries, a writing run is
-refused (`git-in-project`, exit 2) unless you pass `--force`.
+or `git.exe`, in `PATHEXT` order). These entries are skipped, by their path as
+written and with links resolved, so a program in the project never runs as Git:
+relative entries; the current directory; entries inside the project or the Git
+checkout that holds it; and entries inside a `node_modules` or `.venv`
+directory of the project, the current directory or any directory above them
+(where npx and virtual environments put their `bin` directories). The
+checkout is the closest directory above the project with a `.git`, so when that
+is a large tree (a home directory kept in Git, for example), a Git installed
+inside it is skipped too. When no `PATH` entry has Git, a writing run proceeds
+with a note that Git is not installed; when Git is found only in skipped
+entries, a writing run is refused (`git-in-project`, exit 2) unless you pass
+`--force`.
 
 Each file uses an including TypeScript/JavaScript config: `tsconfig.json`, `jsconfig.json`, their `tsconfig.*.json` / `jsconfig.*.json` variants and recursive references, including unreferenced app configs. References are deduplicated.
 Configs mapping more of the file's imports through `paths` take precedence over auxiliary configs without those mappings. Then an explicit `files` entry wins, followed by the most specific matching `include` (longest literal prefix, then fewest wildcards), then the nearest config directory. Remaining ties favor `tsconfig.spec.json` / `jsconfig.spec.json` for `*.spec.*` / `*.test.*` files and `tsconfig.app.json` / `jsconfig.app.json` for other files, then named configs over generic configs.
@@ -417,7 +423,7 @@ comment continuations so their contents remain intact.
 
 - **0**: completed; manual items may remain.
 - **1**: unreadable relevant files/directories, source parse errors or invalid UTF-8 in files with planned edits; manual items remain with `--strict`; or an internal/write error.
-- **2**: refused: dirty tree, Git found only inside the project, custom API URL, a newer 0.x minor than `.v0`
+- **2**: refused: dirty tree, Git found only in skipped `PATH` entries, custom API URL, a newer 0.x minor than `.v0`
   (without `--allow-newer-v0`), bad arguments, or no Daytona code or
   dependency found.
 

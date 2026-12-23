@@ -14,9 +14,9 @@ from typing import Final
 NON_REPOSITORY: Final = "Not a Git repository; review the changes and keep a backup."
 _MISSING_GIT: Final = "Git is not installed; review the changes and keep a backup."
 SKIPPED_GIT: Final = (
-    "Git was found only inside the project, its Git checkout or the current "
-    "directory, which the tool does not run. Put an installed Git on PATH, or "
-    "run with --force."
+    "Git was found only in PATH entries the tool does not run Git from (the "
+    "project, its Git checkout, the current directory, or a node_modules or "
+    ".venv directory). Put an installed Git on PATH, or run with --force."
 )
 _REPOSITORY_ENV: Final = frozenset(
     {
@@ -31,12 +31,14 @@ _REPOSITORY_ENV: Final = frozenset(
 )
 
 
-def _directory_key(directory: Path) -> str:
+def _path_keys(path: Path | str) -> set[str]:
+    """Return a path as written (made absolute) and with its links resolved."""
+    lexical = os.path.abspath(path)
     try:
-        path = os.path.realpath(directory)
+        real = os.path.realpath(lexical)
     except (OSError, ValueError):
-        path = os.path.abspath(directory)
-    return os.path.normcase(path)
+        real = lexical
+    return {os.path.normcase(lexical), os.path.normcase(real)}
 
 
 def _within(key: str, tree: str) -> bool:
@@ -45,29 +47,47 @@ def _within(key: str, tree: str) -> bool:
     )
 
 
-def _project_trees(project: Path) -> set[str]:
-    """Return the project and the Git checkout that holds it (closest ``.git`` at or above it)."""
-    trees = {_directory_key(project)}
+def _skipped_trees(project: Path, cwd: str | None) -> set[str]:
+    """Return the directories whose programs never run as Git.
+
+    They are the project, the Git checkout that holds it (the closest directory
+    at or above the project with a ``.git``), and the ``node_modules`` and
+    ``.venv`` directories of the project, the working directory and every
+    directory above them, which npx adds to PATH as ``node_modules/.bin`` and a
+    Python virtual environment as ``.venv/bin`` or ``.venv\\Scripts``.
+    """
+    trees = _path_keys(project)
     start = Path(os.path.abspath(project))
     for directory in (start, *start.parents):
         if (directory / ".git").exists():
-            trees.add(_directory_key(directory))
+            trees |= _path_keys(directory)
             break
+    starts = {*_path_keys(project), *(_path_keys(cwd) if cwd is not None else ())}
+    for key in starts:
+        path = Path(key)
+        for directory in (path, *path.parents):
+            trees.add(str(directory / "node_modules"))
+            trees.add(str(directory / ".venv"))
     return trees
-
-
-def _skipped(key: str, cwd: str | None, trees: set[str]) -> bool:
-    return key == cwd or any(_within(key, tree) for tree in trees)
 
 
 def _git_lookup(project: Path) -> tuple[str | None, bool]:
     """Return the installed Git and whether a skipped PATH entry holds a ``git``."""
     windows = os.name == "nt"
-    trees = _project_trees(project)
     try:
-        cwd: str | None = _directory_key(Path.cwd())
+        cwd: str | None = os.getcwd()
     except OSError:
         cwd = None
+    cwd_keys = _path_keys(cwd) if cwd is not None else set()
+    trees = _skipped_trees(project, cwd)
+
+    def outside(keys: set[str]) -> bool:
+        # Both the written and the resolved form must be outside: a link in the
+        # project can point anywhere, and a link elsewhere can point into it.
+        return not any(
+            key in cwd_keys or any(_within(key, tree) for tree in trees) for key in keys
+        )
+
     raw = os.environ.get("PATH")
     if raw is None:
         raw = "" if windows else "/usr/bin:/bin"
@@ -90,11 +110,7 @@ def _git_lookup(project: Path) -> tuple[str | None, bool]:
     skipped_git = False
     for entry in entries:
         directory = Path(entry)
-        allowed = (
-            bool(entry)
-            and directory.is_absolute()
-            and not _skipped(_directory_key(directory), cwd, trees)
-        )
+        allowed = bool(entry) and directory.is_absolute() and outside(_path_keys(entry))
         for extension in extensions:
             candidate = directory / f"git{extension}"
             try:
@@ -102,13 +118,16 @@ def _git_lookup(project: Path) -> tuple[str | None, bool]:
                     continue
             except (OSError, ValueError):
                 continue
-            if not allowed:
+            target = {os.path.dirname(key) for key in _path_keys(candidate)}
+            if not allowed or not outside(target):
                 skipped_git = True
             elif windows or os.access(candidate, os.X_OK):
                 return str(candidate), skipped_git
             else:
                 fallback = fallback or str(candidate)
-    return fallback, skipped_git
+    # A Git that only a skipped entry holds wins over one that cannot be
+    # executed, so the caller refuses the write.
+    return (None if skipped_git else fallback), skipped_git
 
 
 def git_program(project: Path) -> str | None:
@@ -118,11 +137,10 @@ def git_program(project: Path) -> str | None:
     working directory before PATH, so a ``git.exe`` shipped in the project would
     run instead. Only absolute PATH entries are searched (on Windows with the
     PATHEXT extensions a program can be started with directly, ``.com`` and
-    ``.exe``). Entries naming the working directory are skipped, and so are
-    entries inside the project or the Git checkout that holds it, such as an
-    activated virtual environment. A regular file that is not executable is
-    returned only when no executable one exists, so starting it reports why it
-    cannot run.
+    ``.exe``), and entries in ``_skipped_trees`` or naming the working directory
+    are skipped, by their written and their resolved path. A regular file that
+    is not executable is returned only when no executable or skipped one exists,
+    so starting it reports why it cannot run.
     """
     return _git_lookup(project)[0]
 

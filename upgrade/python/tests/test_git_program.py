@@ -145,6 +145,95 @@ def test_cli_refuses_write_when_git_is_only_inside_project(
         assert app.read_text() == "from daytona import Daytona\nDaytona().create()\n"
 
 
+@pytest.mark.skipif(WINDOWS, reason="POSIX symbolic links")
+def test_git_program_skips_entry_or_git_that_a_link_places_in_project(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given a PATH entry that links into the project, and an entry outside it
+    # whose git links into the project.
+    project, installed = tmp_path / "project", tmp_path / "installed"
+    plant_git(project / "tools", tmp_path / "marker")
+    plant_git(installed, tmp_path / "marker")
+    (tmp_path / "linked").symlink_to(project / "tools")
+    (tmp_path / "shims").mkdir()
+    (tmp_path / "shims" / "git").symlink_to(project / "tools" / "git")
+    entries = [tmp_path / "linked", tmp_path / "shims", installed]
+    monkeypatch.setenv("PATH", os.pathsep.join(map(str, entries)))
+    # When resolving Git for the project.
+    git = git_program(project)
+    # Then only the installed location is used.
+    assert git == str(installed / PROGRAM)
+
+
+@pytest.mark.skipif(WINDOWS, reason="POSIX execute permission")
+def test_git_safety_refuses_rather_than_unexecutable_git_when_skipped_entry_holds_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Given an allowed entry whose git cannot be executed, and Git in the
+    # project's node_modules/.bin.
+    project, blocked = tmp_path / "project", tmp_path / "blocked"
+    blocked.mkdir()
+    (blocked / "git").write_text("#!/bin/sh\nexit 0\n")
+    (blocked / "git").chmod(0o644)
+    npx_bin = project / "node_modules" / ".bin"
+    plant_git(npx_bin, tmp_path / "marker")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(blocked), str(npx_bin)]))
+    # When inspecting the project.
+    safety = git_safety(project)
+    # Then the write is refused instead of failing to start Git.
+    assert git_program(project) is None
+    assert safety.skipped_git
+
+
+@pytest.mark.parametrize("start", ["inside", "root"])
+def test_project_outside_checkout_never_runs_git_from_tool_directories_above(
+    tmp_path: Path, start: str
+) -> None:
+    # Given a copy of a repository without .git, Git in its root node_modules/.bin
+    # and .venv, and PATH as npx (and an activated environment) build it: the
+    # node_modules/.bin of the working directory and every directory above it.
+    repository = Path(os.path.realpath(tmp_path)) / "repository"
+    marker = repository / "marker"
+    project = repository / "packages" / "app"
+    project.mkdir(parents=True)
+    (project / "requirements.txt").write_text("daytona==0.224.0\n")
+    (project / "app.py").write_text("from daytona import Daytona\nDaytona().create()\n")
+    venv_bin = repository / ".venv" / "bin"
+    for directory in (repository / "node_modules" / ".bin", venv_bin):
+        plant_git(directory, marker)
+    cwd = project if start == "inside" else repository
+    npx = [
+        directory / "node_modules" / ".bin"
+        for directory in (cwd, *cwd.parents)
+        if directory == repository or repository in directory.parents
+    ]
+    path = os.pathsep.join([*map(str, npx), str(venv_bin), os.environ.get("PATH", "")])
+    # When running a writing migration.
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "daytona_upgrade",
+            "." if start == "inside" else str(project),
+            "--json",
+            "--yes",
+        ],
+        cwd=cwd,
+        env={**os.environ, "PATH": path},
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    # Then the installed Git answered that this is no repository, and the write
+    # went ahead with that note.
+    assert not marker.exists(), "a program from node_modules/.bin or .venv ran as Git"
+    assert result.returncode == 0, result.stderr
+    assert (
+        "Not a Git repository; review the changes and keep a backup."
+        in json.loads(result.stdout)["nextSteps"]
+    )
+
+
 @pytest.mark.skipif(WINDOWS, reason="POSIX execute permission")
 def test_git_program_prefers_later_executable_over_unexecutable_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
