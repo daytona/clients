@@ -160,6 +160,62 @@ func TestWaitForSandbox_fencedResume_sendsTheUnheldReadWhateverTheBudget(t *test
 	}
 }
 
+// pendingResumeTransport answers the first read at once with a paused
+// sandbox whose resume is pending, holds every later wait for running for its
+// whole timeout_ms (the server does not release it when the resume settles
+// back to paused), and answers an unheld read with the queue timeout.
+type pendingResumeTransport struct {
+	mu      sync.Mutex
+	queries []url.Values
+}
+
+func (tr *pendingResumeTransport) RoundTrip(request *http.Request) (*http.Response, error) {
+	query := request.URL.Query()
+	tr.mu.Lock()
+	tr.queries = append(tr.queries, query)
+	first := len(tr.queries) == 1
+	tr.mu.Unlock()
+	body := `{"id":"sbx","status":"paused","version":6,"start_pending":true}`
+	ms, err := strconv.Atoi(query.Get("timeout_ms"))
+	switch {
+	case err != nil:
+		body = `{"id":"sbx","status":"paused","version":7,"start_pending":false,"last_error":"QUEUE_TIMEOUT"}`
+	case !first:
+		select {
+		case <-time.After(time.Duration(ms) * time.Millisecond):
+		case <-request.Context().Done():
+			return nil, request.Context().Err()
+		}
+	}
+	response := httptest.NewRecorder()
+	_, _ = response.WriteString(body)
+	return response.Result(), nil
+}
+
+func TestWaitForSandbox_aPendingResumeSeenWithoutAFence_holdsShortAndEndsUnheld(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given: a resume accepted elsewhere waits in the queue, then times out.
+		transport := &pendingResumeTransport{}
+		client := api.New("http://api.example", "fixture", "test")
+		client.HTTP.Transport = transport
+		// When: `sandbox wait --for running`, with no fence of its own.
+		_, err := WaitForSandbox(t.Context(), client, SandboxWaitOptions{ID: "sbx", Target: "running", Timeout: 13 * time.Second})
+		// Then: after the first read showed the pending resume, the holds
+		// stay short and a final unheld read sees the queue timeout.
+		require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+		require.ErrorIs(t, err, ErrWakeTimedOut)
+		transport.mu.Lock()
+		defer transport.mu.Unlock()
+		require.Greater(t, len(transport.queries), 2)
+		for _, query := range transport.queries[1 : len(transport.queries)-1] {
+			held, convErr := strconv.Atoi(query.Get("timeout_ms"))
+			require.NoError(t, convErr, "only the last read is unheld: %v", transport.queries)
+			require.LessOrEqual(t, held, int(resumeHold/time.Millisecond))
+		}
+		require.Empty(t, transport.queries[len(transport.queries)-1].Get("wait"))
+	})
+}
+
 func TestRetryRead_retriesTransientFailuresWithinTheDeadline(t *testing.T) {
 	unavailable := &api.APIError{Status: http.StatusServiceUnavailable, Code: "SERVICE_UNAVAILABLE"}
 	for _, tc := range []struct {

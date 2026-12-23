@@ -277,6 +277,8 @@ When the server's acceptance carries a `version`, a resume reads the
 sandbox with holds of at most five seconds and a last unheld read before
 `--timeout`, so a resume that returns to `paused` is seen in time; against an
 older server without `version`, a resume waits with the ordinary long poll.
+`sandbox wait --for running` does the same once a read shows the sandbox
+`paused` with `start_pending: true` (a resume accepted elsewhere).
 While the server says the start is pending, the sandbox is read with 1 s
 initial spacing, then every 2 s. A start that ends without `running` for another reason exits 6. When
 `--timeout` runs out first, the command prints

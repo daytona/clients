@@ -288,6 +288,12 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 	var readStarted time.Time
 	var readRemaining time.Duration
 	var heldLast bool
+	// A resume waits with short holds: a fenced one from the start, any
+	// other once a read shows it pending (paused with start_pending).
+	resumePending := false
+	resuming := func() bool {
+		return resumePending || (options.Wake != nil && options.Wake.Operation == "resume")
+	}
 	pendingReads := 0
 	pace := func(raw api.Raw[gen.Sandbox]) time.Duration {
 		if !WakePending(raw.V, options.Wake) {
@@ -300,7 +306,7 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 	pacing := wait.Pacing[api.Raw[gen.Sandbox]]{
 		Next: func(raw api.Raw[gen.Sandbox], _ int) time.Duration {
 			pause := pace(raw)
-			if options.Wake != nil && options.Wake.Operation == "resume" {
+			if resuming() {
 				pause = ResumePause(pause, readRemaining-time.Since(readStarted), heldLast)
 			}
 			return pause
@@ -325,7 +331,7 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 				// restart begins in; with a fence that answer is ignored.
 				query = nil
 			}
-			if options.Wake != nil && options.Wake.Operation == "resume" {
+			if resuming() && query != nil {
 				// The server does not release a wait for running when a
 				// resume settles back to paused, so holds stay short and the
 				// last read inside the budget is not held at all.
@@ -342,6 +348,9 @@ func WaitForSandbox(ctx context.Context, client *api.Client, options SandboxWait
 		},
 		func(raw api.Raw[gen.Sandbox]) (bool, error) {
 			detail := raw.V
+			if detail.Status == "paused" && detail.StartPending != nil && *detail.StartPending {
+				resumePending = true
+			}
 			if options.Wake != nil {
 				if done, err, handled := wakeObserved(options, detail); handled {
 					return done, err
@@ -536,14 +545,14 @@ func WaitForSnapshot(ctx context.Context, client *api.Client, id string, timeout
 	return snapshot, err
 }
 
-// resumeHold caps each held read of a fenced resume; resumeReserve is the
+// resumeHold caps each held read of a resume; resumeReserve is the
 // end of the budget kept for the final unheld read.
 const (
 	resumeHold    = 5 * time.Second
 	resumeReserve = time.Second
 )
 
-// ResumePause is the pause before a fenced resume's next read, given the
+// ResumePause is the pause before a resume's next read, given the
 // paced one, the budget left, and whether the last read was held: it never
 // sleeps into the reserve kept for the final unheld read, and a held read
 // that ends inside the reserve is followed at once by the unheld one.
