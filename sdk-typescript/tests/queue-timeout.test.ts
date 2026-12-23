@@ -408,6 +408,25 @@ describe('capacity refusals, stop and retry hints around a queued wake', () => {
     expect(sandbox.state).toBe('started')
   })
 
+  it('a failed wait\'s older terminal report leaves a newer pending wake\'s fields', async () => {
+    const api = createHttpClient('http://api.invalid')
+    jest.spyOn(api, 'post').mockImplementation(async (url: string) => ({ data: url.endsWith('/pause') ? { id: 'sbx', status: 'pausing' } : accepted, headers: {} }))
+    const hub = {
+      closed: false,
+      enabled: true,
+      wait: async (_id: string, predicate: Predicate) => {
+        if (predicate.wake !== undefined) throw new RequestTimeoutError('budget spent', { statusCode: 408, code: 'REQUEST_TIMEOUT', source: 'SDK' })
+        // The pause's late report: running, from before the queued start.
+        throw terminalError('sbx', predicate, { state: 'started', rawState: 'running', version: 5 })
+      },
+    } as unknown as WaitHub
+    const sandbox = createSandbox({ ...detail, status: 'running' } as never, api, undefined, undefined, undefined, {}, undefined, undefined, hub)
+    await expect(sandbox.start({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(RequestTimeoutError)
+    expect([sandbox.startPending, sandbox.startTimeoutAt]).toEqual([true, TIMEOUT_AT])
+    await expect(sandbox.pause({ timeoutSeconds: 10 })).rejects.toBeInstanceOf(SandboxTerminalStateError)
+    expect([sandbox.state, sandbox.startPending, sandbox.startTimeoutAt]).toEqual(['started', true, TIMEOUT_AT])
+  })
+
   it('a fenced macOS start reads unheld, after the events report too', async () => {
     const api = createHttpClient('http://api.invalid')
     jest.spyOn(api, 'post').mockResolvedValue({ data: accepted, headers: {} })

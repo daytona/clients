@@ -6,7 +6,7 @@
 import { strip } from './pyText.js'
 import type { AxiosInstance } from 'axios'
 import { BadRequestError, ClientClosedError, DaytonaError, NotFoundError, RequestTimeoutError, SandboxTerminalStateError } from './errors/DaytonaError.js'
-import { evaluate, isBatchRequestFailure, targetPredicate, terminalError as outcomeError, waitQueryKey } from './events.js'
+import { evaluate, isBatchRequestFailure, observationVersion, targetPredicate, terminalError as outcomeError, waitQueryKey } from './events.js'
 import type { ReadQuery, WaitHub, WaitOutcome, WakeFence } from './events.js'
 import { sleep } from './http.js'
 import { MAX_TIMER_DELAY_MS, optionalSeconds, waitDeadline } from './options.js'
@@ -292,8 +292,9 @@ export async function waitForSandboxState(context: SandboxWaitContext, states: r
       }
       if (error instanceof RequestTimeoutError && error.source === 'SDK') throw timedOut(error.cause)
       if (!(error instanceof SandboxTerminalStateError)) throw error
-      // The report's error message, verbatim (none clears the handle's).
-      context.observe({ state: error.state, rawState: error.rawState ?? '', reason: error.reason })
+      // The report's error message, verbatim (none clears the handle's), at
+      // the version it was observed at: an older one leaves the wake fields.
+      context.observe({ state: error.state, rawState: error.rawState ?? '', reason: error.reason, version: observationVersion(error) })
       throw lastRead === undefined ? error : withReason(error, lastRead)
     }
     // A close that began before this wait resumed wins, even over a wait that
