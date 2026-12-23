@@ -664,7 +664,8 @@ class AsyncDaytona:
         ``auto_renew`` is allowed only with ``reservation="new"``, and so is
         ``model``: the ID of the Mac model to buy (``mac_models.list()``; case
         and surrounding spaces are ignored), where omitted buys the cheapest
-        available model that fits. The API answers ``400`` when the sandbox
+        available model that fits; a blank one is refused before the request
+        (it names no model). The API answers ``400`` when the sandbox
         cannot fit that model and :class:`ConflictError` ``NO_MAC_AVAILABLE``
         when it is unavailable. With no reservation
         to use it raises :class:`ConflictError` (``NO_ACTIVE_RESERVATION``,
@@ -717,6 +718,10 @@ class AsyncDaytona:
             raise create_error(
                 'macos create takes model only with reservation="new"', 400, "BAD_REQUEST", "SDK"
             )
+        if isinstance(model, str) and not model.strip():
+            # The API refuses a blank model as not a Mac model ID; omit it to
+            # buy the cheapest model that fits.
+            raise create_error("model must not be blank", 400, "BAD_REQUEST", "SDK")
         if resources is not None and not isinstance(resources, MacosResources):
             raise create_error("create_macos takes resources=MacosResources(...)", 400, "BAD_REQUEST", "SDK")
         _validate_wait(wait_seconds)  # None is refused, not the default

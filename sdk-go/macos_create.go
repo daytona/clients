@@ -6,6 +6,7 @@ package daytona
 import (
 	"context"
 	"slices"
+	"strings"
 	"unicode/utf8"
 )
 
@@ -82,6 +83,10 @@ func checkMacOSPurchase(options CreateMacOSOptions) error {
 	}
 	if !utf8.ValidString(options.Model) {
 		return badRequest("Model must be valid UTF-8")
+	}
+	// Empty is omitted (the zero value); a blank one names no model.
+	if options.Model != "" && strings.TrimFunc(options.Model, isPythonSpace) == "" {
+		return badRequest("Model must not be blank")
 	}
 	return checkCACertificates(options.CACertificates)
 }

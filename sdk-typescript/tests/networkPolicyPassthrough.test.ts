@@ -65,7 +65,9 @@ describe('network policy passthrough domains', () => {
     [{ passthrough_domains: null }, []],
     [{ passthrough_domains: ['a.example'] }, ['a.example']],
   ])('reads %j as passthroughDomains %j', async (wire, expected) => {
-    const api = await startFakeApi([policyResponse({ version: 5, block_all: true, allow_cidrs: [], ...wire }, 200)])
+    // The API reports version 5 for a policy with passthrough domains, 2 without.
+    const version = 'passthrough_domains' in wire && wire.passthrough_domains ? 5 : 2
+    const api = await startFakeApi([policyResponse({ version, block_all: true, allow_cidrs: [], ...wire }, 200)])
     const client = withApiUrl(api.url, () => new Daytona({ apiKey: 'key' }))
     try {
       const policy = await lazySandbox(client, 'sbx').getNetworkPolicy()

@@ -1,6 +1,6 @@
 **TLS passthrough domains in network policies** — a network policy can name
-allowed domains whose HTTPS connections are relayed by SNI without TLS
-termination (Python `passthrough_domains`, TypeScript `passthroughDomains`, Go
+allowed domains whose HTTPS connections on TCP port 443 are relayed by SNI
+without TLS termination (Python `passthrough_domains`, TypeScript `passthroughDomains`, Go
 `NetworkPolicySpec.PassthroughDomains`), on create and on a network policy
 update, and the policy reads them back (`NetworkPolicy.passthrough_domains` /
 `passthroughDomains` / `PassthroughDomains`). HTTP on those connections is not

@@ -46,21 +46,24 @@ func TestNetworkPolicyPassthroughDomainsAreSent(t *testing.T) {
 }
 
 func TestNetworkPolicyReadsPassthroughDomains(t *testing.T) {
+	// The API reports version 5 for a policy with passthrough domains and 2
+	// for one without.
 	for _, tc := range []struct {
-		name  string
-		value any
-		want  []string
-		error string
+		name    string
+		version int
+		value   any
+		want    []string
+		error   string
 	}{
-		{"absent", nil, nil, ""},
-		{"empty", []string{}, []string{}, ""},
-		{"listed", []string{"*.example.com"}, []string{"*.example.com"}, ""},
-		{"not a list", "example.com", nil, "desired.passthrough_domains"},
-		{"not strings", []any{1}, nil, "desired.passthrough_domains"},
+		{"absent", 2, nil, nil, ""},
+		{"empty", 2, []string{}, []string{}, ""},
+		{"listed", 5, []string{"*.example.com"}, []string{"*.example.com"}, ""},
+		{"not a list", 5, "example.com", nil, "desired.passthrough_domains"},
+		{"not strings", 5, []any{1}, nil, "desired.passthrough_domains"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			// Given
-			desired := map[string]any{"version": 5, "block_all": true, "allow_cidrs": []string{}}
+			desired := map[string]any{"version": tc.version, "block_all": true, "allow_cidrs": []string{}}
 			if tc.value != nil {
 				desired["passthrough_domains"] = tc.value
 			}

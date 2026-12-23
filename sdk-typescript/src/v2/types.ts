@@ -807,7 +807,8 @@ export interface CreateMacosSandboxOptions extends CreateRequestBaseOptions {
   /**
    * Only with `reservation: 'new'`: the ID of the Mac model to buy
    * (`macModels.list()`; case and surrounding spaces are ignored). Omitted
-   * buys the cheapest available model that fits. The API answers `400` when
+   * buys the cheapest available model that fits; a blank one is refused before
+   * the request (it names no model). The API answers `400` when
    * the sandbox cannot fit it and `ConflictError` `NO_MAC_AVAILABLE` when it is
    * unavailable. Rejected before posting without `reservation: 'new'`.
    */

@@ -8,6 +8,6 @@ Reservations report the term they were bought with (`term_days` /
 catalog's prices list each term on sale (`MacPrice.term_prices` /
 `termPrices` / `TermPrices`, of the new `MacTermPrice`). In the CLI,
 `reservation create --term-days 1` or `--term-days 30` buys a term (with
-`--count` too), `reservation create --dry-run --term-days` prices one without
-buying it, `reservation get` shows `term_days`, and `mac-model list --region`
+`--count` too), `reservation create --dry-run --term-days 30` prices one
+without buying it, `reservation get` shows `term_days`, and `mac-model list --region`
 adds a `PRICE_PER_TERM` column.

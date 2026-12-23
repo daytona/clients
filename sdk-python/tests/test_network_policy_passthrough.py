@@ -67,7 +67,8 @@ def test_passthrough_domains_that_are_not_a_list_of_strings_are_refused(value: o
     [({}, ()), ({"passthrough_domains": None}, ()), ({"passthrough_domains": ["a.example"]}, ("a.example",))],
 )
 async def test_passthrough_domains_are_read_as_a_tuple(wire: dict[str, object], expected: tuple[str, ...]) -> None:
-    desired = {"version": 5, "block_all": True, "allow_cidrs": [], **wire}
+    # The API reports version 5 for a policy with passthrough domains, 2 without.
+    desired = {"version": 5 if wire.get("passthrough_domains") else 2, "block_all": True, "allow_cidrs": [], **wire}
     with FakeApi([_policy_response(desired, status=200)]) as api:
         client = AsyncDaytona(_config_at(api.url, api_key="key"))
         try:

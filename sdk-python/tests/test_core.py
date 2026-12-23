@@ -13824,6 +13824,11 @@ async def test_ca_certificate_fingerprints_are_read_and_a_batch_item_without_the
     # A full read that omits them reports none (the API omits an empty list).
     await sandbox.refresh_data()
     assert sandbox.ca_certificate_fingerprints == ()
+    # Daytona.get() reads them too (the restore path, since to_json() omits them).
+    client._api = RecordingTransport([detail])  # type: ignore[attr-defined]
+    fetched = await client.get("mac")
+    assert fetched.ca_certificate_fingerprints == tuple(fingerprints)
+    assert [(spec.method, spec.path) for spec in client._api.specs] == [("GET", "/sandboxes/mac")]  # type: ignore[attr-defined]
 
 
 @pytest.mark.anyio
@@ -13885,6 +13890,14 @@ async def test_create_macos_rejects_invalid_requests_before_posting():
         (
             lambda: client.create_macos("base-macos", reservation="new", model=7),  # type: ignore[arg-type]
             "model must be a string",
+        ),
+        (
+            lambda: client.create_macos("base-macos", reservation="new", model=" "),
+            "model must not be blank",
+        ),
+        (
+            lambda: client.create_macos("base-macos", reservation="new", model=""),
+            "model must not be blank",
         ),
         (
             lambda: client.create_macos("base-macos", ca_certificates="-----BEGIN CERTIFICATE-----"),

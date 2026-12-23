@@ -251,6 +251,7 @@ func TestCreateMacOS_modelNeedsReservationNew(t *testing.T) {
 		{Model: "m4-10c-16g"},
 		{Model: "m4-10c-16g", Reservation: "region-a:res-1"},
 		{Model: "\xff", Reservation: "new"},
+		{Model: " ", Reservation: "new"},
 		{CACertificates: []string{"a", "b", "c", "d", "e"}},
 		{CACertificates: []string{strings.Repeat("x", 16385)}},
 		{CACertificates: []string{"\xff"}},

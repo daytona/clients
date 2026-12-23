@@ -10601,6 +10601,7 @@ describe('macOS sandboxes and reservations', () => {
     await expect(client.createMacos('base-macos', { autoRenew: true })).rejects.toThrow('macos create takes autoRenew only with reservation: "new"')
     await expect(client.createMacos('base-macos', { reservation: 'mac-region:res-1', autoRenew: true })).rejects.toThrow('macos create takes autoRenew only with reservation: "new"')
     await expect(client.createMacos('base-macos', { model: 'm4-10c-16g' })).rejects.toThrow('macos create takes model only with reservation: "new"')
+    for (const model of ['', ' ']) await expect(client.createMacos('base-macos', { reservation: 'new', model })).rejects.toThrow('model must not be blank')
     // @ts-expect-error a model that is not a string reaches the runtime check too
     await expect(client.createMacos('base-macos', { reservation: 'new', model: 7 })).rejects.toThrow('model must be a string')
     // @ts-expect-error a single PEM string reaches the runtime check too

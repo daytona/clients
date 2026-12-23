@@ -681,7 +681,8 @@ when macOS proxy support is disabled, or `ErrServiceUnavailable` when the
 outbound proxy feature is disabled.
 
 **TLS passthrough.** `NetworkPolicySpec.PassthroughDomains` lists entries of
-`AllowDomains` whose HTTPS connections are relayed without TLS termination:
+`AllowDomains` whose HTTPS connections on TCP port 443 are relayed without TLS
+termination (HTTPS on any other port is terminated):
 HTTP on them is not inspected and secrets are never substituted on them.
 Passthrough routes by the TLS server name alone, so a destination that shares
 a TLS endpoint with other hosts can be used for domain fronting: treat an

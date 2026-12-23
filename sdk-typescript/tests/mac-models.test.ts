@@ -52,14 +52,17 @@ describe('Mac model registry', () => {
     ] }] })
   })
 
-  it('refuses a term price without its term_cents as a malformed response', async () => {
+  it.each([
+    ['without its term_cents', { days: 30, cents_per_hour: 130 }, 'term_cents'],
+    ['with days outside int32', { days: 2 ** 31, cents_per_hour: 130, term_cents: 1 }, 'days'],
+  ])('refuses a term price %s as a malformed response', async (_name, term, field) => {
     const http = axios.create({ adapter: async (config) => ({ config, status: 200, statusText: 'OK', headers: {}, data: {
       regions: [{ id: 'region-a', default_model: 'm4', models: [
-        { model, available: 1, price: { cents_per_hour: 130, period_cents: 3120, period_seconds: 86400, currency: 'usd', term_prices: [{ days: 30, cents_per_hour: 130 }] } },
+        { model, available: 1, price: { cents_per_hour: 130, period_cents: 3120, period_seconds: 86400, currency: 'usd', term_prices: [term] } },
       ] }],
     } }) })
     const error = await new MacModelsService(INTERNAL, http).catalog().catch((caught: unknown) => caught)
     expect(error).toBeInstanceOf(BadRequestError)
-    expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining('term_cents') })
+    expect(error).toMatchObject({ statusCode: 400, code: 'BAD_REQUEST', source: 'SDK', message: expect.stringContaining(field) })
   })
 })

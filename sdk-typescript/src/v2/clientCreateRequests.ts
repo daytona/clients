@@ -7,7 +7,7 @@ import type * as api from './gen/api-types.js'
 import type { CreateGpuSandboxOptions, CreateMacosSandboxOptions, CreateSandboxFromSnapshotOptions, CreateSandboxOptions, Resources } from './types.js'
 import { assertLifecycleClassSupport, lifecycleBody } from './http.js'
 import { assertKnownOptions, badRequest } from './options.js'
-import { hasLoneSurrogate } from './pyText.js'
+import { hasLoneSurrogate, isBlank } from './pyText.js'
 import { assertCreateNestedOptions, createEnv, withoutNullOptions, CREATE_KEYS, SNAPSHOT_CREATE_KEYS, MACOS_CREATE_KEYS, GPU_CREATE_KEYS } from './clientOptionKeys.js'
 import { createRegion, rejectV0Target, createWaitSeconds, wireWaitSeconds, createTimeoutSeconds, imageSourceString, linuxCreateArguments, macosCores, resolveIdempotencyKey, snapshotSourceString } from './clientCreateOptions.js'
 import { deprecatedResourcesInput, resourceMib, warnResourcesDeprecated } from './resourceSizing.js'
@@ -135,6 +135,9 @@ export function macosCreateRequest(image: string, options: CreateMacosSandboxOpt
   if (options.model !== undefined && options.reservation !== 'new') {
     throw badRequest('macos create takes model only with reservation: "new"')
   }
+  // The API refuses a blank model as not a Mac model ID; omit it to buy the
+  // cheapest model that fits. (A non-string is refused by the type checks.)
+  if (typeof options.model === 'string' && isBlank(options.model)) throw badRequest('model must not be blank')
   const cores = macosCores(options.resources?.cpu)
   warnResourcesDeprecated(options.resources, true)
   const memoryMib = resourceMib(options.resources, 'memory', 4096)

@@ -544,7 +544,7 @@ id and another image's name is ambiguous: `listBuilds` and `iterBuilds` throw
   throws `BadRequestError` (400) when macOS proxy support is disabled, or
   `ServiceUnavailableError` (503) when the outbound proxy feature is disabled.
   `passthroughDomains` lists entries of `allowDomains` whose HTTPS
-  connections are relayed without TLS termination: HTTP on them is not
+  connections on TCP port 443 are relayed without TLS termination: HTTP on them is not
   inspected and secrets are never substituted on them. Passthrough routes by
   the TLS server name alone, so a destination that shares a TLS endpoint with
   other hosts can be used for domain fronting: treat an entry as an allowance
@@ -1062,8 +1062,11 @@ sandbox's upstream connections; apps that use the macOS system trust store do
 not trust them; `sandbox.caCertificateFingerprints` reads back their
 SHA-256 fingerprints. A reservation ID targets that
 reservation. Acceptance does not guarantee capacity; the sandbox can wait for room
-or time out. Reservations are billed per 24-hour period, or per term when
-bought with `termDays` (1 or 30 days, priced per model in the catalog's
+or time out. Reservations are billed per period, whose length the catalog
+reports (`MacPrice.periodSeconds`, and `MacReservation.periodSeconds`);
+`periods` buys or renews several at once, up to the region's
+`maxReservationPeriods` in the catalog. A reservation can be bought per term
+instead, with `termDays` (1 or 30 days, priced per model in the catalog's
 `MacPrice.termPrices`; automatic renewal adds one term of the same length,
 and `MacReservation.termDays` reports it); without `model`,
 `reservations.create()` reserves the region's default model and never upgrades
