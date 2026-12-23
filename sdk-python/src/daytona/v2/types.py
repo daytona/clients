@@ -707,6 +707,8 @@ class _SandboxInfo:
     lifecycle_policy: Optional[SandboxLifecycle] = None
     forked_from: Optional[str] = None
     reservation_id: Optional[str] = None
+    # macOS only; omitted by the API when empty.
+    ca_certificate_fingerprints: tuple[str, ...] = ()
     user: Optional[str] = None
     error: Optional[str] = None
     ssh_gateway_host: Optional[str] = None

@@ -19,7 +19,7 @@ import type { ImageRef, MacBootMode, SandboxClass, SandboxDto, SandboxHandleJSON
 /** The handle's current observation; only the handle updates this storage. */
 export type SandboxMetadata = {
   -readonly [K in keyof Omit<SandboxHandleJSON, 'sandboxId' | 'memoryMib' | 'memoryMaxMib' | 'diskMib' | 'diskMaxMib'>]: SandboxHandleJSON[K]
-} & { macBootMode: MacBootMode | undefined; sshGatewayHost: string | undefined; sshGatewayPort: number | undefined }
+} & { macBootMode: MacBootMode | undefined; sshGatewayHost: string | undefined; sshGatewayPort: number | undefined; caCertificateFingerprints: readonly string[] | undefined }
 
 export function isSandboxInfo(value: SandboxDto | SandboxInfo): value is SandboxInfo {
   return 'sandboxId' in value
@@ -74,6 +74,7 @@ const SANDBOX: ResponseFields = {
   lifecycle_policy: nested(LIFECYCLE_POLICY, true), forked_from: 'string?', reservation_id: 'string?', toolbox_proxy_url: 'string?',
   created_at: 'timestamp?', updated_at: 'timestamp?', started_at: 'timestamp?', stopped_at: 'timestamp?',
   last_activity_at: 'timestamp?', create_timeout_at: 'timestamp?', ssh_gateway_host: 'string?', ssh_gateway_port: 'int32?',
+  ca_certificate_fingerprints: arrayOf('string', true),
 }
 
 /**
@@ -138,6 +139,8 @@ export function metadataFromSandbox(sandbox: SandboxDto): SandboxMetadata {
     // CLI reads it.
     sshGatewayHost: isBlank(sandbox.ssh_gateway_host ?? '') ? undefined : sandbox.ssh_gateway_host ?? undefined,
     sshGatewayPort: (sandbox.ssh_gateway_port ?? 0) > 0 ? sandbox.ssh_gateway_port ?? undefined : undefined,
+    // Omitted when empty; a batch-wait item that omits it keeps the handle's.
+    caCertificateFingerprints: sandbox.ca_certificate_fingerprints == null ? undefined : Object.freeze([...sandbox.ca_certificate_fingerprints]),
   }
 }
 
@@ -180,6 +183,7 @@ export function metadataFromInfo(info: SandboxInfo): SandboxMetadata {
     // Create and fork handles carry no gateway until a read reports it.
     sshGatewayHost: undefined,
     sshGatewayPort: undefined,
+    caCertificateFingerprints: undefined,
   }
 }
 

@@ -326,6 +326,8 @@ export function createdLifecyclePolicy(id: string, lifecyclePolicy: unknown): Sa
   }
 }
 
+const EMPTY_FINGERPRINTS: readonly string[] = Object.freeze([])
+
 export class Sandbox {
   private readonly sandboxId: string
   /** The sandbox id, fixed for the handle's lifetime (read-only at run time too). */
@@ -478,6 +480,13 @@ export class Sandbox {
    * (`search()`), which omit it; `refreshData()` reads it.
    */
   public get reservationId(): string | undefined { return this.observed.reservationId }
+  /**
+   * macOS only: the lowercase hex SHA-256 fingerprints of the CA certificates
+   * the sandbox was created with (`createMacos({ caCertificates })`), in
+   * request order, as of the handle's last read; empty when it has none or no
+   * read has reported them.
+   */
+  public get caCertificateFingerprints(): readonly string[] { return this.observed.caCertificateFingerprints ?? EMPTY_FINGERPRINTS }
   /** The sandbox-scoped bearer currently used: from create, a caller override, or minting.
    * Undefined until known; never serialized. */
   public get accessToken(): string | undefined { return this.auth.accessToken }

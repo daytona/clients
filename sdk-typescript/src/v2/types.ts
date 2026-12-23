@@ -958,6 +958,8 @@ export interface SandboxDto {
   mac_boot_mode?: string | null
   /** macOS only: the reservation selected for this sandbox. `GET /sandboxes/search` items omit it. */
   reservation_id?: string | null
+  /** macOS only: SHA-256 fingerprints of the sandbox's CA certificates; omitted when empty. */
+  ca_certificate_fingerprints?: readonly string[] | null
   /** Whether writable state survives stop/start and, on Linux, memory survives
    * pause/resume; absent on `GET /sandboxes/batch-wait` items. */
   persistent?: boolean | null

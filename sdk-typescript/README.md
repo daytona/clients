@@ -1053,7 +1053,8 @@ cheapest model that fits. `reservation: 'new'` always buys such a reservation fo
 sandbox (`autoRenew` and `model`, the Mac model to buy instead of the
 cheapest that fits, are accepted only here). `caCertificates` (at most 4
 PEM strings) adds CA certificates that the sandbox's processes and the egress
-proxy trust for TLS. A reservation ID targets that
+proxy trust for TLS; `sandbox.caCertificateFingerprints` reads back their
+SHA-256 fingerprints. A reservation ID targets that
 reservation. Acceptance does not guarantee capacity; the sandbox can wait for room
 or time out. Reservations are billed per 24-hour period; without `model`,
 `reservations.create()` reserves the region's default model and never upgrades

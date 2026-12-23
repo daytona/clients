@@ -13776,6 +13776,25 @@ async def test_create_macos_refuses_an_invalid_size_before_posting(size: dict[st
 
 
 @pytest.mark.anyio
+async def test_ca_certificate_fingerprints_are_read_and_a_batch_item_without_them_keeps_them():
+    client = AsyncDaytona(DaytonaConfig(api_key="key"))
+    fingerprints = ["ab" * 32, "cd" * 32]
+    detail = {**_sandbox_detail_payload("mac", "running", sandbox_class="macos"), "ca_certificate_fingerprints": fingerprints}
+    plain = _sandbox_detail_payload("mac", "running", sandbox_class="macos")
+    client._api = RecordingTransport([detail, plain])  # type: ignore[attr-defined]
+    sandbox = lazy_sandbox(client, "mac")
+    assert sandbox.ca_certificate_fingerprints == ()
+    await sandbox.refresh_data()
+    assert sandbox.ca_certificate_fingerprints == tuple(fingerprints)
+    # A batch-wait item does not carry them: the handle keeps what it read.
+    sandbox._adopt_batch_item({"id": "mac", "status": "stopped", "class": "macos"})
+    assert sandbox.ca_certificate_fingerprints == tuple(fingerprints)
+    # A full read that omits them reports none (the API omits an empty list).
+    await sandbox.refresh_data()
+    assert sandbox.ca_certificate_fingerprints == ()
+
+
+@pytest.mark.anyio
 async def test_sizes_read_exact_gib_and_keep_the_reservation_id_through_refresh_and_serialization():
     client = AsyncDaytona(DaytonaConfig(api_key="key"))
     unclaimed = {

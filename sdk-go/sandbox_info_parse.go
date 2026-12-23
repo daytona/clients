@@ -101,6 +101,11 @@ func sandboxStrings(object jsonObject, result *sandboxObservation) error {
 	if err != nil {
 		return err
 	}
+	// Omitted when empty.
+	result.info.CACertificateFingerprints, err = sandboxStringList(object, "ca_certificate_fingerprints", false)
+	if err != nil {
+		return err
+	}
 	result.info.GPUType = GPUType(gpuType)
 	// A blank host is no host, as an absent one (Python's whitespace set, as
 	// the other SDKs read it). Port 0 is no port, as the CLI reads it.
