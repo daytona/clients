@@ -358,15 +358,14 @@ func WithinBySameFile(path, root string) bool {
 // relativeBySameFile finds root among absolute and its parent directories by file identity, and
 // returns absolute relative to it. absolute itself is not followed if it is a link.
 func relativeBySameFile(absolute, root string) (string, bool) {
-	rootInfo, err := os.Stat(root)
-	if err != nil {
+	if info, err := os.Stat(root); err != nil || !info.IsDir() {
 		return "", false
 	}
-	if info, err := os.Lstat(absolute); err == nil && os.SameFile(info, rootInfo) {
+	if info, err := os.Lstat(absolute); err == nil && info.Mode()&os.ModeSymlink == 0 && sameFile(absolute, root, true) {
 		return ".", true
 	}
 	for dir := filepath.Dir(absolute); ; dir = filepath.Dir(dir) {
-		if info, err := os.Stat(dir); err == nil && os.SameFile(info, rootInfo) {
+		if sameFile(dir, root, true) {
 			relative, err := filepath.Rel(dir, absolute)
 			return relative, err == nil
 		}
@@ -705,8 +704,8 @@ func onDiskRelative(root, relative string) string {
 // listedName returns the name dir lists for its entry name: name itself when it is listed, else
 // the listed entry that is the same file, else name.
 func listedName(dir, name string) string {
-	info, err := os.Lstat(filepath.Join(dir, name))
-	if err != nil || !mayBeAlias(dir, name, info) {
+	path := filepath.Join(dir, name)
+	if _, err := os.Lstat(path); err != nil || !mayBeAlias(dir, name) {
 		return name
 	}
 	entries, err := os.ReadDir(dir)
@@ -725,7 +724,7 @@ func listedName(dir, name string) string {
 			if strings.EqualFold(entry.Name(), name) != sameCase {
 				continue
 			}
-			if other, err := os.Lstat(filepath.Join(dir, entry.Name())); err == nil && os.SameFile(info, other) {
+			if sameFile(path, filepath.Join(dir, entry.Name()), false) {
 				return entry.Name()
 			}
 		}
@@ -737,7 +736,7 @@ func listedName(dir, name string) string {
 // case-insensitive file system, a Windows short name (which holds a "~") or a non-ASCII name that
 // another Unicode form can stand for; an ASCII name whose other case is not the same entry is the
 // listed name.
-func mayBeAlias(dir, name string, info os.FileInfo) bool {
+func mayBeAlias(dir, name string) bool {
 	if runtime.GOOS == "windows" && (strings.HasSuffix(name, ".") || strings.HasSuffix(name, " ")) {
 		// Windows drops a trailing dot or space when it opens a name.
 		return true
@@ -751,8 +750,7 @@ func mayBeAlias(dir, name string, info os.FileInfo) bool {
 	if swapped == name {
 		return false
 	}
-	other, err := os.Lstat(filepath.Join(dir, swapped))
-	return err == nil && os.SameFile(info, other)
+	return sameFile(filepath.Join(dir, name), filepath.Join(dir, swapped), false)
 }
 
 func swapCase(name string) string {
