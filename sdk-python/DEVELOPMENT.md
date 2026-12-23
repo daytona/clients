@@ -362,8 +362,10 @@ Reads in `_wait_for_state`:
   number of its waits: `_slot_cost`). A fenced wake (`wake_version`) is
   read unheld, in the same batches as other unheld waits, and decided by
   its item's wake fields; an item without them (`_carries_wake`: an older
-  server omits `start_pending`, version 0 marks an overlay mismatch) moves it
-  to a slot of its own (`plain_reads`, the key's last member, found through
+  server omits `start_pending`, version 0 marks an overlay mismatch), an
+  answer that omits its sandbox (under `X-Daytona-Cells-Failed` or not) or a
+  failed batch request (transient or not, a 501 included) moves it
+  to a slot of its own (`_read_plainly`: `plain_reads`, the key's last member, found through
   `_plain_slots`), read at once and from then on with an unheld
   `GET /sandboxes/{id}` on the same pacing, events off included; that
   answer is a full read (`full_read`), which the handle takes whole. Events off
@@ -417,6 +419,8 @@ Reads in `_wait_for_state`:
   batch failure is retried next round (again not for the final check), and
   any other fails the round's waiters, marked
   (`mark_batch_request_failure`) so a 404 there is never a missing sandbox.
+  None of these applies to a fenced wake: it moves to plain reads instead
+  (above), whose answer decides, a 404 there included.
 - The macOS post-target read: `start()`, `resume()` and the create and fork waits
   (`_wait_without_raising_for_its_end`) pass
   `read_after_target=self._is_macos`, checked when the report arrives, for

@@ -4062,6 +4062,29 @@ class TestWakeFenceBatchedReads:
         assert detail.call_count == 1
         assert all("wait" not in call.request.url.params for call in [*batched.calls, *detail.calls])
 
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            httpx.Response(200, json={"sandboxes": []}),
+            httpx.Response(200, json={"sandboxes": []}, headers={"X-Daytona-Cells-Failed": "cell-b"}),
+            httpx.Response(501, json={"error": "not implemented"}),
+            httpx.Response(503, json={"error": "unavailable"}),
+            httpx.Response(400, json={"error": "bad request"}),
+        ],
+        ids=["omitted", "omitted-cells-failed", "501", "503", "400"],
+    )
+    async def test_a_failed_or_omitting_batch_falls_back_to_a_plain_read(self, answer: httpx.Response) -> None:
+        fc = FakeConnector()
+        hub = make_hub(fc, enabled=False)
+        with respx.mock:
+            batched = respx.get(f"{_API_URL}/sandboxes/batch-wait").mock(return_value=answer)
+            detail = _timed_out_detail(version=11)
+            with pytest.raises(QueueTimeoutError):
+                await asyncio.wait_for(hub.wait("abc-region-a", _wake_predicate(10), timeout=5), timeout=4)
+        assert batched.call_count == 1
+        assert detail.call_count == 1
+        assert "wait" not in detail.calls[0].request.url.params
+
     async def test_an_unfenced_wait_still_reads_in_batches(self) -> None:
         fc = FakeConnector()
         hub = make_hub(fc)

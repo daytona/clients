@@ -2268,6 +2268,13 @@ class WaitHub:
                     for waiter in members:
                         self._fail_waiter(waiter, error)
                     continue
+                if not slot.key[3]:
+                    # A failed batch-wait decides no fenced wake, transient or
+                    # not: it reads its sandbox plainly from now on, at once.
+                    for waiter in [w for w in members if w.predicate.wake_version is not None]:
+                        waiter.last_error = error
+                        self._read_plainly(waiter)
+                    members = [w for w in members if not w.plain_reads]
                 status = error.status_code
                 # Every 429 from batch-wait is transient (contract
                 # fallback.rule; the route never answers LIMIT_EXCEEDED); a
@@ -2318,6 +2325,13 @@ class WaitHub:
                     self._fail_waiter(waiter, refused[identity])
                     continue
                 detail = found.get(identity)
+                if detail is None and not slot.key[3] and waiter.predicate.wake_version is not None:
+                    # An omitted id decides no fenced wake, whether or not
+                    # some endpoints went unread: its plain read does.
+                    waiter.last_error = _unread_error(waiter.sandbox_id)
+                    self._read_plainly(waiter)
+                    changed = True
+                    continue
                 if detail is None and partial:
                     # Some endpoints went unread: the id is unknown, read
                     # again next round (the final check's one read ends here).
@@ -2342,12 +2356,7 @@ class WaitHub:
                 if not slot.key[3] and _needs_plain_read(waiter, _read_outcome(detail)):
                     # An item without the wake's fields (an older server, or
                     # version 0): the wake is read plainly from now on, at once.
-                    # The final check's one read stays one.
-                    waiter.plain_reads = True
-                    read_once = waiter.read_once
-                    self._stop_reading(waiter)
-                    waiter.read_once = read_once
-                    self._place(waiter, None)
+                    self._read_plainly(waiter)
                     changed = True
                     continue
                 raw = str(detail.get("status") or "")
@@ -2366,6 +2375,16 @@ class WaitHub:
                 quiet_until = answered_at + (spread - 1.0) * slot.interval
             live = {w.sandbox_id for w in slot.waiters}
             slot.statuses = {k: v for k, v in slot.statuses.items() if k in live}
+
+    def _read_plainly(self, waiter: _Waiter) -> None:
+        """Move a fenced wake to unheld plain reads of its sandbox
+        (``plain_reads``), read at once. The final check's one read stays
+        one."""
+        waiter.plain_reads = True
+        read_once = waiter.read_once
+        self._stop_reading(waiter)
+        waiter.read_once = read_once
+        self._place(waiter, None)
 
     @staticmethod
     def _answered(slot: _BatchSlot, waiters: List[_Waiter]) -> List[_Waiter]:

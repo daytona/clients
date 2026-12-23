@@ -1107,6 +1107,37 @@ async def test_a_batch_item_without_start_pending_is_followed_by_a_plain_read() 
     assert [spec.path for spec in _gets(api)] == ["/sandboxes/batch-wait", "/sandboxes/sbx"]
 
 
+@pytest.mark.parametrize("verb", ["start", "resume", "restart"])
+@pytest.mark.parametrize("batch", ["omitted", "501"])
+async def test_a_failed_or_omitting_batch_wait_is_followed_by_a_plain_read(verb: str, batch: str) -> None:
+    # Given a fenced wake (events off) whose batch-wait omits the sandbox or
+    # is not served, and a plain read that says the start timed out.
+    hub = _events_off_hub()
+
+    class BatchlessApi(_Api):
+        async def send(self, spec: RequestSpec) -> object:
+            if spec.path == "/sandboxes/batch-wait":
+                self.specs.append(spec)
+                if batch == "501":
+                    raise create_error("not implemented", 501, "NOT_IMPLEMENTED", "API")
+                return {"sandboxes": []}
+            return await super().send(spec)
+
+    api = BatchlessApi(
+        {"id": "sbx", "status": "stopping" if verb == "restart" else "assigned", "version": 10},
+        reads=[_detail("stopped", version=11, start_pending=False, last_error="QUEUE_TIMEOUT")],
+    )
+    state = {"start": "stopped", "resume": "paused", "restart": "started"}[verb]
+    try:
+        # Then the plain read decides the wake.
+        with pytest.raises(QueueTimeoutError):
+            await getattr(_sandbox(api, hub, state=state), verb)(timeout=30)
+    finally:
+        await hub._close_hub()
+
+    assert [spec.path for spec in _gets(api)] == ["/sandboxes/batch-wait", "/sandboxes/sbx"]
+
+
 class _SharedApi(_Api):
     """One reader for many sandboxes: each GET of a sandbox answers that
     sandbox's next scripted read (the last one repeats)."""
