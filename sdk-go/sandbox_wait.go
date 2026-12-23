@@ -194,7 +194,8 @@ func (w *sandboxWait) poll(ctx context.Context, retry *waitReadRetry) error {
 		if decided, outcomeErr := w.readOutcome(outcome); decided {
 			return outcomeErr
 		}
-		if err = w.pause(ctx, w.spacing.observe(observedState(outcome), time.Since(started))); err != nil {
+		pause := w.spacing.observeRead(observedState(outcome), w.wakeQueued(outcome), time.Since(started))
+		if err = w.pause(ctx, pause); err != nil {
 			return retry.finish(err)
 		}
 	}

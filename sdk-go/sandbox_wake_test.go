@@ -173,6 +173,48 @@ func TestWake_whenTheBudgetRunsOutWhilePending_saysItIsStillWaiting(t *testing.T
 	}
 }
 
+func TestWake_whileTheWakeIsPending_readsItOneThenTwoSecondsApart(t *testing.T) {
+	for _, wake := range wakeActions() {
+		t.Run(wake.action, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				// Given a fenced wake read pending four times, then running.
+				var mu sync.Mutex
+				var reads []time.Time
+				pending := wakeDetail(wake.rest, 5, map[string]any{"start_pending": true})
+				sandbox := virtualWaitSandbox(t, func(w http.ResponseWriter, r *http.Request) {
+					if r.Method == http.MethodPost {
+						w.Header().Set("Content-Type", "application/json")
+						w.WriteHeader(http.StatusAccepted)
+						assert.NoError(t, json.NewEncoder(w).Encode(fencedAccept(wake.rest)))
+						return
+					}
+					mu.Lock()
+					reads = append(reads, time.Now())
+					count := len(reads)
+					mu.Unlock()
+					if count > 4 {
+						writeJSON(t, w, wakeDetail("running", 6, map[string]any{"start_pending": false}))
+						return
+					}
+					writeJSON(t, w, pending)
+				})
+				// When
+				err := wake.call(sandbox, t.Context(), &LifecycleWaitOptions{Timeout: time.Minute})
+				// Then the pending reads are spaced 1 s, then 2 s.
+				require.NoError(t, err)
+				mu.Lock()
+				defer mu.Unlock()
+				require.Len(t, reads, 5)
+				var gaps []time.Duration
+				for i := 1; i < len(reads); i++ {
+					gaps = append(gaps, reads[i].Sub(reads[i-1]))
+				}
+				require.Equal(t, []time.Duration{time.Second, 2 * time.Second, 2 * time.Second, 2 * time.Second}, gaps)
+			})
+		})
+	}
+}
+
 // readTimeout is a read that timed out on the client.
 type readTimeout struct{}
 

@@ -1057,7 +1057,7 @@ func (o *waitObserver) readAfterTarget(ctx context.Context) (bool, error) {
 	case slices.Contains(w.terminal, fresh.State) && irreversibleState(fresh.State):
 		return true, w.terminalError(fresh)
 	}
-	w.spacing.observe(observedState(fresh), time.Since(started))
+	w.spacing.observeRead(observedState(fresh), w.wakeQueued(fresh), time.Since(started))
 	w.lastRead = started
 	return true, w.poll(ctx, o.retry)
 }

@@ -117,6 +117,12 @@ func (w *sandboxWait) wakeVerdict(outcome stateObservation) wakeVerdict {
 	}
 }
 
+// wakeQueued reports whether a read shows this wait's wake still pending in
+// the queue, for the read's spacing (pollSpacing).
+func (w *sandboxWait) wakeQueued(outcome stateObservation) bool {
+	return w.wakeVerdict(outcome) == wakePending
+}
+
 // wakeError is the error of a settled wake: *QueueTimeoutError when no
 // capacity took it in time, else *SandboxTerminalStateError with the
 // sandbox's error text.

@@ -44,6 +44,9 @@ const (
 	waitReadSlack   = 5 * time.Second
 	waitMinInterval = 200 * time.Millisecond
 	waitMaxInterval = 2 * time.Second
+	// waitPendingInterval is the first spacing of a wake pending in the
+	// queue (pollSpacing).
+	waitPendingInterval = time.Second
 	// waitFinalCheck is the most of a wait's budget left when it subscribes
 	// again (contract client_rules.final_check).
 	waitFinalCheck = 15 * time.Second
@@ -58,10 +61,15 @@ const (
 // instead of one per waitMinInterval, however long each read takes, and the
 // read after a change still follows within waitMinInterval. The zero value is
 // ready to use.
+//
+// A read that shows a fenced wake still pending in the queue is spaced
+// waitPendingInterval after the first such read, then waitMaxInterval: the
+// queue is waiting for capacity, which frees up on no faster scale.
 type pollSpacing struct {
 	interval time.Duration
 	last     string
 	seen     bool
+	pending  bool
 }
 
 // current is the spacing due after the latest read.
@@ -75,12 +83,22 @@ func (p *pollSpacing) current() time.Duration {
 // observe records a read that answered state after elapsed and returns the
 // pause due before the next read (zero when none is).
 func (p *pollSpacing) observe(state string, elapsed time.Duration) time.Duration {
-	if p.seen && state == p.last {
+	return p.observeRead(state, false, elapsed)
+}
+
+// observeRead is observe for a read that may show a wake still pending.
+func (p *pollSpacing) observeRead(state string, pending bool, elapsed time.Duration) time.Duration {
+	switch {
+	case pending && p.pending:
+		p.interval = waitMaxInterval
+	case pending:
+		p.interval = waitPendingInterval
+	case p.seen && !p.pending && state == p.last:
 		p.interval = min(p.current()*2, waitMaxInterval)
-	} else {
+	default:
 		p.interval = waitMinInterval
 	}
-	p.last, p.seen = state, true
+	p.last, p.seen, p.pending = state, true, pending
 	return max(0, p.interval-elapsed)
 }
 
