@@ -1412,6 +1412,7 @@ class AsyncSandbox:
         read_after_target: Callable[[], bool] = lambda: False,
         confirm_held: bool = False,
         wake_version: Optional[int] = None,
+        versioned_states: Sequence[SandboxState] = (),
     ) -> None:
         """Wait until the sandbox reaches one of ``states`` (the engine behind :meth:`wait`).
 
@@ -1465,7 +1466,8 @@ class AsyncSandbox:
         its version) fences the wait: older observations are ignored, a
         resting sandbox with a pending start keeps it going, and one whose
         start is no longer pending ends it, with :class:`QueueTimeoutError`
-        when no runner took it in time. Its reads are never held for the
+        when no runner took it in time; a state in ``versioned_states`` counts
+        only at a known version (at or above the fence). Its reads are never held for the
         target: a resume that timed out rests ``paused``, which a read held
         for ``running`` does not answer, and each held read would keep a
         pooled connection for up to a 30-second slice.
@@ -1475,6 +1477,7 @@ class AsyncSandbox:
 
         deadline = _wait_deadline(timeout)
         target_states = frozenset(states)
+        versioned = frozenset(versioned_states)
         terminal_state_set = frozenset(terminal_states)
         # One target is held with `wait=`; `creating` has no single wire status to hold.
         wait_target = (
@@ -1490,12 +1493,20 @@ class AsyncSandbox:
             # the sandbox itself. With the events stream off the hub still
             # reads a fenced wake, with paced unheld plain reads.
             await self._poll_for_state(
-                target_states, effective_terminal, wait_target, deadline, wake_version=wake_version
+                target_states,
+                effective_terminal,
+                wait_target,
+                deadline,
+                wake_version=wake_version,
+                versioned_states=versioned,
             )
             return
 
         predicate = _TargetPredicate(
-            states=target_states, terminal_states=effective_terminal, wake_version=wake_version
+            states=target_states,
+            terminal_states=effective_terminal,
+            wake_version=wake_version,
+            versioned_states=versioned,
         )
         # The state, wire status and reason of the latest full read the hub
         # delivered, whose reason a terminal report without one may name.
@@ -1644,6 +1655,7 @@ class AsyncSandbox:
                 last_read_start=read_started,
                 spacing=spacing,
                 wake_version=wake_version,
+                versioned_states=versioned,
             )
         except ClientClosedError:
             raise
@@ -1682,6 +1694,7 @@ class AsyncSandbox:
         retry: Optional[ReadRetry] = None,
         spacing: Optional[PollSpacing] = None,
         wake_version: Optional[int] = None,
+        versioned_states: frozenset[SandboxState] = frozenset(),
     ) -> None:
         """The polling half of :meth:`_wait_for_state`: long-poll reads until a target or terminal state.
 
@@ -1706,7 +1719,10 @@ class AsyncSandbox:
             if pause > 0 and (deadline is None or deadline - _clock.monotonic() > pause):
                 await asyncio.sleep(pause)
         predicate = _TargetPredicate(
-            states=target_states, terminal_states=effective_terminal, wake_version=wake_version
+            states=target_states,
+            terminal_states=effective_terminal,
+            wake_version=wake_version,
+            versioned_states=versioned_states,
         )
         fresh = False
         # A failed read is retried no sooner than the spacing after it began.
@@ -2173,12 +2189,19 @@ class AsyncSandbox:
         # once the snapshot answering a fresh subscribe shows it; a frame
         # received since needs no confirmation.
         # With the version fence the ``started`` before the restart is ignored,
-        # so the first step may end on the restarted one.
+        # so the first step may end on the restarted one: a ``started`` with no
+        # version cannot be placed after the restart, and does not count.
         first: Sequence[SandboxState] = (
             _RESTART_LEFT_STARTED_STATES if fence is None else (*_RESTART_LEFT_STARTED_STATES, "started")
         )
         try:
-            await self._wait_for_state(first, timeout=remaining(), confirm_held=True, wake_version=fence)
+            await self._wait_for_state(
+                first,
+                timeout=remaining(),
+                confirm_held=True,
+                wake_version=fence,
+                versioned_states=("started",),
+            )
             if self.state in ("stopping", "stopped"):
                 await self._wait_for_state(
                     _RESTART_START_STATES, timeout=remaining(), confirm_held=True, wake_version=fence

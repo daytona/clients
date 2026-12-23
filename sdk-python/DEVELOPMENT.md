@@ -411,7 +411,11 @@ it. With batched reads, the server holds a loose `wait=paused` on `started`,
 and `wait=running` on `paused`, for the whole slice, so such a failure is
 reported up to one 30-second slice later; a loose `wait=running` answers
 `stopped` at once, so a lagging `stopped` row can still fail a resume or a
-restart's last step (an accepted residual risk). `start()` has no such
+restart's last step (an accepted residual risk). With the version fence,
+a restart's first step also ends on `started`, but only on one at a known
+version at or above the fence (`_TargetPredicate.versioned_states`): a
+`started` without a version may be the one before the restart, and the wait
+keeps going. `start()` has no such
 state: it sends its one request and waits for `started` with the default
 terminal states, so a sandbox that stays `stopped` or `paused` runs the
 budget out. Create uses whole-second `wait_seconds`;

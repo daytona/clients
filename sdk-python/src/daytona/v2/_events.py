@@ -442,13 +442,16 @@ class _TargetPredicate:
     ``wake_version`` (a start, resume or restart the server answered with its
     ``version``) fences the wait: an observation older than it is ignored, a
     resting sandbox whose start is still pending keeps the wait going, and one
-    whose start is no longer pending ends it (:func:`_evaluate`).
+    whose start is no longer pending ends it (:func:`_evaluate`). Under the
+    fence, a state in ``versioned_states`` counts only at a known version: a
+    restart's first step, whose ``started`` may be the one before the restart.
     """
 
     states: FrozenSet[SandboxState]
     terminal_states: FrozenSet[SandboxState]
     kind: Literal["target"] = "target"
     wake_version: Optional[int] = None
+    versioned_states: FrozenSet[SandboxState] = frozenset()
 
 
 _Predicate = _TargetPredicate
@@ -470,7 +473,9 @@ def _evaluate(predicate: _Predicate, outcome: Union[WaitOutcome, SandboxState], 
     older than the wake (a read or frame from before the server accepted it).
     A resting sandbox (``stopped``/``paused``) that says its start is pending
     keeps the wait going (a macOS cold start waits ``stopped``); one that says
-    it is not pending any more is the end of the wake: a terminal state.
+    it is not pending any more is the end of the wake: a terminal state. A
+    state in ``predicate.versioned_states`` without a version is kept: it
+    cannot be placed after the wake.
     """
     if isinstance(outcome, str):
         outcome = WaitOutcome(outcome, "")
@@ -478,6 +483,8 @@ def _evaluate(predicate: _Predicate, outcome: Union[WaitOutcome, SandboxState], 
     wake = predicate.wake_version
     if wake is not None:
         if outcome.version is not None and outcome.version < wake:
+            return "keep"
+        if outcome.version is None and state in predicate.versioned_states:
             return "keep"
         if outcome.raw_state in _WAKE_RESTING and outcome.start_pending is not None:
             return "keep" if outcome.start_pending else "reject"

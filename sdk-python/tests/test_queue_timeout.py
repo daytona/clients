@@ -282,6 +282,45 @@ async def test_a_restart_ignores_the_running_before_it() -> None:
     assert hub.predicates[0].wake_version == 20
 
 
+async def test_a_restart_ignores_a_running_without_a_version() -> None:
+    # A running with no version cannot be placed after the restart: it may be
+    # the one before it.
+    api = _Api({"id": "sbx", "status": "stopping", "version": 20, "start_pending": True})
+    hub = _ScriptedHub(
+        WaitOutcome("started", "running"),
+        _frame("stopped", 22, start_pending=True),
+        _frame("running", 23),
+    )
+    sandbox = _sandbox(api, hub, state="started")
+
+    await sandbox.restart(timeout=30)
+
+    assert sandbox.state == "started"
+    assert sandbox._info.version == 23
+    assert hub.predicates[0].versioned_states == frozenset({"started"})
+
+
+def test_a_versioned_state_counts_only_at_a_known_version_under_the_fence() -> None:
+    first = _TargetPredicate(
+        states=frozenset({"stopping", "stopped", "started"}),
+        terminal_states=frozenset({"error"}),
+        wake_version=20,
+        versioned_states=frozenset({"started"}),
+    )
+    unfenced = _TargetPredicate(
+        states=frozenset({"started"}),
+        terminal_states=frozenset({"error"}),
+        versioned_states=frozenset({"started"}),
+    )
+
+    assert _evaluate(first, WaitOutcome("started", "running"), "sbx") == "keep"
+    assert _evaluate(first, "started", "sbx") == "keep"
+    assert _evaluate(first, _frame("running", 19), "sbx") == "keep"
+    assert _evaluate(first, _frame("running", 20), "sbx") == "resolve"
+    assert _evaluate(first, WaitOutcome("stopping", "stopping"), "sbx") == "resolve"
+    assert _evaluate(unfenced, WaitOutcome("started", "running"), "sbx") == "resolve"
+
+
 async def test_a_restart_whose_start_timed_out_raises_queue_timeout() -> None:
     api = _Api({"id": "sbx", "status": "stopping", "version": 20, "start_pending": True})
     hub = _ScriptedHub(_frame("running", 19), _frame("stopped", 25, cause="start_timed_out", **_TIMED_OUT))
