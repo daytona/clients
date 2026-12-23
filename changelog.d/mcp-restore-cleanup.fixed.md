@@ -6,5 +6,5 @@ they keep the call's time limit, and the delete has a time limit of its own.
 When the restore's answer is lost (a cancelled call, a connection failure, a
 408 or a 5xx other than 503), the tool sends the restore again with the same
 idempotency key, which returns the sandbox the first request may have
-restored, and checks it as usual; a refusal of that repeat is reported as it
-is, and any other failure says to find and delete the sandbox.
+restored, and checks it as usual; if the repeat fails too, the result says to
+find and delete the sandbox.

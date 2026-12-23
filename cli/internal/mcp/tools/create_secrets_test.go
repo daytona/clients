@@ -366,9 +366,9 @@ func TestRestoreWhoseOutcomeStaysUnknownReportsTheCleanup(t *testing.T) {
 	require.Len(t, api.posts, 2)
 }
 
-func TestRestoreWhoseRepeatIsRefusedReportsTheRefusal(t *testing.T) {
-	// Given: the first answer is lost, and the repeat under the same key is
-	// refused, so no sandbox was restored.
+func TestRestoreWhoseRepeatIsRefusedStillReportsTheCleanup(t *testing.T) {
+	// Given: the first answer is lost, and the repeat is refused, which can
+	// happen before the platform looks the key up.
 	api := &restoreAPI{restore: func(w http.ResponseWriter, attempt int) bool {
 		if attempt == 1 {
 			w.WriteHeader(http.StatusBadGateway)
@@ -381,9 +381,10 @@ func TestRestoreWhoseRepeatIsRefusedReportsTheRefusal(t *testing.T) {
 	}}
 	// When
 	result, _ := api.create(t)
-	// Then: the refusal is reported, not a cleanup to do.
+	// Then: the first request may still have restored a sandbox.
 	require.True(t, result.IsError)
-	require.Equal(t, "SERVICE_UNAVAILABLE", result.Meta["com.daytona/error_code"])
+	require.Equal(t, "SECRET_CLEANUP_FAILED", result.Meta["com.daytona/error_code"])
+	require.Contains(t, sandboxText(result), "try later")
 	require.Len(t, api.posts, 2)
 	require.Zero(t, api.deletes)
 }

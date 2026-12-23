@@ -124,18 +124,14 @@ func (r *Runtime) create(ctx context.Context, _ *mcp.CallToolRequest, in createI
 	if err != nil && in.Snapshot != nil && !r.APIWrites && sent.Load() && outcomeUnread(err) && !apiStatus(err, http.StatusServiceUnavailable) {
 		// The restore may have taken effect, and its secrets still need the
 		// check. Sending it again with the same key returns that sandbox.
-		replayErr := r.replayRestore(ctx, send, wait)
-		switch {
-		case replayErr == nil:
-			err = nil
-		case !outcomeUnread(replayErr) || apiStatus(replayErr, http.StatusServiceUnavailable):
-			// Under the same key a refusal means no sandbox was restored.
-			return failure[SandboxSummary](replayErr)
-		default:
+		// Any failure of the repeat, a refusal included, may come before the
+		// key is looked up, so it does not show that nothing was restored.
+		if replayErr := r.replayRestore(ctx, send, wait); replayErr != nil {
 			return failure[SandboxSummary](&ToolError{Code: "SECRET_CLEANUP_FAILED", Message: fmt.Sprintf(
 				"a sandbox may have been restored from snapshot %s with secrets that could not be checked; call sandbox_list and delete it now. Restore: %v. Check: %v",
 				*in.Snapshot, err, replayErr)})
 		}
+		err = nil
 	}
 	if err != nil {
 		if in.Image != nil && !registryImage && errors.As(err, &ae) && ae.Code == "IMAGE_NOT_FOUND" {
