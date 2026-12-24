@@ -1,3 +1,0 @@
-property SandboxIdentityAwsSessionTags.transitive_tag_keys
-property SandboxIdentityBinding.aws_session_tags
-property SandboxIdentityFetch.aws_session_tags

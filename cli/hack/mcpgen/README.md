@@ -47,6 +47,7 @@ Reviewed keeps in the current contract:
 | `SandboxCreateOperation.access_token_expires_at` | Expiration timestamp only. |
 | `SandboxSecrets.secrets`, `SecretPage.secrets`, `SecretSearchPage.secrets`, `V0SandboxImport.secret_env_vars`, `OutboundProxy.credentials_secret` | Secret names, metadata or environment-variable names; never values. |
 | `SandboxIdentity.identity_tokens` | Identity token bindings: environment-variable name, header and prefix, audience, allowed domains, algorithm, claim labels and lifetime; never a minted token. |
+| `SandboxIdentityBinding.aws_session_tags`, `SandboxIdentityFetch.aws_session_tags`, `SandboxIdentityAwsSessionTags.transitive_tag_keys` | AWS session tag settings: claim label names; never a minted token or an AWS credential. |
 | `V0MigrationSummary.api_keys` | Count of keys, not key material. |
 
 `SandboxCreateOperation.access_token` is redacted. `BuildLogsUrl.url` is

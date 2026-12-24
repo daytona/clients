@@ -3462,7 +3462,7 @@
         }
       ],
       "responses": {
-        "200": "a4ee58a37696c888",
+        "200": "5dd32a3e68c6dacd",
         "400": "a86fe1c6be5c39fb",
         "401": "a86fe1c6be5c39fb",
         "403": "a86fe1c6be5c39fb",
@@ -5846,7 +5846,7 @@
       },
       "request_body_required": true,
       "responses": {
-        "202": "a4ee58a37696c888",
+        "202": "5dd32a3e68c6dacd",
         "400": "a86fe1c6be5c39fb",
         "401": "a86fe1c6be5c39fb",
         "403": "a86fe1c6be5c39fb",
@@ -9103,6 +9103,228 @@
         "regions"
       ]
     },
+    "5dd32a3e68c6dacd": {
+      "type": "object",
+      "description": "A sandbox's identity bindings and fetch endpoint: the complete desired\nconfiguration and how far the sandbox has applied it.",
+      "properties": {
+        "applied_revision": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Revision the sandbox has applied, or null before the first one.",
+          "nullable": true
+        },
+        "desired_revision": {
+          "type": "integer",
+          "format": "int64",
+          "description": "Revision of the desired state, shared with the sandbox secrets."
+        },
+        "error": {
+          "type": "string",
+          "description": "Failure detail when the desired state could not be applied.",
+          "nullable": true
+        },
+        "fetch": {
+          "description": "The sandbox's identity token fetch endpoint, with defaults filled, or\nnull when it has none.",
+          "one_of": [
+            {
+              "type": "null"
+            },
+            {
+              "type": "object",
+              "description": "The identity token fetch endpoint: the sandbox fetches a short-lived\nidentity token for one of `audiences` from `http://169.254.255.1:15082`\n(`PUT /v1/identity/session` for a session token, then\n`GET /v1/identity/token?audience=\u003caudience\u003e` with it in\n`Daytona-Metadata-Token`).",
+              "properties": {
+                "audiences": {
+                  "type": "array",
+                  "description": "The audiences the sandbox may fetch a token for: 1 to 5, each listed\nonce.",
+                  "items": {
+                    "type": "object",
+                    "description": "One audience of the fetch endpoint and the algorithm its tokens are\nsigned with.",
+                    "properties": {
+                      "alg": {
+                        "type": "string",
+                        "description": "The token's signing algorithm.",
+                        "enum": [
+                          "ES256",
+                          "ML-DSA-65"
+                        ],
+                        "open_enum": true
+                      },
+                      "audience": {
+                        "type": "string",
+                        "description": "The token's audience (`aud`): 1 to 512 bytes, no control characters,\nnot starting with `daytona:`.",
+                        "min_length": 1,
+                        "max_length": 512
+                      }
+                    },
+                    "required": [
+                      "audience"
+                    ]
+                  },
+                  "min_items": 1,
+                  "max_items": 5
+                },
+                "aws_session_tags": {
+                  "description": "AWS session tags from the ES256 tokens' `labels` claim. Omit it for\nnone. Refused when no audience is ES256.",
+                  "one_of": [
+                    {
+                      "type": "null"
+                    },
+                    {
+                      "type": "object",
+                      "description": "AWS STS session tags in the `https://aws.amazon.com/tags` claim, which\n`AssumeRoleWithWebIdentity` turns into the session's principal tags. Each\nlabel of the token's `labels` claim is a tag when its value is letters,\nnumbers and spaces of any script and `_ . : / = + - @` (STS's tag value\npattern) and does not start with `aws:`; other labels are left out of\nthe tags. Every key in `claim_labels` must be a session tag key: 1 to 128\nASCII letters, digits, spaces and `_ . : / = + - @`, not starting with\n`aws:`, and no two keys differing only in case. The role's trust policy\nmust allow `sts:TagSession`, or STS refuses every token that carries\ntags. Applies to ES256 tokens; AWS STS does not verify ML-DSA-65.",
+                      "properties": {
+                        "transitive_tag_keys": {
+                          "type": "array",
+                          "description": "Keys from `claim_labels` whose tags pass on when the session assumes\nanother role (`transitive_tag_keys`). No token is issued while one of\nthese labels is missing or is not a tag value: in a role chain AWS\nlets the caller set any tag key not passed on, so the sandbox's\nsource answers an error instead.",
+                          "items": {
+                            "type": "string"
+                          },
+                          "max_items": 5
+                        }
+                      }
+                    }
+                  ]
+                },
+                "claim_labels": {
+                  "type": "array",
+                  "description": "Up to 5 sandbox label keys whose current values the tokens carry in\ntheir `labels` claim.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "max_items": 5
+                },
+                "expiration_seconds": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "The tokens' lifetime in seconds, 60 to 900.",
+                  "minimum": 60,
+                  "maximum": 900,
+                  "default": 300
+                },
+                "hop_limit": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "How many routing hops inside the sandbox a session response may\ntravel, 1 to 64, as AWS IMDSv2's hop limit. 1 stops a caller whose\ntraffic the sandbox's kernel forwards, such as a container on a\nDocker bridge; 2 lets it through. A container whose network a\nuserspace process in the sandbox proxies (rootless Docker, Podman) is\nnot stopped.",
+                  "minimum": 1,
+                  "maximum": 64,
+                  "default": 1
+                },
+                "sub_template": {
+                  "type": "string",
+                  "description": "A template for the tokens' `sub`, which is otherwise\n`org:\u003corg_id\u003e:project:\u003cproject_id\u003e:sandbox:\u003csandbox_id\u003e`. At most 256\nbytes, starting with `org:{org_id}:project:{project_id}:`, printable\nASCII outside its placeholders `{org_id}`, `{project_id}`,\n`{sandbox_id}` and `{labels.\u003ckey\u003e}` (a key in `claim_labels`), each\nused at most once. `sandbox:` may follow the start only as\n`sandbox:{sandbox_id}`, and no label may follow it where its value could\nspell `sandbox:`. A label the `labels` claim leaves out, or whose value\nhas control characters, is empty. Refused when its text and the two\nids alone render more than 255 characters, the longest `sub` AWS STS\ndocuments; `{sandbox_id}` and label values can still take a `sub`\npast 255, which STS may refuse. Applies to ES256 tokens; an ML-DSA-65\ntoken keeps the default `sub`. Refused when no audience is ES256.",
+                  "nullable": true,
+                  "min_length": 1,
+                  "max_length": 256
+                }
+              },
+              "required": [
+                "audiences"
+              ]
+            }
+          ]
+        },
+        "identity_tokens": {
+          "type": "array",
+          "description": "The sandbox's identity token bindings, with defaults filled.",
+          "items": {
+            "type": "object",
+            "description": "An identity token binding as the sandbox holds it.",
+            "properties": {
+              "alg": {
+                "type": "string",
+                "description": "The token's signing algorithm.",
+                "enum": [
+                  "ES256",
+                  "ML-DSA-65"
+                ],
+                "open_enum": true
+              },
+              "allowed_domains": {
+                "type": "array",
+                "description": "The hosts the token may be sent to.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "audience": {
+                "type": "string",
+                "description": "The token's audience (`aud`)."
+              },
+              "aws_session_tags": {
+                "description": "The AWS session tags the token carries, or null for none.",
+                "one_of": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "type": "object",
+                    "description": "AWS STS session tags in the `https://aws.amazon.com/tags` claim, which\n`AssumeRoleWithWebIdentity` turns into the session's principal tags. Each\nlabel of the token's `labels` claim is a tag when its value is letters,\nnumbers and spaces of any script and `_ . : / = + - @` (STS's tag value\npattern) and does not start with `aws:`; other labels are left out of\nthe tags. Every key in `claim_labels` must be a session tag key: 1 to 128\nASCII letters, digits, spaces and `_ . : / = + - @`, not starting with\n`aws:`, and no two keys differing only in case. The role's trust policy\nmust allow `sts:TagSession`, or STS refuses every token that carries\ntags. Applies to ES256 tokens; AWS STS does not verify ML-DSA-65.",
+                    "properties": {
+                      "transitive_tag_keys": {
+                        "type": "array",
+                        "description": "Keys from `claim_labels` whose tags pass on when the session assumes\nanother role (`transitive_tag_keys`). No token is issued while one of\nthese labels is missing or is not a tag value: in a role chain AWS\nlets the caller set any tag key not passed on, so the sandbox's\nsource answers an error instead.",
+                        "items": {
+                          "type": "string"
+                        },
+                        "max_items": 5
+                      }
+                    }
+                  }
+                ]
+              },
+              "claim_labels": {
+                "type": "array",
+                "description": "The sandbox label keys the token carries in its `labels` claim.",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "expiration_seconds": {
+                "type": "integer",
+                "format": "int64",
+                "description": "The token's lifetime in seconds."
+              },
+              "header": {
+                "type": "string",
+                "description": "The request header the token is also sent in, or null.",
+                "nullable": true
+              },
+              "name": {
+                "type": "string",
+                "description": "The guest environment variable that holds the placeholder."
+              },
+              "prefix": {
+                "type": "string",
+                "description": "The text sent before the token in `header`, or null.",
+                "nullable": true
+              },
+              "sub_template": {
+                "type": "string",
+                "description": "The template of the token's `sub`, or null for the default `sub`.",
+                "nullable": true
+              }
+            },
+            "required": [
+              "name",
+              "audience",
+              "allowed_domains",
+              "expiration_seconds",
+              "claim_labels",
+              "alg"
+            ]
+          }
+        },
+        "status": {
+          "type": "string",
+          "description": "Application status: `pending`, `applied` or `failed`; null before the\nfirst change.",
+          "nullable": true
+        }
+      },
+      "required": [
+        "identity_tokens",
+        "desired_revision"
+      ]
+    },
     "6b33f15c17e10051": {
       "type": "object",
       "description": "Lifecycle update response for `PATCH /sandboxes/{id}/lifecycle-policy` and `POST /sandboxes/{id}/reset-idle-timer`.",
@@ -10607,232 +10829,6 @@
         "secrets",
         "total",
         "total_relation"
-      ]
-    },
-    "a4ee58a37696c888": {
-      "type": "object",
-      "description": "A sandbox's identity bindings and fetch endpoint: the complete desired\nconfiguration and how far the sandbox has applied it.",
-      "properties": {
-        "applied_revision": {
-          "type": "integer",
-          "format": "int64",
-          "description": "Revision the sandbox has applied, or null before the first one.",
-          "nullable": true
-        },
-        "desired_revision": {
-          "type": "integer",
-          "format": "int64",
-          "description": "Revision of the desired state, shared with the sandbox secrets."
-        },
-        "error": {
-          "type": "string",
-          "description": "Failure detail when the desired state could not be applied.",
-          "nullable": true
-        },
-        "fetch": {
-          "description": "The sandbox's identity token fetch endpoint, with defaults filled, or\nnull when it has none.",
-          "one_of": [
-            {
-              "type": "null"
-            },
-            {
-              "type": "object",
-              "description": "The identity token fetch endpoint: the sandbox fetches a short-lived\nidentity token for one of `audiences` from `http://169.254.255.1:15082`\n(`PUT /v1/identity/session` for a session token, then\n`GET /v1/identity/token?audience=\u003caudience\u003e` with it in\n`Daytona-Metadata-Token`).",
-              "properties": {
-                "audiences": {
-                  "type": "array",
-                  "description": "The audiences the sandbox may fetch a token for: 1 to 5, each listed\nonce.",
-                  "items": {
-                    "type": "object",
-                    "description": "One audience of the fetch endpoint and the algorithm its tokens are\nsigned with.",
-                    "properties": {
-                      "alg": {
-                        "type": "string",
-                        "description": "The token's signing algorithm.",
-                        "enum": [
-                          "ES256",
-                          "ML-DSA-65"
-                        ],
-                        "open_enum": true
-                      },
-                      "audience": {
-                        "type": "string",
-                        "description": "The token's audience (`aud`): 1 to 512 bytes, no control characters,\nnot starting with `daytona:`.",
-                        "min_length": 1,
-                        "max_length": 512
-                      }
-                    },
-                    "required": [
-                      "audience"
-                    ]
-                  },
-                  "min_items": 1,
-                  "max_items": 5
-                },
-                "aws_session_tags": {
-                  "description": "AWS session tags from the ES256 tokens' `labels` claim. Omit it for\nnone. Refused when no audience is ES256.",
-                  "one_of": [
-                    {
-                      "type": "null"
-                    },
-                    {
-                      "type": "object",
-                      "description": "AWS STS session tags in the `https://aws.amazon.com/tags` claim, which\n`AssumeRoleWithWebIdentity` turns into the session's principal tags. Each\nlabel of the token's `labels` claim is a tag when its value is letters,\nnumbers and spaces of any script and `_ . : / = + - @` (STS's tag value\npattern) and does not start with `aws:`; other labels are left out of\nthe tags. Every key in `claim_labels` must be a session tag key: 1 to 128\nASCII letters, digits, spaces and `_ . : / = + - @`, not starting with\n`aws:`, and no two keys differing only in case. The role's trust policy\nmust allow `sts:TagSession`, or STS refuses every token that carries\ntags. Applies to ES256 tokens; AWS STS does not verify ML-DSA-65.",
-                      "properties": {
-                        "transitive_tag_keys": {
-                          "type": "array",
-                          "description": "Keys from `claim_labels` whose tags pass on when the session assumes\nanother role (`transitive_tag_keys`). No token is issued while one of\nthese labels is missing or is not a tag value: in a role chain AWS\nlets the caller set any tag key not passed on, so the sandbox's\nsource answers an error instead.",
-                          "items": {
-                            "type": "string"
-                          },
-                          "redact": true,
-                          "max_items": 5
-                        }
-                      }
-                    }
-                  ],
-                  "redact": true
-                },
-                "claim_labels": {
-                  "type": "array",
-                  "description": "Up to 5 sandbox label keys whose current values the tokens carry in\ntheir `labels` claim.",
-                  "items": {
-                    "type": "string"
-                  },
-                  "max_items": 5
-                },
-                "expiration_seconds": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "The tokens' lifetime in seconds, 60 to 900.",
-                  "minimum": 60,
-                  "maximum": 900,
-                  "default": 300
-                },
-                "hop_limit": {
-                  "type": "integer",
-                  "format": "int64",
-                  "description": "How many routing hops inside the sandbox a session response may\ntravel, 1 to 64, as AWS IMDSv2's hop limit. 1 stops a caller whose\ntraffic the sandbox's kernel forwards, such as a container on a\nDocker bridge; 2 lets it through. A container whose network a\nuserspace process in the sandbox proxies (rootless Docker, Podman) is\nnot stopped.",
-                  "minimum": 1,
-                  "maximum": 64,
-                  "default": 1
-                },
-                "sub_template": {
-                  "type": "string",
-                  "description": "A template for the tokens' `sub`, which is otherwise\n`org:\u003corg_id\u003e:project:\u003cproject_id\u003e:sandbox:\u003csandbox_id\u003e`. At most 256\nbytes, starting with `org:{org_id}:project:{project_id}:`, printable\nASCII outside its placeholders `{org_id}`, `{project_id}`,\n`{sandbox_id}` and `{labels.\u003ckey\u003e}` (a key in `claim_labels`), each\nused at most once. `sandbox:` may follow the start only as\n`sandbox:{sandbox_id}`, and no label may follow it where its value could\nspell `sandbox:`. A label the `labels` claim leaves out, or whose value\nhas control characters, is empty. Refused when its text and the two\nids alone render more than 255 characters, the longest `sub` AWS STS\ndocuments; `{sandbox_id}` and label values can still take a `sub`\npast 255, which STS may refuse. Applies to ES256 tokens; an ML-DSA-65\ntoken keeps the default `sub`. Refused when no audience is ES256.",
-                  "nullable": true,
-                  "min_length": 1,
-                  "max_length": 256
-                }
-              },
-              "required": [
-                "audiences"
-              ]
-            }
-          ]
-        },
-        "identity_tokens": {
-          "type": "array",
-          "description": "The sandbox's identity token bindings, with defaults filled.",
-          "items": {
-            "type": "object",
-            "description": "An identity token binding as the sandbox holds it.",
-            "properties": {
-              "alg": {
-                "type": "string",
-                "description": "The token's signing algorithm.",
-                "enum": [
-                  "ES256",
-                  "ML-DSA-65"
-                ],
-                "open_enum": true
-              },
-              "allowed_domains": {
-                "type": "array",
-                "description": "The hosts the token may be sent to.",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "audience": {
-                "type": "string",
-                "description": "The token's audience (`aud`)."
-              },
-              "aws_session_tags": {
-                "description": "The AWS session tags the token carries, or null for none.",
-                "one_of": [
-                  {
-                    "type": "null"
-                  },
-                  {
-                    "type": "object",
-                    "description": "AWS STS session tags in the `https://aws.amazon.com/tags` claim, which\n`AssumeRoleWithWebIdentity` turns into the session's principal tags. Each\nlabel of the token's `labels` claim is a tag when its value is letters,\nnumbers and spaces of any script and `_ . : / = + - @` (STS's tag value\npattern) and does not start with `aws:`; other labels are left out of\nthe tags. Every key in `claim_labels` must be a session tag key: 1 to 128\nASCII letters, digits, spaces and `_ . : / = + - @`, not starting with\n`aws:`, and no two keys differing only in case. The role's trust policy\nmust allow `sts:TagSession`, or STS refuses every token that carries\ntags. Applies to ES256 tokens; AWS STS does not verify ML-DSA-65.",
-                    "properties": {
-                      "transitive_tag_keys": {
-                        "type": "array",
-                        "description": "Keys from `claim_labels` whose tags pass on when the session assumes\nanother role (`transitive_tag_keys`). No token is issued while one of\nthese labels is missing or is not a tag value: in a role chain AWS\nlets the caller set any tag key not passed on, so the sandbox's\nsource answers an error instead.",
-                        "items": {
-                          "type": "string"
-                        },
-                        "redact": true,
-                        "max_items": 5
-                      }
-                    }
-                  }
-                ],
-                "redact": true
-              },
-              "claim_labels": {
-                "type": "array",
-                "description": "The sandbox label keys the token carries in its `labels` claim.",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "expiration_seconds": {
-                "type": "integer",
-                "format": "int64",
-                "description": "The token's lifetime in seconds."
-              },
-              "header": {
-                "type": "string",
-                "description": "The request header the token is also sent in, or null.",
-                "nullable": true
-              },
-              "name": {
-                "type": "string",
-                "description": "The guest environment variable that holds the placeholder."
-              },
-              "prefix": {
-                "type": "string",
-                "description": "The text sent before the token in `header`, or null.",
-                "nullable": true
-              },
-              "sub_template": {
-                "type": "string",
-                "description": "The template of the token's `sub`, or null for the default `sub`.",
-                "nullable": true
-              }
-            },
-            "required": [
-              "name",
-              "audience",
-              "allowed_domains",
-              "expiration_seconds",
-              "claim_labels",
-              "alg"
-            ]
-          }
-        },
-        "status": {
-          "type": "string",
-          "description": "Application status: `pending`, `applied` or `failed`; null before the\nfirst change.",
-          "nullable": true
-        }
-      },
-      "required": [
-        "identity_tokens",
-        "desired_revision"
       ]
     },
     "a86fe1c6be5c39fb": {
