@@ -73,10 +73,20 @@ func waitForRebootedSandbox(
 	readCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	path := fmt.Sprintf("/sandboxes/%s", url.PathEscape(resolved.Detail.Id))
+	rebootTimedOut := func(answer error) error {
+		return cerr.Wrap(cerr.ExitTimeout, answer, "timed out after %s waiting for the sandbox's toolbox to answer", timeout).
+			WithHint("the sandbox may still be rebooting; check it with `daytona sandbox get`, or wait longer with a larger --timeout")
+	}
+	// answered is the toolbox's last answer before a read from before the
+	// reboot: a later pass that runs out of time reports it.
+	var answered error
 	for {
 		waitErr := toolClient.WaitReachable(ctx, time.Until(deadline))
 		var daemon *toolboxclient.DaemonError
 		if waitErr != nil && !(errors.As(waitErr, &daemon) && restartFailedCodes[daemon.Code]) {
+			if answered != nil && ctx.Err() == nil && cerr.ExitCode(waitErr) == cerr.ExitTimeout {
+				return api.Raw[gen.Sandbox]{}, rebootTimedOut(answered)
+			}
 			return api.Raw[gen.Sandbox]{}, waitErr
 		}
 		var detail api.Raw[gen.Sandbox]
@@ -103,6 +113,7 @@ func waitForRebootedSandbox(
 			}
 			return api.Raw[gen.Sandbox]{}, cerr.New(cerr.ExitConflict, "sandbox %s reached %s, not running", resolved.Detail.Id, detail.V.Status)
 		}
+		answered = waitErr
 		pause := min(staleReadProbeSpacing, time.Until(deadline))
 		timer := time.NewTimer(max(pause, 0))
 		select {
@@ -112,8 +123,7 @@ func waitForRebootedSandbox(
 		case <-timer.C:
 		}
 		if !time.Now().Before(deadline) {
-			return api.Raw[gen.Sandbox]{}, cerr.Wrap(cerr.ExitTimeout, waitErr, "timed out after %s waiting for the sandbox's toolbox to answer", timeout).
-				WithHint("the sandbox may still be rebooting; check it with `daytona sandbox get`, or wait longer with a larger --timeout")
+			return api.Raw[gen.Sandbox]{}, rebootTimedOut(waitErr)
 		}
 	}
 }

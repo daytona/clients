@@ -251,6 +251,32 @@ func TestSandboxRestart_inPlaceReadsFromBeforeTheFenceTimeOutWithTheProbeError(t
 	require.Equal(t, "SANDBOX_NOT_RUNNING", daemon.Code)
 }
 
+func TestSandboxRestart_inPlaceProbeThatHangsAfterAStaleReadTimesOutWithTheToolboxAnswer(t *testing.T) {
+	// Given a probe answered SANDBOX_NOT_RUNNING, a read from before the
+	// reboot, then a probe that hangs past --timeout.
+	hang := versionProbe(http.StatusOK, "")
+	hang.check = func(_ *testing.T, r *http.Request, _ []byte) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(5 * time.Second):
+		}
+	}
+	// When
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID, "--timeout", "2s"}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusConflict, "SANDBOX_NOT_RUNNING"),
+		staleInPlaceRead(),
+		hang,
+	})
+	// Then the timeout names --timeout and carries the toolbox's answer.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "timed out after 2s waiting for the sandbox's toolbox to answer")
+	var daemon *toolboxclient.DaemonError
+	require.ErrorAs(t, err, &daemon)
+	require.Equal(t, "SANDBOX_NOT_RUNNING", daemon.Code)
+}
+
 func TestSandboxRestart_inPlaceStartFailedTheAPIStillRunsKeepsTheToolboxError(t *testing.T) {
 	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID}, []toolboxExpectedRequest{
 		inPlaceResolve(),
