@@ -1482,10 +1482,13 @@ never prompts:
   one. `--debug` reports each retry on stderr. While a command waits for a
   sandbox (including the lookup `sandbox wait` starts with and the read that
   ends an in-place restart), a read of it that fails with 503, 429 other than `LIMIT_EXCEEDED`,
-  or no response is sent again within `--timeout`, after a pause doubling
+  or no response (other than a refused certificate or a host name that does
+  not exist) is sent again within `--timeout`, after a pause doubling
   from 1s to 10s, or the same hint when it is longer (a `Retry-After: 0`
   waits the pause); any other failed read ends the wait. A 429's message
-  gives that hint as its retry delay.
+  gives that hint as its retry delay. A wait that runs out while its reads
+  keep failing exits 8 with the last failure (and its hint); a server hint
+  longer than the time left returns that failure at once.
   If a delete has already removed the sandbox, the API's `{"id", "status"}` is
   printed instead; if a create's read fails, `{"id", "name", "status"}` from the
   create's answer is printed with a warning on stderr. No lifecycle

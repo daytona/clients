@@ -5,8 +5,11 @@ package api
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"math"
+	"net"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -70,7 +73,8 @@ func (c *Client) RetryCapacity(ctx context.Context, budget time.Duration, attemp
 }
 
 // TransientRead reports whether a failed read may be sent again: a 503, a 429
-// other than LIMIT_EXCEEDED, or a request that got no response. delay is the
+// other than LIMIT_EXCEEDED, or a request that got no response (unless its
+// certificate was refused or its host name does not exist). delay is the
 // server's retry hint (body, then Retry-After) when it is longer than
 // fallback, else fallback: a hint of zero or a few milliseconds does not send
 // the reads back to back.
@@ -81,6 +85,9 @@ func (c *Client) RetryCapacity(ctx context.Context, budget time.Duration, attemp
 func TransientRead(err error, fallback time.Duration) (delay time.Duration, transient bool) {
 	var noResponse *url.Error
 	if errors.As(err, &noResponse) {
+		if lastingTransportFailure(err) {
+			return 0, false
+		}
 		return fallback, true
 	}
 	var refusal *APIError
@@ -139,4 +146,17 @@ func capacityRetrySeconds(seconds float64) (time.Duration, bool) {
 		return time.Duration(math.MaxInt64), true
 	}
 	return max(1, time.Duration(seconds*float64(time.Second))), true
+}
+
+// lastingTransportFailure reports a request that got no response for a
+// reason asking again will not change: the server's certificate was refused,
+// or its host name does not exist.
+func lastingTransportFailure(err error) bool {
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostname x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	var verification *tls.CertificateVerificationError
+	var dns *net.DNSError
+	return errors.As(err, &unknownAuthority) || errors.As(err, &hostname) || errors.As(err, &invalid) ||
+		errors.As(err, &verification) || (errors.As(err, &dns) && dns.IsNotFound)
 }
