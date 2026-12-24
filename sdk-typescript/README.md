@@ -1118,11 +1118,12 @@ the sandbox's disk is not ready yet; retry later. Reservations report `model`,
 and `renewalError`; `reservations.update(id, { autoRenew })` changes renewal
 on a live reservation. `software` tells the `version`, `buildSha` and `builtAt`
 of the software on the reservation's Mac, and in `features` the create options
-that Mac supports (`network_policy`, `ca_certificates` and others), which can
-differ between your Macs. A create that names the reservation and uses an option
+that Mac supports, which can differ between your Macs. They carry the API's
+names: for example, `network_policy` is the create option `networkPolicy`, and
+`ca_certificates` is `caCertificates`. A create that names the reservation and uses an option
 that is not listed is refused. An option this release does not know reads
 `unknown` there and keeps its name in `rawFeatures`. `software` is absent unless
-the reservation is active and its Mac online.
+the reservation is active and its Mac online, or when the API does not report it.
 An organization over its Mac reservation limit, after a plan downgrade for
 example, keeps every Mac until the end of the period it paid for, but the
 reservations above the limit do not renew: their `autoRenew` turns off and they

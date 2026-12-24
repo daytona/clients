@@ -1401,7 +1401,7 @@ that Mac supports (`network_policy`, `ca_certificates` and others), which can
 differ between your Macs. A create that names the reservation and uses an option
 that is not listed is refused. An option this release does not know reads
 `unknown` there and keeps its name in `raw_features`. `software` is `None` unless
-the reservation is active and its Mac online.
+the reservation is active and its Mac online, or when the API does not report it.
 An organization over its Mac reservation limit, after a plan downgrade for
 example, keeps every Mac until the end of the period it paid for, but the
 reservations above the limit do not renew: their `auto_renew` turns off and they

@@ -70,7 +70,8 @@ type MacReservation struct {
 	// Software is the software on the reservation's Mac and the create options it
 	// supports, which can differ between the Macs of one organization. Nil unless
 	// the reservation is active and its Mac online, or when the API does not
-	// report it.
+	// report it. A Mac that has just stopped reporting can still show its last
+	// report.
 	Software *MacReservationSoftware
 }
 

@@ -1063,7 +1063,8 @@ class MacReservation:
     #: The software on the reservation's Mac and the create options it
     #: supports, which can differ between the Macs of one organization.
     #: ``None`` unless the reservation is active and its Mac online, or when
-    #: the API does not report it.
+    #: the API does not report it. A Mac that has just stopped reporting can
+    #: still show its last report.
     software: Optional[MacReservationSoftware] = None
 
 

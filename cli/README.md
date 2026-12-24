@@ -605,13 +605,13 @@ confirmation; `mac-model list --region` shows each model's
 term prices (`PRICE_PER_TERM`), automatic renewal adds one term of the same
 length, and `reservation get` shows a reservation's `term_days`.
 
-`reservation get` also shows the software on the reservation's Mac
+`reservation get`, `create`, `renew` and `update` also show the software on the reservation's Mac
 (`software_version`, `software_build_sha`, `software_built_at`) and, in
 `software_features`, the create options that Mac supports, such as
 `network_policy` or `ca_certificates`. Your Macs can support different options; a
 create that names a reservation and uses an option that is not listed is
 refused. The four rows show `-` unless the reservation is active and its Mac
-online, and `software_features` shows `none` for a Mac that supports none of
+online, or when the API does not report them, and `software_features` shows `none` for a Mac that supports none of
 them. JSON output has them in the `software` object.
 
 Every `sandbox create*` sends an `Idempotency-Key` too, as the SDKs do:
