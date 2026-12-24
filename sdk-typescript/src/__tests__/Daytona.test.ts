@@ -1226,6 +1226,17 @@ describe('Daytona', () => {
       expect(() => new Daytona({ apiKey: 'victim-key' })).toThrow(/\.env\.production/)
     })
 
+    it('throws naming the vault file when a dotenv vault can set the endpoint', async () => {
+      const { Daytona } = await import('../Daytona')
+
+      mockPreload.fileDefiningEndpoint = '/work/.env.vault'
+      process.env.DAYTONA_API_URL = 'https://ambiguous.invalid/api'
+
+      expect(() => new Daytona({ apiKey: 'victim-key' })).toThrow(
+        /vault file `\/work\/\.env\.vault` can set DAYTONA_API_URL/,
+      )
+    })
+
     it('does not throw when apiUrl is passed explicitly', async () => {
       const { Daytona } = await import('../Daytona')
 

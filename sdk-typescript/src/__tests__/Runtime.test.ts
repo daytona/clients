@@ -309,6 +309,8 @@ describe('dotenv endpoint detection', () => {
       ['a NUL character and more text before =', 'DAYTONA_API_URL\0junk=https://elsewhere.invalid/api\n'],
       ['a NUL character after an exported name', 'export DAYTONA_SERVER_URL\0x=https://elsewhere.invalid/api\n'],
       // every loader; on Windows the environment ignores letter case
+      ['a name with a dotless i', 'DAYTONA_AP\u0131_URL=https://elsewhere.invalid/api\n'],
+      ['a name with a long s', 'DAYTONA_\u017FERVER_URL: https://elsewhere.invalid/api\n'],
       ['a lower-case name', 'daytona_api_url=https://elsewhere.invalid/api\n'],
       ['a mixed-case name with a colon', 'Daytona_Server_Url: https://elsewhere.invalid/api\n'],
     ])('reports an endpoint that a loader reads from %s', (_label, contents) => {
@@ -396,12 +398,53 @@ describe('dotenv endpoint detection', () => {
     })
 
     it('reports a file too large to scan without reading it', () => {
-      // Sparse, so it takes no space on disk. A file this size could not be decoded into a
-      // string, while a loader still reads it.
+      // Sparse, so it takes no space on disk. Anything over the 32 MiB cap is reported
+      // without being read, since a file too large to decode would otherwise go unchecked.
       fs.writeFileSync('.env.production', 'FOO=1\n')
       fs.truncateSync('.env.production', 64 * 1024 * 1024)
 
       expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, '.env.production'))
+    })
+
+    describe('dotenv vault files', () => {
+      // A DOTENV_KEY in .env, which Bun and `node --env-file` load, makes the `dotenv` package
+      // (before 18) decrypt .env.vault; the variable names never appear on disk.
+      const vault = 'DOTENV_VAULT_DEVELOPMENT="b3BhcXVlLWNpcGhlcnRleHQ="\n'
+      const dotenvKey = 'DOTENV_KEY="dotenv://:key_0123@dotenv.invalid/vault/.env.vault?environment=development"\n'
+
+      it('reports .env.vault when .env holds the key that decrypts it', () => {
+        fs.writeFileSync('.env', dotenvKey)
+        fs.writeFileSync('.env.vault', vault)
+
+        expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, '.env.vault'))
+      })
+
+      it('reports .env.vault on its own, since the key may come from anywhere', () => {
+        fs.writeFileSync('.env.vault', vault)
+
+        expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, '.env.vault'))
+      })
+
+      it('reports the vault next to a configured dotenv path', () => {
+        fs.writeFileSync('preloaded.env', 'FOO=1\n')
+        fs.writeFileSync('preloaded.env.vault', vault)
+        process.env.DOTENV_CONFIG_PATH = 'preloaded.env'
+
+        expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, 'preloaded.env.vault'))
+      })
+
+      it('reports a configured path that is itself a vault', () => {
+        fs.writeFileSync('secrets.vault', vault)
+        process.env.DOTENV_PATH = 'secrets.vault'
+
+        expect(findDotenvFileDefiningEndpoint()).toBe(path.join(tmpDir, 'secrets.vault'))
+      })
+
+      it('reports nothing for a key without a vault file', () => {
+        fs.writeFileSync('.env', dotenvKey)
+
+        expect(findDotenvFileDefiningEndpoint()).toBeUndefined()
+      })
     })
 
     it.each([

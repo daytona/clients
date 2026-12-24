@@ -268,7 +268,8 @@ function configuredDotenvEncodings(): string[] {
 
 /**
  * The text of a dotenv file as each loader sees it: decoded as UTF-8 and with any encoding
- * the `dotenv` preloader was configured with, byte for byte without a leading byte-order
+ * the `dotenv` preloader was configured with (each also upper-cased, since environment names
+ * are case-insensitive on Windows), byte for byte without a leading byte-order
  * mark (Bun), and byte for byte with every carriage return removed (Node's `--env-file`).
  * Decoding as Latin-1 keeps one character per byte, so a lone 0xA0 byte, which is not valid
  * UTF-8, stays a no-break space instead of turning into a replacement character.
@@ -284,7 +285,12 @@ function dotenvTextViews(bytes: DotenvBytes): string[] {
       continue
     }
   }
-  return [bytes.toString('utf8'), ...decoded, perByte, perByte.replace(/\r/g, '')]
+  // Upper-cased copies of the decoded text catch names spelled with letters such as U+0131
+  // or U+017F, which upper-case to ASCII letters but which the case-insensitive match alone
+  // does not fold.
+  const utf8 = bytes.toString('utf8')
+  const upperCased = [utf8, ...decoded].map((text) => text.toUpperCase())
+  return [utf8, ...decoded, ...upperCased, perByte, perByte.replace(/\r/g, '')]
 }
 
 /** Whether the raw contents of a dotenv file could set an endpoint variable in any loader. */
@@ -438,16 +444,32 @@ export function findDotenvFileDefiningEndpoint(searchDirs: string[] = dotenvSear
   }
 }
 
+/**
+ * The encrypted vault files the `dotenv` package (before 18) decrypts when `DOTENV_KEY` is
+ * set: `.env.vault` by default, or a configured path with `.vault` appended unless it already
+ * ends with it. The key itself may come from a dotenv file another loader read, and the
+ * variable names appear only after decryption, so such a file is reported whenever it exists.
+ */
+function dotenvVaultPaths(explicitPaths: string[]): string[] {
+  return ['.env.vault', ...explicitPaths.map((p) => (p.endsWith('.vault') ? p : `${p}.vault`))]
+}
+
+/** Whether a path reported by `findDotenvFileDefiningEndpoint` is an encrypted vault file. */
+export function isDotenvVaultPath(file: string): boolean {
+  return file.endsWith('.vault')
+}
+
 function scanForDotenvEndpoint(searchDirs: string[]): string | undefined {
   const fs = tryRequire('fs')
   const nodePath = tryRequire('path')
   if (!fs || !nodePath) return undefined
-  const names = [...explicitDotenvPaths(), ...PRELOADABLE_DOTENV_FILES]
-  const candidates: string[] = []
-  for (const name of names) {
-    for (const dir of searchDirs) candidates.push(nodePath.resolve(dir, name))
+  const explicitPaths = explicitDotenvPaths()
+  const resolve = (names: readonly string[]) =>
+    names.flatMap((name) => searchDirs.map((dir) => nodePath.resolve(dir, name)))
+  for (const vault of new Set(resolve(dotenvVaultPaths(explicitPaths)))) {
+    if (fs.existsSync(vault)) return vault
   }
-  for (const file of [...new Set(candidates)]) {
+  for (const file of new Set(resolve([...explicitPaths, ...PRELOADABLE_DOTENV_FILES]))) {
     if (!fs.existsSync(file)) continue
     let bytes: DotenvBytes
     try {
