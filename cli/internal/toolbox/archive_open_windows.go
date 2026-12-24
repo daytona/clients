@@ -6,11 +6,14 @@
 package toolbox
 
 import (
+	"archive/tar"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
+	"unsafe"
 
 	"golang.org/x/sys/windows"
 )
@@ -115,7 +118,10 @@ func removeNonDirectoryIn(parent *os.Root, name string, target string) error {
 	return nil
 }
 
-func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *os.Root, destBase string, source string, target string, mode os.FileMode) error {
+// copyHardLinkTargetIn writes a copy of the hard link source where the link
+// could not be made. The source is checked on the open handle: it must be a
+// regular file this extraction wrote. The copy is recorded as written.
+func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *os.Root, destBase string, source string, target string, mode os.FileMode, header *tar.Header, written extractedFiles) error {
 	input, err := sourceParent.Open(sourceBase)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", source, err)
@@ -128,9 +134,20 @@ func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *
 	if !info.Mode().IsRegular() {
 		return fmt.Errorf("hard link source %s is not a regular file", source)
 	}
+	id, ok, err := openedFileIdentity(input)
+	if err != nil {
+		return fmt.Errorf("identify %s: %w", source, err)
+	}
+	if !written.has(id, ok) {
+		return hardLinkSourceNotExtracted(header)
+	}
 	output, err := openRegularIn(destParent, destBase, target, mode)
 	if err != nil {
 		return fmt.Errorf("create %s: %w", target, err)
+	}
+	if err := written.add(output); err != nil {
+		_ = output.Close()
+		return err
 	}
 	if _, err := io.Copy(output, input); err != nil {
 		_ = output.Close()
@@ -140,6 +157,53 @@ func copyHardLinkTargetIn(sourceParent *os.Root, sourceBase string, destParent *
 		return fmt.Errorf("close %s: %w", target, err)
 	}
 	return nil
+}
+
+// extractedFileIn reports whether name inside parent is a regular file this
+// extraction wrote, by the identity of the file it opens.
+func extractedFileIn(parent *os.Root, name string, written extractedFiles) (bool, error) {
+	file, err := parent.Open(name)
+	if err != nil {
+		return false, err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return false, err
+	}
+	if !info.Mode().IsRegular() {
+		return false, nil
+	}
+	id, ok, err := openedFileIdentity(file)
+	if err != nil {
+		return false, err
+	}
+	return written.has(id, ok), nil
+}
+
+// fileIDInfo is FILE_ID_INFO, the 128-bit file ID of a file.
+type fileIDInfo struct {
+	VolumeSerialNumber uint64
+	FileID             [16]byte
+}
+
+// openedFileIdentity is the volume serial number and file ID of an open
+// file: the 128-bit ID where the volume reports a nonzero one (it is unique
+// on ReFS, whose 64-bit index may not be), else the 64-bit file index. An ID
+// that names no single file (windowsFileIdentity) is no identity (ok false).
+func openedFileIdentity(file *os.File) (fileIdentity, bool, error) {
+	var info fileIDInfo
+	err := windows.GetFileInformationByHandleEx(windows.Handle(file.Fd()), windows.FileIdInfo, (*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)))
+	if err == nil && info.FileID != [16]byte{} {
+		id, ok := windowsFileIdentity(info.VolumeSerialNumber, binary.LittleEndian.Uint64(info.FileID[8:]), binary.LittleEndian.Uint64(info.FileID[:8]))
+		return id, ok, nil
+	}
+	var d windows.ByHandleFileInformation
+	if err := windows.GetFileInformationByHandle(windows.Handle(file.Fd()), &d); err != nil {
+		return fileIdentity{}, false, &os.PathError{Op: "GetFileInformationByHandle", Path: file.Name(), Err: err}
+	}
+	id, ok := windowsFileIdentity(uint64(d.VolumeSerialNumber), 0, uint64(d.FileIndexHigh)<<32|uint64(d.FileIndexLow))
+	return id, ok, nil
 }
 
 var procReOpenFile = windows.NewLazySystemDLL("kernel32.dll").NewProc("ReOpenFile")
