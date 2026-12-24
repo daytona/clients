@@ -248,10 +248,11 @@ func TestRetryRead_retriesTransientFailuresWithinTheDeadline(t *testing.T) {
 		deadline time.Duration
 		reads    int
 		err      error
+		timeout  bool
 	}{
-		{"transient, then success", []error{unavailable, unavailable}, time.Minute, 3, nil},
-		{"any other failure ends it", []error{&api.APIError{Status: http.StatusForbidden}}, time.Minute, 1, &api.APIError{Status: http.StatusForbidden}},
-		{"no retry past the deadline", []error{unavailable, unavailable}, 1500 * time.Millisecond, 2, unavailable},
+		{"transient, then success", []error{unavailable, unavailable}, time.Minute, 3, nil, false},
+		{"any other failure ends it", []error{&api.APIError{Status: http.StatusForbidden}}, time.Minute, 1, &api.APIError{Status: http.StatusForbidden}, false},
+		{"no retry past the deadline", []error{unavailable, unavailable}, 1500 * time.Millisecond, 2, unavailable, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
@@ -259,7 +260,7 @@ func TestRetryRead_retriesTransientFailuresWithinTheDeadline(t *testing.T) {
 				reads := 0
 				began := time.Now()
 				// When
-				paused, err := RetryRead(t.Context(), began.Add(tc.deadline), func(ctx context.Context) error {
+				paused, err := RetryRead(t.Context(), began.Add(tc.deadline), tc.deadline, func(ctx context.Context) error {
 					reads++
 					if reads <= len(tc.failures) {
 						return tc.failures[reads-1]
@@ -269,15 +270,33 @@ func TestRetryRead_retriesTransientFailuresWithinTheDeadline(t *testing.T) {
 				// Then it reads again after 1 s, then 2 s, while the deadline allows.
 				require.Equal(t, tc.reads, reads)
 				require.Equal(t, time.Since(began), paused)
-				if tc.err == nil {
+				switch {
+				case tc.err == nil:
 					require.NoError(t, err)
 					require.Equal(t, 3*time.Second, time.Since(began))
-				} else {
+				case tc.timeout:
+					// The deadline ends it as a wait's timeout, carrying the
+					// last failure.
+					require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+					require.ErrorIs(t, err, tc.err)
+					require.ErrorContains(t, err, "timed out after 1.5s waiting for the operation to finish; the last read failed")
+				default:
 					require.Equal(t, tc.err, err)
 				}
 			})
 		})
 	}
+}
+
+func TestRetryRead_aRetryHintLongerThanTheTimeLeftReturnsTheRefusal(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		// Given a read rate limited for an hour, and ten minutes left.
+		limited := &api.APIError{Status: http.StatusTooManyRequests, Code: "RATE_LIMITED", RetryAfter: "3600"}
+		// When
+		_, err := RetryRead(t.Context(), time.Now().Add(10*time.Minute), 10*time.Minute, func(context.Context) error { return limited })
+		// Then the refusal itself is the answer.
+		require.Equal(t, limited, err)
+	})
 }
 
 func TestRetryRead_startsNoAttemptAfterALateWake(t *testing.T) {
@@ -293,13 +312,14 @@ func TestRetryRead_startsNoAttemptAfterALateWake(t *testing.T) {
 		reads := 0
 		began := time.Now()
 		// When
-		paused, err := RetryRead(t.Context(), began.Add(1500*time.Millisecond), func(context.Context) error {
+		paused, err := RetryRead(t.Context(), began.Add(1500*time.Millisecond), 1500*time.Millisecond, func(context.Context) error {
 			reads++
 			return unavailable
 		})
-		// Then the late wake ends it with the last failure.
+		// Then the late wake ends it as a timeout carrying the last failure.
 		require.Equal(t, 1, reads)
-		require.Equal(t, unavailable, err)
+		require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+		require.ErrorIs(t, err, unavailable)
 		require.Equal(t, 3*time.Second, paused)
 	})
 }
@@ -311,7 +331,7 @@ func TestRetryRead_whenCancelledDuringAPause_isInterrupted(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		reads := 0
 		// When
-		_, err := RetryRead(ctx, time.Now().Add(time.Minute), func(context.Context) error {
+		_, err := RetryRead(ctx, time.Now().Add(time.Minute), time.Minute, func(context.Context) error {
 			reads++
 			time.AfterFunc(500*time.Millisecond, cancel)
 			return &api.APIError{Status: http.StatusServiceUnavailable, Code: "SERVICE_UNAVAILABLE"}
@@ -364,7 +384,7 @@ func TestRetryRead_retriesACatalogReadDroppedAfterAHomeNotFound(t *testing.T) {
 		cache := NewCatalogCache()
 		var resolved ResolvedSandbox
 		// When: the lookup runs under the read retry policy.
-		_, err := RetryRead(t.Context(), time.Now().Add(10*time.Second), func(ctx context.Context) error {
+		_, err := RetryRead(t.Context(), time.Now().Add(10*time.Second), 10*time.Second, func(ctx context.Context) error {
 			var resolveErr error
 			resolved, resolveErr = ResolveSandbox(ctx, client, cache, "11111111-1111-1111-1111-111111111111")
 			return resolveErr

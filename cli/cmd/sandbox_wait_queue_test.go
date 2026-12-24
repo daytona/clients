@@ -243,3 +243,15 @@ func TestSandboxWait_runningReportsACreateTimeout(t *testing.T) {
 		})
 	}
 }
+
+func TestSandboxWait_aLookupThatKeepsFailingTimesOutWithTheFailure(t *testing.T) {
+	// Given a lookup refused with 503, without a hint, until --timeout.
+	path := "/sandboxes/" + queuedSandboxID
+	unavailable := expectedRequest{method: http.MethodGet, path: path, status: http.StatusServiceUnavailable, response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`}
+	// When
+	_, _, err := runCLIAllRequests(t, []string{"sandbox", "wait", queuedSandboxID, "--for", "running", "--timeout", "1500ms"}, []expectedRequest{unavailable, unavailable})
+	// Then it is a wait's timeout, carrying the refusal.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "timed out after 1.5s waiting for the operation to finish; the last read failed")
+	require.ErrorContains(t, err, "503")
+}

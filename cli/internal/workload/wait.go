@@ -119,10 +119,14 @@ func transientReadBackoff(failures int) time.Duration {
 
 // RetryRead runs read, a read-only lookup, again after each transient failure
 // (api.TransientRead), paced as a wait's reads are, until it succeeds, fails
-// otherwise, or the next attempt would start after deadline. It returns the
-// time it paused between attempts and the last failure, or, when ctx ended,
-// the interruption or timeout it ended with (cerr.FromContext).
-func RetryRead(ctx context.Context, deadline time.Time, read func(context.Context) error) (time.Duration, error) {
+// otherwise, or the next attempt would start after deadline. A run that ends
+// on the deadline after a transient failure is the timeout of a wait of
+// timeout carrying that failure (wait.ReadTimeoutError), as a wait's reads
+// end; only a server retry hint longer than the time left returns the
+// failure itself. It returns the time it paused between attempts and the
+// error, or, when ctx ended, the interruption or timeout it ended with
+// (cerr.FromContext).
+func RetryRead(ctx context.Context, deadline time.Time, timeout time.Duration, read func(context.Context) error) (time.Duration, error) {
 	var paused time.Duration
 	for failures := 1; ; failures++ {
 		err := read(ctx)
@@ -133,8 +137,15 @@ func RetryRead(ctx context.Context, deadline time.Time, read func(context.Contex
 			return paused, ctxErr
 		}
 		delay, transient := api.TransientRead(err, transientReadBackoff(failures))
-		if !transient || time.Until(deadline) <= delay {
+		if !transient {
 			return paused, err
+		}
+		remaining := time.Until(deadline)
+		if hint, ok := api.RetryHint(err); ok && remaining > 0 && hint >= remaining {
+			return paused, err
+		}
+		if remaining <= delay {
+			return paused, wait.ReadTimeoutError(timeout, err)
 		}
 		began := time.Now()
 		woke := readRetryPause(ctx, delay)
@@ -144,7 +155,7 @@ func RetryRead(ctx context.Context, deadline time.Time, read func(context.Contex
 		}
 		// A timer may wake late: no attempt starts after the deadline.
 		if !time.Now().Before(deadline) {
-			return paused, err
+			return paused, wait.ReadTimeoutError(timeout, err)
 		}
 	}
 }

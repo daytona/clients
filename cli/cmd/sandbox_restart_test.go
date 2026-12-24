@@ -306,6 +306,25 @@ func TestSandboxRestart_inPlaceFinalReadIsBoundedByTheTimeout(t *testing.T) {
 	require.ErrorContains(t, err, "reading sandbox "+restartID+" after its restart")
 }
 
+func TestSandboxRestart_inPlaceFinalReadThatKeepsFailingTimesOutWithTheFailure(t *testing.T) {
+	// Given a rebooted toolbox that answers, and reads of the sandbox
+	// refused with 503, without a hint, until --timeout.
+	unavailable := toolboxExpectedRequest{method: http.MethodGet, path: "/sandboxes/" + restartID, status: http.StatusServiceUnavailable, auth: true,
+		response: `{"code":"SERVICE_UNAVAILABLE","message":"try again"}`}
+	// When
+	_, _, err := runToolboxCLI(t, []string{"sandbox", "restart", restartID, "--timeout", "1500ms"}, []toolboxExpectedRequest{
+		inPlaceResolve(),
+		inPlaceAccepted(),
+		versionProbe(http.StatusOK, ""),
+		unavailable,
+		unavailable,
+	})
+	// Then it times out (exit 8) carrying the refusal.
+	require.Equal(t, cerr.ExitTimeout, cerr.ExitCode(err))
+	require.ErrorContains(t, err, "the last read failed")
+	require.ErrorContains(t, err, "503")
+}
+
 func TestSandboxRestart_anAnswerWithoutAStatusIsRefused(t *testing.T) {
 	for name, body := range map[string]string{
 		"missing": `{"id":"` + restartID + `"}`,
