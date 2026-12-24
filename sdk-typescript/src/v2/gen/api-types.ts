@@ -80,6 +80,7 @@ export type MacModelList = Omit<Schema<"MacModelList">, 'mac_models'> & {
   mac_models: MacModel[]
 }
 export type MacReservation = Schema<"MacReservation">
+export type MacReservationSoftware = Schema<"MacReservationSoftware">
 export type PreviewEndpoint = Schema<"SandboxPort">
 export type PutSecretRequest = Schema<"SetSecretRequest">
 export type Registry = Schema<"Registry">

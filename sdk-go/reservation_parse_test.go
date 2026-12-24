@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	wire "go.daytona.com/sdk/v2/internal/gen/api"
 )
 
 func TestReservationsRejectMalformedFields(t *testing.T) {
@@ -16,7 +18,7 @@ func TestReservationsRejectMalformedFields(t *testing.T) {
 		"model": true, "capacity": true, "end_reason": true, "renewal_error": true,
 		"activated_at": true, "pending_mac_started_at": true, "period_started_at": true,
 		"period_end": true, "reissued_at": true, "ended_at": true, "future_field": true,
-		"auto_renew_when_empty": true, "term_days": true,
+		"auto_renew_when_empty": true, "term_days": true, "software": true,
 	}
 	for name := range reservationFixture() {
 		if name == "future_field" {
@@ -59,7 +61,7 @@ func TestReservationsOptionalFields(t *testing.T) {
 			for _, name := range []string{
 				"model", "capacity", "end_reason", "renewal_error", "activated_at",
 				"pending_mac_started_at", "period_started_at", "period_end", "reissued_at", "ended_at",
-				"auto_renew_when_empty", "term_days",
+				"auto_renew_when_empty", "term_days", "software",
 			} {
 				delete(fixture, name)
 				if null {
@@ -77,6 +79,7 @@ func TestReservationsOptionalFields(t *testing.T) {
 			expected.Capacity = nil
 			expected.AutoRenewWhenEmpty = nil
 			expected.TermDays = 0
+			expected.Software = nil
 			expected.ActivatedAt, expected.PendingMacStartedAt, expected.PeriodStartedAt = time.Time{}, time.Time{}, time.Time{}
 			expected.PeriodEnd, expected.ReissuedAt, expected.EndedAt = time.Time{}, time.Time{}, time.Time{}
 			require.Equal(t, expected, *got)
@@ -133,6 +136,72 @@ func TestReservationsKnownEnums(t *testing.T) {
 			require.Equal(t, value, got.RawEndReason)
 			require.Equal(t, MacReservationOriginExplicit, got.Origin)
 		})
+	}
+}
+
+func reservationWithSoftware(t *testing.T, software any) (*MacReservation, error) {
+	t.Helper()
+	fixture := reservationFixture()
+	fixture["software"] = software
+	fake := newFakeServer(t, map[string]http.HandlerFunc{"GET /reservations/id": jsonHandler(t, fixture)})
+	return newTestClient(t, fake.Server).Reservations().Get(t.Context(), "id")
+}
+
+func TestReservationsReadMacSoftware(t *testing.T) {
+	known := []string{
+		"network_policy", "outbound_proxy", "outbound_proxy_credentials", "outbound_proxy_identity",
+		"passthrough_domains", "identity_tokens", "identity_fetch", "ca_certificates",
+	}
+	features := make([]MacReservationFeature, len(known))
+	for i, value := range known {
+		require.True(t, wire.MacReservationFeature(value).Valid(), value)
+		features[i] = MacReservationFeature(value)
+	}
+	for name, test := range map[string]struct {
+		software any
+		want     MacReservationSoftware
+	}{
+		"every known feature": {
+			map[string]any{"features": known},
+			MacReservationSoftware{Features: features, RawFeatures: known},
+		},
+		"an unknown feature keeps its name and position": {
+			map[string]any{"features": []string{"future_option", "ca_certificates"}},
+			MacReservationSoftware{
+				Features:    []MacReservationFeature{MacReservationFeatureUnknown, MacReservationFeatureCACertificates},
+				RawFeatures: []string{"future_option", "ca_certificates"},
+			},
+		},
+		"null details and no features": {
+			map[string]any{"version": nil, "build_sha": nil, "built_at": nil, "features": []string{}},
+			MacReservationSoftware{Features: []MacReservationFeature{}, RawFeatures: []string{}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := reservationWithSoftware(t, test.software)
+			require.NoError(t, err)
+			require.Equal(t, &test.want, got.Software)
+		})
+	}
+}
+
+func TestReservationsRejectMalformedMacSoftware(t *testing.T) {
+	for _, test := range []struct {
+		software any
+		field    string
+	}{
+		{map[string]any{}, "software.features"},
+		{map[string]any{"features": nil}, "software.features"},
+		{map[string]any{"features": "network_policy"}, "software.features"},
+		{map[string]any{"features": []any{1}}, "software.features[0]"},
+		{map[string]any{"features": []any{nil}}, "software.features[0]"},
+		{map[string]any{"features": []any{}, "version": 2}, "software.version"},
+		{map[string]any{"features": []any{}, "build_sha": 2}, "software.build_sha"},
+		{map[string]any{"features": []any{}, "built_at": "2026-10-19"}, "software.built_at"},
+	} {
+		_, err := reservationWithSoftware(t, test.software)
+		require.ErrorIs(t, err, ErrBadRequest, test.field)
+		require.ErrorContains(t, err, test.field)
 	}
 }
 

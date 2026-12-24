@@ -67,7 +67,9 @@ from ._core import (
 )
 from ._gen.api import MacReservation as MacReservationWire
 from ._gen.api import MacReservationBatch as MacReservationBatchWire
+from ._gen.api import MacReservationFeature as MacReservationFeatureWire
 from ._gen.api import MacReservationListItem
+from ._gen.api import MacReservationSoftware as MacReservationSoftwareWire
 from ._gen.api import Volume as VolumeWire
 from ._gen.api import VolumeType as VolumeTypeWire
 from ._image_context import prepared_context
@@ -95,7 +97,9 @@ from .types import (
     MacReservation,
     MacReservationBatch,
     MacReservationEndReason,
+    MacReservationFeature,
     MacReservationOrigin,
+    MacReservationSoftware,
     MacReservationStatus,
     Registry,
     SearchOrder,
@@ -1452,6 +1456,17 @@ def _reservation_from_wire(value: MacReservationWire | MacReservationListItem) -
         period_started_at=value.period_started_at,
         reissued_at=value.reissued_at,
         renewal_error=value.renewal_error,
+        software=_mac_reservation_software(value.software) if value.software is not None else None,
+    )
+
+
+def _mac_reservation_software(value: MacReservationSoftwareWire) -> MacReservationSoftware:
+    return MacReservationSoftware(
+        features=tuple(_mac_reservation_feature(feature) for feature in value.features),
+        raw_features=tuple(enum_str(feature) for feature in value.features),
+        version=value.version,
+        build_sha=value.build_sha,
+        built_at=value.built_at,
     )
 
 
@@ -1507,6 +1522,22 @@ def _mac_reservation_end_reason(value: str | None) -> MacReservationEndReason | 
 def _mac_reservation_origin(value: str) -> MacReservationOrigin:
     if value == "explicit" or value == "auto":
         return value
+    return "unknown"
+
+
+def _mac_reservation_feature(value: MacReservationFeatureWire) -> MacReservationFeature:
+    raw = enum_str(value)
+    if raw in {
+        "network_policy",
+        "outbound_proxy",
+        "outbound_proxy_credentials",
+        "outbound_proxy_identity",
+        "passthrough_domains",
+        "identity_tokens",
+        "identity_fetch",
+        "ca_certificates",
+    }:
+        return raw
     return "unknown"
 
 

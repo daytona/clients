@@ -67,6 +67,30 @@ type MacReservation struct {
 	// bought with; automatic renewal adds one term of this length. Zero for a
 	// reservation bought with periods.
 	TermDays int64
+	// Software is the software on the reservation's Mac and the create options it
+	// supports, which can differ between the Macs of one organization. Nil unless
+	// the reservation is active and its Mac online, or when the API does not
+	// report it.
+	Software *MacReservationSoftware
+}
+
+// MacReservationSoftware is the software on a reservation's Mac, as the Mac last
+// reported it.
+type MacReservationSoftware struct {
+	// Version is the Daytona release the software belongs to, or empty when
+	// unreported. Builds between two releases report the same version; BuildSHA
+	// tells them apart.
+	Version string
+	// BuildSHA is the build identifier, or empty when unreported.
+	BuildSHA string
+	// BuiltAt is when the software was built, or zero when unknown.
+	BuiltAt time.Time
+	// Features lists the create options this Mac supports. A create that names
+	// the reservation and uses one that is not listed is refused. A listed option
+	// does not mean that the Mac can take another sandbox now.
+	Features []MacReservationFeature
+	// RawFeatures preserves the server's options verbatim, in the same order.
+	RawFeatures []string
 }
 
 // MacReservationBatch contains the results of a single bulk purchase.

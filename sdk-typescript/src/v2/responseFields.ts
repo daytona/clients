@@ -140,6 +140,11 @@ export const MAC_MODEL: ResponseFields = {
 }
 
 /** @internal */
+export const MAC_RESERVATION_SOFTWARE: ResponseFields = {
+  version: 'string?', build_sha: 'string?', built_at: 'timestamp?', features: arrayOf('string'),
+}
+
+/** @internal */
 export const MAC_RESERVATION: ResponseFields = {
   id: 'string', org_id: 'string', project_id: 'string', region_id: 'string', status: 'string', origin: 'string',
   auto_renew: 'boolean', auto_renew_when_empty: 'boolean?', slots_used: 'integer', period_n: 'integer',
@@ -147,5 +152,5 @@ export const MAC_RESERVATION: ResponseFields = {
   resources_used: nested(MAC_RESOURCES), capacity: nested(MAC_RESOURCES, true), model: 'string?',
   end_reason: 'string?', activated_at: 'timestamp?', pending_mac_started_at: 'timestamp?', period_started_at: 'timestamp?',
   period_end: 'timestamp?', reissued_at: 'timestamp?', ended_at: 'timestamp?', renewal_error: 'string?',
-  term_days: 'int32?',
+  term_days: 'int32?', software: nested(MAC_RESERVATION_SOFTWARE, true),
 }

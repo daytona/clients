@@ -192,6 +192,40 @@ func TestReservationGetAndList_printMissingCapacityWithDashes(t *testing.T) {
 	require.Equal(t, []string{"region-a:res-1", "region-a", "-", "active", "5", "-", "8192", "-", "81920", "-", "true", "-", "2026-10-02T00:00:00Z"}, strings.Fields(lines[2]))
 }
 
+// `reservation get` shows the Mac's software; `-` where the API reports nothing
+// (a null object, or an API without the field), `none` for no supported option.
+func TestReservationGet_showsMacSoftware(t *testing.T) {
+	plain := macReservationFixture(`"m4-10c-16g"`, m4Capacity)
+	for name, tc := range map[string]struct {
+		software string
+		want     [4]string
+	}{
+		"present": {
+			`,"software":{"version":"2.0.0","build_sha":"0123456789abcdef","built_at":"2026-10-01T00:00:00Z","features":["network_policy","future_option"]}`,
+			[4]string{"2.0.0", "0123456789abcdef", "2026-10-01T00:00:00Z", "network_policy,future_option"},
+		},
+		"null details, no features": {
+			`,"software":{"version":null,"build_sha":null,"built_at":null,"features":[]}`,
+			[4]string{"-", "-", "-", "none"},
+		},
+		"null":    {`,"software":null`, [4]string{"-", "-", "-", "-"}},
+		"missing": {``, [4]string{"-", "-", "-", "-"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			body := strings.TrimSuffix(plain, "}") + tc.software + "}"
+			get := []expectedRequest{{method: http.MethodGet, path: "/reservations/region-a:res-1", status: 200, response: body}}
+			stdout, _, err := runCLIWithOutput(t, "table", []string{"reservation", "get", "region-a:res-1"}, get)
+			require.NoError(t, err)
+			rows := objectRows(t, stdout)
+			require.Equal(t, tc.want, [4]string{rows["software_version"], rows["software_build_sha"], rows["software_built_at"], rows["software_features"]})
+
+			stdout, _, err = runCLI(t, []string{"reservation", "get", "region-a:res-1"}, get)
+			require.NoError(t, err)
+			require.JSONEq(t, body, stdout)
+		})
+	}
+}
+
 // renew sends the caller's key, or a fresh one per invocation, and prints the
 // `reservation get` fields.
 func TestReservationRenew_sendsAKeyPerInvocation(t *testing.T) {
