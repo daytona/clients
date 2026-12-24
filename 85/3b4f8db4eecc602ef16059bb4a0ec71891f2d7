@@ -1,0 +1,20 @@
+cli/gen/mcp/apiindex/index.json
+  h_5fc330b445be98 3465,5849,9106-9327
+cli/hack/mcpgen/README.md
+  h_5fc330b445be98 50
+cli/hack/mcpgen/classification.json
+  h_5fc330b445be98 83-85
+cli/internal/input/request_fields_gen.go
+  h_5fc330b445be98 27-29,33,37-42,48,126-128,132,136-141,147,259-261,265,269-274,280
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "853b4f8db4eecc602ef16059bb4a0ec71891f2d7",
+  "prompts": {},
+  "humans": {
+    "h_5fc330b445be98": {
+      "author": "Luka Brecic <luka.brecic3@gmail.com>"
+    }
+  }
+}
