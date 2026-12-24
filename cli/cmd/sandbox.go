@@ -118,7 +118,6 @@ func newSandboxWaitCommand() *cobra.Command {
 			paused, err := workload.RetryRead(cmd.Context(), deadline, func(ctx context.Context) error {
 				attempt, cancel := context.WithDeadline(ctx, deadline)
 				defer cancel()
-				cache = cache.ForRetry()
 				var resolveErr error
 				resolved, resolveErr = workload.ResolveSandbox(attempt, home, cache, args[0])
 				if resolveErr != nil && ctx.Err() == nil {

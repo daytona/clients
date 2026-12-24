@@ -365,7 +365,6 @@ func TestRetryRead_retriesACatalogReadDroppedAfterAHomeNotFound(t *testing.T) {
 		var resolved ResolvedSandbox
 		// When: the lookup runs under the read retry policy.
 		_, err := RetryRead(t.Context(), time.Now().Add(10*time.Second), func(ctx context.Context) error {
-			cache = cache.ForRetry()
 			var resolveErr error
 			resolved, resolveErr = ResolveSandbox(ctx, client, cache, "11111111-1111-1111-1111-111111111111")
 			return resolveErr

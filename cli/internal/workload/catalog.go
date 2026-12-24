@@ -44,9 +44,3 @@ func (c *CatalogCache) Fetch(ctx context.Context, home *api.Client) (*regions.Ca
 	c.cat = cat
 	return cat, nil
 }
-
-// ForRetry is the cache a retried attempt uses. A failed lookup is never
-// kept, so c already looks again.
-func (c *CatalogCache) ForRetry() *CatalogCache {
-	return c
-}

@@ -228,32 +228,3 @@ func TestResolveSandbox_callerCancellationDuringProbeIsInterrupted(t *testing.T)
 	_, err := ResolveSandbox(ctx, api.New(home.URL, "k", "test"), NewCatalogCache(), "11111111-1111-1111-1111-111111111111")
 	require.Equal(t, cerr.ExitInterrupted, cerr.ExitCode(err))
 }
-
-func TestCatalogCache_forRetryKeepsACatalogAndDropsAFailure(t *testing.T) {
-	var lookups atomic.Int32
-	var status atomic.Int32
-	status.Store(http.StatusServiceUnavailable)
-	home := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		lookups.Add(1)
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(int(status.Load()))
-		_, _ = w.Write([]byte(`{"regions":[],"default_region_id":null,"default_region_pinned":false}`))
-	}))
-	defer home.Close()
-	client := api.New(home.URL, "k", "test")
-	cache := NewCatalogCache()
-	require.Same(t, cache, cache.ForRetry(), "a cache that has not looked keeps its place")
-	_, err := cache.Fetch(context.Background(), client)
-	require.Error(t, err)
-	// A failed lookup: the retry's cache looks again.
-	retry := cache.ForRetry()
-	require.NotSame(t, cache, retry)
-	status.Store(http.StatusOK)
-	_, err = retry.Fetch(context.Background(), client)
-	require.NoError(t, err)
-	// A fetched catalog is kept.
-	require.Same(t, retry, retry.ForRetry())
-	_, err = retry.ForRetry().Fetch(context.Background(), client)
-	require.NoError(t, err)
-	require.EqualValues(t, 2, lookups.Load())
-}
