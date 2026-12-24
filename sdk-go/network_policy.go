@@ -20,6 +20,14 @@ type NetworkPolicySpec struct {
 	// to a nil slice sends null; a pointer to an empty slice sends [].
 	// A non-null domain list cannot be combined with BlockAll=false.
 	AllowDomains *[]string
+	// PassthroughDomains lists domains whose TCP 443 connections are forwarded
+	// by SNI without TLS termination, so the client sees the upstream's own
+	// certificate (for certificate pinning, mTLS and HTTP/2). Each entry must
+	// also be an entry of AllowDomains. Secrets are never substituted on these
+	// connections: the API refuses an entry that a bound secret's allowed
+	// domains cover. Nil omits the field; an empty slice sends [], which the
+	// API treats as omission.
+	PassthroughDomains []string
 	// OutboundProxy sends web egress through an HTTP or HTTPS forward proxy;
 	// nil leaves egress unproxied.
 	OutboundProxy *OutboundProxySpec
@@ -57,6 +65,9 @@ type NetworkPolicy struct {
 	AllowCIDRs []string
 	// AllowDomains is nil when the domain allow-list is absent.
 	AllowDomains []string
+	// PassthroughDomains lists the domains forwarded without TLS termination;
+	// nil when there are none.
+	PassthroughDomains []string
 	// OutboundProxy is nil when egress is not proxied.
 	OutboundProxy *OutboundProxy
 }
@@ -90,10 +101,11 @@ type IfMatchOptions struct {
 }
 
 type networkPolicyWire struct {
-	BlockAll      *bool              `json:"block_all,omitempty"`
-	AllowCIDRs    *[]string          `json:"allow_cidrs,omitempty"`
-	AllowDomains  *[]string          `json:"allow_domains,omitempty"`
-	OutboundProxy *outboundProxyWire `json:"outbound_proxy,omitempty"`
+	BlockAll           *bool              `json:"block_all,omitempty"`
+	AllowCIDRs         *[]string          `json:"allow_cidrs,omitempty"`
+	AllowDomains       *[]string          `json:"allow_domains,omitempty"`
+	PassthroughDomains *[]string          `json:"passthrough_domains,omitempty"`
+	OutboundProxy      *outboundProxyWire `json:"outbound_proxy,omitempty"`
 }
 
 type outboundProxyWire struct {
@@ -119,6 +131,10 @@ func networkPolicyBody(spec NetworkPolicySpec) (networkPolicyWire, error) {
 	if spec.AllowDomains != nil {
 		domains := slices.Clone(*spec.AllowDomains)
 		body.AllowDomains = &domains
+	}
+	if spec.PassthroughDomains != nil {
+		passthrough := slices.Clone(spec.PassthroughDomains)
+		body.PassthroughDomains = &passthrough
 	}
 	if proxy := spec.OutboundProxy; proxy != nil {
 		// The API sends credentials to the proxy only over TLS.

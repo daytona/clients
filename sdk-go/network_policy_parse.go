@@ -58,7 +58,8 @@ func parseNetworkPolicy(raw JSONValue, name string) (*NetworkPolicy, error) {
 	object = jsonObject{
 		name + ".version": object["version"], name + ".block_all": object["block_all"],
 		name + ".allow_cidrs": object["allow_cidrs"], name + ".allow_domains": object["allow_domains"],
-		name + ".outbound_proxy": object["outbound_proxy"],
+		name + ".passthrough_domains": object["passthrough_domains"],
+		name + ".outbound_proxy":      object["outbound_proxy"],
 	}
 	policy := &NetworkPolicy{}
 	policy.Version, err = integerField(object, name+".version", true)
@@ -79,6 +80,14 @@ func parseNetworkPolicy(raw JSONValue, name string) (*NetworkPolicy, error) {
 	policy.AllowDomains, err = sandboxStringList(object, name+".allow_domains", false)
 	if err != nil {
 		return nil, err
+	}
+	policy.PassthroughDomains, err = sandboxStringList(object, name+".passthrough_domains", false)
+	if err != nil {
+		return nil, err
+	}
+	// The API omits an empty passthrough list; an empty one is read as absent too.
+	if len(policy.PassthroughDomains) == 0 {
+		policy.PassthroughDomains = nil
 	}
 	if proxy := object[name+".outbound_proxy"]; present(proxy) {
 		policy.OutboundProxy, err = parseOutboundProxy(proxy, name+".outbound_proxy")

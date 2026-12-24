@@ -9,7 +9,7 @@ import type { NetworkPolicy, NetworkPolicyInfo, NetworkPolicyInput, OutboundProx
 import { badRequest, enumerableKeys } from './options.js'
 import { deepFrozen } from './frozen.js'
 
-const INPUT_FIELDS = new Set(['blockAll', 'allowCidrs', 'allowDomains', 'outboundProxy'])
+const INPUT_FIELDS = new Set(['blockAll', 'allowCidrs', 'allowDomains', 'passthroughDomains', 'outboundProxy'])
 const OUTBOUND_PROXY_FIELDS = new Set(['url', 'credentialsSecret'])
 
 export function createNetworkPolicyCreateField(options: { readonly networkPolicy?: NetworkPolicyInput | null }): Record<string, unknown> | null | undefined {
@@ -63,6 +63,9 @@ export function serializeNetworkPolicyInput(input: unknown): Record<string, unkn
   }
   if (blockAll !== undefined) {
     body.block_all = blockAll
+  }
+  if (input.passthroughDomains !== undefined) {
+    body.passthrough_domains = requestStringArray(input.passthroughDomains, 'networkPolicy.passthroughDomains')
   }
   if (input.outboundProxy !== undefined) {
     body.outbound_proxy = input.outboundProxy === null ? null : serializeOutboundProxy(input.outboundProxy)
@@ -123,14 +126,22 @@ export function parseNetworkPolicyResponse(response: AxiosResponse<unknown>): Ne
 function optionalNetworkPolicy(value: unknown, fieldName: string): NetworkPolicy | undefined {
   if (value === undefined || value === null) return undefined
   const data = recordValue(value, fieldName)
-  const policy: NetworkPolicy = {
+  let policy: NetworkPolicy = {
     version: requiredInteger(data.version, `${fieldName}.version`),
     blockAll: requiredBoolean(data.block_all, `${fieldName}.block_all`),
     allowCidrs: responseStringArray(data.allow_cidrs, `${fieldName}.allow_cidrs`),
     allowDomains: optionalResponseStringArray(data.allow_domains, `${fieldName}.allow_domains`),
   }
+  // The API omits an empty passthrough list; an empty one is read as absent too.
+  const passthroughDomains = optionalResponseStringArray(data.passthrough_domains, `${fieldName}.passthrough_domains`)
   const outboundProxy = optionalOutboundProxy(data.outbound_proxy, `${fieldName}.outbound_proxy`)
-  return outboundProxy === undefined ? policy : { ...policy, outboundProxy }
+  if (passthroughDomains !== undefined && passthroughDomains.length > 0) {
+    policy = { ...policy, passthroughDomains }
+  }
+  if (outboundProxy !== undefined) {
+    policy = { ...policy, outboundProxy }
+  }
+  return policy
 }
 
 function optionalOutboundProxy(value: unknown, fieldName: string): OutboundProxy | undefined {
